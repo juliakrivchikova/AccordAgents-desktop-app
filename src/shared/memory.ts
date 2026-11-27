@@ -26,11 +26,16 @@ export const MEMORY_SEARCH_DEFAULT_LIMIT = 20;
 export const MEMORY_SEARCH_MAX_LIMIT = 100;
 /** A task status nobody updated for this long is archived by the server. */
 export const MEMORY_STATUS_STALE_DAYS = 30;
-/** A note nobody wrote, read or confirmed for this long leaves the list a
- *  member is shown at the start of a session (it is still found by search). */
-export const MEMORY_INDEX_STALE_DAYS = 60;
-/** At most this many notes are listed at the start of a session. */
-export const MEMORY_INDEX_MAX_NOTES = 25;
+/** A session starts with every note its member sees, one line each (the
+ *  User, 2026-11-27: a full index), in this order: the User's preferences
+ *  (tag `preference`), members' notes of the chat's own project, role and
+ *  chat, members' global notes, then notes copied from the CLIs' own memory
+ *  (tag `cli-memory`; the project's first). Only the bytes below bound it:
+ *  past them the list is cut from the end and says how many are left out. */
+/** At most this many bytes (UTF-8) of the list go into a session's first
+ *  message (a Gemini member gets its message as one command-line argument,
+ *  128 KB at most on Linux). */
+export const MEMORY_INDEX_MAX_BYTES = 32 * 1024;
 /** At most this many tags are named at the start of a session. */
 export const MEMORY_INDEX_MAX_TAGS = 12;
 /** At most this many tags are given when a member asks for them. */
@@ -104,6 +109,11 @@ export interface MemoryWriteRequest {
   body?: string;
   tags?: string[];
   scope?: MemoryScope;
+  /** With scope project: the project the note concerns when it is not the
+   *  chat's own (its folder's name or path); one of the User's projects,
+   *  those of her chats on the server. The note is then seen in that
+   *  project's chats only. */
+  project?: string;
   source?: string;
   awaitingRepository?: boolean;
   /** The member checked the note still holds. */
@@ -137,8 +147,10 @@ export type MemoryResult<T> = { ok: true; value: T } | { ok: false; error: Memor
 /** One signed request to the server's memory. */
 export type HubMemoryRequest =
   // `picks`: the asking app adds notes picked by meaning to each message
-  // (memoryPicks); with search by meaning on, the list is then left out.
-  | ({ action: "index"; picks?: boolean } & MemoryMemberRef)
+  // (memoryPicks). `full`: every note the member sees (an app asking
+  // without it gets the 25 most relevant, or none while notes are picked;
+  // an older server ignores it).
+  | ({ action: "index"; picks?: boolean; full?: boolean } & MemoryMemberRef)
   | ({ action: "tags" } & MemoryMemberRef)
   | ({ action: "search" } & MemoryMemberRef & MemorySearchQuery)
   | ({ action: "read"; noteId: string } & MemoryMemberRef)
@@ -203,7 +215,9 @@ export interface MemoryOwnerListQuery {
 }
 
 export interface MemoryIndexValue {
-  /** Empty when notes are picked for each message instead (`picks`). */
+  /** Every note the member sees, in the order and within the bytes of
+   *  MEMORY_INDEX_MAX_BYTES; empty from an older server that picks notes for
+   *  each message instead (`picks`). */
   notes: MemoryNoteSummary[];
   /** How many visible notes there are beyond the ones listed. */
   more: number;
@@ -211,6 +225,9 @@ export interface MemoryIndexValue {
   tags?: MemoryTagCount[];
   /** Search by meaning is on: notes that fit come with each message. */
   picks?: boolean;
+  /** Every note the member sees was asked for (`full`) and given, as
+   *  MEMORY_INDEX_MAX_BYTES describes; absent from an older server. */
+  full?: boolean;
 }
 
 /** A tag in use, with how many notes (not archived) carry it. */
@@ -356,6 +373,35 @@ export function memoryTitleKey(title: string): string {
   return lower.replace(/[\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim() || lower.replace(/\s+/g, " ").trim();
 }
 
+/** At most this long a project named for a note (a folder's name or path). */
+export const MEMORY_PROJECT_MAX_CHARS = 1000;
+
+/** A folder path as projects are told by: without a trailing slash. */
+function projectPathKey(path: string): string {
+  return path.trim().replace(/[\\/]+$/, "");
+}
+
+/** A project folder's own name: its last part. */
+export function memoryProjectName(path: string): string {
+  const key = projectPathKey(path);
+  return key.slice(Math.max(key.lastIndexOf("/"), key.lastIndexOf("\\")) + 1);
+}
+
+/**
+ * The projects a name asked for a note means, among the User's (her chats'
+ * folders): the folder of that very path, else every folder of that name
+ * (case aside). One is the project; none or several is for the member to
+ * say again.
+ */
+export function memoryProjectsNamed(asked: string, projects: readonly string[]): string[] {
+  const key = projectPathKey(asked);
+  if (!key) return [];
+  const exact = projects.filter((path) => projectPathKey(path) === key);
+  if (exact.length) return exact.slice(0, 1);
+  const name = memoryProjectName(key).toLowerCase();
+  return projects.filter((path) => memoryProjectName(path).toLowerCase() === name);
+}
+
 /** The memory actions that change notes (sent as POST); the rest only read. */
 export const MEMORY_CHANGE_ACTIONS = ["write", "archive", "delete", "import"] as const;
 
@@ -375,4 +421,16 @@ export function isUnknownMemoryAction(result: MemoryResult<unknown>): boolean {
 
 export function isMemoryPostAction(action: string): boolean {
   return isMemoryChangeAction(action) || (MEMORY_POST_ONLY_ACTIONS as readonly string[]).includes(action);
+}
+
+/** One note in the list a session starts with: kind, title, scope, id
+ *  (the server and the app count and write it alike). */
+export function memoryIndexLine(note: Pick<MemoryNoteSummary, "id" | "kind" | "title" | "scope" | "awaitingRepository">): string {
+  const where = note.scope === "project" ? "project" : note.scope === "role" ? "your role" : note.scope === "chat" ? "this chat" : "global";
+  return `- [${oneLineText(note.kind, 20)}] ${oneLineText(note.title, 160)} (${where}${note.awaitingRepository ? ", waits for the repository" : ""} · ${note.id})`;
+}
+
+function oneLineText(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }

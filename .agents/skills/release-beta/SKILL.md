@@ -95,6 +95,12 @@ Read the run (`gh run view <run-id> --log` for details) and report:
 - Update feed: offered, or the warning if it still lags (the release is published; re-probe the feed,
   never re-run the release)
 
+Then update members' memory: find the status notes of everything the release ships with
+`app_memory_search` (branch names, features), whoever wrote them, and mark each released with the
+version, or archive it once nothing is open (lasting knowledge kept as an article first). Report which
+notes you updated. A status kept in another chat (chat scope) is not visible from yours: name the
+shipped work you could not find a status for, so its chat can update it.
+
 ## Recovery
 
 - A run that failed before its log shows `Pushing the version bump and source tag` changed nothing
