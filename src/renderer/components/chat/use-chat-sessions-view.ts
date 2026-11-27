@@ -136,6 +136,7 @@ export function useChatSessionsView(input: {
     const shown = (message: ChatMessage): boolean => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message);
     const openCards = openMemberCardMessages(messages, index).filter(shown);
     const openCardMessageIds = new Set(openCards.map((message) => message.id));
+    // A member's urgent alert and the main session's "Replied" rows stand here too (isMainTimelineMessage).
     const lane = messages.filter((message) => openCardMessageIds.has(message.id) || (isMainTimelineMessage(message, index) && shown(message)));
     const tasks = sessionsTaskPlacement(lane, index);
     const mainMessages = lane.filter((message) => !tasks.placedTaskIds.has(message.id));

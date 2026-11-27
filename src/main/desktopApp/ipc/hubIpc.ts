@@ -13,6 +13,18 @@ export function registerHubIpc(desktopApp: DesktopApp): void {
     if (!request || typeof request !== "object" || typeof action !== "string" || !URGENT_ALERT_USER_ACTIONS.has(action)) {
       return { ok: false, error: { code: "invalid_request", message: "Unknown alert request." } };
     }
+    if (action === "close") {
+      // A card this computer put up itself is answered here; one the server
+      // took meanwhile is closed there.
+      const close = request as { alertId?: unknown; conversationId?: unknown; messageId?: unknown };
+      const local = await desktopApp.urgentAlertOutbox?.close({
+        alertId: typeof close.alertId === "string" ? close.alertId : "",
+        ...(typeof close.conversationId === "string" ? { conversationId: close.conversationId } : {}),
+        ...(typeof close.messageId === "string" ? { messageId: close.messageId } : {})
+      });
+      if (local && "handled" in local) return local.handled;
+      if (local) return desktopApp.serverChatLink.alerts<unknown>({ action: "close", alertId: local.forwardTo });
+    }
     if (action !== "close") {
       // Where Twilio reaches the server: the address this computer links to,
       // when it is the User's own server (https); none for the one in the app.
@@ -25,7 +37,10 @@ export function registerHubIpc(desktopApp: DesktopApp): void {
         alertsPublicUrlSaid = said.ok ? { key, at: Date.now() } : undefined;
       }
     }
-    const result = await desktopApp.serverChatLink.alerts<unknown>(request as UrgentAlertUserRequest);
+    // To the server only what it takes: the alert, never where a card stands here.
+    const result = await desktopApp.serverChatLink.alerts<unknown>(action === "close"
+      ? { action: "close", alertId: String((request as { alertId?: unknown }).alertId ?? "") }
+      : request as UrgentAlertUserRequest);
     desktopApp.usageMilestones?.observeUrgentAlertRequest(action, result);
     return result;
   });

@@ -29,6 +29,7 @@ import type {
   ConversationMetadata
 } from "./types";
 import { turnFinishedNoteOf } from "./turnFinishedNoteSource";
+import { urgentAlertOfMessage } from "./urgentAlerts";
 
 export const MAIN_SESSION_ROLE_ID = "main-session";
 export const MAIN_SESSION_HANDLE = "main";
@@ -314,11 +315,19 @@ export function isSessionsHiddenTurnFinishedNote(message: Pick<ChatMessage, "rol
 }
 
 /** Whether a message is on the main timeline of the sessions view: its own
- *  (sessionsViewLane), or the main session's answer to a member, shown there
- *  as a "Replied" row. */
+ *  (sessionsViewLane), a member's urgent alert card (isMainTimelineAlertCard),
+ *  or the main session's answer to a member, shown there as a "Replied" row. */
 export function isMainTimelineMessage(message: ChatMessage, index: SessionsViewIndex): boolean {
   if (isSessionsHiddenTurnFinishedNote(message)) return false;
-  return sessionsViewLane(message, index).kind === "main" || sessionsAnsweredMemberOf(message, index) !== undefined;
+  return sessionsViewLane(message, index).kind === "main" || isMainTimelineAlertCard(message) || sessionsAnsweredMemberOf(message, index) !== undefined;
+}
+
+/** An urgent alert's card stands on the main timeline of the sessions view
+ *  whichever member raised it, and stays in that member's session too: the
+ *  card must reach her in any case, and what she has to see is on the main
+ *  timeline (the User, 2026-11-27). The desktop and the phone use this. */
+export function isMainTimelineAlertCard(message: ChatMessage): boolean {
+  return urgentAlertOfMessage(message) !== undefined;
 }
 
 /** The messages on the main timeline of the sessions view, in order. */

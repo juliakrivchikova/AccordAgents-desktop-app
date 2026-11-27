@@ -1,4 +1,4 @@
-import type { HubAlertRequest, HubAlertResult } from "../../shared/urgentAlerts";
+import { URGENT_ALERT_SERVER_TOO_OLD, type HubAlertRequest, type HubAlertResult } from "../../shared/urgentAlerts";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
 import { HubClient, HubIdentityError, HubHttpError } from "./hubClient";
 import { HubOpsClient, HUB_FEED_CURSOR_KEY, type HubOpOutcome } from "./hubOpsClient";
@@ -150,7 +150,7 @@ export class ServerChatLink {
       const message = error instanceof Error ? error.message : String(error);
       this.options.log("server.alerts.failed", { action: request.action, status: error instanceof HubHttpError ? error.status : undefined, message: message.slice(0, 300) });
       if (error instanceof HubHttpError && error.status === 404) {
-        return { ok: false, error: { code: "server_unavailable", message: "Your server is older than this app and has no urgent alerts yet; it will once it updates." } };
+        return { ok: false, error: { code: "server_unavailable", message: URGENT_ALERT_SERVER_TOO_OLD } };
       }
       return { ok: false, error: { code: "server_unavailable", message: `Your server could not be reached (${message.slice(0, 200)}).` } };
     }
@@ -878,9 +878,13 @@ export class ServerChatLink {
   /** One chat moved to the server, in pages; returns the writes sent. */
   private async importChat(client: HubClient, conversation: Conversation): Promise<number> {
     // A closed Accord's line the old server refused draws nothing: moved, it
-    // would fold that Accord on every device.
+    // would fold that Accord on every device. An urgent alert's card this
+    // computer put up itself stays here: moved, it would stand on the server
+    // as the member's plain message under the id the server's own card
+    // takes once the alert is raised there.
     const ops = chatImportOps(conversation, conversation.messages
-      .filter((message) => !(accordClosedLaunchId(message) && message.metadata?.serverRejected)));
+      .filter((message) => !(accordClosedLaunchId(message) && message.metadata?.serverRejected))
+      .filter((message) => !(message.metadata?.serverPlaceholder && message.metadata.urgentAlert)));
     for (const op of ops) {
       // Its pictures go first, as with every message written to a server:
       // made while this computer had only the server inside the app, or
