@@ -271,6 +271,122 @@ Decided by the User on 2026-11-26 (same chat document): OpenAI
   note in the first three for all 37 queries; 512 numbers for 95%. Cost: about
   $0.08 once for all her chats, then under a cent a month.
 
+## What the CLIs remember on their own
+
+Decided by the User on 2026-11-27: "Постоянный: новые и изменённые записи
+Claude Code и Codex подтягиваются сами, всё время". Every device where
+members' CLIs run — the computer and every cloud machine — keeps what its
+CLIs remember in members' memory too, one note per entry
+(`src/main/services/cliMemorySync.ts`, the server's part
+`src/hub/hubCliMemory.ts`, the protocol `src/shared/cliMemory.ts`).
+
+- **What is read** (checked against Claude Code 2.1.332 and Codex 0.171.0):
+  Claude Code's auto memory, `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<folder>/memory/*.md`
+  (one topic file per memory; `MEMORY.md` is its index and gives the titles);
+  Codex's memories, `<CODEX_HOME or ~/.codex>/memories/`: each `# Task Group:`
+  block of `MEMORY.md`, and `memory_summary.md` without its list of what is
+  in the handbook. Codex's raw memories, rollout summaries and notes waiting
+  to be merged are what Codex itself merges into those two, so they are not
+  read. The folders are the ones members' CLIs use: the members' environment
+  (Settings → Environment included) decides `CLAUDE_CONFIG_DIR` and
+  `CODEX_HOME`. The CLIs' own memory is never touched (the User,
+  2026-11-27): it is only read — no file or folder is created, changed,
+  moved or deleted, `MEMORY.md` and Codex's files are never rewritten, and
+  nothing about how Claude Code or Codex keep memory changes, so working with
+  a CLI directly finds everything as before. A test compares every file and
+  folder of both devices' stores (content, size, times, mode) before and
+  after syncing (`cliMemorySync.server.test.ts`).
+- **Kind and scope:** a Claude Code `feedback` or `user` memory is an article
+  tagged `preference`; `project` is a status when it says where work stands
+  (a branch, merged, released, in progress), otherwise an article;
+  `reference` (and anything else) is an article. A Codex task group is a
+  runbook; Codex's summary an article tagged `preference`. Every such note is
+  tagged `cli-memory` and `claude-code` or `codex`, written by
+  `@claude-code-memory` or `@codex-memory`, and its source says the file and
+  the device ("Claude Code memory: ~/.claude/projects/…/memory/x.md on
+  <device>").
+  The scope is `project` when the memory belongs to one of the User's
+  projects as this device has them, otherwise `global` (a status of no
+  project becomes an article, as a status is never global). Claude Code names
+  the folder after the git repository (worktrees share their repository's),
+  with every character that is not a letter or a digit written as "-": a
+  folder is the project whose folder, or whose repository's folder, gives
+  that name. A Codex task group belongs to the project holding the folder its
+  `applies_to: cwd=` names. On a cloud machine the projects are the copies
+  the computer published for it (read again when its settings arrive). An
+  entry once filed under a project stays there, even when the project's last
+  chat goes away. The server holds a machine to what its members could write
+  themselves: a project note only for a project in which it hosts a member,
+  a global note only while it hosts a member at all; it refuses the entry
+  otherwise.
+- **When:** every 30 s the device looks at the stores (a stat per file; a
+  folder whose files did not change is not read again; the User's projects
+  are read again every 5 minutes) and sends what is new or changed since it
+  last sent it to this server, at most 100 entries and 180 KB a request
+  (Codex's handbook may be up to 8 MB, a Claude Code memory file 1 MB). What
+  was sent is kept per server in the device's database
+  (`cli_memory_sync_state`), so a restart sends nothing that did not change
+  and a new server gets everything once. Measured on the User's Mac
+  (2026-11-27): 138 entries (344 KB), the first look 1.5 s, a look with
+  nothing changed 9 ms and no request.
+- **The server** keeps which file of which device fills which note
+  (`member_memory_cli_sources`, keyed by provider, device and file) and the
+  version the sync last wrote each note at (`member_memory_cli_notes`). The
+  same entry from another device (the same provider, place and entry name,
+  and the same text) fills the same note; an entry of the same name that
+  says something else is its own note, its title followed by the device's
+  name ("Reply in Russian (Box)"), so one device's memory never overwrites
+  another's. A changed entry changes its note unless a member or
+  the User changed that note since (then it is kept as it is and the server
+  logs `hub.memory.cli-entry-not-applied`; notes keep no revisions); the
+  server archiving a stale status is no one's change, so a later change of
+  the entry brings it back. A note with the same title a member wrote is
+  kept, and the entry follows it without changing it; a note the User
+  deleted in Settings, or a member archived, is not made again, by this
+  device or another; a file
+  that went away deletes nothing. The first time a device sends an entry to
+  a new server it names the note the entry filled on the one before
+  (`knownNoteId`; notes move with their ids): a moved note is taken up again,
+  and a note the computer names that never reached the new server (the User
+  deleted it before the move) is marked deleted there and not made again. A
+  status the server archived is linked, not doubled, when another device
+  sends the same entry. A note of no project (global) that a member moves
+  into a project — the User, 2026-11-27: such entries stay global, and
+  members move one where it belongs — is the member's from then on, like any
+  note a member changed: the sync never moves it back, never makes a global
+  copy beside it (from this device, another one, or after the notes moved to
+  another server), and the file's later changes do not overwrite it. Everything goes through the User's server; an older
+  server refuses the request, and the device asks that server again an hour
+  later (another server at once).
+- **Secrets:** a line that looks like it holds a key, a token or a password
+  (the shapes crash reports know, plus assignments to a name ending in a
+  key word — `OPENAI_API_KEY=…`, `PGPASSWORD=…`, `"api_key": "…"` — a
+  password in an address and a few more token shapes;
+  `src/shared/secretPatterns.ts`), and a private key block, is left out of
+  the note; a title that looks so gives way to the entry's file name. The
+  device logs how many lines were left out of which file
+  (`cli-memory.secret-lines-left-out`). A full git commit id on a line about
+  git stays. A secret written in plain words ("the password is …") is not
+  recognised. A body over 16 KB is cut at a line and says where the rest is.
+  A link (symlink) in a memory folder is never followed, so an agent cannot
+  point one at a file it may not read itself.
+- **QA:** `ACCORDAGENTS_CLI_MEMORY_HOME=<folder>` makes the desktop or machine
+  read `<folder>/.claude` and `<folder>/.codex` instead, so a test instance
+  reads a copy and not the User's own memory.
+- **Known limits:** a machine that syncs before the computer has moved the
+  notes to a new server can make a note the move then brings a second copy
+  of; so can a device that never sent an entry before the move, for a note a
+  member had moved or changed. A Claude Code folder name over 200 characters (the CLI
+  shortens it with a hash of its own) and an `autoMemoryDirectory` the User
+  set in Claude Code's settings are not followed; their memories are not
+  read. A project the app knows under two folder names that both have
+  memory files with the same file name gives the second its own note named
+  after the device. A note imported once stays in the session-start list of
+  members without search by meaning like any recently written note. A
+  renamed entry is a new note; the old one stays until a member archives it.
+  With search by meaning on, these notes are printed by OpenAI like every
+  other note.
+
 ## Keeping it tidy without the User
 
 - A write with the same title in the same kind and place is refused with the
