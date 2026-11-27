@@ -48,6 +48,7 @@ not checked; report remaining gaps without claiming the path is fully verified.
 2. Inspect the current data flow, ownership boundaries, working tree, and existing tests. Apply the lifecycle check above and preserve unrelated user changes.
 3. Implement the smallest correct change that satisfies every acceptance criterion. Cover the happy path, empty or missing data, retries, stale state, concurrency, and relevant upstream failures.
 4. Add focused regression tests, then run the relevant targeted suites, `make typecheck`, and `make build`. Fix failures caused by the change.
+   Then review your own diff with your CLI's built-in review: Claude Code `/code-review`, Codex `/review` (a CLI without one: read the diff again against the lifecycle map above). Not the gstack `/review`, and never hand the diff to another provider unless the User asks for it (the User, 2026-11-27). Fix what it finds that is real; a small change gets the same review.
 5. Perform end-to-end QA through the real user-visible path:
    - Use `/electron-desktop-qa` for Electron renderer behavior and follow `docs/inspecting-the-desktop-app.md`.
    - Test PWA behavior in the real PWA against the real Electron app and actual relay/integrations involved; a browser fixture or mocked event is supporting evidence only.
