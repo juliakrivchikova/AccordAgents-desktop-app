@@ -97,7 +97,7 @@ test("an urgent alert's card from any member stands on the main timeline and sta
   const forged = message("taylor-fake", "participant", 12, { participantId: "p-taylor", content: "Pay now", metadata: { urgentAlert: alert } });
   const messages = [...chat(), card, unsent, forged];
   const index = buildSessionsViewIndex(messages, "p-main");
-  assert.deepEqual(mainTimelineMessages(messages, index).map((entry) => entry.id), ["intro", "ask", "main-1", "tasks", "drew-alert", "gera-alert"]);
+  assert.deepEqual(mainTimelineMessages(messages, index).map((entry) => entry.id), ["intro", "ask", "main-1", "tasks", "main-answer", "drew-alert", "gera-alert"]);
   assert.ok(memberSessionMessages(messages, "p-drew", index).some((entry) => entry.id === "drew-alert"), "still in the member's session");
   assert.ok(memberSessionMessages(messages, "p-gera", index).some((entry) => entry.id === "gera-alert"));
 });
