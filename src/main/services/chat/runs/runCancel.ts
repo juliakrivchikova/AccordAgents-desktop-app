@@ -5,9 +5,14 @@ import type { ClaudeSendNowOutcome, CliAgentRunner } from "../../cliAgents";
  *  Claude Code before it stops the reply for it instead (40 x 100 ms). */
 const SEND_NOW_WAIT_TRIES = 40;
 const SEND_NOW_WAIT_MS = 100;
+/** How long a request delivered now asks a Claude Code CLI that cannot tell
+ *  yet whether it takes it now (a process still starting): 60 x 500 ms. */
+const DELIVER_NOW_TRIES = 60;
+const DELIVER_NOW_RETRY_MS = 500;
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { readActiveRunIds, withParticipantCompactionsForRunRemoved } from "../../../../shared/chatRunState";
 import { chatParticipants } from "../members/identity";
+import type { DeliveryWay } from "../members/roleRuntime";
 import { chatRunId, markStoredParticipantRunStoppedByUser } from "./runOwnerRecords";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -18,7 +23,7 @@ export class RunCancel {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "approvalDecisions" | "autoWatch" | "host" | "runOwners" | "selfCompactionResumes" | "serverLink"
-      | "serverTurns" | "store" | "titles"
+      | "serverTurns" | "store" | "titles" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
@@ -90,6 +95,61 @@ export class RunCancel {
     if (!stillWanted() || !waits()) return;
     this.chat.activeRuns.sentNowRunIds.add(targetRunId);
     this.cancelRun(targetRunId);
+  }
+
+  /**
+   * A request asked with `deliver: "now"` (app_chat_request_participants)
+   * reaches the member here now, as a message typed into its CLI mid-turn
+   * does. `into-running-turn`, once the message is in the Claude Code CLI's
+   * queue: the CLI's own send-now, so the running step takes it at its next
+   * tool result or is cut for it (a Claude Code without send-now hands it over
+   * at the next tool result anyway). `interrupt-and-restart`: the member's
+   * running turn is cut as Send now cuts it (it keeps what it wrote and ends
+   * as a turn that goes on, never "stopped by user"), and the request runs
+   * next in the same session (TurnQueue `next`).
+   */
+  async deliverNow(conversationId: string, participantId: string, waitingRunId: string, way: DeliveryWay | "steered"): Promise<void> {
+    // Codex took it into its running turn itself (its steer): only said.
+    if (way === "steered") {
+      void this.deps.debugLogs.write("chat.deliver-now", { conversationId, participantId, runId: waitingRunId, way });
+      return;
+    }
+    if (way === "into-running-turn") {
+      // Asked as the message is written: it is in the CLI's queue now.
+      // "not_at_cli": the CLI took it already. "unsupported": the CLI cannot
+      // tell yet (a process just started has not said what it can do, or no
+      // step runs yet): asked again for a while, as long as the message waits.
+      const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "memberClaudeSendNow">>;
+      const ask = (): Promise<ClaudeSendNowOutcome> => runner.memberClaudeSendNow
+        ? runner.memberClaudeSendNow.call(this.deps.cliRunner, conversationId, participantId, waitingRunId, undefined).catch(() => "unsupported" as const)
+        : Promise.resolve("unsupported" as const);
+      let outcome = await ask();
+      let tries = 1;
+      const waits = (): boolean => [...(this.chat.activeRuns.chatRunControllers.get(waitingRunId) ?? [])].some((controller) => !controller.signal.aborted);
+      for (; outcome === "unsupported" && tries < DELIVER_NOW_TRIES && waits(); tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, DELIVER_NOW_RETRY_MS));
+        outcome = await ask();
+      }
+      void this.deps.debugLogs.write("chat.deliver-now", { conversationId, participantId, runId: waitingRunId, way, outcome, tries });
+      return;
+    }
+    // The request was stopped (or ended) meanwhile: nothing is cut for it.
+    const alive = [...(this.chat.activeRuns.chatRunControllers.get(waitingRunId) ?? [])].some((controller) => !controller.signal.aborted);
+    if (!alive) {
+      void this.deps.debugLogs.write("chat.deliver-now", { conversationId, participantId, runId: waitingRunId, way, cutRunIds: [], skipped: "request-ended" });
+      return;
+    }
+    const cut: string[] = [];
+    for (const runId of this.chat.turnQueue.runningTurnRunIds(conversationId, participantId)) {
+      // A turn whose CLI has answered already is finished, not cut.
+      if (runId === waitingRunId || this.chat.activeRuns.cliReturnedRunIds.has(runId)) continue;
+      const controllers = this.chat.activeRuns.chatRunControllers.get(runId);
+      if (!controllers || [...controllers].every((controller) => controller.signal.aborted)) continue;
+      this.chat.activeRuns.sentNowRunIds.add(runId);
+      this.cancelRun(runId);
+      cut.push(runId);
+    }
+    void this.deps.debugLogs.write("chat.deliver-now", { conversationId, participantId, runId: waitingRunId, way, cutRunIds: cut });
   }
 
   cancelRun(runId: string): boolean {

@@ -7,9 +7,9 @@ import { isAdministratorSession } from "../members/identity";
 import { memoryIndexKey } from "../members/roleRuntime";
 import {
   ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
-  compactionAccessLines, handleWritingLines, idleLargeMembersNote, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand,
+  combinedRequestsNote, compactionAccessLines, handleWritingLines, idleLargeMembersNote, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand,
   participantPermissionPolicy, participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines,
-  skillMentionsPromptSection, triggerPromptText
+  skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
 } from "./promptSections";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -36,6 +36,8 @@ interface ChatPromptSectionSizes {
   memory: number;
   /** Pictures given to the CLI as images (not counted in total). */
   images: number;
+  /** Requests that went out with the trigger (TurnQueue takeCombinableTurns). */
+  combinedRequests: number;
   total: number;
 }
 
@@ -62,6 +64,9 @@ interface ChatPromptBuildOptions {
   picturesNote?: string;
   /** How many pictures go to the CLI as images (for the size log). */
   imageCount?: number;
+  /** Requests from other members that waited for the member and go out with
+   *  the trigger, in the order they were made. */
+  combinedTriggers?: readonly ChatMessage[];
 }
 
 /** Goes with a resume that brings the replies of the members it asked. */
@@ -121,7 +126,9 @@ export class TurnPrompt {
     const closedChoicesNote = this.closedChoicesPromptSection(conversation, participant, triggerMessage);
     const idleLargeNote = idleLargeMembersNote(conversation, participant, options.permissions);
     const autoTitleBlock = initialAutoTitlePromptSection(conversation, participant, triggerMessage);
-    const triggerBlock = triggerPromptText(participant, triggerMessage, nonce);
+    const combined = options.combinedTriggers ?? [];
+    const triggerBlock = [triggerMessage, ...combined].map((message) => triggerPromptText(participant, message, nonce)).join("\n\n");
+    const combinedNote = combined.length > 0 ? combinedRequestsNote(combined.length + 1) : "";
     const skillsBlock = skillMentionsPromptSection(triggerMessage, participant.kind);
     const mentionsBlock = repoFileMentionsPromptSection(
       triggerMessage,
@@ -139,6 +146,7 @@ export class TurnPrompt {
     // resumes only. In the sessions view a handle starts nobody
     // (handleWritingLines), so there is nothing to warn about.
     const continuationNote = continuation && chatViewFor(conversation.metadata) !== "sessions" ? CONTINUATION_HANDLE_NOTE : "";
+    const stagesNote = stagedWorkCompactionNote(triggerMessage, participant, options.permissions);
     // Antigravity has no read-only sandbox of its own (geminiExec): a
     // read-only member is reminded with every message.
     // (Not when its access is said in this message already.)
@@ -158,9 +166,9 @@ export class TurnPrompt {
       appNotesBlock(nonce, [identityNote, staticEnvelope, accessNote, moveNote]),
       memoryBlock,
       promptContextBlock,
-      appNotesBlock(nonce, [closedChoicesNote, idleLargeNote, autoTitleBlock]),
+      appNotesBlock(nonce, [closedChoicesNote, idleLargeNote, autoTitleBlock, combinedNote]),
       triggerBlock,
-      appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote])
+      appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote])
     ].filter(Boolean);
     const prompt = notAsCliCommand(orderedBlocks.join("\n\n"));
 
@@ -183,6 +191,7 @@ export class TurnPrompt {
         autoTitle: autoTitleBlock.length,
         memory: memoryIndexBlock.length,
         images: options.imageCount ?? 0,
+        combinedRequests: combined.length,
         total: prompt.length
       }
     };
@@ -218,7 +227,7 @@ export class TurnPrompt {
       participantRepositoryLine(conversation, participant.kind, options.agentMode, options.permissions),
       participantPermissionPolicy(participant.kind, options.agentMode, options.permissions, canRequestPermissions),
       ...(participant.kind === "gemini-cli" ? antigravityAccessLines(conversation.repoPath, options.agentMode, options.permissions) : []),
-      ...compactionAccessLines(options.permissions, isMainSessionParticipant(conversation.metadata, participant.id)),
+      ...compactionAccessLines(options.permissions, isMainSessionParticipant(conversation.metadata, participant.id), participant.kind),
       ...scheduledTaskAccessLines(participant.kind, options.agentMode, options.permissions),
       ...handleWritingLines(conversation)
     ].filter(Boolean).join("\n");

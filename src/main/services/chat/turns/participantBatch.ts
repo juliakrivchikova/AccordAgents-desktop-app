@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Conversation } from "../../../../shared/types";
 import { formatHandleList } from "../members/identity";
 import { participantTurnMode } from "../members/roleRuntime";
+import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import { turnShown } from "../runs/runOwnerRecords";
 import { RemoteTurnNotStartedError } from "../server/remoteTurnErrors";
 import { recordLastMessageByParticipant, repairLastMessagePointerAfterRemoval } from "../store/lastMessages";
@@ -38,13 +39,16 @@ export class ParticipantBatch {
        *  message id the desktop created, so both copies name the same bubble. */
       pendingMessageIds?: ReadonlyMap<string, string>;
       onTargetRunBegun?: (participantId: string, runId: string) => Promise<void> | void;
+      /** Requests that go out with the trigger, put together by the device
+       *  that asked for this turn (TurnQueue takeCombinableTurns). */
+      combinedTriggers?: ChatMessage[];
     } = {}
   ): Promise<void> {
     if (conversation.metadata.archived === true) throw new Error("Unarchive the chat before starting a member.");
     // Taken before anything awaits, in the order the User sent the messages:
     // a Claude Code member gets them in that order even when they overlap.
     const writeGates = new Map(participants
-      .filter((participant) => participantTurnMode(participant, triggerMessage) === "shared")
+      .filter((participant) => participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "") === "shared")
       .map((participant) => [participant.id, this.chat.promptContext.openClaudeWriteGate(conversation.id, participant.id)] as const));
     // Each member cannot be removed from here until its turn is registered
     // below (chatRunMeta), before that turn's first await.
@@ -148,7 +152,7 @@ export class ParticipantBatch {
             return;
           }
         }
-        const turnReservation = this.chat.turnQueue.reserveParticipantTurn(conversation.id, participant.id, participantTurnMode(participant, triggerMessage));
+        const turnReservation = this.chat.turnQueue.reserveTurnFor(conversation, participant, triggerMessage);
         // Its CLI holds a message sent while the member works (behindMemberTurn)
         // where the CLI runs: a member on a machine says so on its own bubble
         // (turnQueued), which replaces this one; a local mark here would stay.
@@ -211,7 +215,8 @@ export class ParticipantBatch {
             promptContextScope: promptContextScopeForTrigger(triggerMessage),
             existingPendingMessage: pendingMessage,
             turnReservation,
-            writeGate: writeGates.get(participant.id)
+            writeGate: writeGates.get(participant.id),
+            ...(options.combinedTriggers ? { combinedTriggers: options.combinedTriggers } : {})
           });
           if (serverTurn.kind === "remote") {
             // The member's own device wrote its reply and ran what follows it.

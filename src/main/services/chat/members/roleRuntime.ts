@@ -272,7 +272,12 @@ export function manageRolesParticipantsResolutionForRole(
 /** A Claude Code member takes the User's new messages while it works (see
  *  reserveParticipantTurn), wherever it runs. A native goal runs in a process
  *  of its own on the member's session, so it stays exclusive. */
-export function participantTurnMode(participant: ChatParticipant, triggerMessage: ChatMessage): "exclusive" | "shared" {
+export function participantTurnMode(participant: ChatParticipant, triggerMessage: ChatMessage, mainSessionId?: string): "exclusive" | "shared" {
+  // A request asked with `deliver: "now"` goes into a Claude Code member's
+  // live CLI as a message typed there mid-turn does (TurnQueue `live`).
+  if (participant.kind === "claude-code" && deliversNow(triggerMessage, participant.id, mainSessionId)) {
+    return "shared";
+  }
   // Only the User's own messages: a request from another member, a resume
   // after an approval or a continuation is not something the User types
   // into the CLI, and it still waits for the member's running turn.
@@ -280,4 +285,30 @@ export function participantTurnMode(participant: ChatParticipant, triggerMessage
     return "exclusive";
   }
   return triggerMessage.metadata?.nativeCommand?.name === "goal" ? "exclusive" : "shared";
+}
+
+/** A member request asked with `deliver: "now"` (app_chat_request_participants):
+ *  the member takes it at once, even in the middle of a turn. */
+export function deliversNow(triggerMessage: ChatMessage, participantId: string, mainSessionId?: string): boolean {
+  const batch = triggerMessage.metadata?.participantRequest;
+  // Only the chat's main session delivers now, checked again where the turn
+  // runs (a copy from another device included).
+  if (mainSessionId !== undefined && batch?.requesterParticipantId !== mainSessionId) return false;
+  // Only its first turn: a turn the same request starts later (an approval's
+  // resume) comes after the reply it already has.
+  return batch?.items.some((item) => item.targetParticipantId === participantId && item.deliver === "now" && !item.replyMessageId) === true;
+}
+
+/** How a busy member takes a message delivered now, as its dedicated CLI
+ *  takes one typed mid-turn: Claude Code into its running turn (its queue
+ *  hands it to the running step at the next tool result, and its send-now
+ *  makes that happen now); Codex steers its running turn with it (Enter
+ *  mid-turn in its CLI, `turn/steer`); a CLI that cannot take a message in
+ *  the middle of a turn (Antigravity runs a process per turn) has the turn
+ *  cut as Stop cuts it, and goes on with the message at once in the same
+ *  session. */
+export type DeliveryWay = "into-running-turn" | "interrupt-and-restart";
+
+export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind">): DeliveryWay {
+  return participant.kind === "claude-code" || participant.kind === "codex-cli" ? "into-running-turn" : "interrupt-and-restart";
 }

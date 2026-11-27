@@ -1,6 +1,7 @@
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import path from "node:path";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
+import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import type {
   ChatAgentPermissions, ChatMessage, ChatExecutionLeaseMetadata, ChatParticipant, ChatPendingMention, Conversation
 } from "../../../../shared/types";
@@ -96,6 +97,14 @@ export class ParticipantTurn {
        *  (ParticipantTurnReservation.behindMemberTurn): the reply stays
        *  queued until the CLI starts it. */
       queuedInCli?: boolean;
+      /** Its message is in the member's Claude Code CLI (a request delivered
+       *  now gets the CLI's send-now from here). */
+      onCliMessageWritten?: () => void;
+      /** A request delivered now to a Codex member: steered into its running
+       *  turn (CliAgentRunOptions.steerIntoRunningTurn). */
+      steerIntoRunningTurn?: (outcome: "steered" | "not-steered") => void;
+      /** Requests that go out with the trigger (TurnQueue takeCombinableTurns). */
+      combinedTriggers?: ChatMessage[];
     }
   ): Promise<ChatMessage[]> {
     this.chat.host.assertOwnsParticipant(participant);
@@ -155,9 +164,10 @@ export class ParticipantTurn {
     // A Claude Code member may take this message while an earlier one is
     // still waiting in its CLI; context counts as delivered only once the CLI
     // has handed that message to a step (onReplyStarted below).
-    const sharedClaudeTurn = participantTurnMode(participant, triggerMessage) === "shared";
+    const sharedClaudeTurn = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "") === "shared";
     // One nonce for everything this message carries (buildPromptParts).
     const turnNonce = newMessageNonce();
+    const combinedRequestMessageIds = options.combinedTriggers?.length ? options.combinedTriggers.map((message) => message.id) : undefined;
     const preparedPromptContext = await this.chat.promptContext.preparePromptContextForRun(
       conversation,
       promptConversation,
@@ -167,7 +177,8 @@ export class ParticipantTurn {
       isResumingSession,
       sharedClaudeTurn ? undefined : runId,
       options.extraPromptContextMessageIds,
-      turnNonce
+      turnNonce,
+      combinedRequestMessageIds
     );
     const agentMode = agentModeForSession(session, participant);
     // A once-only approval is used by one turn: one that another turn of the
@@ -258,7 +269,9 @@ export class ParticipantTurn {
       : isResumingSession ? this.chat.memberSessions.accessChangedNote(conversation, participant, session, access) : undefined;
     // The message's pictures, as the CLI's own image input.
     const turnImages = await this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant.kind, turnNonce);
-    const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, imageCount: turnImages.images?.items.length ?? 0 };
+    const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, imageCount: turnImages.images?.items.length ?? 0,
+      combinedTriggers: options.combinedTriggers };
+    if (combinedRequestMessageIds) void this.deps.debugLogs.write("chat.requests.combined", { conversationId: conversation.id, participantId: participant.id, runId, triggerMessageId: triggerMessage.id, combinedRequestMessageIds });
     const primary = this.chat.turnPrompt.buildPromptParts(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: primaryIncludeRoleInstructions,
       turnNonce,
@@ -326,7 +339,8 @@ export class ParticipantTurn {
           turnSegmentId: options.turnSegmentId,
           participantRequestDepth: options.participantRequestDepth ?? 0,
           participantRequestBatchId: options.participantRequestBatchId,
-          chainRootId: options.chainRootId
+          chainRootId: options.chainRootId,
+          combinedRequestMessageIds
         },
         { keepQueued: Boolean(options.queuedInCli) }
       );
@@ -347,6 +361,7 @@ export class ParticipantTurn {
           participantRequestDepth: options.participantRequestDepth ?? 0,
           participantRequestBatchId: options.participantRequestBatchId,
           participantRequestChainRootId: options.chainRootId,
+          combinedRequestMessageIds,
           queuedBehind: options.queuedBehindHandle ? { handle: options.queuedBehindHandle } : undefined,
           turnQueued: options.queuedBehindHandle ? true : undefined
         },
@@ -544,7 +559,7 @@ export class ParticipantTurn {
       }
       // `clean`: a fork whose copy could not be made starts a session of its
       // own from the saved chat context, in this same turn (below).
-      const runCli = (clean = false): Promise<ParticipantRunResult> => this.deps.cliRunner.run(cliParticipant, clean ? resumeFallbackPrompt ?? prompt : prompt, runPath, undefined, "chat", signal, {
+      const runCliOnce = (clean = false): Promise<ParticipantRunResult> => this.deps.cliRunner.run(cliParticipant, clean ? resumeFallbackPrompt ?? prompt : prompt, runPath, undefined, "chat", signal, {
         persistSession: true,
         ...(clean ? {} : {
           sessionId: session.sessionId,
@@ -571,6 +586,7 @@ export class ParticipantTurn {
         agentMode,
         permissions: cliPermissions,
         nativeGoal,
+        ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
         onOutput: progressSink.emit,
         onSessionId: persistSessionId,
         onCodexServerRequest: (request) => this.chat.codexApprovals.requestCodexApprovalFromCli(
@@ -595,7 +611,12 @@ export class ParticipantTurn {
           onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
           onBackgroundTasksChanged: (tasks, environmentPending) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending),
           onReplyStarted: grantAtReplyStart || sharedClaudeTurn ? onReplyStarted : undefined,
-          onMessageWritten: options.writeGate?.markWritten,
+          onMessageWritten: options.writeGate || options.onCliMessageWritten
+            ? () => {
+                options.writeGate?.markWritten();
+                options.onCliMessageWritten?.();
+              }
+            : undefined,
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,
@@ -610,6 +631,11 @@ export class ParticipantTurn {
             : undefined
         }
       });
+      // Its CLI has returned until a retry runs it again (cliReturnedRunIds).
+      const runCli = async (clean = false): Promise<ParticipantRunResult> => {
+        this.chat.activeRuns.cliReturnedRunIds.delete(runId);
+        try { return await runCliOnce(clean); } finally { this.chat.activeRuns.cliReturnedRunIds.add(runId); }
+      };
       let result = await runCli();
       if (!this.chat.host.machineRuntime) {
         this.chat.promptSuggestions.suggestions.replyEnded(conversation.id, participant.id, runId);

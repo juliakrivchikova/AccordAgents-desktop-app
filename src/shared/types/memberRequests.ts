@@ -3,6 +3,8 @@ import type { ChatProviderKind } from "./providers";
 export interface ChatParticipantRequestInput {
   target: string;
   prompt: string;
+  /** `now`: a busy target takes it at once (ChatParticipantRequestItem.deliver). */
+  deliver?: "now";
   /** Its short title, set by the app only: an inferred request's is the
    *  reply's sentence that mentions the member (sessionsMentionSentenceTitle). */
   title?: string;
@@ -43,10 +45,20 @@ export interface ChatParticipantRequestItem {
   title?: string;
   reason?: string;
   status: ChatParticipantRequestStatus;
+  /** Asked with `deliver: "now"`: the target takes it at once even when it
+   *  is busy, as a message typed into its CLI mid-turn (into its running
+   *  turn, or its running turn is cut and it goes on with it in the same
+   *  session). */
+  deliver?: "now";
   replyMessageId?: string;
   /** What it wrote before, when it compacted its context in between and went
    *  on (replyMessageId is the last of them). */
   earlierReplyMessageIds?: string[];
+  /** It went out with another request in one turn of its target (TurnQueue
+   *  takeCombinableTurns): it ends as that request's item for the same
+   *  target ends, with its reply (updateParticipantRequestBatch);
+   *  `replyMessageId` is the reply of that turn, which it reads as well. */
+  answeredWith?: { requestMessageId: string; replyMessageId?: string };
   createdAt: string;
   updatedAt: string;
   error?: string;

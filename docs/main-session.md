@@ -126,6 +126,56 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   from the main session's `app_chat_start_accord` launch, not from an
   "@x /accord" in its reply. The classic view of the same chat keeps reading
   such a mention as a request, as before.
+- **A request can reach a busy member now** (the User, 2026-11-27):
+  `app_chat_request_participants` with `deliver: "now"` (for every target,
+  or on one request: members put it there) gives it to the member at once, the way its CLI takes a message typed mid-turn, and the
+  reply still goes back to the requester. A Claude Code member gets it in its
+  live CLI (TurnQueue `live`): once the message is in the CLI's queue the app
+  sends the CLI's own send-now for it (`RunCancel.deliverNow`), so the running
+  step takes it at its next tool result or is cut for it. A Codex member's
+  running turn is steered with it (`turn/steer`, Enter mid-turn in its CLI):
+  the reply so far ends as a turn that goes on and the rest of the turn is the
+  request's reply, split as Claude's is (`AppServerTurns.steer`, handed over
+  as Codex's answer is read); when Codex cannot take it (no turn yet, an
+  approval waits, it refuses) the turn is cut as below. A member whose CLI
+  cannot take a message in the middle of a turn (Antigravity runs a process
+  per turn) has its running turn cut as Send now cuts it (it keeps what it
+  wrote, its run settles, a request it answered ends interrupted) and goes on
+  with the request at once in the same session (`next`). Either way the
+  request goes before the work already waiting for the member, which runs
+  after it; a compaction, restart or move of the member runs first. A member
+  on a machine gets the same there (its device orders its turns). The tool's
+  result says per target which way it went (`delivery`: `started`,
+  `into-running-turn`, `interrupted-and-restarted`, `after-operation`).
+- **Requests that piled up for a busy member go out in one turn** (the User,
+  2026-11-27), as each dedicated CLI sends what was queued while it worked:
+  Claude Code hands every queued message to the next step together, Codex
+  merges the messages it could not steer in into one next turn, Antigravity
+  holds follow-ups until the turn ends and sends them together. When the
+  member frees up, the request whose turn begins takes the requests from
+  other members waiting right behind it (`TurnQueue.takeCombinableTurns`):
+  each is its own REQUEST block, in the order they were made, with one note
+  that they came together and that the reply goes back to each requester.
+  The reply (in the first request's thread) is every one's answer: each item
+  is linked to the first one (`answeredWith`) and ends as it does, with the
+  same reply, wherever that one ends (its turn, an approval's resume, a
+  compaction of the member's own, a Stop, a quit: `updateParticipantRequestBatch`),
+  and each requester is resumed with it, reading it even outside its own
+  thread (and the reply of the turn it went out in, when an approval or a
+  compaction gave the first one a later reply). Not taken: the User's own
+  message (a request behind it waits for the turn after it; a Claude Code
+  member's CLI takes her messages itself), a request delivered now, an
+  inline request (its requester's Stop stops it), a resume or an operation;
+  at most 8 requests, and only while their text stays within one request's
+  limit (Antigravity gets its prompt as an argument). A member on a machine
+  gets them in one turn too: the asking device names them in the turn's
+  request (`combined`), the server lets through only requests to that member
+  the asking device may ask (from a machine: its own members' requests that
+  need no approval of hers), and the machine's reply lists the ones it
+  answered (`combinedRequestMessageIds`); one it did not answer (left out,
+  an older machine program) runs on its own after it, so nothing is lost. A
+  Stop of one request that went out with others ends only that request; a
+  Stop of the reply ends all of them, before the member started too.
 - **The Chat Assistant and the Workflow Manager role are not in new chats.**
   Chats made before stay exactly as they are (with their Assistant).
 

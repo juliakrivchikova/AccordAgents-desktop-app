@@ -15,10 +15,13 @@ import { hasPendingPermissionApprovalForParticipantTurn } from "../approvals/app
 import { participantForMentionHandle } from "../choices/mentions";
 import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
 import { chatParticipants, participantForRun } from "../members/identity";
+import { memberDeliveryWay } from "../members/roleRuntime";
+import { CombinedTurnStopped } from "../turns/turnQueue";
 import {
   awaitParticipantRequestRunner, formatParticipantRequestMessage, isOpenParticipantRequestStatus, normalizeParticipantRequest,
   participantRequestBatchForTool, participantRequestFailedToolResult, participantRequestLimitError, participantRequestSummary,
-  participantRequestToolResult, recordPreparedParticipantRequest, rollupParticipantRequestStatus, updateParticipantRequestBatch
+  participantRequestToolResult, recordPreparedParticipantRequest, rollupParticipantRequestStatus, settleRequestsAnsweredWith,
+  updateParticipantRequestBatch
 } from "./requestRecords";
 import type { ParticipantRequestRunResult, PreparedParticipantRequest } from "./types";
 import { createChatMessage } from "../store/messages";
@@ -34,7 +37,7 @@ export class ParticipantRequests {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "appQuit" | "chatHistory" | "host" | "pendingReplies" | "requestRecovery" | "requesterResumes"
-      | "selfCompaction" | "store" | "turnQueue"
+      | "selfCompaction" | "serverTurns" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "settings">
   ) {}
@@ -68,13 +71,18 @@ export class ParticipantRequests {
     // added meanwhile is neither asked nor written back.
     let prepared!: PreparedParticipantRequest;
     let pendingTargets: ChatParticipantRequestItem[] = [];
+    let deliverRefused = false;
     const failure = await this.chat.store.withChatMutation(conversation, async () => {
       const requesterNow = chatParticipants(conversation).find((participant) => participant.id === actor.participantId);
       if (!requesterNow) {
         throw new Error("The requesting member is no longer in this chat.");
       }
       try {
-        prepared = await this.prepareParticipantRequest(conversation, requesterNow, normalizeParticipantRequest(rawRequest), actor, "mcp");
+        const normalized = normalizeParticipantRequest(rawRequest);
+        // Only the chat's main session delivers a request now (the User,
+        // 2026-11-27): a member's request never cuts another member's turn.
+        deliverRefused = normalized.requests.some((request) => request.deliver === "now") && requesterNow.id !== mainSessionParticipantId(conversation.metadata);
+        prepared = await this.prepareParticipantRequest(conversation, requesterNow, normalized, actor, "mcp");
       } catch (error) {
         return participantRequestFailedToolResult(error instanceof Error ? error.message : String(error));
       }
@@ -87,13 +95,20 @@ export class ParticipantRequests {
     if (failure) {
       return failure;
     }
+    // Which way each busy target takes it, as things stand when it is asked.
+    const delivery = prepared.batch.items.some((item) => item.deliver === "now") ? this.deliveryOf(conversation, prepared.batch) : undefined;
+    const withDelivery = (extra: Record<string, unknown>): Record<string, unknown> => ({
+      ...extra,
+      ...(delivery ? { delivery } : {}),
+      ...(deliverRefused ? { deliverRefused: "Only the chat's main session delivers a request now: this one waits its turn, as without deliver." } : {})
+    });
 
     const hasRunningTargets = prepared.batch.items.some((item) => item.status === "running");
     if (!hasRunningTargets) {
-      return participantRequestToolResult(conversation, prepared.requestMessage.id, {
+      return participantRequestToolResult(conversation, prepared.requestMessage.id, withDelivery({
         status: prepared.batch.status,
         approvalRequired: pendingTargets.length > 0
-      });
+      }));
     }
 
     const requesterProgress = actor.runId ? this.chat.activeRuns.runProgressCallbacks.get(actor.runId) : undefined;
@@ -123,7 +138,7 @@ export class ParticipantRequests {
     if (result.timedOut) {
       this.resumeRequesterWhenRunnerSettles(conversation.id, prepared.requestMessage.id, runner, requesterProgress);
       const latest = await this.chat.store.requireChat(conversation.id);
-      return participantRequestToolResult(latest, prepared.requestMessage.id, { status: "running", approvalRequired: false });
+      return participantRequestToolResult(latest, prepared.requestMessage.id, withDelivery({ status: "running", approvalRequired: false }));
     }
 
     const latest = await this.chat.store.requireChat(conversation.id);
@@ -151,7 +166,49 @@ export class ParticipantRequests {
       await this.chat.store.saveConversation(latest);
       return { status, approvalRequired };
     });
-    return participantRequestToolResult(latest, prepared.requestMessage.id, finished);
+    return participantRequestToolResult(latest, prepared.requestMessage.id, withDelivery(finished));
+  }
+
+  /** What a request asked with `deliver: "now"` does with each target it
+   *  runs now: the requester is told which way it went. A target whose turn
+   *  waits for the User's approval is delivered once she approves it. */
+  private deliveryOf(conversation: Conversation, batch: ChatParticipantRequestBatch): Array<{ target: string; way: string; note: string }> {
+    const participants = chatParticipants(conversation);
+    return batch.items.filter((item) => item.status === "running" && item.deliver === "now").flatMap((item) => {
+      const target = participants.find((participant) => participant.id === item.targetParticipantId);
+      if (!target) return [];
+      const activity = this.chat.turnQueue.memberActivity(conversation.id, target.id);
+      const busyElsewhere = !this.chat.host.runsHere(target) && [...this.chat.serverTurns.serverTurnStates.values()].some((turn) =>
+        turn.conversationId === conversation.id && turn.participantId === target.id && turn.state === "claimed");
+      const handle = `@${target.handle}`;
+      if (activity.goingOn) {
+        return [{ target: handle, way: "after-operation", note: `${handle} has just compacted its context and goes on with its work: it takes the request right after that turn, before anything else waiting for it.` }];
+      }
+      if (activity.compacting) {
+        return [{ target: handle, way: "after-operation", note: `${handle} is compacting its context: it takes the request right after that and the turn it goes on in, before anything else waiting for it.` }];
+      }
+      if (activity.running === "operation") {
+        return [{ target: handle, way: "after-operation", note: `${handle} is being compacted, restarted or moved: it takes the request as soon as that ends, before anything else waiting for it.` }];
+      }
+      if (activity.running === "none" && !busyElsewhere) {
+        return [{ target: handle, way: "started", note: `${handle} was not working: it starts on the request now.` }];
+      }
+      if (memberDeliveryWay(target) === "into-running-turn") {
+        return [{
+          target: handle,
+          way: "into-running-turn",
+          note: target.kind === "codex-cli"
+            ? `${handle} is working: the request goes into its running turn now, as a message typed into Codex mid-turn (Codex steers the turn with it). If Codex cannot take it there, the running turn is interrupted (what it wrote stays) and it goes on at once in the same session with this request.`
+            : `${handle} is working: the request goes into its running turn now, as a message typed into Claude Code mid-turn (it takes it at its next tool result, or its step is cut for it).`
+        }];
+      }
+      const cli = target.kind === "gemini-cli" ? "Antigravity" : target.kind === "codex-cli" ? "Codex" : "its CLI";
+      return [{
+        target: handle,
+        way: "interrupted-and-restarted",
+        note: `${handle} is working, and ${cli} cannot take a message in the middle of a turn: its running turn is interrupted (what it wrote stays, as after a Stop) and it goes on at once in the same session with this request. Work that was waiting for it runs after.`
+      }];
+    });
   }
 
   async participantRequestStatusForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -259,6 +316,7 @@ export class ParticipantRequests {
         ...(request?.title ? { title: request.title } : {}),
         reason: request?.reason,
         status: requestStatus,
+        ...(source === "mcp" && request?.deliver === "now" && requester.id === mainId ? { deliver: "now" as const } : {}),
         createdAt: now,
         updatedAt: now
       };
@@ -452,8 +510,20 @@ export class ParticipantRequests {
           warnings,
           participantRequestDepth: depth,
           participantRequestBatchId: batch.id,
-          chainRootId: batch.chainRootId
+          chainRootId: batch.chainRootId,
+          // Waiting for a busy member, it goes out with the requests waiting
+          // next to it in one turn: not one delivered now (it does not wait),
+          // nor one its requester's turn waits for (that turn's Stop stops it).
+          ...(item.deliver !== "now" && !item.replyMessageId && !inlineParentSignal ? { combine: { chars: item.prompt.length, maxChars: await this.chatParticipantRequestPromptMaxChars() } } : {})
         });
+        if (this.chat.turnQueue.takeAnsweredTogether(targetRunId)) {
+          // Answered by the turn of a request it went out with: it ends as
+          // that request does, with its reply.
+          const settled = await this.linkAnsweredTogether(conversation, requestMessageId, target, messages[0]);
+          const answer = settled?.replyMessageId ? conversation.messages.find((message) => message.id === settled.replyMessageId) : undefined;
+          replies.push({ targetHandle: target.handle, messageId: settled?.replyMessageId, content: answer ? chatMessageMemberText(answer) : undefined, error: settled?.error });
+          return;
+        }
         let reply = messages[0];
         // A reply that asked to compact the member's context is not its
         // answer yet: the one it goes on to is (continueAfterSelfCompaction).
@@ -517,12 +587,13 @@ export class ParticipantRequests {
           content: reply ? [...earlier, reply].map((message) => chatMessageMemberText(message)).filter(Boolean).join("\n\n") : undefined,
           error: reply?.status === "error" ? reply.content
             // Cut short for a message the User sent now: what it wrote is not its answer.
-            : reply?.metadata?.turnContinues === true ? `@${target.handle} was interrupted before it finished: the User sent it a message now.` : undefined
+            : reply?.metadata?.turnContinues === true ? `@${target.handle} was interrupted before it finished: it was sent a message to take now (by the User, or a request delivered now).` : undefined
         });
       } catch (error) {
         // A Stop that lands before any reply exists (the member still waits
         // for its turn, or its machine is still being prepared) ends here.
-        const stoppedBeforeStart = targetController?.signal.aborted === true;
+        // Or the reply it went out in was stopped before the member started.
+        const stoppedBeforeStart = targetController?.signal.aborted === true || error instanceof CombinedTurnStopped;
         const message = stoppedBeforeStart
           ? PARTICIPANT_REQUEST_STOPPED_BY_USER
           : error instanceof Error ? error.message : String(error);
@@ -560,6 +631,44 @@ export class ParticipantRequests {
       };
     })) ?? batch;
     return { batch: updatedBatch, replies };
+  }
+
+  /** A request answered by the turn of a request before it, which it went
+   *  out with (TurnQueue takeCombinableTurns): linked to that request
+   *  (ChatParticipantRequestItem.answeredWith), it ends as that request's
+   *  item for the member ends, with its reply, now if that one has ended
+   *  already, otherwise whenever it does (after an approval, a compaction of
+   *  the member's own), wherever it ends (settleRequestsAnsweredWith); its
+   *  requester is resumed then (requesterResumes). Its own run ends now.
+   *  The item as it is now. */
+  private async linkAnsweredTogether(
+    conversation: Conversation,
+    requestMessageId: string,
+    target: ChatParticipant,
+    reply: ChatMessage | undefined
+  ): Promise<ChatParticipantRequestItem | undefined> {
+    const itemOf = (messageId: string | undefined) => conversation.messages.find((message) => message.id === messageId)?.metadata?.participantRequest?.items
+      .find((item) => item.targetParticipantId === target.id);
+    return this.chat.store.withChatMutation(conversation, async () => {
+      const own = itemOf(requestMessageId);
+      if (!own || !isOpenParticipantRequestStatus(own.status)) return own;
+      const leadRequestMessageId = reply?.metadata?.sourceMessageId;
+      const leadBatch = conversation.messages.find((message) => message.id === leadRequestMessageId)?.metadata?.participantRequest;
+      const now = new Date().toISOString();
+      updateParticipantRequestBatch(conversation, requestMessageId, (current) => ({
+        ...current,
+        items: current.items.map((candidate) => candidate.targetParticipantId !== target.id ? candidate
+          // Its request gone (removed with its message): the reply answers it.
+          : !leadBatch ? { ...candidate, status: reply?.status === "error" ? "failed" as const : "answered" as const, replyMessageId: reply?.id,
+            error: reply?.status === "error" ? reply.content : undefined, updatedAt: now }
+          : { ...candidate, answeredWith: { requestMessageId: leadRequestMessageId!, ...(reply?.id ? { replyMessageId: reply.id } : {}) }, updatedAt: now }),
+        updatedAt: now
+      }));
+      // Ended already: it ends with it now.
+      if (leadBatch && leadRequestMessageId) settleRequestsAnsweredWith(conversation, leadRequestMessageId, leadBatch);
+      this.chat.store.queueSnapshot(conversation);
+      return itemOf(requestMessageId);
+    });
   }
 
   /** Background request: once every target is done, the requester gets a

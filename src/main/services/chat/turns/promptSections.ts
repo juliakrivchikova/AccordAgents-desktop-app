@@ -86,6 +86,13 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   return [`<<<EVENT ${nonce}>>>`, text, `<<<END EVENT ${nonce}>>>`].join("\n");
 }
 
+/** Said with requests from other members that waited for the member while
+ *  it was busy and go out together in one message (TurnQueue
+ *  takeCombinableTurns), as its dedicated CLI sends what was queued. */
+export function combinedRequestsNote(count: number): string {
+  return `These ${count} requests waited for you while you were busy and reach you together, each in its own REQUEST block, in the order they were made. Answer every one of them in this reply: it goes back to each member who asked as its answer.`;
+}
+
 /** The app's own notes in one message, between markers with the message's
  *  nonce (buildPromptParts); nothing when there are none. */
 export function appNotesBlock(nonce: string, notes: readonly string[]): string {
@@ -294,22 +301,43 @@ export function preauthorizedAppMcpToolNamesFor(toolNames: string[]): string[] {
  *  to do it without a card (Settings → General → New chats, or "Don't ask
  *  again" on its card) decides whether it does it on its own (the User,
  *  2026-11-25). */
-export function compactionAccessLines(permissions: ChatAgentPermissions, isMainSession = false): string[] {
+export function compactionAccessLines(permissions: ChatAgentPermissions, isMainSession = false, kind?: ChatParticipant["kind"]): string[] {
+  // Claude Code defers MCP tools: the call is one ToolSearch away.
+  const load = kind === "claude-code" ? " (load it with ToolSearch if it is deferred)" : "";
   switch (normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(permissions).requestCompaction)) {
     case "allow":
       return [
-        "Compaction: compact your own context yourself with `app_chat_request_compaction`; User is not asked. It runs right after your reply ends, and then the app calls you again to go on, so nobody has to call you.",
-        "- Do it when most of what your context holds is not needed for what comes next and a short summary carries the rest: before you start a new task or the next stage of a big task, after an investigation or approach that led nowhere, once large outputs (logs, test runs, file dumps, screenshots) have served their purpose, when you switch to unrelated work.",
-        "- Not because of context size alone, not while details in your context are still needed, and not when nothing is left to do or you only wait for someone.",
-        "- Say in the reply what is done and what comes next. Give `instructions` naming what the summary must keep: the goal and User's decisions (a task that has just arrived, in full), branch and changed files, what is done and checked, open findings, the next step. Then end the reply.",
+        `Compaction: when a big stage of your work is finished, your next step is \`app_chat_request_compaction\`${load}, not the next stage; User is not asked. Your reply ends with the call: the compaction runs next, before anything waiting for you, then the app calls you again right away to go on, so nobody has to call you and nothing of your work is lost.`,
+        "- The moments, inside one task given in stages too: your task is done and the next one starts; implementation is done and QA starts; QA or review is done and the report or the next fix starts; an investigation ended (found or led nowhere) and its findings are written. For example: findings written, compact (`instructions`: where the findings are, what the next stage must do), the app calls you, you implement.",
+        "- Never in the middle of a stage, not because of context size alone, and not when you only wait for someone.",
+        "- Say in the reply what is done and what comes next. Give `instructions` naming what the summary must keep: the goal and User's decisions (a task that has just arrived, in full), branch and changed files, what is done and checked, open findings, the next step. Then end the reply: no more tool calls.",
+        "- `workDone: true` only when nothing is left of your task: you are not called again; what waits for you runs next.",
         ...(isMainSession ? memberCompactionAccessLines() : [])
       ];
     case "ask":
       return [
-        "Compaction: `app_chat_request_compaction` asks User on a card to compact your own context after your reply; ask only when it would materially help the work that comes next, naming in `instructions` what the summary must keep, then end the reply. Once she answers the app calls you again to go on, with your context compacted, or as it is if she declines."
+        "Compaction: `app_chat_request_compaction` asks User on a card to compact your context after your reply. Ask between big finished stages (task done, implementation done and QA next, review done, investigation over), never mid-stage or for size alone; `instructions` name what the summary keeps; then end the reply. Once she answers the app calls you again to go on; `workDone: true` only if nothing of your task is left."
       ];
     default:
       return [];
+  }
+}
+
+/** One line with the work a member is given by another member (a request, a
+ *  delegated task): a rule in its instructions alone is not applied as one
+ *  stage ends and the next begins (e2e, 2026-11-27: four Sonnet members never
+ *  compacted between two stages; with this line next to the task, one did).
+ *  The User's own messages stay as she typed them. */
+export function stagedWorkCompactionNote(triggerMessage: ChatMessage, participant: ChatParticipant, permissions: ChatAgentPermissions): string {
+  const asked = triggerMessage.metadata?.participantRequest?.items.some((item) => item.targetParticipantId === participant.id) === true;
+  if (!asked) return "";
+  switch (normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(permissions).requestCompaction)) {
+    case "allow":
+      return "Compaction: when a big stage of this work is finished, compact your context before the next one, as your Compaction instructions say.";
+    case "ask":
+      return "Compaction: when a big stage of this work is finished, ask to compact your context before the next one, as your Compaction instructions say.";
+    default:
+      return "";
   }
 }
 

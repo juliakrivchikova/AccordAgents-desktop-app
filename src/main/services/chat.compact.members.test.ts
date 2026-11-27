@@ -9,7 +9,7 @@ import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../.
 import { readParticipantCompactions } from "../../shared/chatRunState";
 import { chatDependencies, chatParts } from "./chat/test/chatParts";
 import { memoryIndexKey } from "./chat/members/roleRuntime";
-import { compactionAccessLines } from "./chat/turns/promptSections";
+import { compactionAccessLines, stagedWorkCompactionNote } from "./chat/turns/promptSections";
 import {
   chatConversation, chatParticipant, chatSession, NOW, selfCompactingChat, testService, waitFor
 } from "./chat/test/compactionFixtures";
@@ -645,8 +645,17 @@ test("a member's access says when to compact: on its own when it may, on a card 
   const lines = (right: "allow" | "ask" | "deny"): string =>
     compactionAccessLines(normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestCompaction: right })).join("\n");
   assert.match(lines("allow"), /User is not asked\..*the app calls you again/s);
-  assert.match(lines("allow"), /before you start a new task or the next stage of a big task/);
+  // Between big finished stages, with the moments named; never mid-stage
+  // or for size alone (the User, 2026-11-27), and never a figure of how full
+  // the context is.
+  assert.match(lines("allow"), /when a big stage of your work is finished, your next step is `app_chat_request_compaction`, not the next stage/);
+  assert.match(lines("allow"), /inside one task given in stages too.*For example: findings written, compact/s);
+  assert.match(lines("allow"), /your task is done and the next one starts; implementation is done and QA starts; QA or review is done and the report or the next fix starts; an investigation ended/);
+  assert.match(lines("allow"), /Never in the middle of a stage, not because of context size alone/);
+  assert.match(lines("allow"), /Say in the reply what is done and what comes next\..*Then end the reply/s);
   assert.match(lines("ask"), /asks User on a card/);
+  assert.match(lines("ask"), /Ask between big finished stages .*never mid-stage or for size alone/);
+  assert.doesNotMatch(lines("allow") + lines("ask"), /\d+ ?%|percent|how full|tokens/i);
   assert.equal(lines("deny"), "");
 });
 
@@ -855,4 +864,15 @@ test("a member compacting while another member's compaction finishes stays compa
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }
+});
+
+test("work another member gives carries one line on compacting between its stages; the User's own message stays as she typed it", () => {
+  const member = chatParticipant();
+  const rights = (right: "allow" | "ask" | "deny") => normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestCompaction: right });
+  const request = { id: "r", role: "participant", content: "", createdAt: "", metadata: { participantRequest: { items: [{ targetParticipantId: member.id }] } } } as never;
+  const typed = { id: "u", role: "user", content: "do both stages", createdAt: "" } as never;
+  assert.match(stagedWorkCompactionNote(request, member, rights("allow")), /when a big stage of this work is finished, compact your context before the next one/);
+  assert.match(stagedWorkCompactionNote(request, member, rights("ask")), /ask to compact your context before the next one/);
+  assert.equal(stagedWorkCompactionNote(request, member, rights("deny")), "");
+  assert.equal(stagedWorkCompactionNote(typed, member, rights("allow")), "");
 });
