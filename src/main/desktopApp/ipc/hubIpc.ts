@@ -1,5 +1,8 @@
-import { URGENT_ALERT_USER_ACTIONS, type UrgentAlertUserRequest } from "../../../shared/urgentAlerts";
-import { ipcMain } from "electron";
+import path from "node:path";
+import { URGENT_ALERT_USER_ACTIONS, type UrgentAlertSettingsView, type UrgentAlertUserRequest } from "../../../shared/urgentAlerts";
+import { app, dialog, ipcMain, nativeImage } from "electron";
+import { hostPlatform } from "../../platform";
+import { openAlertCallContact, saveAlertCallLogo } from "../alertCallContact";
 import { publishHubRoster } from "../hubRoster";
 import { createPhoneInvite } from "../phoneInvites";
 import type { DesktopApp } from "../desktopApp";
@@ -44,6 +47,21 @@ export function registerHubIpc(desktopApp: DesktopApp): void {
     desktopApp.usageMilestones?.observeUrgentAlertRequest(action, result);
     return result;
   });
+
+  ipcMain.handle("alerts:open-call-contact", () => openAlertCallContact({
+    settings: () => desktopApp.serverChatLink.alerts<UrgentAlertSettingsView>({ action: "settings" }),
+    openPath: (target) => hostPlatform().openPath(target),
+    directory: path.join(app.getPath("userData"), "contact-card")
+  }));
+  ipcMain.handle("alerts:save-call-logo", () => saveAlertCallLogo({
+    chooseFile: async (defaultPath) => {
+      const options = { title: "Save logo", defaultPath, filters: [{ name: "PNG image", extensions: ["png"] }] };
+      const result = desktopApp.mainWindow ? await dialog.showSaveDialog(desktopApp.mainWindow, options) : await dialog.showSaveDialog(options);
+      return result.canceled ? undefined : result.filePath;
+    },
+    toPng: (jpeg) => nativeImage.createFromBuffer(jpeg).toPNG(),
+    downloadsDirectory: app.getPath("downloads")
+  }));
 
   ipcMain.handle("hub:setup-command", async (_event, request: import("../../../shared/hubSetup").HubSetupCommandRequest) => {
     const region = typeof request?.region === "string" ? request.region.trim() : "";
