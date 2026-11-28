@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ChatProviderKind } from "../../../shared/types";
 import type { MachineRecord } from "../../../shared/machineLink";
-import type { CloudRunPreparationState, CloudRunSelection } from "../../../shared/cloudRunPreparation";
+import { isCloudCliKind, type CloudRunPreparationState, type CloudRunSelection } from "../../../shared/cloudRunPreparation";
 import { CloudProviderAuth } from "../cloud-provider-auth";
 import { AppSelect } from "../primitives";
 
@@ -34,7 +34,7 @@ export function ParticipantRunLocation(props: {
   }, []);
   useEffect(() => {
     setProgress(undefined);
-    if (!props.cloudRun || (props.kind !== "codex-cli" && props.kind !== "claude-code")) return;
+    if (!props.cloudRun || !isCloudCliKind(props.kind)) return;
     let alive = true;
     let received = false;
     const matches = (snapshot: CloudRunPreparationState): boolean => snapshot.provider === props.kind
@@ -51,7 +51,7 @@ export function ParticipantRunLocation(props: {
     ? `machine:${props.homeMachineId}` : props.unassigned ? "unassigned" : "local";
   const options = [
     { value: "local", label: "Local · this computer" },
-    ...(props.kind !== "gemini-cli" && props.kind !== "grok-cli" ? [{ value: "cloud", label: "Cloud run · AWS" }] : []),
+    ...(props.kind !== "gemini-cli" ? [{ value: "cloud", label: "Cloud run · AWS" }] : []),
     ...machines.map(machine => ({ value: `machine:${machine.id}`, label: machine.awsInstanceId ? `${machine.name} · ${machine.awsInstanceId}` : machine.name })),
     ...(props.unassigned && !props.homeMachineId ? [{ value: "unassigned", label: "Choose Local or Cloud run" }] : [])
   ];

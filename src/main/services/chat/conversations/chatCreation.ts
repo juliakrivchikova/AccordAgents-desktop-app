@@ -1,4 +1,4 @@
-import { cloudRunSelection } from "../../../../shared/cloudRunPreparation";
+import { cloudRunSelection, isCloudCliKind } from "../../../../shared/cloudRunPreparation";
 import { applyChatAccessOptionById, inCliOwnMode } from "../../../../shared/chatAccessModes";
 import { newChatMainSessionStart, withNewChatRights } from "../../../../shared/newChatDefaults";
 import {
@@ -190,7 +190,7 @@ export class ChatCreation {
       if (role.id === MAIN_SESSION_ROLE_ID && options.mainSession !== true) {
         throw new Error(`The "${role.label}" role cannot be given to @${handle}: a chat gives it only to its own session.`);
       }
-      if (item.cloudRun && item.kind !== "codex-cli" && item.kind !== "claude-code") throw new Error("This provider does not support Cloud run.");
+      if (item.cloudRun && !isCloudCliKind(item.kind)) throw new Error("This provider does not support Cloud run.");
       const requestedRuleIds = new Set(normalizeBehaviorRuleIds(item.behaviorRuleIds));
       const behaviorRuleIds = (settings.chatBehaviorRules ?? []).map((rule) => rule.id).filter((id) => requestedRuleIds.has(id));
       const wantsAutoWatch = item.autoWatch === true || (item.autoWatch === undefined && role.participantDefaults?.autoWatch === true);

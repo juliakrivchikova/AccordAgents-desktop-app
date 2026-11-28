@@ -51,7 +51,8 @@ chatCustomAvatars: [],
 const MISSING: AgentHealth[] = [
   missing("gemini-cli", "Antigravity"),
   missing("claude-code", "Claude Code"),
-  missing("codex-cli", "Codex")
+  missing("codex-cli", "Codex"),
+  missing("grok-cli", "Grok")
 ];
 
 test("zero-ready onboarding lists a row per CLI in order, each with its next step", () => {
@@ -66,8 +67,8 @@ test("zero-ready onboarding lists a row per CLI in order, each with its next ste
     />
   );
   const rows = renderer.root.findAll((node) => node.type === "li");
-  assert.deepEqual(rows.map((row) => row.props["data-provider-kind"]), ["gemini-cli", "claude-code", "codex-cli"]);
-  assert.deepEqual(rows.map((row) => Boolean(findButton(row, "Open Terminal"))), [true, true, true]);
+  assert.deepEqual(rows.map((row) => row.props["data-provider-kind"]), ["gemini-cli", "claude-code", "codex-cli", "grok-cli"]);
+  assert.deepEqual(rows.map((row) => Boolean(findButton(row, "Open Terminal"))), [true, true, true, true]);
   assert.equal(textOf(renderer.root).toLowerCase().includes("recommend"), false);
   renderer.unmount();
 });

@@ -1,5 +1,5 @@
 import type { MachineMaintenanceTarget } from "../machineMaintenanceCommand";
-import type { CloudRunWorkerDoctorReport, CloudRunWorkerSettings, CloudRunWorkerSetupProgress } from "../../../shared/types";
+import type { CloudCliKind, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, CloudRunWorkerSetupProgress } from "../../../shared/types";
 import type { AwsMachinePowerConfig } from "../../../shared/machinePower";
 import type { MachineInstallRecord, MachineRuntimePayloadSource, MachineSshTarget } from "../../../shared/machineInstall";
 import type { RemoteMirrorSyncRunner } from "../remoteMirrorSync";
@@ -38,11 +38,11 @@ export interface MachineInstallStore {
  *  and a worker cannot drift apart, and so provider credentials are never
  *  copied from this desktop: `setup` performs a native device-auth login. */
 export interface MachineDoctor {
-  diagnose(settings: CloudRunWorkerSettings, options?: { requiredProviderKinds?: ("codex-cli" | "claude-code")[]; maintenance?: MachineMaintenanceTarget; profileHome?: string }): Promise<CloudRunWorkerDoctorReport>;
+  diagnose(settings: CloudRunWorkerSettings, options?: { requiredProviderKinds?: CloudCliKind[]; maintenance?: MachineMaintenanceTarget; profileHome?: string }): Promise<CloudRunWorkerDoctorReport>;
   setup(
     settings: CloudRunWorkerSettings,
     onProgress?: (progress: CloudRunWorkerSetupProgress) => void,
-    options?: { requiredProviderKinds?: ("codex-cli" | "claude-code")[]; maintenance?: MachineMaintenanceTarget; profileHome?: string }
+    options?: { requiredProviderKinds?: CloudCliKind[]; maintenance?: MachineMaintenanceTarget; profileHome?: string }
   ): Promise<CloudRunWorkerDoctorReport>;
 }
 

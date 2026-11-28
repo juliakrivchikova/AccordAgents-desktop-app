@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import test, { type TestContext } from "node:test";
@@ -363,11 +363,14 @@ test("a shared environment failure preserves the last complete readiness snapsho
 
 test("readiness probes use the same filtered manual environment as local agent runs", async () => {
   const observed: NodeJS.ProcessEnv[] = [];
+  const grokInstalled = path.join(homedir(), ".grok", "bin");
   const service = new CliReadinessService(undefined, fakeDependencies({
     refreshEnvironment: async () => ({ ok: true, env: { PATH: "/login/bin", SHARED: "login" } }),
     manualEnvironment: async () => ({ OPENAI_API_KEY: "manual-secret", SHARED: "manual" }),
     lookup: async (command, env) => {
-      observed.push({ ...env });
+      // grok is looked up in its installer's ~/.grok/bin too, as its runs are.
+      if (command === "grok") assert.equal(env?.PATH, `/login/bin:${grokInstalled}`);
+      observed.push({ ...env, ...(command === "grok" ? { PATH: "/login/bin" } : {}) });
       return { status: "found", path: `/fixture/bin/${command}` };
     },
     run: async (command, args, options) => {

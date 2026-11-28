@@ -11,6 +11,7 @@ import { classifyGrokAuth } from "./cliReadiness";
 import { prepareCodexApproval, codexApprovalCancellationResult } from "./codexApprovals";
 import { grokAutoAnswer, grokLaunchArgs, grokLaunchKey, grokMcpServers, grokPermissionPolicy, grokSessionMeta, grokSessionMode } from "./cliAgents/grok/grokLaunch";
 import { grokModelCatalog, grokStartAccess, parseGrokModelList } from "./cliAgents/grok/grokModels";
+import { grokCommandEnv } from "./cliAgents/grok/grokExecutable";
 import { GrokAcpProcess, grokErrorText } from "./cliAgents/grok/grokAcpProcess";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
 
@@ -135,6 +136,13 @@ test("the app's MCP server goes to Grok in the ACP session, with its token in a 
   assert.deepEqual(grokMcpServers({ isolated: true, appMcp: { url: "u", token: "t", toolNames: [] } }), []);
   // The token never goes on the command line or into the warm key.
   assert.ok(!grokLaunchKey("chat", { appMcp: { url: "u", token: "secret", toolNames: ["x"] }, ...access("default") }).includes("secret"));
+});
+
+test("grok is looked up in ~/.grok/bin too, where its installer puts it", () => {
+  const bin = path.join("/home/machine-profile", ".grok", "bin");
+  assert.equal(grokCommandEnv({ HOME: "/home/machine-profile", PATH: "/usr/bin:/bin" }).PATH, `/usr/bin:/bin:${bin}`);
+  assert.equal(grokCommandEnv({ HOME: "/home/machine-profile", PATH: `${bin}:/usr/bin` }).PATH, `${bin}:/usr/bin`, "added once");
+  assert.equal(grokCommandEnv({ HOME: "/home/machine-profile" }).PATH, bin);
 });
 
 test("grok models gives the sign-in, the default model and the list", () => {

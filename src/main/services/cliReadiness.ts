@@ -21,6 +21,7 @@ import {
   spawnCommand
 } from "./command";
 import { terminateProcess } from "./processTermination";
+import { grokCommandEnv } from "./cliAgents/grok/grokExecutable";
 
 const READINESS_PROBE_TIMEOUT_MS = 8_000;
 
@@ -245,7 +246,8 @@ export class CliReadinessService {
     trigger: NonNullable<AgentDetectionRequest["trigger"]>
   ): Promise<AgentHealth> {
     const startedAt = Date.now();
-    const lookup = await this.dependencies.lookup(metadata.executable, env);
+    // Grok's installer puts it in ~/.grok/bin, which is not always on PATH.
+    const lookup = await this.dependencies.lookup(metadata.executable, metadata.kind === "grok-cli" ? grokCommandEnv(env) : env);
     if (lookup.status === "unknown") {
       const health = this.health(metadata.kind, checkedAt, generation, {
         detection: "unknown",

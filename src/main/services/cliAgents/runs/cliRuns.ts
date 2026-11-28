@@ -9,6 +9,7 @@ import { runsOnOwnSignIn } from "../../cliPlanUsage";
 import type { CliAgentCompactResult, CliAgentRunOptions } from "../types";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
+import { grokCommandEnv } from "../grok/grokExecutable";
 
 /** What a compaction stopped before it started says; a member on a machine
  *  stopped before its compaction was sent says the same. */
@@ -46,7 +47,8 @@ export class CliRuns {
     options: CliAgentRunOptions = {},
     envOptions: CommandEnvironmentOptions = {}
   ): Promise<string> {
-    return resolveCommandPath(executable, commandEnvironment(agentRunEnv(options), envOptions));
+    const env = commandEnvironment(agentRunEnv(options), envOptions);
+    return resolveCommandPath(executable, executable === "grok" ? grokCommandEnv(env) : env);
   }
 
   setRunTimeoutMs(timeoutMs: number): void {

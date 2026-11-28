@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { WarningIcon, CheckIcon, DownloadSimpleIcon, FolderOpenIcon } from "@phosphor-icons/react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { CloudCliKind } from "../../../shared/types";
 import { isMachineInstallTerminalPhase, type MachineInstallRecord, type MachineInstallSnapshot, type MachineMirrorBootstrapResult, type MachineSshTarget } from "../../../shared/machineInstall";
 import { MACHINE_INSTALL_PHASE_ORDER, machineInstallPhaseLabel } from "../../../shared/machineInstall";
 import { CloudProviderAuth } from "../cloud-provider-auth";
@@ -30,7 +31,7 @@ export function MachineSetupPanel(props: {
   // behaviour (no provider check); picking one makes the setup require that
   // provider to be installed AND signed in ON the machine, and hand over its
   // sign-in when it is not.
-  const [requiredProvider, setRequiredProvider] = useState<"" | "codex-cli" | "claude-code">("");
+  const [requiredProvider, setRequiredProvider] = useState<"" | CloudCliKind>("");
   const [snapshot, setSnapshot] = useState<MachineInstallSnapshot | undefined>(install?.lastOperation);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -134,9 +135,10 @@ export function MachineSetupPanel(props: {
             options={[
               { value: "", label: "Do not check" },
               { value: "codex-cli", label: "Codex CLI" },
-              { value: "claude-code", label: "Claude Code" }
+              { value: "claude-code", label: "Claude Code" },
+              { value: "grok-cli", label: "Grok" }
             ]}
-            onValueChange={(value) => setRequiredProvider(value as "" | "codex-cli" | "claude-code")}
+            onValueChange={(value) => setRequiredProvider(value as "" | CloudCliKind)}
           />
         </div>
         <div className="machine-setup-field">

@@ -27,6 +27,7 @@ import {
   normalizeChatRoleManagementPermission
 } from "../../../shared/agentPermissions";
 import { normalizeChatReasoningEffort } from "../../../shared/reasoningEffort";
+import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 import { chatProviderKind, preferredChatProviderSetting } from "../../../shared/chatProviders";
 import {
   cliProviderHostDefaultModel,
@@ -209,7 +210,7 @@ export const CHAT_AGENT_MODE_OPTIONS: Array<{ value: ChatAgentMode; label: strin
 ];
 
 export function chatProviderSupportsCloudRun(kind: ChatProviderKind | undefined): boolean {
-  return kind === "codex-cli" || kind === "claude-code";
+  return isCloudCliKind(kind);
 }
 
 export { WORKFLOW_MANAGER_ROLE_ID };

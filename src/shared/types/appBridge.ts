@@ -40,7 +40,7 @@ import type { SubagentDefaultUpdate, UpdateChatSubagentProvidersRequest, UpdateC
 import type { ChatSearchRequest, ChatSearchResponse } from "./chatSearch";
 import type { CliImportListResult, CliImportRequest, CliImportResult } from "./cliImport";
 import type {
-  CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, CloudRunWorkerSetupProgress,
+  CloudCliKind, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, CloudRunWorkerSetupProgress,
   CloudRunWorkerTestResult
 } from "./cloudRuns";
 import type {
@@ -112,7 +112,7 @@ export interface AppBridge {
   diagnoseCloudRunWorker(request?: CloudRunWorkerSettings): Promise<CloudRunWorkerDoctorReport>;
   /** `signIn`: sign in only this provider; without it every enabled
    *  provider must be signed in, as before. */
-  setupCloudRunWorker(request?: CloudRunWorkerSettings, options?: { signIn?: "codex-cli" | "claude-code" | "none" }): Promise<CloudRunWorkerDoctorReport>;
+  setupCloudRunWorker(request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }): Promise<CloudRunWorkerDoctorReport>;
   getCloudRunSetupProgress(): Promise<CloudRunWorkerSetupProgress | null>;
   submitCloudRunAuthCode(request: { requestId: string; code: string }): Promise<void>;
   cancelCloudRunAuth(requestId: string): Promise<void>;

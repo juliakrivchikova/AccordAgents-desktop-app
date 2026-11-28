@@ -14,6 +14,7 @@ const STEP_LABEL: Record<AwsSetupStep["id"], string> = {
   "tools": "Tools the agents use",
   "sign-in-codex": "Sign in to Codex",
   "sign-in-claude": "Sign in to Claude Code",
+  "sign-in-grok": "Sign in to Grok",
   "program": "Cloud program"
 };
 /** A start, setup or change the User can follow step by step. A size
@@ -137,7 +138,7 @@ function StepMark(props: { state: AwsSetupStep["state"] }): JSX.Element {
 function stepDetail(step: AwsSetupStep): string | undefined {
   if (step.state === "pending") return undefined;
   if (step.state === "skipped" && step.id.startsWith("sign-in-")) {
-    const name = step.id === "sign-in-codex" ? "Codex" : "Claude Code";
+    const name = step.id === "sign-in-codex" ? "Codex" : step.id === "sign-in-grok" ? "Grok" : "Claude Code";
     return `${step.detail ?? "Not signed in."} Sign in later from Setup on the AWS page; until then ${name} members cannot run in the cloud.`;
   }
   return step.detail;
@@ -145,13 +146,13 @@ function stepDetail(step: AwsSetupStep): string | undefined {
 
 function signInFor(step: AwsSetupStep, operation: AwsWorkerOperationSnapshot): boolean {
   if (!operation.authRequestId) return false;
-  return step.id === (operation.authProvider === "claude-code" ? "sign-in-claude" : "sign-in-codex");
+  return step.id === (operation.authProvider === "claude-code" ? "sign-in-claude" : operation.authProvider === "grok-cli" ? "sign-in-grok" : "sign-in-codex");
 }
 
 /**
- * The provider's own sign-in, in its row: Codex shows a one-time code to
- * enter on its page; Claude Code approves in the browser and gives a code to
- * paste back. Skip ends it; the setup goes on without that agent.
+ * The provider's own sign-in, in its row: Codex and Grok show a one-time
+ * code to enter on their page; Claude Code approves in the browser and gives
+ * a code to paste back. Skip ends it; the setup goes on without that agent.
  */
 function SignInPanel(props: { operation: AwsWorkerOperationSnapshot }): JSX.Element {
   const { operation } = props;
@@ -202,7 +203,7 @@ function SignInPanel(props: { operation: AwsWorkerOperationSnapshot }): JSX.Elem
         </>
       ) : operation.authCode ? (
         <>
-          <div className="gen-aws-step-detail">The same sign-in as codex login: open the sign-in page and enter this code there.</div>
+          <div className="gen-aws-step-detail">The same sign-in as {operation.authProvider === "grok-cli" ? "grok login" : "codex login"}: open the sign-in page and enter this code there.</div>
           <div className="gen-aws-code">
             <code data-testid="aws-setup-sign-in-code">{operation.authCode}</code>
             <CopyButton text={operation.authCode} label="Copy sign-in code" />

@@ -5,6 +5,8 @@ import { AwsDialog, AwsWaiting } from "./aws-dialog";
 import { cleanError } from "./aws-shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Delayed } from "@/components/ui/delayed";
+import type { CloudCliKind } from "../../../shared/types";
+import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 
 /** A provider sign-in the instance is waiting on, as setup reports it. */
 export interface AwsSignInRequest {
@@ -15,21 +17,25 @@ export interface AwsSignInRequest {
   message?: string;
 }
 
+const CLI_NAME: Record<CloudCliKind, string> = { "codex-cli": "Codex", "claude-code": "Claude Code", "grok-cli": "Grok" };
+
 /**
  * Signing a provider in on the instance, the way its own CLI does it: Codex
- * shows a one-time code to enter on its page (codex login --device-auth);
- * Claude Code approves in the browser and gives a code to paste back (/login).
- * Before the instance has asked for anything the dialog says it is preparing.
+ * and Grok show a one-time code to enter on their page (`codex login
+ * --device-auth`, `grok login --device-auth`); Claude Code approves in the
+ * browser and gives a code to paste back (/login). Before the instance has
+ * asked for anything the dialog says it is preparing.
  */
 export function AwsSignInDialog(props: {
   open: boolean;
-  provider: "codex-cli" | "claude-code";
+  provider: CloudCliKind;
   request?: AwsSignInRequest;
   onClose: () => void;
 }): JSX.Element {
   const request = props.request?.authUrl ? props.request : undefined;
-  const provider = request?.authProvider === "claude-code" ? "claude-code" : request ? "codex-cli" : props.provider;
-  const name = provider === "claude-code" ? "Claude Code" : "Codex";
+  const provider: CloudCliKind = !request ? props.provider : isCloudCliKind(request.authProvider) ? request.authProvider : "codex-cli";
+  const name = CLI_NAME[provider];
+  const deviceCode = provider !== "claude-code";
   const [code, setCode] = useState("");
   const [phase, setPhase] = useState<"input" | "submitting" | "submitted">("input");
   const [error, setError] = useState<string>();
@@ -68,7 +74,7 @@ export function AwsSignInDialog(props: {
 
   const waiting = !request
     ? <AwsWaiting>{props.request?.message ?? "Preparing the sign-in on the instance…"}</AwsWaiting>
-    : provider === "codex-cli" || phase === "submitted"
+    : deviceCode || phase === "submitted"
       ? <AwsWaiting>Waiting for {name} to confirm…</AwsWaiting>
       : undefined;
   return (
@@ -78,7 +84,7 @@ export function AwsSignInDialog(props: {
       testId="aws-sign-in-dialog"
       description={provider === "claude-code"
         ? "The same sign-in as /login in Claude Code. Open the sign-in page, approve access, then paste the code Claude shows."
-        : "The same sign-in as codex login. Copy the one-time code, open the sign-in page and enter the code there."}
+        : `The same sign-in as ${provider === "grok-cli" ? "grok login" : "codex login"}. Copy the one-time code, open the sign-in page and enter the code there.`}
       note={waiting}
       dismissible={false}
       onClose={() => void close()}
@@ -93,7 +99,7 @@ export function AwsSignInDialog(props: {
         <Button type="button" size="sm" data-testid="aws-sign-in-open" disabled={!request} onClick={() => void open()}>Open sign-in page</Button>
       </>}
     >
-      {provider === "codex-cli" ? (
+      {deviceCode ? (
         request?.authCode ? (
           <div className="gen-aws-code">
             <code data-testid="aws-sign-in-code">{request.authCode}</code>

@@ -86,11 +86,15 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
     prepareProvider: async (worker, provider, record, progress) => {
       if (!worker.host) throw new Error("AWS did not return an address for this instance.");
       const scopedWorker = { ...worker, workerRoot: record.installRoot };
+      // Grok's own XAI_API_KEY among the variables members get signs it in
+      // there, as it does on this computer: grok is installed, no sign-in asked.
+      const keyed = provider === "grok-cli" && (await desktopApp.settingsService.listAgentEnvironmentVariables())
+        .some((variable) => variable.key === "XAI_API_KEY" && variable.enabled);
       const options = { requiredProviderKind: provider, profileHome: record.profileHome, maintenance: {
         runtimePath: `${record.installRoot}/current/accordagents-machine.cjs`,
         userDataDir: record.userDataDir,
         capabilityPath: `${record.installRoot}/current/maintenance-v1`
-      } };
+      }, ...(keyed ? { signIn: "optional" as const, offerSignIn: [] } : {}) };
       progress({ message: "Checking the provider on your cloud machine…" });
       let report = await desktopApp.cloudRunDoctorService.diagnose(scopedWorker, options);
       if (!report.ok) report = await desktopApp.cloudRunDoctorService.setup(scopedWorker, progress, options);

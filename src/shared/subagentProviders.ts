@@ -31,9 +31,8 @@ export interface SubagentListInput {
 
 /** Whether a CLI can be one of the chat's agents where its members run. */
 function runsThere(kind: ChatProviderKind, input: Pick<SubagentListInput, "ready" | "cloudRun">): boolean {
-  // Antigravity does not run on Cloud run; Grok not yet (its machine setup
-  // installs no grok).
-  return input.ready.includes(kind) && !(input.cloudRun && (kind === "gemini-cli" || kind === "grok-cli"));
+  // Antigravity does not run on Cloud run.
+  return input.ready.includes(kind) && !(input.cloudRun && kind === "gemini-cli");
 }
 
 /** The chat's Agents list, in the CLIs' display order, with each one's model and effort. */

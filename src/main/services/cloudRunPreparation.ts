@@ -4,7 +4,7 @@ import type { MachineRecord } from "../../shared/machineLink";
 import type { MachineInstallRecord, MachineInstallRequest, MachineInstallResult, MachineInstallSnapshot, MachineMirrorBootstrapResult } from "../../shared/machineInstall";
 import { MACHINE_RECOVERY_OPERATION_PREFIX } from "../../shared/machineInstall";
 import { MACHINE_RECOVERY_AFTER_MS } from "./machineRecovery";
-import type { CloudRunPreparationProgress, CloudRunPreparationState, PrepareCloudRunRequest, PrepareCloudRunResult } from "../../shared/cloudRunPreparation";
+import { isCloudCliKind, type CloudRunPreparationProgress, type CloudRunPreparationState, type PrepareCloudRunRequest, type PrepareCloudRunResult } from "../../shared/cloudRunPreparation";
 
 interface Options {
   onProgress?(snapshot: CloudRunPreparationState): void;
@@ -243,7 +243,7 @@ export class CloudRunPreparationService {
    *  instance is started and waited for; selecting Cloud leaves it as it is. */
   async prepare(request: PrepareCloudRunRequest, progress: (snapshot: CloudRunPreparationProgress) => void,
     options: { startStopped?: boolean } = {}): Promise<PrepareCloudRunResult> {
-    if (typeof request?.operationId !== "string" || !request.operationId.trim() || (request.provider !== "codex-cli" && request.provider !== "claude-code")) {
+    if (typeof request?.operationId !== "string" || !request.operationId.trim() || !isCloudCliKind(request.provider)) {
       throw new Error("Choose a supported provider before preparing Cloud run.");
     }
     request = { ...request };

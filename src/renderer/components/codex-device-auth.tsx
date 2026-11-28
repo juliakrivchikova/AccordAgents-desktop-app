@@ -3,12 +3,13 @@ import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import { writeClipboardText, type ClipboardWriteResult } from "../../shared/clipboard";
 import { IconButton } from "./primitives";
 
-export function CodexDeviceAuth(props: { authUrl: string; authCode?: string }): JSX.Element {
+/** A device-code sign-in on a machine: Codex's, or Grok's (`name`). */
+export function CodexDeviceAuth(props: { authUrl: string; authCode?: string; name?: "Codex" | "Grok" }): JSX.Element {
   // A new challenge must not inherit feedback from the previous code.
-  return <DeviceAuthChallenge key={`${props.authUrl}:${props.authCode ?? ""}`} {...props} />;
+  return <DeviceAuthChallenge key={`${props.authUrl}:${props.authCode ?? ""}`} {...props} name={props.name ?? "Codex"} />;
 }
 
-function DeviceAuthChallenge({ authUrl, authCode }: { authUrl: string; authCode?: string }): JSX.Element {
+function DeviceAuthChallenge({ authUrl, authCode, name }: { authUrl: string; authCode?: string; name: "Codex" | "Grok" }): JSX.Element {
   const [copyResult, setCopyResult] = useState<ClipboardWriteResult>();
   const [copying, setCopying] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
@@ -24,8 +25,8 @@ function DeviceAuthChallenge({ authUrl, authCode }: { authUrl: string; authCode?
     catch { setOpenFailed(true); }
   };
   return (
-    <section className="provider-device-auth" aria-label="Codex sign-in" data-testid="cloud-run-device-auth">
-      <strong>Sign in to Codex</strong>
+    <section className="provider-device-auth" aria-label={`${name} sign-in`} data-testid="cloud-run-device-auth">
+      <strong>Sign in to {name}</strong>
       <p>{authCode ? "Copy this one-time code, then enter it on the sign-in page." : "Waiting for a one-time code…"}</p>
       {authCode ? (
         <div className="provider-device-auth-code-row">
@@ -36,7 +37,7 @@ function DeviceAuthChallenge({ authUrl, authCode }: { authUrl: string; authCode?
         </div>
       ) : null}
       {copyResult === "failed" ? <p className="provider-device-auth-error" role="alert">Could not copy. Select the code and copy it manually.</p> : null}
-      <button type="button" className="provider-device-auth-open" onClick={() => void open()}>Open Codex sign-in</button>
+      <button type="button" className="provider-device-auth-open" onClick={() => void open()}>Open {name} sign-in</button>
       {openFailed ? <p className="provider-device-auth-error" role="alert">Could not open the sign-in page: {authUrl}</p> : null}
     </section>
   );

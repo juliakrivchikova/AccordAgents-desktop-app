@@ -1,3 +1,5 @@
+import type { CloudCliKind } from "./types";
+
 /**
  * Machine install and upgrade contract (machines transport, work item 2:
  * "install/upgrade through doctor/setup, enrollment").
@@ -106,7 +108,7 @@ export interface MachineInstallSnapshot {
    *  verification URL and code the User approves. */
   authUrl?: string;
   authCode?: string;
-  authProvider?: "codex-cli" | "claude-code";
+  authProvider?: CloudCliKind;
   authRequestId?: string;
   /** Conditions that do not stop the install (for example: the runtime will
    *  not survive logout because lingering could not be enabled). */
@@ -138,7 +140,7 @@ export interface MachineInstallRequest {
   machineName?: string;
   /** The provider the members on this machine will use. Its sign-in is
    *  required and is performed on the machine. */
-  requiredProvider?: "codex-cli" | "claude-code";
+  requiredProvider?: CloudCliKind;
 }
 
 export interface MachineUpgradeRequest extends MachineInstallRequest {

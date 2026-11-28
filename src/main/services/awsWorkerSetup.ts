@@ -7,6 +7,7 @@ import type {
   AwsWorkerStartResult,
   AwsWorkerStatus,
   ChatProviderKind,
+  CloudCliKind,
   CloudRunWorkerSetupProgress
 } from "../../shared/types";
 import { enabledCloudProviders, type CloudRunDoctorService } from "./cloudRunDoctor";
@@ -25,11 +26,19 @@ export interface AwsCloudProgram {
   ready?(): Promise<void>;
 }
 
-const SIGN_IN_STEP: Record<"codex-cli" | "claude-code", AwsSetupStepId> = {
+const SIGN_IN_STEP: Record<CloudCliKind, AwsSetupStepId> = {
   "codex-cli": "sign-in-codex",
-  "claude-code": "sign-in-claude"
+  "claude-code": "sign-in-claude",
+  "grok-cli": "sign-in-grok"
 };
-const PROVIDER_NAME: Record<"codex-cli" | "claude-code", string> = { "codex-cli": "Codex", "claude-code": "Claude Code" };
+const PROVIDER_NAME: Record<CloudCliKind, string> = { "codex-cli": "Codex", "claude-code": "Claude Code", "grok-cli": "Grok" };
+/** Each sign-in's stage in the doctor's progress, and its check. */
+const SIGN_IN_STAGE: Record<CloudCliKind, "codex-auth" | "claude-auth" | "grok-auth"> = {
+  "codex-cli": "codex-auth",
+  "claude-code": "claude-auth",
+  "grok-cli": "grok-auth"
+};
+const SIGN_IN_ORDER: readonly CloudCliKind[] = ["codex-cli", "claude-code", "grok-cli"];
 
 export class AwsWorkerSetupService {
   private active: Promise<AwsWorkerStartResult> | undefined;
@@ -200,12 +209,11 @@ export class AwsWorkerSetupService {
       // in (each one can be skipped) and installs the cloud program; a later
       // start only checks the tools, and leaves the program to its updates.
       const onboarding = Boolean(this.program) && !(await this.program!.installed(prepared.info.instanceId));
-      const enabled = enabledCloudProviders((await this.settings.getPublicSettings()).providers)
-        .filter((kind): kind is "codex-cli" | "claude-code" => kind === "codex-cli" || kind === "claude-code");
+      const enabled = enabledCloudProviders((await this.settings.getPublicSettings()).providers);
       // A retry of the same setup does not ask again for a sign-in the User skipped.
       const skippedBefore = new Map((previous?.operationId === request.operationId ? previous.setupSteps ?? [] : [])
         .filter((step) => step.state === "skipped").map((step) => [step.id, step.detail] as const));
-      const signIns = onboarding ? (["codex-cli", "claude-code"] as const).filter((kind) => enabled.includes(kind)) : [];
+      const signIns = onboarding ? SIGN_IN_ORDER.filter((kind) => enabled.includes(kind)) : [];
       setStep("instance", "done", `${prepared.actualSpec.instanceType} · ${prepared.actualSpec.rootVolumeSizeGb} GiB disk · ${prepared.handle.region}`);
       steps = [
         ...(steps ?? []),
@@ -221,8 +229,8 @@ export class AwsWorkerSetupService {
       const signInOutcome = new Map<AwsSetupStepId, { outcome: NonNullable<CloudRunWorkerSetupProgress["signInOutcome"]>; message: string }>();
       const signInEnded = (id: AwsSetupStepId): AwsSetupStep["state"] => signInOutcome.get(id)?.outcome === "completed" ? "done" : "skipped";
       const doctorProgress = (progress: CloudRunWorkerSetupProgress): Promise<unknown> => {
-        const stepId: AwsSetupStepId = progress.stage === "codex-auth" ? "sign-in-codex"
-          : progress.stage === "claude-auth" ? "sign-in-claude" : "tools";
+        const signingIn = SIGN_IN_ORDER.find((kind) => SIGN_IN_STAGE[kind] === progress.stage);
+        const stepId: AwsSetupStepId = signingIn ? SIGN_IN_STEP[signingIn] : "tools";
         if (stepId !== "tools" && progress.signInOutcome) signInOutcome.set(stepId, { outcome: progress.signInOutcome, message: progress.message });
         const current = currentStep();
         const order = (id: AwsSetupStepId | undefined): number => steps?.findIndex((step) => step.id === id) ?? -1;
@@ -261,7 +269,7 @@ export class AwsWorkerSetupService {
           const step = steps?.find((item) => item.id === id);
           const ranNow = signInOutcome.has(id) || step?.state === "current";
           if (!ranNow && !reached) continue;
-          const check = report.checks.find((item) => item.id === (kind === "codex-cli" ? "codex-auth" : "claude-auth"));
+          const check = report.checks.find((item) => item.id === SIGN_IN_STAGE[kind]);
           const signedIn = check ? check.status === "pass" : signInEnded(id) === "done";
           if (signedIn) setStep(id, "done", "Signed in.");
           else if (!ranNow && step?.state === "skipped") continue;
@@ -356,10 +364,11 @@ export class AwsWorkerSetupService {
 
 /** Ready, and what is left for later, in one sentence. */
 function readyMessage(steps: AwsSetupStep[] | undefined): string {
-  const notSignedIn = (steps ?? []).filter((step) => step.state === "skipped" && step.id.startsWith("sign-in-"))
-    .map((step) => step.id === "sign-in-codex" ? PROVIDER_NAME["codex-cli"] : PROVIDER_NAME["claude-code"]);
+  const notSignedIn = SIGN_IN_ORDER.filter((kind) => (steps ?? []).some((step) => step.id === SIGN_IN_STEP[kind] && step.state === "skipped"))
+    .map((kind) => PROVIDER_NAME[kind]);
   if (!notSignedIn.length) return "Ready.";
-  return `Ready. ${notSignedIn.join(" and ")} ${notSignedIn.length === 1 ? "is" : "are"} not signed in; sign in from Setup on this page when you need ${notSignedIn.length === 1 ? "it" : "them"}.`;
+  const names = notSignedIn.length === 1 ? notSignedIn[0] : `${notSignedIn.slice(0, -1).join(", ")} and ${notSignedIn[notSignedIn.length - 1]}`;
+  return `Ready. ${names} ${notSignedIn.length === 1 ? "is" : "are"} not signed in; sign in from Setup on this page when you need ${notSignedIn.length === 1 ? "it" : "them"}.`;
 }
 
 function mismatchMessage(prepared: PreparedAwsWorker): string {

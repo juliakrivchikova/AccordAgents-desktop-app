@@ -497,7 +497,7 @@ function subagentRefusal(
   if (subagentRemovedInChat(chatSubagentProvidersOf(conversation.metadata), kind)) {
     return refuse("provider_not_in_chat", `User took ${label} out of this chat's Agents list.${listed} Give the task to one of them, or ask User to add ${label} back in the chat's side panel.`);
   }
-  if (cloudRun && (kind === "gemini-cli" || kind === "grok-cli")) {
+  if (cloudRun && kind === "gemini-cli") {
     return refuse("provider_unavailable", `${label} does not run on Cloud run, where this chat's members run.${listed}`);
   }
   const reason = agentReadinessReason(readinessForProvider(kind, agents, settings.providers ?? []), label) ?? `${label} is not ready here.`;

@@ -5,8 +5,9 @@ import { AwsInstanceDiskService } from "../../services/awsInstanceDisk";
 import { ipcMain } from "electron";
 import type {
   AwsDiskChosenWork, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, ConnectAwsWorkerRequest,
-  AwsWorkerStartRequest, AwsDiskCleanCategory, SetAwsAutoStopRequest
+  AwsWorkerStartRequest, AwsDiskCleanCategory, SetAwsAutoStopRequest, CloudCliKind
 } from "../../../shared/types";
+import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 import { isMachineInstallTerminalPhase } from "../../../shared/machineInstall";
 import { enabledCloudProviders } from "../../services/cloudRunDoctor";
 import { inspectCloudMachine, machineListResult, testCloudRunWorker, withCloudRunWorker } from "../machineRequests";
@@ -39,13 +40,13 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
     }
   });
 
-  ipcMain.handle("cloud-runs:setup-worker", (_event, request?: CloudRunWorkerSettings, options?: { signIn?: "codex-cli" | "claude-code" | "none" }) =>
+  ipcMain.handle("cloud-runs:setup-worker", (_event, request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }) =>
     desktopApp.cloudRunSetupSession.run(request, async publish => {
       const settings = await desktopApp.settingsService.getPublicSettings();
       const managedAws = !request && settings.cloudRuns.mode === "aws";
       // Sign in… on one provider signs in that one; Install or Fix signs in
       // nobody; the others stay as they are.
-      const signIn = options?.signIn === "codex-cli" || options?.signIn === "claude-code" ? options.signIn : undefined;
+      const signIn = isCloudCliKind(options?.signIn) ? options.signIn : undefined;
       return withCloudRunWorker(desktopApp, request, worker => desktopApp.cloudRunDoctorService.setup(worker, publish, {
         requirePersistentStorage: managedAws,
         requiredProviderKinds: enabledCloudProviders(settings.providers),

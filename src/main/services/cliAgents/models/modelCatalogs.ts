@@ -25,6 +25,7 @@ import { asRecord, stringField } from "../runs/records";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
 import { grokModelCatalog, readGrokStartAccess } from "../grok/grokModels";
+import { grokCommandEnv } from "../grok/grokExecutable";
 
 const MODEL_CATALOG_CACHE_MS = 5 * 60_000;
 const MODEL_CATALOG_TIMEOUT_MS = 12_000;
@@ -394,7 +395,7 @@ export class ModelCatalogs {
   private async listGrokModelCatalog(fetchedAt: string): Promise<ProviderModelCatalog> {
     await ensureLoginShellEnvPrimed();
     const env = commandEnvironment({ GROK_DISABLE_AUTOUPDATER: "1" });
-    const grokExecutable = await resolveCommandPath("grok", env);
+    const grokExecutable = await resolveCommandPath("grok", grokCommandEnv(env));
     const result = await runCommand(grokExecutable, ["models"], { timeoutMs: MODEL_CATALOG_TIMEOUT_MS, env });
     return grokModelCatalog(`${result.stdout}\n${result.stderr}`, fetchedAt, await readGrokStartAccess(env));
   }
