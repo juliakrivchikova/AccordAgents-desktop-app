@@ -38,11 +38,11 @@ export interface MachineInstallStore {
  *  and a worker cannot drift apart, and so provider credentials are never
  *  copied from this desktop: `setup` performs a native device-auth login. */
 export interface MachineDoctor {
-  diagnose(settings: CloudRunWorkerSettings, options?: { requiredProviderKinds?: CloudCliKind[]; maintenance?: MachineMaintenanceTarget; profileHome?: string }): Promise<CloudRunWorkerDoctorReport>;
+  diagnose(settings: CloudRunWorkerSettings, options?: { requiredProviderKinds?: CloudCliKind[]; signedInByKey?: CloudCliKind[]; maintenance?: MachineMaintenanceTarget; profileHome?: string }): Promise<CloudRunWorkerDoctorReport>;
   setup(
     settings: CloudRunWorkerSettings,
     onProgress?: (progress: CloudRunWorkerSetupProgress) => void,
-    options?: { requiredProviderKinds?: CloudCliKind[]; maintenance?: MachineMaintenanceTarget; profileHome?: string }
+    options?: { requiredProviderKinds?: CloudCliKind[]; signedInByKey?: CloudCliKind[]; maintenance?: MachineMaintenanceTarget; profileHome?: string }
   ): Promise<CloudRunWorkerDoctorReport>;
 }
 

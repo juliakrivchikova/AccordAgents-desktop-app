@@ -70,6 +70,10 @@ interface CloudRunDoctorOptions {
    */
   signIn?: "required" | "optional";
   offerSignIn?: ChatProviderKind[];
+  /** CLIs a key among the variables members get signs in on the machine
+   *  (Grok's own XAI_API_KEY, `providersSignedInByKey`), as it does on this
+   *  computer: their sign-in counts as done and is never asked for. */
+  signedInByKey?: CloudCliKind[];
   maintenance?: MachineMaintenanceTarget;
   profileHome?: string;
 }
@@ -141,7 +145,7 @@ export class CloudRunDoctorService {
     try {
       output = await this.sshExec({
         worker,
-        command: probeScript(worker),
+        command: probeScript(worker, grokWanted(options)),
         timeoutMs: PROBE_TIMEOUT_MS,
         retryAttempts: 1
       });
@@ -257,9 +261,6 @@ export class CloudRunDoctorService {
     if (signInWanted("codex-cli", "codex-auth") && (!failing("codex") || hasSudo)) {
       await this.runDeviceAuth(worker, progress, "codex-cli");
     }
-    if (signInWanted("grok-cli", "grok-auth") && (!failing("grok") || blocking("grok"))) {
-      await this.runDeviceAuth(worker, progress, "grok-cli");
-    }
     if (signInWanted("claude-code", "claude-auth") && (!failing("claude") || hasSudo)) {
       try {
         await this.claudeAuth.run(worker, value => progress(value.stage, value.message, value));
@@ -275,6 +276,10 @@ export class CloudRunDoctorService {
         const reason = detail.replace(/\s*Start setup again[^.]*\./i, "").trim();
         await progress("claude-auth", skipped ? "Claude Code sign-in skipped." : reason || "Claude Code sign-in did not complete.", { signInOutcome: skipped ? "skipped" : "failed" });
       }
+    }
+    // In the order the AWS setup lists its sign-ins: Codex, Claude Code, Grok.
+    if (signInWanted("grok-cli", "grok-auth") && (!failing("grok") || blocking("grok"))) {
+      await this.runDeviceAuth(worker, progress, "grok-cli");
     }
 
     await progress("diagnose", "Checking the instance again…");
@@ -410,8 +415,11 @@ function workerTarget(settings: CloudRunWorkerSettings, maintenance?: MachineMai
   return normalized.host ? { ...normalized, host: normalized.host, maintenance, profileHome } : undefined;
 }
 
-// One SSH round-trip probing everything; each line is `key=value`.
-function probeScript(worker: RemoteRunWorkerTarget): string {
+// One SSH round-trip probing everything; each line is `key=value`. Grok is
+// probed only where a Grok member needs it or its sign-in is offered, beside
+// the rest rather than after it: `grok models` asks x.ai, as the Codex probe
+// asks OpenAI, and the two waits must not add up against PROBE_TIMEOUT_MS.
+function probeScript(worker: RemoteRunWorkerTarget, includeGrok = false): string {
   const codexPath = worker.codexPath?.trim() || "codex";
   const claudePath = worker.claudePath?.trim() || "claude";
   const workerRoot = worker.workerRoot?.trim() || "~/.accordagents/remote-runs";
@@ -421,6 +429,7 @@ function probeScript(worker: RemoteRunWorkerTarget): string {
       ? '"$HOME"'
       : `"$HOME"/${shellQuotePosix(workerRoot.replace(/^~\//, ""))}`;
   return [
+    ...(includeGrok ? [`grok_probe="$(mktemp 2>/dev/null)" && { ( ${grokProbeShell()} ) > "$grok_probe" 2>/dev/null & grok_probe_pid=$!; }`] : []),
     "have() { command -v \"$2\" >/dev/null 2>&1 && printf '%s=ok\\n' \"$1\" || printf '%s=missing\\n' \"$1\"; }",
     "have rsync rsync",
     "have git git",
@@ -445,8 +454,19 @@ function probeScript(worker: RemoteRunWorkerTarget): string {
     `is_ebs_path() { source="$(findmnt -n -o SOURCE -T "$1" 2>/dev/null)"; [ -n "$source" ] || return 1; device="$(readlink -f "$source" 2>/dev/null || printf '%s' "$source")"; lsblk -s -n -o SERIAL "$device" 2>/dev/null | tr -d '-' | grep -Eq '^vol[0-9a-fA-F]+'; }; worker_root=${workerRootExpression}; codex_home="\${CODEX_HOME:-$HOME/.codex}"; mkdir -p "$worker_root" "$codex_home"; worker_mount="$(findmnt -n -o SOURCE,FSTYPE -T "$worker_root" 2>/dev/null | head -c 200)"; codex_mount="$(findmnt -n -o SOURCE,FSTYPE -T "$codex_home" 2>/dev/null | head -c 200)"; if is_ebs_path "$worker_root" && is_ebs_path "$codex_home"; then printf 'persistent-storage=ok\\n'; else printf 'persistent-storage=missing\\n'; fi; printf 'storage-detail=%s | %s\\n' "$worker_mount" "$codex_mount"`,
     codexAuthProbeShell(codexPath),
     `${shellQuotePosix(claudePath)} auth status 2>/dev/null | grep -Eq '"loggedIn"[[:space:]]*:[[:space:]]*true' && printf 'claude-auth=ok\\n' || printf 'claude-auth=missing\\n'`,
-    grokProbeShell()
+    ...(includeGrok ? [`if [ -n "\${grok_probe_pid:-}" ]; then wait "$grok_probe_pid" 2>/dev/null; cat "$grok_probe" 2>/dev/null; fi; rm -f "\${grok_probe:-}"`] : [])
   ].join("; ");
+}
+
+/** Whether these checks are for a Grok member, or offer Grok's sign-in. */
+function grokWanted(options: CloudRunDoctorOptions): boolean {
+  return requiredChecksForOptions(options).has("grok") || Boolean(options.offerSignIn?.includes("grok-cli"));
+}
+
+/** The CLIs the members' variables sign in on a machine: Grok with its own
+ *  XAI_API_KEY (`classifyGrokAuth` counts it on this computer too). */
+export function providersSignedInByKey(variables: ReadonlyArray<{ key: string; enabled: boolean }>): CloudCliKind[] {
+  return variables.some((variable) => variable.key === "XAI_API_KEY" && variable.enabled) ? ["grok-cli"] : [];
 }
 
 /** Grok's own installer (x.ai/cli/install.sh), the way its docs install it.
@@ -559,7 +579,8 @@ function parseProbeOutput(output: string, options: CloudRunDoctorOptions): Cloud
   checks.push(tool("sqlite3", true, "Needed for cloud-side Electron QA; the app fails to start without the sqlite3 CLI."));
   checks.push(tool("codex", true, "The remote agent runtime."));
   checks.push(tool("claude", true, "Needed to run Claude Code participants on the worker."));
-  checks.push(tool("grok", true, "Needed to run Grok participants on the worker."));
+  const grok = grokWanted(options);
+  if (grok) checks.push(tool("grok", true, "Needed to run Grok participants on the worker."));
   checks.push({
     id: "persistent-storage",
     label: CHECK_LABELS["persistent-storage"],
@@ -606,11 +627,12 @@ function parseProbeOutput(output: string, options: CloudRunDoctorOptions): Cloud
       : "Claude Code is not signed in. Set up the worker to sign in through your browser.",
     fixable: true
   });
-  checks.push({
+  const grokKeyed = Boolean(options.signedInByKey?.includes("grok-cli"));
+  if (grok) checks.push({
     id: "grok-auth",
     label: CHECK_LABELS["grok-auth"],
-    status: values.get("grok-auth") === "ok" ? "pass" : requiredChecks.has("grok-auth") ? "fail" : "warn",
-    detail: values.get("grok-auth") === "ok" ? undefined : "Grok is not signed in on the worker.",
+    status: values.get("grok-auth") === "ok" || grokKeyed ? "pass" : requiredChecks.has("grok-auth") ? "fail" : "warn",
+    detail: values.get("grok-auth") === "ok" ? undefined : grokKeyed ? "Signed in with XAI_API_KEY from the members' variables." : "Grok is not signed in on the worker.",
     fixable: true
   });
   return checks;

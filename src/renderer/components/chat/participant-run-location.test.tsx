@@ -84,6 +84,24 @@ test("choosing an already enrolled AWS machine still checks the selected provide
   view.unmount();
 });
 
+test("a Grok member can run on Cloud: the choice is saved and its machine prepared for Grok; Antigravity has no Cloud", async () => {
+  const prepared: unknown[] = [];
+  bridge(async () => { prepared.push("prepared"); return { machine: { id: "cloud", name: "Cloud", awsInstanceId: "i-abc" } }; });
+  const original = window.consensus.prepareCloudRun;
+  (window.consensus as { prepareCloudRun: AppBridge["prepareCloudRun"] }).prepareCloudRun = async (request) => { prepared.push(request.provider); return original(request); };
+  const changes: unknown[] = [];
+  let view!: ReactTestRenderer;
+  await act(async () => { view = create(<ParticipantRunLocation kind="grok-cli" onChange={patch => changes.push(patch)} />); });
+  assert.ok(runOn(view).props.options.some((option: { value: string }) => option.value === "cloud"));
+  await act(async () => { runOn(view).props.onValueChange("cloud"); });
+  assert.deepEqual(changes, [{ homeMachineId: undefined, cloudRun: {}, remoteExecution: "local" }]);
+  assert.deepEqual(prepared, ["grok-cli", "prepared"]);
+  view.unmount();
+  await act(async () => { view = create(<ParticipantRunLocation kind="gemini-cli" onChange={() => undefined} />); });
+  assert.equal(runOn(view).props.options.some((option: { value: string }) => option.value === "cloud"), false);
+  view.unmount();
+});
+
 test("editing another runtime setting preserves the locked home machine", async () => {
   bridge(); const changes: any[] = [];
   let view!: ReactTestRenderer;

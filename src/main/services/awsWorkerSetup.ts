@@ -10,7 +10,7 @@ import type {
   CloudCliKind,
   CloudRunWorkerSetupProgress
 } from "../../shared/types";
-import { enabledCloudProviders, type CloudRunDoctorService } from "./cloudRunDoctor";
+import { enabledCloudProviders, providersSignedInByKey, type CloudRunDoctorService } from "./cloudRunDoctor";
 import { awsAuthorizationErrorDetails, isAwsAuthorizationError } from "./awsEc2Client";
 import type { CloudRunAwsService, PreparedAwsWorker } from "./cloudRunAws";
 import type { SettingsService } from "./settings";
@@ -257,7 +257,8 @@ export class AwsWorkerSetupService {
       const report = await this.doctor.setup(worker, doctorProgress, {
         requiredProviderKinds: enabled,
         signIn: "optional",
-        offerSignIn
+        offerSignIn,
+        signedInByKey: providersSignedInByKey((await this.settings.listAgentEnvironmentVariables?.()) ?? [])
       });
       await progressWrites;
       // Each sign-in is what the last check found, said with how it ended.

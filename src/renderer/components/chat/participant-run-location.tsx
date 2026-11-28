@@ -62,7 +62,7 @@ export function ParticipantRunLocation(props: {
 
   function prepare(selection: CloudRunSelection): void {
     const provider = props.kind;
-    if (provider !== "codex-cli" && provider !== "claude-code") return;
+    if (!isCloudCliKind(provider)) return;
     // The main process owns this work and its latest snapshot. Closing this
     // control never cancels it or loses the saved choice; completion never
     // writes a late machine selection over a newer Local choice.
@@ -87,7 +87,7 @@ export function ParticipantRunLocation(props: {
         .catch(error => setSelectionError(error instanceof Error ? error.message : String(error)));
       return;
     }
-    if (props.kind !== "codex-cli" && props.kind !== "claude-code") return;
+    if (!isCloudCliKind(props.kind)) return;
     const selection = selectedMachine?.awsInstanceId ? { instanceId: selectedMachine.awsInstanceId } : {};
     void track(props.onChange({ homeMachineId: undefined, cloudRun: selection, remoteExecution: "local" }))
       .then(saved => { if (saved !== false) prepare(selection); })

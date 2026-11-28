@@ -141,6 +141,9 @@ export interface MachineInstallRequest {
   /** The provider the members on this machine will use. Its sign-in is
    *  required and is performed on the machine. */
   requiredProvider?: CloudCliKind;
+  /** CLIs a key among the members' variables signs in there (Grok's
+   *  XAI_API_KEY): their sign-in is not asked for. */
+  signedInByKey?: CloudCliKind[];
 }
 
 export interface MachineUpgradeRequest extends MachineInstallRequest {

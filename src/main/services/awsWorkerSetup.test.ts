@@ -119,6 +119,39 @@ test("with Grok on, the first setup installs grok with the tools and offers its 
   assert.match(result.operation.message, /Grok is not signed in/);
 });
 
+test("with Codex, Claude Code and Grok on, each sign-in comes in its own step, in the order they are listed", async () => {
+  const settings = { getPublicSettings: async () => ({ providers: [
+    { kind: "codex-cli", enabled: true, label: "Codex" }, { kind: "claude-code", enabled: true, label: "Claude" }, { kind: "grok-cli", enabled: true, label: "Grok" }
+  ] }), getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined };
+  const waitForSkip = (request: { signal?: AbortSignal; onStdout?: (chunk: string) => void }, output: string) => new Promise<string>((_resolve, reject) => {
+    if (request.signal?.aborted) { reject(new Error("cancelled")); return; }
+    request.signal?.addEventListener("abort", () => reject(new Error("cancelled")));
+    request.onStdout?.(output);
+  });
+  const doctor = new CloudRunDoctorService({ sshExec: async request => {
+    if (request.command.includes('["auth", "login"]')) return waitForSkip(request, "https://claude.com/cai/oauth/authorize?state=aws-test\n");
+    if (request.command.includes("login --device-auth")) return waitForSkip(request, "  https://accounts.x.ai/oauth2/device?user_code=TJ2T-424G\n");
+    if (!request.command.includes("have rsync")) return "";
+    return ["rsync=ok", "git=ok", "gh=ok", "java=ok", "node=ok", "codex=ok", "claude=ok", "build-essential=ok",
+      "sudo=ok", "userns=0", "git-name=Test", "git-email=test@example.com", "codex-auth=ok", "claude-auth=missing",
+      "grok=ok", "grok-auth=missing"].join("\n");
+  } });
+  const service = new AwsWorkerSetupService(RUNNING_AWS as any, doctor, settings as any, { installed: async () => false, install: async () => undefined });
+  const offered: Array<[string | undefined, string | undefined]> = [];
+  const result = await service.start({ operationId: "aws-three" }, value => {
+    if (value.authRequestId && value.authUrl && !offered.some(([, id]) => id === value.authRequestId)) {
+      offered.push([value.setupSteps?.find((step) => step.state === "current")?.id, value.authRequestId]);
+      assert.equal(value.authProvider, offered.length === 1 ? "claude-code" : "grok-cli");
+      doctor.cancelAuth(value.authRequestId);
+    }
+  });
+  assert.deepEqual(offered.map(([step]) => step), ["sign-in-claude", "sign-in-grok"]);
+  assert.deepEqual(result.operation.setupSteps?.map((step) => [step.id, step.state]), [
+    ["instance", "done"], ["tools", "done"], ["sign-in-codex", "done"], ["sign-in-claude", "skipped"], ["sign-in-grok", "skipped"], ["program", "done"]
+  ]);
+  assert.match(result.operation.message, /Claude Code and Grok are not signed in/);
+});
+
 test("a later start of the instance asks for no sign-in and leaves the installed program alone", async () => {
   const commands: string[] = [];
   const settings = { ...ALL_PROVIDERS, getAwsWorkerOperation: async () => undefined, saveAwsWorkerOperation: async () => undefined };
