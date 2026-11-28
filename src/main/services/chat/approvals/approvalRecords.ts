@@ -70,7 +70,7 @@ export function isGuardianDeniedApproval(approval: ChatAppToolApproval): boolean
 export function codexApprovalSummary(request: ChatCodexApprovalRequest): string {
   if (isGrokApprovalMethod(request.method)) {
     if (request.action === "plan") return "Grok has a plan ready for your review.";
-    return request.title ? `Grok wants to: ${request.title}` : "Grok asks for permission.";
+    return request.title ? `Grok wants to: ${request.title.replace(/`/g, "")}` : "Grok asks for permission.";
   }
   if (isCodexGuardianDeniedApprovalMethod(request.method)) {
     return request.command

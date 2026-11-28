@@ -4,6 +4,7 @@ import { MAX_DISPLAY_PATH, MAX_DISPLAY_TEXT } from "./constants";
 import { displayString } from "./display";
 import { record } from "./fields";
 import { prepared } from "./preparedApproval";
+import { grokMcpToolName } from "../cliAgents/grok/grokLaunch";
 import type { PreparedCodexApproval } from "./types";
 
 /** The plan's text kept on the card (Grok writes it to its session's plan.md). */
@@ -20,17 +21,21 @@ export function prepareGrokPermissionApproval(id: string | number, value: unknow
   if (!params) throw new Error("Grok's permission request had no parameters.");
   const toolCall = record(params.toolCall) ?? {};
   const raw = record(toolCall.rawInput) ?? {};
-  const meta = record(record(toolCall._meta)?.["x.ai/tool"]) ?? {};
   const acpKind = typeof toolCall.kind === "string" ? toolCall.kind : undefined;
-  const namespace = typeof meta.namespace === "string" ? meta.namespace : undefined;
+  // An MCP tool comes through Grok's `use_tool` as `server__tool`.
+  const mcpTool = grokMcpToolName(toolCall);
   const action: ChatCodexApprovalRequest["action"] = acpKind === "edit" || acpKind === "delete" || acpKind === "move"
     ? "fileChange"
     : acpKind === "fetch"
       ? "network"
-      : namespace && namespace !== "grok_build"
+      : mcpTool
         ? "mcpToolCall"
         : "command";
+  const mcpSplit = mcpTool ? mcpTool.indexOf("__") : -1;
   const path = displayString(raw.file_path ?? raw.path, MAX_DISPLAY_PATH);
+  // Its title already names the file ("Write `a.txt`"): the change is listed
+  // only when Grok's diff says what it is.
+  const fileChange = grokFileChange(acpKind, toolCall.content);
   const responses: Array<{ option: ChatCodexApprovalOption; response: unknown }> = [];
   for (const item of Array.isArray(params.options) ? params.options : []) {
     const option = record(item);
@@ -54,10 +59,10 @@ export function prepareGrokPermissionApproval(id: string | number, value: unknow
     command: action === "command" ? displayString(raw.command, MAX_DISPLAY_TEXT) : undefined,
     cwd: displayString(raw.current_dir, MAX_DISPLAY_PATH),
     reason: action === "command" ? displayString(raw.description, MAX_DISPLAY_TEXT) : undefined,
-    fileChanges: action === "fileChange" && path ? [{ path, change: acpKind === "delete" ? "delete" : "update" }] : undefined,
+    fileChanges: action === "fileChange" && path && fileChange !== "unknown" ? [{ path, change: fileChange }] : undefined,
     networkTarget: action === "network" ? displayString(raw.url, MAX_DISPLAY_TEXT) : undefined,
-    mcpServer: action === "mcpToolCall" ? namespace : undefined,
-    mcpToolName: action === "mcpToolCall" ? displayString(meta.name, MAX_DISPLAY_TEXT) : undefined,
+    mcpServer: mcpTool && mcpSplit > 0 ? displayString(mcpTool.slice(0, mcpSplit), MAX_DISPLAY_TEXT) : undefined,
+    mcpToolName: mcpTool ? displayString(mcpSplit > 0 ? mcpTool.slice(mcpSplit + 2) : mcpTool, MAX_DISPLAY_TEXT) : undefined,
     options: responses.map((item) => item.option)
   };
   return prepared(request, responses);
@@ -88,4 +93,13 @@ export function prepareGrokPlanApproval(id: string | number, value: unknown): Pr
     plan,
     options: options.map((item) => item.option)
   }, options);
+}
+
+/** What an edit does to its file: Grok's diff tells a new file (no old text)
+ *  from a change; without one only a delete is known. */
+function grokFileChange(acpKind: string | undefined, content: unknown): "add" | "delete" | "update" | "unknown" {
+  if (acpKind === "delete") return "delete";
+  const diff = Array.isArray(content) ? content.map(record).find((block) => block?.type === "diff") : undefined;
+  if (!diff) return "unknown";
+  return typeof diff.oldText === "string" ? "update" : "add";
 }

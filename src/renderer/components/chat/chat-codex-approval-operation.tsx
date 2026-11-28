@@ -1,11 +1,16 @@
 import type { ChatCodexApprovalRequest } from "../../../shared/types";
 import { chatCodexApprovalShowsCancel } from "./chat-codex-approval-presentation";
 
-function actionLabel(request: ChatCodexApprovalRequest): string {
+/** Grok's own name for the action ("Write `a.txt`"), its quoted parts as code. */
+function titleWithCode(title: string): JSX.Element {
+  return <>{title.split("`").map((part, index) => index % 2 === 1 ? <code key={index}>{part}</code> : part)}</>;
+}
+
+function actionLabel(request: ChatCodexApprovalRequest): string | JSX.Element {
   if (chatCodexApprovalShowsCancel(request)) return "Auto Review denied";
   if (request.action === "plan") return "Plan approval";
   // Grok names the action itself ("Write `a.txt`", "Execute `ls`").
-  if (request.title) return request.title;
+  if (request.title) return titleWithCode(request.title);
   if (request.action === "command") return "Protected command";
   if (request.action === "permissions") return "Additional permissions";
   if (request.action === "network") return "Protected network access";

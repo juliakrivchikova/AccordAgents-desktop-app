@@ -157,7 +157,7 @@ export class GrokRuns {
   ): Promise<WarmAgentEntry> {
     await ensureLoginShellEnvPrimed();
     const executable = await this.cli.cliRuns.providerExecutableForRun("grok", options);
-    const child = await this.cli.warmAgents.spawnResidentProcess(scopeKey, executable, grokLaunchArgs(kind, options), {
+    const child = await this.cli.warmAgents.spawnResidentProcess(scopeKey, executable, grokLaunchArgs(), {
       cwd: repoPath,
       env: commandEnvironment(agentRunEnv(options)),
       detached: process.platform !== "win32",

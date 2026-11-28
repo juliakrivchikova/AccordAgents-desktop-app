@@ -1,78 +1,87 @@
-import type { ChatShellPermissionRule, ConversationKind } from "../../../../shared/types";
+import type { ChatAgentPermissions, ChatShellPermissionRule, ConversationKind } from "../../../../shared/types";
 import { chatAgentModeForKind, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { agentModeForRun, permissionsForRun } from "../runs/runEnvironment";
 import type { CliAgentAppMcpOptions, CliAgentRunOptions } from "../types";
 
-/** The app's MCP server as Grok names it: its tools are `accord_agents__<tool>`
- *  in Grok's permission rules (`MCPTool(server__tool)`). */
+/** The app's MCP server as Grok names it: its tools are `accord_agents__<tool>`. */
 export const GROK_APP_MCP_SERVER = "accord_agents";
 
 /**
- * How a member's Grok Build process is started, its mode and rights in Grok's
- * own flags (grok 1.0.92). Grok has no ACP mode switch: the permission mode is
- * a launch flag, so a member whose mode or rights change gets a new process
- * that resumes the same session (the flags are part of its warm key).
- *
- * - In Grok's own mode (the sessions view's access, `cliApprovals`): Normal is
- *   `--permission-mode default`, Plan `plan`, Auto-review `auto`,
- *   Always-approve `agent --always-approve` (T3 Code's launch, MIT). What the
- *   mode would ask about comes to the User as an approval card (ACP
- *   `session/request_permission`), as Grok asks in its terminal. Deny rules
- *   stay hard stops.
- * - Without it (the app's rights): Default runs Grok's `dontAsk`, which
- *   refuses what no rule allows, with the member's rights as allow rules
- *   (Claude Code without its own mode refuses what is not granted the same
- *   way); Plan, Auto and Full Access run Grok's plan, auto and always-approve.
+ * The mode a member's Grok session runs in (grok 1.0.92). `grok agent` takes
+ * no permission flags: the TUI's `--permission-mode`, `--allow` and `--deny`
+ * do not reach it (checked: `--deny Bash` let a shell command run). Its modes
+ * come with the session instead: Always-approve is `_meta.yoloMode`,
+ * Auto-review `_meta.autoMode` (on `session/new`, `session/load` and
+ * `session/resume`), Plan is `session/set_mode plan`, and Normal is the ask
+ * mode a session starts in. The User's Shift+Tab cycle in Grok's terminal is
+ * the same four.
  */
-export function grokLaunchArgs(kind: ConversationKind, options: CliAgentRunOptions): string[] {
+export interface GrokSessionMode {
+  permission: "ask" | "auto" | "always-approve";
+  plan: boolean;
+}
+
+/**
+ * What the app answers by itself when Grok asks (ACP
+ * `session/request_permission`), since rules cannot be handed to `grok
+ * agent`: what the member may do runs as an allow rule would let it, the rest
+ * comes to the User as Grok's own prompt on a card.
+ *
+ * - In Grok's own mode (the sessions view's access, `cliApprovals`): only the
+ *   app tools pre-authorized for an Auto classifier run unasked (the rest asks,
+ *   as Claude Code's own modes do); a shell deny rule refuses where Grok asks.
+ * - Without it (the app's rights, Default): what the rights grant runs
+ *   unasked, every app tool too; what they do not grant is refused, never
+ *   asked about, as Claude Code without its own mode refuses it.
+ */
+export interface GrokPermissionPolicy {
+  ownMode: boolean;
+  permissions: ChatAgentPermissions;
+  /** App tools (without the server prefix) that run without asking. */
+  appTools: ReadonlySet<string>;
+}
+
+export function grokSessionMode(kind: ConversationKind, options: CliAgentRunOptions): GrokSessionMode {
+  const agentMode = chatAgentModeForKind("grok-cli", agentModeForRun(kind, options));
+  if (agentMode === "full-access") return { permission: "always-approve", plan: false };
+  if (agentMode === "auto") return { permission: "auto", plan: false };
+  return { permission: "ask", plan: agentMode === "plan" };
+}
+
+/** The session `_meta` that puts it in its mode. Every resume names both, so
+ *  a session left in another mode by an earlier process comes back in this one. */
+export function grokSessionMeta(mode: GrokSessionMode): Record<string, boolean> {
+  return { yoloMode: mode.permission === "always-approve", autoMode: mode.permission === "auto" };
+}
+
+export function grokPermissionPolicy(kind: ConversationKind, options: CliAgentRunOptions): GrokPermissionPolicy {
   const agentMode = chatAgentModeForKind("grok-cli", agentModeForRun(kind, options));
   const ownMode = kind === "chat" && normalizeChatAgentPermissions(options.permissions).cliApprovals === true;
   const permissions = ownMode
     ? normalizeChatAgentPermissions(options.permissions)
     : permissionsForRun("grok-cli", agentMode, options);
-  const top: string[] = [];
-  const allow: string[] = [];
-  const deny: string[] = [];
-  let alwaysApprove = false;
-  if (agentMode === "full-access") {
-    alwaysApprove = true;
-  } else if (agentMode === "plan") {
-    top.push("--permission-mode", "plan");
-  } else if (agentMode === "auto") {
-    top.push("--permission-mode", "auto");
-  } else {
-    top.push("--permission-mode", ownMode ? "default" : "dontAsk");
-  }
-  const classicDefault = !ownMode && agentMode === "default";
-  if (classicDefault) {
-    if (permissions.workspaceWrite) allow.push("Edit", "Write");
-    if (permissions.webAccess) allow.push("WebFetch");
-  }
-  if (!permissions.webAccess && !ownMode && agentMode !== "auto" && agentMode !== "full-access") {
-    top.push("--disable-web-search");
-  }
-  for (const rule of permissions.shell.rules) {
-    if (rule.action === "deny") deny.push(grokBashPermissionRule(rule));
-    else if (rule.action === "allow" && (ownMode || classicDefault) && permissions.shell.enabled) allow.push(grokBashPermissionRule(rule));
-  }
-  if (classicDefault && permissions.shell.enabled && !permissions.shell.rules.some((rule) => rule.action === "allow")) {
-    allow.push("Bash");
-  }
-  for (const toolName of grokPreauthorizedAppTools(options.appMcp, ownMode)) {
-    allow.push(`MCPTool(${GROK_APP_MCP_SERVER}__${toolName})`);
-  }
-  const ruleArgs = [
-    ...[...new Set(allow)].flatMap((rule) => ["--allow", rule]),
-    ...[...new Set(deny)].flatMap((rule) => ["--deny", rule])
-  ];
-  return alwaysApprove
-    ? [...top, ...ruleArgs, "agent", "--always-approve", "stdio"]
-    : [...top, ...ruleArgs, "agent", "stdio"];
+  return { ownMode, permissions, appTools: new Set(grokPreauthorizedAppTools(options.appMcp, ownMode)) };
+}
+
+/** `grok agent stdio`: one long-lived process per member (T3 Code's launch). */
+export function grokLaunchArgs(): string[] {
+  return ["agent", "stdio"];
+}
+
+/** What decides how the member's process runs (part of its warm key): a
+ *  change of mode or rights starts a new process that resumes the session. */
+export function grokLaunchKey(kind: ConversationKind, options: CliAgentRunOptions): string {
+  const policy = grokPermissionPolicy(kind, options);
+  return JSON.stringify({
+    mode: grokSessionMode(kind, options),
+    ownMode: policy.ownMode,
+    permissions: policy.permissions,
+    appTools: [...policy.appTools].sort()
+  });
 }
 
 /** The app tools Grok runs without asking: in its own modes only those
- *  pre-authorized for an Auto classifier (the rest asks through a card, as
- *  Claude Code's own modes do); with the app's rights every tool it has. */
+ *  pre-authorized for an Auto classifier; with the app's rights every one. */
 function grokPreauthorizedAppTools(appMcp: CliAgentAppMcpOptions | undefined, ownMode: boolean): string[] {
   if (!appMcp) return [];
   if (!ownMode) return appMcp.toolNames;
@@ -80,11 +89,81 @@ function grokPreauthorizedAppTools(appMcp: CliAgentAppMcpOptions | undefined, ow
   return appMcp.toolNames.filter((name) => preauthorized.has(name));
 }
 
-/** A shell rule in Grok's syntax. Grok matches a `Bash(...)` pattern as a
- *  prefix or a whole-command glob; `:*` is its prefix form too. */
-export function grokBashPermissionRule(rule: ChatShellPermissionRule): string {
-  const pattern = rule.pattern.trim().replace(/\)/g, "\\)");
-  return rule.match === "prefix" ? `Bash(${pattern}:*)` : `Bash(${pattern})`;
+export type GrokAutoAnswer =
+  | { decision: "allow"; what: string }
+  | { decision: "refuse"; what: string; reason: string };
+
+/**
+ * The app's own answer to one of Grok's prompts, or none when it goes to the
+ * User. Grok names the tool in its request: an MCP tool as `server__tool`
+ * (through its `use_tool`), an edit as kind `edit`/`delete`/`move`, a shell
+ * command as kind `execute` with its `command`, a fetch as kind `fetch`.
+ */
+export function grokAutoAnswer(params: Record<string, unknown>, policy: GrokPermissionPolicy): GrokAutoAnswer | undefined {
+  const toolCall = record(params.toolCall) ?? {};
+  const raw = record(toolCall.rawInput) ?? {};
+  const kind = typeof toolCall.kind === "string" ? toolCall.kind : "";
+  const mcpTool = grokMcpToolName(toolCall);
+  if (mcpTool) {
+    const prefix = `${GROK_APP_MCP_SERVER}__`;
+    if (mcpTool.startsWith(prefix) && policy.appTools.has(mcpTool.slice(prefix.length))) {
+      return { decision: "allow", what: mcpTool };
+    }
+    return undefined;
+  }
+  const { permissions, ownMode } = policy;
+  if (kind === "execute") {
+    const command = typeof raw.command === "string" ? raw.command.trim() : "";
+    const denied = permissions.shell.rules.find((rule) => rule.action === "deny" && shellRuleMatches(rule, command));
+    if (denied) return { decision: "refuse", what: command, reason: `a deny rule (${denied.pattern}) refuses it` };
+    if (ownMode) return undefined;
+    if (!permissions.shell.enabled) return { decision: "refuse", what: command, reason: "this member may not run shell commands" };
+    if (permissions.shell.rules.some((rule) => rule.action === "ask" && shellRuleMatches(rule, command))) return undefined;
+    const allowRules = permissions.shell.rules.filter((rule) => rule.action === "allow");
+    if (allowRules.length === 0) return { decision: "allow", what: command };
+    // A prefix rule speaks for one command: a compound one goes to the User.
+    if (allowRules.some((rule) => shellRuleMatches(rule, command)) && !hasShellControl(command)) return { decision: "allow", what: command };
+    return hasShellControl(command)
+      ? undefined
+      : { decision: "refuse", what: command, reason: "no shell rule of this member allows it" };
+  }
+  if (ownMode) return undefined;
+  if (kind === "edit" || kind === "delete" || kind === "move") {
+    const what = typeof toolCall.title === "string" ? toolCall.title : "a file change";
+    return permissions.workspaceWrite
+      ? { decision: "allow", what }
+      : { decision: "refuse", what, reason: "this member may not edit files" };
+  }
+  if (kind === "fetch") {
+    const what = typeof raw.url === "string" ? raw.url : "a web page";
+    return permissions.webAccess
+      ? { decision: "allow", what }
+      : { decision: "refuse", what, reason: "this member has no web access" };
+  }
+  return undefined;
+}
+
+/** The `server__tool` name of an MCP tool Grok asks to run, if it is one. */
+export function grokMcpToolName(toolCall: Record<string, unknown>): string | undefined {
+  const raw = record(toolCall.rawInput) ?? {};
+  const meta = record(record(toolCall._meta)?.["x.ai/tool"]) ?? {};
+  if (meta.name === "use_tool" || raw.variant === "UseTool") {
+    return typeof raw.tool_name === "string" && raw.tool_name ? raw.tool_name : undefined;
+  }
+  const namespace = typeof meta.namespace === "string" ? meta.namespace : undefined;
+  if (namespace && namespace !== "grok_build" && typeof meta.name === "string") return `${namespace}__${meta.name}`;
+  return undefined;
+}
+
+function shellRuleMatches(rule: ChatShellPermissionRule, command: string): boolean {
+  const pattern = rule.pattern.trim();
+  if (!pattern) return false;
+  return rule.match === "prefix" ? command === pattern || command.startsWith(pattern) : command === pattern;
+}
+
+/** Whether a command chains, pipes, redirects or substitutes another. */
+function hasShellControl(command: string): boolean {
+  return /[;&|<>`\n]|\$\(/.test(command);
 }
 
 /** The app's MCP server for ACP `session/new` / `session/resume`. */
@@ -98,7 +177,6 @@ export function grokMcpServers(options: CliAgentRunOptions): Array<Record<string
   }];
 }
 
-/** The launch flags that decide how the member runs (part of its warm key). */
-export function grokLaunchKey(kind: ConversationKind, options: CliAgentRunOptions): string {
-  return grokLaunchArgs(kind, options).join(" ");
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }

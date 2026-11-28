@@ -10,7 +10,7 @@ import type {
 } from "../types";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
-import { grokMcpServers } from "./grokLaunch";
+import { grokAutoAnswer, grokMcpServers, grokPermissionPolicy, grokSessionMeta, grokSessionMode, type GrokAutoAnswer } from "./grokLaunch";
 import {
   GROK_CANCEL_META, GROK_INITIALIZE_META, GROK_PERMISSION_METHOD, GROK_PLAN_APPROVAL_METHOD, grokContextUsage, grokModelState,
   grokPromptBlocks, grokToolActivity, isGrokSessionMissing, type GrokToolActivity
@@ -53,6 +53,8 @@ interface GrokTurn {
   /** Requests from Grok waiting on the User (a card each). */
   asks: Map<string, AbortController>;
   cancelled: boolean;
+  /** What the app refused by itself (the member's rights), said with the reply. */
+  warnings: string[];
   compaction: boolean;
   /** A compaction's figure after it (Grok's `auto_compact_completed`). */
   compactedTokens?: number;
@@ -202,7 +204,7 @@ export class GrokAcpProcess {
     if (pending.timer) clearTimeout(pending.timer);
     const error = asRecord(record.error);
     if (error) {
-      pending.reject(new Error(stringField(error, "message") ?? `grok ${pending.method} failed`));
+      pending.reject(new Error(grokErrorText(error) ?? `grok ${pending.method} failed`));
       return;
     }
     pending.resolve(record.result);
@@ -268,6 +270,7 @@ export class GrokAcpProcess {
    *  approval go to the chat; anything else this client does not offer. */
   private handleAgentRequest(id: number | string, method: string, params: Record<string, unknown>): void {
     if (method === "session/request_permission") {
+      if (this.answerByRights(id, params)) return;
       void this.askUser(id, GROK_PERMISSION_METHOD, params, () => grokPermissionRefusal(params));
       return;
     }
@@ -286,6 +289,32 @@ export class GrokAcpProcess {
           : `${method} is not supported by this client.`
       }
     }).catch(() => undefined);
+  }
+
+  /** What the member's rights answer by themselves (grokAutoAnswer): Grok's
+   *  "allow once", or its "No" with the reason said in the reply. */
+  private answerByRights(id: number | string, params: Record<string, unknown>): boolean {
+    const turn = this.turn;
+    if (!turn || turn.cancelled) return false;
+    let auto: GrokAutoAnswer | undefined;
+    try {
+      auto = grokAutoAnswer(params, grokPermissionPolicy(this.launch.kind, this.launch.options));
+    } catch {
+      auto = undefined;
+    }
+    if (!auto) return false;
+    const optionId = grokOptionId(params, auto.decision === "allow" ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"]);
+    if (!optionId) return false;
+    void this.launch.debugLogs?.write("cli.grok.permission-answered-by-rights", {
+      sessionId: turn.sessionId,
+      decision: auto.decision,
+      what: auto.what.slice(0, 200)
+    });
+    if (auto.decision === "refuse") {
+      turn.warnings.push(`Grok was not allowed to run ${auto.what.slice(0, 200)}: ${auto.reason}.`);
+    }
+    void this.write({ id, result: { outcome: { outcome: "selected", optionId } } }).catch(() => undefined);
+    return true;
   }
 
   private async askUser(id: number | string, method: string, params: Record<string, unknown>, refusal: () => unknown): Promise<void> {
@@ -343,10 +372,14 @@ export class GrokAcpProcess {
     await this.initialize();
     const cwd = this.launch.repoPath ?? process.cwd();
     const mcpServers = grokMcpServers(this.launch.options);
+    const mode = grokSessionMode(this.launch.kind, this.launch.options);
+    const _meta = grokSessionMeta(mode);
     let result: Record<string, unknown> | undefined;
+    let resumed = false;
     if (this.sessionId) {
       try {
-        result = asRecord(await this.request("session/resume", { sessionId: this.sessionId, cwd, mcpServers }, GROK_SESSION_TIMEOUT_MS));
+        result = asRecord(await this.request("session/resume", { sessionId: this.sessionId, cwd, mcpServers, _meta }, GROK_SESSION_TIMEOUT_MS));
+        resumed = true;
       } catch (error) {
         if (!isGrokSessionMissing(errorText(error))) throw error;
         if (this.launch.options.resumeOnly) throw resumeOnlyMissError("Grok", error);
@@ -356,13 +389,18 @@ export class GrokAcpProcess {
       }
     }
     if (!this.sessionId) {
-      result = asRecord(await this.request("session/new", { cwd, mcpServers }, GROK_SESSION_TIMEOUT_MS));
+      result = asRecord(await this.request("session/new", { cwd, mcpServers, _meta }, GROK_SESSION_TIMEOUT_MS));
       const sessionId = stringField(result ?? {}, "sessionId");
       if (!sessionId) throw new Error("grok session/new returned no session id");
       this.sessionId = sessionId;
     }
     this.noteModelState(result?.models);
     reportSessionId(onSessionId, this.sessionId);
+    // Plan is Grok's conversation mode (its Shift+Tab cycle's Plan); a session
+    // resumed out of Plan is put back in its ordinary mode.
+    if (mode.plan || resumed) {
+      await this.request("session/set_mode", { sessionId: this.sessionId, modeId: mode.plan ? "plan" : "default" }, GROK_SESSION_TIMEOUT_MS);
+    }
     await this.applyModelChoice(this.sessionId, result);
     return this.sessionId;
   }
@@ -418,9 +456,7 @@ export class GrokAcpProcess {
       ...(restarted ? { sessionRestarted: true } : {}),
       roleRuntime: usesRolePrompt ? "prompt-fallback" : undefined,
       contextUsage: this.lastContext,
-      ...(turn.stopReason === "max_tokens" || turn.stopReason === "max_turn_requests" || turn.stopReason === "refusal"
-        ? { warnings: [`Grok ended the turn early (${turn.stopReason.replace(/_/g, " ")}).`] }
-        : {})
+      ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {})
     };
   }
 
@@ -439,7 +475,7 @@ export class GrokAcpProcess {
     sessionId: string,
     blocks: Array<Record<string, unknown>>,
     input: { signal?: AbortSignal; onOutput?: CliAgentOutputCallback; onRequest?: CliAgentCodexServerRequestCallback; timeoutMs: number; compaction: boolean }
-  ): Promise<{ text: string; stopReason: string }> {
+  ): Promise<{ text: string; stopReason: string; warnings: string[] }> {
     if (this.turn) return Promise.reject(new Error("grok is already working on a turn in this process"));
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -451,16 +487,22 @@ export class GrokAcpProcess {
         activity: new Map(),
         asks: new Map(),
         cancelled: false,
+        warnings: [],
         compaction: input.compaction,
         onOutput: input.onOutput,
         onRequest: input.onRequest,
         timeoutMs: input.timeoutMs,
         resolve: (stopReason) => finish(() => {
-          if (stopReason === "cancelled" || turn.cancelled) {
+          // Stop. A "No" to one of its prompts ends Grok's turn too
+          // (`cancelled`), as in its terminal: that turn ends as it is.
+          if (turn.cancelled) {
             reject(new Error(turn.compaction ? "Grok compaction was cancelled" : "grok turn was cancelled"));
             return;
           }
-          resolve({ text: turn.text, stopReason });
+          if (stopReason === "max_tokens" || stopReason === "max_turn_requests" || stopReason === "refusal") {
+            turn.warnings.push(`Grok ended the turn early (${stopReason.replace(/_/g, " ")}).`);
+          }
+          resolve({ text: turn.text, stopReason, warnings: turn.warnings });
         }),
         reject: (error) => finish(() => reject(error))
       };
@@ -539,6 +581,17 @@ export class GrokAcpProcess {
   }
 }
 
+/** The id of Grok's first offered choice of these kinds. */
+function grokOptionId(params: Record<string, unknown>, kinds: string[]): string | undefined {
+  const options = Array.isArray(params.options) ? params.options.map(asRecord) : [];
+  for (const kind of kinds) {
+    const option = options.find((item) => item && stringField(item, "kind") === kind);
+    const id = option ? stringField(option, "optionId") : undefined;
+    if (id) return id;
+  }
+  return undefined;
+}
+
 /** What Grok gets when nobody can answer its prompt: its own "No" (reject
  *  once), or a cancel where it offers none. */
 function grokPermissionRefusal(params: Record<string, unknown>): unknown {
@@ -547,4 +600,15 @@ function grokPermissionRefusal(params: Record<string, unknown>): unknown {
     ?? options.find((option) => option && stringField(option, "kind") === "reject_always");
   const optionId = reject ? stringField(reject, "optionId") : undefined;
   return optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } };
+}
+
+/** Grok's error as its terminal says it: the JSON-RPC message ("Rate
+ *  limited") with what it carries ("API error (status 429 ...): You've used
+ *  all the included free usage ..."). */
+export function grokErrorText(error: Record<string, unknown>): string | undefined {
+  const message = stringField(error, "message")?.trim();
+  const data = error.data;
+  const detail = (typeof data === "string" ? data : stringField(asRecord(data) ?? {}, "message"))?.trim();
+  if (!detail || message?.includes(detail)) return message || undefined;
+  return message ? `${message}: ${detail}` : detail;
 }
