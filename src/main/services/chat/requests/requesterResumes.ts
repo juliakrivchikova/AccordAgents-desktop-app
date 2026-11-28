@@ -88,6 +88,16 @@ export class RequesterResumes {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "completed-in-tool-call", batch);
           return;
         }
+        // Closed for its requester (the request it served ended, its run was
+        // stopped, the chat archived): nobody is resumed with it.
+        if (batch.requesterResumeEnded) {
+          void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "requester-resume-ended", batch);
+          return;
+        }
+        if (conversation.metadata.archived === true) {
+          void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "chat-archived", batch);
+          return;
+        }
         if (!ownsEntry && !batch.delegation?.turnId) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "already-auto-resuming", batch);
           return;
@@ -115,7 +125,9 @@ export class RequesterResumes {
           return;
         }
         const items = group.flatMap((entry) => entry.batch.items);
-        if (items.length > 0 && items.every((item) => item.status === "denied")) {
+        // A request made answering another goes on to that one's answer even
+        // when the User denied all of it: the requester is told.
+        if (items.length > 0 && items.every((item) => item.status === "denied") && !batch.servesRequestId) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "all-items-denied", batch);
           return;
         }
@@ -159,7 +171,8 @@ export class RequesterResumes {
                 "Target replies/errors are in the transcript above. Continue from your request using the available answers and errors.",
                 // A reply cut short (for a message delivered now, a Stop) may
                 // hold no words at all: why it ended is said here.
-                ...batch.items.filter((item) => item.status === "interrupted" && item.error).map((item) => `@${item.targetHandle}: ${item.error}`)
+                ...batch.items.filter((item) => (item.status === "interrupted" && item.error) || item.status === "denied")
+                  .map((item) => `@${item.targetHandle}: ${item.error ?? "The User denied this request."}`)
               ].join("\n"),
           undefined,
           {

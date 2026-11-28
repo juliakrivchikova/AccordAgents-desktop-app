@@ -69,6 +69,56 @@ export function sessionsTaskStatus(
   }
 }
 
+/** A task whose member's turn ended while requests it made answering it will
+ *  resume it (its reply's mark says interim): whom it waits for, members
+ *  working on them or the User's decision on their card. */
+export interface SessionsOwnRequestWait {
+  requestMessageId: string;
+  handles: string[];
+  decision: boolean;
+}
+
+export function sessionsTaskWaitsOn(
+  item: Pick<ChatParticipantRequestItem, "status" | "replyMessageId">,
+  messagesById: ReadonlyMap<string, Pick<ChatMessage, "metadata">>
+): Omit<SessionsOwnRequestWait, "requestMessageId"> | undefined {
+  if (item.status !== "running" || !item.replyMessageId) return undefined;
+  const answer = messagesById.get(item.replyMessageId)?.metadata?.requestAnswer;
+  if (answer?.state !== "interim") return undefined;
+  const handles: string[] = [];
+  let decision = false;
+  for (const id of answer.waitingOn ?? []) {
+    const batch = messagesById.get(id)?.metadata?.participantRequest;
+    if (!batch || batch.requesterResumeEnded) continue;
+    for (const asked of batch.items) {
+      if (asked.status === "pending_approval") decision = true;
+      else if (asked.status === "running" && !handles.includes(asked.targetHandle)) handles.push(asked.targetHandle);
+    }
+  }
+  return { handles, decision };
+}
+
+/** The members whose task waits on requests they made (sessionsTaskWaitsOn). */
+export function sessionsMembersWaitingOnOwnRequests(messages: readonly ChatMessage[]): Map<string, SessionsOwnRequestWait> {
+  const byId = new Map(messages.map((message) => [message.id, message] as const));
+  const waits = new Map<string, SessionsOwnRequestWait>();
+  for (const message of messages) {
+    for (const item of message.metadata?.participantRequest?.items ?? []) {
+      const wait = sessionsTaskWaitsOn(item, byId);
+      if (wait) waits.set(item.targetParticipantId, { requestMessageId: message.id, ...wait });
+    }
+  }
+  return waits;
+}
+
+/** What a member waiting on its own requests waits for, in its line (the
+ *  User, 2026-11-28): "Waiting for @y", "Waiting for your decision". */
+export function sessionsOwnRequestWaitLabel(wait: Pick<SessionsOwnRequestWait, "handles" | "decision">): string {
+  const members = wait.handles.map((handle) => `@${handle}`).join(", ");
+  if (wait.decision) return members ? `Waiting for ${members} and your decision` : "Waiting for your decision";
+  return members ? `Waiting for ${members}` : "Waiting";
+}
+
 /** A member's state in the members panel: what it does now, else how its
  *  latest task ended. A stopped or failed turn from before its latest task
  *  was given does not hide that task. */
@@ -78,10 +128,14 @@ export function sessionsMemberStatus(
   memberFinishedAt?: string,
   /** A card of its waits for the User (sessionsMembersWaitingForUser): it
    *  waits for her even while its run is live, blocked on her answer. */
-  waitsForUser = false
+  waitsForUser = false,
+  /** Its turn is over and its task waits on requests it made
+   *  (sessionsMembersWaitingOnOwnRequests). */
+  waitsOnOwnRequests = false
 ): SessionsWorkStatus {
   if (waitsForUser || memberStatus === "pending") return "waiting";
   if (isMemberWorking(memberStatus)) return "running";
+  if (waitsOnOwnRequests) return "waiting";
   const stale = task !== undefined && !endedSinceTask(task, memberFinishedAt);
   if (memberStatus === "stopped" && !stale) return "stopped";
   if (memberStatus === "error" && !stale) return "failed";
@@ -393,7 +447,13 @@ export interface SessionsTaskEntry {
   line?: string;
   /** The line is a state, not words of the member (shown muted). */
   lineMuted?: true;
+  /** What its member wrote on it on its own after it answered (a background
+   *  command finished), under its first answer (the User, 2026-11-28). */
+  followUpLine?: string;
 }
+
+/** How a follow-up's line starts, under the task's first answer. */
+export const SESSIONS_FOLLOW_UP_PREFIX = "Follow-up: ";
 
 /** The sessions view's words for a member no longer in the chat. */
 export const SESSIONS_REMOVED_MEMBER_DETAIL = "Removed from the chat";
@@ -417,13 +477,17 @@ export function sessionsTaskEntries(
   return batch.items.map((item) => {
     const memberId = item.targetParticipantId;
     const taskStatus = sessionsTaskStatus(item, statusById.get(memberId), activity.finishedAt.get(memberId));
-    const status = taskStatus === "running" && waitingForUser?.has(memberId) ? "waiting" : taskStatus;
+    const ownWait = taskStatus === "running" ? sessionsTaskWaitsOn(item, messagesById) : undefined;
+    const status = taskStatus === "running" && (waitingForUser?.has(memberId) || ownWait) ? "waiting" : taskStatus;
     const running = activity.runningSince.get(memberId);
     const durationMs = sessionsTaskDurationMs(item, messagesById);
     const replyLine = status === "done" ? sessionsTaskReplyLine(item, messagesById) : undefined;
+    const followUpId = status === "done" ? item.followUpReplyMessageIds?.at(-1) : undefined;
+    const followUpText = followUpId ? sessionsTaskReplyLine({ replyMessageId: followUpId }, messagesById) : undefined;
     const line = status === "done" ? (replyLine ? wordsText(replyLine) : replyLine)
       : status === "failed" ? appText(firstTextLine(item.error)) || undefined
-        : status === "stopped" ? SESSIONS_WORK_STATUS_LABELS.stopped : undefined;
+        : status === "stopped" ? SESSIONS_WORK_STATUS_LABELS.stopped
+          : ownWait ? sessionsOwnRequestWaitLabel(ownWait) : undefined;
     return {
       messageId: message.id,
       item,
@@ -432,7 +496,8 @@ export function sessionsTaskEntries(
       ...(status === "running" ? { since: running && running >= item.createdAt ? running : item.createdAt } : {}),
       ...(status !== "running" && status !== "waiting" && durationMs !== undefined ? { durationMs } : {}),
       ...(line ? { line } : {}),
-      ...(status === "stopped" ? { lineMuted: true as const } : {})
+      ...(status === "stopped" ? { lineMuted: true as const } : {}),
+      ...(followUpText ? { followUpLine: `${SESSIONS_FOLLOW_UP_PREFIX}${wordsText(followUpText)}` } : {})
     };
   });
 }
@@ -685,12 +750,16 @@ export function sessionsMemberRows(
   tasks: ReadonlyMap<string, SessionsMemberTask>,
   finishedAt?: ReadonlyMap<string, string>,
   /** Members a card waits on the User for (sessionsMembersWaitingForUser). */
-  waitingForUser?: ReadonlySet<string>
+  waitingForUser?: ReadonlySet<string>,
+  /** Members whose task waits on requests they made
+   *  (sessionsMembersWaitingOnOwnRequests). */
+  ownRequestWaits?: ReadonlyMap<string, unknown>
 ): { current: SessionsMemberRow[]; previous: SessionsMemberRow[] } {
   const rows: SessionsMemberRow[] = participants.flatMap((participant) => {
     if (participant.id === mainSessionId) return [];
     const task = tasks.get(participant.id);
-    const status = sessionsMemberStatus(statusById.get(participant.id), task?.item, finishedAt?.get(participant.id), waitingForUser?.has(participant.id) === true);
+    const status = sessionsMemberStatus(statusById.get(participant.id), task?.item, finishedAt?.get(participant.id), waitingForUser?.has(participant.id) === true,
+      ownRequestWaits?.has(participant.id) === true);
     return [{ participant, status, ...(task ? { task } : {}) }];
   });
   if (!rows.some((row) => row.status === "running" || row.status === "waiting")) {

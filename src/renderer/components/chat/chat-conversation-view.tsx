@@ -549,6 +549,8 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
                 for (const runId of activeRunSummary.runIds) {
                   props.onStopRun?.(runId);
                 }
+                // And the tasks whose members wait on their own requests (no run).
+                void window.consensus.stopWaitingTask({ conversationId: props.conversation.id });
               } : undefined}
               onStopParticipantRuns={props.onStopRun ? (runIds) => {
                 for (const runId of runIds) {

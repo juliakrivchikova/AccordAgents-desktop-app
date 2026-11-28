@@ -75,6 +75,17 @@ export function enqueueTurnStop(input) {
   }).then(persistOutboundEvent);
 }
 
+/** A Stop of a member that waits, its turn over, on requests it made
+ *  answering a task: there is no turn to stop, so the task itself is named
+ *  (the device that wrote it ends it). */
+export function enqueueRequestStop(input) {
+  return createOutboxEvent({
+    conversationId: input.conversationId,
+    kind: "request.stop",
+    payload: { requestMessageId: input.requestMessageId, participantId: input.participantId }
+  }).then(persistOutboundEvent);
+}
+
 export function isMessageOutboxEntry(entry) {
   return !entry.kind || entry.kind === "message.created";
 }

@@ -16,7 +16,8 @@ interface SidebarSessionRowProps {
   summary: ConversationSummary;
   selected: boolean;
   pending: boolean;
-  /** A run of this device is in the chat: it cannot be archived or deleted. */
+  /** A run of this device is in the chat: it cannot be deleted. Archiving
+   *  it stops the run (the User, 2026-11-28: nothing blocks archiving). */
   running: boolean;
   /** Work is shown: a run here, or a member's reply not ended anywhere. */
   working: boolean;
@@ -143,7 +144,7 @@ export const SidebarSessionRow = ({
             </ContextMenuItem>
           </>
         ) : (
-          <ContextMenuItem disabled={running} onSelect={() => onArchive?.(summary.id)}>
+          <ContextMenuItem onSelect={() => onArchive?.(summary.id)}>
             <ArchiveIcon aria-hidden />
             Archive
           </ContextMenuItem>

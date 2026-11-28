@@ -348,7 +348,10 @@ export function sessionsStateFor(conversationId, chat, rows) {
     if (known === undefined || (card.createdAt && (!known || card.createdAt < known))) waitingSince.set(card.requesterParticipantId, card.createdAt || "");
   });
   const waitingForUser = new Set(waitingSince.keys());
-  const memberRows = shared.sessionsMemberRows(members, mainId, statusById, tasksByMember, activity.finishedAt, waitingForUser);
+  // Members whose turn is over while their task waits on requests they made
+  // (shared sessionsMembersWaitingOnOwnRequests): "Waiting for @y", with Stop.
+  const ownRequestWaits = typeof shared.sessionsMembersWaitingOnOwnRequests === "function" ? shared.sessionsMembersWaitingOnOwnRequests(messages) : new Map();
+  const memberRows = shared.sessionsMemberRows(members, mainId, statusById, tasksByMember, activity.finishedAt, waitingForUser, ownRequestWaits);
   const formerMembers = shared.sessionsFormerMembers(messages, members, mainId);
   const openCardIds = new Set(shared.openMemberCardMessages(messages, index).map(function (message) { return message.id; }));
   const mainMessages = shared.mainTimelineMessages(messages, index);
@@ -357,7 +360,7 @@ export function sessionsStateFor(conversationId, chat, rows) {
   const state = {
     conversationId: conversationId, chat: chat, mainId: mainId, mainMember: mainMember, mainHandle: mainMember ? mainMember.handle : "main",
     rows: rows, messages: messages, index: index, members: members, formerMembers: formerMembers,
-    statusById: statusById, runsByMember: runsByMember, tasksByMember: tasksByMember, titleTasksByMember: titleTasksByMember, waitingForUser: waitingForUser, waitingSince: waitingSince, memberRows: memberRows,
+    statusById: statusById, runsByMember: runsByMember, tasksByMember: tasksByMember, titleTasksByMember: titleTasksByMember, waitingForUser: waitingForUser, waitingSince: waitingSince, ownRequestWaits: ownRequestWaits, memberRows: memberRows,
     activity: activity, messagesById: messagesById, replies: replies, openCardIds: openCardIds,
     mainIds: new Set(mainMessages.map(function (message) { return message.id; })), placement: placement,
     // Running, not waiting for the User, as the computer counts them.
@@ -454,9 +457,13 @@ export function sessionsMemberSince(state, participantId) {
 
 export function sessionsCanStop(state, participantIds) {
   return participantIds.some(function (id) {
-    return (state.runsByMember.get(id) || []).some(function (run) { return !run.stopRequested; });
+    return (state.runsByMember.get(id) || []).some(function (run) { return !run.stopRequested; }) ||
+      Boolean(state.ownRequestWaits && state.ownRequestWaits.has(id) && !stopRequestedWaits.has(state.ownRequestWaits.get(id).requestMessageId + "\u0000" + id));
   });
 }
+
+/** Waiting tasks the User asked to stop from this phone, by request and member. */
+export const stopRequestedWaits = new Set();
 
 export function sessionsStopping(state, participantIds) {
   const runs = participantIds.flatMap(function (id) { return state.runsByMember.get(id) || []; });
@@ -492,6 +499,7 @@ export function sessionsDelegationsOf(state, message) {
       line: entry.line || "",
       // A stopped task's line says so, muted (shared sessionsTaskEntries).
       ...(entry.lineMuted ? { lineMuted: true } : {}),
+      ...(entry.followUpLine ? { followUpLine: entry.followUpLine } : {}),
       since: entry.since,
       durationMs: entry.durationMs,
       focus: sessionsTaskFocus(state, message.id, entry.item)

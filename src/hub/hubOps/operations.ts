@@ -321,6 +321,14 @@ export class Operations {
         await this.ops.chatCache.save(conversation, done);
         return { result: done.result, applied: { deviceId: device.deviceId, entry: done.entry, conversation } };
       }
+      case "request.stop": {
+        // Nothing is kept here: the device that wrote the task ends it.
+        const request = conversation.messages.find((message) => message.id === op.requestMessageId);
+        if (!request?.metadata?.participantRequest) return reject(opId, "There is no such request.");
+        const done = accepted({ kind: "request.stop", requestMessageId: op.requestMessageId, participantId: op.participantId });
+        await this.ops.chatCache.save(conversation, done);
+        return { result: done.result, applied: { deviceId: device.deviceId, entry: done.entry, conversation } };
+      }
       case "message.remove": {
         conversation.messages = conversation.messages.filter((message) => message.id !== op.messageId);
         conversation.updatedAt = acceptedAt;

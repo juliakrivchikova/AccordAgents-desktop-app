@@ -253,6 +253,9 @@ async function operationOf(entry, client) {
     return { ...base, kind: "turn.stop", runId: payload.runId, messageId: payload.messageId, participantId: payload.participantId,
       ...(payload.sendNow ? { sendNow: true } : {}), ...(payload.sendNow && payload.waitingRunId ? { waitingRunId: payload.waitingRunId } : {}) };
   }
+  // The User's Stop of a member waiting on its own requests in a task: the
+  // device that wrote the task ends it.
+  if (entry.kind === "request.stop") return { ...base, kind: "request.stop", requestMessageId: payload.requestMessageId, participantId: payload.participantId };
   if (entry.kind === "card.answer") return { ...base, kind: "card.answer", cardId: payload.cardId, answer: payload.answer || {} };
   if (entry.kind === "message.remove") return { ...base, kind: "message.remove", messageId: payload.messageId };
   // Pinning orders the User's list on every device; the server keeps the

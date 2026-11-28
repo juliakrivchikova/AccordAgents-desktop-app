@@ -671,9 +671,13 @@ export function pendingParticipantRequestApprovalTargetIds(
 
 export function markParticipantRequestAutoResumeFailed(conversation: Conversation, requestMessageId: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
+  const now = new Date().toISOString();
   updateParticipantRequestBatch(conversation, requestMessageId, (batch) => ({
     ...batch,
     status: "failed",
+    // Its requester was not resumed with these answers: a request it served
+    // ends by that (RequestSettling).
+    requesterResumeEnded: batch.requesterResumeEnded ?? { reason: "failed", at: now },
     updatedAt: new Date().toISOString(),
     error: message || "Requester auto-resume failed before completion."
   }));

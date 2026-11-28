@@ -13,7 +13,7 @@ import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissio
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { hasPendingPermissionApprovalForParticipantTurn } from "../approvals/approvalRecords";
 import { participantForMentionHandle } from "../choices/mentions";
-import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
+import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION } from "../constants";
 import { chatParticipants, participantForRun } from "../members/identity";
 import { memberDeliveryWay } from "../members/roleRuntime";
 import { CombinedTurnStopped } from "../turns/turnQueue";
@@ -24,6 +24,7 @@ import {
   updateParticipantRequestBatch
 } from "./requestRecords";
 import type { ParticipantRequestRunResult, PreparedParticipantRequest } from "./types";
+import { requestStopText, servedRequestId } from "./requestAnswers";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
@@ -32,15 +33,22 @@ import type { ChatDependencies } from "../dependencies";
 /** Requests members send one another: asked, run and answered. */
 export class ParticipantRequests {
   readonly participantRequestRunners = new Map<string, Promise<ParticipantRequestRunResult>>();
+  /** The runs of each running request's targets here, by request message. */
+  private readonly requestTargetRuns = new Map<string, Set<string>>();
 
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appQuit" | "chatHistory" | "host" | "pendingReplies" | "requestRecovery" | "requesterResumes"
+      | "activeRuns" | "appQuit" | "chatHistory" | "host" | "pendingReplies" | "requestRecovery" | "requesterResumes" | "requestSettling"
       | "selfCompaction" | "serverTurns" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "settings">
   ) {}
+
+  /** The runs of a request's targets this device runs or waits on. */
+  targetRunsOf(requestMessageId: string): string[] {
+    return [...this.requestTargetRuns.get(requestMessageId) ?? []];
+  }
 
   queueParticipantRequestAutoResumes(conversationId: string, requestMessageIds: string[]): void {
     for (const requestMessageId of Array.from(new Set(requestMessageIds))) {
@@ -77,6 +85,10 @@ export class ParticipantRequests {
       if (!requesterNow) {
         throw new Error("The requesting member is no longer in this chat.");
       }
+      // Archived meanwhile: nothing new starts in it (its runs were stopped).
+      if (conversation.metadata.archived === true) {
+        return participantRequestFailedToolResult("The chat was archived: nothing new starts in it.");
+      }
       try {
         const normalized = normalizeParticipantRequest(rawRequest);
         // Only the chat's main session delivers a request now (the User,
@@ -95,6 +107,8 @@ export class ParticipantRequests {
     if (failure) {
       return failure;
     }
+    // A Stop of the run that asked closes it (RequestSettling.stopQuestionsOfRun).
+    if (prepared.batch.resumeRequester && actor.runId) this.chat.requestSettling.noteAskingRun(actor.runId);
     // Which way each busy target takes it, as things stand when it is asked.
     const delivery = prepared.batch.items.some((item) => item.deliver === "now") ? this.deliveryOf(conversation, prepared.batch) : undefined;
     const withDelivery = (extra: Record<string, unknown>): Record<string, unknown> => ({
@@ -261,6 +275,10 @@ export class ParticipantRequests {
     const requesterDepth = actor.participantRequestDepth ?? 0;
     const depth = requesterDepth + 1;
     const chainRootId = actor.chainRootId ?? actor.triggerMessageId ?? batchId;
+    // The request it answers now, if any: these answers resume it on that
+    // one (requestAnswers), and its end closes this one.
+    const trigger = actor.triggerMessageId ? conversation.messages.find((message) => message.id === actor.triggerMessageId) : undefined;
+    const servesRequestId = source === "mcp" && normalized.resumeRequester ? servedRequestId(conversation, trigger, requester.id) : undefined;
     const maxDepth = await this.chatParticipantRequestMaxDepth();
     // A member asking the main session (and only it) is not held to the
     // chain limit: members ask the main session, not User, as often as they
@@ -335,6 +353,8 @@ export class ParticipantRequests {
       updatedAt: now,
       triggerMessageId: actor.triggerMessageId,
       ...(actor.turnSegmentId ? { requesterTurnSegmentId: actor.turnSegmentId } : {}),
+      ...(servesRequestId ? { servesRequestId } : {}),
+      ...(actor.runId ? { requesterRunId: actor.runId } : {}),
       items
     };
     const requestMetadata: ChatMessageMetadata = {
@@ -504,6 +524,9 @@ export class ParticipantRequests {
           participantId: target.id,
           participantHandle: target.handle
         });
+        const targetRuns = this.requestTargetRuns.get(requestMessageId) ?? new Set<string>();
+        targetRuns.add(targetRunId);
+        this.requestTargetRuns.set(requestMessageId, targetRuns);
         await this.chat.activeRuns.beginChatRun(conversation, targetRunId);
         targetRunBegun = true;
         const messages = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, target, targetTriggerMessage, targetRunId, targetController.signal, progress, {
@@ -549,12 +572,17 @@ export class ParticipantRequests {
           const stoppedByUser = reply?.metadata?.terminalReason === "user-stopped" || reply?.metadata?.turnContinues === true ||
             (notRun && targetController!.signal.aborted);
           continues = !waitingOnPermissionApproval && !stoppedByUser && Boolean(reply?.metadata?.selfCompaction && reply.metadata.runId);
+          // Its turn ended while requests it made answering this one will
+          // resume it: the item waits, and ends by its later reply's mark
+          // (RequestSettling), wherever the member runs.
+          const waitsOnOwnQuestions = !waitingOnPermissionApproval && !stoppedByUser && !continues && reply?.status !== "error" &&
+            reply?.metadata?.requestAnswer?.state === "interim";
           updateParticipantRequestBatch(conversation, requestMessageId, (current) => ({
             ...current,
             items: current.items.map((candidate) => candidate.targetParticipantId === item.targetParticipantId
               ? {
                   ...candidate,
-                  status: waitingOnPermissionApproval || remoteReplyStillRunning || continues
+                  status: waitingOnPermissionApproval || remoteReplyStillRunning || continues || waitsOnOwnQuestions
                     ? "running"
                     : stoppedByUser
                       ? "interrupted"
@@ -562,13 +590,13 @@ export class ParticipantRequests {
                         ? "failed"
                         : "answered",
                   replyMessageId: reply?.id,
-                  error: waitingOnPermissionApproval || remoteReplyStillRunning || continues
+                  error: waitingOnPermissionApproval || remoteReplyStillRunning || continues || waitsOnOwnQuestions
                     ? undefined
                     : endedByQuit
                       ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION
                       : stoppedByUser
                         ? (reply?.metadata?.turnContinues === true || (notRun && this.chat.activeRuns.sentNowRunIds.has(targetRunId!))
-                          ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : PARTICIPANT_REQUEST_STOPPED_BY_USER)
+                          ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : requestStopText(conversation, targetController!.signal.reason))
                         : reply?.status === "error" ? reply.content : notRun ? `@${target.handle} did not start on this request.` : undefined,
                   updatedAt: now
                 }
@@ -594,17 +622,19 @@ export class ParticipantRequests {
             // Cut short for a message the User sent now: what it wrote is not its answer.
             : reply?.metadata?.turnContinues === true ? `@${target.handle} was interrupted before it finished: it was sent a message to take now (by the User, or a request delivered now).`
             : !reply ? (!targetController.signal.aborted ? `@${target.handle} did not start on this request.`
-              : this.chat.activeRuns.sentNowRunIds.has(targetRunId) ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : PARTICIPANT_REQUEST_STOPPED_BY_USER) : undefined
+              : this.chat.activeRuns.sentNowRunIds.has(targetRunId) ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : requestStopText(conversation, targetController.signal.reason)) : undefined
         });
       } catch (error) {
         // A Stop that lands before any reply exists (the member still waits
         // for its turn, or its machine is still being prepared) ends here.
         // Or the reply it went out in was stopped before the member started.
-        const stoppedBeforeStart = targetController?.signal.aborted === true || error instanceof CombinedTurnStopped;
+        // Or the chat was archived before it began (beginChatRun refuses).
+        const archivedBeforeStart = !targetRunBegun && conversation.metadata.archived === true;
+        const stoppedBeforeStart = targetController?.signal.aborted === true || error instanceof CombinedTurnStopped || archivedBeforeStart;
         // Cut for a request delivered now, not stopped by the User.
         const cut = targetRunId !== undefined && this.chat.activeRuns.sentNowRunIds.has(targetRunId);
         const message = stoppedBeforeStart
-          ? (cut ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : PARTICIPANT_REQUEST_STOPPED_BY_USER)
+          ? (cut ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : archivedBeforeStart ? CHAT_ARCHIVED_INTERRUPTION : requestStopText(conversation, targetController?.signal.reason))
           : error instanceof Error ? error.message : String(error);
         const now = new Date().toISOString();
         updateParticipantRequestBatch(conversation, requestMessageId, (current) => ({
@@ -623,6 +653,9 @@ export class ParticipantRequests {
         if (targetRunId && targetController) {
           this.chat.activeRuns.unregisterTargetRun(targetRunId, targetController);
           this.chat.turnQueue.endJoinedRun(targetRunId);
+          const targetRuns = this.requestTargetRuns.get(requestMessageId);
+          targetRuns?.delete(targetRunId);
+          if (targetRuns?.size === 0) this.requestTargetRuns.delete(requestMessageId);
         }
       }
       conversation.updatedAt = new Date().toISOString();

@@ -100,6 +100,8 @@ export function ChatMemberSessionPanel(props: {
   onDraftChange: (value: string) => void;
   onSend: (request: ChatMemberSendRequest) => Promise<boolean>;
   onStopRuns?: (runIds: readonly string[]) => void;
+  /** Its task waits on requests it made: Stop ends the task. */
+  onStopWaiting?: () => void;
   /** The User's messages to it that it has not taken yet, by message id. */
   waiting?: ReadonlyMap<string, WaitingMessage>;
   sendNow?: ChatComposerSendNow;
@@ -112,6 +114,7 @@ export function ChatMemberSessionPanel(props: {
   // accessible name too, so it is told apart from the main composer's).
   const stop = props.onStopRuns && props.runIds.length > 0
     ? { label: `Stop ${props.title}`, onStop: () => props.onStopRuns?.(props.runIds) }
+    : props.onStopWaiting ? { label: `Stop ${props.title}`, onStop: props.onStopWaiting }
     : undefined;
   const bodyRef = useRef<HTMLDivElement>(null);
   const stuckRef = useRef(true);

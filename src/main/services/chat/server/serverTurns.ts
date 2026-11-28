@@ -1,4 +1,5 @@
 import { newOpId, serverSeqOf } from "../../chatServerOps";
+import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
 import type { AgentContextUsage, ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
@@ -123,7 +124,9 @@ export class ServerTurns {
       return;
     }
     if (turn.state === "claimed" && turn.stopRequestedAt && turn.executorDeviceId === me) {
-      this.chat.runCancel.cancelRun(this.localRunOfServer.get(turn.runId) ?? turn.runId);
+      // Asked by the device that archived the chat: its reply says so.
+      const archived = this.chat.store.lastSavedSnapshots.get(turn.conversationId)?.snapshot.metadata.archived === true;
+      this.chat.runCancel.cancelRun(this.localRunOfServer.get(turn.runId) ?? turn.runId, archived ? ARCHIVE_STOP : undefined);
       return;
     }
     if (turn.state === "stopped" && !turn.executorDeviceId) {

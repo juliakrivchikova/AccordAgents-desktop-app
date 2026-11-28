@@ -2,11 +2,11 @@ import { render } from "../chat/render.js";
 import { isWaitingReplyRow, waitingMessagesOf } from "../chat/waitingMessage.js";
 import { selectedConversationId } from "../chats/openChat.js";
 import { memberLocationLabel } from "../members/membersSheet.js";
-import { enqueueTurnStop, sendNow, stopRequestedRunIds, turnOfRun } from "../outbox/sending.js";
+import { enqueueRequestStop, enqueueTurnStop, sendNow, stopRequestedRunIds, turnOfRun } from "../outbox/sending.js";
 import { recordSendFailure } from "../outbox/sendLog.js";
 import {
   openTaskFolds, openWorkedFolds, sessionsCanStop, sessionsDelegationsOf, sessionsMemberDetailOf, sessionsMemberName,
-  sessionsMemberSince, sessionsMemberTitleOf, sessionsRules, sessionsStateState, sessionsStopping
+  sessionsMemberSince, sessionsMemberTitleOf, sessionsRules, sessionsStateState, sessionsStopping, stopRequestedWaits
 } from "./sessionsState.js";
 import { sessionsRunningText } from "./sessionsStatus.js";
 
@@ -122,7 +122,8 @@ export function sessionsMemberSessionRows(state, member) {
   const task = state.tasksByMember.get(participantId);
   const status = member.former ? shared.sessionsFormerMemberStatus(task ? task.item : undefined)
     : shared.sessionsMemberStatus(state.statusById.get(participantId), task ? task.item : undefined, state.activity.finishedAt.get(participantId),
-      Boolean(state.waitingForUser && state.waitingForUser.has(participantId)));
+      Boolean(state.waitingForUser && state.waitingForUser.has(participantId)), Boolean(state.ownRequestWaits && state.ownRequestWaits.has(participantId)));
+  const ownWait = !member.former && status === "waiting" && state.ownRequestWaits ? state.ownRequestWaits.get(participantId) : undefined;
   const rows = [{
     rowKey: "member-session-head\u0000" + participantId, id: "member-session-head", conversationId: state.conversationId, author: "system",
     status: "Done", content: "", createdAt: "", presentation: "sessions",
@@ -132,6 +133,7 @@ export function sessionsMemberSessionRows(state, member) {
       detail: sessionsMemberDetailOf(member),
       location: member.former ? "" : memberLocationLabel(member),
       status: status,
+      ...(ownWait && typeof shared.sessionsOwnRequestWaitLabel === "function" ? { statusLabel: shared.sessionsOwnRequestWaitLabel(ownWait) } : {}),
       since: status === "running" ? sessionsMemberSince(state, participantId) : undefined,
       canStop: !member.former && sessionsCanStop(state, [participantId]),
       stopping: !member.former && sessionsStopping(state, [participantId])
@@ -199,7 +201,23 @@ export async function stopMembersFromPhone(participantIds) {
   const runs = participantIds.flatMap(function (id) { return state.runsByMember.get(id) || []; }).filter(function (run) {
     return !run.stopRequested && !stopRequestedRunIds.has(run.runId);
   });
-  if (runs.length === 0) return;
+  // Members waiting on their own requests in a task have no turn to stop:
+  // their task is stopped (the device that wrote it ends it).
+  const waits = participantIds.flatMap(function (id) {
+    const wait = state.ownRequestWaits && state.ownRequestWaits.get(id);
+    return wait && !stopRequestedWaits.has(wait.requestMessageId + "\u0000" + id) ? [{ participantId: id, requestMessageId: wait.requestMessageId }] : [];
+  });
+  for (const wait of waits) {
+    stopRequestedWaits.add(wait.requestMessageId + "\u0000" + wait.participantId);
+    await enqueueRequestStop({ conversationId: conversationId, requestMessageId: wait.requestMessageId, participantId: wait.participantId });
+  }
+  if (runs.length === 0) {
+    if (waits.length > 0) {
+      await render();
+      await sendNow();
+    }
+    return;
+  }
   for (const run of runs) stopRequestedRunIds.add(run.runId);
   await render();
   for (const run of runs) {
