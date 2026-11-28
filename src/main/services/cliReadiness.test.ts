@@ -187,7 +187,8 @@ test("readiness runs version and authentication probes through each resolved exe
   const resolvedPaths: Record<string, string> = {
     claude: "C:\\Program Files\\Anthropic\\claude.exe",
     codex: "C:\\Program Files\\OpenAI\\codex.exe",
-    agy: "C:\\Program Files\\Google\\agy.exe"
+    agy: "C:\\Program Files\\Google\\agy.exe",
+    grok: "C:\\Program Files\\xAI\\grok.exe"
   };
   const runs: Array<{ command: string; args: string[] }> = [];
   const service = new CliReadinessService(undefined, fakeDependencies({
@@ -203,6 +204,9 @@ test("readiness runs version and authentication probes through each resolved exe
       if (args.join(" ") === "login status") {
         return { ...successfulCommand(command, args), stdout: "Logged in using ChatGPT" };
       }
+      if (command === resolvedPaths.grok) {
+        return { ...successfulCommand(command, args), stdout: "You are logged in with grok.com." };
+      }
       return { ...successfulCommand(command, args), stdout: "gemini-2.5-pro" };
     }
   }));
@@ -214,9 +218,11 @@ test("readiness runs version and authentication probes through each resolved exe
     { command: resolvedPaths.agy, args: ["--version"] },
     { command: resolvedPaths.claude, args: ["--version"] },
     { command: resolvedPaths.codex, args: ["--version"] },
+    { command: resolvedPaths.grok, args: ["--version"] },
     { command: resolvedPaths.agy, args: ["models"] },
     { command: resolvedPaths.claude, args: ["auth", "status"] },
-    { command: resolvedPaths.codex, args: ["login", "status"] }
+    { command: resolvedPaths.codex, args: ["login", "status"] },
+    { command: resolvedPaths.grok, args: ["models"] }
   ]);
 });
 
@@ -429,7 +435,7 @@ test("concurrent refreshes coalesce into one probe batch", async () => {
     service.refresh({ force: true, trigger: "manual" })
   ]);
   assert.equal(environmentCalls, 1);
-  assert.equal(commandCalls, 6);
+  assert.equal(commandCalls, 8);
   assert.deepEqual(first, second);
   assert.ok(first.every((health) => health.authentication === "ready" && health.generation === 1));
 
@@ -477,8 +483,8 @@ test("checking one CLI reuses its fresh result, else probes that CLI alone, and 
 
   // No snapshot of every CLI yet: the whole batch, so callers get every CLI.
   const first = await service.refreshKinds(["claude-code"], { trigger: "submit" });
-  assert.deepEqual(first.map((health) => health.kind).sort(), ["claude-code", "codex-cli", "gemini-cli"]);
-  assert.equal(commands.length, 6);
+  assert.deepEqual(first.map((health) => health.kind).sort(), ["claude-code", "codex-cli", "gemini-cli", "grok-cli"]);
+  assert.equal(commands.length, 8);
   const old = new Date(clock).toISOString();
 
   // Fresh: reused, nothing runs.
@@ -630,7 +636,9 @@ function successfulCommand(command: string, args: string[]): CommandResult {
       ? "Logged in using ChatGPT"
       : executable === "agy"
         ? "gemini-2.5-pro"
-        : "";
+        : executable === "grok"
+          ? "You are logged in with grok.com.\n\nDefault model: grok-4.7\n"
+          : "";
   return {
     command,
     args,

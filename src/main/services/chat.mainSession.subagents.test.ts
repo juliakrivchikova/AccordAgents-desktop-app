@@ -68,7 +68,7 @@ test("a CLI the chat took out is refused, and a task without a provider goes to 
   const refused = await service.delegateTaskFromTool(mainActor(), { task: "Do it.", kind: "claude-code" });
   assert.equal(refused.ok, false);
   assert.equal(refused.code, "provider_not_in_chat");
-  assert.match(String(refused.reason), /User took Claude Code out of this chat's Agents list\. This chat's agents: Antigravity, Codex\./);
+  assert.match(String(refused.reason), /User took Claude Code out of this chat's Agents list\. This chat's agents: Antigravity, Codex, Grok\./);
 
   const result = await service.delegateTaskFromTool(mainActor(), { task: "Do it." });
   assert.equal(result.ok, true, JSON.stringify(result));
