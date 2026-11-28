@@ -77,15 +77,23 @@ function entryTitle(fileName: string, indexLine: ClaudeIndexLine | undefined, na
   const stem = fileName.replace(/\.md$/i, "");
   const link = indexLine?.link.trim() ?? "";
   const bare = (text: string) => text.toLowerCase().replace(/\.md$/, "").replace(/[\s._-]+/g, "");
-  // Written with spaces it is a title ("Reply in Russian" for reply-in-russian.md).
-  const linkIsName = !/\s/.test(link) && bare(link) === bare(stem);
+  // The name as it is, or with its dashes and dots: not "Reply in Russian"
+  // for reply-in-russian.md, nor "Preferences" for preferences.md.
+  const linkIsName = link === fileName || link === stem || (!/\s/.test(link) && /[._-]/.test(link) && bare(link) === bare(stem));
   return (linkIsName ? "" : link) || (looksLikeTitle(name) ? name : "") || indexLine?.hook || description || name ||
     stem.replace(/[-_]+/g, " ");
 }
 
 /** A line of Markdown as plain words: links as their text, no emphasis or code marks. */
 function plainText(text: string): string {
-  return text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/`+/g, "").replace(/(\*\*|__)(.+?)\1/g, "$2").replace(/\s+/g, " ").trim();
+  return text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/`+/g, "")
+    .replace(/(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/(^|[^\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])/g, "$1$2")
+    .replace(/(^|[^\w])_(?=\S)([^_]+?)(?<=\S)_(?!\w)/g, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** A name written for people ("Reply in Russian"), not a slug ("reply-in-russian"). */

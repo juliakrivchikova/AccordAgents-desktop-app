@@ -13,8 +13,9 @@ export interface DeviceProject {
 
 /** How long a folder's git repository is remembered. */
 const ROOT_REMEMBERED_MS = 60 * 60_000;
-/** How deep inside a project a Claude Code folder is looked for on disk. */
-const WITHIN_MAX_DEPTH = 8;
+/** How deep inside a project a Claude Code folder is looked for on disk (a
+ *  folder name over 200 characters is not followed anyway). */
+const WITHIN_MAX_DEPTH = 32;
 
 /** A Claude Code memory folder inside one of the User's projects: the
  *  project, and where in it (its folder name's tail: `apps-tool` for

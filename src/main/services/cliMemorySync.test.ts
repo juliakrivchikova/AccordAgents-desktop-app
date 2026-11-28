@@ -56,6 +56,9 @@ test("Claude Code memory files read in both front matter formats, titled by the 
   // A short title someone wrote is still the title; a hook loses its Markdown.
   assert.equal(claudeMemoryEntry("todo-list.md", "---\nname: todo-list\n---\nOpen.", claudeIndex("- [todo](todo-list.md) — open items").get("todo-list.md"))?.title, "todo");
   assert.deepEqual(claudeIndex("- [x.md](x.md) — see [design](design.md) and **never** use `pkill`").get("x.md"), { link: "x.md", hook: "see design and never use pkill" });
+  assert.equal(claudeIndex("- [x.md](x.md) — *never* use ~~npm~~ pnpm, see ![logo](l.png), keep snake_case_names").get("x.md")?.hook, "never use npm pnpm, see logo, keep snake_case_names");
+  assert.equal(claudeMemoryEntry("preferences.md", "---\nname: preferences\n---\nShort.", claudeIndex("- [Preferences](preferences.md) — how she likes replies").get("preferences.md"))?.title, "Preferences");
+  assert.equal(claudeMemoryEntry("preferences.md", "---\nname: preferences\n---\nShort.", claudeIndex("- [preferences](preferences.md) — how she likes replies").get("preferences.md"))?.title, "how she likes replies");
   // Nothing in it: no entry.
   assert.equal(claudeMemoryEntry("empty.md", "---\nname: empty\ntype: user\n---\n\n", undefined), undefined);
 });

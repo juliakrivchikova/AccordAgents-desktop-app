@@ -533,6 +533,50 @@ for (const serverMove of [false, true]) test(`a Claude folder inside a project f
   assert.equal((await notes()).length, 3);
 });
 
+test("an entry's note never moves wider, two devices' notes of one title keep the device's name, and a machine follows a member's move", async (t) => {
+  const { desktopHome, machineHome, desktopSync, machineSync, tool, notes, note, hubStorage } = await setup(t);
+  const memoryOf = (home: string, name: string) => path.join(home, ".claude", "projects", name, "memory", "plan.md");
+  const disk: Record<string, string[]> = { "/work": ["accord"], "/work/accord": ["apps"], "/work/accord/apps": ["playground"], "/srv/copies/accord": ["apps"], "/srv/copies/accord/apps": ["playground"] };
+  const onDisk = () => new ProjectFolders(async () => undefined, Date.now, async (dir) => disk[dir] ?? []);
+  const notOnDisk = () => new ProjectFolders(async () => undefined, Date.now, async () => []);
+  // The computer and the machine each keep a playground memory of one title
+  // and different text; before, both were global, the machine's named after it.
+  await put(memoryOf(desktopHome, "-work-accord-apps-playground"), "---\nname: Plan first\ntype: feedback\n---\nOn the computer.\n");
+  await put(memoryOf(machineHome, "-srv-copies-accord-apps-playground"), "---\nname: Plan first\ntype: feedback\n---\nOn the machine.\n");
+  // And one of no project on the machine only.
+  await put(path.join(machineHome, ".claude", "projects", "-srv-elsewhere", "memory", "deploy.md"), "---\nname: Deploy steps\ntype: reference\n---\nBuild, ship.\n");
+  assert.deepEqual((await desktopSync({ folders: notOnDisk() }).syncNow()).outcomes, { created: 1 });
+  assert.deepEqual((await machineSync({ folders: notOnDisk() }).syncNow()).outcomes, { created: 2 });
+  assert.equal((await note("Plan first (Box)")).scope, "global");
+  // Now both are found in /work/accord: both notes move there, the
+  // machine's keeping its name (not refused and left global).
+  assert.deepEqual((await desktopSync({ folders: onDisk() }).syncNow()).outcomes, { updated: 1 });
+  assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { updated: 1 });
+  const placeOf = async (title: string) => { const found = await note(title); return [found.scope, found.projectPath, found.body]; };
+  assert.deepEqual(await placeOf("Plan first"), ["project", "/work/accord", "On the computer."]);
+  assert.deepEqual(await placeOf("Plan first (Box)"), ["project", "/work/accord", "On the machine."]);
+
+  // A folder of projects holding /work/accord is also a project; /work/accord's
+  // last chat goes away: the note stays in /work/accord, not in /work's chats.
+  const withWork = (paths: string[]) => async () => projectsOfChats(paths);
+  assert.equal((await desktopSync({ folders: onDisk(), projects: withWork(["/work", "/work/accord"]) }).syncNow()).sent, 0);
+  const shallower = await desktopSync({ folders: onDisk(), projects: withWork(["/work"]) }).syncNow();
+  assert.equal(shallower.sent, 1);
+  assert.deepEqual(await placeOf("Plan first"), ["project", "/work/accord", "On the computer."]);
+
+  // A member moves the machine's global note into a project the machine
+  // hosts no member of; after the notes move to another server the machine
+  // names it (knownNoteId): it follows the member's move, no copy is made.
+  const deploy = await note("Deploy steps");
+  const moved = ok<MemoryNote>(await tool("desktop", CHAT_C, taylor, APP_MEMORY_WRITE_TOOL, { noteId: deploy.id, baseVersion: deploy.version, scope: "project" }));
+  assert.equal(moved.projectPath, "/work/other");
+  await hubStorage.sqlExecutor().runSql("delete from member_memory_cli_sources; delete from member_memory_cli_notes;");
+  assert.deepEqual((await machineSync({ folders: onDisk(), serverId: async () => "B" }).syncNow()).outcomes, { unchanged: 1, kept: 1 });
+  assert.deepEqual(await placeOf("Deploy steps"), ["project", "/work/other", "Build, ship."]);
+  assert.deepEqual(await placeOf("Plan first (Box)"), ["project", "/work/accord", "On the machine."]);
+  assert.equal((await notes()).length, 3);
+});
+
 test("a cloud machine cannot take up a note of a place it hosts no member of by naming its id", async (t) => {
   const { desktopHome, desktopSync, note, notes, machineLink } = await setup(t);
   // A note of /work/other, whose only chat has no member on the machine.

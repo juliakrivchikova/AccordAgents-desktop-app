@@ -230,13 +230,14 @@ export class HubCliMemory {
       left join member_memory_cli_notes c on c.note_id = n.id where n.id = ${quote(id)};`))[0];
     if (row) {
       if (row.author !== placed.author) return undefined;
+      // Moved or changed by a member: theirs, kept as it is (applyTo writes nothing).
+      const onlySync = row.updatedBy === placed.author || row.updatedBy === "server";
       // From another place, a cloud machine takes up only a note its members
       // could move themselves (one in a place it hosts a member of).
-      if ((row.scope !== placed.scope || row.scopeKey !== placed.scopeKey) && device.role !== "owner" &&
+      if (onlySync && (row.scope !== placed.scope || row.scopeKey !== placed.scopeKey) && device.role !== "owner" &&
         !((row.scope === "global" || row.scope === "project") && await this.deps.machineHosts(device, row.scope === "project" ? row.scopeKey : undefined))) {
         return undefined;
       }
-      // Moved or changed by a member: theirs, kept as it is (applyTo).
       if (!row.tracked && row.updatedBy === placed.author) {
         await this.deps.run(`insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values (${quote(id)}, ${quote(identity)}, ${Number(row.version)});`);
       }
@@ -328,9 +329,19 @@ export class HubCliMemory {
       const changedBy = synced || (row.updatedBy && row.updatedBy !== row.author && row.updatedBy !== "server") ? row.updatedBy : undefined;
       return { outcome: "kept", reason: changedBy ? `@${changedBy} changed this note since; it is kept as it is.` : `@${row.author} keeps a note with this title.` };
     }
-    // An entry filed under a project stays there: its project's last chat
-    // going away is no reason to show it in every chat.
-    const placed: Placed = row.scope === "project" && entry.scope === "global" ? { ...entry, scope: "project", scopeKey: row.scopeKey } : entry;
+    // An entry filed under a project never moves somewhere wider: its
+    // project's last chat going away is no reason to show it in every chat,
+    // nor in the chats of a folder of projects holding it (a deeper project
+    // it belongs to is still taken).
+    const wider = entry.scope === "global" || (entry.scope === "project" && projectHolds(entry.scopeKey, row.scopeKey));
+    let placed: Placed = row.scope === "project" && wider ? { ...entry, scope: "project", scopeKey: row.scopeKey } : entry;
+    let taken = await this.titled(placed, noteId);
+    // Another device's entry of this title, filed here too: this one keeps
+    // the device's name (as when it was made), never one written over the other.
+    if (taken && taken.author === placed.author && taken.updatedBy === placed.author) {
+      placed = { ...placed, title: withDevice(placed.title, device) };
+      taken = await this.titled(placed, noteId);
+    }
     const identity = identityOf(placed);
     const same = row.kind === placed.kind && row.scope === placed.scope && row.scopeKey === placed.scopeKey && row.title === placed.title &&
       (row.body ?? "") === placed.body && JSON.stringify(parseTags(row.tagsJson)) === JSON.stringify(placed.tags) && !row.archivedAt;
@@ -338,7 +349,6 @@ export class HubCliMemory {
       await this.deps.run(`update member_memory_cli_notes set identity_key = ${quote(identity)} where note_id = ${quote(noteId)};`);
       return { outcome: "unchanged" };
     }
-    const taken = await this.titled(placed, noteId);
     if (taken) return { outcome: "refused", reason: `Another note here has this title (id ${taken.id}).` };
     const now = this.deps.now().toISOString();
     await this.deps.run(`${BUMP_SQL} update member_memory_notes set kind = ${quote(placed.kind)}, title = ${quote(placed.title)},
@@ -357,6 +367,12 @@ export class HubCliMemory {
  *  entry on two devices. */
 function identityOf(placed: Pick<Placed, "provider" | "scope" | "scopeKey" | "name">): string {
   return digest([placed.provider, placed.scope, placed.scopeKey, placed.name]);
+}
+
+/** Whether a project's folder holds another project's (deeper) folder. */
+function projectHolds(outer: string, inner: string): boolean {
+  const base = outer.replace(/[\\/]+$/, "");
+  return Boolean(base) && inner !== outer && (inner.startsWith(`${base}/`) || inner.startsWith(`${base}\\`));
 }
 
 /** A title with the device's name, under the title's limit. */

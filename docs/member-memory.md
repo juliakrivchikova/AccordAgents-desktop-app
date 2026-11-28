@@ -332,14 +332,18 @@ CLIs remember in members' memory too, one note per entry
   was found is kept while the app runs, so a folder deleted from disk does
   not move its entries out and back. Such an entry is named after its place in the project
   (`apps-mctb-playground/x.md`), the same on the computer and on a machine's
-  copy, so both fill one note. A note the sync filed as global before is
+  copy, so both fill one note. Several worktree chats of one repository give
+  its folder to the first of them by path, whatever order the chats come in
+  (before 2026-11-28 the first in the database's order: such notes may move
+  once). A note the sync filed as global before is
   moved into the project at the next look (also after the notes moved to
   another server), unless a member changed it. A folder in no project stays
   global. A Codex task group belongs to the project holding the folder its
   `applies_to: cwd=` names. On a cloud machine the projects are the copies
   the computer published for it (read again when its settings arrive). An
-  entry once filed under a project stays there, even when the project's last
-  chat goes away. The server holds a machine to what its members could write
+  entry once filed under a project never moves wider: not to global when the
+  project's last chat goes away, nor to a project whose folder holds it (the
+  User's `IdeaProjects`); a deeper project it belongs to is still taken. The server holds a machine to what its members could write
   themselves: a project note only for a project in which it hosts a member,
   a global note only while it hosts a member at all; it refuses the entry
   otherwise.
@@ -360,7 +364,8 @@ CLIs remember in members' memory too, one note per entry
   and the same text) fills the same note; an entry of the same name that
   says something else is its own note, its title followed by the device's
   name ("Reply in Russian (Box)"), so one device's memory never overwrites
-  another's. A changed entry changes its note unless a member or
+  another's (also when entries filed apart before now land in one place: the
+  later one keeps the device's name). A changed entry changes its note unless a member or
   the User changed that note since (then it is kept as it is and the server
   logs `hub.memory.cli-entry-not-applied`; notes keep no revisions); the
   server archiving a stale status is no one's change, so a later change of
