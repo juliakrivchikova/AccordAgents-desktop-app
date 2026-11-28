@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import crossSpawn from "cross-spawn";
-import { terminateProcess } from "./processTermination";
+import { capturePosixDescendants, terminateProcess, terminateCapturedPosixProcesses, type CapturedPosixProcess } from "./processTermination";
 
 const LOGIN_SHELL_ENV_TIMEOUT_MS = 8000;
 const LOGIN_SHELL_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -48,6 +48,11 @@ export interface CommandOptions {
    *  left running in its group and stop waiting for their output. The run
    *  is the child; background helpers do not outlive it. */
   killGroupOnExit?: boolean;
+  /** With killProcessGroup: stopping the child (cancel or time limit) also
+   *  stops what it started in process groups of their own, as agy runs each
+   *  shell command; found under the child just before it is signalled, since
+   *  once it is gone they belong to launchd. */
+  stopDescendantGroups?: boolean;
 }
 
 export interface CommandEnvironmentOptions {
@@ -257,15 +262,23 @@ export async function runCommand(command: string, args: string[], options: Comma
       child.stderr.destroy();
     };
 
+    let descendants: CapturedPosixProcess[] | undefined;
     const terminate = (signal: NodeJS.Signals): void => {
       if (useProcessGroup && child.pid) {
+        if (options.stopDescendantGroups === true) {
+          descendants ??= capturePosixDescendants(child.pid);
+        }
         try {
           process.kill(-child.pid, signal);
-          return;
         } catch {
           // Fall back to the direct child when the process group is already gone
           // or the current platform cannot signal it.
+          terminateProcess(child, signal, killProcessTree);
         }
+        if (descendants) {
+          terminateCapturedPosixProcesses(descendants, signal);
+        }
+        return;
       }
       terminateProcess(child, signal, killProcessTree);
     };

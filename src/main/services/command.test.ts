@@ -415,6 +415,51 @@ test("timed-out process-group run force-kills a helper that ignores SIGTERM", as
   assert.equal(processExists(helperPid), false, `SIGTERM-resistant helper process ${helperPid} survived timeout`);
 });
 
+// agy runs each shell command in a process group of its own (seen with ps,
+// 2026-11-29: `zsh -c sleep 61` in pgid = its own pid under agy): a cancel
+// that signals only agy's group leaves the command running under launchd
+// until it ends by itself.
+test("a cancelled run also stops what its child started in a process group of its own", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX process groups are not available on Windows");
+    return;
+  }
+  const root = await mkdtemp(path.join(tmpdir(), "accordagents-descendant-groups-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const run = async (pidFile: string, stopDescendantGroups: boolean): Promise<number> => {
+    const fixture = [
+      "const { spawn } = require('node:child_process');",
+      "const fs = require('node:fs');",
+      "const command = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });",
+      `fs.writeFileSync(${JSON.stringify(pidFile)}, String(command.pid));`,
+      "setInterval(() => {}, 1000);"
+    ].join("\n");
+    const controller = new AbortController();
+    const running = runCommand(process.execPath, ["-e", fixture], {
+      timeoutMs: 30_000,
+      killProcessGroup: true,
+      stopDescendantGroups,
+      primeLoginShellEnv: false,
+      signal: controller.signal
+    });
+    const commandPid = await waitForPidFile(pidFile);
+    controller.abort();
+    await assert.rejects(running, (error: unknown) => error instanceof CommandError && /cancelled/.test(error.message));
+    return commandPid;
+  };
+
+  // As before: the command outlives the cancel.
+  const left = await run(path.join(root, "left.pid"), false);
+  t.after(() => { if (processExists(left)) process.kill(left, "SIGKILL"); });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(processExists(left), true, "without stopDescendantGroups the command is left running");
+  process.kill(left, "SIGKILL");
+
+  const stopped = await run(path.join(root, "stopped.pid"), true);
+  t.after(() => { if (processExists(stopped)) process.kill(stopped, "SIGKILL"); });
+  await assertProcessStops(stopped);
+});
+
 function processExists(pid: number): boolean {
   try {
     process.kill(pid, 0);

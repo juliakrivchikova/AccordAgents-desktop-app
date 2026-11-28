@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -30,8 +30,10 @@ import {
   geminiUserSettings,
   isGeminiResumeMissText,
   parseGeminiExecResult,
-  parseGeminiTranscriptActivity
+  geminiTranscriptStepReader
 } from "./geminiExec";
+import { startGeminiRunTail } from "./cliAgents/gemini/runTail";
+import type { CliAgentOutputEvent } from "./cliAgents/types";
 
 const participant = {
   id: "participant-gemini",
@@ -600,18 +602,109 @@ test("extractGeminiLogConversationId: reads real glog print-mode lines", () => {
   assert.equal(extractGeminiLogConversationId("I0711 quota_manager.go:72] quotaRefreshLoop: starting reload"), undefined);
 });
 
-test("parseGeminiTranscriptActivity: maps executed steps and skips narration", () => {
-  const runCommand = "{\"step_index\":7,\"source\":\"MODEL\",\"type\":\"RUN_COMMAND\",\"status\":\"DONE\",\"created_at\":\"2026-07-11T10:46:03Z\"}";
-  const viewFile = "{\"step_index\":3,\"type\":\"VIEW_FILE\",\"status\":\"DONE\"}";
-  const searchWeb = "{\"step_index\":9,\"type\":\"SEARCH_WEB\",\"status\":\"DONE\"}";
-  const planner = "{\"step_index\":2,\"source\":\"MODEL\",\"type\":\"PLANNER_RESPONSE\",\"status\":\"DONE\",\"content\":\"I will check the file.\",\"tool_calls\":[{\"name\":\"view_file\"}]}";
-  assert.deepEqual(parseGeminiTranscriptActivity(runCommand), { label: "Running command", kind: "command" });
-  assert.deepEqual(parseGeminiTranscriptActivity(viewFile), { label: "Reading file", kind: "tool" });
-  assert.deepEqual(parseGeminiTranscriptActivity(searchWeb), { label: "Using web search", kind: "web" });
-  assert.deepEqual(parseGeminiTranscriptActivity("{\"step_index\":11,\"type\":\"MCP_TOOL\",\"status\":\"DONE\"}"), { label: "Using app tool", kind: "tool" });
-  assert.equal(parseGeminiTranscriptActivity(planner), undefined);
-  assert.equal(parseGeminiTranscriptActivity("{\"type\":\"USER_INPUT\"}"), undefined);
-  assert.equal(parseGeminiTranscriptActivity("not json"), undefined);
+// A real agy 1.5.19 print-mode turn's transcript (2026-11-28, conversation
+// 17a0b96a, its long `content` cut): each call is in the model response that
+// makes it, written as the call starts; its executed step comes only as a
+// GENERIC line, without the tool's name, when it ends or goes to the
+// background (the 90 s command 4 s later, as RUNNING).
+const REAL_AGY_TURN = [
+  String.raw`{"step_index": 14, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-11-28T17:00:05Z", "tool_calls": [{"name": "read_file", "args": {"Path": "\"/private/tmp/aa-qa-rel4-repo/README.md\""}}, {"name": "read_file", "args": {"Path": "\"/private/tmp/aa-qa-rel4-repo/calc.py\""}}, {"name": "run_command", "args": {"CommandLine": "\"grep -rn \\\"add\\\" .\"", "WaitMsBeforeAsync": "5000", "toolSummary": "\"Search for add with grep\""}}]}`,
+  String.raw`{"step_index": 15, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-11-28T17:00:09Z", "content": "Created At: 2026-11-28T19:00:09+02:00\nCompleted At: 2026-11-28T19:00:10+02:00\nShowing lines 1-1 of 1\n1: # QA scratch"}`,
+  String.raw`{"step_index": 16, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-11-28T17:00:10Z", "content": "Created At: 2026-11-28T19:00:10+02:00\nCompleted At: 2026-11-28T19:00:10+02:00\nShowing lines 1-2 of 2\n1: def add(a, b):\n2:     return a + b"}`,
+  String.raw`{"step_index": 17, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-11-28T17:00:10Z", "content": "Created At: 2026-11-28T19:00:10+02:00\nCompleted At: 2026-11-28T19:00:10+02:00\nCommand exited with code 0.\n\nCommand output:\n./calc.py:1:def add(a, b):"}`,
+  String.raw`{"step_index": 18, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-11-28T17:00:10Z", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "\"python3 -c \\\"import time; time.sleep(90)\\\"\"", "NotificationTimeoutSeconds": "120", "WaitMsBeforeAsync": "10000", "toolSummary": "\"Run 90-second Python sleep command\""}}]}`,
+  String.raw`{"step_index": 19, "source": "MODEL", "type": "GENERIC", "status": "RUNNING", "created_at": "2026-11-28T17:00:14Z", "content": "Created At: 2026-11-28T19:00:14+02:00\nTool is running as a background task with task id: 17a0b96a-88fa-4d4d-a2d0-5d78f3da9d9c/task-19"}`,
+  String.raw`{"step_index": 20, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-11-28T17:00:25Z"}`
+];
+const REAL_AGY_CONVERSATION = "17a0b96a-88fa-4d4d-a2d0-5d78f3da9d9c";
+
+test("an agy turn's steps are named as agy names them, one row per call, from the call, not 'Using tool'", () => {
+  const read = geminiTranscriptStepReader(REAL_AGY_CONVERSATION, "/private/tmp/aa-qa-rel4-repo");
+  const steps = REAL_AGY_TURN.map((line) => read(line));
+  assert.deepEqual(steps[0], [
+    { label: "Reading README.md", kind: "tool", itemId: `${REAL_AGY_CONVERSATION}:14:0` },
+    { label: "Reading calc.py", kind: "tool", itemId: `${REAL_AGY_CONVERSATION}:14:1` },
+    { label: "Running grep -rn \"add\" .", kind: "command", detail: "grep -rn \"add\" .", itemId: `${REAL_AGY_CONVERSATION}:14:2` }
+  ]);
+  // The executed steps answer those calls: no second row, no "Using tool".
+  assert.deepEqual(steps.slice(1, 4), [[], [], []]);
+  assert.deepEqual(steps[4], [{
+    label: "Running python3 -c \"import time; time.sleep(90)\"",
+    kind: "command",
+    detail: "python3 -c \"import time; time.sleep(90)\"",
+    itemId: `${REAL_AGY_CONVERSATION}:18:0`
+  }]);
+  assert.deepEqual(steps.slice(5), [[], []]);
+});
+
+test("agy's other calls and earlier transcripts: their target named, a typed executed step answers its call, a step without a call keeps its type's words", () => {
+  const read = geminiTranscriptStepReader("c", "/repo");
+  const call = (name: string, args: Record<string, string>) =>
+    read(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name, args }] }))[0];
+  assert.equal(call("view_file", { AbsolutePath: JSON.stringify("/repo/src/a.ts") })?.label, "Reading src/a.ts");
+  assert.equal(call("list_dir", { DirectoryPath: JSON.stringify("/elsewhere") })?.label, "Listing /elsewhere");
+  assert.equal(call("grep_search", { Query: JSON.stringify("audience"), SearchPath: JSON.stringify("/repo") })?.label, "Searching for audience");
+  assert.deepEqual(call("write_to_file", { TargetFile: JSON.stringify("/repo/b.txt"), CodeContent: JSON.stringify("HELLO\n") }), { label: "Writing b.txt", kind: "file-edit", itemId: "c:1:0" });
+  assert.equal(call("replace_file_content", { TargetFile: JSON.stringify("/repo/c.ts") })?.label, "Editing c.ts");
+  assert.equal(call("search_web", { query: JSON.stringify("antigravity cli") })?.label, "Searching the web for antigravity cli");
+  assert.equal(call("read_url_content", { Url: JSON.stringify("https://example.com/a") })?.label, "Fetching https://example.com/a");
+  assert.deepEqual(call("call_mcp_tool", { Arguments: "{\"title\":\"Hi\"}", ServerName: JSON.stringify("accord_agents"), ToolName: JSON.stringify("app_chat_set_title") }),
+    { label: "Calling accord_agents.app_chat_set_title", kind: "tool", detail: "{\"title\":\"Hi\"}", itemId: "c:1:0" });
+  assert.equal(call("mcp_accord_agents_app_chat_get_context", { toolSummary: JSON.stringify("Get chat context") })?.label, "Calling accord_agents.app_chat_get_context");
+  assert.equal(call("manage_task", { Action: JSON.stringify("list"), toolSummary: JSON.stringify("List background tasks") })?.label, "List background tasks");
+  assert.equal(call("schedule", {})?.label, "schedule");
+
+  // agy 1.1 wrote typed executed steps: they answer the call too.
+  const older = geminiTranscriptStepReader("o");
+  assert.equal(older(JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", tool_calls: [{ name: "view_file", args: { AbsolutePath: "\"/a.ts\"" } }] })).length, 1);
+  assert.deepEqual(older("{\"step_index\":3,\"type\":\"VIEW_FILE\",\"status\":\"DONE\"}"), []);
+  assert.deepEqual(older("{\"step_index\":4,\"type\":\"CHECKPOINT\",\"status\":\"DONE\"}"), []);
+  // An error is said; it does not answer a call.
+  assert.deepEqual(older("{\"step_index\":5,\"type\":\"ERROR_MESSAGE\",\"status\":\"DONE\"}"), [{ label: "Handling a tool error", kind: "tool" }]);
+  // A step no call was read for (a resumed turn's first lines) keeps its words.
+  const resumed = geminiTranscriptStepReader("r");
+  assert.deepEqual(resumed("{\"step_index\":7,\"type\":\"RUN_COMMAND\",\"status\":\"DONE\"}"), [{ label: "Running command", kind: "command" }]);
+  assert.deepEqual(resumed("{\"step_index\":8,\"type\":\"GENERIC\",\"status\":\"DONE\"}"), [{ label: "Using tool", kind: "tool" }]);
+  // A new model response forgets calls that got no executed step.
+  resumed(JSON.stringify({ step_index: 9, type: "PLANNER_RESPONSE", tool_calls: [{ name: "read_file", args: {} }, { name: "read_file", args: {} }] }));
+  resumed(JSON.stringify({ step_index: 10, type: "PLANNER_RESPONSE" }));
+  assert.deepEqual(resumed("{\"step_index\":11,\"type\":\"GENERIC\",\"status\":\"DONE\"}"), [{ label: "Using tool", kind: "tool" }]);
+  assert.deepEqual(resumed("not json"), []);
+  assert.deepEqual(resumed("{\"type\":\"USER_INPUT\"}"), []);
+});
+
+test("a running agy turn's rows come from its transcript as it is written: the call's name live, its executed step no second row", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), "accordagents-agy-tail-"));
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(async () => {
+    process.env.HOME = previousHome;
+    await rm(home, { recursive: true, force: true });
+  });
+  const logFile = path.join(home, "run.log");
+  const transcript = geminiTranscriptPathForConversation(home, REAL_AGY_CONVERSATION);
+  await mkdir(path.dirname(transcript), { recursive: true });
+  await writeFile(logFile, `I1128 printmode.go:181] Print mode: conversation=${REAL_AGY_CONVERSATION}, sending message\n`);
+  const events: CliAgentOutputEvent[] = [];
+  const waitFor = async (count: number) => {
+    for (let attempt = 0; attempt < 40 && events.length < count; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  };
+  const tail = startGeminiRunTail(logFile, undefined, { onOutput: (event) => events.push(event) }, "/private/tmp/aa-qa-rel4-repo");
+  t.after(() => tail.stop());
+  // The 90 s command's call is written; its executed step is not yet.
+  await writeFile(transcript, `${REAL_AGY_TURN.slice(0, 5).join("\n")}\n`);
+  await waitFor(4);
+  assert.deepEqual(events.map((event) => [event.text.trim(), event.activityKind, event.activityStatus]), [
+    ["Reading README.md", "tool", "started"],
+    ["Reading calc.py", "tool", "started"],
+    ["Running grep -rn \"add\" .", "command", "started"],
+    ["Running python3 -c \"import time; time.sleep(90)\"", "command", "started"]
+  ]);
+  await writeFile(transcript, `${REAL_AGY_TURN.join("\n")}\n`);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(events.length, 4, "the executed steps add no rows");
 });
 
 test("geminiTranscriptPathForConversation: points into the Antigravity brain", () => {
