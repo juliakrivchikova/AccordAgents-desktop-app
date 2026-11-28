@@ -96,8 +96,10 @@ export class ProjectFolders {
    *  that is not there holds nothing; any other failure is thrown). */
   private async holds(dir: string, encoded: string, depth: number): Promise<boolean> {
     if (depth >= WITHIN_MAX_DEPTH) return false;
+    // Not there, or not to be read (a lasting answer, as macOS privacy
+    // settings give): holds nothing. A disk not answering is thrown.
     const children = await this.subfolders(dir).catch((error: NodeJS.ErrnoException) => {
-      if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return [] as string[];
+      if (["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error?.code ?? "")) return [] as string[];
       throw error;
     });
     // A folder that cannot be read does not stop the others being looked in;

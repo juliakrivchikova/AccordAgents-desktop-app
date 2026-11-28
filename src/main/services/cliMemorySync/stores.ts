@@ -62,7 +62,9 @@ export function claudeMemoryEntry(fileName: string, text: string, indexLine: Cla
   const title = entryTitle(fileName, indexLine, name, description);
   // feedback / user: how the User wants members to work, and who she is.
   const preference = type === "feedback" || type === "user";
-  const kind: MemoryNoteKind = type === "project" && looksLikeStatus(`${title}\n${description || content.slice(0, 400)}`) ? "status" : "article";
+  // Told from what it was told from before titles came from the index's hook.
+  const kindTitle = indexLine?.link.trim() || (looksLikeTitle(name) ? name : "") || description || name;
+  const kind: MemoryNoteKind = type === "project" && looksLikeStatus(`${kindTitle}\n${description || content.slice(0, 400)}`) ? "status" : "article";
   return { kind, title: noteTitle(title), body, tags: preference ? ["preference"] : [] };
 }
 

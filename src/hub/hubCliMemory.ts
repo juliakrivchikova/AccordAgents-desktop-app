@@ -141,7 +141,7 @@ export class HubCliMemory {
       from member_memory_cli_sources where source_key = ${quote(sourceKey)};`))[0];
     if (known?.noteId && known.contentHash === hash) return { ...echo, outcome: "unchanged", noteId: known.noteId };
     let noteId = known?.noteId ?? undefined;
-    let outcome: { outcome: CliMemorySyncOutcome; reason?: string; noteId?: string };
+    let outcome: { outcome: CliMemorySyncOutcome; reason?: string };
     const moved = noteId ? undefined : await this.movedNote(placed, identity, device);
     if (moved) {
       noteId = moved.id;
@@ -174,8 +174,6 @@ export class HubCliMemory {
         }
       }
     }
-    // The same entry's note already in the place it moved to: followed.
-    if (outcome.noteId) noteId = outcome.noteId;
     // A refusal is looked at again when the entry is sent again.
     const keep = outcome.outcome === "refused" ? { noteId: null, hash: "" } : { noteId: noteId ?? null, hash };
     await this.deps.run(`insert into member_memory_cli_sources(source_key, device_id, provider, file, note_id, content_hash, updated_at) values (
@@ -243,7 +241,9 @@ export class HubCliMemory {
         // machine, one its members could move themselves.
         const tracked = row.tracked ? (await this.deps.query<{ identity: string }>(`select identity_key as identity from member_memory_cli_notes
           where note_id = ${quote(id)};`))[0]?.identity : undefined;
-        if (tracked !== undefined && tracked !== identity) return undefined;
+        const others = tracked !== undefined && tracked !== identity ? (await this.deps.query<{ id: string }>(`select note_id as id
+          from member_memory_cli_sources where note_id = ${quote(id)} and device_id <> ${quote(device.deviceId)} limit 1;`))[0] : undefined;
+        if (others) return undefined;
         if (device.role !== "owner" && !await this.hostsPlaceOf(device, row)) return undefined;
       }
       if (!row.tracked && row.updatedBy === placed.author) {
@@ -335,7 +335,7 @@ export class HubCliMemory {
 
   /** The entry as it is now, into the note it fills, unless a member or the
    *  User changed that note since the sync last wrote it. */
-  private async applyTo(noteId: string, entry: Placed, device: HubDevice): Promise<{ outcome: CliMemorySyncOutcome; reason?: string; noteId?: string }> {
+  private async applyTo(noteId: string, entry: Placed, device: HubDevice): Promise<{ outcome: CliMemorySyncOutcome; reason?: string }> {
     const row = (await this.deps.query<Row>(`select ${SUMMARY_COLUMNS}, body from member_memory_notes where id = ${quote(noteId)};`))[0];
     if (!row) return { outcome: "deleted", reason: "The User deleted this note." };
     const synced = (await this.deps.query<{ version: number }>(`select synced_version as version from member_memory_cli_notes where note_id = ${quote(noteId)};`))[0];
@@ -357,26 +357,14 @@ export class HubCliMemory {
     const current = placed === entry ? undefined : (await this.deps.query<{ identity: string }>(`select identity_key as identity
       from member_memory_cli_notes where note_id = ${quote(noteId)};`))[0]?.identity;
     const identity = current ?? identityOf(placed);
+    // A note that carried this device's name keeps it under its new title.
+    if (row.title !== placed.title && row.title.endsWith(deviceTail(device))) placed = { ...placed, title: withDevice(placed.title, device) };
     let taken = await this.titled(placed, noteId);
+    // Another device's entry of this title, filed here too, says something
+    // else: this one keeps the device's name (as when it was made), never one
+    // written over the other. Two of one device's entries are not told apart
+    // by its name: refused below, as before.
     if (taken && taken.author === placed.author && taken.updatedBy === placed.author) {
-      const takenIdentity = (await this.deps.query<{ identity: string }>(`select identity_key as identity from member_memory_cli_notes
-        where note_id = ${quote(taken.id)};`))[0]?.identity;
-      const takenBody = (await this.deps.query<{ body: string | null }>(`select body from member_memory_notes where id = ${quote(taken.id)};`))[0]?.body ?? "";
-      if (takenIdentity === identity && taken.kind === placed.kind && takenBody === placed.body && JSON.stringify(parseTags(taken.tagsJson)) === JSON.stringify(placed.tags)) {
-        // The same entry from another device already filled a note there:
-        // this source follows it, and this note (only the sync's, the same
-        // text) is archived rather than left as a copy.
-        if (!row.archivedAt) {
-          await this.deps.run(`${BUMP_SQL} update member_memory_notes set archived_at = ${quote(this.deps.now().toISOString())}, version = version + 1,
-            updated_by = 'server', change_seq = ${SEQ_SQL} where id = ${quote(noteId)} and version = ${version};`);
-          this.deps.log("hub.memory.cli-copy-archived", { noteId, sameAs: taken.id, deviceId: device.deviceId });
-        }
-        return { outcome: "unchanged", noteId: taken.id };
-      }
-      // Another device's entry of this title says something else: this one
-      // keeps the device's name (as when it was made), never one written over
-      // the other. Two of one device's entries are told apart by nothing of
-      // the kind: refused below, as before.
       const ownTaken = (await this.deps.query<{ id: string }>(`select note_id as id from member_memory_cli_sources
         where note_id = ${quote(taken.id)} and device_id = ${quote(device.deviceId)} limit 1;`))[0];
       if (!ownTaken) {
@@ -416,9 +404,14 @@ function projectHolds(outer: string, inner: string): boolean {
   return Boolean(base) && inner !== outer && (inner.startsWith(`${base}/`) || inner.startsWith(`${base}\\`));
 }
 
+/** What a title with the device's name ends with. */
+function deviceTail(device: HubDevice): string {
+  return ` (${(device.name || "another device").replace(/\s+/g, " ").trim().slice(0, 40)})`;
+}
+
 /** A title with the device's name, under the title's limit. */
 function withDevice(title: string, device: HubDevice): string {
-  const tail = ` (${(device.name || "another device").replace(/\s+/g, " ").trim().slice(0, 40)})`;
+  const tail = deviceTail(device);
   const room = MEMORY_TITLE_MAX_CHARS - [...tail].length;
   const chars = [...title];
   return `${chars.length > room ? `${chars.slice(0, room - 1).join("")}…` : title}${tail}`;

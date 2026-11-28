@@ -59,6 +59,10 @@ test("Claude Code memory files read in both front matter formats, titled by the 
   assert.equal(claudeIndex("- [x.md](x.md) — *never* use ~~npm~~ pnpm, see ![logo](l.png), keep snake_case_names").get("x.md")?.hook, "never use npm pnpm, see logo, keep snake_case_names");
   assert.equal(claudeMemoryEntry("preferences.md", "---\nname: preferences\n---\nShort.", claudeIndex("- [Preferences](preferences.md) — how she likes replies").get("preferences.md"))?.title, "Preferences");
   assert.equal(claudeMemoryEntry("preferences.md", "---\nname: preferences\n---\nShort.", claudeIndex("- [preferences](preferences.md) — how she likes replies").get("preferences.md"))?.title, "how she likes replies");
+  // Whether it is a status is told as before titles came from the hook.
+  const proj = claudeMemoryEntry("proj_x.md", "---\nname: proj_x\ndescription: Experiment results\ntype: project\n---\nNumbers.",
+    claudeIndex("- [proj_x.md](proj_x.md) — Merged to beta, waiting on review").get("proj_x.md"));
+  assert.deepEqual([proj?.title, proj?.kind], ["Merged to beta, waiting on review", "article"]);
   // Nothing in it: no entry.
   assert.equal(claudeMemoryEntry("empty.md", "---\nname: empty\ntype: user\n---\n\n", undefined), undefined);
 });
@@ -204,13 +208,16 @@ test("a Claude folder inside a project belongs to the deepest project holding it
   });
   const p = projectsOfChats(["/p"]);
   assert.deepEqual(await denied.claudeFolderWithin("-p-a-b-c", p), { projectPath: "/p", within: "a-b-c" });
-  await assert.rejects(denied.claudeFolderWithin("-p-a-x", p), /EPERM/);
+  // A folder not to be read is a lasting answer: not there.
+  assert.equal(await denied.claudeFolderWithin("-p-a-x", p), undefined);
   // A deeper project that cannot be looked in does not stop a project holding it.
   const stale = new ProjectFolders(async () => undefined, Date.now, async (dir) => {
     if (dir === "/n/work") throw Object.assign(new Error("EIO"), { code: "EIO" });
     return ({ "/n": ["work", "work-apps"], "/n/work-apps": ["x"] } as Record<string, string[]>)[dir] ?? [];
   });
   assert.deepEqual(await stale.claudeFolderWithin("-n-work-apps-x", projectsOfChats(["/n", "/n/work"])), { projectPath: "/n", within: "work-apps-x" });
+  // A disk not answering, with nothing else to look in: the failure is said.
+  await assert.rejects(stale.claudeFolderWithin("-n-work-zz", projectsOfChats(["/n/work"])), /EIO/);
   // Without the projects folder as a project, a folder in no project stays in none.
   assert.equal(await folders.claudeFolderWithin(folderOf("tool-box", "src"), projects.filter((project) => project.projectPath !== ideas)), undefined);
 });

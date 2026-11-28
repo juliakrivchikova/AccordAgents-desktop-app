@@ -330,7 +330,7 @@ export class CliMemorySync {
     if (exact) return { projectPath: exact };
     const known = projects.within.get(folder);
     if (known !== undefined) return known ?? undefined;
-    if (!(await readdir(dir).catch(() => [] as string[])).some((name) => /\.md$/i.test(name))) return undefined;
+    if (!(await readdir(dir).catch(() => [] as string[])).some((name) => /\.md$/i.test(name) && name !== "MEMORY.md")) return undefined;
     let found: ClaudeFolderWithin | undefined;
     let failed = false;
     try {

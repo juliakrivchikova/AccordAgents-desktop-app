@@ -616,14 +616,14 @@ test("a note filed elsewhere: one note for one entry, one device's titles are no
   await desktopSync({ folders: notOnDisk() }).syncNow();
   await machineSync({ folders: notOnDisk() }).syncNow();
   const boxCopy = await note("Plan first (Box)");
-  // Both found in /work/accord now, saying the same: one note, the machine's
-  // copy archived and its entry filling the computer's.
-  await put(machinePlan, same);
+  // Both found in /work/accord now, the machine looking first: the note that
+  // carried the machine's name keeps it, the computer's keeps the plain title.
+  await put(machinePlan, same.replace("then test", "then test well"));
+  assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { updated: 1 });
   assert.deepEqual((await desktopSync({ folders: onDisk() }).syncNow()).outcomes, { updated: 1 });
-  assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { unchanged: 1 });
-  const live = (await notes()).filter((item) => !item.archivedAt);
-  assert.deepEqual(live.map((item) => [item.title, item.scope, item.projectPath]), [["Plan first", "project", "/work/accord"]]);
-  assert.ok(ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: boxCopy.id })).archivedAt, "the machine's copy is archived");
+  const live = (await notes()).filter((item) => !item.archivedAt).map((item) => [item.id, item.title, item.projectPath]).sort();
+  const desktopPlan = (await notes()).find((item) => item.title === "Plan first")!;
+  assert.deepEqual(live, [[boxCopy.id, "Plan first (Box)", "/work/accord"], [desktopPlan.id, "Plan first", "/work/accord"]].sort());
 
   // Two of one device's entries whose titles meet: not told apart by the
   // device's name (it wrote both); the second is refused, as before.
@@ -635,15 +635,21 @@ test("a note filed elsewhere: one note for one entry, one device's titles are no
   assert.equal(met.results[0].outcome, "refused");
   assert.ok(!(await notes()).some((item) => item.title.startsWith("Twin one (")));
 
-  // A note id from a stale record, of a note another entry fills here now,
-  // in another place: not taken over.
+  // A note id from a stale record, of a note another device's entry fills
+  // here now, in another place: not taken over.
   const entry = (name: string, body: string, extra: Record<string, unknown> = {}) => ({
     provider: "claude-code" as const, file: `~/.claude/projects/-work-accord/memory/${name}`, name, kind: "article" as const, title: `Entry ${name}`, body, tags: [], ...extra
   });
-  const first = ok<CliMemorySyncValue>(await desktopLink.memory({ action: "cli-sync", entries: [entry("a.md", "A's text.", { projectPath: "/work/accord" })] }));
+  const first = ok<CliMemorySyncValue>(await machineLink.memory({ action: "cli-sync", entries: [entry("a.md", "A's text.", { projectPath: "/work/accord" })] }));
   const other = ok<CliMemorySyncValue>(await desktopLink.memory({ action: "cli-sync", entries: [entry("b.md", "B's text.", { knownNoteId: first.results[0].noteId })] }));
   assert.notEqual(other.results[0].noteId, first.results[0].noteId);
   assert.equal((await note("Entry a.md")).body, "A's text.");
+  // This device's own note under its old name (global before its folder was
+  // found in a project): taken up and moved, whatever the server tracks.
+  const mine = ok<CliMemorySyncValue>(await desktopLink.memory({ action: "cli-sync", entries: [entry("c.md", "C's text.", { name: "-work-accord-apps-x/c.md" })] }));
+  const movedMine = ok<CliMemorySyncValue>(await desktopLink.memory({ action: "cli-sync", entries: [{ ...entry("c.md", "C's text.", { name: "apps-x/c.md", projectPath: "/work/accord", knownNoteId: mine.results[0].noteId }), file: "~/other-home/.claude/projects/-work-accord-apps-x/memory/c.md" }] }));
+  assert.deepEqual([movedMine.results[0].outcome, movedMine.results[0].noteId], ["updated", mine.results[0].noteId]);
+  assert.equal((await note("Entry c.md")).projectPath, "/work/accord");
 
   // A project's status whose last chat goes away: sent as of no project, it
   // stays a status in its project.
