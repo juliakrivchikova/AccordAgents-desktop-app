@@ -323,6 +323,7 @@ export async function render(connectionStatus) {
       ...(entry.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
       ...(typeof entry.workedMs === "number" ? { workedMs: entry.workedMs } : {}),
       ...(entry.turnContinues ? { turnContinues: true } : {}),
+      ...(entry.requestAnswer ? { requestAnswer: entry.requestAnswer } : {}),
       ...(Array.isArray(entry.activity) && entry.activity.length ? { activity: entry.activity } : {}),
       ...(entry.activityMore ? { activityMore: entry.activityMore } : {}),
       ...(entry.activitySteps ? { activitySteps: entry.activitySteps } : {}),

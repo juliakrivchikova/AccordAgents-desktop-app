@@ -142,7 +142,9 @@ function taskBatchOfEvent(event) {
       ...(typeof item.error === "string" && item.error ? { error: item.error } : {}),
       // The member's provider when the task was given: its logo once it
       // has left the chat.
-      ...(isProviderKind(item.targetKind) ? { targetKind: item.targetKind } : {})
+      ...(isProviderKind(item.targetKind) ? { targetKind: item.targetKind } : {}),
+      // What the member added after it answered: the task's follow-up line.
+      ...(Array.isArray(item.followUpReplyMessageIds) ? { followUpReplyMessageIds: item.followUpReplyMessageIds.filter(function (id) { return typeof id === "string" && id; }).slice(-24) } : {})
     };
   });
   if (items.length === 0) return {};
@@ -152,7 +154,23 @@ function taskBatchOfEvent(event) {
     requesterHandle: text(batch.requesterHandle),
     resumeRequester: batch.resumeRequester !== false,
     ...(typeof batch.autoResumeMessageId === "string" && batch.autoResumeMessageId ? { autoResumeMessageId: batch.autoResumeMessageId } : {}),
+    // Its requester is not resumed any more: a task waiting on it has ended.
+    ...(batch.requesterResumeEnded && typeof batch.requesterResumeEnded.reason === "string" ? { requesterResumeEnded: { reason: batch.requesterResumeEnded.reason, at: text(batch.requesterResumeEnded.at) } } : {}),
     items: items
+  } };
+}
+
+/** A reply's mark (mobileTimeline.ts requestAnswer), only what is well formed:
+ *  how it stands to the request its turn answered. */
+function requestAnswerOfEvent(event) {
+  const answer = event && event.requestAnswer;
+  const states = ["interim", "final", "ended", "follow-up"];
+  if (!answer || typeof answer.requestMessageId !== "string" || !states.includes(answer.state)) return {};
+  return { requestAnswer: {
+    requestMessageId: answer.requestMessageId,
+    state: answer.state,
+    ...(Array.isArray(answer.waitingOn) ? { waitingOn: answer.waitingOn.filter(function (id) { return typeof id === "string" && id; }).slice(0, 24) } : {}),
+    ...(answer.reason === "stopped" || answer.reason === "failed" ? { reason: answer.reason } : {})
   } };
 }
 
@@ -334,6 +352,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
         ? { workedMs: event.workedMs } : {}),
       // A part of a turn her next message joined: no Worked for, its steps open.
       ...(role === "participant" && event.turnContinues === true ? { turnContinues: true } : {}),
+      // How it stands to the request its turn answered: "Waiting for @y".
+      ...(role === "participant" ? requestAnswerOfEvent(event) : {}),
       // A reply stopped before its member finished (a Stop, a quit).
       ...(role === "participant" && status === "error" && event.stopped === true ? { stopped: true } : {}),
       ...(settledAt ? { settledAt: settledAt } : {})

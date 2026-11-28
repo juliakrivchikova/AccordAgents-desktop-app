@@ -241,6 +241,9 @@ function sessionsMessageOf(row) {
       // a turn a "send now" cut.
       ...(row.status === "Stopped" ? { terminalReason: "user-stopped" } : {}),
       ...(row.turnContinues ? { turnContinues: true } : {}),
+      // How it stands to the request its turn answered (a member waiting on
+      // its own requests, a task's follow-up), as the computer holds it.
+      ...(row.requestAnswer ? { requestAnswer: row.requestAnswer } : {}),
       ...(Array.isArray(row.addressees) && row.addressees.length ? { deliveryTargets: row.addressees } : {}),
       ...(row.participantRequest ? { participantRequest: row.participantRequest } : {}),
       ...(waitingChoice ? { pendingChoice: { status: "pending" } } : {}),
@@ -272,12 +275,17 @@ function sessionsMessageOf(row) {
  *  again keeps the status it had then; the member's own reply to it is
  *  newer and says how it ended. Read from that reply, as the request
  *  itself would say once read again. Not while the member waits on the
- *  User's card, which keeps a task running after its reply. */
+ *  User's card, which keeps a task running after its reply, nor when that
+ *  reply waits on the member's own requests (its requestAnswer is interim):
+ *  its later answer ends the task. */
 function refreshTaskStates(messages, rows, statusById) {
   const replies = new Map();
+  const byId = new Map();
   messages.forEach(function (message, position) {
     const source = message.metadata.sourceMessageId;
-    if (message.role === "participant" && message.participantId && source) {
+    byId.set(message.id, { message: message, row: rows[position] });
+    // A request the member made in that turn is not its reply.
+    if (message.role === "participant" && message.participantId && source && !message.metadata.participantRequest) {
       replies.set(source + "\u0000" + message.participantId, { message: message, row: rows[position] });
     }
   });
@@ -287,8 +295,11 @@ function refreshTaskStates(messages, rows, statusById) {
     let changed = false;
     const items = batch.items.map(function (item) {
       if (item.status !== "running" || statusById.get(item.targetParticipantId) === "pending") return item;
-      const reply = replies.get(message.id + "\u0000" + item.targetParticipantId);
+      // The reply the task names, else the member's newest one to it.
+      const reply = (item.replyMessageId && byId.get(item.replyMessageId)) || replies.get(message.id + "\u0000" + item.targetParticipantId);
       if (!reply || reply.message.status === "pending") return item;
+      const answer = reply.message.metadata && reply.message.metadata.requestAnswer;
+      if (answer && answer.state === "interim") return item;
       changed = true;
       // Stopped (a Stop, the User quitting) is interrupted, as on the computer.
       const stopped = (reply.row && reply.row.stopRequested) || (reply.message.metadata && reply.message.metadata.terminalReason === "user-stopped");

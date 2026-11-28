@@ -195,6 +195,9 @@ function renderSessionsMembersSheet(state, list, title) {
     const id = row.participant.id;
     const since = row.status === "running" ? sessionsMemberSince(state, id) : undefined;
     const worked = row.status === "running" || row.status === "idle" ? undefined : workedMs(row, since);
+    // Its turn is over while its task waits on requests it made: whom it
+    // waits for, with Stop, as on the computer (shared sessionsOwnRequestWaitLabel).
+    const ownWait = row.status === "waiting" && state.ownRequestWaits ? state.ownRequestWaits.get(id) : undefined;
     return {
       id: id,
       kind: row.participant.kind || "",
@@ -203,7 +206,9 @@ function renderSessionsMembersSheet(state, list, title) {
       since: since,
       workedMs: worked,
       canStop: sessionsCanStop(state, [id]),
-      stopping: sessionsStopping(state, [id])
+      stopping: sessionsStopping(state, [id]),
+      ...(ownWait ? { waitsOnOwnRequests: true } : {}),
+      ...(ownWait && typeof shared.sessionsOwnRequestWaitLabel === "function" ? { statusLabel: shared.sessionsOwnRequestWaitLabel(ownWait) } : {})
     };
   };
   const current = rows.current.map(describe);
@@ -261,7 +266,7 @@ function renderSessionsMembersSheet(state, list, title) {
     item.dataset.memberStatus = row.status;
     item.setAttribute("role", "button");
     item.tabIndex = 0;
-    item.setAttribute("aria-label", row.status === "idle" ? row.name : row.name + ", " + statusLabel(row.status));
+    item.setAttribute("aria-label", row.status === "idle" ? row.name : row.name + ", " + (row.statusLabel || statusLabel(row.status)));
     const glyph = document.createElement("span");
     glyph.className = "sessions-agent-glyph";
     glyph.append(providerLogoElement(row.kind));
@@ -283,8 +288,8 @@ function renderSessionsMembersSheet(state, list, title) {
         : undefined;
     if (time) meta.append(time);
     item.append(glyph, name, meta);
-    // Stop only while it runs, as on the computer.
-    if (!row.former && (row.status === "running" || row.stopping) && (row.canStop || row.stopping)) item.append(sessionsStopButton([row.id], row.canStop, row.stopping, "Stop " + row.name, "members-sheet-stop"));
+    // Stop only while it runs or waits on its own requests, as on the computer.
+    if (!row.former && (row.status === "running" || row.waitsOnOwnRequests || row.stopping) && (row.canStop || row.stopping)) item.append(sessionsStopButton([row.id], row.canStop, row.stopping, "Stop " + row.name, "members-sheet-stop"));
     return item;
   };
   const group = function (label, dataName, open, entries) {

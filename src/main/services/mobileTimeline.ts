@@ -5,6 +5,7 @@ import type {
   ChatParticipantRequestBatch,
   ChatParticipantRequestStatus,
   ChatProviderKind,
+  ChatRequestAnswer,
   ChatTurnFinishedNoteMetadata,
   ChatViewMode,
   Conversation
@@ -192,6 +193,10 @@ export interface MobileTimelineEvent {
   /** A part of a turn the User's next message joined: no "Worked for" of its
    *  own, its steps open (ChatMessageMetadata.turnContinues). */
   turnContinues?: true;
+  /** A member's reply: how it stands to the request its turn answered
+   *  (ChatMessageMetadata.requestAnswer): the sessions view's "Waiting for
+   *  @y" and a task's follow-up line read it, as the desktop does. */
+  requestAnswer?: ChatRequestAnswer;
   /** A member's reply: what it posted during its turn, shown inside the
    *  reply above its final text (shared/interimPosts.ts). Their pictures are
    *  among the reply's attachments. */
@@ -228,6 +233,9 @@ export interface MobileTaskBatch {
   /** False: the requester does not wait for the answers. */
   resumeRequester: boolean;
   autoResumeMessageId?: string;
+  /** Its requester is not to be resumed with the answers (a task waiting on
+   *  it ends then). */
+  requesterResumeEnded?: ChatParticipantRequestBatch["requesterResumeEnded"];
   items: MobileTaskItem[];
 }
 
@@ -255,6 +263,8 @@ export interface MobileTaskItem {
   /** The member's provider when the task was given: its logo stays once the
    *  member has left the chat. */
   targetKind?: ChatProviderKind;
+  /** What the member added after it answered (its follow-ups), newest last. */
+  followUpReplyMessageIds?: string[];
 }
 
 /** The members of one request the phone is told of at most. */
@@ -462,6 +472,7 @@ function timelineEventFromMessage(
     ...(message.role === "participant" && message.status !== "pending" && typeof message.metadata?.workedMs === "number" &&
       Number.isFinite(message.metadata.workedMs) && message.metadata.workedMs >= 0 ? { workedMs: Math.round(message.metadata.workedMs) } : {}),
     ...(message.role === "participant" && message.status === "done" && message.metadata?.turnContinues === true ? { turnContinues: true as const } : {}),
+    ...(message.role === "participant" && message.metadata?.requestAnswer ? { requestAnswer: mobileRequestAnswer(message.metadata.requestAnswer) } : {}),
     // A scheduled script's message is not the User's: the phone has no script
     // author, so it shows as an author named after the script.
     role: message.role === "participant" || message.role === "script" ? "participant" : message.role === "system" ? "system" : "you",
@@ -542,7 +553,9 @@ export function mobileTaskBatch(batch: ChatParticipantRequestBatch | undefined):
       ...(typeof item.updatedAt === "string" && item.updatedAt ? { updatedAt: item.updatedAt } : {}),
       ...(typeof item.replyMessageId === "string" && item.replyMessageId ? { replyMessageId: item.replyMessageId } : {}),
       ...(error ? { error } : {}),
-      ...(isChatProviderKind((item as { targetKind?: unknown }).targetKind) ? { targetKind: (item as { targetKind: ChatProviderKind }).targetKind } : {})
+      ...(isChatProviderKind((item as { targetKind?: unknown }).targetKind) ? { targetKind: (item as { targetKind: ChatProviderKind }).targetKind } : {}),
+      ...(Array.isArray(item.followUpReplyMessageIds) && item.followUpReplyMessageIds.length > 0
+        ? { followUpReplyMessageIds: item.followUpReplyMessageIds.slice(-PHONE_TASK_ITEMS_MAX) } : {})
     });
   }
   if (items.length === 0) return undefined;
@@ -552,7 +565,19 @@ export function mobileTaskBatch(batch: ChatParticipantRequestBatch | undefined):
     requesterHandle: typeof batch.requesterHandle === "string" ? batch.requesterHandle : "",
     resumeRequester: batch.resumeRequester !== false,
     ...(typeof batch.autoResumeMessageId === "string" && batch.autoResumeMessageId ? { autoResumeMessageId: batch.autoResumeMessageId } : {}),
+    ...(batch.requesterResumeEnded ? { requesterResumeEnded: { reason: batch.requesterResumeEnded.reason, at: batch.requesterResumeEnded.at } } : {}),
     items
+  };
+}
+
+/** A reply's mark as the phone gets it: the requests it waits on, at most
+ *  PHONE_TASK_ITEMS_MAX of them. */
+function mobileRequestAnswer(answer: ChatRequestAnswer): ChatRequestAnswer {
+  return {
+    requestMessageId: answer.requestMessageId,
+    state: answer.state,
+    ...(Array.isArray(answer.waitingOn) ? { waitingOn: answer.waitingOn.slice(0, PHONE_TASK_ITEMS_MAX) } : {}),
+    ...(answer.reason ? { reason: answer.reason } : {})
   };
 }
 
