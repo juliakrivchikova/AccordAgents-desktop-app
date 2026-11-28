@@ -327,6 +327,7 @@ export async function render(connectionStatus) {
       ...(entry.activityMore ? { activityMore: entry.activityMore } : {}),
       ...(entry.activitySteps ? { activitySteps: entry.activitySteps } : {}),
       ...(entry.activityLiveSummary && entry.status === "pending" ? { activityLiveSummary: entry.activityLiveSummary } : {}),
+      ...(entry.activityOrder && entry.status === "pending" ? { activityOrder: entry.activityOrder } : {}),
       ...(entry.liveStatus && entry.status === "pending" ? { liveStatus: true } : {}),
       // Waiting behind the member's turn before it: "Queued", and its
       // "Working for …" starts once its own turn does (startedAt), as on

@@ -1,26 +1,32 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
 
 import { chatActivityStandsAlone } from "../../../shared/processingTranscript";
 import { sessionsActivityRow, type SessionsActivityRow } from "../../../shared/sessionsActivity";
-import type { ChatAgentActivityEvent } from "../../../shared/types";
+import type { ChatLiveReplyPiece } from "../../../shared/liveReplyOrder";
+import type { ChatAgentActivityEvent, ChatInterimPost } from "../../../shared/types";
 import { ChatSessionsCappedRows, SESSIONS_ACTIVITY_ICONS } from "./chat-activity-rows";
 
 /**
- * A running reply's steps folded into one line (the User, 2026-11-27, in
- * both views, here and on the phone): the step the member is at, in the same
- * words its row has, shimmering; the newest step replaces it. Pressed, it
- * opens to every step so far, which keeps growing while open; pressed again,
- * it folds. The reply's notices about the run itself stay where they came,
- * in the reply, never folded in here. Without a step yet it says where the
- * run stands (`fallback`), as a line that does not open.
+ * A running reply's newest run of steps, when no words came after it (the
+ * User, 2026-11-27 and 2026-11-28, in both views, here and on the phone):
+ * one line at the bottom of the reply naming the step the member is at, in
+ * the same words its row has, shimmering; the newest step replaces it.
+ * Pressed, it opens to every step of the run, which keeps growing while
+ * open; pressed again, it folds. Without a step yet it says where the run
+ * stands (`fallback`), as a line that does not open. `open`/`onToggle`: kept
+ * by the run (ChatStepRun), so the run stays open once words follow it.
  */
 export function ChatLiveSteps(props: {
   events: readonly ChatAgentActivityEvent[];
   fallback?: string;
   foldSteps?: boolean;
+  open?: boolean;
+  onToggle?: () => void;
 }): JSX.Element | null {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = props.open ?? ownOpen;
+  const toggle = props.onToggle ?? (() => setOwnOpen(!ownOpen));
   const steps = useMemo(() => props.events.filter((event) => !chatActivityStandsAlone(event)), [props.events]);
   const line = chatLiveStepOf(steps, props.fallback);
   if (!line) {
@@ -48,7 +54,7 @@ export function ChatLiveSteps(props: {
         data-testid="chat-live-step"
         data-activity-kind={line.kind}
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
       >
         {words}
         <CaretRightIcon className="chat-live-step-caret" size={12} aria-hidden />
@@ -59,6 +65,73 @@ export function ChatLiveSteps(props: {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A run of a running reply's steps (no words between them) where it was
+ * made: the live line while it is the newest with no words after it, else
+ * one quiet line "N steps ›" above the words that followed it, which opens
+ * to its rows (a Claude Code member's folded as its CLI folds them). Whether
+ * it is open stays with the run as it turns from one into the other.
+ */
+export const ChatStepRun = memo(function ChatStepRun(props: { events: readonly ChatAgentActivityEvent[]; live: boolean; foldSteps?: boolean }): JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  const toggle = () => setOpen(!open);
+  if (props.live) {
+    return <ChatLiveSteps events={props.events} foldSteps={props.foldSteps} open={open} onToggle={toggle} />;
+  }
+  return (
+    <div className="chat-step-run" data-testid="chat-step-run">
+      <ChatStepsFold count={props.events.length} open={open} onToggle={toggle}>
+        <div className="chat-live-steps-rows" data-testid="chat-live-steps-rows">
+          <ChatSessionsCappedRows events={props.events} foldSteps={props.foldSteps} />
+        </div>
+      </ChatStepsFold>
+    </div>
+  );
+// A streamed word makes every run's events a new list: a run is drawn again
+// only when its steps, or whether it is live, change.
+}, (before, after) => before.live === after.live && before.foldSteps === after.foldSteps && sameEvents(before.events, after.events));
+
+function sameEvents(before: readonly ChatAgentActivityEvent[], after: readonly ChatAgentActivityEvent[]): boolean {
+  return before === after || (before.length === after.length && before.every((event, index) => event === after[index]));
+}
+
+/**
+ * A running reply's pieces in the order they came (chatLiveReplyPieces; the
+ * User, 2026-11-28): its words drawn by `words` (`last`: nothing follows
+ * them), each run of its steps where it was made (ChatStepRun), its notices
+ * by `notice` and its posts by `post`.
+ */
+export function ChatLiveReplyPieces(props: {
+  pieces: readonly ChatLiveReplyPiece[];
+  foldSteps?: boolean;
+  words: (text: string, last: boolean) => ReactNode;
+  notice: (event: ChatAgentActivityEvent) => ReactNode;
+  post: (post: ChatInterimPost) => ReactNode;
+}): JSX.Element {
+  // Words are keyed by what came before them, so a new run or post does not
+  // draw every paragraph after it again.
+  let anchor = "start";
+  return (
+    <>
+      {props.pieces.map((piece, index) => {
+        switch (piece.kind) {
+          case "text":
+            return <Fragment key={`text-${anchor}`}>{props.words(piece.text, index === props.pieces.length - 1)}</Fragment>;
+          case "steps":
+            anchor = `steps-${piece.events[0]!.id}`;
+            return <ChatStepRun key={anchor} events={piece.events} live={piece.live} foldSteps={props.foldSteps} />;
+          case "notice":
+            anchor = `notice-${piece.event.id}`;
+            return <Fragment key={anchor}>{props.notice(piece.event)}</Fragment>;
+          case "post":
+            anchor = `post-${piece.post.id}`;
+            return <Fragment key={anchor}>{props.post(piece.post)}</Fragment>;
+        }
+      })}
+    </>
   );
 }
 
@@ -79,17 +152,20 @@ export function chatLiveStepOf(events: readonly ChatAgentActivityEvent[], fallba
 }
 
 /**
- * A part of a turn the User's next message joined (turnContinues): it has no
- * "Worked for" of its own, the turn's one is on its last part. Its steps fold
- * into one quiet line, "N steps ›", which opens to them and folds again (the
- * User, 2026-11-27); `folded` is what shows while it is closed.
+ * Steps folded into one quiet line, "N steps ›", which opens to them and
+ * folds again (the User, 2026-11-27): a run of a running reply's steps
+ * above the words that followed it (ChatStepRun), and a part of a turn the
+ * User's next message joined (turnContinues), which has no "Worked for" of
+ * its own. `folded` is what shows while it is closed.
  */
-export function ChatStepsFold(props: { count: number; children: ReactNode; folded?: ReactNode }): JSX.Element {
-  const [open, setOpen] = useState(false);
+export function ChatStepsFold(props: { count: number; children: ReactNode; folded?: ReactNode; open?: boolean; onToggle?: () => void }): JSX.Element {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = props.open ?? ownOpen;
   const label = props.count > 0 ? `${props.count} ${props.count === 1 ? "step" : "steps"}` : "Steps";
   return (
     <>
-      <button type="button" className="chat-worked-fold-toggle chat-steps-fold" data-testid="chat-steps-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="chat-worked-fold-toggle chat-steps-fold" data-testid="chat-steps-fold" aria-expanded={open}
+        onClick={props.onToggle ?? (() => setOwnOpen(!ownOpen))}>
         <span>{label}</span>
         {open ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
       </button>
@@ -97,21 +173,3 @@ export function ChatStepsFold(props: { count: number; children: ReactNode; folde
     </>
   );
 }
-
-const NO_NOTICES: ChatAgentActivityEvent[] = [];
-/** Each events array's notices, kept so a reply drawn again gets the same
- *  array and its memoized parts do not draw again. */
-const noticesOf = new WeakMap<readonly ChatAgentActivityEvent[], ChatAgentActivityEvent[]>();
-
-/** A running reply's notices about the run, which stay in it where they came
- *  while its steps fold into the live line. */
-export function chatActivityNotices(events: readonly ChatAgentActivityEvent[]): ChatAgentActivityEvent[] {
-  let kept = noticesOf.get(events);
-  if (!kept) {
-    const found = events.filter(chatActivityStandsAlone);
-    kept = found.length > 0 ? found : NO_NOTICES;
-    noticesOf.set(events, kept);
-  }
-  return kept;
-}
-

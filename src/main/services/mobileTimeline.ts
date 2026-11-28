@@ -14,6 +14,7 @@ import { remoteRunStreamingStartedAt } from "../../shared/remoteRunStreaming";
 import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
+import { phoneLiveOrder, type PhoneLiveOrder } from "../../shared/liveReplyOrder";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
 import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
@@ -206,6 +207,10 @@ export interface MobileTimelineEvent {
   /** A running Claude Code reply: what its newest fold came to so far (that
    *  row names the step in progress). */
   activityLiveSummary?: string;
+  /** A running reply's words, steps, notices and posts in the order they
+   *  came (shared/liveReplyOrder.ts): each run folded where it was made, the
+   *  newest the live line at the bottom (the User, 2026-11-28). */
+  activityOrder?: PhoneLiveOrder;
 }
 
 export interface MobileInterimPost {
@@ -301,7 +306,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
     // posts made during the turn (the chat's page carries them), and no
     // Accord launch mark or working time.
     const { attachments: _attachments, participantRequest: _request, addressees: _addressees, interimPosts: _posts, accordLaunchByMainSession: _launch, workedMs: _worked, turnContinues: _continues,
-      activity: _activity, activityMore: _activityMore, activitySteps: _activitySteps, activityLiveSummary: _activityLiveSummary, ...event } =
+      activity: _activity, activityMore: _activityMore, activitySteps: _activitySteps, activityLiveSummary: _activityLiveSummary, activityOrder: _order, ...event } =
       timelineEventFromMessage(message, message.id, conversation, threadRoots);
     const short = { ...event, content: event.content.slice(0, PHONE_ACTIVITY_CONTENT_CHARS) };
     // Messages are oldest first: a later one of the same run or member wins.
@@ -439,6 +444,14 @@ function timelineEventFromMessage(
     ? phoneSessionsActivity(message.metadata?.activityEvents, {
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId), live: message.status === "pending"
       }) : undefined;
+  // Its words and steps in the order they came, where it is still written.
+  // The phone trims the row's text: the offsets are in the trimmed text.
+  const liveText = message.content.trim();
+  const order = activity && message.status === "pending"
+    ? phoneLiveOrder(liveText, message.metadata?.activityEvents, chatInterimPostsOf(message), {
+        claude: isClaudeMember(conversation!.metadata.participants, message.participantId),
+        offset: liveText ? message.content.length - message.content.trimStart().length : 0
+      }) : undefined;
   const turnTiming = message.role === "participant" && message.status === "pending" ? phoneTurnTiming(message) : {};
   return {
     id: message.id,
@@ -476,6 +489,7 @@ function timelineEventFromMessage(
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(interimPosts.length > 0 ? { interimPosts } : {}),
     ...(activity ?? {}),
+    ...(order ? { activityOrder: order } : {}),
     ...turnTiming,
     status: message.status ?? "done",
     ...(message.role === "participant" && message.status === "error" && message.metadata?.terminalReason === "user-stopped" ? { stopped: true as const } : {}),

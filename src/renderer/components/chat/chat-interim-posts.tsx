@@ -1,12 +1,14 @@
-import { Fragment, memo, useMemo } from "react";
+import { memo, useMemo } from "react";
 
 import { MarkdownText } from "../content/markdown-text";
 import { ChatImageAttachmentStrip } from "./chat-image-attachments";
-import { ChatInlineTranscript, StreamingMessageContent } from "./chat-streaming";
-import { ChatLiveSteps, chatActivityNotices, chatLiveStepOf } from "./chat-live-steps";
+import { StreamingMessageContent } from "./chat-streaming";
+import { ChatInlineActivityEvent } from "./chat-inline-activity";
+import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
 import { chatMessageImageAttachments } from "./chat-message-metadata";
-import { chatInterimPostAttachmentIds, chatInterimPostsOf, splitLiveContentAtInterimPosts } from "../../../shared/interimPosts";
+import { chatInterimPostAttachmentIds, chatInterimPostsOf } from "../../../shared/interimPosts";
+import { chatLiveReplyPieces } from "../../../shared/liveReplyOrder";
 import type { ChatAgentActivityEvent, ChatImageAttachment, ChatInterimPost, ChatMessage } from "../../../shared/types";
 
 type ReplyPictures = { posts: ChatInterimPost[]; all: ChatImageAttachment[]; own: ChatImageAttachment[] };
@@ -74,11 +76,13 @@ export function ChatInterimPostList(props: {
 }
 
 /**
- * A running reply of the classic view: its steps folded into one live line
- * naming the step in progress, which opens to them all (ChatLiveSteps; the
- * User, 2026-11-27), then its streamed text, with its notices about the run
- * and its posts in the places they were made, then the part still being
- * written. Without posts it is the streaming view as it always was.
+ * A running reply of the classic view: its streamed words and its steps in
+ * the order they came, as in the sessions view (the User, 2026-11-28): each
+ * run of steps folded into "N steps ›" above the words that followed it, the
+ * newest run, with no words after it, the live line at the bottom
+ * (ChatStepRun); its notices about the run and its posts where they came.
+ * Before any words or steps, its status line ("Thinking") as always, right
+ * in the message as it was (no gaps of the pieces' list around it).
  */
 export const StreamingContentWithInterimPosts = memo(function StreamingContentWithInterimPosts(props: {
   activityDisclosure: ChatActivityDisclosureState;
@@ -94,43 +98,33 @@ export const StreamingContentWithInterimPosts = memo(function StreamingContentWi
 }): JSX.Element {
   const { content, posts } = props;
   const events = props.activityEvents ?? NO_EVENTS;
-  const split = useMemo(
-    () => posts.length > 0 ? splitLiveContentAtInterimPosts(content ?? "", events, posts) : undefined,
-    [content, events, posts]
-  );
-  // Without a step yet, the step the progress names (a CLI that reports no
-  // events) is the live line, unless it only says where the run stands.
+  const pieces = useMemo(() => chatLiveReplyPieces(content ?? "", events, posts), [content, events, posts]);
+  const placed = pieces.some((piece) => piece.kind === "text" || piece.kind === "steps");
+  // A CLI that reports no events: the step its progress names is the live
+  // line at the bottom, unless it only says where the run stands.
   const activity = events.length === 0 && props.activity && props.activity !== (props.statusLabel || "Thinking") ? props.activity : undefined;
-  const stepShown = Boolean(chatLiveStepOf(events, activity));
   return (
     <>
-      <ChatLiveSteps events={events} fallback={activity} foldSteps={props.foldSteps} />
-      {split ? (
+      {pieces.length > 0 && (
         <div className="chat-interim-stream">
-          {split.parts.map((part) => (
-            <Fragment key={part.post.id}>
-              {(part.content.trim() || chatActivityNotices(part.activityEvents).length > 0) && (
-                <ChatInlineTranscript activityDisclosure={props.activityDisclosure} content={part.content} activityEvents={chatActivityNotices(part.activityEvents)} />
-              )}
-              <ChatInterimPostBlock conversationId={props.conversationId} post={part.post} attachments={props.attachments} />
-            </Fragment>
-          ))}
-          <StreamingMessageContent
-            activityDisclosure={props.activityDisclosure}
-            content={split.tail.content}
-            activityEvents={chatActivityNotices(split.tail.activityEvents)}
-            statusLabel={props.statusLabel}
-            stepShown={stepShown}
+          <ChatLiveReplyPieces
+            pieces={pieces}
+            foldSteps={props.foldSteps}
+            // The words still being written stream as they always did.
+            words={(text, last) => last
+              ? <StreamingMessageContent activityDisclosure={props.activityDisclosure} content={text} statusLabel={props.statusLabel} stepShown />
+              : <MarkdownText content={text} />}
+            notice={(event) => <ChatInlineActivityEvent activityDisclosure={props.activityDisclosure} event={event} />}
+            post={(post) => <ChatInterimPostBlock conversationId={props.conversationId} post={post} attachments={props.attachments} />}
           />
+          {placed && activity && <ChatLiveSteps events={NO_EVENTS} fallback={activity} />}
         </div>
-      ) : (
-        <StreamingMessageContent
-          activityDisclosure={props.activityDisclosure}
-          content={content}
-          activityEvents={chatActivityNotices(events)}
-          statusLabel={props.statusLabel}
-          stepShown={stepShown}
-        />
+      )}
+      {!placed && (
+        <>
+          <ChatLiveSteps events={NO_EVENTS} fallback={activity} />
+          <StreamingMessageContent activityDisclosure={props.activityDisclosure} statusLabel={props.statusLabel} stepShown={Boolean(activity)} />
+        </>
       )}
     </>
   );

@@ -6,6 +6,8 @@ import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation, R
 import type { HubNotice } from "../main/services/hubStorage";
 import type { StorageService } from "../main/services/storage";
 import { mobileInterimPosts, phoneTurnTiming, timelineAttachmentsFromMessage } from "../main/services/mobileTimeline";
+import { chatInterimPostsOf } from "../shared/interimPosts";
+import { phoneLiveOrder } from "../shared/liveReplyOrder";
 import { isClaudeMember, phoneSessionsActivity } from "../shared/sessionsActivity";
 
 /**
@@ -91,8 +93,12 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
     const runId = typeof message.metadata?.runId === "string" ? message.metadata.runId : undefined;
     const progress = runId ? byRun.get(runId) : undefined;
     const agent = progress?.agentProgress;
-    const partial = agent?.partialContent?.trim();
-    const content = (partial ? partial.slice(-LIVE_TEXT_TAIL_CHARS) : undefined) ||
+    const rawPartial = agent?.partialContent ?? "";
+    const partial = rawPartial.trim();
+    // The newest part of a long reply, cut where its words start: the phone
+    // trims what it gets, and the pieces' offsets are in that text.
+    const sent = partial ? partial.slice(-LIVE_TEXT_TAIL_CHARS).trimStart() : "";
+    const content = sent ||
       agent?.remoteRunStatus?.label?.trim() || agent?.activity?.trim() ||
       (message.participantLabel ? `${message.participantLabel} is running...` : "Running...");
     const mobileEventId = typeof message.metadata?.mobileEventId === "string" ? message.metadata.mobileEventId : undefined;
@@ -105,8 +111,14 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
     // Its steps so far, as their rows show them (short): the one live line
     // naming the step in progress opens to them, in either view (the User,
     // 2026-11-27).
-    const activity = phoneSessionsActivity(agent?.activityEvents ?? message.metadata?.activityEvents,
-      { claude: isClaudeMember(conversation.metadata.participants, message.participantId), live: true });
+    const steps = agent?.activityEvents ?? message.metadata?.activityEvents;
+    const claude = isClaudeMember(conversation.metadata.participants, message.participantId);
+    const activity = phoneSessionsActivity(steps, { claude, live: true });
+    // Its words and steps in the order they came (the User, 2026-11-28), by
+    // the text it sends: the newest part of a long reply, without the
+    // whitespace around it.
+    const order = phoneLiveOrder(sent, steps, chatInterimPostsOf(message),
+      { claude, offset: sent ? rawPartial.length - rawPartial.trimStart().length + partial.length - sent.length : 0 });
     events.push({
       id: message.id,
       role: "participant",
@@ -118,6 +130,7 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(interimPosts.length > 0 ? { interimPosts } : {}),
       ...(activity ?? {}),
+      ...(order ? { activityOrder: order } : {}),
       // Its text is where the run stands (a machine's status, the step in
       // progress), not words of the reply: the sessions view shows it as a
       // step, not as the reply's text.

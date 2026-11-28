@@ -74,6 +74,46 @@ function activityOfEvent(event) {
   return more > 0 ? { activity: activity, activityMore: more, ...steps } : { activity: activity, ...steps };
 }
 
+// A running reply's words, steps, notices and posts in the order they came
+// (shared/liveReplyOrder.ts), as the server made them for the text it sent:
+// only what is well formed, and no more than the server sends.
+function liveRowOf(row) {
+  return row && SESSIONS_ACTIVITY_KINDS.has(row.kind) && typeof row.text === "string"
+    ? { kind: row.kind, text: row.text.slice(0, 200), ...(row.folded === true ? { folded: true } : {}), ...(row.notice === true ? { notice: true } : {}) }
+    : undefined;
+}
+
+function livePieceOf(piece, len) {
+  if (!piece || typeof piece !== "object") return undefined;
+  if (Array.isArray(piece.text)) {
+    const from = piece.text[0];
+    const to = piece.text[1];
+    return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from < to && to <= len ? { text: [from, to] } : undefined;
+  }
+  if (Number.isInteger(piece.steps) && piece.steps > 0 && Number.isFinite(piece.key)) {
+    const rows = (Array.isArray(piece.rows) ? piece.rows : []).slice(-12).map(liveRowOf).filter(Boolean);
+    return {
+      steps: piece.steps, key: piece.key, rows: rows,
+      ...(Number.isInteger(piece.more) && piece.more > 0 ? { more: piece.more } : {}),
+      ...(piece.live === true ? { live: true } : {}),
+      ...(typeof piece.summary === "string" && piece.summary.trim() ? { summary: piece.summary.slice(0, 200) } : {})
+    };
+  }
+  if (piece.notice) {
+    const row = liveRowOf(piece.notice);
+    return row ? { notice: row, ...(Number.isFinite(piece.key) ? { key: piece.key } : {}) } : undefined;
+  }
+  return typeof piece.post === "string" && piece.post ? { post: piece.post } : undefined;
+}
+
+function activityOrderOfEvent(event) {
+  const order = event && event.status === "pending" ? event.activityOrder : undefined;
+  if (!order || typeof order !== "object" || !Number.isInteger(order.len) || order.len < 0 || !Array.isArray(order.pieces)) return {};
+  // The server sends 100 pieces and up to 25 kept from before them.
+  const pieces = order.pieces.slice(-128).map(function (piece) { return livePieceOf(piece, order.len); }).filter(Boolean);
+  return pieces.length > 0 ? { activityOrder: { len: order.len, pieces: pieces } } : {};
+}
+
 export function activitySignature(entry) {
   return entry && Array.isArray(entry.activity) && entry.activity.length
     ? JSON.stringify([entry.activity, entry.activityMore || 0, entry.activitySteps || 0, entry.activityLiveSummary || ""])
@@ -195,7 +235,7 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
     const content = typeof event.content === "string" ? event.content.trim() : "";
     const attachments = timelineAttachmentsFromEvent(event);
     const interimPosts = event.role === "participant" ? interimPostsOfEvent(event) : {};
-    const activity = event.role === "participant" ? activityOfEvent(event) : {};
+    const activity = event.role === "participant" ? { ...activityOfEvent(event), ...activityOrderOfEvent(event) } : {};
     const compaction = compactionOfEvent(event);
     // A picture with no caption is still a message. Requiring text dropped it.
     if (!content && attachments.length === 0) {

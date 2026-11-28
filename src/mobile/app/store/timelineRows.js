@@ -317,7 +317,10 @@ export function putTimelineEntryDeduped(entry, options) {
           ...(Array.isArray(stored.activity) && !Array.isArray(entry.activity)
             ? {
               activity: stored.activity, ...(stored.activityMore ? { activityMore: stored.activityMore } : {}),
-              ...(stored.activitySteps ? { activitySteps: stored.activitySteps } : {}), ...(stored.activityLiveSummary ? { activityLiveSummary: stored.activityLiveSummary } : {})
+              ...(stored.activitySteps ? { activitySteps: stored.activitySteps } : {}), ...(stored.activityLiveSummary ? { activityLiveSummary: stored.activityLiveSummary } : {}),
+              // (Its pieces are for the text they were made for: a row holding
+              // other text draws without them, liveSteps.js liveOrderOf.)
+              ...(stored.activityOrder && !entry.activityOrder ? { activityOrder: stored.activityOrder } : {})
             } : {})
         };
         // Nor one that holds fewer of the reply's posts (a live copy from a
