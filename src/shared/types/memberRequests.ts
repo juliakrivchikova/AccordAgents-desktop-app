@@ -117,5 +117,7 @@ export interface ChatRequestAnswer {
    *  ended without one; `follow-up`: written on its own after it answered. */
   state: "interim" | "final" | "ended" | "follow-up";
   waitingOn?: string[];
-  reason?: "stopped" | "failed";
+  /** ended: a Stop, a failure, or cut short (a quit, a restart) with no
+   *  turn to go on in after its own compaction. */
+  reason?: "stopped" | "failed" | "interrupted";
 }

@@ -66,3 +66,63 @@ test("the chat header shows how many members there are, and the button opens the
   await app.waitFor(`document.getElementById("chat-members-count").textContent === "1" &&
     document.getElementById("chat-members-button").getAttribute("aria-label") === "Members: 1 member"`, "the other chat's one member");
 });
+
+// A member whose turn is over while its task waits on a request it made
+// (the User, 2026-11-28): its line says whom it waits for, with Stop, in the
+// classic view too, as on the computer (2026-11-29).
+test("the classic view's members sheet says whom a member waits for, and its Stop stops the task", { timeout: 120_000 }, async (t) => {
+  const hub = await startMobileHub();
+  const site = await serveMobileShell({ port: 8366, hubOrigins: [hub.base] });
+  const profile = await tempProfile("aa-mobile-members-wait-");
+  const chrome = launchChrome({ port: 9506, profile, url: `${site.origin}/` });
+  let app;
+  t.after(async () => {
+    app?.close();
+    chrome.kill("SIGKILL");
+    await site.close();
+    await hub.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+  const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  const item = (target, handle, status, extra = {}) => ({ targetParticipantId: target, targetHandle: handle, prompt: "…", status, createdAt: at(5), updatedAt: at(4), ...extra });
+  const batch = (id, requester, handle, items, extra = {}) => ({ id, requesterParticipantId: requester, requesterHandle: handle, source: "mcp", resumeRequester: true, status: "running",
+    depth: 1, createdAt: at(5), updatedAt: at(4), items, ...extra });
+  await hub.createChat("conv-wait", {
+    title: "Waiting", participants: [member("lead"), member("worker"), member("helper")],
+    messages: [
+      { id: "u1", role: "user", content: "@lead pick a colour", status: "done", createdAt: at(6) },
+      { id: "task", role: "participant", participantId: "p-lead", participantLabel: "@lead", content: "@worker Pick a colour.", status: "done", createdAt: at(5),
+        metadata: { sourceMessageId: "u1", participantRequest: batch("task-batch", "p-lead", "lead", [item("p-worker", "worker", "running", { replyMessageId: "interim" })]) } },
+      { id: "interim", role: "participant", participantId: "p-worker", participantLabel: "@worker", content: "I asked @helper; I go on once it answers.", status: "done", createdAt: at(4.5),
+        metadata: { sourceMessageId: "task", requestAnswer: { requestMessageId: "task", state: "interim", waitingOn: ["own"] } } },
+      { id: "own", role: "participant", participantId: "p-worker", participantLabel: "@worker", content: "@helper Which shade?", status: "done", createdAt: at(4.4),
+        metadata: { sourceMessageId: "task", participantRequest: batch("own-batch", "p-worker", "worker", [item("p-helper", "helper", "running")], { servesRequestId: "task" }) } },
+      { id: "helper-run", role: "participant", participantId: "p-helper", participantLabel: "@helper", content: "Looking", status: "pending", createdAt: at(4),
+        metadata: { sourceMessageId: "own", runId: "run-helper" } }
+    ]
+  });
+  app = await attachApp({ port: 9506 });
+  await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
+  await openChat(app, "conv-wait");
+  await app.waitFor(shown("chat-members-button"), "the members button");
+  await app.evaluate(`document.getElementById("chat-members-button").click()`);
+  const workerRow = `document.querySelector('#members-sheet-list .members-sheet-row[data-handle="worker"]')`;
+  await app.waitFor(`${shown("members-sheet")} && ${workerRow}?.dataset.waiting === "1"`, "the worker's line in the classic members sheet");
+  assert.deepEqual(await app.evaluate(`(() => { const row = ${workerRow}; const stop = row.querySelector("[data-stop-wait]");
+    return { status: row.querySelector(".members-sheet-status")?.textContent ?? "", stop: stop?.textContent ?? "", label: stop?.getAttribute("aria-label") ?? "", disabled: stop?.disabled ?? null,
+      helperStop: document.querySelector('#members-sheet-list .members-sheet-row[data-handle="helper"] [data-stop-wait]') !== null }; })()`),
+    { status: "Waiting for @helper", stop: "Stop", label: "Stop @worker", disabled: false, helperStop: false });
+  await app.evaluate(`${workerRow}.querySelector("[data-stop-wait]").click()`);
+  let stops = [];
+  for (let tries = 0; tries < 100 && stops.length === 0; tries += 1) {
+    stops = await hub.phoneOps("request.stop");
+    if (stops.length === 0) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(stops.length, 1, "one Stop reached the server");
+  assert.deepEqual({ requestMessageId: stops[0].effect.requestMessageId, participantId: stops[0].effect.participantId }, { requestMessageId: "task", participantId: "p-worker" });
+  await app.waitFor(`${workerRow}.querySelector("[data-stop-wait]")?.disabled === true && ${workerRow}.querySelector("[data-stop-wait]").textContent === "Stopping…"`, "Stopping until the task ends");
+  // The device that wrote the task ends it: the line and its Stop go.
+  await hub.updateMessages("conv-wait", [{ id: "task", role: "participant", participantId: "p-lead", participantLabel: "@lead", content: "@worker Pick a colour.", status: "done", createdAt: at(5),
+    metadata: { sourceMessageId: "u1", participantRequest: batch("task-batch", "p-lead", "lead", [item("p-worker", "worker", "interrupted", { replyMessageId: "interim", error: "Stopped by User." })], { status: "completed" }) } }]);
+  await app.waitFor(`${workerRow} && !${workerRow}.dataset.waiting && ${workerRow}.querySelector("[data-stop-wait]") === null`, "no wait once the task ended");
+});

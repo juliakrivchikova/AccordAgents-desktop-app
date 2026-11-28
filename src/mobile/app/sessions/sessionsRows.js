@@ -192,6 +192,28 @@ function sessionsCompactionWordsOf(state, message) {
     ? shared.sessionsCompactionLineWords(message, state.members) : undefined;
 }
 
+/** Asks the server to stop each of these members waiting on their own
+ *  requests in a task (`{ participantId, requestMessageId }`), once each;
+ *  returns how many it asked. */
+async function enqueueOwnRequestWaitStops(conversationId, waits) {
+  const fresh = waits.filter(function (wait) { return !stopRequestedWaits.has(wait.requestMessageId + "\u0000" + wait.participantId); });
+  for (const wait of fresh) {
+    stopRequestedWaits.add(wait.requestMessageId + "\u0000" + wait.participantId);
+    await enqueueRequestStop({ conversationId: conversationId, requestMessageId: wait.requestMessageId, participantId: wait.participantId });
+  }
+  return fresh.length;
+}
+
+/** The classic view's Stop of a member waiting on its own requests (its
+ *  members sheet): the same request.stop the sessions view sends. */
+export async function stopOwnRequestWaitFromPhone(participantId, requestMessageId) {
+  const conversationId = selectedConversationId();
+  if (!conversationId || !participantId || !requestMessageId) return;
+  if (await enqueueOwnRequestWaitStops(conversationId, [{ participantId: participantId, requestMessageId: requestMessageId }]) === 0) return;
+  await render();
+  await sendNow();
+}
+
 /** Stops every running turn of these members, each named to the server as
  *  a Stop from a row names it; one send for all of them. */
 export async function stopMembersFromPhone(participantIds) {
@@ -203,16 +225,12 @@ export async function stopMembersFromPhone(participantIds) {
   });
   // Members waiting on their own requests in a task have no turn to stop:
   // their task is stopped (the device that wrote it ends it).
-  const waits = participantIds.flatMap(function (id) {
+  const waits = await enqueueOwnRequestWaitStops(conversationId, participantIds.flatMap(function (id) {
     const wait = state.ownRequestWaits && state.ownRequestWaits.get(id);
-    return wait && !stopRequestedWaits.has(wait.requestMessageId + "\u0000" + id) ? [{ participantId: id, requestMessageId: wait.requestMessageId }] : [];
-  });
-  for (const wait of waits) {
-    stopRequestedWaits.add(wait.requestMessageId + "\u0000" + wait.participantId);
-    await enqueueRequestStop({ conversationId: conversationId, requestMessageId: wait.requestMessageId, participantId: wait.participantId });
-  }
+    return wait ? [{ participantId: id, requestMessageId: wait.requestMessageId }] : [];
+  }));
   if (runs.length === 0) {
-    if (waits.length > 0) {
+    if (waits > 0) {
       await render();
       await sendNow();
     }

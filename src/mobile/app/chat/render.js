@@ -18,7 +18,7 @@ import {
   clearFocusMark, focusedMessage, focusMessageRow, messageRowFor, openChatState, selectedConversationId
 } from "../chats/openChat.js";
 import { syncComposerStop } from "../composer/composerStop.js";
-import { membersSheetOpen, renderMembersButton, renderMembersSheetIfOpen, updateMembersSheetTargets } from "../members/membersSheet.js";
+import { membersSheetOpen, noteClassicOwnRequestWaits, renderMembersButton, renderMembersSheetIfOpen, updateMembersSheetTargets } from "../members/membersSheet.js";
 import { clearForPairingNote } from "../newChat/newChatOffer.js";
 import { OUTBOX_REFUSED } from "../outbox/hubOutbox.js";
 import { listOutboxEntries } from "../outbox/outboxStore.js";
@@ -31,7 +31,7 @@ import { enableMessageAlerts, pushEndpointRejected } from "../push/messageAlerts
 import { renderChatViewSwitch } from "../sessions/chatTitleMenu.js";
 import { sessionsMainRows, sessionsMemberSessionRows } from "../sessions/sessionsRows.js";
 import {
-  chatViewOf, openMemberSessionId, openMemberSessionMember, openSessionsTarget, sessionsMemberName, sessionsStateFor,
+  chatViewOf, openMemberSessionId, openMemberSessionMember, openSessionsTarget, ownRequestWaitsOfRows, sessionsMemberName, sessionsStateFor,
   sessionsStateState, setOpenMemberSessionId
 } from "../sessions/sessionsState.js";
 import { homeTab, showScreen } from "../shell/home.js";
@@ -394,6 +394,9 @@ export async function render(connectionStatus) {
   // The sessions view (docs/main-session.md): every message in its one
   // place, by the desktop's rules, worked out from the rows drawn.
   const sessions = sessionsStateFor(activeId, activeChat, rows);
+  // The classic view's members sheet, while it is open: who waits on its
+  // own requests, with Stop (the sessions view has its own).
+  if (!sessions && membersSheetOpen) noteClassicOwnRequestWaits(activeId, ownRequestWaitsOfRows(rows));
   // The chat's Accord still open, for the panel and the members icon's dot,
   // which are drawn between redraws too.
   if (sessions) sessions.openAccord = accordStillOpen(activeId, accordLinesState.renderAccordProgress.docked);

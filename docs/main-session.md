@@ -197,10 +197,15 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   - The member's device marks each reply that answers a request
     (`requestAnswer`): `interim` while requests it made answering it with
     `app_chat_request_participants` (a resume of its own) will resume it,
-    `final`, `ended` (stopped, failed) or `follow-up`. A request it makes
-    notes the request it serves (`servesRequestId`) and the run that asked
-    (`requesterRunId`). A reply with no mark (an older machine runtime) is
-    its answer, as before.
+    `final`, `ended` (stopped, failed, interrupted) or `follow-up`. A reply
+    that asked to compact its own context is marked once nobody goes on
+    from it (it said its work is done, the compaction failed or was
+    stopped, a quit or a restart cut it) and the turn it was to go on in
+    wrote nothing (`requestAnswerNotContinued`, as a first turn's answer is
+    by `settleSelfCompactedItem`); the turn it goes on in is marked as any.
+    A request it makes notes the request it serves (`servesRequestId`) and
+    the run that asked (`requesterRunId`). A reply with no mark (an older
+    machine runtime) is its answer, as before.
   - Only the device that wrote the request ends its item, by those marks,
     after every save of the chat there and at its first read since the app
     started: an item whose reply is `interim` stays running with no run held
@@ -213,7 +218,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     User, or the chat was archived, their open cards close (denied, with the
     stop's or the archive's text), targets not started end, running targets
     stop (as Esc stops subagents), and nobody is resumed with them.
-  The member's line in the side panel (desktop and phone) says "Waiting for
+  The member's line in the side panel (desktop and phone; the classic view's
+  members list on the phone, the composer's waiting list on the desktop) says "Waiting for
   @y" or "Waiting for your decision" meanwhile, and its Stop ends that task
   only, on the device that wrote it (`request.stop` through her server from
   another device); Stop all ends every such task. A request denied in full
@@ -228,6 +234,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   request (`SelfResumedTurns`) is marked `follow-up`; the device that wrote
   the request records it on the item (`followUpReplyMessageIds`) and wakes
   the requester once with it, whether it had waited in its tool call or not.
+  The line that wakes it carries `followUpWake`: a follow-up recorded with
+  no line, or whose line has neither the requester's reply nor `notRun` (a
+  quit or a crash cut it, even while it waited behind the requester's turn),
+  wakes the requester at the next start (`followUpsNotWoken`); a Stop before
+  that turn began writes `notRun`, and nobody is woken again.
   The task's row keeps its first answer and shows "Follow-up: …" under it.
 - **Nothing blocks archiving a chat** (the User, 2026-11-28, after Claude
   Code desktop, whose archive stops the session at once). The archived state

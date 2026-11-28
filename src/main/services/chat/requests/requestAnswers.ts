@@ -94,6 +94,30 @@ export function requestAnswerFor(conversation: Conversation, participantId: stri
   return waitingOn.length > 0 ? { requestMessageId, state: "interim", waitingOn } : { requestMessageId, state: "final" };
 }
 
+/** What a request's item ends with when its member failed to go on after a
+ *  compaction of its own (SelfCompaction.settleSelfCompactedItem says the same). */
+export const NOT_GONE_ON_AFTER_COMPACTION = "It could not go on after its compaction.";
+
+/**
+ * The mark of a reply that ended for its member's own compaction, once
+ * nobody goes on from it (its compaction mark ended, or the turn it was to
+ * go on in never began): that reply is the member's answer, as a first
+ * turn's is (SelfCompaction.settleSelfCompactedItem). Written by the
+ * member's device, which writes those marks. None while it may still go on,
+ * nor for a reply already marked.
+ */
+export function requestAnswerNotContinued(conversation: Conversation, reply: ChatMessage): ChatRequestAnswer | undefined {
+  const mark = reply.metadata?.selfCompaction;
+  if (!mark || reply.metadata?.requestAnswer || reply.role !== "participant" || !reply.participantId || reply.status === "pending") return undefined;
+  if (mark.state !== "ended" && !(mark.state === "resumed" && mark.reason)) return undefined;
+  const trigger = messageById(conversation, reply.metadata?.sourceMessageId);
+  const requestMessageId = servedRequestId(conversation, trigger, reply.participantId);
+  if (!requestMessageId) return undefined;
+  if (mark.reason === "stopped" || mark.reason === "failed" || mark.reason === "interrupted") return { requestMessageId, state: "ended", reason: mark.reason };
+  const { selfCompaction: _ended, ...metadata } = reply.metadata!;
+  return requestAnswerFor(conversation, reply.participantId, trigger, { ...reply, metadata });
+}
+
 /** A reply its member wrote on its own after this one (a background command
  *  finished): a follow-up of the request this one answered. Not of one it
  *  still waits on: its answer is still to come. */
@@ -170,7 +194,12 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
         return { ...withReply, status, error };
       };
       if (answer.state === "final") return end("answered");
-      if (answer.state === "ended") return answer.reason === "failed" ? end("failed", latest.content) : end("interrupted", requestStopText(conversation));
+      if (answer.state === "ended") {
+        // A reply that ended for its own compaction says why it went no further.
+        const compacted = latest.metadata?.selfCompaction;
+        if (answer.reason === "failed") return end("failed", compacted?.reason === "failed" ? compacted.error || NOT_GONE_ON_AFTER_COMPACTION : latest.content);
+        return end("interrupted", answer.reason === "interrupted" ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : requestStopText(conversation));
+      }
       if (conversation.metadata.archived === true) return end("interrupted", CHAT_ARCHIVED_INTERRUPTION);
       if (!members.has(item.targetParticipantId)) return end("failed", "Target member is no longer in this chat.");
       const waits = (answer.waitingOn ?? []).map((id) => messageById(conversation, id)?.metadata?.participantRequest);
@@ -196,6 +225,36 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
     });
   }
   return outcome;
+}
+
+/**
+ * The follow-ups recorded on requests this device wrote whose requester was
+ * not woken with them: no line woke it yet, or its line's turn never began
+ * and the line does not say why (a quit or a crash cut it). Each is woken
+ * once (RequestSettling); a line whose turn a Stop ended before it began, or
+ * that had nobody to wake (an archived chat), says so (`notRun`).
+ */
+export function followUpsNotWoken(conversation: Conversation, writtenHere: (message: ChatMessage) => boolean): FollowUp[] {
+  const recorded: FollowUp[] = [];
+  for (const message of conversation.messages) {
+    const batch = message.metadata?.participantRequest;
+    if (!batch || !batch.items.some((item) => item.followUpReplyMessageIds?.length) || !writtenHere(message)) continue;
+    for (const item of batch.items) {
+      for (const replyMessageId of item.followUpReplyMessageIds ?? []) recorded.push({ requestMessageId: message.id, participantId: item.targetParticipantId, replyMessageId });
+    }
+  }
+  if (recorded.length === 0) return recorded;
+  const lines = new Map<string, ChatMessage>();
+  const answeredLines = new Set<string>();
+  for (const message of conversation.messages) {
+    const wake = message.metadata?.followUpWake;
+    if (wake && message.role === "system") lines.set(wake.replyMessageId, message);
+    if (message.role === "participant" && message.metadata?.sourceMessageId) answeredLines.add(message.metadata.sourceMessageId);
+  }
+  return recorded.filter((followUp) => {
+    const line = lines.get(followUp.replyMessageId);
+    return !line || (!line.metadata!.followUpWake!.notRun && !answeredLines.has(line.id));
+  });
 }
 
 export type QuestionCloseReason = "stopped" | "archived";

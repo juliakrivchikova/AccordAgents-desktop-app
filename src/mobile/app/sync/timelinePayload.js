@@ -170,7 +170,7 @@ function requestAnswerOfEvent(event) {
     requestMessageId: answer.requestMessageId,
     state: answer.state,
     ...(Array.isArray(answer.waitingOn) ? { waitingOn: answer.waitingOn.filter(function (id) { return typeof id === "string" && id; }).slice(0, 24) } : {}),
-    ...(answer.reason === "stopped" || answer.reason === "failed" ? { reason: answer.reason } : {})
+    ...(answer.reason === "stopped" || answer.reason === "failed" || answer.reason === "interrupted" ? { reason: answer.reason } : {})
   } };
 }
 

@@ -9,6 +9,7 @@ import {
   selfCompactionResumeRunId
 } from "./selfCompactionMarks";
 import { chatParticipants } from "../members/identity";
+import { requestAnswerNotContinued } from "../requests/requestAnswers";
 import { participantRequestResumeDepth } from "../requests/requestRecords";
 import { createChatMessage } from "../store/messages";
 import { emitChatRunFailure } from "../turns/replyMessages";
@@ -23,6 +24,22 @@ import { isSelfCompactionRequest } from "../approvals/approvalRecords";
 function goOnTurnMode(conversation: Conversation, participantId: string, resume: SelfCompactionResume): "exclusive" | "following" {
   const asksIn = selfCompactionRequestMessage(conversation, resume)?.metadata?.participantRequest;
   return asksIn?.items.some((item) => item.targetParticipantId === participantId) === true ? "exclusive" : "following";
+}
+
+/**
+ * The replies of a run that asked to compact, once nobody goes on from them
+ * and the turn it was to go on in wrote nothing: each is marked with how it
+ * answers the request its turn answered (requestAnswerNotContinued), so that
+ * request's item ends instead of waiting until a Stop. True when one was.
+ */
+export function markAnswersNotContinued(conversation: Conversation, participantId: string, runId: string): boolean {
+  const answers = repliesOfRun(conversation, participantId, runId).flatMap((message) => {
+    const requestAnswer = requestAnswerNotContinued(conversation, message);
+    return requestAnswer ? [{ message, requestAnswer }] : [];
+  });
+  if (answers.length === 0 || repliesOfRun(conversation, participantId, selfCompactionResumeRunId(runId)).length > 0) return false;
+  for (const { message, requestAnswer } of answers) message.metadata = { ...message.metadata, requestAnswer };
+  return true;
 }
 
 /** The turn a member goes on with after its own compaction. */
@@ -114,7 +131,9 @@ export class SelfCompactionResumes {
     }
   }
 
-  /** Puts what was said here on the replies that asked; true when one changed. */
+  /** Puts what was said here on the replies that asked; true when one changed.
+   *  A reply nobody goes on from is the answer to the request its turn
+   *  answers, and is marked so (markAnswersNotContinued). */
   withSelfCompactionMarks(conversation: Conversation): boolean {
     let changed = false;
     for (const { participantId, runId, mark } of this.selfCompactionMarks.get(conversation.id)?.values() ?? []) {
@@ -125,6 +144,8 @@ export class SelfCompactionResumes {
         message.metadata = { ...message.metadata, selfCompaction: { ...next } };
         changed = true;
       }
+      // Only once nobody goes on from it (each save would scan for nothing).
+      if ((mark.state === "ended" || (mark.state === "resumed" && mark.reason)) && markAnswersNotContinued(conversation, participantId, runId)) changed = true;
     }
     return changed;
   }
