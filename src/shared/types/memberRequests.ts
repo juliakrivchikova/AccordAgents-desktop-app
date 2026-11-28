@@ -84,7 +84,7 @@ export interface ChatParticipantRequestBatch {
   autoResumeMessageId?: string;
   /** The main session's task to a member it made for it
    *  (app_chat_delegate_task): how the member started. Such a request is not
-   *  held to the one-request-per-turn limit of app_chat_request_participants.
+   *  counted toward the per-turn count of app_chat_request_participants calls.
    *  `turnId`: the main-session turn that gave it; the tasks of one turn
    *  resume the main session once, when all of them have ended. */
   delegation?: { start: "clean" | "fork"; turnId?: string };

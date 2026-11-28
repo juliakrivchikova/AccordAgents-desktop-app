@@ -265,8 +265,23 @@ export class RequestRecovery {
     const askingTurns = new Set(askingTurn ? [askingTurn] : requestTrigger === undefined ? [] : conversation.messages.flatMap((message) =>
       message.role === "participant" && message.participantId === batches[0]?.requesterParticipantId &&
         message.metadata?.sourceMessageId === requestTrigger && message.metadata?.turnSegmentId ? [message.metadata.turnSegmentId] : []));
+    // Nor are its resumes with the answers to the other requests that turn
+    // made (each request resumes it on its own), nor those with the answers
+    // to what those resumes asked in turn: they go on from the same asking
+    // turn, not past it.
+    if (askingTurn) {
+      for (const turn of this.siblingResumeTurns(conversation, requesterId, askingTurn, ownIds)) askingTurns.add(turn);
+    }
+    // A request message carries no turnSegmentId: its batch names the turn
+    // that made it (another request of the asking turn, made after this one
+    // ended, is that turn's too).
+    const requestTurn = (message: ChatMessage): string | undefined => {
+      const batch = message.metadata?.participantRequest;
+      return batch ? batch.delegation?.turnId ?? batch.requesterTurnSegmentId : undefined;
+    };
     const sameTurn = (message: ChatMessage): boolean =>
       (message.metadata?.turnSegmentId !== undefined && askingTurns.has(message.metadata.turnSegmentId)) ||
+      (requestTurn(message) !== undefined && askingTurns.has(requestTurn(message)!)) ||
       (!askingTurn && requestTrigger !== undefined && message.metadata?.sourceMessageId === requestTrigger);
     const movedOn = conversation.messages.some((message) => {
       if (ownIds.has(message.id) || !(Date.parse(message.createdAt) > endedAt)) return false;
@@ -274,6 +289,46 @@ export class RequestRecovery {
         (message.role === "participant" && message.participantId === requesterId && !sameTurn(message));
     });
     return movedOn ? "moved-on" : "resume";
+  }
+
+  /** The turns in which the requester was resumed with the answers to the
+   *  other requests of the turn that asked (its tasks of that turn, or its
+   *  requests made then with app_chat_request_participants), and, from
+   *  there on, to the requests those turns made in turn. */
+  private siblingResumeTurns(conversation: Conversation, requesterId: string | undefined, askingTurn: string, ownIds: ReadonlySet<string>): Set<string> {
+    const requestsByTurn = new Map<string, string[]>();
+    const requestOfResumeLine = new Map<string, string>();
+    const resumeTurnsOfRequest = new Map<string, Set<string>>();
+    for (const message of conversation.messages) {
+      const batch = message.metadata?.participantRequest;
+      if (batch) {
+        const turn = batch.delegation?.turnId ?? batch.requesterTurnSegmentId;
+        if (turn && !ownIds.has(message.id) && batch.requesterParticipantId === requesterId) {
+          requestsByTurn.set(turn, [...(requestsByTurn.get(turn) ?? []), message.id]);
+        }
+        continue;
+      }
+      const source = message.metadata?.sourceMessageId;
+      if (typeof source !== "string") continue;
+      if (message.role === "system" && message.content.startsWith(`${PARTICIPANT_REQUEST_AUTO_RESUME_PREFIX} @`)) {
+        requestOfResumeLine.set(message.id, source);
+      } else if (message.role === "participant" && message.participantId === requesterId && message.metadata?.turnSegmentId) {
+        const request = requestOfResumeLine.get(source);
+        if (request) resumeTurnsOfRequest.set(request, (resumeTurnsOfRequest.get(request) ?? new Set()).add(message.metadata.turnSegmentId));
+      }
+    }
+    const turns = new Set<string>();
+    const pending = [askingTurn];
+    while (pending.length > 0) {
+      for (const request of requestsByTurn.get(pending.pop()!) ?? []) {
+        for (const turn of resumeTurnsOfRequest.get(request) ?? []) {
+          if (turn === askingTurn || turns.has(turn)) continue;
+          turns.add(turn);
+          pending.push(turn);
+        }
+      }
+    }
+    return turns;
   }
 
   private logDelegationGroupSettled(conversationId: string, requestMessageIds: string[], reason: string, cutShort: boolean): void {
