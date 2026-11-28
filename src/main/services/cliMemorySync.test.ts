@@ -205,6 +205,12 @@ test("a Claude folder inside a project belongs to the deepest project holding it
   const p = projectsOfChats(["/p"]);
   assert.deepEqual(await denied.claudeFolderWithin("-p-a-b-c", p), { projectPath: "/p", within: "a-b-c" });
   await assert.rejects(denied.claudeFolderWithin("-p-a-x", p), /EPERM/);
+  // A deeper project that cannot be looked in does not stop a project holding it.
+  const stale = new ProjectFolders(async () => undefined, Date.now, async (dir) => {
+    if (dir === "/n/work") throw Object.assign(new Error("EIO"), { code: "EIO" });
+    return ({ "/n": ["work", "work-apps"], "/n/work-apps": ["x"] } as Record<string, string[]>)[dir] ?? [];
+  });
+  assert.deepEqual(await stale.claudeFolderWithin("-n-work-apps-x", projectsOfChats(["/n", "/n/work"])), { projectPath: "/n", within: "work-apps-x" });
   // Without the projects folder as a project, a folder in no project stays in none.
   assert.equal(await folders.claudeFolderWithin(folderOf("tool-box", "src"), projects.filter((project) => project.projectPath !== ideas)), undefined);
 });

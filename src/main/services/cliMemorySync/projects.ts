@@ -48,9 +48,6 @@ export class ProjectFolders {
    *  worktree's memory is its repository's). */
   async claudeFolders(projects: readonly DeviceProject[]): Promise<Map<string, string>> {
     const folders = new Map<string, string>();
-    // In one order whatever order the projects come in: worktrees of one
-    // repository give it to the same project every time.
-    projects = [...projects].sort((a, b) => byCodePoint(a.projectPath, b.projectPath));
     for (const project of projects) {
       const name = claudeProjectFolderName(project.localPath);
       if (name && !folders.has(name)) folders.set(name, project.projectPath);
@@ -80,10 +77,18 @@ export class ProjectFolders {
     }
     // The deepest first; two folders of one name (`/a/b-c`, `/a/b/c`) in one order.
     bases.sort((a, b) => b.name.length - a.name.length || byCodePoint(a.projectPath, b.projectPath));
+    // A project that cannot be looked in does not stop the others; only when
+    // none holds the folder is the failure said.
+    let failure: unknown;
     for (const base of bases) {
       const within = folder.slice(base.name.length + 1);
-      if (await this.holds(base.dir, within, 0)) return { projectPath: base.projectPath, within };
+      try {
+        if (await this.holds(base.dir, within, 0)) return { projectPath: base.projectPath, within };
+      } catch (error) {
+        failure ??= error;
+      }
     }
+    if (failure !== undefined) throw failure;
     return undefined;
   }
 

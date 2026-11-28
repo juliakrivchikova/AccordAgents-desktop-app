@@ -116,6 +116,8 @@ export class CliMemorySync {
    *  while that project is known when a look fails (a disk not answering),
    *  so its entries do not move out of the project and back. */
   private readonly lastWithin = new Map<string, ClaudeFolderWithin>();
+  /** Folders whose last look at the disk failed (said once). */
+  private readonly lookFailed = new Set<string>();
   /** Where the CLIs keep their memory, read with the projects. */
   private storesCache?: { at: number; home: string; claudeDir: string; codexDir: string };
   /** After a failure, the server not asked again until then (that server only). */
@@ -335,8 +337,11 @@ export class CliMemorySync {
       found = await this.folders.claudeFolderWithin(folder, projects.list);
     } catch (error) {
       failed = true;
-      this.options.log("cli-memory.folder-look-failed", { folder, message: error instanceof Error ? error.message : String(error) });
+      // Said once per folder until a look succeeds (not every half a minute).
+      if (!this.lookFailed.has(folder)) this.options.log("cli-memory.folder-look-failed", { folder, message: error instanceof Error ? error.message : String(error) });
+      this.lookFailed.add(folder);
     }
+    if (!failed) this.lookFailed.delete(folder);
     const last = this.lastWithin.get(folder);
     if (failed) {
       // Looked for again at the next look; meanwhile where it was found last.

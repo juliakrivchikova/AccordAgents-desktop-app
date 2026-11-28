@@ -601,7 +601,7 @@ test("an entry's note never moves wider, two devices' notes of one title keep th
   assert.equal((await notes()).length, 3);
 });
 
-test("a note filed elsewhere: one note for one entry, a machine writes only where it hosts, a stale id takes over nothing, a status stays one", async (t) => {
+test("a note filed elsewhere: one note for one entry, one device's titles are not told apart by its name, a stale id takes over nothing, a status stays one", async (t) => {
   const { desktopHome, machineHome, desktopSync, machineSync, notes, note, desktopLink, machineLink, hubStorage } = await setup(t);
   const disk: Record<string, string[]> = { "/work/accord": ["apps"], "/work/accord/apps": ["playground"], "/srv/copies/accord": ["apps"], "/srv/copies/accord/apps": ["playground"] };
   const onDisk = () => new ProjectFolders(async () => undefined, Date.now, async (dir) => disk[dir] ?? []);
@@ -625,28 +625,15 @@ test("a note filed elsewhere: one note for one entry, a machine writes only wher
   assert.deepEqual(live.map((item) => [item.title, item.scope, item.projectPath]), [["Plan first", "project", "/work/accord"]]);
   assert.ok(ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: boxCopy.id })).archivedAt, "the machine's copy is archived");
 
-  // The same memory under two names from the start (found inside the project
-  // on the computer, of no project on the machine): one note.
-  const tip = "---\nname: Release tip\ntype: reference\n---\nTag, then build.\n";
-  await put(path.join(desktopHome, ".claude", "projects", "-work-accord-apps-playground", "memory", "tip.md"), tip);
-  await put(path.join(machineHome, ".claude", "projects", "-srv-elsewhere-apps-playground", "memory", "tip.md"), tip);
-  assert.deepEqual((await desktopSync({ folders: onDisk() }).syncNow()).outcomes, { created: 1 });
-  await hubStorage.sqlExecutor().runSql(`update member_memory_notes set scope = 'global', scope_key = '' where title = 'Release tip';`);
-  assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { unchanged: 1 });
-  assert.equal((await notes()).filter((item) => item.title.startsWith("Release tip")).length, 1);
-
-  // A note filed where the machine hosts no member (/work/other) is not
-  // written through the machine's entry, even sent as of no project.
-  const sent = ok<CliMemorySyncValue>(await machineLink.memory({ action: "cli-sync", entries: [{
-    provider: "claude-code", file: "~/.claude/projects/-srv-x/memory/run.md", name: "-srv-x/run.md", kind: "article", title: "Run book", body: "First.", tags: []
-  }] }));
-  const run = sent.results[0].noteId!;
-  await hubStorage.sqlExecutor().runSql(`update member_memory_notes set scope = 'project', scope_key = '/work/other' where id = '${run}';`);
-  const again = ok<CliMemorySyncValue>(await machineLink.memory({ action: "cli-sync", entries: [{
-    provider: "claude-code", file: "~/.claude/projects/-srv-x/memory/run.md", name: "-srv-x/run.md", kind: "article", title: "Run book", body: "Second.", tags: []
-  }] }));
-  assert.equal(again.results[0].outcome, "kept");
-  assert.equal((await note("Run book")).body, "First.");
+  // Two of one device's entries whose titles meet: not told apart by the
+  // device's name (it wrote both); the second is refused, as before.
+  const twin = (name: string, title: string) => ({
+    provider: "claude-code" as const, file: `~/.claude/projects/-work-accord/memory/${name}`, name, kind: "article" as const, title, body: `${name} text.`, tags: [], projectPath: "/work/accord"
+  });
+  await desktopLink.memory({ action: "cli-sync", entries: [twin("one.md", "Twin one"), twin("two.md", "Twin two")] });
+  const met = ok<CliMemorySyncValue>(await desktopLink.memory({ action: "cli-sync", entries: [twin("two.md", "Twin one")] }));
+  assert.equal(met.results[0].outcome, "refused");
+  assert.ok(!(await notes()).some((item) => item.title.startsWith("Twin one (")));
 
   // A note id from a stale record, of a note another entry fills here now,
   // in another place: not taken over.

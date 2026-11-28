@@ -333,11 +333,7 @@ CLIs remember in members' memory too, one note per entry
   found last is kept while the app runs, and a folder never found is held
   back until the disk answers (never sent as of no project for it). Such an entry is named after its place in the project
   (`apps-mctb-playground/x.md`), the same on the computer and on a machine's
-  copy, so both fill one note. Several worktree chats of one repository give
-  its folder to the first of them by path (in code-point order, the same on
-  every device), whatever order the chats come in
-  (before 2026-11-28 the first in the database's order: such notes may move
-  once). A note the sync filed as global before is
+  copy, so both fill one note. A note the sync filed as global before is
   moved into the project at the next look (also after the notes moved to
   another server), unless a member changed it. A folder in no project stays
   global. A Codex task group belongs to the project holding the folder its
@@ -369,11 +365,13 @@ CLIs remember in members' memory too, one note per entry
   says something else is its own note, its title followed by the device's
   name ("Reply in Russian (Box)"), so one device's memory never overwrites
   another's (also when entries filed apart before now land in one place: the
-  later one keeps the device's name; when they say the same, the later note,
-  only the sync's, is archived by the server and its entry fills the first).
-  A cloud machine changes a note filed elsewhere than it sends the entry only
-  where it hosts a member, and a note id it names from before is taken up
-  from another place only while no other entry fills that note. A changed entry changes its note unless a member or
+  later one keeps the device's name; when they are the same entry saying the
+  same, the later note, only the sync's, is archived by the server and its
+  entry fills the first; two of one device's entries whose titles meet are
+  refused, as the device's name would not tell them apart). A note id a
+  device names from before is taken up from another place only while no
+  other entry fills that note, and by a cloud machine only where it hosts a
+  member. A changed entry changes its note unless a member or
   the User changed that note since (then it is kept as it is and the server
   logs `hub.memory.cli-entry-not-applied`; notes keep no revisions); the
   server archiving a stale status is no one's change, so a later change of
@@ -425,9 +423,10 @@ CLIs remember in members' memory too, one note per entry
   (the User's `IdeaProjects`, one chat) takes the memory of every folder under
   it that no deeper project holds. A project the app knows under two folder names that both have
   memory files with the same file name gives the second its own note named
-  after the device. A note's text and title being the same in one place is
-  taken as the same entry, whatever its name on each device (a folder
-  found inside a project on one device and of no project on another). A note imported once stays in the session-start list of
+  after the device. A folder inside a project found on one device but gone
+  from disk on another (sent as of no project there) is two names for one
+  entry: when the notes have moved to another server, the second device can
+  make a second note of it named after the device. A note imported once stays in the session-start list of
   members without search by meaning like any recently written note. A
   renamed entry is a new note; the old one stays until a member archives it.
   With search by meaning on, these notes are printed by OpenAI like every
