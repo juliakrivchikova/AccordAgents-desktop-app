@@ -56,6 +56,13 @@ export class RequestRecovery {
     if (!batch) {
       return false;
     }
+    // A request runs (startParticipantRequestRunner) and ends on the device
+    // that wrote it. One another device wrote has nothing running here,
+    // whatever its targets do: here it waits for what that device writes (one
+    // waiting in a busy machine member's queue has no reply yet, 2026-11-28).
+    if (this.chat.host.writtenElsewhere(conversation, message)) {
+      return false;
+    }
     const backedPendingTargetIds = pendingParticipantRequestApprovalTargetIds(conversation, batch);
     const hasOrphanedPendingApproval = batch.items.some((item) =>
       item.status === "pending_approval" && !backedPendingTargetIds.has(item.targetParticipantId)

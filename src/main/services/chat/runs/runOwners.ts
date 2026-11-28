@@ -49,9 +49,13 @@ export class RunOwners {
           hasLivePending = true;
           continue;
         }
+        // A reply another device writes (a machine member's) is ended by that
+        // device, even when the request it answers reads ended in this copy:
+        // the copy may be behind, or the request this device's own, whose
+        // wait a restart cut short while the member works on.
         if (
           this.isMessageRunProtectedByExternalOwner(conversation, message) &&
-          !isPendingMessageForInterruptedParticipantRequest(conversation, message)
+          (this.chat.host.writtenElsewhere(conversation, message) || !isPendingMessageForInterruptedParticipantRequest(conversation, message))
         ) {
           continue;
         }
