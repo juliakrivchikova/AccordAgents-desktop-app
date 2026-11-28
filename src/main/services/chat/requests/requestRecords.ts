@@ -163,6 +163,10 @@ export function participantRequestLimitError(
   // The main session's tasks to members it made (app_chat_delegate_task)
   // are not member requests in this sense: it may give any number of them
   // in one turn and still ask a member something.
+  // A turn may make several requests while the earlier ones are still
+  // waiting, as Claude Code's main agent starts several agents in one turn:
+  // each request is its own (its own runner, approval card and resume of the
+  // requester with its replies). Only the count below and the rate limit hold.
   const sameTurnMcpBatches = actor.triggerMessageId
     ? participantRequestBatches(conversation).filter((batch) =>
         batch.requesterParticipantId === requester.id &&
@@ -171,9 +175,6 @@ export function participantRequestLimitError(
         !batch.delegation
       )
     : [];
-  if (sameTurnMcpBatches.some((batch) => participantRequestHasUnfinishedItems(batch))) {
-    return "one active request batch is already attached to this requester turn";
-  }
   if (sameTurnMcpBatches.length >= CHAT_PARTICIPANT_REQUEST_MAX_BATCHES_PER_TURN) {
     return `member request turn limit (${CHAT_PARTICIPANT_REQUEST_MAX_BATCHES_PER_TURN}) reached`;
   }

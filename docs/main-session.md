@@ -126,6 +126,17 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   from the main session's `app_chat_start_accord` launch, not from an
   "@x /accord" in its reply. The classic view of the same chat keeps reading
   such a mention as a request, as before.
+- **Several requests in one turn** (2026-11-29): a turn may call
+  `app_chat_request_participants` again while its earlier requests are still
+  waiting, as Claude Code's main agent starts several agents in one turn. Each
+  call is a request of its own: its own runner, approval card and resume of
+  the requester with its own replies (one resume per request, never one for
+  all, never two for one). Only the per-turn count (4 calls) and the chat's
+  rate limit hold (`participantRequestLimitError`). After a restart, the
+  requester's resume with the answers to another request of the same asking
+  turn does not count as it going on (`RequestRecovery.siblingResumeTurns`):
+  a request a restart left unanswered still resumes it. The same code runs on
+  this computer and on a cloud machine.
 - **A request can reach a busy member now** (the User, 2026-11-27):
   `app_chat_request_participants` with `deliver: "now"` (for every target,
   or on one request: members put it there) gives it to the member at once, the way its CLI takes a message typed mid-turn, and the
@@ -1330,8 +1341,8 @@ the phone alike, and that the member's mode then follows the CLI.
   failed is not made again. On a cloud machine the same runs on
   the machine that runs the main session.
 - `ChatParticipantRequestBatch.delegation?: { start, turnId? }`: the main session's
-  task to a member it made (`app_chat_delegate_task`); not held to the
-  one-request-per-turn limit. Delegations and a member's requests to the
+  task to a member it made (`app_chat_delegate_task`); not held to (nor
+  counted toward) the per-turn count of `app_chat_request_participants` calls. Delegations and a member's requests to the
   main session alone are not held to (nor counted toward) the per-message
   chain limit (`CHAT_PARTICIPANT_REQUEST_MAX_CHAIN_BATCHES`; the User: no
   limit on members); the depth and rate limits still hold.
