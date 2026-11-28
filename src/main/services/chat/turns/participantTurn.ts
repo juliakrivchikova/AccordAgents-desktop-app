@@ -1,3 +1,4 @@
+import { claudeMemberSessionName } from "./promptSections";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import path from "node:path";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
@@ -580,6 +581,7 @@ export class ParticipantTurn {
         ...(importNotTold ? { resumeOnly: true } : {}),
         ...(turnImages.images ? { images: turnImages.images } : {}),
         role,
+        ...(participant.kind === "claude-code" ? { claudeSessionName: claudeMemberSessionName(participant.handle, conversation.id) } : {}),
         appMcp: appMcp
           ? {
               ...appMcp,

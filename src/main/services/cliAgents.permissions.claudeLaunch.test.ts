@@ -13,6 +13,7 @@ import {
 import { claudePermissionDenials } from "./cliAgents/claude/output";
 import { agentRunEnv } from "./cliAgents/runs/runEnvironment";
 import { warmAgentKey } from "./cliAgents/warm/warmKeys";
+import { claudeMemberSessionName } from "./chat/turns/promptSections";
 import { claudeMainThreadContext, isClaudeCompactBoundary } from "./cliContextUsage";
 import { buildAgentContextUsage, contextWindowForModel } from "../../shared/agentContext";
 import { APP_TOOL_PERMISSION_WAIT_MS } from "../../shared/appMcpToolContracts";
@@ -100,6 +101,22 @@ test("a Claude member started with Claude in Chrome gets --chrome and its own pr
     "switching it starts the next turn in a new process");
   assert.equal(warmAgentKey(participant as never, "/r", "chat", { warm, claudeChrome: false } as never), warmAgentKey(participant as never, "/r", "chat", { warm } as never),
     "off keeps the key processes already had");
+});
+
+test("a Claude member's session is named after its handle and chat, so the main session can find it", () => {
+  const options = chatOptions({ agentMode: "default", workspaceWrite: false });
+  const config = claudeToolConfig("chat", "/selected/repo", [], options);
+  const launch = (claudeSessionName?: string) => claudeLaunchArgs(
+    { id: "claude-1", kind: "claude-code", label: "@claude" }, "chat", { ...options, ...(claudeSessionName ? { claudeSessionName } : {}) }, config, [], "warm", "session-1"
+  ) as string[];
+  const named = launch("worker-1a2b3c4d");
+  assert.equal(named[named.indexOf("--name") + 1], "worker-1a2b3c4d");
+  assert.equal(launch().includes("--name"), false);
+  assert.equal(claudeMemberSessionName("worker", "1a2b3c4d-0000-4000-8000-000000000000"), "worker-1a2b3c4d");
+  const participant = { id: "claude-1", kind: "claude-code" };
+  const warm = { conversationId: "c1", participantId: "claude-1", contextKey: "k" };
+  assert.notEqual(warmAgentKey(participant as never, "/r", "chat", { warm, claudeSessionName: "old-1a2b3c4d" } as never),
+    warmAgentKey(participant as never, "/r", "chat", { warm, claudeSessionName: "new-1a2b3c4d" } as never), "a renamed member starts under its new name");
 });
 
 function claudeAllowedToolsFromArgs(args: string[]): string[] {
