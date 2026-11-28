@@ -27,14 +27,17 @@ export function backgroundTasksStatusLabel(count: number): string {
 export function RosterStatusIndicator({
   status,
   runningRemotely = false,
-  participantId
+  participantId,
+  statusLabel
 }: {
   status: ChatParticipantRosterStatus;
   runningRemotely?: boolean;
   participantId?: string;
+  /** The state in words, when its name says too little (whom it waits for). */
+  statusLabel?: string;
 }): JSX.Element {
   const backgroundTasks = useContext(ChatBackgroundTasksContext).get(participantId ?? "") ?? [];
-  const label = status === "running" && runningRemotely
+  const label = statusLabel ? statusLabel : status === "running" && runningRemotely
     ? "Running remotely"
     : status === "background"
       ? backgroundTasksStatusLabel(backgroundTasks.length)

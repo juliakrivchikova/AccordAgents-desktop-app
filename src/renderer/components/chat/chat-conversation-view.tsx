@@ -14,6 +14,7 @@ import type {
 import type { ChatThreadSummary } from "./chat-thread-data";
 import { ACCORD_NEEDS_AGENT_TOOLTIP } from "../../../shared/accordCandidates";
 import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
+import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { LocalFileLinkContext, LocalFileOpenChooser } from "../content/local-file-link";
 import { MessageLinkContext } from "../content/markdown-text";
 import { MentionDirectoryContext } from "../content/participant-hover-card";
@@ -113,6 +114,13 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     participantsById,
     participantStatusById
   ]);
+  // Members whose turn is over, waiting on their own requests in a task: no
+  // run, yet Stop all ends their tasks and each has its own Stop.
+  const waitingTaskRows = useMemo(() => [...sessionsMembersWaitingOnOwnRequests(props.conversation.messages)].flatMap(([participantId, wait]) => {
+    const participant = participantsById.get(participantId);
+    return participant && !activeRunSummary.runIdsByParticipantId.get(participantId)?.length
+      ? [{ participant, runIds: [] as string[], status: "pending" as const, statusLabel: sessionsOwnRequestWaitLabel(wait) }] : [];
+  }), [activeRunSummary, participantsById, props.conversation.messages]);
   const viewMode = useChatViewMode({
     conversation: props.conversation,
     onSaved: props.onChatViewSaved,
@@ -544,7 +552,9 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               {...(props.accordNeedsAgent && sessions ? { accordHint: ACCORD_NEEDS_AGENT_TOOLTIP, onOpenAccord: openAgentsToAdd } : { onOpenAccord: props.onOpenAccord })}
               isRunning={props.isRunning}
               activeRunCount={activeRunSummary.runIds.length}
-              activeRunParticipantRows={activeRunParticipantRows}
+              activeRunParticipantRows={[...activeRunParticipantRows, ...waitingTaskRows]}
+              waitingTaskCount={waitingTaskRows.length}
+              onStopWaiting={(participantId) => void window.consensus.stopWaitingTask({ conversationId: props.conversation.id, participantId })}
               onStopAllRuns={props.onStopRun ? () => {
                 for (const runId of activeRunSummary.runIds) {
                   props.onStopRun?.(runId);

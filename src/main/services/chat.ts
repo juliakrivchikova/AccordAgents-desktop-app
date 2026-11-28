@@ -61,6 +61,8 @@ export type { ChatParticipantRun } from "./chat/runs/activeRuns";
 /** The chats of the app, as the rest of it sees them. The work is done by the parts in ./chat. */
 export class ChatService {
   private readonly modules: ChatModules;
+  /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
+  readonly requestSettling: ChatModules["requestSettling"];
 
   constructor(
     storage: StorageService,
@@ -77,6 +79,7 @@ export class ChatService {
     ) => void
   ) {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
+    this.requestSettling = this.modules.requestSettling;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {
@@ -92,11 +95,6 @@ export class ChatService {
   /** Turns the server asked of members here that this device took and that
    *  are not over: from before they become a run (reading the chat,
    *  preparing the machine) to their end. */
-  /** Tasks this device wrote whose members wait on their own requests. */
-  waitingTaskCount(): number {
-    return this.modules.requestSettling.waitingTaskCount();
-  }
-
   serverTurnsStarting(): number {
     return this.modules.serverTurns.serverTurnsStarting();
   }
@@ -284,14 +282,6 @@ export class ChatService {
 
   renameConversation(request: RenameChatConversationRequest): Promise<Conversation | undefined> {
     return this.modules.list.renameConversation(request);
-  }
-
-  /** The User's Stop of a member that waits on its own requests in a task;
-   *  every such task of the chat without one (Stop all). */
-  stopWaitingTask(request: { conversationId: string; requestMessageId?: string; participantId?: string }): Promise<void> {
-    return request.requestMessageId && request.participantId
-      ? this.modules.requestSettling.stopWaitingTask(request.conversationId, request.requestMessageId, request.participantId)
-      : this.modules.requestSettling.stopWaitingTasks(request.conversationId);
   }
 
   setArchived(request: SetChatArchivedRequest): Promise<Conversation | undefined> {

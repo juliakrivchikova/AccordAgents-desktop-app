@@ -63,14 +63,16 @@ function resumesItsRequester(batch: ChatParticipantRequestBatch): boolean {
 }
 
 /** The requests a member made answering `servedId` that will resume it, but
- *  not the one whose answers started this turn. */
+ *  not the ones whose answers started this turn (the first of them, and the
+ *  others of its turn that resume the member with it, delegationTurnGroup). */
 export function openOwnQuestions(conversation: Conversation, participantId: string, servedId: string, trigger: ChatMessage | undefined): string[] {
   const resumed = requestBehind(conversation, trigger);
-  const resumedId = resumed?.metadata?.participantRequest?.requesterParticipantId === participantId ? resumed.id : undefined;
+  const resumedBatch = resumed?.metadata?.participantRequest?.requesterParticipantId === participantId ? resumed.metadata.participantRequest : undefined;
+  const resumedTurn = resumedBatch?.delegation?.turnId;
   return conversation.messages.filter((message) => {
     const batch = message.metadata?.participantRequest;
-    return Boolean(batch) && message.id !== resumedId && batch!.requesterParticipantId === participantId &&
-      batch!.servesRequestId === servedId && resumesItsRequester(batch!);
+    return Boolean(batch) && batch!.id !== resumedBatch?.id && !(resumedTurn && batch!.delegation?.turnId === resumedTurn) &&
+      batch!.requesterParticipantId === participantId && batch!.servesRequestId === servedId && resumesItsRequester(batch!);
   }).map((message) => message.id);
 }
 
@@ -85,15 +87,19 @@ export function requestAnswerFor(conversation: Conversation, participantId: stri
   if (metadata?.terminalReason === "user-stopped") return { requestMessageId, state: "ended", reason: "stopped" };
   if (metadata?.selfCompaction && metadata.selfCompaction.state !== "ended") return undefined;
   if (reply.status === "error") return { requestMessageId, state: "ended", reason: "failed" };
+  // A request answered inside its call (resumeRequester false) does not wait:
+  // its call returns this reply, and a later answer comes as a follow-up.
+  if (messageById(conversation, requestMessageId)?.metadata?.participantRequest?.resumeRequester !== true) return { requestMessageId, state: "final" };
   const waitingOn = openOwnQuestions(conversation, participantId, requestMessageId, trigger);
   return waitingOn.length > 0 ? { requestMessageId, state: "interim", waitingOn } : { requestMessageId, state: "final" };
 }
 
 /** A reply its member wrote on its own after this one (a background command
- *  finished): a follow-up of the request this one answered. */
+ *  finished): a follow-up of the request this one answered. Not of one it
+ *  still waits on: its answer is still to come. */
 export function followUpAnswerFor(origin: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
   const answered = origin?.metadata?.requestAnswer;
-  if (!answered || reply.status !== "done" || reply.metadata?.turnContinues || reply.metadata?.terminalReason) return undefined;
+  if (answered?.state !== "final" || reply.status !== "done" || reply.metadata?.turnContinues || reply.metadata?.terminalReason) return undefined;
   return { requestMessageId: answered.requestMessageId, state: "follow-up" };
 }
 
@@ -141,12 +147,16 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
       const own = replies.filter((reply) => reply.participantId === item.targetParticipantId);
       if (own.length === 0) return item;
       if (item.status === "answered" || item.status === "completed") {
-        const known = new Set(item.followUpReplyMessageIds ?? []);
-        const fresh = own.filter((reply) => reply.metadata!.requestAnswer!.state === "follow-up" && !known.has(reply.id));
+        // Its follow-ups, and an answer it gave after the one the item holds
+        // (to a request answered inside its call, or resumed once more).
+        const known = new Set([...(item.followUpReplyMessageIds ?? []), ...(item.earlierReplyMessageIds ?? [])]);
+        const answeredAt = conversation.messages.findIndex((message) => message.id === item.replyMessageId);
+        const fresh = own.filter((reply) => !known.has(reply.id) && (reply.metadata!.requestAnswer!.state === "follow-up" ||
+          (reply.metadata!.requestAnswer!.state === "final" && answeredAt >= 0 && conversation.messages.indexOf(reply) > answeredAt)));
         if (fresh.length === 0) return item;
         touched = true;
         for (const reply of fresh) outcome.followUps.push({ requestMessageId: requestMessage.id, participantId: item.targetParticipantId, replyMessageId: reply.id });
-        return { ...item, followUpReplyMessageIds: [...known, ...fresh.map((reply) => reply.id)], updatedAt: now };
+        return { ...item, followUpReplyMessageIds: [...(item.followUpReplyMessageIds ?? []), ...fresh.map((reply) => reply.id)], updatedAt: now };
       }
       if (!itemWaitsOnOwnQuestions(conversation, item)) return item;
       const answering = own.filter((reply) => reply.metadata!.requestAnswer!.state !== "follow-up");

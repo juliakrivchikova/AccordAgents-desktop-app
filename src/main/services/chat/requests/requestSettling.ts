@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { ChatMessage, Conversation } from "../../../../shared/types";
+import type { ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
 import { newOpId } from "../../chatServerOps";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import { participantRequestBatchRequesterDepth } from "./requestRecords";
 import {
-  ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, type QuestionCloseReason, settleWaitingItems, stopWaitingItem,
-  waitingItems
+  ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, type QuestionCloseReason, requestAnswerFor, servedRequestId, settleWaitingItems,
+  stopWaitingItem, waitingItems
 } from "./requestAnswers";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -58,6 +58,11 @@ export class RequestSettling {
     const waiting = waitingItems(probe).filter((item) => writtenHere(probe.messages.find((message) => message.id === item.requestMessageId)!)).length;
     if (waiting > 0) this.waitingCounts.set(conversation.id, waiting); else this.waitingCounts.delete(conversation.id);
     if (settleWaitingItems(probe, writtenHere).changed || closeEndedQuestions(probe, writtenHere).length > 0) this.schedule(conversation.id);
+  }
+
+  /** A chat deleted (here or on another device): nothing of it waits. */
+  forgetChat(conversationId: string): void {
+    this.waitingCounts.delete(conversationId);
   }
 
   waitingTaskCount(): number {
@@ -126,9 +131,34 @@ export class RequestSettling {
     while (this.askingRuns.size > 1_000) this.askingRuns.delete(this.askingRuns.values().next().value as string);
   }
 
-  /** A run here ended: nothing of it is to close any more. */
-  forgetAskingRun(runId: string): void {
-    this.askingRuns.delete(runId);
+  /**
+   * A member's turn here ended (ParticipantTurn, before its reply is saved):
+   * the reply is marked with how it stands to the request the turn answers,
+   * and when the User stopped it (or archived the chat), the requests it made
+   * in this run do not resume it and their targets stop.
+   */
+  async turnEnded(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage, runId: string, signal?: AbortSignal): Promise<void> {
+    await this.markRequestAnswer(conversation, participant, trigger, reply);
+    if (signal?.aborted && !this.chat.activeRuns.sentNowRunIds.has(runId) && !this.chat.appQuit.endsByQuit(runId)) {
+      void this.stopQuestionsOfRun(conversation.id, runId, signal.reason === ARCHIVE_STOP).catch(() => undefined);
+    } else {
+      this.askingRuns.delete(runId);
+    }
+  }
+
+  /** How the reply stands to the request its turn answers (requestAnswers),
+   *  read on the chat as saved now: the requests the member made in this
+   *  turn were saved on another copy. */
+  private async markRequestAnswer(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage): Promise<void> {
+    if (!servedRequestId(conversation, trigger, participant.id)) return;
+    try {
+      const stored = (await this.chat.store.readStoredChatStateForRefresh(conversation.id)).stored;
+      const view = stored?.kind === "chat" ? stored : conversation;
+      const requestAnswer = requestAnswerFor(view, participant.id, trigger, reply);
+      if (requestAnswer) reply.metadata = { ...reply.metadata, requestAnswer };
+    } catch (error) {
+      void this.deps.debugLogs.write("chat.request-answer.mark-failed", { conversationId: conversation.id, messageId: reply.id, message: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   /** The User stopped a member's run here: its own requests asked in that run
@@ -178,14 +208,21 @@ export class RequestSettling {
     void this.deps.debugLogs.write("chat.request-settling.stop-waiting", { conversationId, requestMessageId, participantId, stopped, elsewhere, fromServer });
     if (stopped) this.chat.participantRequests.queueParticipantRequestAutoResumes(conversationId, [requestMessageId]);
     if (elsewhere && !fromServer) {
-      await this.chat.serverLink.current?.enqueue([{ opId: newOpId(), kind: "request.stop", conversationId, requestMessageId, participantId }]);
+      // Only the device that wrote the task ends it: without the server it
+      // cannot be told, and the Stop says so rather than doing nothing.
+      const link = this.chat.serverLink.current;
+      if (!link) throw new Error("This task was given on another device, and the server cannot be reached to stop it.");
+      await link.enqueue([{ opId: newOpId(), kind: "request.stop", conversationId, requestMessageId, participantId }]);
     }
   }
 
-  /** Stop all: every task of the chat whose member waits on its own requests. */
-  async stopWaitingTasks(conversationId: string): Promise<void> {
-    const conversation = await this.chat.store.requireChat(conversationId);
-    await Promise.all(waitingItems(conversation).map((item) => this.stopWaitingTask(conversationId, item.requestMessageId, item.participantId)));
+  /** The User's Stop of a member that waits on its own requests: in one
+   *  task, every such task of the member, or (Stop all) of the chat. */
+  async stopWaitingTasks(request: { conversationId: string; requestMessageId?: string; participantId?: string }): Promise<void> {
+    if (request.requestMessageId && request.participantId) return this.stopWaitingTask(request.conversationId, request.requestMessageId, request.participantId);
+    const conversation = await this.chat.store.requireChat(request.conversationId);
+    await Promise.all(waitingItems(conversation).filter((item) => !request.participantId || item.participantId === request.participantId)
+      .map((item) => this.stopWaitingTask(request.conversationId, item.requestMessageId, item.participantId)));
   }
 
   /** The chat was archived, here or on another device: this device's runs in
@@ -230,8 +267,9 @@ export class RequestSettling {
   }
 
   /**
-   * A member wrote on a request on its own after it answered it (a
-   * background command it left running finished): its requester is woken
+   * A member wrote on a request again after it answered it (a background
+   * command it left running finished, or its own requests' answers came
+   * after its call returned): its requester is woken
    * with it once, as Claude Code notifies the parent of a background task
    * again (the User, 2026-11-28), whether it had waited in its call or not.
    */
@@ -247,7 +285,7 @@ export class RequestSettling {
     if (!request || !batch || !requester || !this.chat.host.ownsParticipant(requester)) return;
     const runId = randomUUID();
     const trigger = createChatMessage("system", [
-      `@${target?.handle ?? batch.items.find((item) => item.targetParticipantId === followUp.participantId)?.targetHandle ?? "member"} added to its answer to your request: work it had left running finished.`,
+      `@${target?.handle ?? batch.items.find((item) => item.targetParticipantId === followUp.participantId)?.targetHandle ?? "member"} added to its answer to your request.`,
       "Its follow-up is in the transcript above. Continue from it if it changes anything."
     ].join("\n"), undefined, {
       threadId: request.metadata?.threadId ?? request.id,

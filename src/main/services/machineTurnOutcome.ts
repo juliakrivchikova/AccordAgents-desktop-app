@@ -7,13 +7,18 @@
 import type { ChatMessage } from "../../shared/types";
 import { CHAT_ARCHIVED_INTERRUPTION } from "./chat/constants";
 
+/** The line of a member the User stopped, or the archiving of the chat. */
+export function memberStoppedText(handle: string, archived = false): string {
+  return archived ? `@${handle} was interrupted: the chat was archived.` : `@${handle} stopped by user.`;
+}
+
 /** Marks a member bubble as stopped by the User (its device confirmed the
  *  run is gone). Delivered text is kept. `archived`: the archiving of the
  *  chat stopped it, which the bubble says on every device it reaches. */
 export function markStoppedByUser(message: ChatMessage, handle: string, options: { preserveContent?: boolean; archived?: boolean } = {}): void {
   message.status = "error";
   if (!options.preserveContent || !message.content.trim()) {
-    message.content = options.archived ? `@${handle} was interrupted: the chat was archived.` : `@${handle} stopped by user.`;
+    message.content = memberStoppedText(handle, options.archived);
   } else if (options.archived) {
     message.content = appendNoteOnce(message.content, CHAT_ARCHIVED_INTERRUPTION);
   }

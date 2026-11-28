@@ -4,7 +4,7 @@ import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../..
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
 import type { AgentContextUsage, ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
 import { isMemberRestartTurnRequest } from "../../../../shared/memberRestart";
-import { markStopUnconfirmed } from "../../machineTurnOutcome";
+import { markStopUnconfirmed, memberStoppedText } from "../../machineTurnOutcome";
 import { advanceAutoWatchCursorForDirectTargets } from "../autoWatch/watchers";
 import { bareCompactCommand, parseCompactCommand } from "../compaction/compactionText";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
@@ -569,7 +569,7 @@ export class ServerTurns {
    *  device): the line a member stopped while queued gets. */
   async noteTurnStoppedBeforeStart(conversation: Conversation, message: ChatMessage, participant: ChatParticipant): Promise<void> {
     await this.chat.store.withChatMutation(conversation, async () => {
-      conversation.messages.push(createChatMessage("system", `@${participant.handle} stopped by user.`, undefined, {
+      conversation.messages.push(createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, {
         threadId: message.metadata?.threadId ?? message.id,
         parentMessageId: message.id,
         chatThreadRootId: message.metadata?.chatThreadRootId

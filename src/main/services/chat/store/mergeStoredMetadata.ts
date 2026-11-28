@@ -26,7 +26,9 @@ export function mergeStoredChatMetadata(
   // So is the pin (setPinned, or a pin from another device applied here),
   // which may change while a member runs: a turn's older copy must not
   // pin again what she unpinned.
-  for (const key of CHAT_LIST_ORDER_METADATA_KEYS) {
+  // So is the archive (setArchived, or one from another device): a run
+  // stopping after she took the chat back out must not archive it again.
+  for (const key of [...CHAT_LIST_ORDER_METADATA_KEYS, "archived", "archivedAt"]) {
     if (storedMetadata[key] !== undefined) merged[key] = storedMetadata[key];
     else delete merged[key];
   }

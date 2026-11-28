@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel, sessionsTaskEntries } from "../../shared/mainSessionView";
-import type { ChatMessage, Conversation } from "../../shared/types";
+import type { ChatMessage, ChatParticipantRequestBatch, Conversation } from "../../shared/types";
 import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "./chat/constants";
 import { mainActor, resumesOf, waitFor } from "./chat/test/mainSessionFixtures";
 import { closeEndedQuestions, followUpAnswerFor, requestAnswerFor, servedRequestId, settleWaitingItems } from "./chat/requests/requestAnswers";
@@ -65,7 +65,7 @@ test("the User's Stop of a member waiting on its own question ends only that tas
     storage.current.messages.find((message: ChatMessage) => message.id === itemOf(storage.current, "main-id")?.replyMessageId)?.metadata?.requestAnswer?.state === "interim");
   const task = requestBy(storage.current, "main-id")!.message.id;
 
-  await service.stopWaitingTask({ conversationId: storage.current.id, requestMessageId: task, participantId: "worker-id" });
+  await service.requestSettling.stopWaitingTasks({ conversationId: storage.current.id, requestMessageId: task, participantId: "worker-id" });
   await waitFor(() => itemOf(storage.current, "main-id")?.status === "interrupted");
   assert.equal(itemOf(storage.current, "main-id")!.error, PARTICIPANT_REQUEST_STOPPED_BY_USER);
   await waitFor(() => Boolean(requestBy(storage.current, "worker-id")?.batch.requesterResumeEnded));
@@ -209,6 +209,37 @@ test("the marks: what a turn answers, interim while its own questions will resum
   assert.deepEqual(item.earlierReplyMessageIds, ["interim"]);
   // Its question is not closed: the task was answered.
   assert.deepEqual(closeEndedQuestions(conversation, () => true), []);
+});
+
+test("the marks of a turn resumed with its tasks of one turn, of a task answered inside its call, and of a follow-up to an answer still to come", () => {
+  const conversation = machineMemberChat({ items: "pending_approval", status: "pending_approval", local: true });
+  const own = conversation.messages.find((message) => message.id === "own")!;
+  own.metadata!.participantRequest = { ...own.metadata!.participantRequest!, servesRequestId: "task", delegation: { turnId: "turn-1" } } as ChatParticipantRequestBatch;
+  // The member gave two tasks in one turn; both resume it together.
+  conversation.messages.push({ ...own, id: "own-2", metadata: { ...own.metadata, participantRequest: { ...own.metadata!.participantRequest!, id: "batch-own-2", status: "resuming_requester" } } } as ChatMessage);
+  const resume = { id: "resume", role: "system", content: "Auto-resumed", createdAt: "", status: "done", metadata: { sourceMessageId: "own" } } as ChatMessage;
+  conversation.messages.push(resume);
+  const reply = { id: "r1", role: "participant", participantId: "remote-id", content: "done", createdAt: "", status: "done", metadata: { sourceMessageId: "resume" } } as ChatMessage;
+  assert.deepEqual(requestAnswerFor(conversation, "remote-id", resume, reply), { requestMessageId: "task", state: "final" }, "the other task of that turn is not waited on");
+
+  // A task answered inside its call does not wait: its call returns the reply.
+  const task = conversation.messages.find((message) => message.id === "task")!;
+  task.metadata!.participantRequest = { ...task.metadata!.participantRequest!, resumeRequester: false };
+  conversation.messages.splice(conversation.messages.indexOf(resume));
+  assert.deepEqual(requestAnswerFor(conversation, "remote-id", task, reply), { requestMessageId: "task", state: "final" });
+  // Its member's later answer (its own question's answers came after the call
+  // returned) wakes the requester as a follow-up, once.
+  const batch = task.metadata!.participantRequest!;
+  task.metadata!.participantRequest = { ...batch, status: "completed", items: batch.items.map((item) => ({ ...item, status: "answered", replyMessageId: "interim" })) };
+  conversation.messages.push({ ...reply, id: "later", metadata: { requestAnswer: { requestMessageId: "task", state: "final" } } } as ChatMessage);
+  const outcome = settleWaitingItems(conversation, () => true);
+  assert.deepEqual(outcome.followUps.map((followUp) => followUp.replyMessageId), ["later"]);
+  assert.deepEqual(settleWaitingItems(conversation, () => true).followUps, []);
+
+  // A background command that finishes while the answer is still to come is
+  // no follow-up: the answer that comes is.
+  const interimAnswer = { ...reply, metadata: { requestAnswer: { requestMessageId: "task", state: "interim", waitingOn: ["own"] } } } as ChatMessage;
+  assert.equal(followUpAnswerFor(interimAnswer, { status: "done", metadata: {} } as ChatMessage), undefined);
 });
 
 test("a member's question for a task that was stopped closes, its card with it; one for an answered task or another task stays", () => {

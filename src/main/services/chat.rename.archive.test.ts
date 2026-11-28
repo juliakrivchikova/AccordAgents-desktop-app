@@ -118,6 +118,19 @@ test("setArchived archives a running chat at once: nothing blocks archiving (the
   assert.equal((await storage.getConversation(conversation.id))?.metadata.archived, true);
 });
 
+test("a run still stopping after the User took the chat back out of the archive does not archive it again", async () => {
+  const conversation = chatConversation({ metadata: { running: true } });
+  const { service, storage } = testService([conversation]);
+  await service.setArchived({ conversationId: conversation.id, archived: true });
+  // The run's copy, as it picked up the archive on its way to stopping.
+  const stopping = structuredClone((await storage.getConversation(conversation.id))!);
+  await service.setArchived({ conversationId: conversation.id, archived: false });
+  await chatParts(service).store.withChatMutation(stopping, async () => {
+    await chatParts(service).store.saveConversation(stopping);
+  });
+  assert.notEqual((await storage.getConversation(conversation.id))?.metadata.archived, true);
+});
+
 test("setArchived waits for a message being taken into the chat, then archives it", async () => {
   const conversation = chatConversation({ title: "Queued chat" });
   const { service, storage } = testService([conversation]);

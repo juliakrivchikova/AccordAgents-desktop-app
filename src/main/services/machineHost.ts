@@ -134,7 +134,7 @@ interface MachineAttachmentWaiter {
 
 type HostChat = Pick<ChatService, "respondToChoice" | "respondToAppToolApproval" | "respondToMentions"> &
   Partial<Pick<ChatService, "activeParticipantRuns" | "liveRunIds" | "onParticipantRunSettled" | "conversationIdForRun" | "setPromptSuggestionForwarder" |
-    "onBackgroundTasksChanged" | "localBackgroundTasks" | "setCardAppliers" | "serverTurnsStarting" | "waitingTaskCount">>;
+    "onBackgroundTasksChanged" | "localBackgroundTasks" | "setCardAppliers" | "serverTurnsStarting" | "requestSettling">>;
 
 export class MachineHostService {
   private readonly client: TunnelClient;
@@ -406,7 +406,7 @@ export class MachineHostService {
         (this.chat.serverTurnsStarting?.() ?? 0) > 0 ||
         // A task this machine wrote whose member waits on its own requests:
         // its answer ends it here (RequestSettling), as a runner would.
-        (this.chat.waitingTaskCount?.() ?? 0) > 0) return true;
+        (this.chat.requestSettling?.waitingTaskCount() ?? 0) > 0) return true;
     const unsent = await this.options.unsentServerWrites?.().catch(() => ({ queued: 1 }));
     return (unsent?.queued ?? 0) > 0;
   }
