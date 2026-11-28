@@ -230,6 +230,12 @@ export class HubCliMemory {
       left join member_memory_cli_notes c on c.note_id = n.id where n.id = ${quote(id)};`))[0];
     if (row) {
       if (row.author !== placed.author) return undefined;
+      // From another place, a cloud machine takes up only a note its members
+      // could move themselves (one in a place it hosts a member of).
+      if ((row.scope !== placed.scope || row.scopeKey !== placed.scopeKey) && device.role !== "owner" &&
+        !((row.scope === "global" || row.scope === "project") && await this.deps.machineHosts(device, row.scope === "project" ? row.scopeKey : undefined))) {
+        return undefined;
+      }
       // Moved or changed by a member: theirs, kept as it is (applyTo).
       if (!row.tracked && row.updatedBy === placed.author) {
         await this.deps.run(`insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values (${quote(id)}, ${quote(identity)}, ${Number(row.version)});`);
@@ -319,7 +325,8 @@ export class HubCliMemory {
     // The server archiving a stale status is no one's change of it.
     const untouched = synced && (version === Number(synced.version) || (version === Number(synced.version) + 1 && row.updatedBy === "server" && Boolean(row.archivedAt)));
     if (!untouched) {
-      return { outcome: "kept", reason: synced ? `@${row.updatedBy} changed this note since; it is kept as it is.` : `@${row.author} keeps a note with this title.` };
+      const changedBy = synced || (row.updatedBy && row.updatedBy !== row.author && row.updatedBy !== "server") ? row.updatedBy : undefined;
+      return { outcome: "kept", reason: changedBy ? `@${changedBy} changed this note since; it is kept as it is.` : `@${row.author} keeps a note with this title.` };
     }
     // An entry filed under a project stays there: its project's last chat
     // going away is no reason to show it in every chat.

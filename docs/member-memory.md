@@ -306,10 +306,10 @@ CLIs remember in members' memory too, one note per entry
   `@claude-code-memory` or `@codex-memory`, and its source says the file and
   the device ("Claude Code memory: ~/.claude/projects/…/memory/x.md on
   <device>").
-  **Title** of a Claude Code memory: the index's link text when it is a
-  title, the front matter's `name` when it reads as one (not a slug), the
-  index line's hook, the `description`, then the name or the file's name. An
-  index that links a file by its own name or a slug
+  **Title** of a Claude Code memory: the index's link text unless it is only
+  the file's name, the front matter's `name` when it reads as a title (not a
+  slug), the index line's hook (Markdown taken out), the `description`, then
+  the name or the file's name. An index that links a file by its own name
   (`[feedback_plan_first.md](feedback_plan_first.md) — Present a plan…`, as
   the User's mctb playground does) gives no title, so such a note is titled
   "Present a plan…", not "feedback_plan_first.md" (2026-11-28); a note the sync
@@ -324,11 +324,13 @@ CLIs remember in members' memory too, one note per entry
   that name. A folder no project gives its name to but which is inside one
   (a subfolder, a repository nested in it — the User's
   `mctb-all/apps/mctb-playground` in her `mctb-all` chats, 2026-11-28) belongs
-  to the deepest project (or project repository) holding it: as the name
-  stands for "/" and for any other character alike, the folder must be on
-  disk inside that project (`/work/tool` does not hold `/work/tool-box/x`),
-  looked for once per reading of the projects and only for a folder with
-  memory files. Such an entry is named after its place in the project
+  to the deepest project whose folder holds it (as for a Codex cwd; the rest
+  of a project's repository is not the project): as the name stands for "/"
+  and for any other character alike, the folder must be on disk inside that
+  project (`/work/tool` does not hold `/work/tool-box/x`), looked for once per
+  reading of the projects and only for a folder with memory files; where it
+  was found is kept while the app runs, so a folder deleted from disk does
+  not move its entries out and back. Such an entry is named after its place in the project
   (`apps-mctb-playground/x.md`), the same on the computer and on a machine's
   copy, so both fill one note. A note the sync filed as global before is
   moved into the project at the next look (also after the notes moved to
@@ -369,7 +371,9 @@ CLIs remember in members' memory too, one note per entry
   that went away deletes nothing. The first time a device sends an entry to
   a new server it names the note the entry filled on the one before
   (`knownNoteId`; notes move with their ids): a moved note is taken up again
-  (and moved to where the entry is filed now when only the sync wrote it),
+  (and moved to where the entry is filed now when only the sync wrote it; a
+  cloud machine takes one up from another place only where it hosts a
+  member),
   and a note the computer names that never reached the new server (the User
   deleted it before the move) is marked deleted there and not made again. A
   status the server archived is linked, not doubled, when another device
@@ -402,8 +406,9 @@ CLIs remember in members' memory too, one note per entry
   member had moved or changed. A Claude Code folder name over 200 characters (the CLI
   shortens it with a hash of its own) and an `autoMemoryDirectory` the User
   set in Claude Code's settings are not followed; their memories are not
-  read. A folder inside a project that is gone from disk is not found there,
-  so its memory stays global. A chat whose project is a folder of projects
+  read. A folder inside a project that is gone from disk when the app starts
+  is not found there, so its memory is sent as of no project (a note already
+  in the project stays there). A chat whose project is a folder of projects
   (the User's `IdeaProjects`, one chat) takes the memory of every folder under
   it that no deeper project holds. A project the app knows under two folder names that both have
   memory files with the same file name gives the second its own note named

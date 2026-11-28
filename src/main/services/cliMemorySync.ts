@@ -15,7 +15,7 @@ import { MEMORY_IMPORT_PAGE_BYTES, isUnknownMemoryAction } from "../../shared/me
 import { lineHoldsSecret } from "../../shared/secretPatterns";
 import { displayPath, noteBody, noteTitle } from "./cliMemorySync/entryText";
 import { ProjectFolders, type ClaudeFolderWithin, type DeviceProject } from "./cliMemorySync/projects";
-import { claudeIndex, claudeMemoryEntry, codexSummaryEntry, codexTaskGroups, type ReadEntry } from "./cliMemorySync/stores";
+import { claudeIndex, claudeMemoryEntry, type ClaudeIndexLine, codexSummaryEntry, codexTaskGroups, type ReadEntry } from "./cliMemorySync/stores";
 import { claudeProjectsDir } from "./memberSessionFiles";
 import { sqlString as quote } from "./storage/database/sqlText";
 import type { MemoryServerAccess } from "./memoryTools";
@@ -112,6 +112,10 @@ export class CliMemorySync {
   /** Per store folder: what its files were when they were last read, and the entries read. */
   private readonly read = new Map<string, { signature: string; entries: LocalEntry[] }>();
   private projectsCache?: Projects;
+  /** Where each Claude Code folder inside a project was last found: kept
+   *  while that project is known, so a folder gone from disk (or a look that
+   *  failed) does not move its entries out of the project and back. */
+  private readonly lastWithin = new Map<string, ClaudeFolderWithin>();
   /** Where the CLIs keep their memory, read with the projects. */
   private storesCache?: { at: number; home: string; claudeDir: string; codexDir: string };
   /** After a failure, the server not asked again until then (that server only). */
@@ -291,7 +295,7 @@ export class CliMemorySync {
       const place = await this.claudePlace(folder, dir, projects);
       const projectPath = place?.projectPath;
       entries.push(...await this.readFolder(dir, `claude:${projectPath ?? ""}:${place?.within ?? ""}`, async (files) => {
-        const index = files.has("MEMORY.md") ? claudeIndex(await readRegularFile(path.join(dir, "MEMORY.md")) ?? "") : new Map();
+        const index = files.has("MEMORY.md") ? claudeIndex(await readRegularFile(path.join(dir, "MEMORY.md")) ?? "") : new Map<string, ClaudeIndexLine>();
         const read: LocalEntry[] = [];
         for (const name of [...files.keys()].sort()) {
           if (name === "MEMORY.md") continue;
@@ -322,7 +326,11 @@ export class CliMemorySync {
     const known = projects.within.get(folder);
     if (known !== undefined) return known ?? undefined;
     if (!(await readdir(dir).catch(() => [] as string[])).some((name) => /\.md$/i.test(name))) return undefined;
-    const within = await this.folders.claudeFolderWithin(folder, projects.list).catch(() => undefined);
+    const found = await this.folders.claudeFolderWithin(folder, projects.list).catch(() => undefined);
+    const last = this.lastWithin.get(folder);
+    const within = found ?? (last && projects.list.some((project) => project.projectPath === last.projectPath) ? last : undefined);
+    if (within) this.lastWithin.set(folder, within);
+    else this.lastWithin.delete(folder);
     projects.within.set(folder, within ?? null);
     return within;
   }

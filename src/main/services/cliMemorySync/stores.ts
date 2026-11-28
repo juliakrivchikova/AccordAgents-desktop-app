@@ -45,7 +45,7 @@ export function claudeIndex(index: string): Map<string, ClaudeIndexLine> {
     if (!match) continue;
     const file = match[2];
     if (file.includes("/") || !/\.md$/i.test(file) || lines.has(file)) continue;
-    const hook = match[3].replace(/^\s*[—–:-]+/, "").trim();
+    const hook = plainText(match[3].replace(/^\s*[—–:-]+/, ""));
     lines.set(file, { link: match[1].trim(), ...(hook ? { hook } : {}) });
   }
   return lines;
@@ -67,18 +67,25 @@ export function claudeMemoryEntry(fileName: string, text: string, indexLine: Cla
 }
 
 /**
- * The title for people: the index's link text when it is one, the name the
- * memory was written under when it reads as a title, the index line's hook,
- * the description, then whatever name there is. An index that links a file
- * by its own name (`[feedback_plan_first.md](feedback_plan_first.md)`) or a
- * slug gives no title.
+ * The title for people: the index's link text unless it is only the file's
+ * name, the name the memory was written under when it reads as a title, the
+ * index line's hook, the description, then whatever name there is. An index
+ * that links a file by its own name (`[feedback_plan_first.md](feedback_plan_first.md)`
+ * or `[feedback_plan_first](…)`) gives no title.
  */
 function entryTitle(fileName: string, indexLine: ClaudeIndexLine | undefined, name: string, description: string): string {
   const stem = fileName.replace(/\.md$/i, "");
   const link = indexLine?.link.trim() ?? "";
-  const linkIsName = [fileName, stem].some((own) => own.toLowerCase() === link.toLowerCase());
-  return (!linkIsName && looksLikeTitle(link) ? link : "") || (looksLikeTitle(name) ? name : "") || indexLine?.hook?.trim() || description || name ||
+  const bare = (text: string) => text.toLowerCase().replace(/\.md$/, "").replace(/[\s._-]+/g, "");
+  // Written with spaces it is a title ("Reply in Russian" for reply-in-russian.md).
+  const linkIsName = !/\s/.test(link) && bare(link) === bare(stem);
+  return (linkIsName ? "" : link) || (looksLikeTitle(name) ? name : "") || indexLine?.hook || description || name ||
     stem.replace(/[-_]+/g, " ");
+}
+
+/** A line of Markdown as plain words: links as their text, no emphasis or code marks. */
+function plainText(text: string): string {
+  return text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/`+/g, "").replace(/(\*\*|__)(.+?)\1/g, "$2").replace(/\s+/g, " ").trim();
 }
 
 /** A name written for people ("Reply in Russian"), not a slug ("reply-in-russian"). */

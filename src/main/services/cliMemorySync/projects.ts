@@ -47,6 +47,9 @@ export class ProjectFolders {
    *  worktree's memory is its repository's). */
   async claudeFolders(projects: readonly DeviceProject[]): Promise<Map<string, string>> {
     const folders = new Map<string, string>();
+    // In one order whatever order the projects come in: worktrees of one
+    // repository give it to the same project every time.
+    projects = [...projects].sort((a, b) => a.projectPath.localeCompare(b.projectPath));
     for (const project of projects) {
       const name = claudeProjectFolderName(project.localPath);
       if (name && !folders.has(name)) folders.set(name, project.projectPath);
@@ -61,21 +64,21 @@ export class ProjectFolders {
 
   /**
    * A Claude Code memory folder no project gives its name to, inside one of
-   * them (a subfolder, a repository nested in it): the deepest project — or
-   * the repository it is in — whose folder holds it. A folder name stands for
-   * "/" and for every character that is not a letter or a digit alike, so a
-   * project whose name merely starts the same (`/work/tool` for
-   * `/work/tool-box/x`) is not taken: the folder must be on disk inside it.
+   * them (a subfolder, a repository nested in it): the deepest project whose
+   * folder holds it (as projectFor does for a Codex cwd; not the rest of a
+   * project's repository). A folder name stands for "/" and for every
+   * character that is not a letter or a digit alike, so a project whose name
+   * merely starts the same (`/work/tool` for `/work/tool-box/x`) is not
+   * taken: the folder must be on disk inside it.
    */
   async claudeFolderWithin(folder: string, projects: readonly DeviceProject[]): Promise<ClaudeFolderWithin | undefined> {
     const bases: { name: string; dir: string; projectPath: string }[] = [];
     for (const project of projects) {
-      for (const dir of [project.localPath, await this.root(project.localPath)]) {
-        const name = dir ? claudeProjectFolderName(dir) : undefined;
-        if (dir && name && folder.length > name.length + 1 && folder.startsWith(`${name}-`)) bases.push({ name, dir, projectPath: project.projectPath });
-      }
+      const name = claudeProjectFolderName(project.localPath);
+      if (name && folder.length > name.length + 1 && folder.startsWith(`${name}-`)) bases.push({ name, dir: project.localPath, projectPath: project.projectPath });
     }
-    bases.sort((a, b) => b.name.length - a.name.length);
+    // The deepest first; two folders of one name (`/a/b-c`, `/a/b/c`) in one order.
+    bases.sort((a, b) => b.name.length - a.name.length || a.projectPath.localeCompare(b.projectPath));
     for (const base of bases) {
       const within = folder.slice(base.name.length + 1);
       if (await this.holds(base.dir, within, 0)) return { projectPath: base.projectPath, within };

@@ -52,6 +52,10 @@ test("Claude Code memory files read in both front matter formats, titled by the 
   assert.equal(claudeMemoryEntry("feedback_quiet.md", noHook, byName.get("feedback_quiet.md"))?.title, "Keep notifications quiet at night");
   assert.equal(claudeMemoryEntry("Notes.md", "---\ntype: reference\n---\nsee", byName.get("Notes.md"))?.title, "the old ones");
   assert.equal(claudeMemoryEntry("feedback_quiet.md", "---\nname: feedback_quiet\n---\nQuiet.", { link: "feedback_quiet.md" })?.title, "feedback_quiet");
+  assert.equal(claudeMemoryEntry("feedback_quiet.md", "---\nname: feedback_quiet\n---\nQuiet.", { link: "Feedback-Quiet", hook: "the hook" })?.title, "the hook");
+  // A short title someone wrote is still the title; a hook loses its Markdown.
+  assert.equal(claudeMemoryEntry("todo-list.md", "---\nname: todo-list\n---\nOpen.", claudeIndex("- [todo](todo-list.md) — open items").get("todo-list.md"))?.title, "todo");
+  assert.deepEqual(claudeIndex("- [x.md](x.md) — see [design](design.md) and **never** use `pkill`").get("x.md"), { link: "x.md", hook: "see design and never use pkill" });
   // Nothing in it: no entry.
   assert.equal(claudeMemoryEntry("empty.md", "---\nname: empty\ntype: user\n---\n\n", undefined), undefined);
 });
@@ -177,11 +181,15 @@ test("a Claude folder inside a project belongs to the deepest project holding it
   // "tool-box" is not inside "tool", whose name starts the same: the
   // projects folder holds it.
   assert.deepEqual(await folders.claudeFolderWithin(folderOf("tool-box", "src"), projects), { projectPath: ideas, within: "tool-box-src" });
-  // A dot folder (worktrees) and a folder of the project's repository.
+  // A dot folder (worktrees). The rest of a project's repository is not the
+  // project: a folder of the worktree's main checkout goes to the projects
+  // folder holding it, not to the worktree.
   assert.deepEqual(await folders.claudeFolderWithin(folderOf("accord", ".worktrees", "fix", "web"), projects),
     { projectPath: path.join(ideas, "accord", ".worktrees", "fix"), within: "web" });
-  assert.deepEqual(await folders.claudeFolderWithin(folderOf("accord-main", "apps", "site"), projects),
-    { projectPath: path.join(ideas, "accord", ".worktrees", "fix"), within: "apps-site" });
+  assert.deepEqual(await folders.claudeFolderWithin(folderOf("accord-main", "apps", "site"), projects), { projectPath: ideas, within: "accord-main-apps-site" });
+  // The order the projects come in changes nothing.
+  assert.deepEqual(await folders.claudeFolderWithin(folderOf("mctb-all", "apps", "mctb-playground"), [...projects].reverse()),
+    { projectPath: path.join(ideas, "mctb-all"), within: "apps-mctb-playground" });
   // Gone from disk, or outside every project: none.
   assert.equal(await folders.claudeFolderWithin(folderOf("mctb-all", "apps", "gone"), projects), undefined);
   assert.equal(await folders.claudeFolderWithin(claudeProjectFolderName(path.join(root, "elsewhere", "x"))!, projects), undefined);
