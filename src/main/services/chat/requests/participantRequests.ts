@@ -4,7 +4,6 @@ import type {
   ChatMessage, ChatMessageMetadata, ChatParticipant, ChatParticipantRequestApprovalRequest, ChatParticipantRequestBatch,
   ChatParticipantRequestInput, ChatParticipantRequestItem, ChatParticipantRequestStatus, Conversation
 } from "../../../../shared/types";
-import { chatMessageMemberText } from "../../../../shared/interimPosts";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
 import {
   CHAT_PARTICIPANT_REQUEST_MAX_DEPTH_DEFAULT, CHAT_PARTICIPANT_REQUEST_PROMPT_MAX_CHARS_DEFAULT
@@ -14,6 +13,7 @@ import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { hasPendingPermissionApprovalForParticipantTurn } from "../approvals/approvalRecords";
 import { participantForMentionHandle } from "../choices/mentions";
 import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
+import { requesterReplyText } from "./delegationGroups";
 import { chatParticipants, participantForRun } from "../members/identity";
 import { memberDeliveryWay } from "../members/roleRuntime";
 import { CombinedTurnStopped } from "../turns/turnQueue";
@@ -246,7 +246,10 @@ export class ParticipantRequests {
       .reverse();
     return {
       ok: true,
-      requests: batches.map((batch) => participantRequestBatchForTool(conversation, batch))
+      // One request: its replies whole. The recent ones: each reply's final
+      // text, so the list stays small.
+      requests: batches.map((batch) => participantRequestBatchForTool(conversation, batch, { replyText: requestId ? "turn" : "final" })),
+      ...(!requestId && batches.length > 0 ? { note: "Each reply here is its final text; replyTurnChars is the length of its whole turn's text. Pass requestId for one request's replies whole." } : {})
     };
   }
 
@@ -521,7 +524,7 @@ export class ParticipantRequests {
           // that request does, with its reply.
           const settled = await this.linkAnsweredTogether(conversation, requestMessageId, target, messages[0]);
           const answer = settled?.replyMessageId ? conversation.messages.find((message) => message.id === settled.replyMessageId) : undefined;
-          replies.push({ targetHandle: target.handle, messageId: settled?.replyMessageId, content: answer ? chatMessageMemberText(answer) : undefined, error: settled?.error });
+          replies.push({ targetHandle: target.handle, messageId: settled?.replyMessageId, content: answer ? requesterReplyText(answer) : undefined, error: settled?.error });
           return;
         }
         let reply = messages[0];
@@ -589,7 +592,7 @@ export class ParticipantRequests {
         replies.push({
           targetHandle: target.handle,
           messageId: reply?.id,
-          content: reply ? [...earlier, reply].map((message) => chatMessageMemberText(message)).filter(Boolean).join("\n\n") : undefined,
+          content: reply ? [...earlier, reply].map((message) => requesterReplyText(message)).filter(Boolean).join("\n\n") : undefined,
           error: reply?.status === "error" ? reply.content
             // Cut short for a message the User sent now: what it wrote is not its answer.
             : reply?.metadata?.turnContinues === true ? `@${target.handle} was interrupted before it finished: it was sent a message to take now (by the User, or a request delivered now).`

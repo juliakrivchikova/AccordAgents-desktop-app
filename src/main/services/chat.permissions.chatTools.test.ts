@@ -158,11 +158,17 @@ test("a post during the member's own running turn goes into its running reply, i
 
   // Another member reads them as part of the running reply.
   const read = await service.readChatMessagesForTool({ ...turnActor(reader), runId: "reader-run", snapshotMaxSequence: undefined }, { limit: 10 });
-  const seen = (read.messages as Array<{ id: string; content: string; interimPosts?: Array<{ content: string }>; metadata?: Record<string, unknown> }>)
+  const seen = (read.messages as Array<{ id: string; content: string; interimPosts?: unknown; metadata?: Record<string, unknown> }>)
     .find((message) => message.id === "reply-1");
-  assert.deepEqual(seen?.interimPosts?.map((post) => post.content).slice(0, 2), ["Found the cause.", "Fixing it now."]);
-  assert.equal(seen?.content, "", "its final words are not written yet");
-  assert.equal(seen?.metadata?.interimPosts, undefined, "said once, not again inside the metadata");
+  assert.ok(seen?.content.startsWith("Found the cause.\n\nFixing it now."), "its posts are its words so far (its final words are not written yet)");
+  assert.equal(seen?.metadata, undefined, "no stored details unless asked for");
+  // Everything stored, when asked for: the posts said once, not again inside the metadata.
+  const full = await service.readChatMessagesForTool({ ...turnActor(reader), runId: "reader-run", snapshotMaxSequence: undefined }, { limit: 10, detail: "full" });
+  const fullSeen = (full.messages as Array<{ id: string; content: string; interimPosts?: Array<{ content: string }>; metadata?: Record<string, unknown> }>)
+    .find((message) => message.id === "reply-1");
+  assert.deepEqual(fullSeen?.interimPosts?.map((post) => post.content).slice(0, 2), ["Found the cause.", "Fixing it now."]);
+  assert.equal(fullSeen?.content, "", "its final words are not written yet");
+  assert.equal(fullSeen?.metadata?.interimPosts, undefined, "said once, not again inside the metadata");
 });
 
 test("a member whose turn starts while another is still running reads that member's posts, as finished words with its handle, without passing its running reply", async () => {

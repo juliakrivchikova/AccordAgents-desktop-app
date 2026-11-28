@@ -2,7 +2,7 @@ import { firstTextLine, sessionsTaskTitle } from "../../../../shared/mainSession
 import type {
   ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, Conversation
 } from "../../../../shared/types";
-import { chatMessageMemberText } from "../../../../shared/interimPosts";
+import { chatMessageTurnText } from "../../../../shared/interimPosts";
 import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
 
 /** What a resume of the main session's tasks of one turn reads of their
@@ -10,6 +10,12 @@ import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_STOPPED_BY_USE
 export const TASK_REPLY_PROMPT_MAX_CHARS = 12_000;
 
 export const TASK_REPLIES_PROMPT_MAX_CHARS = 60_000;
+
+/** At most this much of one reply's whole turn's text reaches the member
+ *  that asked for it on its own (its prompt, the request's result and
+ *  status): a turn may keep up to 2,000,000 characters of text. On the
+ *  User's chat (2026-11-29) the longest of 8,095 was 45,000, most 1,300. */
+export const REQUEST_REPLY_TEXT_MAX_CHARS = 32_000;
 
 /** The requests one auto-resume answers, in chat order: the main
  *  session's tasks given in the same turn as this one (each a request of
@@ -80,22 +86,36 @@ export function turnSegmentKey(conversationId: string, turnSegmentId: string): s
  *  so the prompt stays far from a CLI's argument limit (Antigravity takes
  *  its prompt on the command line) and from flooding the context: each
  *  reply to TASK_REPLY_PROMPT_MAX_CHARS, all of them together to
- *  TASK_REPLIES_PROMPT_MAX_CHARS, a cut one saying where the rest is. */
+ *  TASK_REPLIES_PROMPT_MAX_CHARS, a cut one saying where the rest is. A
+ *  reply is its whole turn's text (chatMessageTurnText), whose result is
+ *  at its end: a cut one keeps its end. */
 export function cappedTaskReplyRecords(records: Array<{ message: ChatMessage; sequence: number }>): Array<{ message: ChatMessage; sequence: number }> {
   let budget = TASK_REPLIES_PROMPT_MAX_CHARS;
   return records.map((record) => {
-    const text = chatMessageMemberText(record.message).trim();
+    const text = chatMessageTurnText(record.message).trim();
     const room = Math.max(0, Math.min(TASK_REPLY_PROMPT_MAX_CHARS, budget));
     if (text.length <= room) {
       budget -= text.length;
       return record;
     }
     budget -= room;
-    const note = `…cut; read the full reply with app_chat_read_messages (message id ${record.message.id}).`;
-    const kept = text.slice(0, room).trimEnd();
-    const { interimPosts: _posts, ...metadata } = record.message.metadata ?? {};
-    return { ...record, message: { ...record.message, content: kept ? `${kept}\n\n${note}` : note, metadata } };
+    const { interimPosts: _posts, processingTranscript: _transcript, ...metadata } = record.message.metadata ?? {};
+    return { ...record, message: { ...record.message, content: turnTextEnd(record.message.id, text, room), metadata } };
   });
+}
+
+/** A reply to a member's own request as that member reads it: its whole
+ *  turn's text (chatMessageTurnText), cut from its start past `maxChars`
+ *  (its result is at its end), saying where the rest is. */
+export function requesterReplyText(message: Pick<ChatMessage, "id" | "content" | "metadata">, maxChars = REQUEST_REPLY_TEXT_MAX_CHARS): string {
+  const text = chatMessageTurnText(message).trim();
+  return text.length <= maxChars ? text : turnTextEnd(message.id, text, maxChars);
+}
+
+function turnTextEnd(messageId: string, text: string, room: number): string {
+  const kept = room > 0 ? text.slice(text.length - room).trimStart() : "";
+  const note = `(Its first ${text.length - kept.length} characters are cut; read them with app_chat_read_messages, messageId ${messageId}, detail "turn".)`;
+  return kept ? `${note}\n\n…${kept}` : note;
 }
 
 /** What a restart weighs once to resume a requester: one key a turn of

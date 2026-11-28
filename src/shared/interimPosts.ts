@@ -117,6 +117,42 @@ export function chatMessageMemberText(message: Pick<ChatMessage, "content" | "me
   return [...posts, message.content.trim()].filter(Boolean).join("\n\n");
 }
 
+/**
+ * A member's reply as the member that asked for it reads it: all its turn
+ * wrote, without the steps: the text it wrote between its tool calls, its
+ * posts where it made them, then its final text. That text is part of the
+ * answer, as in its CLI (the User, 2026-11-20), and a final text often only
+ * points back at it ("the full report is above"). The reply's words alone
+ * when its turn kept no text of its own.
+ */
+export function chatMessageTurnText(message: Pick<ChatMessage, "content" | "metadata">): string {
+  const transcript = message.metadata?.processingTranscript;
+  const streamed = typeof transcript?.content === "string" ? transcript.content.replace(/\r\n/g, "\n").trimEnd() : "";
+  if (!streamed.trim()) {
+    return chatMessageMemberText(message);
+  }
+  const final = message.content.replace(/\r\n/g, "\n").trim();
+  // The streamed text ends with the final text when the turn ended on it.
+  const text = !final || streamed.endsWith(final) ? streamed : `${streamed}\n\n${final}`;
+  const posts = chatInterimPostsOf(message);
+  if (posts.length === 0) {
+    return text.trim();
+  }
+  // Each post where the turn's text stood when it was made (its offsets
+  // count from the start of the whole turn's text, of which the kept text
+  // may be only the end).
+  const shift = typeof transcript?.retainedStart === "number" ? transcript.retainedStart : 0;
+  const pieces: string[] = [];
+  let start = 0;
+  for (const post of posts) {
+    const end = Math.max(start, Math.min(streamed.length, (post.afterContentLength ?? 0) - shift));
+    pieces.push(text.slice(start, end).trim(), post.content.trim());
+    start = end;
+  }
+  pieces.push(text.slice(start).trim());
+  return pieces.filter(Boolean).join("\n\n");
+}
+
 export interface ChatLiveInterimPart {
   /** The streamed text and activity written before the post. */
   content: string;
