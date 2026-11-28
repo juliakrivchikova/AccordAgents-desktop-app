@@ -141,6 +141,20 @@ export class ChatHost {
     return Boolean(participant) && this.runsHere(participant!);
   }
 
+  /** Whether another device wrote this message, and so ends what it holds (a
+   *  member's reply, a request it runs): the device that wrote it on the
+   *  server; before the server has it, the device its member runs on. Never
+   *  a placeholder, which this device shows for its own wait. */
+  writtenElsewhere(conversation: Conversation, message: ChatMessage): boolean {
+    if (message.metadata?.serverPlaceholder) return false;
+    const writer = message.metadata?.serverWriter;
+    const me = this.chat.serverLink.serverQueue()?.deviceId();
+    if (typeof writer === "string" && me) return writer !== me;
+    if (message.role !== "participant") return false;
+    const member = chatParticipants(conversation).find((participant) => participant.id === message.participantId);
+    return Boolean(member) && !this.ownsParticipant(member!) && !(member!.cloudRun && !member!.homeMachineId);
+  }
+
   /** Whether a member runs on this device (Д4): a machine runs the members
    *  homed on it; the computer runs every member without a machine. */
   runsHere(participant: Pick<ChatParticipant, "homeMachineId" | "cloudRun">): boolean {
