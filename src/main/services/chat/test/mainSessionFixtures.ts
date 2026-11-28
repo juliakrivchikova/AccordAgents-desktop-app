@@ -139,6 +139,8 @@ export function testService(options: {
   onDetectAgents?: () => void;
   /** The machines Settings knows. */
   machines?: unknown[];
+  /** Closing the chat's member processes (archive, delete). */
+  closeSessions?: (conversationId: string) => Promise<void>;
 }) {
   const tempRoot = path.join(tmpdir(), "accordagents-main-session-test");
   const storage = {
@@ -209,7 +211,7 @@ export function testService(options: {
   const runs: RunCall[] = [];
   const cliRunner = {
     async detectAgents() { options.onDetectAgents?.(); return clone(options.agents ?? []); },
-    async closeConversationSessions() {},
+    async closeConversationSessions(conversationId: string) { await options.closeSessions?.(conversationId); },
     async run(participant: ParticipantConfig, prompt: string, _repoPath: unknown, _diffMode: unknown, _kind: unknown, signal: AbortSignal | undefined, runOptions: any) {
       runs.push({ participant, prompt, options: runOptions });
       return options.run

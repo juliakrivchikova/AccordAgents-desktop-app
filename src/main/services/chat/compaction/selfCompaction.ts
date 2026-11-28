@@ -237,7 +237,7 @@ export class SelfCompaction {
       const failed = answer.kind === "ended" ? answer.reason === "failed" : reply.status === "error";
       const status: ChatParticipantRequestStatus = onPermissionCard ? "running" : stopped || interrupted || cut ? "interrupted" : failed ? "failed" : "answered";
       const error = status === "interrupted"
-        ? interrupted ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : cut && !stopped ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation)
+        ? interrupted ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : cut && !stopped ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation, this.chat.activeRuns.archivingChatIds.has(conversation.id))
         : status === "failed" ? (answer.kind === "ended" ? answer.error : reply.content) || "It could not go on after its compaction." : undefined;
       updateParticipantRequestBatch(conversation, requestMessageId, (current) => {
         if (current.id !== batchId) return current;

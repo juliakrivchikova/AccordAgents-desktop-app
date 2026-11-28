@@ -61,54 +61,63 @@ export class ChatList {
 
   /** Archives a chat, or takes it back. Nothing blocks archiving (the User,
    *  2026-11-28): members running or waiting in it stop at once, as her Stop
-   *  all stops them, and each interrupted reply says the archiving did it
+   *  all stops them, and what the archiving interrupted says so
    *  (RunCancel.stopRunsHereForArchive); every other device stops its own
    *  runs in it as the archive reaches it (ServerChat). */
   async setArchived(request: SetChatArchivedRequest): Promise<Conversation | undefined> {
     let archived: Conversation | undefined;
-    const result = await this.chat.activeRuns.withChatRunLock(request.conversationId, async () => {
-      await this.chat.store.waitForQueuedSave(request.conversationId);
-      const conversation = await this.deps.storage.getConversation(request.conversationId);
-      if (!conversation) {
-        return undefined;
-      }
-      if (conversation.kind !== "chat") {
-        throw new Error("Only chat conversations can be archived.");
-      }
-      return this.chat.store.withChatMutation(conversation, async () => {
-        // An empty new chat archived as it is left: only while it is empty.
-        if (request.archived && request.onlyIfEmpty && (
-          conversation.messages.some(item => item.role !== "system")
-          || conversation.metadata.running === true || this.chat.activeRuns.chatHasLiveWork(conversation.id)
-        )) return conversation;
-        const alreadyArchived = conversation.metadata.archived === true;
-        if (request.archived) {
-          // Its runs stop (their ends are written after this, reading it
-          // archived), then its members' processes close before it is
-          // archived anywhere.
-          this.chat.runCancel.stopRunsHereForArchive(conversation.id);
-          await this.deps.cliRunner.closeConversationSessions(conversation.id);
-          archived = conversation;
+    try {
+      const result = await this.chat.activeRuns.withChatRunLock(request.conversationId, async () => {
+        await this.chat.store.waitForQueuedSave(request.conversationId);
+        const conversation = await this.deps.storage.getConversation(request.conversationId);
+        if (!conversation) {
+          return undefined;
         }
-        if (request.archived === alreadyArchived) {
+        if (conversation.kind !== "chat") {
+          throw new Error("Only chat conversations can be archived.");
+        }
+        // Its runs here stop and its members' processes close before it is
+        // archived anywhere (an empty new chat archived as it is left has
+        // none). Their ends, written meanwhile, read it as archived.
+        if (request.archived && !request.onlyIfEmpty) {
+          this.chat.activeRuns.archivingChatIds.add(conversation.id);
+          this.chat.runCancel.stopRunsHereForArchive(conversation, false);
+          await this.chat.runCancel.closeSessionsOnceStopped(conversation.id);
+        }
+        return this.chat.store.withChatMutation(conversation, async () => {
+          if (request.archived && request.onlyIfEmpty) {
+            if (conversation.messages.some(item => item.role !== "system")
+              || conversation.metadata.running === true || this.chat.activeRuns.chatHasLiveWork(conversation.id)) return conversation;
+            await this.deps.cliRunner.closeConversationSessions(conversation.id);
+          }
+          if (request.archived) archived = conversation;
+          if (request.archived === (conversation.metadata.archived === true)) {
+            return conversation;
+          }
+          const nextMetadata = { ...conversation.metadata };
+          if (request.archived) {
+            nextMetadata.archived = true;
+            nextMetadata.archivedAt = new Date().toISOString();
+          } else {
+            delete nextMetadata.archived;
+            delete nextMetadata.archivedAt;
+          }
+          conversation.metadata = nextMetadata;
+          conversation.updatedAt = new Date().toISOString();
+          await this.chat.store.saveConversation(conversation);
           return conversation;
-        }
-        const nextMetadata = { ...conversation.metadata };
-        if (request.archived) {
-          nextMetadata.archived = true;
-          nextMetadata.archivedAt = new Date().toISOString();
-        } else {
-          delete nextMetadata.archived;
-          delete nextMetadata.archivedAt;
-        }
-        conversation.metadata = nextMetadata;
-        conversation.updatedAt = new Date().toISOString();
-        await this.chat.store.saveConversation(conversation);
-        return conversation;
+        });
       });
-    });
-    if (archived) await this.chat.runCancel.askOthersToStopForArchive(archived);
-    return result;
+      // Archived: the turns of members on other devices stop now, through
+      // the User's server, after the archive itself.
+      if (archived) {
+        this.chat.runCancel.stopRunsHereForArchive(archived, true);
+        await this.chat.runCancel.askOthersToStopForArchive(archived);
+      }
+      return result;
+    } finally {
+      this.chat.activeRuns.archivingChatIds.delete(request.conversationId);
+    }
   }
 
   /** Pins a chat to the top of the chat list, or unpins it. The User's own

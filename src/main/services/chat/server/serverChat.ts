@@ -213,8 +213,10 @@ export class ServerChat {
     // An archived chat stops its runs here and closes its members' sessions,
     // wherever it was archived (RunCancel.stopForArchive).
     if (archivedNow) {
-      this.chat.runCancel.stopRunsHereForArchive(conversationId);
-      await this.deps.cliRunner.closeConversationSessions(conversationId).catch(() => undefined);
+      this.chat.runCancel.stopRunsHereForArchive(target, true);
+      void this.chat.runCancel.closeSessionsOnceStopped(conversationId).catch((error: unknown) => {
+        void this.deps.debugLogs.write("chat.archive.close-failed", { conversationId, message: error instanceof Error ? error.message : String(error) });
+      });
     }
     // Switched to the sessions view on another device: its members with
     // rights from the classic view go into their CLI's own mode.

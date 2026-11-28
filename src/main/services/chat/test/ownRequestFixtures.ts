@@ -65,6 +65,7 @@ export function scenario(options: {
   workerKind?: "claude-code" | "codex-cli";
   others?: ReturnType<typeof member>[];
   othersRun?: (participant: ParticipantConfig) => Promise<string>;
+  closeSessions?: (conversationId: string) => Promise<void>;
 }) {
   const main = mainSession("claude-code", { model: "sonnet" });
   const worker = member("worker-id", "worker", { kind: options.workerKind ?? "claude-code", ...(options.workerKind === "codex-cli" ? {} : { model: "sonnet" }),
@@ -74,6 +75,7 @@ export function scenario(options: {
   const box: { service?: Service } = {};
   const service = testService({
     conversation,
+    closeSessions: options.closeSessions,
     run: async (participant, prompt, _options, signal) => {
       const isOther = options.others?.some((other) => other.id === participant.id) ?? false;
       // The worker, or a member the main session made for a task.

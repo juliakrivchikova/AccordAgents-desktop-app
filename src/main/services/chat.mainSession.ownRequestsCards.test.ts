@@ -7,7 +7,7 @@ import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../.
 import { readParticipantCompactions } from "../../shared/chatRunState";
 import type { ChatMessage } from "../../shared/types";
 import { PARTICIPANT_REQUEST_STOPPED_BY_USER } from "./chat/constants";
-import { mainActor, NOW, testService, waitFor } from "./chat/test/mainSessionFixtures";
+import { mainActor, member, NOW, testService, waitFor } from "./chat/test/mainSessionFixtures";
 import { askedInOrAfter, comesAfter } from "./chat/requests/ownRequests";
 import { asksMainThenAnswers, endProcess, machineMemberChat, scenario, settle } from "./chat/test/ownRequestFixtures";
 
@@ -151,12 +151,29 @@ test("the member's Stop ends the wait for its compaction after a permission card
   assert.equal(askerResumes().length, 1, "told once");
 });
 
-test("a requester waiting in its tool call that the member asks back gets the member's reply at once: it could not answer the member before", async () => {
-  const { service } = scenario({ worker: asksMainThenAnswers });
-  const answered = await service.requestParticipantsFromTool(mainActor(undefined, { turnSegmentId: "t", runId: "r" }), {
-    requests: [{ target: "worker", prompt: "Pick." }], resumeRequester: false
-  });
-  const text = JSON.stringify(answered);
-  assert.match(text, /I asked the main session/, text);
-  assert.doesNotMatch(text, /FINAL/);
+test("a requester waiting in its tool call gets the member's reply at once, as before: the member's own question may wait on it, directly or through others", async () => {
+  // Asked back directly.
+  {
+    const { service } = scenario({ worker: asksMainThenAnswers });
+    const answered = await service.requestParticipantsFromTool(mainActor(undefined, { turnSegmentId: "t", runId: "r" }), {
+      requests: [{ target: "worker", prompt: "Pick." }], resumeRequester: false
+    });
+    const text = JSON.stringify(answered);
+    assert.match(text, /I asked the main session/, text);
+    assert.doesNotMatch(text, /FINAL/);
+  }
+  // Through another member, which would have to ask the requester in turn.
+  {
+    const helper = member("helper-id", "helper", { kind: "claude-code", model: "sonnet" });
+    const { service } = scenario({
+      others: [helper],
+      worker: async (turn, _prompt, ask) => turn === 1 ? (await ask("helper", "Which color?"), { ok: true, content: "I asked the helper." }) : { ok: true, content: "FINAL: blue" }
+    });
+    const answered = await service.requestParticipantsFromTool(mainActor(undefined, { turnSegmentId: "t2", runId: "r2" }), {
+      requests: [{ target: "worker", prompt: "Pick." }], resumeRequester: false
+    });
+    const text = JSON.stringify(answered);
+    assert.match(text, /I asked the helper/, text);
+    assert.doesNotMatch(text, /FINAL/);
+  }
 });

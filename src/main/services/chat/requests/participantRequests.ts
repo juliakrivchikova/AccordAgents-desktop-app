@@ -13,7 +13,7 @@ import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissio
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { hasPendingPermissionApprovalForParticipantTurn } from "../approvals/approvalRecords";
 import { participantForMentionHandle } from "../choices/mentions";
-import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION } from "../constants";
+import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION } from "../constants";
 import { chatParticipants, participantForRun } from "../members/identity";
 import { memberDeliveryWay } from "../members/roleRuntime";
 import { CombinedTurnStopped } from "../turns/turnQueue";
@@ -23,7 +23,7 @@ import {
   participantRequestToolResult, recordPreparedParticipantRequest, rollupParticipantRequestStatus, settleRequestsAnsweredWith,
   updateParticipantRequestBatch, userStopText
 } from "./requestRecords";
-import { asksBack, itemWaitsOnOwnRequests, memberWorksOnAfter, messagesById } from "./ownRequests";
+import { itemWaitsOnOwnRequests, memberWorksOnAfter, messagesById } from "./ownRequests";
 import { answerThroughOwnWork, type OwnWorkAnswer } from "./ownRequestWaits";
 import type { ParticipantRequestRunResult, PreparedParticipantRequest } from "./types";
 import { createChatMessage } from "../store/messages";
@@ -553,12 +553,13 @@ export class ParticipantRequests {
           const notRun = !reply;
           const stoppedByUser = reply?.metadata?.terminalReason === "user-stopped" || reply?.metadata?.turnContinues === true ||
             (notRun && targetController!.signal.aborted);
-          // A requester waiting in its tool call (no resume of its own) that
-          // the member asked back cannot answer before this reply returns to
-          // it: it gets this one.
+          // A requester waiting in its tool call (no resume of its own) is
+          // answered by this reply, as before: the member's own questions
+          // may wait on it, directly or through others, and its call cannot
+          // answer them before it returns.
           continues = !waitingOnPermissionApproval && !stoppedByUser && Boolean(reply && (
-            (reply.metadata?.selfCompaction && reply.metadata.runId) || (memberWorksOnAfter(conversation, target.id, requestMessageId, reply) &&
-              !(!batch.resumeRequester && asksBack(conversation, target.id, requestMessageId, batch.requesterParticipantId)))
+            (reply.metadata?.selfCompaction && reply.metadata.runId) ||
+            (batch.resumeRequester && memberWorksOnAfter(conversation, target.id, requestMessageId, reply))
           ));
           updateParticipantRequestBatch(conversation, requestMessageId, (current) => ({
             ...current,
@@ -579,7 +580,7 @@ export class ParticipantRequests {
                       ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION
                       : stoppedByUser
                         ? (reply?.metadata?.turnContinues === true || (notRun && this.chat.activeRuns.sentNowRunIds.has(targetRunId!))
-                          ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation))
+                          ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation, this.chat.activeRuns.archivingChatIds.has(conversation.id)))
                         : reply?.status === "error" ? reply.content : notRun ? `@${target.handle} did not start on this request.` : undefined,
                   updatedAt: now
                 }
@@ -637,7 +638,7 @@ export class ParticipantRequests {
               // Cut short for a message the User sent now: what it wrote is not its answer.
               : reply?.metadata?.turnContinues === true ? `@${target.handle} was interrupted before it finished: it was sent a message to take now (by the User, or a request delivered now).`
               : !reply ? (!targetController.signal.aborted ? `@${target.handle} did not start on this request.`
-                : this.chat.activeRuns.sentNowRunIds.has(targetRunId) ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation)) : undefined
+                : this.chat.activeRuns.sentNowRunIds.has(targetRunId) ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation, this.chat.activeRuns.archivingChatIds.has(conversation.id))) : undefined
           });
         }
       } catch (error) {
@@ -648,7 +649,7 @@ export class ParticipantRequests {
         // Cut for a request delivered now, not stopped by the User.
         const cut = targetRunId !== undefined && this.chat.activeRuns.sentNowRunIds.has(targetRunId);
         const message = stoppedBeforeStart
-          ? (cut ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation))
+          ? (cut ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation, this.chat.activeRuns.archivingChatIds.has(conversation.id)))
           : error instanceof Error ? error.message : String(error);
         const now = new Date().toISOString();
         updateParticipantRequestBatch(conversation, requestMessageId, (current) => ({
@@ -723,6 +724,18 @@ export class ParticipantRequests {
     const replies: ParticipantRequestRunResult["replies"] = [];
     const waiting = batch.items.filter((item) => !item.answeredWith && itemWaitsOnOwnRequests(conversation, requestMessage, item));
     if (waiting.length === 0) return { waited: false, result: { batch, replies } };
+    // Archived (here before this device came back, or elsewhere): no member
+    // starts in it, so nothing is waited for; it ends as the archiving ended it.
+    if (conversation.metadata.archived === true) {
+      const ended = new Set(waiting.map((item) => item.targetParticipantId));
+      const now = new Date().toISOString();
+      const updated = await this.chat.store.saveChatChange(conversation, () => updateParticipantRequestBatch(conversation, requestMessageId, (current) => {
+        const items = current.items.map((item) => ended.has(item.targetParticipantId) && item.status === "running"
+          ? { ...item, status: "interrupted" as const, error: CHAT_ARCHIVED_INTERRUPTION, updatedAt: now } : item);
+        return { ...current, items, status: rollupParticipantRequestStatus(items), updatedAt: now };
+      })) ?? batch;
+      return { waited: false, result: { batch: updated, replies } };
+    }
     const byId = messagesById(conversation);
     let settled = 0;
     // Every target waits to its end; one that fails fails the runner after.

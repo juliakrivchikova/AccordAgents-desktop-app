@@ -702,10 +702,10 @@ export function pendingParticipantRequestApprovalTargetIds(
 export type RequesterResumeCut = "failed" | "stopped" | "interrupted";
 
 /** What a request the User stopped says: her archiving of the chat, when
- *  that stopped it (RunCancel.stopForArchive), else her Stop. Read on the
- *  chat as saved (inside its mutation). */
-export function userStopText(conversation: Conversation): string {
-  return conversation.metadata.archived === true ? CHAT_ARCHIVED_INTERRUPTION : PARTICIPANT_REQUEST_STOPPED_BY_USER;
+ *  that stopped it (archived, or being archived here: ActiveRuns
+ *  archivingChatIds), else her Stop. */
+export function userStopText(conversation: Conversation, archiving = false): string {
+  return archiving || conversation.metadata.archived === true ? CHAT_ARCHIVED_INTERRUPTION : PARTICIPANT_REQUEST_STOPPED_BY_USER;
 }
 
 export function markParticipantRequestAutoResumeFailed(conversation: Conversation, requestMessageId: string, error: unknown, cut: RequesterResumeCut = "failed"): void {
@@ -713,8 +713,8 @@ export function markParticipantRequestAutoResumeFailed(conversation: Conversatio
   const failure = message || "Requester auto-resume failed before completion.";
   const now = new Date().toISOString();
   // An archived chat starts no member (beginChatRun): a resume it refused or
-  // cut ends as the archiving stopped it.
-  const how: RequesterResumeCut = conversation.metadata.archived === true ? "stopped" : cut;
+  // cut ends as the archiving stopped it; one that failed otherwise says so.
+  const how: RequesterResumeCut = conversation.metadata.archived === true && (cut !== "failed" || /^Unarchive the chat/.test(message)) ? "stopped" : cut;
   // Stopped or ended by the app while it waited its turn: it says so, as its
   // mark does (a request waiting on its answer ends the same way).
   updateParticipantRequestBatch(conversation, requestMessageId, (batch) => ({

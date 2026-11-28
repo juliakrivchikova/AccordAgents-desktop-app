@@ -218,13 +218,6 @@ function worksOnAfter(conversation: Conversation, memberId: string, requestMessa
   return replies.running || replies.finished.some((message) => comesAfter(conversation, message, reply));
 }
 
-/** Whether the member is out on a request of its own to `requesterId`
- *  itself, in the turns that answer `requestMessageId`. */
-export function asksBack(conversation: Conversation, memberId: string, requestMessageId: string, requesterId: string): boolean {
-  return ownRequestsAnswering(conversation, memberId, requestMessageId).open
-    .some((message) => message.metadata?.participantRequest?.items.some((item) => item.targetParticipantId === requesterId));
-}
-
 /** Whether a request's item still waits on its member's own requests (it
  *  ended its turn while they were out): the item is open, the reply it has
  *  so far is finished, its member is still in the chat and still works on it
@@ -287,7 +280,9 @@ export function markOwnRequestResumeEnded(
  *  waits for nothing, unless the member still works on it besides (another
  *  question of its still out, a turn of its running or a later reply).
  *  Returns that request when one changed. */
-export function endWaitOnUnresumedOwnRequest(conversation: Conversation, ownRequestMessageId: string, byId?: MessagesById): ChatMessage | undefined {
+export function endWaitOnUnresumedOwnRequest(
+  conversation: Conversation, ownRequestMessageId: string, byId?: MessagesById, error = PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION
+): ChatMessage | undefined {
   const own = conversation.messages.find((message) => message.id === ownRequestMessageId);
   const waiting = own ? requestWaitingOnOwnRequest(conversation, own, byId) : undefined;
   if (!waiting || !itemWaitsOnOwnRequests(conversation, waiting.message, waiting.item)) return undefined;
@@ -296,7 +291,7 @@ export function endWaitOnUnresumedOwnRequest(conversation: Conversation, ownRequ
   const now = new Date().toISOString();
   updateParticipantRequestBatch(conversation, waiting.message.id, (current) => {
     const items = current.items.map((item) => item.targetParticipantId === waiting.item.targetParticipantId
-      ? { ...item, status: "interrupted" as const, error: PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, updatedAt: now }
+      ? { ...item, status: "interrupted" as const, error, updatedAt: now }
       : item);
     return { ...current, items, status: rollupParticipantRequestStatus(items), updatedAt: now };
   });

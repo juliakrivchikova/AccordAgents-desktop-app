@@ -297,7 +297,9 @@ export class RequestRecovery {
     messages: readonly ChatMessage[]
   ): "resume" | "resume-already-made" | "moved-on" | "too-old" {
     const batches = messages.flatMap((message) => message.metadata?.participantRequest ? [message.metadata.participantRequest] : []);
-    if (batches.some((batch) => batch.autoResumeMessageId)) {
+    // Its resume was stopped by the User (or the archiving), or a restart
+    // ended it: never made again.
+    if (batches.some((batch) => batch.autoResumeMessageId || batch.requesterResumeEnded?.reason === "stopped" || batch.requesterResumeEnded?.reason === "not-made")) {
       return "resume-already-made";
     }
     const endedAt = Math.max(...batches.flatMap((batch) => batch.items.map((item) => Date.parse(

@@ -40,6 +40,10 @@ export class ActiveRuns {
   /** Runs the User's archiving of their chat stopped (RunCancel.stopForArchive):
    *  their reply says so. Until the run unregisters. */
   readonly archiveStoppedRunIds = new Set<string>();
+  /** Chats being archived here: their runs are stopped, their archived
+   *  state not saved yet (ChatList.setArchived). What those stops end reads
+   *  them as archived (userStopText). */
+  readonly archivingChatIds = new Set<string>();
   /** Runs the User stopped (her Stop here, or on another device through her
    *  server), not ones the app ended itself (a member removed or restarted,
    *  a chat deleted, a mode change, a shutdown). Taken by what must tell them

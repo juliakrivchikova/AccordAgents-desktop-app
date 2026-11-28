@@ -240,7 +240,9 @@ export class PermissionRequests {
         // It compacts its own context next (its answer is the turn after
         // that), or it asked others itself and waits for them.
         const reply = messages[0];
+        // Not a turn the User stopped or Send now cut: it answers as stopped.
         waitsOnOwn = Boolean(participantRequestMessage && reply && !reply.metadata?.selfCompaction &&
+          reply.metadata?.terminalReason !== "user-stopped" && reply.metadata?.turnContinues !== true &&
           memberWorksOnAfter(conversation, requester.id, participantRequestMessage.id, reply));
 
         const resumeMessageId = participantRequestMessage && participantRequestBatch && !reply?.metadata?.selfCompaction && !waitsOnOwn

@@ -9,6 +9,10 @@ const SEND_NOW_WAIT_MS = 100;
  *  yet whether it takes it now (a process still starting): 60 x 500 ms. */
 const DELIVER_NOW_TRIES = 60;
 const DELIVER_NOW_RETRY_MS = 500;
+/** How long archiving waits for the CLIs it stopped to unwind before it
+ *  closes their processes (300 x 100 ms). */
+const ARCHIVE_CLOSE_TRIES = 300;
+const ARCHIVE_CLOSE_RETRY_MS = 100;
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { readActiveRunIds, withParticipantCompactionsForRunRemoved } from "../../../../shared/chatRunState";
 import { chatParticipants } from "../members/identity";
@@ -204,16 +208,40 @@ export class RunCancel {
    * stops (turns, turns waiting their turn, a member's wait on its own
    * questions), and its reply says the archiving interrupted it. Each device
    * stops its own runs as the archive reaches it (ServerChat).
+   * `followed: false`: not the runs this device only follows for a member on
+   * another device, whose Stop goes through the User's server: the device
+   * that archives stops them once the archive is saved, so that device reads
+   * the archive before the Stop (and its reply says why).
    */
-  stopRunsHereForArchive(conversationId: string): string[] {
-    const local = this.chat.activeRuns.chatRunIds(conversationId).filter((runId) => this.chat.activeRuns.chatRunControllers.has(runId));
-    for (const runId of local) {
+  stopRunsHereForArchive(conversation: Conversation, followed: boolean): string[] {
+    const members = new Map(chatParticipants(conversation).map((member) => [member.id, member]));
+    const elsewhere = (runId: string): boolean => {
+      const member = members.get(this.chat.activeRuns.chatRunMeta.get(runId)?.participantId ?? "");
+      return Boolean(member && !this.chat.host.runsHere(member) && !this.chat.activeRuns.memberWaitRunIds.has(runId));
+    };
+    const stopped = this.chat.activeRuns.chatRunIds(conversation.id)
+      .filter((runId) => this.chat.activeRuns.chatRunControllers.has(runId) && (followed || !elsewhere(runId)));
+    for (const runId of stopped) {
       this.chat.activeRuns.noteArchiveStop(runId);
       this.chat.activeRuns.noteUserStop(runId);
       this.cancelRun(runId);
     }
-    void this.deps.debugLogs.write("chat.archive.stopped-runs", { conversationId, runIds: local });
-    return local;
+    void this.deps.debugLogs.write("chat.archive.stopped-runs", { conversationId: conversation.id, runIds: stopped, followed });
+    return stopped;
+  }
+
+  /** Closes the chat's member processes once the runs just stopped have let
+   *  go of them: a stopped CLI takes a moment to unwind, and its process is
+   *  not closed under it (WarmAgents.closeConversationSessions). */
+  async closeSessionsOnceStopped(conversationId: string): Promise<void> {
+    for (let tries = 1; ; tries += 1) {
+      try {
+        return await this.deps.cliRunner.closeConversationSessions(conversationId);
+      } catch (error) {
+        if (tries >= ARCHIVE_CLOSE_TRIES || !/native work is running/i.test(error instanceof Error ? error.message : String(error))) throw error;
+        await new Promise((resolve) => setTimeout(resolve, ARCHIVE_CLOSE_RETRY_MS));
+      }
+    }
   }
 
   /** The device that archived the chat also asks the User's server to stop
