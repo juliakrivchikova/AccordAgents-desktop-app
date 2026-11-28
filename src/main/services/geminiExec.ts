@@ -1,5 +1,6 @@
 import path from "node:path";
 import type {
+  ChatAgentActivityKind,
   ChatAgentMode,
   ChatAgentPermissions,
   ChatProviderKind,
@@ -8,6 +9,7 @@ import type {
 } from "../../shared/types";
 import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { geminiModelId } from "../../shared/geminiModels";
+import { antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "./cliToolActivity";
 
 // Antigravity CLI (`agy`) discovers MCP servers from the global
 // `~/.gemini/config/mcp_config.json` file only — there is no per-invocation MCP
@@ -353,10 +355,12 @@ export function isGeminiResumeMissText(text: string): boolean {
 //      within the first seconds ("Print mode: conversation=<uuid>, sending
 //      message" / "Print mode: resuming conversation <uuid>"), and
 //   2. `~/.gemini/antigravity-cli/brain/<conversationId>/.system_generated/
-//      logs/transcript.jsonl`, a step-indexed JSONL of executed tool steps
-//      (RUN_COMMAND, VIEW_FILE, SEARCH_WEB, ...).
+//      logs/transcript.jsonl`, a step-indexed JSONL: each model response
+//      (PLANNER_RESPONSE, with the tool calls it makes) as the call starts,
+//      then each executed step (GENERIC in agy 1.5; RUN_COMMAND, VIEW_FILE,
+//      ... in earlier versions) once it ends or goes to the background.
 // The runner tails both: the log for an early session id (so Stop/crash does
-// not lose the conversation), the transcript for coarse live activity events.
+// not lose the conversation), the transcript for the steps (geminiTranscriptStepReader).
 
 const GEMINI_UUID_PATTERN = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const GEMINI_LOG_CONVERSATION_PATTERNS: RegExp[] = [
@@ -387,9 +391,9 @@ export interface GeminiTranscriptActivity {
   kind: GeminiActivityKind;
 }
 
-// Executed-step types observed in real transcripts. PLANNER_RESPONSE lines are
-// intentionally ignored: they narrate intent (and repeat the tool call the
-// executed step will log again), so emitting them would duplicate activity.
+// Executed-step types observed in real transcripts, for a step no tool call
+// was read for (geminiTranscriptStepReader): agy 1.5 writes every executed
+// step as GENERIC, its name only in the call before it.
 const GEMINI_TRANSCRIPT_TYPE_ACTIVITY: Record<string, GeminiTranscriptActivity> = {
   RUN_COMMAND: { label: "Running command", kind: "command" },
   VIEW_FILE: { label: "Reading file", kind: "tool" },
@@ -409,25 +413,121 @@ const GEMINI_TRANSCRIPT_TYPE_ACTIVITY: Record<string, GeminiTranscriptActivity> 
   GENERIC: { label: "Using tool", kind: "tool" }
 };
 
-export function parseGeminiTranscriptActivity(line: string): GeminiTranscriptActivity | undefined {
+/** A transcript line's record, or none. */
+function geminiTranscriptRecord(line: string): Record<string, unknown> | undefined {
   const trimmed = line.trim();
   if (!trimmed.startsWith("{")) {
     return undefined;
   }
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(trimmed);
+    const parsed = JSON.parse(trimmed) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
   } catch {
     return undefined;
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return undefined;
-  }
-  const type = (parsed as Record<string, unknown>).type;
-  if (typeof type !== "string") {
-    return undefined;
-  }
-  return GEMINI_TRANSCRIPT_TYPE_ACTIVITY[type];
+}
+
+export interface GeminiTranscriptStep {
+  label: string;
+  kind: ChatAgentActivityKind;
+  detail?: string;
+  /** The call's own key (conversation, step, call): its row, which the
+   *  call's answer updates. */
+  itemId?: string;
+  /** How the call ended, once its answer came: "Ran …" when a command ran,
+   *  failed with agy's reason when it was refused or could not run. */
+  status?: "completed" | "failed";
+}
+
+// Lines that are not a tool call's executed step: they answer no call.
+const GEMINI_TRANSCRIPT_NOT_STEPS = new Set([
+  "PLANNER_RESPONSE", "USER_INPUT", "SYSTEM_MESSAGE", "CHECKPOINT", "CONVERSATION_HISTORY", "EPHEMERAL_MESSAGE", "ERROR_MESSAGE"
+]);
+// agy's message when a command it put in the background ends:
+// `Task id "<conversation>/task-<step>" finished`, <step> being the step
+// that said it went to the background.
+const GEMINI_TASK_FINISHED_PATTERN = /Task id "[^"]*\/task-(\d+)" finished/;
+
+interface GeminiTranscriptCall {
+  step?: GeminiTranscriptStep;
+  command?: string;
+}
+
+/** The reason agy gives for a step that failed, on one line. */
+function geminiStepError(record: Record<string, unknown>): string | undefined {
+  const error = typeof record.error === "string" ? record.error : undefined;
+  const line = error?.split("\n").map((part) => part.trim()).filter(Boolean).join(" ");
+  return line ? cliActivityDetail(line) : undefined;
+}
+
+/**
+ * Reads one run's transcript lines in order into its steps, one row per tool
+ * call, named as agy names it (antigravityToolActivity): a model response's
+ * calls as they start (the response is written when they start; their
+ * executed steps come only when they end or go to the background, a long
+ * command 10 s later). The executed steps that follow answer those calls in
+ * order and make no row of their own: a command that ran reads "Ran …", as
+ * in agy; a refused or failed call is marked failed with agy's reason; a
+ * command in the background reads "Ran …" once agy says its task finished.
+ * An executed step no call was read for keeps its type's words. `cwd` lists
+ * the run's folder (and its real path): paths in it read relative to it.
+ */
+export function geminiTranscriptStepReader(conversationId: string, cwd?: string | readonly string[]): (line: string) => GeminiTranscriptStep[] {
+  let unanswered: GeminiTranscriptCall[] = [];
+  const background = new Map<number, GeminiTranscriptCall>();
+  const ran = (call: GeminiTranscriptCall): GeminiTranscriptStep[] =>
+    call.step && call.command !== undefined
+      ? [{ ...call.step, label: cliActivityLabel(`Ran ${cliOneLine(call.command)}`), status: "completed" }]
+      : [];
+  return (line) => {
+    const record = geminiTranscriptRecord(line);
+    const type = record?.type;
+    if (!record || typeof type !== "string") {
+      return [];
+    }
+    if (type === "PLANNER_RESPONSE") {
+      const calls = Array.isArray(record.tool_calls) ? record.tool_calls : [];
+      const step = typeof record.step_index === "number" ? record.step_index : undefined;
+      unanswered = calls.map((call: unknown, index): GeminiTranscriptCall => {
+        if (!call || typeof call !== "object" || Array.isArray(call)) return {};
+        const { name, args } = call as { name?: unknown; args?: unknown };
+        if (typeof name !== "string" || !name.trim()) return {};
+        const argRecord = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : undefined;
+        const activity = antigravityToolActivity(name, argRecord, cwd);
+        const command = name === "run_command" ? antigravityCommandLine(argRecord) : undefined;
+        return {
+          step: { ...activity, ...(step !== undefined ? { itemId: `${conversationId}:${step}:${index}` } : {}) },
+          ...(command !== undefined ? { command } : {})
+        };
+      });
+      return unanswered.flatMap((call) => call.step ? [call.step] : []);
+    }
+    if (type === "SYSTEM_MESSAGE") {
+      const finished = typeof record.content === "string" ? GEMINI_TASK_FINISHED_PATTERN.exec(record.content) : null;
+      const call = finished ? background.get(Number(finished[1])) : undefined;
+      if (!call) return [];
+      background.delete(Number(finished?.[1]));
+      return ran(call);
+    }
+    const answers = unanswered.length > 0 && (type === "ERROR_MESSAGE" || !GEMINI_TRANSCRIPT_NOT_STEPS.has(type));
+    if (answers) {
+      const call = unanswered.shift() as GeminiTranscriptCall;
+      const status = record.status;
+      if (type === "ERROR_MESSAGE" || status === "ERROR" || status === "INVALID") {
+        if (!call.step) return [];
+        const reason = geminiStepError(record);
+        const detail = [call.step.detail, reason].filter(Boolean).join("\n");
+        return [{ ...call.step, ...(detail ? { detail } : {}), status: "failed" }];
+      }
+      if (status === "RUNNING") {
+        if (typeof record.step_index === "number") background.set(record.step_index, call);
+        return [];
+      }
+      return status === "DONE" ? ran(call) : [];
+    }
+    const activity = GEMINI_TRANSCRIPT_TYPE_ACTIVITY[type];
+    return activity ? [{ ...activity }] : [];
+  };
 }
 
 function parseGeminiUsage(value: unknown): GeminiExecUsage | undefined {

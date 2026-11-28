@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { AgentContextUsage, ParticipantConfig } from "../../../../shared/types";
@@ -6,12 +7,12 @@ import { antigravityStartAccessFromText } from "../../../../shared/cliStartDefau
 import { buildAgentContextUsage, contextWindowForModel } from "../../../../shared/agentContext";
 import {
   extractGeminiLogConversationId, geminiTranscriptPathForConversation, geminiUserSettings, geminiUserSettingsPath,
-  type GeminiExecInvocation, parseGeminiTranscriptActivity
+  type GeminiExecInvocation, type GeminiTranscriptStep, geminiTranscriptStepReader
 } from "../../geminiExec";
 import { textWithAgentMessageBoundary } from "../codex/appServerText";
 import { emitLiveOutput, reportSessionId } from "../runs/outputText";
 import { parseJsonRecord, readOptionalFile } from "../runs/records";
-import type { CliAgentRunOptions } from "../types";
+import type { CliAgentOutputCallback, CliAgentRunOptions } from "../types";
 
 // Gemini 3.x models served through Antigravity share a 1M-token context window;
 // used when no model is configured so the context indicator still renders.
@@ -28,19 +29,47 @@ export async function antigravityStartAccess(): Promise<string | undefined> {
   }
 }
 
+/** A run's steps as rows, each named as agy names it; a call's answer
+ *  updates its row (its itemId). */
+function emitGeminiSteps(onOutput: CliAgentOutputCallback | undefined, steps: GeminiTranscriptStep[]): void {
+  for (const step of steps) {
+    emitLiveOutput(onOutput, "tool", `${step.label}\n`, undefined, {
+      activityKind: step.kind,
+      activityStatus: step.status ?? "started",
+      ...(step.detail ? { activityDetail: step.detail } : {}),
+      ...(step.itemId ? { activityItemId: step.itemId } : {})
+    });
+  }
+}
+
+/** The run's folder as it was opened and as its real path (agy may write
+ *  either: /tmp is /private/tmp on macOS). */
+function runFolders(cwd: string | undefined): string[] {
+  if (!cwd) return [];
+  try {
+    const real = realpathSync(cwd);
+    return real === cwd ? [cwd] : [cwd, real];
+  } catch {
+    return [cwd];
+  }
+}
+
 // Polls the per-run glog file until the conversation id appears, then tails
-// the conversation's brain transcript (executed tool steps) and emits coarse
-// activity events. Resumed sessions prime past pre-existing transcript lines
-// so only this turn's steps surface.
+// the conversation's brain transcript and emits a row for each tool call
+// (geminiTranscriptStepReader). Resumed sessions prime past pre-existing
+// transcript lines so only this turn's steps surface. `cwd` is the run's
+// folder: paths in it read relative to it, as agy shows them.
 export function startGeminiRunTail(
   logFilePath: string,
   initialSessionId: string | undefined,
-  options: CliAgentRunOptions
+  options: CliAgentRunOptions,
+  cwd?: string
 ): { stop: () => void } {
   let sessionId: string | undefined;
   let transcriptPath: string | undefined;
   let transcriptPrimed = false;
   let transcriptLinesSeen = 0;
+  let readSteps: ((line: string) => GeminiTranscriptStep[]) | undefined;
   let scanning = false;
 
   const adoptSessionId = (id: string): void => {
@@ -51,6 +80,7 @@ export function startGeminiRunTail(
     transcriptPath = geminiTranscriptPathForConversation(homedir(), id);
     transcriptPrimed = false;
     transcriptLinesSeen = 0;
+    readSteps = geminiTranscriptStepReader(id, runFolders(cwd));
     reportSessionId(options.onSessionId, id);
   };
   if (initialSessionId) {
@@ -85,13 +115,7 @@ export function startGeminiRunTail(
         transcriptLinesSeen = initialSessionId && sessionId === initialSessionId ? completeCount : 0;
       }
       for (let index = transcriptLinesSeen; index < completeCount; index += 1) {
-        const activity = parseGeminiTranscriptActivity(lines[index] ?? "");
-        if (activity) {
-          emitLiveOutput(options.onOutput, "tool", `${activity.label}\n`, undefined, {
-            activityKind: activity.kind,
-            activityStatus: "started"
-          });
-        }
+        emitGeminiSteps(options.onOutput, readSteps?.(lines[index] ?? "") ?? []);
       }
       transcriptLinesSeen = Math.max(transcriptLinesSeen, completeCount);
     } finally {
@@ -116,13 +140,15 @@ export function startGeminiGoalRunTail(
   initialSessionId: string | undefined,
   initialTranscriptLines: number,
   options: CliAgentRunOptions,
-  onFinalResponse: (content: string) => void
+  onFinalResponse: (content: string) => void,
+  cwd?: string
 ): { stop: () => void; sessionId: () => string | undefined } {
   let sessionId = initialSessionId;
   let transcriptPath = initialSessionId
     ? geminiTranscriptPathForConversation(homedir(), initialSessionId)
     : undefined;
   let transcriptLinesSeen = initialSessionId ? initialTranscriptLines : 0;
+  let readSteps = initialSessionId ? geminiTranscriptStepReader(initialSessionId, runFolders(cwd)) : undefined;
   let scanning = false;
   let stopped = false;
   let candidate: string | undefined;
@@ -137,6 +163,7 @@ export function startGeminiGoalRunTail(
     sessionId = normalized;
     transcriptPath = geminiTranscriptPathForConversation(homedir(), normalized);
     transcriptLinesSeen = 0;
+    readSteps = geminiTranscriptStepReader(normalized, runFolders(cwd));
     candidate = undefined;
     lastEmittedCandidate = "";
     reportSessionId(options.onSessionId, normalized);
@@ -166,13 +193,7 @@ export function startGeminiGoalRunTail(
       const completeCount = Math.max(lines.length - 1, 0);
       for (let index = transcriptLinesSeen; index < completeCount; index += 1) {
         const line = lines[index] ?? "";
-        const activity = parseGeminiTranscriptActivity(line);
-        if (activity) {
-          emitLiveOutput(options.onOutput, "tool", `${activity.label}\n`, undefined, {
-            activityKind: activity.kind,
-            activityStatus: "started"
-          });
-        }
+        emitGeminiSteps(options.onOutput, readSteps?.(line) ?? []);
         const record = parseJsonRecord(line);
         if (!record) {
           continue;
