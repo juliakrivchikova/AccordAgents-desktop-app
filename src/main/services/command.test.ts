@@ -460,6 +460,34 @@ test("a cancelled run also stops what its child started in a process group of it
   await assertProcessStops(stopped);
 });
 
+test("a run past its time limit stops a command in a group of its own too, one that ignores SIGTERM by SIGKILL", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX process groups are not available on Windows");
+    return;
+  }
+  const root = await mkdtemp(path.join(tmpdir(), "accordagents-descendant-groups-timeout-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const pidFile = path.join(root, "stubborn.pid");
+  const stubborn = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)";
+  const fixture = [
+    "const { spawn } = require('node:child_process');",
+    "const fs = require('node:fs');",
+    `const command = spawn(process.execPath, ['-e', ${JSON.stringify(stubborn)}], { detached: true, stdio: 'ignore' });`,
+    `setTimeout(() => fs.writeFileSync(${JSON.stringify(pidFile)}, String(command.pid)), 200);`,
+    "setInterval(() => {}, 1000);"
+  ].join("\n");
+  await assert.rejects(
+    runCommand(process.execPath, ["-e", fixture], { timeoutMs: 1_000, killProcessGroup: true, stopDescendantGroups: true, primeLoginShellEnv: false }),
+    (error: unknown) => error instanceof CommandError && error.result.timedOut
+  );
+  const commandPid = await waitForPidFile(pidFile);
+  t.after(() => { if (processExists(commandPid)) process.kill(commandPid, "SIGKILL"); });
+  for (let attempt = 0; attempt < 60 && processExists(commandPid); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(processExists(commandPid), false, `the SIGTERM-resistant command ${commandPid} survived the time limit`);
+});
+
 function processExists(pid: number): boolean {
   try {
     process.kill(pid, 0);

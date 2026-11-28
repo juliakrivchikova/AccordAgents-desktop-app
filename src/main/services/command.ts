@@ -4,7 +4,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import crossSpawn from "cross-spawn";
-import { capturePosixDescendants, terminateProcess, terminateCapturedPosixProcesses, type CapturedPosixProcess } from "./processTermination";
+import {
+  capturePosixDescendantsFromTable, readPosixProcessTableSync, terminateProcess, terminateCapturedPosixProcesses, type CapturedPosixProcess
+} from "./processTermination";
 
 const LOGIN_SHELL_ENV_TIMEOUT_MS = 8000;
 const LOGIN_SHELL_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -262,11 +264,17 @@ export async function runCommand(command: string, args: string[], options: Comma
       child.stderr.destroy();
     };
 
-    let descendants: CapturedPosixProcess[] | undefined;
+    let descendants: CapturedPosixProcess[] = [];
     const terminate = (signal: NodeJS.Signals): void => {
       if (useProcessGroup && child.pid) {
-        if (options.stopDescendantGroups === true) {
-          descendants ??= capturePosixDescendants(child.pid);
+        // Read before the child is signalled: once it is gone, what it
+        // started belongs to launchd. Read again at each signal, keeping
+        // what was found, so a failed read or a process started since is
+        // caught by the next one; one reading serves the signals too.
+        const table = options.stopDescendantGroups === true ? readPosixProcessTableSync() ?? readPosixProcessTableSync() : undefined;
+        if (table) {
+          const childRunning = child.exitCode === null && child.signalCode === null;
+          descendants = capturePosixDescendantsFromTable(childRunning ? child.pid : undefined, table, descendants);
         }
         try {
           process.kill(-child.pid, signal);
@@ -275,8 +283,8 @@ export async function runCommand(command: string, args: string[], options: Comma
           // or the current platform cannot signal it.
           terminateProcess(child, signal, killProcessTree);
         }
-        if (descendants) {
-          terminateCapturedPosixProcesses(descendants, signal);
+        if (table) {
+          terminateCapturedPosixProcesses(descendants, signal, () => table);
         }
         return;
       }

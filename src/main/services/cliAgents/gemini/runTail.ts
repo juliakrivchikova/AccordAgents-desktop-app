@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { AgentContextUsage, ParticipantConfig } from "../../../../shared/types";
@@ -28,15 +29,28 @@ export async function antigravityStartAccess(): Promise<string | undefined> {
   }
 }
 
-/** A run's steps as rows, each named as agy names it. */
+/** A run's steps as rows, each named as agy names it; a call's answer
+ *  updates its row (its itemId). */
 function emitGeminiSteps(onOutput: CliAgentOutputCallback | undefined, steps: GeminiTranscriptStep[]): void {
   for (const step of steps) {
     emitLiveOutput(onOutput, "tool", `${step.label}\n`, undefined, {
       activityKind: step.kind,
-      activityStatus: "started",
+      activityStatus: step.status ?? "started",
       ...(step.detail ? { activityDetail: step.detail } : {}),
       ...(step.itemId ? { activityItemId: step.itemId } : {})
     });
+  }
+}
+
+/** The run's folder as it was opened and as its real path (agy may write
+ *  either: /tmp is /private/tmp on macOS). */
+function runFolders(cwd: string | undefined): string[] {
+  if (!cwd) return [];
+  try {
+    const real = realpathSync(cwd);
+    return real === cwd ? [cwd] : [cwd, real];
+  } catch {
+    return [cwd];
   }
 }
 
@@ -66,7 +80,7 @@ export function startGeminiRunTail(
     transcriptPath = geminiTranscriptPathForConversation(homedir(), id);
     transcriptPrimed = false;
     transcriptLinesSeen = 0;
-    readSteps = geminiTranscriptStepReader(id, cwd);
+    readSteps = geminiTranscriptStepReader(id, runFolders(cwd));
     reportSessionId(options.onSessionId, id);
   };
   if (initialSessionId) {
@@ -134,7 +148,7 @@ export function startGeminiGoalRunTail(
     ? geminiTranscriptPathForConversation(homedir(), initialSessionId)
     : undefined;
   let transcriptLinesSeen = initialSessionId ? initialTranscriptLines : 0;
-  let readSteps = initialSessionId ? geminiTranscriptStepReader(initialSessionId, cwd) : undefined;
+  let readSteps = initialSessionId ? geminiTranscriptStepReader(initialSessionId, runFolders(cwd)) : undefined;
   let scanning = false;
   let stopped = false;
   let candidate: string | undefined;
@@ -149,7 +163,7 @@ export function startGeminiGoalRunTail(
     sessionId = normalized;
     transcriptPath = geminiTranscriptPathForConversation(homedir(), normalized);
     transcriptLinesSeen = 0;
-    readSteps = geminiTranscriptStepReader(normalized, cwd);
+    readSteps = geminiTranscriptStepReader(normalized, runFolders(cwd));
     candidate = undefined;
     lastEmittedCandidate = "";
     reportSessionId(options.onSessionId, normalized);

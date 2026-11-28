@@ -409,7 +409,7 @@ export function codexFileChangeActivity(
 // Antigravity CLI 1.5.19 (agy; verified in a real interactive session,
 // 2026-11-29): a read is "Reading file…" while it runs, then "Exploring 1 file
 // (calc.py)"; a shell command "Running command…", its line "Running (<the
-// command>)", then "Ran". Print mode writes each call in its transcript
+// command>)", then "Ran" (geminiTranscriptStepReader). Print mode writes each call in its transcript
 // (PLANNER_RESPONSE `tool_calls`) as the tool's name and its arguments, each
 // argument JSON text (`"Path": "\"/repo/calc.py\""`); its executed steps only
 // as GENERIC lines, without the name. A row names the step and what it is
@@ -427,8 +427,24 @@ function antigravityArgument(args: Record<string, unknown> | undefined, key: str
   }
 }
 
+/** The command an agy `run_command` call runs. */
+export function antigravityCommandLine(args: Record<string, unknown> | undefined): string | undefined {
+  const value = antigravityArgument(args, "CommandLine");
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+/** A path as agy's rows show it: relative to the run's folder (given as it
+ *  was opened and as its real path, since agy may write either) when inside. */
+function antigravityDisplayPath(filePath: string, cwd: string | readonly string[] | undefined): string {
+  for (const folder of typeof cwd === "string" ? [cwd] : cwd ?? []) {
+    const shown = cliDisplayPath(filePath, folder);
+    if (shown !== filePath) return shown;
+  }
+  return filePath;
+}
+
 /** An agy call's row, in the CLI's words for it. */
-export function antigravityToolActivity(name: string, args: Record<string, unknown> | undefined, cwd?: string): CliToolActivity {
+export function antigravityToolActivity(name: string, args: Record<string, unknown> | undefined, cwd?: string | readonly string[]): CliToolActivity {
   const text = (...keys: string[]): string | undefined => {
     for (const key of keys) {
       const value = antigravityArgument(args, key);
@@ -438,7 +454,7 @@ export function antigravityToolActivity(name: string, args: Record<string, unkno
   };
   const file = (...keys: string[]) => {
     const value = text(...keys);
-    return value ? cliDisplayPath(value, cwd) : undefined;
+    return value ? antigravityDisplayPath(value, cwd) : undefined;
   };
   const cut = (value: string) => cliTruncate(value, CLI_ACTIVITY_SUMMARY_MAX_CHARS);
   const row = (label: string, kind: ChatAgentActivityKind, detail?: string): CliToolActivity => ({
@@ -450,7 +466,7 @@ export function antigravityToolActivity(name: string, args: Record<string, unkno
   const summary = text("toolSummary", "toolAction");
   switch (name) {
     case "run_command": {
-      const command = text("CommandLine");
+      const command = antigravityCommandLine(args);
       return command ? row(`Running ${cliOneLine(command)}`, "command", cliActivityDetail(command)) : row("Running command", "command");
     }
     case "read_file":

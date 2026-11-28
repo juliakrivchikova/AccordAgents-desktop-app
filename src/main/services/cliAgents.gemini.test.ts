@@ -626,15 +626,47 @@ test("an agy turn's steps are named as agy names them, one row per call, from th
     { label: "Reading calc.py", kind: "tool", itemId: `${REAL_AGY_CONVERSATION}:14:1` },
     { label: "Running grep -rn \"add\" .", kind: "command", detail: "grep -rn \"add\" .", itemId: `${REAL_AGY_CONVERSATION}:14:2` }
   ]);
-  // The executed steps answer those calls: no second row, no "Using tool".
-  assert.deepEqual(steps.slice(1, 4), [[], [], []]);
+  // The executed steps answer those calls: no second row, no "Using tool";
+  // the command that ran reads "Ran", as in agy, on its own row.
+  assert.deepEqual(steps.slice(1, 3), [[], []]);
+  assert.deepEqual(steps[3], [
+    { label: "Ran grep -rn \"add\" .", kind: "command", detail: "grep -rn \"add\" .", itemId: `${REAL_AGY_CONVERSATION}:14:2`, status: "completed" }
+  ]);
   assert.deepEqual(steps[4], [{
     label: "Running python3 -c \"import time; time.sleep(90)\"",
     kind: "command",
     detail: "python3 -c \"import time; time.sleep(90)\"",
     itemId: `${REAL_AGY_CONVERSATION}:18:0`
   }]);
+  // It went to the background: still running until agy says its task ended.
   assert.deepEqual(steps.slice(5), [[], []]);
+  const finished = String.raw`{"step_index": 23, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE", "content": "<SYSTEM_MESSAGE>\n[Message] sender=17a0b96a-88fa-4d4d-a2d0-5d78f3da9d9c/task-19 priority=MESSAGE_PRIORITY_HIGH content=Task id \"17a0b96a-88fa-4d4d-a2d0-5d78f3da9d9c/task-19\" finished with result:\nCommand exited with code 0."}`;
+  assert.deepEqual(read(finished), [{
+    label: "Ran python3 -c \"import time; time.sleep(90)\"",
+    kind: "command",
+    detail: "python3 -c \"import time; time.sleep(90)\"",
+    itemId: `${REAL_AGY_CONVERSATION}:18:0`,
+    status: "completed"
+  }]);
+  assert.deepEqual(read(finished), [], "once");
+});
+
+test("a call agy refused or could not run is marked failed with agy's reason, on its own row", () => {
+  // Real agy 1.5 lines (2026-11-21, Default mode in print mode).
+  const read = geminiTranscriptStepReader("d", "/private/tmp/agy-mode-check/def");
+  read(String.raw`{"step_index": 3, "type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [{"name": "write_file", "args": {"Content": "\"hi\\n\"", "Overwrite": "true", "Path": "\"/tmp/agy-mode-check/def/a.txt\""}}]}`);
+  assert.deepEqual(read(String.raw`{"step_index": 4, "source": "MODEL", "type": "GENERIC", "status": "ERROR", "error": "permission check failed for write_file \"/private/tmp/agy-mode-check/def/a.txt\": user denied permission for write_file", "content": "Encountered error in step execution"}`), [{
+    label: "Writing /tmp/agy-mode-check/def/a.txt",
+    kind: "file-edit",
+    detail: "permission check failed for write_file \"/private/tmp/agy-mode-check/def/a.txt\": user denied permission for write_file",
+    itemId: "d:3:0",
+    status: "failed"
+  }]);
+  // A call agy could not parse (agy 1.1 answered it with ERROR_MESSAGE).
+  read(JSON.stringify({ step_index: 5, type: "PLANNER_RESPONSE", tool_calls: [{ name: "run_command", args: { CommandLine: "\"ls\"" } }] }));
+  assert.deepEqual(read(JSON.stringify({ step_index: 6, type: "ERROR_MESSAGE", status: "DONE", error: "There was a problem parsing the tool call.\nError Message: invalid tool call" })), [{
+    label: "Running ls", kind: "command", detail: "ls\nThere was a problem parsing the tool call. Error Message: invalid tool call", itemId: "d:5:0", status: "failed"
+  }]);
 });
 
 test("agy's other calls and earlier transcripts: their target named, a typed executed step answers its call, a step without a call keeps its type's words", () => {
@@ -642,6 +674,8 @@ test("agy's other calls and earlier transcripts: their target named, a typed exe
   const call = (name: string, args: Record<string, string>) =>
     read(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name, args }] }))[0];
   assert.equal(call("view_file", { AbsolutePath: JSON.stringify("/repo/src/a.ts") })?.label, "Reading src/a.ts");
+  // The folder opened through a link: agy may write its real path.
+  assert.equal(geminiTranscriptStepReader("l", ["/tmp/repo", "/private/tmp/repo"])(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", tool_calls: [{ name: "read_file", args: { Path: "\"/private/tmp/repo/calc.py\"" } }] }))[0]?.label, "Reading calc.py");
   assert.equal(call("list_dir", { DirectoryPath: JSON.stringify("/elsewhere") })?.label, "Listing /elsewhere");
   assert.equal(call("grep_search", { Query: JSON.stringify("audience"), SearchPath: JSON.stringify("/repo") })?.label, "Searching for audience");
   assert.deepEqual(call("write_to_file", { TargetFile: JSON.stringify("/repo/b.txt"), CodeContent: JSON.stringify("HELLO\n") }), { label: "Writing b.txt", kind: "file-edit", itemId: "c:1:0" });
@@ -664,6 +698,8 @@ test("agy's other calls and earlier transcripts: their target named, a typed exe
   // A step no call was read for (a resumed turn's first lines) keeps its words.
   const resumed = geminiTranscriptStepReader("r");
   assert.deepEqual(resumed("{\"step_index\":7,\"type\":\"RUN_COMMAND\",\"status\":\"DONE\"}"), [{ label: "Running command", kind: "command" }]);
+  assert.deepEqual(resumed("{\"step_index\":9,\"type\":\"SEARCH_WEB\",\"status\":\"DONE\"}"), [{ label: "Using web search", kind: "web" }]);
+  assert.deepEqual(resumed("{\"step_index\":11,\"type\":\"MCP_TOOL\",\"status\":\"DONE\"}"), [{ label: "Using app tool", kind: "tool" }]);
   assert.deepEqual(resumed("{\"step_index\":8,\"type\":\"GENERIC\",\"status\":\"DONE\"}"), [{ label: "Using tool", kind: "tool" }]);
   // A new model response forgets calls that got no executed step.
   resumed(JSON.stringify({ step_index: 9, type: "PLANNER_RESPONSE", tool_calls: [{ name: "read_file", args: {} }, { name: "read_file", args: {} }] }));
@@ -678,7 +714,8 @@ test("a running agy turn's rows come from its transcript as it is written: the c
   const previousHome = process.env.HOME;
   process.env.HOME = home;
   t.after(async () => {
-    process.env.HOME = previousHome;
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
     await rm(home, { recursive: true, force: true });
   });
   const logFile = path.join(home, "run.log");
@@ -695,16 +732,20 @@ test("a running agy turn's rows come from its transcript as it is written: the c
   t.after(() => tail.stop());
   // The 90 s command's call is written; its executed step is not yet.
   await writeFile(transcript, `${REAL_AGY_TURN.slice(0, 5).join("\n")}\n`);
-  await waitFor(4);
-  assert.deepEqual(events.map((event) => [event.text.trim(), event.activityKind, event.activityStatus]), [
-    ["Reading README.md", "tool", "started"],
-    ["Reading calc.py", "tool", "started"],
-    ["Running grep -rn \"add\" .", "command", "started"],
-    ["Running python3 -c \"import time; time.sleep(90)\"", "command", "started"]
+  await waitFor(5);
+  assert.deepEqual(events.map((event) => [event.text.trim(), event.activityKind, event.activityStatus, event.activityItemId]), [
+    ["Reading README.md", "tool", "started", `${REAL_AGY_CONVERSATION}:14:0`],
+    ["Reading calc.py", "tool", "started", `${REAL_AGY_CONVERSATION}:14:1`],
+    ["Running grep -rn \"add\" .", "command", "started", `${REAL_AGY_CONVERSATION}:14:2`],
+    // The grep ran: its own row (the same item) reads "Ran".
+    ["Ran grep -rn \"add\" .", "command", "completed", `${REAL_AGY_CONVERSATION}:14:2`],
+    ["Running python3 -c \"import time; time.sleep(90)\"", "command", "started", `${REAL_AGY_CONVERSATION}:18:0`]
   ]);
+  // Its executed step (gone to the background) and the next response add nothing.
   await writeFile(transcript, `${REAL_AGY_TURN.join("\n")}\n`);
   await new Promise((resolve) => setTimeout(resolve, 700));
-  assert.equal(events.length, 4, "the executed steps add no rows");
+  assert.equal(events.length, 5);
+  assert.equal(new Set(events.map((event) => event.activityItemId)).size, 4, "four rows, one per call");
 });
 
 test("geminiTranscriptPathForConversation: points into the Antigravity brain", () => {
