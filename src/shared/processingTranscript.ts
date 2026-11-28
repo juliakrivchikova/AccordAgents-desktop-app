@@ -169,6 +169,21 @@ export function chatInlineTranscriptParts(
   activityEvents: ChatAgentActivityEvent[],
   segment?: ChatTranscriptSegment
 ): ChatInlineTranscriptPart[] {
+  const { normalized, spans } = chatInlineTranscriptSpans(content, activityEvents, segment);
+  return spans.map((span) => span.kind === "text" ? { kind: "text", text: normalized.slice(span.from, span.to) } : span);
+}
+
+export type ChatInlineTranscriptSpan =
+  | { kind: "text"; from: number; to: number }
+  | { kind: "activity"; event: ChatAgentActivityEvent };
+
+/** The streamed text and the activity in the order they came, each text
+ *  part as where it sits in the text (its line ends made "\n"). */
+export function chatInlineTranscriptSpans(
+  content: string,
+  activityEvents: ChatAgentActivityEvent[],
+  segment?: ChatTranscriptSegment
+): { normalized: string; spans: ChatInlineTranscriptSpan[] } {
   const normalized = content.replace(/\r\n/g, "\n");
   // An event keeps its own object when its place does not move, so a row
   // drawn from it is not drawn again on every streamed update.
@@ -179,20 +194,20 @@ export function chatInlineTranscriptParts(
     const offsetDelta = activityEventOffset(left, normalized.length) - activityEventOffset(right, normalized.length);
     return offsetDelta || left.sequence - right.sequence;
   });
-  const parts: ChatInlineTranscriptPart[] = [];
+  const spans: ChatInlineTranscriptSpan[] = [];
   let cursor = 0;
   for (const event of events) {
     const offset = activityEventOffset(event, normalized.length);
     if (offset > cursor) {
-      parts.push({ kind: "text", text: normalized.slice(cursor, offset) });
+      spans.push({ kind: "text", from: cursor, to: offset });
     }
-    parts.push({ kind: "activity", event });
+    spans.push({ kind: "activity", event });
     cursor = Math.max(cursor, offset);
   }
   if (cursor < normalized.length) {
-    parts.push({ kind: "text", text: normalized.slice(cursor) });
+    spans.push({ kind: "text", from: cursor, to: normalized.length });
   }
-  return parts;
+  return { normalized, spans };
 }
 
 function transcriptNotices(options: { truncated?: boolean; omittedActivityEventCount?: number }): string[] {

@@ -620,18 +620,27 @@ switch is disabled.
   - a reply still being written reads as T3 Code's turn in progress (the
     User, 2026-11-21), on the desktop and the phone, on the main timeline
     and in a member's session: a quiet "Working for 4s" (live) over a
-    hairline, then its steps folded into one live line (the User,
-    2026-11-27; `chat-live-steps.tsx`, the phone's `liveSteps.js`): the step
-    it is at, in the words that step's row has, shimmering (still for
-    reduced motion), the newest step replacing it. Pressed, the line opens
-    to every step so far, which keeps growing while open; pressed again, it
-    folds. Opened, each step is one muted row with an outline icon by its
+    hairline, then its words and steps in the order they came, as Claude
+    Code shows a turn (the User, 2026-11-28; `liveReplyOrder.ts`
+    `chatLiveReplyPieces`, `chat-live-steps.tsx`, the phone's `liveOrder.js`):
+    each run of steps (no words between them) folds into one quiet line
+    "N steps ›" where it was made, above the words that followed it, and
+    opens to its steps; the newest run, when no words came after it, is the
+    live line at the bottom under the latest words (the User, 2026-11-27;
+    the phone's `liveSteps.js`): the step it is at, in the words that step's
+    row has, shimmering (still for reduced motion), the newest step
+    replacing it. Pressed, the line opens to every step of its run, which
+    keeps growing while open; pressed again, it folds; once words follow
+    it, the run is "N steps ›" in place and stays open if it was. While
+    the member writes (words after its newest step, also the end of the
+    sentence a step was made in) there is no live line. Its posts and its
+    notices about the run come where they were made (a post made after the
+    step in progress is under the line; a notice ends a run). Opened, each step is one muted row with an outline icon by its
     kind and what it is about (`sessionsActivityRow`, from the activity
     events the run already reports): thinking (brain), web search (globe),
     shell (terminal), file read (file), edit (pencil), any other tool
-    (wrench). The classic view does the same: the line sits at the top of
-    the running reply, in place of "Thinking", and stays while the text
-    streams. A Claude Code member's reads, searches, listings, shell
+    (wrench). The classic view does the same, with its "Thinking" status
+    until the first words or step. A Claude Code member's reads, searches, listings, shell
     commands and MCP calls in a row are folded into one row there, as its
     CLI folds them (the User, 2026-11-25; `claudeStepFold.ts`): how many of
     each ("Read 2 files, called accord_agents 4 times, ran 3 shell
@@ -660,7 +669,7 @@ switch is disabled.
     from the start of the step it joined, as the CLI's one spinner is. The member's words, its posts
     and its notices about the run itself (a stalled provider, a re-sign-in,
     a background task running or finished: `chatActivityStandsAlone`) stay
-    in the reply in order, never folded into the line; its turn's tasks
+    in the reply in order, never folded into a run; its turn's tasks
     follow as their rows. No status label, no "Thinking" word, no grouped boxes, no
     Stop or copy on a running reply (the composer stops it, also with
     text typed; a member's session head stops the member). A reply that
@@ -695,7 +704,14 @@ switch is disabled.
     turn that folds into "N steps" gets how many steps its rows stand for
     (`activitySteps`). On her biggest chat in this view (576 messages) these
     add 2.3 KB to a 649 KB page; a chat in the classic view gets no rows for
-    its finished replies;
+    its finished replies. A running reply's copy also carries its pieces in
+    order (`activityOrder`, `phoneLiveOrder`): its words as where they sit in
+    the text the phone is sent (the newest 12,000 characters; steps and posts
+    made before that come first), each run's step count and newest rows
+    (12 a run, 36 in all, the newest runs first), its notices as rows, its
+    posts by id; at most 100 pieces, the words of earlier ones kept as one.
+    A phone holding other text than the pieces were made for, or a server
+    from before them, draws the reply as before (line at the top);
   - every finished reply says how long it worked T3 Code's quiet way,
     on the main timeline and in a member's session: muted "Worked for 44s"
     and a chevron, no pill; the chevron opens, in place, the same rows its

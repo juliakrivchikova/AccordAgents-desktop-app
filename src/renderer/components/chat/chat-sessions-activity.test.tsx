@@ -17,7 +17,7 @@ import { MAIN, PARTICIPANTS, chatMessage, disclosure, sessionsConversation, sess
 
 import { WORK_ROWS, activity, hasClass, itemProps, liveLineOf, manySteps, noop, pressLiveLine, renderSessionsRow, rowsOf, sessionsOf, textOf, workEvents } from "./chat-sessions-activity-fixtures.test";
 
-test("a running reply keeps its words and its posts in order under its live line, and its turn's tasks after them", () => {
+test("a running reply keeps its steps, its words and its posts in the order they came (each run folded above the words after it), and its turn's tasks after them", () => {
   const messages = sessionsMessages().map((message) => message.id === "main-1" ? { ...message, status: "pending" as const, content: "" } : message);
   const sessions = sessionsOf(sessionsConversation({}, messages));
   const reply = messages.find((message) => message.id === "main-1")!;
@@ -27,11 +27,13 @@ test("a running reply keeps its words and its posts in order under its live line
   const root = renderSessionsRow(posted, sessions, { liveProgress: { participantLabel: "main", state: "running" as const, partialContent: content, activityEvents: events } } as Partial<Parameters<typeof ChatMessageItem>[0]>);
   const running = root.find((node) => node.props?.["data-testid"] === "chat-sessions-running");
   const order = running.findAll((node) => typeof node.type === "string" && (
-    node.props["data-testid"] === "chat-live-step" || node.props["data-testid"] === "chat-sessions-activity-row" || hasClass("chat-sessions-activity-words")(node) ||
+    node.props["data-testid"] === "chat-live-step" || node.props["data-testid"] === "chat-steps-fold" || node.props["data-testid"] === "chat-sessions-activity-row" || hasClass("chat-sessions-activity-words")(node) ||
     hasClass("chat-interim-post")(node) || node.props["data-testid"] === "chat-delegation-row"))
-    .map((node) => node.props["data-testid"] === "chat-live-step" ? `live:${textOf(node)}` : node.props["data-testid"] === "chat-sessions-activity-row" ? `row:${textOf(node)}`
+    .map((node) => node.props["data-testid"] === "chat-live-step" ? `live:${textOf(node)}` : node.props["data-testid"] === "chat-steps-fold" ? `fold:${textOf(node)}`
+      : node.props["data-testid"] === "chat-sessions-activity-row" ? `row:${textOf(node)}`
       : node.props["data-testid"] === "chat-delegation-row" ? "task" : hasClass("chat-interim-post")(node) ? `post:${textOf(node)}` : `words:${textOf(node)}`);
-  assert.deepEqual(order, ["live:npm test", "words:Checking the login form.", "post:Tests started.", "words:The form is fine.", "task", "task"]);
+  assert.deepEqual(order, ["fold:1 step", "words:Checking the login form.", "post:Tests started.", "fold:1 step", "words:The form is fine.", "task", "task"],
+    "words written after its newest step: no live line");
 });
 
 test("a finished reply of the sessions view folds the same rows into its Worked for; the classic view keeps its pill and its stream", () => {

@@ -123,6 +123,21 @@ button.live-step:focus-visible {
   padding-left: 14px;
 }
 
+/* A running reply drawn in the order it was made (liveOrder.js; the User,
+   2026-11-28): its words, each run of its steps folded into "N steps ›"
+   where it was made, the live line at the bottom under the latest words,
+   its notices and posts where they came. */
+.message-content[data-live-order="1"] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.message-content[data-live-order="1"] > .sessions-worked {
+  margin: 0;
+}
+
 /* The side panel's rows, the computer's anatomy (the User, 2026-11-22): the
    provider's glyph with a dot while it runs (fading in and out, the desktop's
    pulse; still for reduced motion) or waits for the User, none once it ended; the task on one

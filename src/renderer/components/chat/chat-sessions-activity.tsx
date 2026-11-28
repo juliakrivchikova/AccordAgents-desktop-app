@@ -1,7 +1,7 @@
-import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 
 import { MarkdownText } from "../content/markdown-text";
-import { splitLiveContentAtInterimPosts } from "../../../shared/interimPosts";
+import { chatLiveReplyPieces } from "../../../shared/liveReplyOrder";
 import {
   chatActivityEventsForSegment,
   chatInlineTranscriptBlocks,
@@ -14,21 +14,23 @@ import {
   ChatSessionsActivityRows, ChatSessionsCappedRows, ChatSessionsEarlierSteps, newestActivityBlocks, SESSIONS_ACTIVITY_ROWS_MAX
 } from "./chat-activity-rows";
 import { ChatInterimPostBlock } from "./chat-interim-posts";
-import { ChatLiveSteps, chatActivityNotices } from "./chat-live-steps";
+import { ChatLiveReplyPieces, ChatLiveSteps } from "./chat-live-steps";
 import { useStreamingElapsedSeconds } from "./chat-streaming";
 import { formatWorkedDuration } from "./chat-worked-row";
 
 /**
  * A reply's work in the sessions view, as T3 Code shows a turn in progress
  * (the User, 2026-11-21): a quiet "Working for 4s" over a hairline, then its
- * steps folded into one live line naming the step in progress, shimmering,
- * which opens to them all (ChatLiveSteps; the User, 2026-11-27). Each step
- * is a row there: an outline icon by its kind and what it is about in muted
- * text (the thinking, the search query, the command, the file). What the
- * member writes between its steps, what it posts during its turn and its
- * notices about the run stay in the reply. No status label, no "Thinking"
- * word, no boxed groups. Once the reply is done the same rows, with the
- * words between them, are what its "Worked for …" opens to.
+ * words and steps in the order they came, as Claude Code shows them (the
+ * User, 2026-11-28): each run of steps folded into "N steps ›" above the
+ * words that followed it, the newest run the live line at the bottom naming
+ * the step in progress, shimmering (ChatStepRun; the User, 2026-11-27).
+ * Opened, each step is a row: an outline icon by its kind and what it is
+ * about in muted text (the thinking, the search query, the command, the
+ * file). What it posts during its turn and its notices about the run stay
+ * where they came. No status label, no "Thinking" word, no boxed groups.
+ * Once the reply is done the same rows, with the words between them, are
+ * what its "Worked for …" opens to.
  *
  * A Claude Code member's reads, searches and commands are folded as its CLI
  * folds them (`foldSteps`, claudeStepFold.ts; the User, 2026-11-25): one line
@@ -128,10 +130,12 @@ export function sessionsReplyHasActivity(activityEvents: readonly ChatAgentActiv
 }
 
 /**
- * A running reply of the sessions view: the header, its one live step line,
- * then its words (with its notices about the run) and its posts where they
- * were made, then the turn's tasks (the member rows). A reply still queued
- * has no header: it has not started.
+ * A running reply of the sessions view: the header, then its words and its
+ * steps in the order they came (the User, 2026-11-28): each run of steps
+ * folded into "N steps ›" above the words that followed it, the newest run,
+ * with no words after it, the live line at the bottom (ChatStepRun); its
+ * notices about the run and its posts where they came; then the turn's tasks
+ * (the member rows). A reply still queued has no header: it has not started.
  */
 export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(props: {
   since?: string;
@@ -150,28 +154,19 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
   const events = props.activityEvents ?? NO_EVENTS;
   const status = props.statusLabel?.trim();
   const showStatus = Boolean(status) && events.length === 0 && !content.trim() && !/^(thinking|running)\b/i.test(status ?? "");
-  const split = useMemo(
-    () => props.posts.length > 0 ? splitLiveContentAtInterimPosts(content, events, props.posts) : undefined,
-    [content, events, props.posts]
-  );
+  const pieces = useMemo(() => chatLiveReplyPieces(content, events, props.posts), [content, events, props.posts]);
   return (
     <div className="chat-sessions-running" data-testid="chat-sessions-running" aria-live="polite">
       {props.since && <ChatSessionsWorkingHeader since={props.since} />}
       <div className="chat-sessions-activity">
-        <ChatLiveSteps events={events} fallback={showStatus ? status : undefined} foldSteps={props.foldSteps} />
-        {split ? (
-          <>
-            {split.parts.map((part) => (
-              <Fragment key={part.post.id}>
-                <ChatSessionsTranscript content={part.content} activityEvents={chatActivityNotices(part.activityEvents)} />
-                <ChatInterimPostBlock conversationId={props.conversationId} post={part.post} attachments={props.attachments} />
-              </Fragment>
-            ))}
-            <ChatSessionsTranscript content={split.tail.content} activityEvents={chatActivityNotices(split.tail.activityEvents)} />
-          </>
-        ) : (
-          <ChatSessionsTranscript content={content} activityEvents={chatActivityNotices(events)} />
-        )}
+        {showStatus && <ChatLiveSteps events={NO_EVENTS} fallback={status} />}
+        <ChatLiveReplyPieces
+          pieces={pieces}
+          foldSteps={props.foldSteps}
+          words={(text) => <div className="chat-sessions-activity-words"><MarkdownText content={text} /></div>}
+          notice={(event) => <ChatSessionsActivityRows events={[event]} />}
+          post={(post) => <ChatInterimPostBlock conversationId={props.conversationId} post={post} attachments={props.attachments} />}
+        />
         {props.tasks}
       </div>
     </div>

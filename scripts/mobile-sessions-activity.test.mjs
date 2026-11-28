@@ -9,7 +9,9 @@
  * (the composer's button is Stop). Live steps arrive with its progress. Once
  * done, its "Worked for …" opens to the same rows; a part of a turn her next
  * message joined folds them into "N steps". The classic view's running reply
- * has the same live line in place of "Thinking".
+ * has the same live line in place of "Thinking". Its words and steps come in
+ * the order they were made, the live line at the bottom (the User,
+ * 2026-11-28).
  *
  * Desktop Chrome, not the installed phone: supporting evidence for the phone
  * check, not a stand-in for it.
@@ -69,6 +71,19 @@ function messages() {
 
 const rowsOf = (selector) => `[...${selector}.querySelectorAll(".sessions-activity-row:not(.live-step)")].map((node) => [node.dataset.activityKind, node.textContent, node.classList.contains("is-current") ? "current" : ""])`;
 const stepRows = (selector) => `${selector}.querySelectorAll(".sessions-activity-row:not(.live-step)").length`;
+/** A row's own words: its text without the live line, the folded runs and the notices drawn among them (liveOrder.js). */
+const wordsOf = (selector) => `(() => { const content = ${selector}?.querySelector(".message-copy > .message-content:not(.message-interim-post)");
+  if (!content) return ""; const copy = content.cloneNode(true); copy.querySelectorAll(".live-steps, .live-steps-run, .sessions-activity").forEach((node) => node.remove());
+  return copy.textContent.trim(); })()`;
+/** A running reply's pieces top to bottom (liveOrder.js): its folded runs, words, live line, notices and posts. */
+const orderOf = (selector) => `[...${selector}.querySelector(".message-copy > .message-content:not(.message-interim-post)").children].map((node) => {
+  const line = node.querySelector(".live-step");
+  if (node.classList.contains("live-steps")) return "live:" + (line ? line.textContent + (line.getAttribute("aria-expanded") === "true" ? " open" : "") : "");
+  if (node.classList.contains("live-steps-run")) return "fold:" + node.querySelector(".sessions-worked-toggle").textContent + (node.classList.contains("is-open") ? " open" : "");
+  if (node.classList.contains("message-live-words")) return "words:" + node.textContent.trim();
+  if (node.classList.contains("message-interim-post")) return "post:" + node.textContent.trim();
+  if (node.classList.contains("sessions-activity")) return "notice:" + node.textContent.trim();
+  return "?" + node.className; })`;
 const liveLineOf = (selector) => `(() => { const line = ${selector}.querySelector(".live-step");
   return line ? [line.dataset.activityKind, line.textContent, line.classList.contains("is-current") ? "current" : "", line.getAttribute("aria-expanded")] : []; })()`;
 
@@ -133,7 +148,7 @@ test("a running reply on the phone: Working for, one shimmering live line naming
   assert.equal(await app.evaluate(stepRows(row("r1"))), 0, "no row per step");
   const live = await app.evaluate(`(() => { const node = ${row("r1")};
     const current = node.querySelector(".live-step .sessions-activity-text");
-    return { kept: node.__kept === true, words: node.querySelector(".message-copy > .message-content:not(.message-interim-post)").textContent.trim(),
+    return { kept: node.__kept === true, words: ${wordsOf("node")},
       icon: node.querySelectorAll(".live-step svg.sessions-activity-icon").length, shimmer: getComputedStyle(current).animationName,
       groups: node.querySelectorAll(".chat-inline-activity-group, .thinking-label").length }; })()`);
   assert.deepEqual(live, { kept: true, words: "", icon: 1, shimmer: "thinking-transfusion", groups: 0 },
@@ -157,7 +172,7 @@ test("a running reply on the phone: Working for, one shimmering live line naming
   await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length === 0 && Boolean(${row("r1")}?.querySelector(".live-step"))`, "the classic timeline's live line");
   const classic = await app.evaluate(`(() => { const node = ${row("r1")};
     return { line: node.querySelector(".live-step").textContent, thinking: node.querySelectorAll(".thinking-label").length,
-      words: node.querySelector(".message-copy > .message-content:not(.message-interim-post)").textContent.trim(),
+      words: ${wordsOf("node")},
       status: node.querySelector(".message-status").textContent }; })()`);
   assert.deepEqual(classic, { line: "Running npm run build", thinking: 0, words: "", status: "Running" }, "the line says what it is doing, once");
   await app.evaluate(`${row("r1")}.querySelector(".live-step").click()`);
@@ -169,7 +184,7 @@ test("a running reply on the phone: Working for, one shimmering live line naming
   // reply's words as well, not even until the next live copy.
   await app.evaluate(`(() => { window.__doubled = false; const node = ${row("r1")};
     window.__sampler = setInterval(() => { const words = node.isConnected ? node : ${row("r1")};
-      const text = words?.querySelector(".message-copy > .message-content:not(.message-interim-post)")?.textContent || "";
+      const text = ${wordsOf("words")};
       if (text.includes("npm run build")) window.__doubled = true; }, 25); })()`);
   await hub.addMessages("conv-work", [{ id: "u-aside", role: "user", content: "Noted.", status: "done", createdAt: at(0.1), metadata: { deliveryTargets: [] } }]);
   await app.waitFor(`Boolean(${row("u-aside")})`, "the chat's page with the change");
@@ -240,6 +255,71 @@ test("a running reply on the phone: Working for, one shimmering live line naming
   await app.evaluate(`${row("r4")}.querySelector(".sessions-worked-toggle").click()`);
   await app.waitFor(`${row("r4")}.querySelectorAll(".sessions-activity-row").length === 6`, "a tap opens its steps");
   assert.equal(await app.evaluate(`${row("r4")}.querySelectorAll(".sessions-delegation").length`), 1, "its task still there");
+});
+
+test("a running reply's words and steps on the phone in the order they came, in either view: each run folded above the words after it, the live line at the bottom, posts where they were made", { timeout: 240_000 }, async (t) => {
+  const hub = await startMobileHub();
+  const site = await serveMobileShell({ port: 8405, hubOrigins: [hub.base] });
+  const profile = await tempProfile("aa-mobile-sessions-order-");
+  const chrome = launchChrome({ port: 9555, profile, url: `${site.origin}/` });
+  let app;
+  t.after(async () => {
+    app?.close();
+    chrome.kill("SIGKILL");
+    await site.close();
+    await hub.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+  const FIRST = "I ran the tests.";
+  const TEXT = `${FIRST}\n\nThe file is fine.`;
+  const at0 = (n, kind, label, detail, offset) => ({ ...step(n, kind, label, detail), afterContentLength: offset });
+  const TURN = [at0(41, "command", "Running npm test", "npm test", 0), at0(42, "tool", "Reading file", "src/a.ts", FIRST.length),
+    at0(43, "command", "Running npm run build", "npm run build", TEXT.length)];
+  const post = { id: "post-1", content: "Build started.", createdAt: at(0.1), afterContentLength: TEXT.length, afterActivitySequence: 43 };
+  await hub.createChat("conv-order", {
+    title: "Order", participants: [CODEX_MAIN], createdAt: at(31),
+    metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" },
+    messages: [{ id: "u1", role: "user", content: "Fix the login page", status: "done", createdAt: at(1), metadata: { deliveryTargets: [MAIN.id] } }, running()]
+  });
+  app = await attachApp({ port: 9555 });
+  await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
+  await openChat(app, "conv-order");
+  await app.waitFor(`Boolean(${row("r1")}?.querySelector(".sessions-working"))`, "the running reply");
+
+  await hub.progress("conv-order", "run-main", TEXT, { participantLabel: "@main", agentProgress: { activityEvents: TURN } });
+  await app.waitFor(`Boolean(${row("r1")}.querySelector(".message-content .live-step"))`, "the live line among the words");
+  assert.deepEqual(await app.evaluate(orderOf(row("r1"))), ["fold:1 step", `words:${FIRST}`, "fold:1 step", "words:The file is fine.", "live:Running npm run build"],
+    "step, words, step, words, step: each run folded above the words after it, the step in progress last");
+  const looks = await app.evaluate(`(() => { const node = ${row("r1")}; const text = node.querySelector(".live-step .sessions-activity-text");
+    return { shimmer: getComputedStyle(text).animationName, head: node.querySelectorAll(".sessions-working .live-step").length,
+      above: node.querySelector(".sessions-working").compareDocumentPosition(node.querySelector(".message-live-words")) & Node.DOCUMENT_POSITION_FOLLOWING ? "words under the head" : "?" }; })()`);
+  assert.deepEqual(looks, { shimmer: "thinking-transfusion", head: 0, above: "words under the head" }, "it shimmers; nothing of it is left in the head");
+  // A tap on a fold opens its rows; on the live line, its run.
+  await app.evaluate(`${row("r1")}.querySelector(".live-steps-run .sessions-worked-toggle").click()`);
+  await app.waitFor(`${row("r1")}.querySelector(".live-steps-run.is-open") !== null`, "the first fold open");
+  assert.deepEqual(await app.evaluate(rowsOf(`${row("r1")}.querySelector(".live-steps-run")`)), [["shell", "Running npm test", ""]]);
+  await app.evaluate(`${row("r1")}.querySelector(".live-step").click()`);
+  await app.waitFor(`${row("r1")}.querySelector(".live-step").getAttribute("aria-expanded") === "true"`, "the live line open");
+
+  // Its post comes after the step it was made after; words after the newest
+  // step: no live line, the run that was live keeps its place, still open.
+  await hub.updateMessages("conv-order", [running({ metadata: { interimPosts: [post] } })]);
+  await hub.progress("conv-order", "run-main", `${TEXT}\n\nThe build passed.`, { participantLabel: "@main", agentProgress: { activityEvents: TURN } });
+  await app.waitFor(`${row("r1")}.querySelector(".message-content .live-step") === null && ${row("r1")}.innerText.includes("The build passed.") && ${row("r1")}.innerText.includes("Build started.")`, "words after the newest step");
+  assert.deepEqual(await app.evaluate(orderOf(row("r1"))),
+    ["fold:1 step open", `words:${FIRST}`, "fold:1 step", "words:The file is fine.", "fold:1 step open", "post:Build started.", "words:The build passed."]);
+  assert.equal(await app.evaluate(`${row("r1")}.querySelectorAll(".message-interim-posts").length`), 0, "the post once, in its place");
+
+  // The classic view draws the same order.
+  await hub.progress("conv-order", "run-main", TEXT, { participantLabel: "@main", agentProgress: { activityEvents: TURN } });
+  await app.evaluate(`document.getElementById("chat-members-toggle").click()`);
+  await app.waitFor(`Boolean(document.querySelector('#chat-title-menu [data-title-view="classic"]'))`, "the title's menu");
+  await app.evaluate(`document.querySelector('#chat-title-menu [data-title-view="classic"]').click()`);
+  await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length === 0 && Boolean(${row("r1")}?.querySelector(".message-content .live-step"))`, "the classic timeline");
+  assert.deepEqual(await app.evaluate(orderOf(row("r1"))),
+    ["fold:1 step open", `words:${FIRST}`, "fold:1 step", "words:The file is fine.", "live:Running npm run build open", "post:Build started."]);
+  assert.deepEqual(await app.evaluate(`[${row("r1")}.querySelectorAll(".message-copy > .live-steps, .thinking-label").length, ${row("r1")}.querySelector(".message-status").textContent]`),
+    [0, "Running"], "no line of its own above the words, no Thinking");
 });
 
 async function waitForOp(hub, matches, timeoutMs = 15_000) {
