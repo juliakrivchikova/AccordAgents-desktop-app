@@ -1316,10 +1316,11 @@ the phone alike, and that the member's mode then follows the CLI.
   looks again), not while one of them runs, then with one trigger listing
   each task and how it ended (a lone task too, a stopped one as "stopped by
   User"; its row in the sessions view says "Stopped", muted), and the other tasks' replies read as untrusted
-  context (`extraPromptContextMessageIds`), each cut to 12,000 characters
+  context (`extraPromptContextMessageIds`), each its whole turn's text
+  (`chatMessageTurnText`), cut from its start to 12,000 characters
   and all to 60,000, a cut one naming its message for
-  `app_chat_read_messages` (`cappedTaskReplyRecords`; Antigravity takes
-  its prompt on the command line); every batch gets the same
+  `app_chat_read_messages` with `detail: "turn"` (`cappedTaskReplyRecords`;
+  Antigravity takes its prompt on the command line); every batch gets the same
   `autoResumeMessageId`. A task a restart ended
   (`markOrphanedParticipantRequestInterrupted`) makes the app look at its
   turn's tasks again; when the restart ended all of them the main session is

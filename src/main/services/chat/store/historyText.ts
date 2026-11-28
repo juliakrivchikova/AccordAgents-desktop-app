@@ -2,7 +2,7 @@ import { firstTextLine } from "../../../../shared/mainSessionView";
 import path from "node:path";
 import { userDataPath } from "../../../platform";
 import type { ChatMessage, Conversation } from "../../../../shared/types";
-import { chatInterimPostsOf, chatMessageMemberText } from "../../../../shared/interimPosts";
+import { chatInterimPostsOf, chatMessageMemberText, chatMessageTurnText } from "../../../../shared/interimPosts";
 import { APP_CHAT_READ_ATTACHMENT_TOOL } from "../../appMcp";
 import { chatImageAttachmentForTool, formatBytes, imageAttachments } from "../attachments/imageRecords";
 import { chatSkillMentions, repoFileMentions } from "../choices/mentions";
@@ -100,7 +100,85 @@ function imageAttachmentsMarkdown(message: ChatMessage): string {
   ].join("\n");
 }
 
-export function chatMessageForTool(message: ChatMessage, sequence: number): Record<string, unknown> {
+/** How much of a message app_chat_read_messages gives: `text` (the
+ *  default) its words and what a member acts on, `turn` a member reply's
+ *  whole turn's text as well, `full` everything stored with it, the turn's
+ *  steps included (often 50-150 KB for one long reply). */
+export type ChatMessageToolDetail = "text" | "turn" | "full";
+
+export function chatMessageForTool(message: ChatMessage, sequence: number, detail: ChatMessageToolDetail = "text"): Record<string, unknown> {
+  return detail === "full" ? chatMessageForToolFull(message, sequence) : chatMessageTextForTool(message, sequence, detail === "turn");
+}
+
+/** A message as a member reads it, at about the weight of its words: who
+ *  wrote it, when, where it sits, its text (posts, then its final text),
+ *  its reactions, pictures and mentions, and a request's or a choice's
+ *  state. A member reply's whole turn's text (turnText) is given when
+ *  asked for; turnTextChars says how long it is when it is longer. */
+function chatMessageTextForTool(message: ChatMessage, sequence: number, withTurnText: boolean): Record<string, unknown> {
+  const metadata = message.metadata;
+  const content = chatMessageMemberText(message);
+  const turnText = message.role === "participant" ? chatMessageTurnText(message) : content;
+  const longerTurn = turnText.trim().length > content.trim().length;
+  const attachments = imageAttachments(message);
+  const skills = chatSkillMentions(message);
+  const files = repoFileMentions(message);
+  const request = metadata?.participantRequest;
+  const choice = metadata?.pendingChoice;
+  return {
+    sequence,
+    id: message.id,
+    role: message.role,
+    author: messageAuthor(message),
+    ...(message.participantId ? { participantId: message.participantId } : {}),
+    createdAt: message.createdAt,
+    status: message.status,
+    ...(metadata?.threadId ? { threadId: metadata.threadId } : {}),
+    ...(metadata?.parentMessageId ? { parentMessageId: metadata.parentMessageId } : {}),
+    ...(metadata?.chatThreadRootId ? { chatThreadRootId: metadata.chatThreadRootId } : {}),
+    ...(metadata?.sourceMessageId ? { sourceMessageId: metadata.sourceMessageId } : {}),
+    content,
+    ...(longerTurn ? (withTurnText ? { turnText } : { turnTextChars: turnText.trim().length }) : {}),
+    ...(metadata?.reactions && Object.keys(metadata.reactions).length > 0 ? { reactions: metadata.reactions } : {}),
+    ...(attachments.length > 0
+      ? { imageAttachments: attachments.map((attachment) => ({ ...chatImageAttachmentForTool(attachment), readTool: APP_CHAT_READ_ATTACHMENT_TOOL, readArguments: { attachmentId: attachment.id } })) }
+      : {}),
+    ...(skills.length > 0 ? { skillMentions: skills.map((mention) => mention.displayName) } : {}),
+    ...(files.length > 0 ? { repoFileMentions: files.map((mention) => mention.path) } : {}),
+    ...(request
+      ? {
+          participantRequest: {
+            id: request.id,
+            requester: `@${request.requesterHandle}`,
+            status: request.status,
+            items: request.items.map((item) => ({
+              target: `@${item.targetHandle}`,
+              status: item.status,
+              ...(item.replyMessageId ? { replyMessageId: item.replyMessageId } : {}),
+              ...(item.answeredWith?.replyMessageId ? { answeredWithReplyMessageId: item.answeredWith.replyMessageId } : {}),
+              ...(item.earlierReplyMessageIds?.length ? { earlierReplyMessageIds: item.earlierReplyMessageIds } : {}),
+              ...(item.error ? { error: item.error } : {})
+            }))
+          }
+        }
+      : {}),
+    ...(choice
+      ? {
+          choice: {
+            id: choice.id,
+            title: choice.title,
+            question: choice.question,
+            options: choice.options.map((option) => ({ id: option.id, label: option.label })),
+            status: choice.status,
+            ...(choice.selectedOptionId ? { selectedOptionId: choice.selectedOptionId } : {}),
+            ...(choice.customAnswer ? { customAnswer: choice.customAnswer } : {})
+          }
+        }
+      : {})
+  };
+}
+
+function chatMessageForToolFull(message: ChatMessage, sequence: number): Record<string, unknown> {
   const attachments = imageAttachments(message);
   const interimPosts = chatInterimPostsOf(message);
   const metadata = message.metadata
