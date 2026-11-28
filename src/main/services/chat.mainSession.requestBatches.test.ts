@@ -154,6 +154,46 @@ test("after a restart, a request is still resumed when the requester's only late
   assert.equal(resumeLines(storage.current, "request-2").length, 1, "the other request is not resumed again");
 });
 
+test("after a restart, a request is still resumed when that other resume asked again and was resumed with that answer", async () => {
+  const conversation = chatWithResumedSibling();
+  const resumeReply = conversation.messages.find((message) => message.id === "sibling-resume-reply")!;
+  const later = new Date(Date.parse(resumeReply.createdAt) + 60_000).toISOString();
+  const nested: ChatParticipantRequestBatch = {
+    ...batchOf(conversation.messages.find((message) => message.id === "request-2")!),
+    id: "batch-3", autoResumeMessageId: "nested-resume-reply", triggerMessageId: "sibling-resume-line", requesterTurnSegmentId: "turn-resume-2",
+    items: [{ targetParticipantId: "helper-id", targetHandle: "helper", prompt: "Follow-up.", status: "answered", createdAt: later, updatedAt: later, replyMessageId: "nested-reply" }]
+  };
+  conversation.messages.push(
+    { id: "request-3", role: "participant", participantId: "main-id", participantLabel: "@main", content: "@helper Follow-up.", createdAt: resumeReply.createdAt, status: "done",
+      metadata: { sourceMessageId: "sibling-resume-line", participantRequest: nested } } as ChatMessage,
+    { id: "nested-resume-line", role: "system", content: "Auto-resumed @main after member request.", createdAt: later, status: "done",
+      metadata: { sourceMessageId: "request-3", parentMessageId: "request-3" } } as ChatMessage,
+    { id: "nested-resume-reply", role: "participant", participantId: "main-id", participantLabel: "@main", content: "Got the follow-up.", createdAt: later, status: "done",
+      metadata: { sourceMessageId: "nested-resume-line", turnSegmentId: "turn-resume-3", runId: "run-resume-3" } } as ChatMessage
+  );
+  const { service, storage, runs } = testService({ conversation });
+  await chatParts(service).store.requireChat("conversation-1");
+  await waitFor(() => Boolean(batchOf(storage.current.messages.find((message: ChatMessage) => message.id === "request-1")!).autoResumeMessageId));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(resumesOf(runs, "main-id").length, 1);
+});
+
+test("after a restart, another request the asking turn made after this one ended is not the requester going on", async () => {
+  const conversation = quitRequestChat("interrupted");
+  const first = conversation.messages.find((message) => message.id === "request-1")!;
+  const later = new Date(Date.parse(first.createdAt) + 60_000).toISOString();
+  conversation.messages.push({ id: "request-2", role: "participant", participantId: "main-id", participantLabel: "@main", content: "@helper Quick check.", createdAt: later, status: "done",
+    metadata: { sourceMessageId: "user-message", threadId: "user-message", participantRequest: {
+      ...batchOf(first), id: "batch-2", resumeRequester: false, completedInToolCall: true, status: "completed", createdAt: later, updatedAt: later,
+      items: [{ targetParticipantId: "helper-id", targetHandle: "helper", prompt: "Quick check.", status: "answered", createdAt: later, updatedAt: later }]
+    } } } as ChatMessage);
+  const { service, storage, runs } = testService({ conversation });
+  await chatParts(service).store.requireChat("conversation-1");
+  await waitFor(() => Boolean(batchOf(storage.current.messages.find((message: ChatMessage) => message.id === "request-1")!).autoResumeMessageId));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(resumesOf(runs, "main-id").length, 1);
+});
+
 test("after a restart, a request is not resumed when the requester went on in a turn of its own after it ended", async () => {
   const conversation = chatWithResumedSibling();
   const later = conversation.messages.find((message) => message.id === "sibling-resume-reply")!.createdAt;

@@ -89,9 +89,10 @@ never skip independent draft submission.
    Each participant must save and submit one proposal whose only explicit reader
    is you. Keep the default `resumeRequester: true`: the call returns at once
    and their replies come back in a fresh turn. Do not wait for their replies:
-   go straight to Step 5 in this same turn. A turn can hold only one open request,
-   so with more than four participants request the first four now and the rest
-   when their replies bring you back.
+   go straight to Step 5 in this same turn. One call asks at most four
+   participants, so with more than four make a second call for the rest in this
+   same turn (a turn may make up to four calls); each call's replies come back
+   in a fresh turn of their own.
 5. **Submit your facilitator draft in the same turn.** As soon as the request
    call returns, whatever its status, formulate your own concrete independent
    resolution while the participants write theirs.

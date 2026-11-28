@@ -63,8 +63,9 @@ Call `app_chat_request_participants`:
 ```
 
 Use the handle with or without `@`. For multiple independent targets, include
-one request item per target in a single call: a turn can hold only one open
-request. Do not include yourself as a target.
+one request item per target in a single call (at most four). A turn may make
+up to four calls, also while earlier ones still wait; each call's replies come
+back in a fresh turn of their own. Do not include yourself as a target.
 
 ## After the tool returns
 

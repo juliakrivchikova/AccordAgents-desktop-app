@@ -134,7 +134,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   all, never two for one). Only the per-turn count (4 calls) and the chat's
   rate limit hold (`participantRequestLimitError`). After a restart, the
   requester's resume with the answers to another request of the same asking
-  turn does not count as it going on (`RequestRecovery.siblingResumeTurns`):
+  turn (and what that resume asked in turn), and another request message of
+  that turn, do not count as it going on (`RequestRecovery.siblingResumeTurns`):
   a request a restart left unanswered still resumes it. The same code runs on
   this computer and on a cloud machine.
 - **A request can reach a busy member now** (the User, 2026-11-27):
