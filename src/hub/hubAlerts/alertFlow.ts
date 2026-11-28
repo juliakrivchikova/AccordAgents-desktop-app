@@ -6,12 +6,14 @@ import {
   type UrgentAlertRaised, type UrgentAlertView
 } from "../../shared/urgentAlerts";
 import { AlertChannelError } from "../alertChannels";
+import { urgentAlertCardMessageId } from "../../main/services/urgentAlertCardIds";
 import { chatViewFor, isChatViewMode } from "../../shared/mainSession";
 import { sessionsMemberTitle, titleTaskByMember } from "../../shared/mainSessionView";
 import { homeDeviceId } from "../hubOps";
 import { scopeCovers } from "../hubPhoneState";
 import { failure, messageOf, quote } from "./alertText";
 import { ACKNOWLEDGEABLE } from "./constants";
+import { AlertCardRefused } from "./alertRecords";
 import type { AlertRecord } from "./types";
 import type { HubAlertModules } from "./modules";
 import type { HubAlertDependencies } from "./dependencies";
@@ -88,6 +90,9 @@ export class AlertFlow {
         case "close":
           if (device.role === "machine") return failure("access_denied", "Only the User closes an alert.");
           return await this.closeAlert(device, request.alertId);
+        case "phone.call-from":
+          if (device.role === "machine") return failure("access_denied", "A machine does not read alert settings.");
+          return { ok: true, value: await this.alerts.alertSettings.callFrom() };
         default:
           if (device.role !== "owner") return failure("access_denied", "Only the computer that set up this server changes alert settings.");
           return await this.alerts.alertSettings.settingsAction(request);
@@ -128,7 +133,10 @@ export class AlertFlow {
           ...(dueAt !== undefined ? { callAt: new Date(dueAt).toISOString() } : {})
         },
         conversationId: request.conversationId,
-        messageId: randomUUID(),
+        // The same id the raising device gives the card it may have put up
+        // itself while this server could not be reached: this card takes
+        // its place there.
+        messageId: urgentAlertCardMessageId(request.conversationId, member.participant.id, request.requestId),
         participantId: member.participant.id,
         requester: `@${member.participant.handle}`,
         ...(member.announcedAs !== undefined ? { announcedAs: member.announcedAs } : {}),
@@ -145,11 +153,14 @@ export class AlertFlow {
       } catch (error) {
         // No card, no alert: the member's retry (same request id) raises it again.
         await this.alerts.alertRecords.storage().runSql(`delete from urgent_alerts where id = ${quote(id)};`).catch(() => undefined);
+        // Refused by the chat (not a failure of this server): said as such.
+        if (error instanceof AlertCardRefused) return { refused: error.message };
         throw error;
       }
       this.deps.log("hub.alert.raised", { alertId: id, conversationId: record.conversationId, participantId: record.participantId, telegram, phone });
       return { record, fresh: true };
     });
+    if ("refused" in raised) return failure("access_denied", `The chat did not take the alert's card: ${raised.refused}`);
     if (raised.fresh) {
       void this.alerts.telegramAlerts.deliverTelegram(raised.record.view.id).catch((error: unknown) => this.deps.log("hub.alert.telegram.error", { alertId: raised.record.view.id, message: messageOf(error) }));
       this.reschedule();

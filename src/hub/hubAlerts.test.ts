@@ -17,6 +17,7 @@ import { spokenAlert, twilioSignature } from "./alertChannels";
 import { callTwiml } from "./hubAlerts";
 import { HUB_SERVER_WRITER } from "./hubOps";
 import { composeHub } from "./main";
+import { urgentAlertCardMessageId } from "../main/services/urgentAlertCardIds";
 
 type Identity = ReturnType<typeof createDeviceIdentity>;
 
@@ -285,6 +286,19 @@ test("with nothing connected an alert stays a card in the chat, written by the s
   assert.equal(written.body.results[0].status, "accepted");
   const stored = (await h.storage.getConversation("chat-1"))?.messages.find((item) => item.id === "fake-alert");
   assert.equal(stored?.metadata?.urgentAlert, undefined);
+});
+
+test("an alert's card carries the id the raising device gives the card it may have put up itself, and a retry finds the same alert", async (t) => {
+  const h = await hub(t);
+  await seedChat(h);
+  const request = { action: "raise" as const, conversationId: "chat-1", participantId: member.id, text: "Production is down", requestId: "req-same" };
+  const first = await h.alerts<UrgentAlertRaised>(h.owner, request);
+  const again = await h.alerts<UrgentAlertRaised>(h.owner, request);
+  assert.equal(first.value?.messageId, urgentAlertCardMessageId("chat-1", member.id, "req-same"));
+  assert.deepEqual(again.value, first.value, "the same request is the same alert");
+  const cards = (await h.storage.getConversation("chat-1"))!.messages.filter((message) => message.metadata?.urgentAlert);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].id, first.value?.messageId);
 });
 
 test("Telegram connects by Start and the test button; an alert's Got it ends it before any call", async (t) => {
@@ -947,4 +961,33 @@ test("in a chat shown in the sessions view Telegram and the call name a member b
   const later = await raise(h, h.owner, "Deploy failed again.");
   const laterText = await until(() => h.world.sent.find((item) => item.buttons.includes(`ack:${later.value!.alertId}`)), "the classic chat's alert in Telegram");
   assert.match(laterText.text, /^🔴 Urgent alert · @taylor · Deploy monitoring/);
+});
+
+test("a paired phone reads only the number calls come from; a machine or a stranger reads nothing", async (t) => {
+  const h = await hub(t, { publicUrl: true });
+  const token = randomBytes(32).toString("base64url");
+  const invite: HubPhoneInvite = {
+    version: 1, inviteId: `invite-${randomBytes(8).toString("hex")}`, hubId: "hub-alerts-test", issuerDeviceId: h.owner.originId,
+    tokenHash: sha256Hex(token), scope: { scope: "device" }, name: "Phone", issuedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 600_000).toISOString()
+  };
+  assert.equal((await h.call(h.owner, "PUT", "/v1/phone-invites", { invite, signature: signHubText(h.owner, hubPhoneInviteSigningText(invite)) })).status, 200);
+  const identity = await createHubDeviceIdentity();
+  await enrollHubPhone({ hubUrl: h.base, hubId: "hub-alerts-test", token, identity, name: "iPhone" });
+  const phone = createHubDeviceClient({ hubUrl: h.base, identity: async () => identity });
+  const read = () => phone.postJson<{ ok: boolean; value?: unknown; error?: { code: string } }>("/v3/alerts", { action: "phone.call-from" });
+  assert.deepEqual(await read(), { ok: true, value: {} });
+  await connectPhone(h);
+  assert.deepEqual(await read(), { ok: true, value: { from: "+14155550134" } });
+  assert.deepEqual(await h.alerts(h.owner, { action: "phone.call-from" }), { ok: true, value: { from: "+14155550134" } });
+  // The rest of the settings stay the computer's.
+  assert.equal((await phone.postJson<{ ok: boolean; error?: { code: string } }>("/v3/alerts", { action: "settings" })).error?.code, "access_denied");
+  const machine = createDeviceIdentity(new Date().toISOString());
+  await h.call(h.owner, "PUT", "/v1/roster", { devices: [
+    { deviceId: h.owner.originId, publicKeyDerBase64: h.owner.publicKeyDerBase64, role: "desktop", name: "Mac" },
+    { deviceId: machine.originId, publicKeyDerBase64: machine.publicKeyDerBase64, role: "machine", name: "Cloud box", machineId: "m-1" }
+  ] });
+  assert.equal((await h.alerts(machine, { action: "phone.call-from" })).error?.code, "access_denied");
+  const stranger = await fetch(`${h.base}/v3/alerts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "phone.call-from" }) });
+  assert.ok(stranger.status >= 400 && stranger.status < 500);
+  assert.doesNotMatch(await stranger.text(), /14155550134/);
 });

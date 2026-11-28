@@ -176,7 +176,6 @@ const bridge: AppBridge = {
   },
   fileEditsFlushed: (requestId) => ipcRenderer.send("files:flush-done", requestId),
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
-  setChatShowMemberActions: (shown: boolean) => ipcRenderer.invoke("settings:set-chat-show-member-actions", shown),
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
   dismissCrashReportsNotice: () => ipcRenderer.invoke("settings:dismiss-crash-reports-notice"),
   crashReportsActive: process.argv.includes(CRASH_REPORTS_ACTIVE_ARG),
@@ -317,6 +316,8 @@ const bridge: AppBridge = {
   revokePhoneInvite: (request: { inviteId: string }) => ipcRenderer.invoke("mobile:revoke-phone-invite", request),
   getHubSetupState: () => ipcRenderer.invoke("hub:setup-state"),
   urgentAlertRequest: (request) => ipcRenderer.invoke("alerts:request", request),
+  openAlertCallContact: () => ipcRenderer.invoke("alerts:open-call-contact"),
+  saveAlertCallLogo: () => ipcRenderer.invoke("alerts:save-call-logo"),
   getHubSetupCommand: (request: HubSetupCommandRequest) => ipcRenderer.invoke("hub:setup-command", request),
   installHub: (request: HubInstallRequest) => ipcRenderer.invoke("hub:install", request),
   onHubSetupProgress: (callback: (state: HubSetupState) => void) => {

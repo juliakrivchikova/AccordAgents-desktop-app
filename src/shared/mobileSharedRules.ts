@@ -55,21 +55,22 @@ export {
 // An urgent alert's card: its status band, its folded line and whether it
 // still waits for Got it, worded once for the desktop's card and the phone's.
 export {
-  HUB_ALERTS_PATH, urgentAlertAwaitsGotIt, urgentAlertCountdown, urgentAlertFailureText, urgentAlertOutcome, urgentAlertStatus
+  HUB_ALERTS_PATH, urgentAlertAlarming, urgentAlertAwaitsGotIt, urgentAlertCountdown, urgentAlertFailureText, urgentAlertOutcome, urgentAlertStatus
 } from "./urgentAlerts";
 // The main session and the chat's two views (docs/main-session.md): which
 // view a chat opens in, where each message lives in the sessions view, the
 // task cards and the members list, by the desktop's own rules.
 export {
   MAIN_SESSION_ROLE_ID, buildSessionsViewIndex, canSwitchChatView, chatViewFor, isChatViewMode, isMainSessionTaskMessage, isSessionsHiddenTurnFinishedNote,
-  mainSessionMemberOf, mainSessionParticipantId, mainTimelineMessages, memberSessionMessages, sessionsCompactionLineWords, sessionsFormerMembers,
+  mainSessionMemberOf, mainSessionParticipantId, mainTimelineMessages, memberSessionMessages, sessionsAnsweredMemberOf, sessionsCompactionLineWords, sessionsFormerMembers,
   sessionsTaskPlacement, sessionsViewLane, withoutLeadingMention
 } from "./mainSession";
 export {
   SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, firstTextLine, isMainSessionDelegationRosterCard, isMemberWorking, latestTaskByMember, memberRunningSince,
   openMemberCardMessages, sessionsDelegationSummary, sessionsFormerMemberStatus, sessionsMemberActivity, sessionsMemberDetail, sessionsMemberRows,
   sessionsMemberStatus, sessionsMemberTitle, sessionsMembersWaitingForUser, sessionsMembersWaitingSince, sessionsRunningCount, sessionsTaskEntries, titleTaskByMember,
-  sessionsCompactDuration, sessionsTaskDurationMs, sessionsTaskGroupLabel, sessionsTaskReplyLine, sessionsTaskRunningSince, sessionsTaskStatus
+  sessionsCompactDuration, sessionsTaskDurationMs, sessionsTaskGroupLabel, sessionsTaskReplyLine, sessionsTaskRunningSince, sessionsTaskStatus,
+  SESSIONS_REPLIED_SUMMARY, sessionsReplyEntry
 } from "./mainSessionView";
 // The User's messages a member has not taken yet, by the desktop's rule.
 export { isWaitingReply, waitingMessages } from "./waitingMessages";
@@ -89,3 +90,9 @@ export {
 // sessions-view chat shows it: no handles, a member by its task, the main
 // session by nothing; by the desktop's rule.
 export { sessionsMentionText, sessionsViewLabel, sessionsViewNames, sessionsViewReplyText, sessionsViewSummaryText, sessionsViewText } from "./sessionsViewText";
+// Alert calls in the phone's Settings: the same contact card and logo as
+// Add to contacts on the computer.
+export {
+  ALERT_CALL_CONTACT_FILE_NAME, ALERT_CALL_CONTACT_MIME, ALERT_CALL_CONTACT_PHONE_HINT, ALERT_CALL_LOGO_FILE_NAME, alertCallContactCard
+} from "./alertCallContact";
+export { ALERT_CALL_CONTACT_PHOTO_JPEG_BASE64 } from "./alertCallContactPhoto";

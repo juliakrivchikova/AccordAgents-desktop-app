@@ -82,6 +82,20 @@ workflow in the running Electron app or installed PWA with the relevant services
 Report which checks ran and any verification gaps. When a change grows a payload,
 check its size on representative data and the limits at its destination.
 
+Every change is verified end to end and reviewed before it ships. Whoever
+pushes a commit without either says so in its message with these exact trailer
+lines (one or both):
+
+    QA: not verified end to end
+    Review: not reviewed
+
+Whoever releases finds those commits (`git log <last released tag>..HEAD
+--grep='^QA: not verified end to end' --grep='^Review: not reviewed'`) and does
+what each one lacks, small ones included: reviews its diff, and checks it in the
+running Electron app (and the installed PWA for phone changes) built from the
+commit being released. Five focused fixes pushed without QA get five end-to-end
+checks from the releaser. The `release-beta` skill lists the steps.
+
 ## Commit & Pull Request Guidelines
 
 Existing commits use short, imperative summaries such as `Add Makefile for app commands` and `Compare selected branches in diff mode`. Follow that style: describe the user-visible or technical change in one sentence.
