@@ -87,10 +87,15 @@ export class ProjectFolders {
     return undefined;
   }
 
-  /** Whether a folder under `dir` has the name tail `encoded`. */
+  /** Whether a folder under `dir` has the name tail `encoded` (a folder
+   *  that is not there holds nothing; any other failure is thrown). */
   private async holds(dir: string, encoded: string, depth: number): Promise<boolean> {
     if (depth >= WITHIN_MAX_DEPTH) return false;
-    for (const child of await this.subfolders(dir).catch(() => [] as string[])) {
+    const children = await this.subfolders(dir).catch((error: NodeJS.ErrnoException) => {
+      if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return [] as string[];
+      throw error;
+    });
+    for (const child of children) {
       const name = child.replace(/[^a-zA-Z0-9]/g, "-");
       if (!name) continue;
       if (encoded === name) return true;

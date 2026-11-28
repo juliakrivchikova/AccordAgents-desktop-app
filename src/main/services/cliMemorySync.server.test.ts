@@ -512,19 +512,32 @@ for (const serverMove of [false, true]) test(`a Claude folder inside a project f
     .notes.map((item) => item.title).sort();
   assert.deepEqual(await titles(CHAT_A), ["Edited one", "Present a plan before making code changes", "User profile and interests"]);
   assert.deepEqual(await titles(CHAT_C), ["Edited one"]);
-  // The folder gone from disk while the app runs: its entries stay where they
-  // were found, not sent again as global ones.
-  const gone = { ...disk };
-  for (const key of Object.keys(disk)) delete disk[key];
-  after.projectsChanged();
-  assert.equal((await after.syncNow()).sent, 0);
-  Object.assign(disk, gone);
+  // A look at the disk that fails (not answering): its entries stay where
+  // they were found, not sent again as of no project.
+  const failing = { on: false };
+  const flaky = new ProjectFolders(async () => undefined, Date.now, async (dir) => {
+    if (failing.on) throw Object.assign(new Error("EIO: i/o error"), { code: "EIO" });
+    return disk[dir] ?? [];
+  });
+  const running = desktopSync({ serverId: async () => server.id, folders: flaky });
+  assert.equal((await running.syncNow()).sent, 0);
+  failing.on = true;
+  running.projectsChanged();
+  assert.equal((await running.syncNow()).sent, 0);
+  await running.stop();
   // A restart sends nothing.
   await after.stop();
   assert.equal((await desktopSync({ serverId: async () => server.id, folders: onDisk() }).syncNow()).sent, 0);
+  // The folder deleted from disk: sent as of no project, but its notes stay
+  // in the project (never wider), and no copy is made.
+  for (const key of Object.keys(disk)) delete disk[key];
+  assert.deepEqual((await desktopSync({ serverId: async () => server.id, folders: onDisk() }).syncNow()).outcomes, { unchanged: 2, kept: 1 });
+  assert.deepEqual([(await note("User profile and interests")).scope, (await note("Present a plan before making code changes")).projectPath], ["project", "/work/accord"]);
+  assert.equal((await notes()).length, 3);
 
   // A cloud machine with its copy of the project and the same memory files
   // there: the same notes, not copies of them.
+  Object.assign(disk, { "/srv/copies/accord": ["apps"], "/srv/copies/accord/apps": ["playground"] });
   const copy = folder(machineHome, "-srv-copies-accord-apps-playground");
   await put(path.join(copy, "plan.md"), plan);
   await put(path.join(copy, "profile.md"), profile);
@@ -575,6 +588,59 @@ test("an entry's note never moves wider, two devices' notes of one title keep th
   assert.deepEqual(await placeOf("Deploy steps"), ["project", "/work/other", "Build, ship."]);
   assert.deepEqual(await placeOf("Plan first (Box)"), ["project", "/work/accord", "On the machine."]);
   assert.equal((await notes()).length, 3);
+});
+
+test("a note filed elsewhere: one note for one entry, a machine writes only where it hosts, a stale id takes over nothing, a status stays one", async (t) => {
+  const { desktopHome, machineHome, desktopSync, machineSync, notes, note, desktopLink, machineLink, hubStorage } = await setup(t);
+  const disk: Record<string, string[]> = { "/work/accord": ["apps"], "/work/accord/apps": ["playground"], "/srv/copies/accord": ["apps"], "/srv/copies/accord/apps": ["playground"] };
+  const onDisk = () => new ProjectFolders(async () => undefined, Date.now, async (dir) => disk[dir] ?? []);
+  const notOnDisk = () => new ProjectFolders(async () => undefined, Date.now, async () => []);
+  // The same memory, byte for byte, on the computer and the machine; filed
+  // apart before (both global, the machine's named after it).
+  const same = "---\nname: Plan first\ntype: feedback\n---\nPlan, then code.\n";
+  await put(path.join(desktopHome, ".claude", "projects", "-work-accord-apps-playground", "memory", "plan.md"), same);
+  await put(path.join(machineHome, ".claude", "projects", "-srv-copies-accord-apps-playground", "memory", "plan.md"), same);
+  await desktopSync({ folders: notOnDisk() }).syncNow();
+  await machineSync({ folders: notOnDisk() }).syncNow();
+  const boxCopy = await note("Plan first (Box)");
+  // Both found in /work/accord now: one note, the machine's copy archived.
+  assert.deepEqual((await desktopSync({ folders: onDisk() }).syncNow()).outcomes, { updated: 1 });
+  assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { unchanged: 1 });
+  const live = (await notes()).filter((item) => !item.archivedAt);
+  assert.deepEqual(live.map((item) => [item.title, item.scope, item.projectPath]), [["Plan first", "project", "/work/accord"]]);
+  assert.ok(ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: boxCopy.id })).archivedAt, "the machine's copy is archived");
+
+  // A note filed where the machine hosts no member (/work/other) is not
+  // written through the machine's entry, even sent as of no project.
+  const sent = ok<CliMemorySyncValue>(await machineLink.memory({ action: "cli-sync", entries: [{
+    provider: "claude-code", file: "~/.claude/projects/-srv-x/memory/run.md", name: "-srv-x/run.md", kind: "article", title: "Run book", body: "First.", tags: []
+  }] }));
+  const run = sent.results[0].noteId!;
+  await hubStorage.sqlExecutor().runSql(`update member_memory_notes set scope = 'project', scope_key = '/work/other' where id = '${run}';`);
+  const again = ok<CliMemorySyncValue>(await machineLink.memory({ action: "cli-sync", entries: [{
+    provider: "claude-code", file: "~/.claude/projects/-srv-x/memory/run.md", name: "-srv-x/run.md", kind: "article", title: "Run book", body: "Second.", tags: []
+  }] }));
+  assert.equal(again.results[0].outcome, "kept");
+  assert.equal((await note("Run book")).body, "First.");
+
+  // A note id from a stale record, of a note another entry fills here now,
+  // in another place: not taken over.
+  const entry = (name: string, body: string, extra: Record<string, unknown> = {}) => ({
+    provider: "claude-code" as const, file: `~/.claude/projects/-work-accord/memory/${name}`, name, kind: "article" as const, title: `Entry ${name}`, body, tags: [], ...extra
+  });
+  const first = ok<CliMemorySyncValue>(await desktopLink.memory({ action: "cli-sync", entries: [entry("a.md", "A's text.", { projectPath: "/work/accord" })] }));
+  const other = ok<CliMemorySyncValue>(await desktopLink.memory({ action: "cli-sync", entries: [entry("b.md", "B's text.", { knownNoteId: first.results[0].noteId })] }));
+  assert.notEqual(other.results[0].noteId, first.results[0].noteId);
+  assert.equal((await note("Entry a.md")).body, "A's text.");
+
+  // A project's status whose last chat goes away: sent as of no project, it
+  // stays a status in its project.
+  await put(path.join(desktopHome, ".claude", "projects", "-work-accord", "memory", "cloud.md"), "---\nname: Cloud runs\ndescription: branch feature/cloud, merged\ntype: project\n---\nOpen: review.\n");
+  await desktopSync({ folders: onDisk() }).syncNow();
+  assert.equal((await note("Cloud runs")).kind, "status");
+  await desktopSync({ folders: onDisk(), projects: async () => projectsOfChats(["/work/other"]) }).syncNow();
+  const cloud = await note("Cloud runs");
+  assert.deepEqual([cloud.kind, cloud.scope, cloud.projectPath], ["status", "project", "/work/accord"]);
 });
 
 test("a cloud machine cannot take up a note of a place it hosts no member of by naming its id", async (t) => {

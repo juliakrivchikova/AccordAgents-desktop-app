@@ -113,8 +113,8 @@ export class CliMemorySync {
   private readonly read = new Map<string, { signature: string; entries: LocalEntry[] }>();
   private projectsCache?: Projects;
   /** Where each Claude Code folder inside a project was last found: kept
-   *  while that project is known, so a folder gone from disk (or a look that
-   *  failed) does not move its entries out of the project and back. */
+   *  while that project is known when a look fails (a disk not answering),
+   *  so its entries do not move out of the project and back. */
   private readonly lastWithin = new Map<string, ClaudeFolderWithin>();
   /** Where the CLIs keep their memory, read with the projects. */
   private storesCache?: { at: number; home: string; claudeDir: string; codexDir: string };
@@ -326,9 +326,16 @@ export class CliMemorySync {
     const known = projects.within.get(folder);
     if (known !== undefined) return known ?? undefined;
     if (!(await readdir(dir).catch(() => [] as string[])).some((name) => /\.md$/i.test(name))) return undefined;
-    const found = await this.folders.claudeFolderWithin(folder, projects.list).catch(() => undefined);
+    let found: ClaudeFolderWithin | undefined;
+    let failed = false;
+    try {
+      found = await this.folders.claudeFolderWithin(folder, projects.list);
+    } catch (error) {
+      failed = true;
+      this.options.log("cli-memory.folder-look-failed", { folder, message: error instanceof Error ? error.message : String(error) });
+    }
     const last = this.lastWithin.get(folder);
-    const within = found ?? (last && projects.list.some((project) => project.projectPath === last.projectPath) ? last : undefined);
+    const within = found ?? (failed && last && projects.list.some((project) => project.projectPath === last.projectPath) ? last : undefined);
     if (within) this.lastWithin.set(folder, within);
     else this.lastWithin.delete(folder);
     projects.within.set(folder, within ?? null);

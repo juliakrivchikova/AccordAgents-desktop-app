@@ -328,9 +328,9 @@ CLIs remember in members' memory too, one note per entry
   of a project's repository is not the project): as the name stands for "/"
   and for any other character alike, the folder must be on disk inside that
   project (`/work/tool` does not hold `/work/tool-box/x`), looked for once per
-  reading of the projects and only for a folder with memory files; where it
-  was found is kept while the app runs, so a folder deleted from disk does
-  not move its entries out and back. Such an entry is named after its place in the project
+  reading of the projects and only for a folder with memory files; when a
+  look at the disk fails (not when it finds nothing), where the folder was
+  found last is kept while the app runs. Such an entry is named after its place in the project
   (`apps-mctb-playground/x.md`), the same on the computer and on a machine's
   copy, so both fill one note. Several worktree chats of one repository give
   its folder to the first of them by path, whatever order the chats come in
@@ -343,7 +343,9 @@ CLIs remember in members' memory too, one note per entry
   the computer published for it (read again when its settings arrive). An
   entry once filed under a project never moves wider: not to global when the
   project's last chat goes away, nor to a project whose folder holds it (the
-  User's `IdeaProjects`); a deeper project it belongs to is still taken. The server holds a machine to what its members could write
+  User's `IdeaProjects`); a deeper project it belongs to is still taken. Kept
+  where it is, the note stays the same entry there (another device sending
+  it from that place still finds it) and a status stays a status. The server holds a machine to what its members could write
   themselves: a project note only for a project in which it hosts a member,
   a global note only while it hosts a member at all; it refuses the entry
   otherwise.
@@ -365,7 +367,11 @@ CLIs remember in members' memory too, one note per entry
   says something else is its own note, its title followed by the device's
   name ("Reply in Russian (Box)"), so one device's memory never overwrites
   another's (also when entries filed apart before now land in one place: the
-  later one keeps the device's name). A changed entry changes its note unless a member or
+  later one keeps the device's name; when they say the same, the later note,
+  only the sync's, is archived by the server and its entry fills the first).
+  A cloud machine changes a note filed elsewhere than it sends the entry only
+  where it hosts a member, and a note id it names from before is taken up
+  from another place only while no other entry fills that note. A changed entry changes its note unless a member or
   the User changed that note since (then it is kept as it is and the server
   logs `hub.memory.cli-entry-not-applied`; notes keep no revisions); the
   server archiving a stale status is no one's change, so a later change of
@@ -411,9 +417,9 @@ CLIs remember in members' memory too, one note per entry
   member had moved or changed. A Claude Code folder name over 200 characters (the CLI
   shortens it with a hash of its own) and an `autoMemoryDirectory` the User
   set in Claude Code's settings are not followed; their memories are not
-  read. A folder inside a project that is gone from disk when the app starts
-  is not found there, so its memory is sent as of no project (a note already
-  in the project stays there). A chat whose project is a folder of projects
+  read. A folder inside a project that is gone from disk is not found there,
+  so its memory is sent as of no project (a note already in the project
+  stays there, as the same entry). A chat whose project is a folder of projects
   (the User's `IdeaProjects`, one chat) takes the memory of every folder under
   it that no deeper project holds. A project the app knows under two folder names that both have
   memory files with the same file name gives the second its own note named

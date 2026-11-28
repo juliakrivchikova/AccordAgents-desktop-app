@@ -75,6 +75,9 @@ interface Placed {
   file: string;
   name: string;
   kind: MemoryNoteKind;
+  /** The kind as sent (a status sent as of no project is kept as an
+   *  article, but stays a status in the project its note is filed under). */
+  sentKind: MemoryNoteKind;
   scope: MemoryScope;
   scopeKey: string;
   title: string;
@@ -138,7 +141,7 @@ export class HubCliMemory {
       from member_memory_cli_sources where source_key = ${quote(sourceKey)};`))[0];
     if (known?.noteId && known.contentHash === hash) return { ...echo, outcome: "unchanged", noteId: known.noteId };
     let noteId = known?.noteId ?? undefined;
-    let outcome: { outcome: CliMemorySyncOutcome; reason?: string };
+    let outcome: { outcome: CliMemorySyncOutcome; reason?: string; noteId?: string };
     const moved = noteId ? undefined : await this.movedNote(placed, identity, device);
     if (moved) {
       noteId = moved.id;
@@ -171,6 +174,8 @@ export class HubCliMemory {
         }
       }
     }
+    // The same entry's note already in the place it moved to: followed.
+    if (outcome.noteId) noteId = outcome.noteId;
     // A refusal is looked at again when the entry is sent again.
     const keep = outcome.outcome === "refused" ? { noteId: null, hash: "" } : { noteId: noteId ?? null, hash };
     await this.deps.run(`insert into member_memory_cli_sources(source_key, device_id, provider, file, note_id, content_hash, updated_at) values (
@@ -232,11 +237,14 @@ export class HubCliMemory {
       if (row.author !== placed.author) return undefined;
       // Moved or changed by a member: theirs, kept as it is (applyTo writes nothing).
       const onlySync = row.updatedBy === placed.author || row.updatedBy === "server";
-      // From another place, a cloud machine takes up only a note its members
-      // could move themselves (one in a place it hosts a member of).
-      if (onlySync && (row.scope !== placed.scope || row.scopeKey !== placed.scopeKey) && device.role !== "owner" &&
-        !((row.scope === "global" || row.scope === "project") && await this.deps.machineHosts(device, row.scope === "project" ? row.scopeKey : undefined))) {
-        return undefined;
+      if (onlySync && (row.scope !== placed.scope || row.scopeKey !== placed.scopeKey)) {
+        // From another place only a note that is still this entry's (another
+        // entry's since, on this server, is not taken over) and, for a cloud
+        // machine, one its members could move themselves.
+        const tracked = row.tracked ? (await this.deps.query<{ identity: string }>(`select identity_key as identity from member_memory_cli_notes
+          where note_id = ${quote(id)};`))[0]?.identity : undefined;
+        if (tracked !== undefined && tracked !== identity) return undefined;
+        if (device.role !== "owner" && !await this.hostsPlaceOf(device, row)) return undefined;
       }
       if (!row.tracked && row.updatedBy === placed.author) {
         await this.deps.run(`insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values (${quote(id)}, ${quote(identity)}, ${Number(row.version)});`);
@@ -248,6 +256,13 @@ export class HubCliMemory {
     // Kept as a mark: the same entry from another device is not made again either.
     await this.deps.run(`insert or ignore into member_memory_cli_notes(note_id, identity_key, synced_version) values (${quote(id)}, ${quote(identity)}, 0);`);
     return { id, deleted: true };
+  }
+
+  /** Whether a cloud machine's members could write a note where this one is
+   *  (only global and project notes come from the CLIs' memory). */
+  private async hostsPlaceOf(device: HubDevice, row: Pick<Row, "scope" | "scopeKey">): Promise<boolean> {
+    if (row.scope !== "global" && row.scope !== "project") return false;
+    return this.deps.machineHosts(device, row.scope === "project" ? row.scopeKey : undefined);
   }
 
   /** A live note with this title, kind and place (another than `exceptId`). */
@@ -294,7 +309,7 @@ export class HubCliMemory {
     const source = `${CLI_MEMORY_LABELS[cli]} memory: ${file} on ${device.name || device.deviceId}`;
     const knownNoteId = typeof item.knownNoteId === "string" && /^[A-Za-z0-9-]{8,64}$/.test(item.knownNoteId) ? item.knownNoteId : undefined;
     return {
-      provider: cli, ...(knownNoteId ? { knownNoteId } : {}), file, name, kind, scope, scopeKey, title, body, tags,
+      provider: cli, ...(knownNoteId ? { knownNoteId } : {}), file, name, kind, sentKind: item.kind, scope, scopeKey, title, body, tags,
       source: [...source].length > MEMORY_SOURCE_MAX_CHARS ? `${[...source].slice(0, MEMORY_SOURCE_MAX_CHARS - 1).join("")}…` : source,
       author: CLI_MEMORY_AUTHORS[cli]
     };
@@ -318,7 +333,7 @@ export class HubCliMemory {
 
   /** The entry as it is now, into the note it fills, unless a member or the
    *  User changed that note since the sync last wrote it. */
-  private async applyTo(noteId: string, entry: Placed, device: HubDevice): Promise<{ outcome: CliMemorySyncOutcome; reason?: string }> {
+  private async applyTo(noteId: string, entry: Placed, device: HubDevice): Promise<{ outcome: CliMemorySyncOutcome; reason?: string; noteId?: string }> {
     const row = (await this.deps.query<Row>(`select ${SUMMARY_COLUMNS}, body from member_memory_notes where id = ${quote(noteId)};`))[0];
     if (!row) return { outcome: "deleted", reason: "The User deleted this note." };
     const synced = (await this.deps.query<{ version: number }>(`select synced_version as version from member_memory_cli_notes where note_id = ${quote(noteId)};`))[0];
@@ -334,15 +349,38 @@ export class HubCliMemory {
     // nor in the chats of a folder of projects holding it (a deeper project
     // it belongs to is still taken).
     const wider = entry.scope === "global" || (entry.scope === "project" && projectHolds(entry.scopeKey, row.scopeKey));
-    let placed: Placed = row.scope === "project" && wider ? { ...entry, scope: "project", scopeKey: row.scopeKey } : entry;
+    let placed: Placed = row.scope === "project" && wider ? { ...entry, kind: entry.sentKind, scope: "project", scopeKey: row.scopeKey } : entry;
+    // A cloud machine changes a note filed elsewhere than it sent the entry
+    // (moving it, or keeping it there) only where its members could.
+    if (device.role !== "owner" && (row.scope !== entry.scope || row.scopeKey !== entry.scopeKey) && !await this.hostsPlaceOf(device, row)) {
+      return { outcome: "kept", reason: "Its note is filed where this machine hosts no member; it is kept as it is." };
+    }
+    // Kept where it is, it keeps what entry it is there too (another device
+    // sending it from that place still finds it).
+    const current = placed === entry ? undefined : (await this.deps.query<{ identity: string }>(`select identity_key as identity
+      from member_memory_cli_notes where note_id = ${quote(noteId)};`))[0]?.identity;
+    const identity = current ?? identityOf(placed);
     let taken = await this.titled(placed, noteId);
-    // Another device's entry of this title, filed here too: this one keeps
-    // the device's name (as when it was made), never one written over the other.
     if (taken && taken.author === placed.author && taken.updatedBy === placed.author) {
+      const takenIdentity = (await this.deps.query<{ identity: string }>(`select identity_key as identity from member_memory_cli_notes
+        where note_id = ${quote(taken.id)};`))[0]?.identity;
+      const takenBody = (await this.deps.query<{ body: string | null }>(`select body from member_memory_notes where id = ${quote(taken.id)};`))[0]?.body ?? "";
+      if (takenIdentity === identity && taken.kind === placed.kind && takenBody === placed.body && JSON.stringify(parseTags(taken.tagsJson)) === JSON.stringify(placed.tags)) {
+        // The same entry from another device already filled a note there:
+        // this source follows it, and this note (only the sync's, the same
+        // text) is archived rather than left as a copy.
+        if (!row.archivedAt) {
+          await this.deps.run(`${BUMP_SQL} update member_memory_notes set archived_at = ${quote(this.deps.now().toISOString())}, version = version + 1,
+            updated_by = 'server', change_seq = ${SEQ_SQL} where id = ${quote(noteId)} and version = ${version};`);
+          this.deps.log("hub.memory.cli-copy-archived", { noteId, sameAs: taken.id, deviceId: device.deviceId });
+        }
+        return { outcome: "unchanged", noteId: taken.id };
+      }
+      // Another device's entry of this title says something else: this one
+      // keeps the device's name (as when it was made), never one written over the other.
       placed = { ...placed, title: withDevice(placed.title, device) };
       taken = await this.titled(placed, noteId);
     }
-    const identity = identityOf(placed);
     const same = row.kind === placed.kind && row.scope === placed.scope && row.scopeKey === placed.scopeKey && row.title === placed.title &&
       (row.body ?? "") === placed.body && JSON.stringify(parseTags(row.tagsJson)) === JSON.stringify(placed.tags) && !row.archivedAt;
     if (same) {
