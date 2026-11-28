@@ -75,6 +75,8 @@ interface Projects {
   claude: Map<string, string>;
   /** Claude Code folders inside a project, found on disk (null: in none). */
   within: Map<string, ClaudeFolderWithin | null>;
+  /** Folders whose look at the disk failed: looked at again with the projects. */
+  failed: Set<string>;
   signature: string;
 }
 
@@ -260,7 +262,7 @@ export class CliMemorySync {
       return this.projectsCache?.list ?? [];
     });
     const claude = await this.folders.claudeFolders(list);
-    this.projectsCache = { at: Date.now(), list, claude, within: new Map(), signature: JSON.stringify(list.map((project) => [project.projectPath, project.localPath]).sort()) };
+    this.projectsCache = { at: Date.now(), list, claude, within: new Map(), failed: new Set(), signature: JSON.stringify(list.map((project) => [project.projectPath, project.localPath]).sort()) };
     return this.projectsCache;
   }
 
@@ -330,6 +332,9 @@ export class CliMemorySync {
     if (exact) return { projectPath: exact };
     const known = projects.within.get(folder);
     if (known !== undefined) return known ?? undefined;
+    const last = this.lastWithin.get(folder);
+    const lastKnown = last && projects.list.some((project) => project.projectPath === last.projectPath) ? last : undefined;
+    if (projects.failed.has(folder)) return lastKnown ?? "unknown";
     if (!(await readdir(dir).catch(() => [] as string[])).some((name) => /\.md$/i.test(name) && name !== "MEMORY.md")) return undefined;
     let found: ClaudeFolderWithin | undefined;
     let failed = false;
@@ -342,10 +347,10 @@ export class CliMemorySync {
       this.lookFailed.add(folder);
     }
     if (!failed) this.lookFailed.delete(folder);
-    const last = this.lastWithin.get(folder);
     if (failed) {
-      // Looked for again at the next look; meanwhile where it was found last.
-      return last && projects.list.some((project) => project.projectPath === last.projectPath) ? last : "unknown";
+      // Looked for again with the projects; meanwhile where it was found last.
+      projects.failed.add(folder);
+      return lastKnown ?? "unknown";
     }
     if (found) this.lastWithin.set(folder, found);
     else this.lastWithin.delete(folder);

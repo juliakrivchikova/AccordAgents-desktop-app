@@ -329,7 +329,9 @@ CLIs remember in members' memory too, one note per entry
   and for any other character alike, the folder must be on disk inside that
   project (`/work/tool` does not hold `/work/tool-box/x`), looked for once per
   reading of the projects and only for a folder with memory files (besides
-  `MEMORY.md`); a folder that may not be read holds nothing; when a
+  `MEMORY.md`); a folder that may not be read holds nothing; a folder's
+  listing is waited for 5 s at most and a folder that does not answer is not
+  asked again while it hangs (a network disk gone); when a
   look at the disk fails (not when it finds nothing), where the folder was
   found last is kept while the app runs, and a folder never found is held
   back until the disk answers (never sent as of no project for it). Such an entry is named after its place in the project
@@ -426,7 +428,10 @@ CLIs remember in members' memory too, one note per entry
   after the device. A folder inside a project found on one device but gone
   from disk on another (sent as of no project there) is two names for one
   entry: when the notes have moved to another server, the second device can
-  make a second note of it named after the device. Two devices' notes of one
+  make a second note of it named after the device; so can a device that
+  links to a new server before it knows the project of a note another
+  device's entry fills there. A folder reached through a link (symlink) inside
+  a project is not followed when looking for it. Two devices' notes of one
   entry filed apart before (the second named after its device) stay two
   notes when they come to say the same. A note imported once stays in the session-start list of
   members without search by meaning like any recently written note. A

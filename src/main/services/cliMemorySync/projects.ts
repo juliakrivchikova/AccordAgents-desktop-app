@@ -13,6 +13,9 @@ export interface DeviceProject {
 
 /** How long a folder's git repository is remembered. */
 const ROOT_REMEMBERED_MS = 60 * 60_000;
+/** How long a folder's listing is waited for (a network disk can stop
+ *  answering without failing). */
+const LIST_TIMEOUT_MS = 5_000;
 /** How deep inside a project a Claude Code folder is looked for on disk (a
  *  folder name over 200 characters is not followed anyway). */
 const WITHIN_MAX_DEPTH = 32;
@@ -36,11 +39,16 @@ export async function gitRepositoryRoot(dir: string): Promise<string | undefined
 /** Which of the User's projects a CLI's memory belongs to. */
 export class ProjectFolders {
   private readonly roots = new Map<string, { root?: string; at: number }>();
+  /** Listings under way: a folder that does not answer is asked once, not
+   *  again at every look (each would hold one of the process's few file
+   *  system threads). */
+  private readonly listing = new Map<string, Promise<string[]>>();
 
   constructor(
     private readonly repositoryRoot: (dir: string) => Promise<string | undefined> = gitRepositoryRoot,
     private readonly now: () => number = Date.now,
-    private readonly subfolders: (dir: string) => Promise<string[]> = folderNames
+    private readonly subfolders: (dir: string) => Promise<string[]> = folderNames,
+    private readonly listTimeoutMs = LIST_TIMEOUT_MS
   ) {}
 
   /** Claude Code's memory folder names, each with the project it belongs to:
@@ -72,8 +80,9 @@ export class ProjectFolders {
   async claudeFolderWithin(folder: string, projects: readonly DeviceProject[]): Promise<ClaudeFolderWithin | undefined> {
     const bases: { name: string; dir: string; projectPath: string }[] = [];
     for (const project of projects) {
-      const name = claudeProjectFolderName(project.localPath);
-      if (name && folder.length > name.length + 1 && folder.startsWith(`${name}-`)) bases.push({ name, dir: project.localPath, projectPath: project.projectPath });
+      const dir = project.localPath.replace(/(?<=.)[\\/]+$/, "");
+      const name = claudeProjectFolderName(dir);
+      if (name && folder.length > name.length + 1 && folder.startsWith(`${name}-`)) bases.push({ name, dir, projectPath: project.projectPath });
     }
     // The deepest first; two folders of one name (`/a/b-c`, `/a/b/c`) in one order.
     bases.sort((a, b) => b.name.length - a.name.length || byCodePoint(a.projectPath, b.projectPath));
@@ -98,7 +107,7 @@ export class ProjectFolders {
     if (depth >= WITHIN_MAX_DEPTH) return false;
     // Not there, or not to be read (a lasting answer, as macOS privacy
     // settings give): holds nothing. A disk not answering is thrown.
-    const children = await this.subfolders(dir).catch((error: NodeJS.ErrnoException) => {
+    const children = await this.list(dir).catch((error: NodeJS.ErrnoException) => {
       if (["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error?.code ?? "")) return [] as string[];
       throw error;
     });
@@ -118,6 +127,23 @@ export class ProjectFolders {
     }
     if (failure !== undefined) throw failure;
     return false;
+  }
+
+  /** A folder's folders, waited for a few seconds at most. */
+  private list(dir: string): Promise<string[]> {
+    let reading = this.listing.get(dir);
+    if (!reading) {
+      const started = this.subfolders(dir);
+      reading = started;
+      this.listing.set(dir, started);
+      started.then(() => this.listing.delete(dir), () => this.listing.delete(dir));
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error(`${dir} did not answer`), { code: "ETIMEDOUT" })), this.listTimeoutMs);
+      timer.unref?.();
+    });
+    return Promise.race([reading, timeout]).finally(() => clearTimeout(timer));
   }
 
   /** The project a folder is in (the deepest one holding it). */

@@ -218,6 +218,17 @@ test("a Claude folder inside a project belongs to the deepest project holding it
   assert.deepEqual(await stale.claudeFolderWithin("-n-work-apps-x", projectsOfChats(["/n", "/n/work"])), { projectPath: "/n", within: "work-apps-x" });
   // A disk not answering, with nothing else to look in: the failure is said.
   await assert.rejects(stale.claudeFolderWithin("-n-work-zz", projectsOfChats(["/n/work"])), /EIO/);
+  // A folder that never answers (a network disk gone): given up after a
+  // while, and not asked again while the first listing still hangs.
+  let asks = 0;
+  const hung = new ProjectFolders(async () => undefined, Date.now, (dir) => {
+    if (dir !== "/net/share") return Promise.resolve([]);
+    asks += 1;
+    return new Promise<string[]>(() => undefined);
+  }, 50);
+  await assert.rejects(hung.claudeFolderWithin("-net-share-apps-x", projectsOfChats(["/net/share/"])), /did not answer/);
+  await assert.rejects(hung.claudeFolderWithin("-net-share-apps-x", projectsOfChats(["/net/share"])), /did not answer/);
+  assert.equal(asks, 1);
   // Without the projects folder as a project, a folder in no project stays in none.
   assert.equal(await folders.claudeFolderWithin(folderOf("tool-box", "src"), projects.filter((project) => project.projectPath !== ideas)), undefined);
 });
