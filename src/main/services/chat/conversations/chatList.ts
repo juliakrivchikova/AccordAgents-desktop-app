@@ -5,6 +5,7 @@ import type {
   SetChatViewRequest
 } from "../../../../shared/types";
 import { sanitizeWarningList } from "../../../../shared/warnings";
+import { CHAT_ARCHIVED_INTERRUPTION } from "../constants";
 import { chatParticipants, cliModesConverted } from "../members/identity";
 import { chatAutoTitleEligibility, chatAutoTitleMetadata, metadataWithManualChatTitle, normalizeChatTitle } from "../store/titles";
 import type { ChatModules } from "../modules";
@@ -17,7 +18,7 @@ export class ChatList {
   private readonly sessionsViewConversions = new Set<string>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "chatHistory" | "host" | "runCancel" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "approvalDecisions" | "chatHistory" | "host" | "runCancel" | "store">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
 
@@ -103,6 +104,12 @@ export class ChatList {
             delete nextMetadata.archivedAt;
           }
           conversation.metadata = nextMetadata;
+          // Archiving stops every member of the chat: the cards its members
+          // here raised close with it (each device closes its own members').
+          if (request.archived) {
+            this.chat.approvalDecisions.closeStoppedMembersCards(conversation, new Set(chatParticipants(conversation).map((member) => member.id)), CHAT_ARCHIVED_INTERRUPTION,
+              { liveRunIds: new Set(this.chat.activeRuns.chatRunControllers.keys()) });
+          }
           conversation.updatedAt = new Date().toISOString();
           await this.chat.store.saveConversation(conversation);
           return conversation;

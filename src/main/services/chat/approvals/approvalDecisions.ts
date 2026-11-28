@@ -27,7 +27,7 @@ import {
 } from "../members/rosterRequests";
 import {
   applyParticipantRequestApprovalDecision, participantRequestApprovalTargetIds, participantRequestHasUnfinishedItems,
-  resolveParticipantRequestApprovalItems, resolveParticipantRequestTargetItem, terminalParticipantRequestBatch
+  resolveParticipantRequestApprovalItems, resolveParticipantRequestTargetItem, terminalParticipantRequestBatch, updateParticipantRequestBatch
 } from "../requests/requestRecords";
 import { itemWaitsOnOwnRequests } from "../requests/ownRequests";
 import { createChatMessage } from "../store/messages";
@@ -528,10 +528,62 @@ export class ApprovalDecisions {
     failed = false,
     now = new Date().toISOString()
   ): boolean {
+    return this.closePendingApprovals(conversation, (approval) => approval.resumeContext?.runId === runId, reason, failed, now);
+  }
+
+  /**
+   * The User stopped these members (her Stop or Stop all on a run of theirs,
+   * here or through her server, or her archiving of the chat): the cards of
+   * their own questions to members ("Approval needed for @x") that still
+   * wait on her close at once, as a Stop of the turn that asked closes them,
+   * and as Claude Code's prompts go when its turn is stopped (the User,
+   * 2026-11-28). Nothing can be approved on them afterwards; their requests
+   * end with the same text and resume nobody. Only the cards of members that
+   * run here (each device closes its own: their server cards settle with the
+   * save), not those of a run that was live when she stopped them (its own
+   * end closes them), and, given `requestMessageIds`, only those requests'.
+   * Returns whether it changed.
+   */
+  closeStoppedMembersCards(
+    conversation: Conversation,
+    participantIds: ReadonlySet<string>,
+    reason: string,
+    options: { liveRunIds: ReadonlySet<string>; requestMessageIds?: ReadonlySet<string>; now?: string }
+  ): boolean {
+    const now = options.now ?? new Date().toISOString();
+    const here = new Set(chatParticipants(conversation).filter((member) => participantIds.has(member.id) && this.chat.host.runsHere(member)).map((member) => member.id));
+    const closing = chatAppToolApprovals(conversation).flatMap((approval) => {
+      const requestMessageId = approval.toolName === APP_CHAT_REQUEST_PARTICIPANTS_TOOL && isParticipantRequestApprovalRequest(approval.request)
+        ? approval.request.requestMessageId : undefined;
+      return approval.status === "pending" && requestMessageId && here.has(approval.requesterParticipantId) &&
+        (!approval.homeMachineId || approval.homeMachineId === this.chat.host.hostMachineId) &&
+        !(approval.resumeContext?.runId && options.liveRunIds.has(approval.resumeContext.runId)) &&
+        (!options.requestMessageIds || options.requestMessageIds.has(requestMessageId)) ? [{ id: approval.id, requestMessageId }] : [];
+    });
+    if (closing.length === 0) return false;
+    const ids = new Set(closing.map((card) => card.id));
+    this.closePendingApprovals(conversation, (approval) => ids.has(approval.id), reason, false, now);
+    // Its asker stopped, a question ended so resumes nobody, here or after a
+    // restart (one with an answer still to come waits for it, as before).
+    for (const { requestMessageId } of closing) {
+      updateParticipantRequestBatch(conversation, requestMessageId, (batch) =>
+        !batch.resumeRequester || batch.autoResumeMessageId || batch.requesterResumeEnded || participantRequestHasUnfinishedItems(batch) ? batch
+          : { ...batch, requesterResumeEnded: { reason: "stopped", at: now }, updatedAt: now });
+    }
+    return true;
+  }
+
+  private closePendingApprovals(
+    conversation: Conversation,
+    matches: (approval: ChatAppToolApproval) => boolean,
+    reason: string,
+    failed: boolean,
+    now: string
+  ): boolean {
     const approvals = chatAppToolApprovals(conversation);
     let changed = false;
     const nextApprovals = approvals.map((approval) => {
-      if (approval.status !== "pending" || approval.resumeContext?.runId !== runId) {
+      if (approval.status !== "pending" || !matches(approval)) {
         return approval;
       }
       // A compaction card outlives a turn that failed (compacting may be what

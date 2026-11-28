@@ -6,7 +6,9 @@ import type { ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation } 
 import { accordClosedLaunchId } from "../../../../shared/accordProgress";
 import { normalizeAgentContextUsage } from "../../../../shared/agentContext";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
+import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
 import { chatParticipants, membersDroppedFrom } from "../members/identity";
+import { itemWaitsOnOwnRequests, ownRequestsAnswering } from "../requests/ownRequests";
 import { REPLIES_REPAIRED_KEY } from "../runs/interruptions";
 import { markServerTurn } from "../runs/runOwnerRecords";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
@@ -173,6 +175,7 @@ export class ServerChat {
     const target = conversation;
     const dropped: ChatParticipant[] = [];
     let archivedNow = false;
+    let stoppedHere = new Map<string, { archived: boolean; requestMessageIds?: ReadonlySet<string> }>();
     let previousHomes = new Set<string>();
     await this.chat.store.withChatMutation(target, async () => {
       const before = new Set(target.messages.map((message) => message.id));
@@ -187,6 +190,7 @@ export class ServerChat {
       this.chat.replicatedChats.reconcileReplicatedWatcher(previous, target);
       dropped.push(...membersDroppedFrom(previous, target));
       archivedNow = previous.metadata.archived !== true && target.metadata.archived === true;
+      stoppedHere = this.membersStoppedElsewhere(previous, target);
       await this.chat.store.saveConversation(target, { emitChanges: false });
     });
     // An approved removal waits for every device's turns in the chat to end:
@@ -210,6 +214,10 @@ export class ServerChat {
     // A member this device runs that the chat no longer has (removed on any
     // device) ends its process here, as a local member's does.
     this.chat.members.retireRemovedMembers(conversationId, dropped);
+    // Members of this device the User stopped: their own open cards close
+    // here, as their device's (archiving stops every member).
+    if (archivedNow) for (const member of chatParticipants(target)) stoppedHere.set(member.id, { archived: true });
+    if (stoppedHere.size > 0) void this.chat.runCancel.closeStoppedMembersCards(conversationId, stoppedHere);
     // An archived chat stops its runs here and closes its members' sessions,
     // wherever it was archived (RunCancel.stopForArchive).
     if (archivedNow) {
@@ -227,6 +235,33 @@ export class ServerChat {
     if (entries.some((entry) => entry.deviceId !== me && entry.effect.kind === "message.create")) {
       this.chat.autoWatch.scheduleAutoWatchEvaluation(conversationId, "server-messages");
     }
+  }
+
+  /** Members that run here whose wait on their own questions in a request
+   *  another device ended as the User stopped it (her Stop of that wait
+   *  there, of its requester, or her archiving): the cards of those
+   *  questions, which that device cannot close, this one closes. With
+   *  whether the archiving did it. */
+  private membersStoppedElsewhere(previous: Conversation, target: Conversation): Map<string, { archived: boolean; requestMessageIds: Set<string> }> {
+    const stopped = new Map<string, { archived: boolean; requestMessageIds: Set<string> }>();
+    const before = new Map(previous.messages.map((message) => [message.id, message]));
+    const here = new Set(chatParticipants(target).filter((member) => this.chat.host.runsHere(member)).map((member) => member.id));
+    for (const message of target.messages) {
+      const batch = message.metadata?.participantRequest;
+      const was = before.get(message.id);
+      if (!batch || !was?.metadata?.participantRequest || batch === was.metadata.participantRequest) continue;
+      for (const item of batch.items) {
+        if (!here.has(item.targetParticipantId) || item.status !== "interrupted" ||
+          (item.error !== PARTICIPANT_REQUEST_STOPPED_BY_USER && item.error !== CHAT_ARCHIVED_INTERRUPTION)) continue;
+        const wasItem = was.metadata.participantRequest.items.find((candidate) => candidate.targetParticipantId === item.targetParticipantId);
+        if (!wasItem || !itemWaitsOnOwnRequests(previous, was, wasItem)) continue;
+        const entry = stopped.get(item.targetParticipantId) ?? { archived: false, requestMessageIds: new Set<string>() };
+        entry.archived ||= item.error === CHAT_ARCHIVED_INTERRUPTION;
+        for (const own of ownRequestsAnswering(target, item.targetParticipantId, message.id).all) entry.requestMessageIds.add(own.id);
+        stopped.set(item.targetParticipantId, entry);
+      }
+    }
+    return stopped;
   }
 
   /** One accepted operation, folded into this device's copy. */

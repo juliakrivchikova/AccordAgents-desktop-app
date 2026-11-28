@@ -18,6 +18,8 @@ import { readActiveRunIds, withParticipantCompactionsForRunRemoved } from "../..
 import { chatParticipants } from "../members/identity";
 import type { DeliveryWay } from "../members/roleRuntime";
 import { chatRunId, markStoredParticipantRunStoppedByUser } from "./runOwnerRecords";
+import { chatAppToolApprovals } from "../approvals/approvalRecords";
+import { userStopText } from "../requests/requestRecords";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -161,8 +163,48 @@ export class RunCancel {
   /** The User's Stop: noted where the run is (here; on another device its
    *  ServerTurns notes it), so what it ends can tell it from the app's own. */
   userStop(runId: string): boolean {
-    if (this.chat.activeRuns.chatRunControllers.has(runId.trim())) this.chat.activeRuns.noteUserStop(runId.trim());
+    if (this.chat.activeRuns.chatRunControllers.has(runId.trim())) this.noteUserStop(runId.trim());
     return this.cancelRun(runId);
+  }
+
+  /** The User stopped this run of a member, where it runs (her Stop here,
+   *  through her server, in another window, or her archiving of the chat):
+   *  noted for what it ends, and the member's own cards still open close
+   *  with it (ApprovalDecisions.closeStoppedMembersCards). */
+  noteUserStop(runId: string): void {
+    this.chat.activeRuns.noteUserStop(runId);
+    const run = this.chat.activeRuns.chatRunMeta.get(runId);
+    if (run) void this.closeStoppedMembersCards(run.conversationId, new Map([[run.participantId, { archived: this.chat.activeRuns.archiveStoppedRunIds.has(runId) }]]));
+  }
+
+  /** Closes the own open cards of members the User stopped (each with
+   *  whether her archiving did, and the requests it ended if only those),
+   *  on this device: its members' only. The runs live as she stopped them
+   *  are taken now: their own ends close their cards. */
+  async closeStoppedMembersCards(
+    conversationId: string,
+    stopped: ReadonlyMap<string, { archived: boolean; requestMessageIds?: ReadonlySet<string> }>,
+    liveRunIds: ReadonlySet<string> = new Set(this.chat.activeRuns.chatRunControllers.keys())
+  ): Promise<void> {
+    try {
+      // Read as stored, with none of a first load's repairs (requireChat):
+      // a Stop is no moment to settle what else the chat holds.
+      const conversation = await this.deps.storage.getConversation(conversationId);
+      if (conversation?.kind !== "chat" || !chatAppToolApprovals(conversation).some((approval) => approval.status === "pending" && stopped.has(approval.requesterParticipantId))) return;
+      await this.chat.store.withChatMutation(conversation, async () => {
+        const now = new Date().toISOString();
+        let changed = false;
+        for (const [participantId, { archived, requestMessageIds }] of stopped) {
+          const text = userStopText(conversation, archived || this.chat.activeRuns.archivingChatIds.has(conversationId));
+          if (this.chat.approvalDecisions.closeStoppedMembersCards(conversation, new Set([participantId]), text, { liveRunIds, requestMessageIds, now })) changed = true;
+        }
+        if (!changed) return;
+        conversation.updatedAt = now;
+        this.chat.store.queueSnapshot(conversation);
+      });
+    } catch (error) {
+      void this.deps.debugLogs.write("chat.stop.close-cards-failed", { conversationId, message: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   cancelRun(runId: string): boolean {
@@ -223,7 +265,7 @@ export class RunCancel {
       .filter((runId) => this.chat.activeRuns.chatRunControllers.has(runId) && (followed || !elsewhere(runId)));
     for (const runId of stopped) {
       this.chat.activeRuns.noteArchiveStop(runId);
-      this.chat.activeRuns.noteUserStop(runId);
+      this.noteUserStop(runId);
       this.cancelRun(runId);
     }
     void this.deps.debugLogs.write("chat.archive.stopped-runs", { conversationId: conversation.id, runIds: stopped, followed });

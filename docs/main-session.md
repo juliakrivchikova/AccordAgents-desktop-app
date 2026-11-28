@@ -229,6 +229,18 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   archived chat. Delete and member removal still wait for running members,
   a waiting one included. The phone has no Archive of its own; it shows the
   interrupted replies like any other.
+- **A stopped member's own question cards close with it** (the User,
+  2026-11-28, as Claude Code's prompts go when its turn is stopped). When
+  she stops a member (Stop, Stop all, here or through her server) or
+  archives the chat (every member), its open "Approval needed" cards for
+  its own questions to members close at once, as stopped, and their
+  requests end with the stop's or the archive's text and resume nobody
+  (`ApprovalDecisions.closeStoppedMembersCards`). The device the member runs
+  on closes them, so its server card settles on every device: a cloud
+  member's machine closes its cards when the computer stopped its wait
+  (`ServerChat`, from the task that wait was in) or when the archive reaches
+  it. Other members' cards, and the member's cards that are no question (a
+  scheduled task, a permission it asked for), stay.
 - **The Chat Assistant and the Workflow Manager role are not in new chats.**
   Chats made before stay exactly as they are (with their Assistant).
 
