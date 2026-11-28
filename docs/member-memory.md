@@ -282,7 +282,8 @@ CLIs remember in members' memory too, one note per entry
 
 - **What is read** (checked against Claude Code 2.1.332 and Codex 0.171.0):
   Claude Code's auto memory, `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<folder>/memory/*.md`
-  (one topic file per memory; `MEMORY.md` is its index and gives the titles);
+  (one topic file per memory; `MEMORY.md` is its index, lines
+  `- [Title](file.md) — hook`);
   Codex's memories, `<CODEX_HOME or ~/.codex>/memories/`: each `# Task Group:`
   block of `MEMORY.md`, and `memory_summary.md` without its list of what is
   in the handbook. Codex's raw memories, rollout summaries and notes waiting
@@ -305,17 +306,47 @@ CLIs remember in members' memory too, one note per entry
   `@claude-code-memory` or `@codex-memory`, and its source says the file and
   the device ("Claude Code memory: ~/.claude/projects/…/memory/x.md on
   <device>").
+  **Title** of a Claude Code memory: the index's link text unless it is only
+  the file's name, the front matter's `name` when it reads as a title (not a
+  slug), the index line's hook (Markdown taken out), the `description`, then
+  the name or the file's name. An index that links a file by its own name
+  (`[feedback_plan_first.md](feedback_plan_first.md) — Present a plan…`, as
+  the User's mctb playground does) gives no title, so such a note is titled
+  "Present a plan…", not "feedback_plan_first.md" (2026-11-28); a note the sync
+  wrote under the old title takes the new one at the next look, unless a
+  member changed it.
   The scope is `project` when the memory belongs to one of the User's
   projects as this device has them, otherwise `global` (a status of no
   project becomes an article, as a status is never global). Claude Code names
   the folder after the git repository (worktrees share their repository's),
   with every character that is not a letter or a digit written as "-": a
   folder is the project whose folder, or whose repository's folder, gives
-  that name. A Codex task group belongs to the project holding the folder its
+  that name. A folder no project gives its name to but which is inside one
+  (a subfolder, a repository nested in it — the User's
+  `mctb-all/apps/mctb-playground` in her `mctb-all` chats, 2026-11-28) belongs
+  to the deepest project whose folder holds it (as for a Codex cwd; the rest
+  of a project's repository is not the project): as the name stands for "/"
+  and for any other character alike, the folder must be on disk inside that
+  project (`/work/tool` does not hold `/work/tool-box/x`), looked for once per
+  reading of the projects and only for a folder with memory files (besides
+  `MEMORY.md`); a folder that may not be read holds nothing; a folder's
+  listing is waited for 5 s at most and a folder that does not answer is not
+  asked again while it hangs (a network disk gone); when a
+  look at the disk fails (not when it finds nothing), where the folder was
+  found last is kept while the app runs, and a folder never found is held
+  back until the disk answers (never sent as of no project for it). Such an entry is named after its place in the project
+  (`apps-mctb-playground/x.md`), the same on the computer and on a machine's
+  copy, so both fill one note. A note the sync filed as global before is
+  moved into the project at the next look (also after the notes moved to
+  another server), unless a member changed it. A folder in no project stays
+  global. A Codex task group belongs to the project holding the folder its
   `applies_to: cwd=` names. On a cloud machine the projects are the copies
   the computer published for it (read again when its settings arrive). An
-  entry once filed under a project stays there, even when the project's last
-  chat goes away. The server holds a machine to what its members could write
+  entry once filed under a project never moves wider: not to global when the
+  project's last chat goes away, nor to a project whose folder holds it (the
+  User's `IdeaProjects`); a deeper project it belongs to is still taken. Kept
+  where it is, the note stays the same entry there (another device sending
+  it from that place still finds it) and a status stays a status. The server holds a machine to what its members could write
   themselves: a project note only for a project in which it hosts a member,
   a global note only while it hosts a member at all; it refuses the entry
   otherwise.
@@ -336,7 +367,13 @@ CLIs remember in members' memory too, one note per entry
   and the same text) fills the same note; an entry of the same name that
   says something else is its own note, its title followed by the device's
   name ("Reply in Russian (Box)"), so one device's memory never overwrites
-  another's. A changed entry changes its note unless a member or
+  another's (also when entries filed apart before now land in one place: the
+  later one keeps the device's name, and a note that carried a device's name
+  keeps it under a new title; two of one
+  device's entries whose titles meet are refused, as the device's name would
+  not tell them apart). A note id a device names from before is taken up
+  from another place unless another device's entry fills that note now, and
+  by a cloud machine only where it hosts a member. A changed entry changes its note unless a member or
   the User changed that note since (then it is kept as it is and the server
   logs `hub.memory.cli-entry-not-applied`; notes keep no revisions); the
   server archiving a stale status is no one's change, so a later change of
@@ -346,7 +383,10 @@ CLIs remember in members' memory too, one note per entry
   device or another; a file
   that went away deletes nothing. The first time a device sends an entry to
   a new server it names the note the entry filled on the one before
-  (`knownNoteId`; notes move with their ids): a moved note is taken up again,
+  (`knownNoteId`; notes move with their ids): a moved note is taken up again
+  (and moved to where the entry is filed now when only the sync wrote it; a
+  cloud machine takes one up from another place only where it hosts a
+  member),
   and a note the computer names that never reached the new server (the User
   deleted it before the move) is marked deleted there and not made again. A
   status the server archived is linked, not doubled, when another device
@@ -379,9 +419,21 @@ CLIs remember in members' memory too, one note per entry
   member had moved or changed. A Claude Code folder name over 200 characters (the CLI
   shortens it with a hash of its own) and an `autoMemoryDirectory` the User
   set in Claude Code's settings are not followed; their memories are not
-  read. A project the app knows under two folder names that both have
+  read. A folder inside a project that is gone from disk is not found there,
+  so its memory is sent as of no project (a note already in the project
+  stays there, as the same entry). A chat whose project is a folder of projects
+  (the User's `IdeaProjects`, one chat) takes the memory of every folder under
+  it that no deeper project holds. A project the app knows under two folder names that both have
   memory files with the same file name gives the second its own note named
-  after the device. A note imported once stays in the session-start list of
+  after the device. A folder inside a project found on one device but gone
+  from disk on another (sent as of no project there) is two names for one
+  entry: when the notes have moved to another server, the second device can
+  make a second note of it named after the device; so can a device that
+  links to a new server before it knows the project of a note another
+  device's entry fills there. A folder reached through a link (symlink) inside
+  a project is not followed when looking for it. Two devices' notes of one
+  entry filed apart before (the second named after its device) stay two
+  notes when they come to say the same. A note imported once stays in the session-start list of
   members without search by meaning like any recently written note. A
   renamed entry is a new note; the old one stays until a member archives it.
   With search by meaning on, these notes are printed by OpenAI like every
