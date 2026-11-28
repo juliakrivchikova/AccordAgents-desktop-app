@@ -36,6 +36,10 @@ export interface GrokSessionMode {
  */
 export interface GrokPermissionPolicy {
   ownMode: boolean;
+  /** The rights answer edits, commands and fetches: the app's rights in an
+   *  asking session. Under Auto-review its classifier owns each call it sends
+   *  back (agentPermissions), so the User decides those. */
+  rightsAnswer: boolean;
   permissions: ChatAgentPermissions;
   /** App tools (without the server prefix) that run without asking. */
   appTools: ReadonlySet<string>;
@@ -60,7 +64,13 @@ export function grokPermissionPolicy(kind: ConversationKind, options: CliAgentRu
   const permissions = ownMode
     ? normalizeChatAgentPermissions(options.permissions)
     : permissionsForRun("grok-cli", agentMode, options);
-  return { ownMode, permissions, appTools: new Set(grokPreauthorizedAppTools(options.appMcp, ownMode)) };
+  const mode = grokSessionMode(kind, options);
+  return {
+    ownMode,
+    rightsAnswer: !ownMode && mode.permission === "ask",
+    permissions,
+    appTools: new Set(grokPreauthorizedAppTools(options.appMcp, ownMode))
+  };
 }
 
 /** `grok agent stdio`: one long-lived process per member (T3 Code's launch). */
@@ -111,23 +121,24 @@ export function grokAutoAnswer(params: Record<string, unknown>, policy: GrokPerm
     }
     return undefined;
   }
-  const { permissions, ownMode } = policy;
+  const { permissions, rightsAnswer } = policy;
   if (kind === "execute") {
     const command = typeof raw.command === "string" ? raw.command.trim() : "";
-    const denied = permissions.shell.rules.find((rule) => rule.action === "deny" && shellRuleMatches(rule, command));
+    // Each command of a chain, a pipe or a list is matched on its own.
+    const parts = shellCommands(command);
+    const denied = permissions.shell.rules.find((rule) => rule.action === "deny" && parts.some((part) => shellRuleMatches(rule, part)));
     if (denied) return { decision: "refuse", what: command, reason: `a deny rule (${denied.pattern}) refuses it` };
-    if (ownMode) return undefined;
+    if (!rightsAnswer) return undefined;
     if (!permissions.shell.enabled) return { decision: "refuse", what: command, reason: "this member may not run shell commands" };
-    if (permissions.shell.rules.some((rule) => rule.action === "ask" && shellRuleMatches(rule, command))) return undefined;
+    // A substitution or redirection is not matched by any rule: the User decides.
+    if (/`|\$\(|[<>]/.test(command)) return undefined;
+    if (permissions.shell.rules.some((rule) => rule.action === "ask" && parts.some((part) => shellRuleMatches(rule, part)))) return undefined;
     const allowRules = permissions.shell.rules.filter((rule) => rule.action === "allow");
     if (allowRules.length === 0) return { decision: "allow", what: command };
-    // A prefix rule speaks for one command: a compound one goes to the User.
-    if (allowRules.some((rule) => shellRuleMatches(rule, command)) && !hasShellControl(command)) return { decision: "allow", what: command };
-    return hasShellControl(command)
-      ? undefined
-      : { decision: "refuse", what: command, reason: "no shell rule of this member allows it" };
+    if (parts.every((part) => allowRules.some((rule) => shellRuleMatches(rule, part)))) return { decision: "allow", what: command };
+    return { decision: "refuse", what: command, reason: "no shell rule of this member allows it" };
   }
-  if (ownMode) return undefined;
+  if (!rightsAnswer) return undefined;
   if (kind === "edit" || kind === "delete" || kind === "move") {
     const what = typeof toolCall.title === "string" ? toolCall.title : "a file change";
     return permissions.workspaceWrite
@@ -155,15 +166,20 @@ export function grokMcpToolName(toolCall: Record<string, unknown>): string | und
   return undefined;
 }
 
+/** A prefix rule matches whole words, as Claude Code's `Bash(git:*)`: `git`
+ *  is `git status`, not `gitleaks`. */
 function shellRuleMatches(rule: ChatShellPermissionRule, command: string): boolean {
   const pattern = rule.pattern.trim();
   if (!pattern) return false;
-  return rule.match === "prefix" ? command === pattern || command.startsWith(pattern) : command === pattern;
+  if (rule.match !== "prefix") return command === pattern;
+  if (command === pattern) return true;
+  if (!command.startsWith(pattern)) return false;
+  return /\s/.test(command.charAt(pattern.length));
 }
 
-/** Whether a command chains, pipes, redirects or substitutes another. */
-function hasShellControl(command: string): boolean {
-  return /[;&|<>`\n]|\$\(/.test(command);
+/** The commands of a chain, pipe or list (`&&`, `||`, `;`, `|`, `&`, new lines). */
+function shellCommands(command: string): string[] {
+  return command.split(/&&|\|\||[;|&\n]/).map((part) => part.trim()).filter(Boolean);
 }
 
 /** The app's MCP server for ACP `session/new` / `session/resume`. */

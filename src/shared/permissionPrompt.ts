@@ -57,10 +57,10 @@ function chatShellPermissionLine({ agentMode, providerKind, permissions, canRequ
     return "Codex Full Access: commands and edits run without asking, outside the workspace and with network access too, as in Codex's own Full Access preset.";
   }
   if (agentMode === "full-access" && providerKind === "grok-cli") {
-    return "Grok Always-approve: tool calls run without asking (deny rules still apply), as in Grok's own Always-approve mode.";
+    return "Grok Always-approve: tool calls run without asking, as in Grok's own Always-approve mode. Shell deny rules hold only for a call Grok asks about, so none holds here: do not run what one names.";
   }
   if (agentMode === "auto" && providerKind === "grok-cli") {
-    return "Auto-review runs Grok under its own classifier: it approves safe tool calls without prompting and asks User about the rest, as in its terminal.";
+    return "Auto-review runs Grok under its own classifier: it approves safe tool calls without prompting and asks User about the rest, as in its terminal. Shell deny rules hold only for a call it asks about: do not run what one names.";
   }
   if (agentMode === "auto" && providerKind === "codex-cli") {
     return "Codex Auto-review mode enables native command execution inside the workspace-write sandbox; eligible provider approvals are handled by Codex Auto-review.";

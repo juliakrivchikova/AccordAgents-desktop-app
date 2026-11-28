@@ -60,6 +60,9 @@ interface GrokTurn {
   compactedTokens?: number;
   onOutput?: CliAgentOutputCallback;
   onRequest?: CliAgentCodexServerRequestCallback;
+  /** Grok answered this turn (its first update): its session holds the message. */
+  onTaken?: () => void;
+  context?: AgentContextUsage;
   timer?: NodeJS.Timeout;
   timeoutMs: number;
   timeoutDeadline?: number;
@@ -224,10 +227,17 @@ export class GrokAcpProcess {
       return;
     }
     if (method !== "session/update") return;
+    const modeUpdate = asRecord(params.update);
+    if (modeUpdate && stringField(modeUpdate, "sessionUpdate") === "current_mode_update" && stringField(params, "sessionId") === this.sessionId) {
+      if (stringField(modeUpdate, "currentModeId") === "plan") this.inPlan = true;
+      else this.leftPlan();
+      return;
+    }
     const turn = this.turn;
     if (!turn || stringField(params, "sessionId") !== turn.sessionId) return;
     const update = asRecord(params.update);
     if (!update) return;
+    turn.onTaken?.();
     const totalTokens = asRecord(params._meta)?.totalTokens;
     if (typeof totalTokens === "number" && totalTokens > 0) turn.usedTokens = totalTokens;
     const kind = stringField(update, "sessionUpdate");
@@ -319,9 +329,8 @@ export class GrokAcpProcess {
 
   private async askUser(id: number | string, method: string, params: Record<string, unknown>, refusal: () => unknown): Promise<void> {
     const turn = this.turn;
-    const answer = (result: unknown): Promise<void> => this.write({ id, result }).catch(() => undefined);
     if (!turn || !turn.onRequest || turn.cancelled) {
-      await answer(turn?.cancelled ? { outcome: { outcome: "cancelled" } } : refusal());
+      await this.write({ id, result: turn?.cancelled ? { outcome: { outcome: "cancelled" } } : refusal() }).catch(() => undefined);
       return;
     }
     const key = `${typeof id}:${String(id)}`;
@@ -329,17 +338,49 @@ export class GrokAcpProcess {
     turn.asks.set(key, controller);
     this.pauseTimer(turn);
     let delivered!: (delivery: CodexServerRequestDelivery) => void;
-    const responseDelivered = new Promise<CodexServerRequestDelivery>((resolve) => { delivered = resolve; });
+    let notDelivered!: (error: Error) => void;
+    const responseDelivered = new Promise<CodexServerRequestDelivery>((resolve, reject) => { delivered = resolve; notDelivered = reject; });
+    void responseDelivered.catch(() => undefined);
     let result: unknown;
     try {
       result = await turn.onRequest({ id, method, params, signal: controller.signal, responseDelivered });
     } catch {
       result = controller.signal.aborted && turn.cancelled ? { outcome: { outcome: "cancelled" } } : refusal();
     }
-    if (!turn.asks.delete(key)) return;
-    await answer(result);
+    // The turn ended meanwhile (Stop answered it as cancelled): this answer
+    // reaches nobody, and whoever waits on it hears so.
+    if (!turn.asks.delete(key)) {
+      notDelivered(new Error("The Grok turn ended before this decision could be delivered."));
+      return;
+    }
+    try {
+      await this.write({ id, result });
+    } catch (error) {
+      notDelivered(error instanceof Error ? error : new Error(String(error)));
+      return;
+    }
+    if (method === GROK_PLAN_APPROVAL_METHOD) this.notePlanAnswer(result);
     delivered({ turnActive: this.turn === turn });
     this.resumeTimer(turn);
+  }
+
+  /** Grok leaves Plan on an approved or quit plan, as its dialog does: the
+   *  member's saved mode follows (CliAgentWarmOptions.onCliPermissionMode). */
+  private notePlanAnswer(result: unknown): void {
+    const outcome = stringField(asRecord(result) ?? {}, "outcome");
+    if (outcome === "approved" || outcome === "abandoned") this.leftPlan();
+  }
+
+  private inPlan = false;
+
+  private leftPlan(): void {
+    if (!this.inPlan) return;
+    this.inPlan = false;
+    try {
+      this.launch.options.warm?.onCliPermissionMode?.("default");
+    } catch {
+      // The member's saved mode is the chat's to keep; the process goes on.
+    }
   }
 
   // ---- session -----------------------------------------------------------
@@ -356,10 +397,12 @@ export class GrokAcpProcess {
     return this.initializing;
   }
 
-  /** The member's session: resumed, or a new one. Reports its id at once. */
-  private ensureSession(onSessionId: CliAgentSessionIdCallback | undefined): Promise<string> {
+  /** The member's session: resumed, or a new one. Reports its id at once,
+   *  unless `deferNew`: a new session whose first message carries the
+   *  member's instructions is reported once Grok took that message. */
+  private ensureSession(onSessionId: CliAgentSessionIdCallback | undefined, deferNew = false): Promise<string> {
     if (this.sessionStarting) return this.sessionStarting;
-    this.sessionStarting = this.startSession(onSessionId).catch((error) => {
+    this.sessionStarting = this.startSession(onSessionId, deferNew).catch((error) => {
       this.sessionStarting = undefined;
       throw error;
     });
@@ -368,7 +411,7 @@ export class GrokAcpProcess {
 
   private sessionRestarted = false;
 
-  private async startSession(onSessionId: CliAgentSessionIdCallback | undefined): Promise<string> {
+  private async startSession(onSessionId: CliAgentSessionIdCallback | undefined, deferNew: boolean): Promise<string> {
     await this.initialize();
     const cwd = this.launch.repoPath ?? process.cwd();
     const mcpServers = grokMcpServers(this.launch.options);
@@ -395,11 +438,12 @@ export class GrokAcpProcess {
       this.sessionId = sessionId;
     }
     this.noteModelState(result?.models);
-    reportSessionId(onSessionId, this.sessionId);
+    if (resumed || !deferNew) reportSessionId(onSessionId, this.sessionId);
     // Plan is Grok's conversation mode (its Shift+Tab cycle's Plan); a session
     // resumed out of Plan is put back in its ordinary mode.
     if (mode.plan || resumed) {
       await this.request("session/set_mode", { sessionId: this.sessionId, modeId: mode.plan ? "plan" : "default" }, GROK_SESSION_TIMEOUT_MS);
+      this.inPlan = mode.plan;
     }
     await this.applyModelChoice(this.sessionId, result);
     return this.sessionId;
@@ -435,16 +479,35 @@ export class GrokAcpProcess {
     const startedAt = Date.now();
     if (signal?.aborted) throw new Error("grok turn was cancelled");
     const freshSession = !this.sessionId;
-    const sessionId = await this.ensureSession(onSessionId);
     const role = this.launch.options.role;
     // A new session hears the member's instructions with its first message
     // (`--rules` does not reach `grok agent`).
     const usesRolePrompt = Boolean(role && freshSession);
+    const sessionId = await this.ensureSession(onSessionId, usesRolePrompt);
     const text = usesRolePrompt && role
       ? role.promptFallbackPrompt
       : this.sessionRestarted && this.launch.options.resumeFallbackPrompt ? this.launch.options.resumeFallbackPrompt : prompt;
     const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
-    const turn = await this.prompt(sessionId, grokPromptBlocks(text, images), { signal, onOutput, onRequest, timeoutMs, compaction: false });
+    // That session is the member's once Grok took its first message: one that
+    // failed before Grok answered anything is dropped, so the next message
+    // starts a new one with the instructions again.
+    let taken = !usesRolePrompt;
+    const take = (): void => {
+      if (taken) return;
+      taken = true;
+      reportSessionId(onSessionId, sessionId);
+    };
+    let turn: Awaited<ReturnType<GrokAcpProcess["prompt"]>>;
+    try {
+      turn = await this.prompt(sessionId, grokPromptBlocks(text, images), { signal, onOutput, onRequest, timeoutMs, compaction: false, onTaken: take });
+    } catch (error) {
+      if (!taken && this.sessionId === sessionId) {
+        this.sessionId = undefined;
+        this.sessionStarting = undefined;
+      }
+      throw error;
+    }
+    take();
     const restarted = this.sessionRestarted;
     this.sessionRestarted = false;
     return {
@@ -463,19 +526,24 @@ export class GrokAcpProcess {
   private async compact(instructions: string | undefined, signal: AbortSignal | undefined, onSessionId: CliAgentSessionIdCallback | undefined): Promise<CliAgentCompactResult> {
     const sessionId = await this.ensureSession(onSessionId);
     const command = instructions?.trim() ? `/compact ${instructions.trim()}` : "/compact";
-    await this.prompt(sessionId, grokPromptBlocks(command, undefined), {
+    const done = await this.prompt(sessionId, grokPromptBlocks(command, undefined), {
       signal,
       timeoutMs: this.launch.options.timeoutMs && this.launch.options.timeoutMs > 0 ? this.launch.options.timeoutMs : CLI_AGENT_COMPACT_TIMEOUT_MS,
       compaction: true
     });
-    return { participant: this.launch.participant, ok: true, sessionId, providerNative: true, contextUsage: this.lastContext };
+    // Only the figure Grok gave after compacting: none, the meter is not
+    // told the old one again.
+    return { participant: this.launch.participant, ok: true, sessionId, providerNative: true, ...(done.context ? { contextUsage: done.context } : {}) };
   }
 
   private prompt(
     sessionId: string,
     blocks: Array<Record<string, unknown>>,
-    input: { signal?: AbortSignal; onOutput?: CliAgentOutputCallback; onRequest?: CliAgentCodexServerRequestCallback; timeoutMs: number; compaction: boolean }
-  ): Promise<{ text: string; stopReason: string; warnings: string[] }> {
+    input: {
+      signal?: AbortSignal; onOutput?: CliAgentOutputCallback; onRequest?: CliAgentCodexServerRequestCallback;
+      timeoutMs: number; compaction: boolean; onTaken?: () => void;
+    }
+  ): Promise<{ text: string; stopReason: string; warnings: string[]; context?: AgentContextUsage }> {
     if (this.turn) return Promise.reject(new Error("grok is already working on a turn in this process"));
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -491,6 +559,7 @@ export class GrokAcpProcess {
         compaction: input.compaction,
         onOutput: input.onOutput,
         onRequest: input.onRequest,
+        onTaken: input.onTaken,
         timeoutMs: input.timeoutMs,
         resolve: (stopReason) => finish(() => {
           // Stop. A "No" to one of its prompts ends Grok's turn too
@@ -502,7 +571,7 @@ export class GrokAcpProcess {
           if (stopReason === "max_tokens" || stopReason === "max_turn_requests" || stopReason === "refusal") {
             turn.warnings.push(`Grok ended the turn early (${stopReason.replace(/_/g, " ")}).`);
           }
-          resolve({ text: turn.text, stopReason, warnings: turn.warnings });
+          resolve({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context });
         }),
         reject: (error) => finish(() => reject(error))
       };
@@ -518,6 +587,7 @@ export class GrokAcpProcess {
         const context = turn.compaction
           ? grokContextUsage(turn.compactedTokens, this.windowTokens, this.model)
           : grokContextUsage(turn.usedTokens, this.windowTokens, this.model);
+        turn.context = context;
         if (context) this.lastContext = context;
         callback();
       };

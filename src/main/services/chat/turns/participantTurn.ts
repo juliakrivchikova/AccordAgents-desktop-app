@@ -634,11 +634,11 @@ export class ParticipantTurn {
             text
           }),
           permissionMode: claudeModeNow,
-          // A mode the CLI moved to itself (a plan she approved): the
-          // member's mode follows it.
+          // A mode the CLI moved to itself (a plan she approved, Grok's too):
+          // the member's mode follows it.
           onCliPermissionMode: claudeModeForTurn
             ? (mode) => this.chat.claudeModes.followClaudeCliMode(conversation.id, participant.id, mode)
-            : undefined
+            : participant.kind === "grok-cli" ? () => this.chat.claudeModes.followGrokPlanExit(conversation.id, participant.id) : undefined
         }
       });
       // Its CLI has returned until a retry runs it again (cliReturnedRunIds).
