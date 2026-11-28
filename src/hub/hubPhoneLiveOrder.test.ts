@@ -30,4 +30,17 @@ test("a long running reply's live copy: its pieces are in the text it is sent, t
     { text: [0, 12_000] },
     { steps: 1, key: 2, rows: [{ kind: "shell", text: "npm run build" }], live: true }
   ] });
+
+  // Cut where a paragraph starts: the phone trims the "\n\n", and the
+  // offsets are in the text it keeps.
+  const cut = `${"Earlier words. ".repeat(10)}\n\n${"y".repeat(11_998)}`;
+  progress.agentProgress!.partialContent = cut;
+  progress.agentProgress!.activityEvents = [step(1, "npm test", 2), step(2, "npm run build", cut.length)];
+  const [trimmed] = liveTimelineEvents(conversation, [progress]);
+  assert.equal((trimmed!.content as string).length, 11_998);
+  assert.deepEqual(trimmed!.activityOrder, { len: 11_998, pieces: [
+    { steps: 1, key: 1, rows: [{ kind: "shell", text: "npm test" }] },
+    { text: [0, 11_998] },
+    { steps: 1, key: 2, rows: [{ kind: "shell", text: "npm run build" }], live: true }
+  ] });
 });

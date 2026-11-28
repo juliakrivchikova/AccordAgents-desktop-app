@@ -35,16 +35,25 @@ function runElement(entry, piece) {
   if (piece.live) {
     return liveStepsElement({ rowKey: key, activity: rows, activityMore: piece.more, activityLiveSummary: piece.summary }, "");
   }
-  const open = openLiveSteps.has(key);
   const wrap = document.createElement("div");
+  const label = document.createElement("span");
+  label.textContent = piece.steps === 1 ? "1 step" : piece.steps + " steps";
+  // An old run of a long reply comes with its count only: nothing to open.
+  if (rows.length === 0) {
+    wrap.className = "sessions-worked is-continued live-steps-run";
+    const line = document.createElement("div");
+    line.className = "sessions-worked-toggle";
+    line.append(label);
+    wrap.append(line);
+    return wrap;
+  }
+  const open = openLiveSteps.has(key);
   wrap.className = "sessions-worked is-continued live-steps-run" + (open ? " is-open" : "");
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "sessions-worked-toggle";
   toggle.dataset.liveSteps = key;
   toggle.setAttribute("aria-expanded", open ? "true" : "false");
-  const label = document.createElement("span");
-  label.textContent = piece.steps === 1 ? "1 step" : piece.steps + " steps";
   toggle.append(label, lineIcon([open ? "m6 9 6 6 6-6" : "m9 18 6-6-6-6"], 14));
   wrap.append(toggle);
   if (open) {
@@ -71,7 +80,7 @@ function pieceOf(entry, piece, index) {
     return { id: "s" + piece.key, signature: JSON.stringify(piece) + (openLiveSteps.has(runKey(entry, piece)) ? "|open" : ""), make: function () { return runElement(entry, piece); } };
   }
   if (piece.notice && typeof piece.notice.text === "string") {
-    return { id: "n" + index, signature: JSON.stringify(piece.notice), make: function () { return sessionsActivityElement({ activity: [piece.notice] }, false); } };
+    return { id: "n" + (Number.isFinite(piece.key) ? piece.key : "i" + index), signature: JSON.stringify(piece.notice), make: function () { return sessionsActivityElement({ activity: [piece.notice] }, false); } };
   }
   if (typeof piece.post === "string") {
     const post = (Array.isArray(entry.interimPosts) ? entry.interimPosts : []).find(function (item) { return item && item.id === piece.post; });

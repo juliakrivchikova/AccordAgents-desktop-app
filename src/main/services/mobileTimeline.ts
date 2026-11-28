@@ -445,9 +445,13 @@ function timelineEventFromMessage(
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId), live: message.status === "pending"
       }) : undefined;
   // Its words and steps in the order they came, where it is still written.
+  // The phone trims the row's text: the offsets are in the trimmed text.
+  const liveText = message.content.trim();
   const order = activity && message.status === "pending"
-    ? phoneLiveOrder(message.content.trim() ? message.content : "", message.metadata?.activityEvents, chatInterimPostsOf(message),
-      { claude: isClaudeMember(conversation!.metadata.participants, message.participantId) }) : undefined;
+    ? phoneLiveOrder(liveText, message.metadata?.activityEvents, chatInterimPostsOf(message), {
+        claude: isClaudeMember(conversation!.metadata.participants, message.participantId),
+        offset: liveText ? message.content.length - message.content.trimStart().length : 0
+      }) : undefined;
   const turnTiming = message.role === "participant" && message.status === "pending" ? phoneTurnTiming(message) : {};
   return {
     id: message.id,

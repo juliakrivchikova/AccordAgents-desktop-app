@@ -682,10 +682,15 @@ test("a reply's step rows travel to the phone for a chat in the sessions view, a
   // steps before its words fold above them, the notice where it came.
   assert.deepEqual(noticed?.activityOrder, { len: 5, pieces: [
     { steps: 2, key: 1, rows: [{ kind: "status", folded: true, text: "Read 1 file, ran 1 shell command" }] },
-    { notice: { kind: "status", text: "Background task finished: tests", notice: true } },
+    { notice: { kind: "status", text: "Background task finished: tests", notice: true }, key: 3 },
     { text: [0, 5] }
   ] });
   assert.equal(folded?.activityOrder, undefined, "a finished reply is drawn as before");
+  // The phone trims the row's text: the offsets are in what it keeps.
+  reply.content = "\n Done.\n";
+  assert.equal(rowsOf(runningClassic)?.activityOrder?.len, 5);
+  assert.deepEqual(rowsOf(runningClassic)?.activityOrder?.pieces.at(-1), { text: [0, 5] });
+  reply.content = "Done.";
   const old = rowsOf(withReply({ mainSessionParticipantId: undefined, participants: [{ id: "admin", handle: "admin", kind: "claude-code", roleConfigId: "administrator" }] }));
   assert.equal(old?.activity, undefined, "a chat without a main session is always classic");
 });

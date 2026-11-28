@@ -95,7 +95,9 @@ export function liveTimelineEvents(conversation: Conversation, runs: ReviewProgr
     const agent = progress?.agentProgress;
     const rawPartial = agent?.partialContent ?? "";
     const partial = rawPartial.trim();
-    const sent = partial ? partial.slice(-LIVE_TEXT_TAIL_CHARS) : "";
+    // The newest part of a long reply, cut where its words start: the phone
+    // trims what it gets, and the pieces' offsets are in that text.
+    const sent = partial ? partial.slice(-LIVE_TEXT_TAIL_CHARS).trimStart() : "";
     const content = sent ||
       agent?.remoteRunStatus?.label?.trim() || agent?.activity?.trim() ||
       (message.participantLabel ? `${message.participantLabel} is running...` : "Running...");

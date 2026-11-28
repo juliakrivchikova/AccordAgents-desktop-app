@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PHONE_LIVE_PIECES_MAX, PHONE_LIVE_ROWS_MAX, chatLiveReplyPieces, phoneLiveOrder, type PhoneLivePiece } from "./liveReplyOrder";
+import { PHONE_LIVE_HEAD_KEPT, PHONE_LIVE_PIECES_MAX, PHONE_LIVE_ROWS_MAX, chatLiveReplyPieces, phoneLiveOrder, type PhoneLivePiece } from "./liveReplyOrder";
 import type { ChatAgentActivityEvent, ChatInterimPost } from "./types";
 
 let sequence = 0;
@@ -28,6 +28,28 @@ test("step, words, step, words, step: each run where it was made, the newest one
   assert.equal(chatLiveReplyPieces("I'll read it and check.", [step("a.ts", 12, "tool")], []).some((piece) => piece.kind === "steps" && piece.live), false);
   // Whitespace after it is not words.
   assert.equal(chatLiveReplyPieces(`${TEXT}\n\n`, events, []).at(-1)?.kind === "steps", true);
+  // A run holds the events as they came, not copies placed at the end of
+  // their sentence: an unchanged run is not drawn again on a streamed word.
+  const mid = step("a.ts", 5, "tool");
+  const placed = chatLiveReplyPieces("I'll read it and check.", [mid], []);
+  assert.equal(placed.find((piece) => piece.kind === "steps")?.kind === "steps" && (placed.find((piece) => piece.kind === "steps") as { events: unknown[] }).events[0], mid);
+});
+
+test("a step made inside a code block is placed after the block: the block is never cut in two", () => {
+  const code = "Here:\n\n```ts\nconst a = 1;\nconst b = 2;\n```";
+  const content = `${code}\nDone.`;
+  const inside = step("npm test", "Here:\n\n```ts\nconst a = 1;\n".length);
+  const pieces = chatLiveReplyPieces(content, [inside], []);
+  assert.deepEqual(pieces.map((piece) => piece.kind === "text" ? `text:${piece.text}` : piece.kind), [`text:${code}`, "steps", "text:\nDone."]);
+  // Still open at the end of the text: the step goes after it (not live:
+  // words came after it); made at the end, it is the live line.
+  const open = chatLiveReplyPieces("```sh\nnpm test\n", [step("npm test", 6)], []);
+  assert.deepEqual(open.map((piece) => piece.kind === "steps" ? `steps${piece.live ? ":live" : ""}` : `${piece.kind}:${piece.kind === "text" ? piece.text : ""}`),
+    ["text:```sh\nnpm test\n", "steps"]);
+  assert.equal(chatLiveReplyPieces("```sh\nnpm test\n", [step("npm test", 15)], []).some((piece) => piece.kind === "steps" && piece.live), true);
+  // A fence of another kind or shorter does not close it.
+  const tilde = "~~~~\na\n```\nb\n~~~~\nDone.";
+  assert.equal((chatLiveReplyPieces(tilde, [step("x", 7)], [])[0] as { text: string }).text, "~~~~\na\n```\nb\n~~~~");
 });
 
 test("the phone gets the same pieces: words as where they sit in its text, runs as their rows, notices as rows, posts by id", () => {
@@ -37,7 +59,7 @@ test("the phone gets the same pieces: words as where they sit in its text, runs 
   assert.equal(order.len, FIRST.length);
   assert.deepEqual(order.pieces, [
     { steps: 1, key: events[0]!.sequence, rows: [{ kind: "shell", text: "npm test" }] },
-    { notice: { kind: "status", text: "@main has produced no provider output for 5 minutes.", notice: true } },
+    { notice: { kind: "status", text: "@main has produced no provider output for 5 minutes.", notice: true }, key: events[1]!.sequence },
     { steps: 1, key: events[2]!.sequence, rows: [{ kind: "shell", text: "npm run lint" }] },
     { text: [0, FIRST.length] },
     { steps: 1, key: events[3]!.sequence, rows: [{ kind: "shell", text: "npm run build" }], live: true },
@@ -82,4 +104,28 @@ test("a reply of hundreds of runs stays a few kilobytes: the newest pieces, the 
   assert.ok(runs.every((run) => run.rows.every((row) => row.text.length <= 120)));
   const bytes = JSON.stringify(order).length;
   assert.ok(bytes < 12_000, `${bytes} bytes`);
+});
+
+test("a long reply's early posts and notices stay on the phone: kept before the newest pieces, the words between them merged", () => {
+  const events: ChatAgentActivityEvent[] = [notice("@main has produced no provider output for 5 minutes.", 0)];
+  let text = "";
+  for (let index = 0; index < 200; index += 1) {
+    events.push(step(`command ${index}`, text.length));
+    text += `Paragraph ${index}.\n\n`;
+  }
+  const firstStep = events[1]!;
+  const early: ChatInterimPost = { id: "early", content: "Tests started.", createdAt: "2026-11-28T10:00:01.000Z",
+    afterContentLength: "Paragraph 0.\n\n".length, afterActivitySequence: firstStep.sequence };
+  const order = phoneLiveOrder(text, events, [early])!;
+  assert.deepEqual(order.pieces.slice(0, 4).map((piece) => Object.keys(piece)[0]), ["notice", "text", "post", "text"]);
+  assert.deepEqual(order.pieces[0], { notice: { kind: "status", text: "@main has produced no provider output for 5 minutes.", notice: true }, key: events[0]!.sequence });
+  assert.equal(order.pieces.length, PHONE_LIVE_PIECES_MAX + 4);
+
+  // Many of them: the newest are kept, so the list stays short.
+  const posts = Array.from({ length: 30 }, (_, index): ChatInterimPost => ({ id: `p${index}`, content: "Post.", createdAt: "2026-11-28T10:00:01.000Z",
+    afterContentLength: `Paragraph ${index}.\n\n`.length + text.indexOf(`Paragraph ${index}.`), afterActivitySequence: events[index + 1]!.sequence }));
+  const many = phoneLiveOrder(text, events, posts)!;
+  assert.ok(many.pieces.length <= PHONE_LIVE_PIECES_MAX + 2 * PHONE_LIVE_HEAD_KEPT + 1, `${many.pieces.length} pieces`);
+  assert.ok(many.pieces.length <= 128, "within what the phone keeps");
+  assert.ok(many.pieces.some((piece) => "post" in piece && piece.post === "p29"));
 });

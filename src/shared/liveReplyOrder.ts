@@ -29,6 +29,10 @@ export function chatLiveReplyPieces(
   posts: readonly ChatInterimPost[]
 ): ChatLiveReplyPiece[] {
   const pieces: ChatLiveReplyPiece[] = [];
+  // The runs hold the events as they came (not as placed), so a run whose
+  // steps did not change is not drawn again on every streamed update.
+  const byId = new Map(events.map((event) => [event.id, event]));
+  const own = (event: ChatAgentActivityEvent): ChatAgentActivityEvent => byId.get(event.id) ?? event;
   // One part of the text (before a post, or after the last) and its events;
   // `base`: where the part starts in the whole text. Its length, back.
   const add = (partContent: string, partEvents: ChatAgentActivityEvent[], base: number): number => {
@@ -41,12 +45,12 @@ export function chatLiveReplyPieces(
         continue;
       }
       if (chatActivityStandsAlone(span.event)) {
-        pieces.push({ kind: "notice", event: span.event });
+        pieces.push({ kind: "notice", event: own(span.event) });
         continue;
       }
       const last = pieces[pieces.length - 1];
-      if (last?.kind === "steps") last.events.push(span.event);
-      else pieces.push({ kind: "steps", events: [span.event], live: false });
+      if (last?.kind === "steps") last.events.push(own(span.event));
+      else pieces.push({ kind: "steps", events: [own(span.event)], live: false });
     }
     return normalized.length;
   };
@@ -74,7 +78,8 @@ export function chatLiveReplyPieces(
   // the newest step (the end of that sentence and more) mean the member is
   // writing, not at a step.
   const newest = newestStep(events);
-  if (lastRun >= 0 && newest && !content.slice(Math.min(content.length, Math.max(0, newest.afterContentLength ?? 0))).trim()) {
+  const text = content.replace(/\r\n/g, "\n");
+  if (lastRun >= 0 && newest && !text.slice(Math.min(text.length, Math.max(0, newest.afterContentLength ?? 0))).trim()) {
     (pieces[lastRun] as Extract<ChatLiveReplyPiece, { kind: "steps" }>).live = true;
   }
   return pieces;
@@ -101,7 +106,7 @@ function newestStep(events: readonly ChatAgentActivityEvent[]): ChatAgentActivit
 export type PhoneLivePiece =
   | { text: [number, number] }
   | { steps: number; key: number; rows: PhoneActivityRow[]; more?: number; live?: true; summary?: string }
-  | { notice: PhoneActivityRow }
+  | { notice: PhoneActivityRow; key: number }
   | { post: string };
 
 export interface PhoneLiveOrder {
@@ -111,10 +116,12 @@ export interface PhoneLiveOrder {
   pieces: PhoneLivePiece[];
 }
 
-/** At most this many pieces of one reply (the newest; the words of those
- *  left out are kept as one piece), and this many step rows in all (the
- *  newest runs first, PHONE_ACTIVITY_ROWS_MAX each at most). */
+/** At most this many pieces of one reply (the newest; of those left out,
+ *  the newest PHONE_LIVE_HEAD_KEPT notices and posts are kept, their words
+ *  between them merged, their steps not), and this many step rows in all
+ *  (the newest runs first, PHONE_ACTIVITY_ROWS_MAX each at most). */
 export const PHONE_LIVE_PIECES_MAX = 100;
+export const PHONE_LIVE_HEAD_KEPT = 12;
 export const PHONE_LIVE_ROWS_MAX = 36;
 
 /**
@@ -135,12 +142,24 @@ export function phoneLiveOrder(
   const all = chatLiveReplyPieces(text, (events ?? []).map(shift), posts.map(shift));
   if (!all.some((piece) => piece.kind === "text" || piece.kind === "steps")) return undefined;
   let pieces = all;
-  let lead: PhoneLivePiece[] = [];
+  const lead: ChatLiveReplyPiece[] = [];
   if (all.length > PHONE_LIVE_PIECES_MAX) {
     const dropped = all.slice(0, all.length - PHONE_LIVE_PIECES_MAX);
     pieces = all.slice(-PHONE_LIVE_PIECES_MAX);
-    const words = dropped.filter((piece): piece is Extract<ChatLiveReplyPiece, { kind: "text" }> => piece.kind === "text");
-    if (words.length > 0) lead = [{ text: [words[0]!.from, words[words.length - 1]!.to] }];
+    // What the member said and what happened to the run stay: the newest of
+    // the posts and notices left out, the words between them merged.
+    const said = dropped.filter((piece) => piece.kind === "post" || piece.kind === "notice");
+    const keptSaid = new Set<ChatLiveReplyPiece>(said.slice(-PHONE_LIVE_HEAD_KEPT));
+    for (const piece of dropped) {
+      if (keptSaid.has(piece)) {
+        lead.push(piece);
+        continue;
+      }
+      if (piece.kind !== "text") continue;
+      const last = lead[lead.length - 1];
+      if (last?.kind === "text") lead[lead.length - 1] = { ...last, to: piece.to };
+      else lead.push(piece);
+    }
   }
   let budget = PHONE_LIVE_ROWS_MAX;
   const runs = new Map<ChatLiveReplyPiece, PhoneLivePiece>();
@@ -161,15 +180,15 @@ export function phoneLiveOrder(
       ...(made?.activityLiveSummary ? { summary: made.activityLiveSummary } : {})
     });
   }
-  const order = pieces.map((piece): PhoneLivePiece => {
+  const order = [...lead, ...pieces].map((piece): PhoneLivePiece => {
     switch (piece.kind) {
       case "text": return { text: [piece.from, piece.to] };
       case "steps": return runs.get(piece)!;
-      case "notice": return { notice: shortRow(phoneActivityRow(piece.event)) };
+      case "notice": return { notice: shortRow(phoneActivityRow(piece.event)), key: piece.event.sequence };
       case "post": return { post: piece.post.id };
     }
   });
-  return { len: text.replace(/\r\n/g, "\n").length, pieces: [...lead, ...order] };
+  return { len: text.replace(/\r\n/g, "\n").length, pieces: order };
 }
 
 function shortRow(row: PhoneActivityRow): PhoneActivityRow {

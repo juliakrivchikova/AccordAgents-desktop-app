@@ -108,3 +108,10 @@ test("a running reply's notices about the run and its posts stay where they came
   assert.deepEqual(orderOf(create(sessionsTree(running("post-after", [post(2)]), "Looking.", before)).root),
     ["text:Looking.", "live:npm run lint", "post:Tests started."], "a post made after the step in progress comes below the live line");
 });
+
+test("classic view: a CLI that reports no steps, only the step it is at, has its live line at the bottom under its words", () => {
+  const message = running("no-events");
+  const props = { ...progress("I'll run the tests.", []), liveProgress: { participantLabel: "main", state: "running" as const, partialContent: "I'll run the tests.", activityEvents: [], activity: "Running npm test" } };
+  const root = create(<TooltipProvider><ChatMessageItem {...itemProps(message, props as Partial<Parameters<typeof ChatMessageItem>[0]>)} /></TooltipProvider>).root;
+  assert.deepEqual(orderOf(root), ["text:I'll run the tests.", "live:Running npm test"]);
+});

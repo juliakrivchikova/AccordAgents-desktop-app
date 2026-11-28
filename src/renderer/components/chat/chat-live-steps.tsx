@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
 
 import { chatActivityStandsAlone } from "../../../shared/processingTranscript";
@@ -75,7 +75,7 @@ export function ChatLiveSteps(props: {
  * to its rows (a Claude Code member's folded as its CLI folds them). Whether
  * it is open stays with the run as it turns from one into the other.
  */
-export function ChatStepRun(props: { events: readonly ChatAgentActivityEvent[]; live: boolean; foldSteps?: boolean }): JSX.Element | null {
+export const ChatStepRun = memo(function ChatStepRun(props: { events: readonly ChatAgentActivityEvent[]; live: boolean; foldSteps?: boolean }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const toggle = () => setOpen(!open);
   if (props.live) {
@@ -90,6 +90,12 @@ export function ChatStepRun(props: { events: readonly ChatAgentActivityEvent[]; 
       </ChatStepsFold>
     </div>
   );
+// A streamed word makes every run's events a new list: a run is drawn again
+// only when its steps, or whether it is live, change.
+}, (before, after) => before.live === after.live && before.foldSteps === after.foldSteps && sameEvents(before.events, after.events));
+
+function sameEvents(before: readonly ChatAgentActivityEvent[], after: readonly ChatAgentActivityEvent[]): boolean {
+  return before === after || (before.length === after.length && before.every((event, index) => event === after[index]));
 }
 
 /**

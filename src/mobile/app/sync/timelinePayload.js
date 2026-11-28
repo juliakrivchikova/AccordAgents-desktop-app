@@ -101,7 +101,7 @@ function livePieceOf(piece, len) {
   }
   if (piece.notice) {
     const row = liveRowOf(piece.notice);
-    return row ? { notice: row } : undefined;
+    return row ? { notice: row, ...(Number.isFinite(piece.key) ? { key: piece.key } : {}) } : undefined;
   }
   return typeof piece.post === "string" && piece.post ? { post: piece.post } : undefined;
 }
@@ -109,7 +109,8 @@ function livePieceOf(piece, len) {
 function activityOrderOfEvent(event) {
   const order = event && event.status === "pending" ? event.activityOrder : undefined;
   if (!order || typeof order !== "object" || !Number.isInteger(order.len) || order.len < 0 || !Array.isArray(order.pieces)) return {};
-  const pieces = order.pieces.slice(-120).map(function (piece) { return livePieceOf(piece, order.len); }).filter(Boolean);
+  // The server sends 100 pieces and up to 25 kept from before them.
+  const pieces = order.pieces.slice(-128).map(function (piece) { return livePieceOf(piece, order.len); }).filter(Boolean);
   return pieces.length > 0 ? { activityOrder: { len: order.len, pieces: pieces } } : {};
 }
 

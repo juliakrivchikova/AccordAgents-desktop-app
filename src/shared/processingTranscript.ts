@@ -185,10 +185,11 @@ export function chatInlineTranscriptSpans(
   segment?: ChatTranscriptSegment
 ): { normalized: string; spans: ChatInlineTranscriptSpan[] } {
   const normalized = content.replace(/\r\n/g, "\n");
+  const fences = codeFenceRanges(normalized);
   // An event keeps its own object when its place does not move, so a row
   // drawn from it is not drawn again on every streamed update.
   const events = (segment ? chatActivityEventsForSegment(activityEvents, segment) : activityEvents).map((event) => {
-    const afterContentLength = snapActivityOffset(normalized, activityEventOffset(event, normalized.length));
+    const afterContentLength = outsideCodeFence(fences, snapActivityOffset(normalized, activityEventOffset(event, normalized.length)));
     return event.afterContentLength === afterContentLength ? event : { ...event, afterContentLength };
   }).sort((left, right) => {
     const offsetDelta = activityEventOffset(left, normalized.length) - activityEventOffset(right, normalized.length);
@@ -228,6 +229,44 @@ function normalizeComparableText(value: string): string {
 
 function activityEventOffset(event: ChatAgentActivityEvent, contentLength: number): number {
   return Math.max(0, Math.min(event.afterContentLength ?? 0, contentLength));
+}
+
+/** Where the text's fenced code blocks are, each from the start of its
+ *  opening fence line to the end of its closing one (or the end of the text,
+ *  while it is still open). */
+function codeFenceRanges(content: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  if (!content.includes("```") && !content.includes("~~~")) {
+    return ranges;
+  }
+  let open: { start: number; fence: string } | undefined;
+  let lineStart = 0;
+  while (lineStart <= content.length) {
+    const newline = content.indexOf("\n", lineStart);
+    const lineEnd = newline < 0 ? content.length : newline;
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(content.slice(lineStart, lineEnd))?.[1];
+    if (fence && !open) {
+      open = { start: lineStart, fence };
+    } else if (fence && open && fence[0] === open.fence[0] && fence.length >= open.fence.length
+      && !content.slice(lineStart, lineEnd).trim().slice(fence.length).trim()) {
+      ranges.push([open.start, lineEnd]);
+      open = undefined;
+    }
+    if (newline < 0) break;
+    lineStart = newline + 1;
+  }
+  if (open) ranges.push([open.start, content.length]);
+  return ranges;
+}
+
+/** A step made inside a code block is placed after the block, so the block
+ *  is never cut in two (its two halves would draw as broken code). */
+function outsideCodeFence(ranges: ReadonlyArray<[number, number]>, offset: number): number {
+  for (const [start, end] of ranges) {
+    if (offset > start && offset < end) return end;
+    if (start >= offset) break;
+  }
+  return offset;
 }
 
 function snapActivityOffset(content: string, offset: number): number {

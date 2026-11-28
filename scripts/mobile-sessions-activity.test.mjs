@@ -320,6 +320,20 @@ test("a running reply's words and steps on the phone in the order they came, in 
     ["fold:1 step open", `words:${FIRST}`, "fold:1 step", "words:The file is fine.", "live:Running npm run build open", "post:Build started."]);
   assert.deepEqual(await app.evaluate(`[${row("r1")}.querySelectorAll(".message-copy > .live-steps, .thinking-label").length, ${row("r1")}.querySelector(".message-status").textContent]`),
     [0, "Running"], "no line of its own above the words, no Thinking");
+
+  // A long reply: its oldest runs come with their count only (the newest
+  // runs get the rows), a line with nothing to open.
+  let words = "";
+  const many = [];
+  for (let index = 0; index < 20; index += 1) {
+    for (let k = 0; k < 3; k += 1) many.push(at0(100 + index * 3 + k, "command", "Running command", `command ${index}.${k}`, words.length));
+    words += `Paragraph ${index}.\n\n`;
+  }
+  await hub.progress("conv-order", "run-main", words, { participantLabel: "@main", agentProgress: { activityEvents: many } });
+  await app.waitFor(`${row("r1")}.innerText.includes("Paragraph 19.")`, "the long reply");
+  assert.deepEqual(await app.evaluate(`(() => { const runs = [...${row("r1")}.querySelectorAll(".live-steps-run")];
+    return [runs.length, runs[0].textContent, runs[0].querySelector("button") === null, runs.at(-1).querySelector("button") !== null]; })()`),
+    [20, "3 steps", true, true], "the oldest run cannot be opened to nothing; the newest can");
 });
 
 async function waitForOp(hub, matches, timeoutMs = 15_000) {
