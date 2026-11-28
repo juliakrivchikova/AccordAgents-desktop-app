@@ -1,0 +1,538 @@
+import type { AgentContextUsage, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { CodexServerRequestDelivery } from "../../codexApprovals";
+import type { ParticipantRunResult } from "../../providers";
+import { CLI_AGENT_COMPACT_TIMEOUT_MS, MAX_CLI_ERROR_CHARS } from "../constants";
+import { emitLiveOutput, errorText, reportSessionId, resumeOnlyMissError, truncateText } from "../runs/outputText";
+import { asRecord, stringField } from "../runs/records";
+import type {
+  CliAgentCodexServerRequestCallback, CliAgentCompactResult, CliAgentImageInput, CliAgentOutputCallback, CliAgentRunOptions,
+  CliAgentSessionIdCallback, WarmAgentEntry
+} from "../types";
+import type { CliModules } from "../modules";
+import type { CliDependencies } from "../dependencies";
+import { grokMcpServers } from "./grokLaunch";
+import {
+  GROK_CANCEL_META, GROK_INITIALIZE_META, GROK_PERMISSION_METHOD, GROK_PLAN_APPROVAL_METHOD, grokContextUsage, grokModelState,
+  grokPromptBlocks, grokToolActivity, isGrokSessionMissing, type GrokToolActivity
+} from "./grokAcpEvents";
+
+/** How long Grok has to answer the start of a session (initialize, new, resume). */
+const GROK_SESSION_TIMEOUT_MS = 120_000;
+/** How long a cancelled prompt has to come back as cancelled before the
+ *  process is given up for another turn. */
+const GROK_CANCEL_GRACE_MS = 10_000;
+
+/** What one Grok process is started with. */
+export interface GrokAcpLaunch {
+  readonly cli: Pick<CliModules, "cliRuns" | "warmAgentClose">;
+  readonly debugLogs: CliDependencies["debugLogs"];
+  readonly child: Awaited<ReturnType<CliModules["warmAgents"]["spawnResidentProcess"]>>;
+  readonly key: string;
+  readonly scopeKey: string;
+  readonly participant: ParticipantConfig;
+  readonly repoPath: string | undefined;
+  readonly kind: ConversationKind;
+  readonly options: CliAgentRunOptions;
+}
+
+interface PendingRequest {
+  method: string;
+  resolve: (result: unknown) => void;
+  reject: (error: Error) => void;
+  timer?: NodeJS.Timeout;
+}
+
+interface GrokTurn {
+  sessionId: string;
+  startedAt: number;
+  text: string;
+  /** The next text chunk starts a new block (a tool ran since the last). */
+  breakBeforeText: boolean;
+  activity: Map<string, GrokToolActivity>;
+  usedTokens?: number;
+  /** Requests from Grok waiting on the User (a card each). */
+  asks: Map<string, AbortController>;
+  cancelled: boolean;
+  compaction: boolean;
+  onOutput?: CliAgentOutputCallback;
+  onRequest?: CliAgentCodexServerRequestCallback;
+  timer?: NodeJS.Timeout;
+  timeoutMs: number;
+  timeoutDeadline?: number;
+  timeoutRemainingMs?: number;
+  resolve: (stopReason: string) => void;
+  reject: (error: Error) => void;
+}
+
+/**
+ * One live `grok agent stdio` process (Agent Client Protocol over stdio,
+ * grok 1.0.92). It holds one session: the member's, resumed with
+ * `session/resume` when the member already has one (Grok answers it without
+ * replaying the history), else made with `session/new`. A message is one
+ * `session/prompt`; Stop is `session/cancel`, as Ctrl+C in Grok's terminal; a
+ * compaction is the `/compact` command, as typed there. What Grok asks before
+ * a tool runs (`session/request_permission`) and its plan approval
+ * (`_x.ai/exit_plan_mode`) go to the chat's approval cards with Grok's own
+ * choices. The protocol details follow T3 Code's Grok provider (MIT).
+ */
+export class GrokAcpProcess {
+  private stdoutBuffer = "";
+  private stderr = "";
+  private nextRequestId = 1;
+  private readonly pending = new Map<number, PendingRequest>();
+  private closed = false;
+  private initializing?: Promise<void>;
+  private sessionId?: string;
+  private sessionStarting?: Promise<string>;
+  private model?: string;
+  private windowTokens?: number;
+  private turn?: GrokTurn;
+  private lastContext?: AgentContextUsage;
+  private entry?: WarmAgentEntry;
+
+  constructor(private readonly launch: GrokAcpLaunch) {}
+
+  start(): WarmAgentEntry {
+    const { child } = this.launch;
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => this.handleStdout(chunk));
+    child.stderr.on("data", (chunk: string) => {
+      this.stderr = truncateText(`${this.stderr}${chunk}`, MAX_CLI_ERROR_CHARS);
+    });
+    const ended = (error: Error): void => {
+      this.closed = true;
+      for (const request of this.pending.values()) {
+        if (request.timer) clearTimeout(request.timer);
+        request.reject(error);
+      }
+      this.pending.clear();
+      this.turn?.reject(error);
+    };
+    child.stdin.on("error", ended);
+    child.on("error", ended);
+    child.on("close", (code, signal) => {
+      const detail = signal ? ` after signal ${signal}` : code === null ? "" : ` with code ${code}`;
+      ended(new Error(`grok agent process exited${detail}${!signal && this.stderr ? `: ${this.stderr}` : ""}`));
+    });
+    this.sessionId = this.launch.options.sessionId;
+    this.entry = {
+      key: this.launch.key,
+      scopeKey: this.launch.scopeKey,
+      providerKind: this.launch.participant.kind,
+      process: child,
+      queue: Promise.resolve(),
+      closed: false,
+      run: (prompt, signal, onOutput, onSessionId, timeoutMs, _goal, onRequest, claude, images) =>
+        this.run(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, claude?.images ?? images),
+      compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId)
+    };
+    return this.entry;
+  }
+
+  // ---- protocol ----------------------------------------------------------
+
+  private write(message: Record<string, unknown>): Promise<void> {
+    const { child } = this.launch;
+    if (this.closed || child.exitCode !== null || child.killed) return Promise.reject(new Error("grok agent process is not running"));
+    return new Promise<void>((resolve, reject) => {
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`, (error) => error ? reject(error) : resolve());
+    });
+  }
+
+  private request(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
+    const id = this.nextRequestId++;
+    return new Promise<unknown>((resolve, reject) => {
+      const entry: PendingRequest = { method, resolve, reject };
+      if (timeoutMs && timeoutMs > 0) {
+        entry.timer = setTimeout(() => {
+          this.pending.delete(id);
+          reject(new Error(`grok ${method} timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+        entry.timer.unref();
+      }
+      this.pending.set(id, entry);
+      this.write({ id, method, params }).catch((error) => {
+        this.pending.delete(id);
+        if (entry.timer) clearTimeout(entry.timer);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      });
+    });
+  }
+
+  private handleStdout(chunk: string): void {
+    this.stdoutBuffer += chunk;
+    let newline = this.stdoutBuffer.indexOf("\n");
+    while (newline >= 0) {
+      const line = this.stdoutBuffer.slice(0, newline).trim();
+      this.stdoutBuffer = this.stdoutBuffer.slice(newline + 1);
+      if (line) this.handleLine(line);
+      newline = this.stdoutBuffer.indexOf("\n");
+    }
+  }
+
+  private handleLine(line: string): void {
+    let record: Record<string, unknown> | undefined;
+    try {
+      record = asRecord(JSON.parse(line));
+    } catch {
+      return;
+    }
+    if (!record) return;
+    const method = stringField(record, "method");
+    const hasId = typeof record.id === "number" || typeof record.id === "string";
+    if (!method && hasId) {
+      this.handleResponse(record);
+      return;
+    }
+    if (method && hasId) {
+      this.handleAgentRequest(record.id as number | string, method, asRecord(record.params) ?? {});
+      return;
+    }
+    if (method) this.handleNotification(method, asRecord(record.params) ?? {});
+  }
+
+  private handleResponse(record: Record<string, unknown>): void {
+    const id = typeof record.id === "number" ? record.id : Number(record.id);
+    const pending = this.pending.get(id);
+    if (!pending) return;
+    this.pending.delete(id);
+    if (pending.timer) clearTimeout(pending.timer);
+    const error = asRecord(record.error);
+    if (error) {
+      pending.reject(new Error(stringField(error, "message") ?? `grok ${pending.method} failed`));
+      return;
+    }
+    pending.resolve(record.result);
+  }
+
+  private handleNotification(method: string, params: Record<string, unknown>): void {
+    if (method === "_x.ai/models/update") {
+      this.noteModelState(params);
+      return;
+    }
+    if (method !== "session/update") return;
+    const turn = this.turn;
+    if (!turn || stringField(params, "sessionId") !== turn.sessionId) return;
+    const update = asRecord(params.update);
+    if (!update) return;
+    const totalTokens = asRecord(params._meta)?.totalTokens;
+    if (typeof totalTokens === "number" && totalTokens > 0) turn.usedTokens = totalTokens;
+    const kind = stringField(update, "sessionUpdate");
+    if (kind === "agent_message_chunk") {
+      const content = asRecord(update.content);
+      const text = content && stringField(content, "type") === "text" ? stringField(content, "text") ?? "" : "";
+      if (!text) return;
+      const piece = turn.breakBeforeText && turn.text && !turn.text.endsWith("\n\n") ? `\n\n${text}` : text;
+      turn.breakBeforeText = false;
+      turn.text += piece;
+      emitLiveOutput(turn.onOutput, "text", piece, turn.text);
+      return;
+    }
+    if (kind === "tool_call" || kind === "tool_call_update") {
+      const id = stringField(update, "toolCallId");
+      if (!id) return;
+      const previous = turn.activity.get(id);
+      const activity = grokToolActivity(update, previous);
+      if (!activity) return;
+      turn.activity.set(id, activity);
+      turn.breakBeforeText = true;
+      const status = activity.status ?? (previous ? undefined : "started");
+      if (!status || (previous?.status === status && previous.label === activity.label)) return;
+      emitLiveOutput(turn.onOutput, "tool", `${activity.label}\n`, undefined, {
+        activityKind: activity.kind,
+        activityStatus: status,
+        ...(activity.detail ? { activityDetail: activity.detail } : {}),
+        activityItemId: id
+      });
+    }
+  }
+
+  private noteModelState(value: unknown): void {
+    const state = grokModelState(value);
+    if (state.model) this.model = state.model;
+    if (state.windowTokens) this.windowTokens = state.windowTokens;
+  }
+
+  /** A request Grok sends the client: the permission prompt and the plan
+   *  approval go to the chat; anything else this client does not offer. */
+  private handleAgentRequest(id: number | string, method: string, params: Record<string, unknown>): void {
+    if (method === "session/request_permission") {
+      void this.askUser(id, GROK_PERMISSION_METHOD, params, () => grokPermissionRefusal(params));
+      return;
+    }
+    if (method === "_x.ai/exit_plan_mode" || method === "x.ai/exit_plan_mode") {
+      void this.askUser(id, GROK_PLAN_APPROVAL_METHOD, params, () => ({ outcome: "request_changes" }));
+      return;
+    }
+    // ask_user_question and the rest: members ask the User in their reply
+    // (a `User choice:` block), so the question tool reports it cannot reach her.
+    void this.write({
+      id,
+      error: {
+        code: -32601,
+        message: method.includes("ask_user_question")
+          ? "The User is not asked from a question card here: ask in your reply instead."
+          : `${method} is not supported by this client.`
+      }
+    }).catch(() => undefined);
+  }
+
+  private async askUser(id: number | string, method: string, params: Record<string, unknown>, refusal: () => unknown): Promise<void> {
+    const turn = this.turn;
+    const answer = (result: unknown): Promise<void> => this.write({ id, result }).catch(() => undefined);
+    if (!turn || !turn.onRequest || turn.cancelled) {
+      await answer(turn?.cancelled ? { outcome: { outcome: "cancelled" } } : refusal());
+      return;
+    }
+    const key = `${typeof id}:${String(id)}`;
+    const controller = new AbortController();
+    turn.asks.set(key, controller);
+    this.pauseTimer(turn);
+    let delivered!: (delivery: CodexServerRequestDelivery) => void;
+    const responseDelivered = new Promise<CodexServerRequestDelivery>((resolve) => { delivered = resolve; });
+    let result: unknown;
+    try {
+      result = await turn.onRequest({ id, method, params, signal: controller.signal, responseDelivered });
+    } catch {
+      result = controller.signal.aborted && turn.cancelled ? { outcome: { outcome: "cancelled" } } : refusal();
+    }
+    if (!turn.asks.delete(key)) return;
+    await answer(result);
+    delivered({ turnActive: this.turn === turn });
+    this.resumeTimer(turn);
+  }
+
+  // ---- session -----------------------------------------------------------
+
+  private initialize(): Promise<void> {
+    this.initializing ??= this.request("initialize", {
+      protocolVersion: 1,
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientInfo: { name: "AccordAgents", version: "1" },
+      _meta: GROK_INITIALIZE_META
+    }, GROK_SESSION_TIMEOUT_MS).then((result) => {
+      this.noteModelState(asRecord(asRecord(result)?._meta)?.modelState);
+    });
+    return this.initializing;
+  }
+
+  /** The member's session: resumed, or a new one. Reports its id at once. */
+  private ensureSession(onSessionId: CliAgentSessionIdCallback | undefined): Promise<string> {
+    if (this.sessionStarting) return this.sessionStarting;
+    this.sessionStarting = this.startSession(onSessionId).catch((error) => {
+      this.sessionStarting = undefined;
+      throw error;
+    });
+    return this.sessionStarting;
+  }
+
+  private sessionRestarted = false;
+
+  private async startSession(onSessionId: CliAgentSessionIdCallback | undefined): Promise<string> {
+    await this.initialize();
+    const cwd = this.launch.repoPath ?? process.cwd();
+    const mcpServers = grokMcpServers(this.launch.options);
+    let result: Record<string, unknown> | undefined;
+    if (this.sessionId) {
+      try {
+        result = asRecord(await this.request("session/resume", { sessionId: this.sessionId, cwd, mcpServers }, GROK_SESSION_TIMEOUT_MS));
+      } catch (error) {
+        if (!isGrokSessionMissing(errorText(error))) throw error;
+        if (this.launch.options.resumeOnly) throw resumeOnlyMissError("Grok", error);
+        void this.launch.debugLogs?.write("cli.grok.resume-missed", { sessionId: this.sessionId, error: errorText(error) });
+        this.sessionId = undefined;
+        this.sessionRestarted = true;
+      }
+    }
+    if (!this.sessionId) {
+      result = asRecord(await this.request("session/new", { cwd, mcpServers }, GROK_SESSION_TIMEOUT_MS));
+      const sessionId = stringField(result ?? {}, "sessionId");
+      if (!sessionId) throw new Error("grok session/new returned no session id");
+      this.sessionId = sessionId;
+    }
+    this.noteModelState(result?.models);
+    reportSessionId(onSessionId, this.sessionId);
+    await this.applyModelChoice(this.sessionId, result);
+    return this.sessionId;
+  }
+
+  /** The member's model and effort, as Grok's own config options (its
+   *  `/model` and `/effort`); none set, the session keeps Grok's own. */
+  private async applyModelChoice(sessionId: string, setup: Record<string, unknown> | undefined): Promise<void> {
+    const options = Array.isArray(setup?.configOptions) ? setup.configOptions.map(asRecord) : [];
+    const current = (id: string): string | undefined => stringField(options.find((option) => option && stringField(option, "id") === id) ?? {}, "currentValue");
+    const model = this.launch.participant.model?.trim();
+    if (model && model !== current("model")) {
+      await this.request("session/set_config_option", { sessionId, configId: "model", value: model }, GROK_SESSION_TIMEOUT_MS);
+      this.model = model;
+    }
+    const effort = this.launch.participant.reasoningEffort;
+    if (effort && effort !== current("reasoning_effort")) {
+      await this.request("session/set_config_option", { sessionId, configId: "reasoning_effort", value: effort }, GROK_SESSION_TIMEOUT_MS);
+    }
+  }
+
+  // ---- turns -------------------------------------------------------------
+
+  private async run(
+    prompt: string,
+    signal: AbortSignal | undefined,
+    onOutput: CliAgentOutputCallback | undefined,
+    onSessionId: CliAgentSessionIdCallback | undefined,
+    timeoutMsOverride: number | undefined,
+    onRequest: CliAgentCodexServerRequestCallback | undefined,
+    images: CliAgentImageInput[] | undefined
+  ): Promise<ParticipantRunResult> {
+    const startedAt = Date.now();
+    if (signal?.aborted) throw new Error("grok turn was cancelled");
+    const freshSession = !this.sessionId;
+    const sessionId = await this.ensureSession(onSessionId);
+    const role = this.launch.options.role;
+    // A new session hears the member's instructions with its first message
+    // (`--rules` does not reach `grok agent`).
+    const usesRolePrompt = Boolean(role && freshSession);
+    const text = usesRolePrompt && role
+      ? role.promptFallbackPrompt
+      : this.sessionRestarted && this.launch.options.resumeFallbackPrompt ? this.launch.options.resumeFallbackPrompt : prompt;
+    const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
+    const turn = await this.prompt(sessionId, grokPromptBlocks(text, images), { signal, onOutput, onRequest, timeoutMs, compaction: false });
+    const restarted = this.sessionRestarted;
+    this.sessionRestarted = false;
+    return {
+      participant: this.launch.participant,
+      ok: true,
+      content: turn.text.trim(),
+      durationMs: Date.now() - startedAt,
+      sessionId,
+      ...(restarted ? { sessionRestarted: true } : {}),
+      roleRuntime: usesRolePrompt ? "prompt-fallback" : undefined,
+      contextUsage: this.lastContext,
+      ...(turn.stopReason === "max_tokens" || turn.stopReason === "max_turn_requests" || turn.stopReason === "refusal"
+        ? { warnings: [`Grok ended the turn early (${turn.stopReason.replace(/_/g, " ")}).`] }
+        : {})
+    };
+  }
+
+  private async compact(instructions: string | undefined, signal: AbortSignal | undefined, onSessionId: CliAgentSessionIdCallback | undefined): Promise<CliAgentCompactResult> {
+    const sessionId = await this.ensureSession(onSessionId);
+    const command = instructions?.trim() ? `/compact ${instructions.trim()}` : "/compact";
+    await this.prompt(sessionId, grokPromptBlocks(command, undefined), {
+      signal,
+      timeoutMs: this.launch.options.timeoutMs && this.launch.options.timeoutMs > 0 ? this.launch.options.timeoutMs : CLI_AGENT_COMPACT_TIMEOUT_MS,
+      compaction: true
+    });
+    return { participant: this.launch.participant, ok: true, sessionId, providerNative: true, contextUsage: this.lastContext };
+  }
+
+  private prompt(
+    sessionId: string,
+    blocks: Array<Record<string, unknown>>,
+    input: { signal?: AbortSignal; onOutput?: CliAgentOutputCallback; onRequest?: CliAgentCodexServerRequestCallback; timeoutMs: number; compaction: boolean }
+  ): Promise<{ text: string; stopReason: string }> {
+    if (this.turn) return Promise.reject(new Error("grok is already working on a turn in this process"));
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const turn: GrokTurn = {
+        sessionId,
+        startedAt: Date.now(),
+        text: "",
+        breakBeforeText: false,
+        activity: new Map(),
+        asks: new Map(),
+        cancelled: false,
+        compaction: input.compaction,
+        onOutput: input.onOutput,
+        onRequest: input.onRequest,
+        timeoutMs: input.timeoutMs,
+        resolve: (stopReason) => finish(() => {
+          if (stopReason === "cancelled" || turn.cancelled) {
+            reject(new Error(turn.compaction ? "Grok compaction was cancelled" : "grok turn was cancelled"));
+            return;
+          }
+          resolve({ text: turn.text, stopReason });
+        }),
+        reject: (error) => finish(() => reject(error))
+      };
+      const onAbort = (): void => { void this.cancel(turn); };
+      const finish = (callback: () => void): void => {
+        if (settled) return;
+        settled = true;
+        if (turn.timer) clearTimeout(turn.timer);
+        input.signal?.removeEventListener("abort", onAbort);
+        for (const controller of turn.asks.values()) controller.abort(new Error("Grok turn ended before the approval was answered."));
+        turn.asks.clear();
+        if (this.turn === turn) this.turn = undefined;
+        const context = grokContextUsage(turn.usedTokens, this.windowTokens, this.model);
+        if (context && !turn.compaction) this.lastContext = context;
+        callback();
+      };
+      this.turn = turn;
+      this.armTimer(turn, input.timeoutMs);
+      input.signal?.addEventListener("abort", onAbort, { once: true });
+      this.request("session/prompt", { sessionId, prompt: blocks })
+        .then((result) => {
+          const record = asRecord(result) ?? {};
+          const total = asRecord(record._meta)?.totalTokens;
+          if (typeof total === "number" && total > 0 && !turn.compaction) turn.usedTokens = total;
+          turn.resolve(stringField(record, "stopReason") ?? "end_turn");
+        })
+        .catch((error) => turn.reject(error instanceof Error ? error : new Error(String(error))));
+      if (input.signal?.aborted) onAbort();
+    });
+  }
+
+  /** Stop, as Ctrl+C in Grok's terminal: its asks are withdrawn, and the
+   *  prompt comes back cancelled. A Grok that does not answer the cancel in
+   *  time leaves the process unusable, so the next turn starts a new one. */
+  private async cancel(turn: GrokTurn): Promise<void> {
+    if (turn.cancelled || this.turn !== turn) return;
+    turn.cancelled = true;
+    for (const controller of turn.asks.values()) controller.abort(new Error("Stopped by user."));
+    await this.write({ method: "session/cancel", params: { sessionId: turn.sessionId, _meta: GROK_CANCEL_META } }).catch(() => undefined);
+    const grace = setTimeout(() => {
+      if (this.turn !== turn) return;
+      if (this.entry) this.entry.unusable = true;
+      void this.launch.debugLogs?.write("cli.grok.cancel-unanswered", { sessionId: turn.sessionId });
+      turn.reject(new Error("grok turn was cancelled"));
+    }, GROK_CANCEL_GRACE_MS);
+    grace.unref();
+  }
+
+  private armTimer(turn: GrokTurn, delayMs: number): void {
+    if (delayMs <= 0) return;
+    if (turn.timer) clearTimeout(turn.timer);
+    turn.timeoutRemainingMs = delayMs;
+    turn.timeoutDeadline = Date.now() + delayMs;
+    turn.timer = setTimeout(() => {
+      void this.cancel(turn);
+      // Grok may still be working on it: the next turn gets a new process.
+      if (this.entry) this.entry.unusable = true;
+      turn.reject(new Error(`grok agent timed out after ${turn.timeoutMs}ms`));
+    }, delayMs);
+    turn.timer.unref();
+  }
+
+  /** The turn's time does not run while the User decides a card. */
+  private pauseTimer(turn: GrokTurn): void {
+    if (!turn.timer) return;
+    clearTimeout(turn.timer);
+    turn.timer = undefined;
+    turn.timeoutRemainingMs = Math.max(1, (turn.timeoutDeadline ?? Date.now()) - Date.now());
+  }
+
+  private resumeTimer(turn: GrokTurn): void {
+    if (turn.asks.size > 0 || turn.timer || !turn.timeoutRemainingMs || this.turn !== turn) return;
+    this.armTimer(turn, turn.timeoutRemainingMs);
+  }
+}
+
+/** What Grok gets when nobody can answer its prompt: its own "No" (reject
+ *  once), or a cancel where it offers none. */
+function grokPermissionRefusal(params: Record<string, unknown>): unknown {
+  const options = Array.isArray(params.options) ? params.options.map(asRecord) : [];
+  const reject = options.find((option) => option && stringField(option, "kind") === "reject_once")
+    ?? options.find((option) => option && stringField(option, "kind") === "reject_always");
+  const optionId = reject ? stringField(reject, "optionId") : undefined;
+  return optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } };
+}

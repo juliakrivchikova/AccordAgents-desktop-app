@@ -213,7 +213,8 @@ export const ROSTER_TOOLS: readonly AppMcpToolContract[] = [
                       "enum": [
                         "codex-cli",
                         "claude-code",
-                        "gemini-cli"
+                        "gemini-cli",
+                        "grok-cli"
                       ]
                     },
                     "model": {
@@ -420,7 +421,8 @@ export const ROSTER_TOOLS: readonly AppMcpToolContract[] = [
                       "enum": [
                         "codex-cli",
                         "claude-code",
-                        "gemini-cli"
+                        "gemini-cli",
+                        "grok-cli"
                       ]
                     },
                     "model": {

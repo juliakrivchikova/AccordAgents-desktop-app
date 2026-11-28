@@ -38,10 +38,11 @@ export function chatPermissionSummaryLine(options: ChatPermissionPromptLinesOpti
   const state = (granted: boolean, asked: boolean): string => granted ? "allowed" : asked ? "asked first" : "blocked";
   const claude = providerKind === "claude-code";
   const codex = providerKind === "codex-cli";
+  const grok = providerKind === "grok-cli";
   if (own && providerKind === "gemini-cli") {
     return `Permissions: Antigravity's own ${permissions.workspaceWrite ? "accept-edits" : "default"} mode decides; what it would ask about is refused.`;
   }
-  return `Permissions: shell commands ${state(permissions.shell.enabled, own && (claude || codex))}, workspace edits ${state(permissions.workspaceWrite, own && (claude || codex))}, web access ${state(permissions.webAccess, own && claude)}.`;
+  return `Permissions: shell commands ${state(permissions.shell.enabled, own && (claude || codex || grok))}, workspace edits ${state(permissions.workspaceWrite, own && (claude || codex || grok))}, web access ${state(permissions.webAccess, own && (claude || grok))}.`;
 }
 
 export function chatShellRulesText(rules: ChatShellPermissionRule[]): string {
@@ -54,6 +55,12 @@ export function chatShellRulesText(rules: ChatShellPermissionRule[]): string {
 function chatShellPermissionLine({ agentMode, providerKind, permissions, canRequestPermissions }: ChatPermissionPromptLinesOptions): string {
   if (agentMode === "full-access" && providerKind === "codex-cli") {
     return "Codex Full Access: commands and edits run without asking, outside the workspace and with network access too, as in Codex's own Full Access preset.";
+  }
+  if (agentMode === "full-access" && providerKind === "grok-cli") {
+    return "Grok Always-approve: tool calls run without asking (deny rules still apply), as in Grok's own Always-approve mode.";
+  }
+  if (agentMode === "auto" && providerKind === "grok-cli") {
+    return "Auto-review runs Grok under its own classifier: it approves safe tool calls without prompting and asks User about the rest, as in its terminal.";
   }
   if (agentMode === "auto" && providerKind === "codex-cli") {
     return "Codex Auto-review mode enables native command execution inside the workspace-write sandbox; eligible provider approvals are handled by Codex Auto-review.";
@@ -77,7 +84,8 @@ function chatShellPermissionLine({ agentMode, providerKind, permissions, canRequ
       return "Antigravity's own mode decides commands; one it would ask about is refused, because print mode cannot ask User.";
     }
     if (!permissions.shell.enabled) {
-      return `Shell commands are available: Claude Code asks User to approve each one, as in its terminal, so run what the task needs instead of requesting a permission change first.${denyText}`;
+      const cli = providerKind === "grok-cli" ? "Grok" : "Claude Code";
+      return `Shell commands are available: ${cli} asks User to approve each one, as in its terminal, so run what the task needs instead of requesting a permission change first.${denyText}`;
     }
   }
   if (!permissions.shell.enabled) {
@@ -101,8 +109,8 @@ function chatWorkspacePermissionLine(options: ChatPermissionPromptLinesOptions):
     return "Workspace file edits are allowed when needed.";
   }
   if (asksInOwnMode(options)) {
-    if (providerKind === "claude-code") {
-      return "Workspace file edits are available: Claude Code asks User to approve each edit, as in its terminal, so make the edits the task needs instead of requesting a permission change first.";
+    if (providerKind === "claude-code" || providerKind === "grok-cli") {
+      return `Workspace file edits are available: ${providerKind === "grok-cli" ? "Grok" : "Claude Code"} asks User to approve each edit, as in its terminal, so make the edits the task needs instead of requesting a permission change first.`;
     }
     if (providerKind === "codex-cli") {
       return "The sandbox is read-only: an edit asks User for approval (escalation), as Codex does in its terminal.";
@@ -132,6 +140,9 @@ function chatWebPermissionLine(options: ChatPermissionPromptLinesOptions): strin
   }
   if (asksInOwnMode(options) && providerKind === "gemini-cli") {
     return "Antigravity's own mode decides web use.";
+  }
+  if (asksInOwnMode(options) && providerKind === "grok-cli") {
+    return "Web search and fetch are available: Grok asks User before fetching a site its rules do not allow, as in its terminal.";
   }
   const guidance = canRequestPermissions
     ? "call `app_permissions_request_change` for `webAccess` before refusing."

@@ -145,7 +145,7 @@ export function normalizeCliStartDefaults(value: unknown, kind: ChatProviderKind
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
-const START_DEFAULT_KINDS: readonly ChatProviderKind[] = ["claude-code", "codex-cli", "gemini-cli"];
+const START_DEFAULT_KINDS: readonly ChatProviderKind[] = ["claude-code", "codex-cli", "gemini-cli", "grok-cli"];
 
 /** normalizeCliStartDefaults for every CLI of a hello or an offer. */
 export function normalizeCliStartDefaultsByKind(value: unknown): CliStartDefaultsByKind | undefined {

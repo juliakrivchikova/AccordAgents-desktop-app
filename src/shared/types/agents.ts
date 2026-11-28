@@ -2,7 +2,7 @@ import type { ChatProviderKind, ProviderKind } from "./providers";
 import type { AppSkillSyncHealth } from "./skills";
 
 export interface AgentHealth {
-  kind: Extract<ProviderKind, "codex-cli" | "claude-code" | "gemini-cli">;
+  kind: Extract<ProviderKind, "codex-cli" | "claude-code" | "gemini-cli" | "grok-cli">;
   label: string;
   installed: boolean;
   version?: string;

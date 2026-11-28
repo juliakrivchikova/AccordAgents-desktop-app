@@ -29,13 +29,14 @@ export interface CliProviderSetupMetadata {
   loginCommand: string;
   guideUrl: string;
   installCommandByPlatform: Partial<Record<CliTerminalPlatform, string>>;
-  probeStrategy: "codex-login-status" | "claude-auth-status" | "antigravity-models";
+  probeStrategy: "codex-login-status" | "claude-auth-status" | "antigravity-models" | "grok-models";
 }
 
 export const CLI_PROVIDER_DISPLAY_ORDER: ChatProviderKind[] = [
   "gemini-cli",
   "claude-code",
-  "codex-cli"
+  "codex-cli",
+  "grok-cli"
 ];
 
 export const CLI_PROVIDER_SETUP: Record<ChatProviderKind, CliProviderSetupMetadata> = {
@@ -76,6 +77,19 @@ export const CLI_PROVIDER_SETUP: Record<ChatProviderKind, CliProviderSetupMetada
       win32: "npm install -g @openai/codex"
     },
     probeStrategy: "codex-login-status"
+  },
+  "grok-cli": {
+    kind: "grok-cli",
+    label: "Grok",
+    executable: "grok",
+    versionArgs: ["--version"],
+    loginCommand: "grok login",
+    guideUrl: "https://docs.x.ai/build/overview",
+    installCommandByPlatform: {
+      darwin: "curl -fsSL https://x.ai/cli/install.sh | bash",
+      win32: "irm https://x.ai/cli/install.ps1 | iex"
+    },
+    probeStrategy: "grok-models"
   }
 };
 

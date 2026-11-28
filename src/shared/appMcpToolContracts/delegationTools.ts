@@ -40,7 +40,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           },
           "kind": {
             "type": "string",
-            "enum": ["claude-code", "codex-cli", "gemini-cli"],
+            "enum": ["claude-code", "codex-cli", "gemini-cli", "grok-cli"],
             "description": "Optional CLI provider; one of this chat's agents (chatSubagents). Defaults to yours when it is one of them, else the first."
           },
           "model": {

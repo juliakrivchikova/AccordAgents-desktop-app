@@ -13,6 +13,7 @@ import { reasoningEffortOptionsForProvider } from "../../../shared/reasoningEffo
 import { withClassicChatPermissions } from "../../../shared/chatAccessModes";
 import { modelDetectionFailureText, useProviderModelCatalog, type ProviderModelCatalogHost } from "./use-provider-model-catalog";
 import { savedModelId } from "../../../shared/geminiModels";
+import { isCliProviderHostCli } from "../../../shared/cliProviderHosts";
 import type {
   ChatAgentMode,
   ChatAgentPermissions,
@@ -69,7 +70,7 @@ export function ParticipantRuntimeControls(props: {
   // The member carries a vendor snapshot of its added provider for the labels;
   // the id lets an Antigravity member's model list be read with its provider's
   // key (a removed provider then lists nothing and says so).
-  const host = participant.hostId && participant.hostVendor
+  const host = participant.hostId && participant.hostVendor && isCliProviderHostCli(participant.kind)
     ? { id: participant.hostId, vendor: participant.hostVendor, cli: participant.kind }
     : undefined;
   const cliSettingLabel = chatInheritedCliSettingLabel(participant.kind);

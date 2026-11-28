@@ -5,7 +5,12 @@ export type ChatCodexApprovalMethod =
   | "item/autoApprovalReview/denied"
   | "item/autoApprovalReview/timedOut"
   | "applyPatchApproval"
-  | "execCommandApproval";
+  | "execCommandApproval"
+  /** Grok Build's permission prompt (ACP `session/request_permission`), with
+   *  Grok's own choices. */
+  | "grok/session/request_permission"
+  /** Grok Build's plan approval (its `exit_plan_mode`). */
+  | "grok/exit_plan_mode";
 
 export interface ChatCodexApprovalOption {
   id: string;
@@ -41,7 +46,11 @@ export interface ChatCodexApprovalRequest {
   turnId?: string;
   itemId?: string;
   approvalId?: string;
-  action: "command" | "fileChange" | "permissions" | "network" | "mcpToolCall";
+  action: "command" | "fileChange" | "permissions" | "network" | "mcpToolCall" | "plan";
+  /** The CLI's own line for the action (Grok: its tool call's title). */
+  title?: string;
+  /** Grok's plan, for its plan approval. */
+  plan?: string;
   command?: string;
   commandActions?: ChatCodexCommandActionSummary[];
   cwd?: string;

@@ -1,7 +1,7 @@
 import type { CliStartDefaults } from "../cliStartDefaults";
 import type { ChatReasoningEffort } from "./members";
 
-export type ProviderKind = "openai" | "anthropic" | "gemini" | "codex-cli" | "claude-code" | "gemini-cli";
+export type ProviderKind = "openai" | "anthropic" | "gemini" | "codex-cli" | "claude-code" | "gemini-cli" | "grok-cli";
 
 export interface ProviderSettings {
   kind: ProviderKind;
@@ -10,7 +10,7 @@ export interface ProviderSettings {
   model?: string;
 }
 
-export type ChatProviderKind = Extract<ProviderKind, "codex-cli" | "claude-code" | "gemini-cli">;
+export type ChatProviderKind = Extract<ProviderKind, "codex-cli" | "claude-code" | "gemini-cli" | "grok-cli">;
 
 /** Which local CLI an added provider runs through. */
 export type CliProviderHostCli = Extract<ChatProviderKind, "claude-code" | "codex-cli" | "gemini-cli">;

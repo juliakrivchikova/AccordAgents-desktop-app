@@ -10,7 +10,7 @@ export interface ChatStaleRunRecovery {
   at: string;
 }
 
-export type AgentContextUsageSource = Extract<ProviderKind, "codex-cli" | "claude-code" | "gemini-cli">;
+export type AgentContextUsageSource = Extract<ProviderKind, "codex-cli" | "claude-code" | "gemini-cli" | "grok-cli">;
 
 export interface AgentContextUsage {
   usedTokens: number;

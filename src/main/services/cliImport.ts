@@ -21,7 +21,13 @@ export class CliImportService {
     this.readers = {
       "claude-code": new ClaudeThreads(env, deps.appDataDir ?? defaultAppDataDir()),
       "codex-cli": new CodexThreads({ codexExecutable: deps.codexExecutable, env }),
-      "gemini-cli": new AgyThreads({ sqliteExecutable: deps.sqliteExecutable, homeDir: deps.homeDir ?? homedir() })
+      "gemini-cli": new AgyThreads({ sqliteExecutable: deps.sqliteExecutable, homeDir: deps.homeDir ?? homedir() }),
+      // Grok Build's own threads are not offered for import yet.
+      "grok-cli": {
+        kind: "grok-cli",
+        list: async () => [],
+        readHistory: async () => { throw new Error("Grok threads cannot be imported yet."); }
+      }
     };
   }
 
