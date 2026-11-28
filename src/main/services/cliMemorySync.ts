@@ -14,8 +14,8 @@ import {
 import { MEMORY_IMPORT_PAGE_BYTES, isUnknownMemoryAction } from "../../shared/memory";
 import { lineHoldsSecret } from "../../shared/secretPatterns";
 import { displayPath, noteBody, noteTitle } from "./cliMemorySync/entryText";
-import { ProjectFolders, type DeviceProject } from "./cliMemorySync/projects";
-import { claudeIndexTitles, claudeMemoryEntry, codexSummaryEntry, codexTaskGroups, type ReadEntry } from "./cliMemorySync/stores";
+import { ProjectFolders, type ClaudeFolderWithin, type DeviceProject } from "./cliMemorySync/projects";
+import { claudeIndex, claudeMemoryEntry, codexSummaryEntry, codexTaskGroups, type ReadEntry } from "./cliMemorySync/stores";
 import { claudeProjectsDir } from "./memberSessionFiles";
 import { sqlString as quote } from "./storage/database/sqlText";
 import type { MemoryServerAccess } from "./memoryTools";
@@ -73,6 +73,8 @@ interface Projects {
   at: number;
   list: DeviceProject[];
   claude: Map<string, string>;
+  /** Claude Code folders inside a project, found on disk (null: in none). */
+  within: Map<string, ClaudeFolderWithin | null>;
   signature: string;
 }
 
@@ -252,7 +254,7 @@ export class CliMemorySync {
       return this.projectsCache?.list ?? [];
     });
     const claude = await this.folders.claudeFolders(list);
-    this.projectsCache = { at: Date.now(), list, claude, signature: JSON.stringify(list.map((project) => [project.projectPath, project.localPath]).sort()) };
+    this.projectsCache = { at: Date.now(), list, claude, within: new Map(), signature: JSON.stringify(list.map((project) => [project.projectPath, project.localPath]).sort()) };
     return this.projectsCache;
   }
 
@@ -286,9 +288,10 @@ export class CliMemorySync {
         this.read.delete(dir);
         continue;
       }
-      const projectPath = projects.claude.get(folder);
-      entries.push(...await this.readFolder(dir, `claude:${projectPath ?? ""}`, async (files) => {
-        const index = files.has("MEMORY.md") ? claudeIndexTitles(await readRegularFile(path.join(dir, "MEMORY.md")) ?? "") : new Map<string, string>();
+      const place = await this.claudePlace(folder, dir, projects);
+      const projectPath = place?.projectPath;
+      entries.push(...await this.readFolder(dir, `claude:${projectPath ?? ""}:${place?.within ?? ""}`, async (files) => {
+        const index = files.has("MEMORY.md") ? claudeIndex(await readRegularFile(path.join(dir, "MEMORY.md")) ?? "") : new Map();
         const read: LocalEntry[] = [];
         for (const name of [...files.keys()].sort()) {
           if (name === "MEMORY.md") continue;
@@ -296,15 +299,32 @@ export class CliMemorySync {
           const entry = text === undefined ? undefined : claudeMemoryEntry(name, text, index.get(name));
           if (!entry) continue;
           const file = displayPath(path.join(dir, name), home);
-          // Two folders of no project the app knows are two places: the
-          // folder is part of what the entry is.
-          const local = this.localEntry("claude-code", file, projectPath ? name : `${folder}/${name}`, entry, projectPath);
+          // Two folders of no project the app knows are two places, and so
+          // are two folders inside one project: the folder is part of what
+          // the entry is.
+          const entryName = !place ? `${folder}/${name}` : place.within ? `${place.within}/${name}` : name;
+          const local = this.localEntry("claude-code", file, entryName, entry, projectPath);
           if (local) read.push(local);
         }
         return read;
       }));
     }
     return entries;
+  }
+
+  /** The project a Claude Code memory folder belongs to: the one that gives
+   *  it its name (or whose repository does), else the deepest one holding it
+   *  on disk (looked for once per reading of the projects, and only for a
+   *  folder with memory files in it). */
+  private async claudePlace(folder: string, dir: string, projects: Projects): Promise<{ projectPath: string; within?: string } | undefined> {
+    const exact = projects.claude.get(folder);
+    if (exact) return { projectPath: exact };
+    const known = projects.within.get(folder);
+    if (known !== undefined) return known ?? undefined;
+    if (!(await readdir(dir).catch(() => [] as string[])).some((name) => /\.md$/i.test(name))) return undefined;
+    const within = await this.folders.claudeFolderWithin(folder, projects.list).catch(() => undefined);
+    projects.within.set(folder, within ?? null);
+    return within;
   }
 
   private async codexEntries(dir: string, home: string, projects: Projects): Promise<LocalEntry[]> {

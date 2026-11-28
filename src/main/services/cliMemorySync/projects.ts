@@ -1,3 +1,4 @@
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { runCommand } from "../command";
 import { claudeProjectFolderName } from "../memberSessionFiles";
@@ -12,6 +13,16 @@ export interface DeviceProject {
 
 /** How long a folder's git repository is remembered. */
 const ROOT_REMEMBERED_MS = 60 * 60_000;
+/** How deep inside a project a Claude Code folder is looked for on disk. */
+const WITHIN_MAX_DEPTH = 8;
+
+/** A Claude Code memory folder inside one of the User's projects: the
+ *  project, and where in it (its folder name's tail: `apps-tool` for
+ *  `apps/tool`, the same on every device). */
+export interface ClaudeFolderWithin {
+  projectPath: string;
+  within: string;
+}
 
 /** The folder of the git repository a folder is in (its main checkout for a
  *  worktree), as Claude Code names its memory after it; undefined outside one. */
@@ -27,7 +38,8 @@ export class ProjectFolders {
 
   constructor(
     private readonly repositoryRoot: (dir: string) => Promise<string | undefined> = gitRepositoryRoot,
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly subfolders: (dir: string) => Promise<string[]> = folderNames
   ) {}
 
   /** Claude Code's memory folder names, each with the project it belongs to:
@@ -45,6 +57,42 @@ export class ProjectFolders {
       if (name && !folders.has(name)) folders.set(name, project.projectPath);
     }
     return folders;
+  }
+
+  /**
+   * A Claude Code memory folder no project gives its name to, inside one of
+   * them (a subfolder, a repository nested in it): the deepest project — or
+   * the repository it is in — whose folder holds it. A folder name stands for
+   * "/" and for every character that is not a letter or a digit alike, so a
+   * project whose name merely starts the same (`/work/tool` for
+   * `/work/tool-box/x`) is not taken: the folder must be on disk inside it.
+   */
+  async claudeFolderWithin(folder: string, projects: readonly DeviceProject[]): Promise<ClaudeFolderWithin | undefined> {
+    const bases: { name: string; dir: string; projectPath: string }[] = [];
+    for (const project of projects) {
+      for (const dir of [project.localPath, await this.root(project.localPath)]) {
+        const name = dir ? claudeProjectFolderName(dir) : undefined;
+        if (dir && name && folder.length > name.length + 1 && folder.startsWith(`${name}-`)) bases.push({ name, dir, projectPath: project.projectPath });
+      }
+    }
+    bases.sort((a, b) => b.name.length - a.name.length);
+    for (const base of bases) {
+      const within = folder.slice(base.name.length + 1);
+      if (await this.holds(base.dir, within, 0)) return { projectPath: base.projectPath, within };
+    }
+    return undefined;
+  }
+
+  /** Whether a folder under `dir` has the name tail `encoded`. */
+  private async holds(dir: string, encoded: string, depth: number): Promise<boolean> {
+    if (depth >= WITHIN_MAX_DEPTH) return false;
+    for (const child of await this.subfolders(dir).catch(() => [] as string[])) {
+      const name = child.replace(/[^a-zA-Z0-9]/g, "-");
+      if (!name) continue;
+      if (encoded === name) return true;
+      if (encoded.startsWith(`${name}-`) && await this.holds(path.join(dir, child), encoded.slice(name.length + 1), depth + 1)) return true;
+    }
+    return false;
   }
 
   /** The project a folder is in (the deepest one holding it). */
@@ -65,6 +113,11 @@ export class ProjectFolders {
     this.roots.set(dir, { root, at: this.now() });
     return root;
   }
+}
+
+/** The folders in a folder (not links). */
+async function folderNames(dir: string): Promise<string[]> {
+  return (await readdir(dir, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
 }
 
 /** The projects of the chats this device keeps, each as its chats name it

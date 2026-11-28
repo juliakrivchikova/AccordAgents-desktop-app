@@ -159,11 +159,11 @@ async function setup(t: test.TestContext) {
     syncs.push(sync);
     return sync;
   };
-  const machineSync = () => {
+  const machineSync = (options: Partial<ConstructorParameters<typeof CliMemorySync>[0]> = {}) => {
     const sync = new CliMemorySync({
       access: () => counted(machineLink, "machine"), serverId: () => machineLink.serverId(), database: () => machineStorage.sqlExecutor(),
       env: async () => ({}), projects: async () => projectsOfMachine({ "/work/accord": "/srv/copies/accord", "/work/other": "/srv/copies/other" }, []),
-      homeOverride: machineHome, folders: new ProjectFolders(async () => undefined), log: (event, payload) => trace("machine", event, payload)
+      homeOverride: machineHome, folders: new ProjectFolders(async () => undefined), log: (event, payload) => trace("machine", event, payload), ...options
     });
     syncs.push(sync);
     return sync;
@@ -458,6 +458,70 @@ test("a global note a member moved into a project stays there and stays theirs: 
   await only();
   // A restart: nothing to send.
   assert.equal((await desktopSync({ serverId: async () => server.id }).syncNow()).sent, 0);
+});
+
+for (const serverMove of [false, true]) test(`a Claude folder inside a project files under it: notes synced as global move there and take their new title, unless a member changed them${serverMove ? " (after the notes moved to another server)" : ""}`, async (t) => {
+  const { desktopHome, machineHome, desktopSync, machineSync, tool, notes, note, hubStorage } = await setup(t);
+  const server = { id: "A" };
+  // The User's mctb playground: a repository inside a project's folder, its
+  // index linking each file by its own name.
+  const folder = (home: string, name: string) => path.join(home, ".claude", "projects", name, "memory");
+  const playground = folder(desktopHome, "-work-accord-apps-playground");
+  const plan = "---\nname: feedback_plan_first\ndescription: User wants a plan before code changes\ntype: feedback\n---\nPlan first.\n";
+  const profile = "---\nname: User profile and interests\ndescription: Who the user is\ntype: user\n---\nDeveloper.\n";
+  const edited = "---\nname: Edited one\ntype: reference\n---\nAs the CLI wrote it.\n";
+  await put(path.join(playground, "plan.md"), plan);
+  await put(path.join(playground, "profile.md"), profile);
+  await put(path.join(playground, "edited.md"), edited);
+  await put(path.join(playground, "MEMORY.md"), "- [plan.md](plan.md) — Old hook\n- [profile.md](profile.md)\n- [edited.md](edited.md)\n");
+  // As the app before this change synced it: the folder in no project, so
+  // global (titled from the index, here the old hook).
+  const before = desktopSync({ serverId: async () => server.id, folders: new ProjectFolders(async () => undefined, Date.now, async () => []) });
+  assert.deepEqual((await before.syncNow()).outcomes, { created: 3 });
+  await before.stop();
+  const oldPlan = await note("Old hook");
+  assert.equal(oldPlan.scope, "global");
+  // A member changed one of them: theirs from then on.
+  const old = await note("Edited one");
+  const changed = ok<MemoryNote>(await tool("desktop", CHAT_C, taylor, APP_MEMORY_WRITE_TOOL, { noteId: old.id, baseVersion: old.version, body: "Taylor's version." }));
+  assert.equal(changed.scope, "global");
+
+  // Now: the folder is on disk inside /work/accord, and the index's hook
+  // for plan.md changed.
+  const disk: Record<string, string[]> = { "/work/accord": ["apps"], "/work/accord/apps": ["playground"], "/srv/copies/accord": ["apps"], "/srv/copies/accord/apps": ["playground"] };
+  const onDisk = () => new ProjectFolders(async () => undefined, Date.now, async (dir) => disk[dir] ?? []);
+  await put(path.join(playground, "MEMORY.md"), "- [plan.md](plan.md) — Present a plan before making code changes\n- [profile.md](profile.md)\n- [edited.md](edited.md)\n");
+  if (serverMove) {
+    // A new server the notes moved to, with no record of what filled them:
+    // the computer names the note each entry filled before.
+    server.id = "B";
+    await hubStorage.sqlExecutor().runSql("delete from member_memory_cli_sources; delete from member_memory_cli_notes;");
+  }
+  const after = desktopSync({ serverId: async () => server.id, folders: onDisk() });
+  assert.deepEqual((await after.syncNow()).outcomes, { updated: 2, kept: 1 });
+  const moved = await note("Present a plan before making code changes");
+  assert.deepEqual([moved.id, moved.scope, moved.projectPath, moved.version], [oldPlan.id, "project", "/work/accord", 2], "the same note, moved and retitled");
+  assert.deepEqual([(await note("User profile and interests")).scope, (await note("User profile and interests")).projectPath], ["project", "/work/accord"]);
+  const kept = await note("Edited one");
+  assert.deepEqual([kept.id, kept.scope, kept.body, kept.updatedBy], [old.id, "global", "Taylor's version.", "taylor"], "a member's change stays as it is");
+  assert.equal((await notes()).length, 3, "no copies");
+  // Only the project's chats see them now.
+  const titles = async (conversationId: string) => ok<MemorySearchValue>(await tool("desktop", conversationId, taylor, APP_MEMORY_SEARCH_TOOL, { tags: ["cli-memory"] }))
+    .notes.map((item) => item.title).sort();
+  assert.deepEqual(await titles(CHAT_A), ["Edited one", "Present a plan before making code changes", "User profile and interests"]);
+  assert.deepEqual(await titles(CHAT_C), ["Edited one"]);
+  // A restart sends nothing.
+  await after.stop();
+  assert.equal((await desktopSync({ serverId: async () => server.id, folders: onDisk() }).syncNow()).sent, 0);
+
+  // A cloud machine with its copy of the project and the same memory files
+  // there: the same notes, not copies of them.
+  const copy = folder(machineHome, "-srv-copies-accord-apps-playground");
+  await put(path.join(copy, "plan.md"), plan);
+  await put(path.join(copy, "profile.md"), profile);
+  await put(path.join(copy, "MEMORY.md"), "- [plan.md](plan.md) — Present a plan before making code changes\n- [profile.md](profile.md)\n");
+  assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { unchanged: 2 });
+  assert.equal((await notes()).length, 3);
 });
 
 test("the CLIs' own memory is only read: every file and folder is byte-identical and untouched after syncing", async (t) => {

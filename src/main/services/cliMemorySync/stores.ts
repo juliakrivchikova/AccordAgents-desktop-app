@@ -30,31 +30,55 @@ export interface ReadEntry {
   tags: string[];
 }
 
-/** The titles a Claude Code memory folder's `MEMORY.md` gives its files. */
-export function claudeIndexTitles(index: string): Map<string, string> {
-  const titles = new Map<string, string>();
+/** A file's line in a Claude Code memory folder's `MEMORY.md`:
+ *  `- [link](file.md) — hook`. */
+export interface ClaudeIndexLine {
+  link: string;
+  hook?: string;
+}
+
+/** The lines a Claude Code memory folder's `MEMORY.md` gives its files. */
+export function claudeIndex(index: string): Map<string, ClaudeIndexLine> {
+  const lines = new Map<string, ClaudeIndexLine>();
   for (const line of index.split(/\r?\n/)) {
-    const match = /^\s*[-*]\s*\[([^\]]+)\]\(\s*(?:\.\/)?([^)\s]+)\s*\)/.exec(line);
+    const match = /^\s*[-*]\s*\[([^\]]+)\]\(\s*(?:\.\/)?([^)\s]+)\s*\)(.*)$/.exec(line);
     if (!match) continue;
     const file = match[2];
-    if (!file.includes("/") && /\.md$/i.test(file) && !titles.has(file)) titles.set(file, match[1].trim());
+    if (file.includes("/") || !/\.md$/i.test(file) || lines.has(file)) continue;
+    const hook = match[3].replace(/^\s*[—–:-]+/, "").trim();
+    lines.set(file, { link: match[1].trim(), ...(hook ? { hook } : {}) });
   }
-  return titles;
+  return lines;
 }
 
 /** One Claude Code memory file as an entry; undefined when it holds nothing. */
-export function claudeMemoryEntry(fileName: string, text: string, indexTitle: string | undefined): ReadEntry | undefined {
+export function claudeMemoryEntry(fileName: string, text: string, indexLine: ClaudeIndexLine | undefined): ReadEntry | undefined {
   const { fields, content } = splitFrontMatter(text);
   const type = (fields.type ?? "").toLowerCase();
   const description = (fields.description ?? "").trim();
   const name = (fields.name ?? "").trim();
   const body = [description && !content.includes(description) ? description : "", content.trim()].filter(Boolean).join("\n\n");
   if (!body.trim()) return undefined;
-  const title = indexTitle?.trim() || (looksLikeTitle(name) ? name : "") || description || name || fileName.replace(/\.md$/i, "").replace(/[-_]+/g, " ");
+  const title = entryTitle(fileName, indexLine, name, description);
   // feedback / user: how the User wants members to work, and who she is.
   const preference = type === "feedback" || type === "user";
   const kind: MemoryNoteKind = type === "project" && looksLikeStatus(`${title}\n${description || content.slice(0, 400)}`) ? "status" : "article";
   return { kind, title: noteTitle(title), body, tags: preference ? ["preference"] : [] };
+}
+
+/**
+ * The title for people: the index's link text when it is one, the name the
+ * memory was written under when it reads as a title, the index line's hook,
+ * the description, then whatever name there is. An index that links a file
+ * by its own name (`[feedback_plan_first.md](feedback_plan_first.md)`) or a
+ * slug gives no title.
+ */
+function entryTitle(fileName: string, indexLine: ClaudeIndexLine | undefined, name: string, description: string): string {
+  const stem = fileName.replace(/\.md$/i, "");
+  const link = indexLine?.link.trim() ?? "";
+  const linkIsName = [fileName, stem].some((own) => own.toLowerCase() === link.toLowerCase());
+  return (!linkIsName && looksLikeTitle(link) ? link : "") || (looksLikeTitle(name) ? name : "") || indexLine?.hook?.trim() || description || name ||
+    stem.replace(/[-_]+/g, " ");
 }
 
 /** A name written for people ("Reply in Russian"), not a slug ("reply-in-russian"). */

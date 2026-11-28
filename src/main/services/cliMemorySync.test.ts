@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { MEMORY_BODY_MAX_BYTES } from "../../shared/memory";
 import { lineHoldsSecret, withoutSecretLines } from "../../shared/secretPatterns";
 import { noteBody, noteTitle, splitFrontMatter } from "./cliMemorySync/entryText";
+import { claudeProjectFolderName } from "./memberSessionFiles";
 import { ProjectFolders, projectsOfChats, projectsOfMachine } from "./cliMemorySync/projects";
-import { claudeIndexTitles, claudeMemoryEntry, codexSummaryEntry, codexTaskGroups } from "./cliMemorySync/stores";
+import { claudeIndex, claudeMemoryEntry, codexSummaryEntry, codexTaskGroups } from "./cliMemorySync/stores";
 
 test("Claude Code memory files read in both front matter formats, titled by the index", () => {
   const index = "- [Reply in Russian](reply-in-russian.md) — she writes Russian\n* [Cloud Runs feature](./cloud-runs.md) — branch\n- [Elsewhere](../x.md)\n";
-  const titles = claudeIndexTitles(index);
-  assert.equal(titles.get("reply-in-russian.md"), "Reply in Russian");
-  assert.equal(titles.get("cloud-runs.md"), "Cloud Runs feature");
+  const titles = claudeIndex(index);
+  assert.deepEqual(titles.get("reply-in-russian.md"), { link: "Reply in Russian", hook: "she writes Russian" });
+  assert.deepEqual(titles.get("cloud-runs.md"), { link: "Cloud Runs feature", hook: "branch" });
   assert.equal(titles.has("../x.md"), false);
 
   // The newer format: a slug name and the type under metadata.
@@ -31,6 +35,23 @@ test("Claude Code memory files read in both front matter formats, titled by the 
   assert.equal(claudeMemoryEntry("ref.md", "---\ntype: reference\n---\nhttps://example.test/dashboard", undefined)?.kind, "article");
   // Without a title anywhere: the file's name, readable.
   assert.equal(claudeMemoryEntry("ref_dash-board.md", "---\ntype: reference\n---\nsee", undefined)?.title, "ref dash board");
+  // An index that links each file by its own name (as the User's mctb
+  // playground does): the name written for people, else the index line's
+  // hook, else the description — never the file's name.
+  const byName = claudeIndex([
+    "- [user_profile.md](user_profile.md) — Developer at payment gateway, trading bot side project",
+    "- [feedback_plan_first.md](feedback_plan_first.md) — Present a plan before making code changes, especially for multi-file edits",
+    "- [feedback_quiet](feedback_quiet.md)",
+    "- [Notes.md](Notes.md) - the old ones"
+  ].join("\n"));
+  const named = "---\nname: User profile and interests\ndescription: Who the user is\ntype: user\n---\nDeveloper.";
+  assert.equal(claudeMemoryEntry("user_profile.md", named, byName.get("user_profile.md"))?.title, "User profile and interests");
+  const slug = "---\nname: feedback_plan_first\ndescription: User wants to see a plan before code changes\ntype: feedback\n---\nPlan first.";
+  assert.equal(claudeMemoryEntry("feedback_plan_first.md", slug, byName.get("feedback_plan_first.md"))?.title, "Present a plan before making code changes, especially for multi-file edits");
+  const noHook = "---\nname: feedback_quiet\ndescription: Keep notifications quiet at night\ntype: feedback\n---\nQuiet.";
+  assert.equal(claudeMemoryEntry("feedback_quiet.md", noHook, byName.get("feedback_quiet.md"))?.title, "Keep notifications quiet at night");
+  assert.equal(claudeMemoryEntry("Notes.md", "---\ntype: reference\n---\nsee", byName.get("Notes.md"))?.title, "the old ones");
+  assert.equal(claudeMemoryEntry("feedback_quiet.md", "---\nname: feedback_quiet\n---\nQuiet.", { link: "feedback_quiet.md" })?.title, "feedback_quiet");
   // Nothing in it: no entry.
   assert.equal(claudeMemoryEntry("empty.md", "---\nname: empty\ntype: user\n---\n\n", undefined), undefined);
 });
@@ -128,9 +149,42 @@ test("Claude folders map to the User's projects, a worktree's to its repository'
   assert.equal(folders.projectFor(projects, "/work/accord/.worktrees/x/src"), "/work/accord/.worktrees/x");
   assert.equal(folders.projectFor(projects, "/work/toolbox"), undefined);
 
+  assert.equal(await folders.claudeFolderWithin("-work-accord-apps-x", projects), undefined, "not on disk: no project");
+
   // A cloud machine: the copies the computer published, and chats without one.
   assert.deepEqual(projectsOfMachine({ "/work/accord": "/home/u/copies/accord" }, ["/home/u/copies/accord", "/work/same-folder"]), [
     { projectPath: "/work/accord", localPath: "/home/u/copies/accord" },
     { projectPath: "/work/same-folder", localPath: "/work/same-folder" }
   ]);
+});
+
+test("a Claude folder inside a project belongs to the deepest project holding it on disk", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "accord-cli-folders-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const ideas = path.join(root, "IdeaProjects");
+  for (const dir of ["mctb-all/apps/mctb-playground", "tool-box/src", "accord/.worktrees/fix/web", "accord-main/apps/site"]) await mkdir(path.join(ideas, dir), { recursive: true });
+  // Her chats: the projects folder itself (one chat), mctb-all, and a
+  // project whose name only starts like another folder's ("tool").
+  const projects = projectsOfChats([ideas, path.join(ideas, "mctb-all"), path.join(ideas, "tool"), path.join(ideas, "accord", ".worktrees", "fix")]);
+  const roots: Record<string, string> = { [path.join(ideas, "accord", ".worktrees", "fix")]: path.join(ideas, "accord-main") };
+  const folders = new ProjectFolders(async (dir) => roots[dir]);
+  const folderOf = (...parts: string[]) => claudeProjectFolderName(path.join(ideas, ...parts))!;
+
+  // The nested repository the User's memory came from: mctb-all, not the
+  // projects folder above it.
+  assert.deepEqual(await folders.claudeFolderWithin(folderOf("mctb-all", "apps", "mctb-playground"), projects),
+    { projectPath: path.join(ideas, "mctb-all"), within: "apps-mctb-playground" });
+  // "tool-box" is not inside "tool", whose name starts the same: the
+  // projects folder holds it.
+  assert.deepEqual(await folders.claudeFolderWithin(folderOf("tool-box", "src"), projects), { projectPath: ideas, within: "tool-box-src" });
+  // A dot folder (worktrees) and a folder of the project's repository.
+  assert.deepEqual(await folders.claudeFolderWithin(folderOf("accord", ".worktrees", "fix", "web"), projects),
+    { projectPath: path.join(ideas, "accord", ".worktrees", "fix"), within: "web" });
+  assert.deepEqual(await folders.claudeFolderWithin(folderOf("accord-main", "apps", "site"), projects),
+    { projectPath: path.join(ideas, "accord", ".worktrees", "fix"), within: "apps-site" });
+  // Gone from disk, or outside every project: none.
+  assert.equal(await folders.claudeFolderWithin(folderOf("mctb-all", "apps", "gone"), projects), undefined);
+  assert.equal(await folders.claudeFolderWithin(claudeProjectFolderName(path.join(root, "elsewhere", "x"))!, projects), undefined);
+  // Without the projects folder as a project, a folder in no project stays in none.
+  assert.equal(await folders.claudeFolderWithin(folderOf("tool-box", "src"), projects.filter((project) => project.projectPath !== ideas)), undefined);
 });

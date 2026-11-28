@@ -217,7 +217,9 @@ export class HubCliMemory {
   /**
    * The note this entry filled on the server the device was linked to
    * before (`knownNoteId`; notes move with their ids): taken up again when
-   * only the sync wrote it, in the same place. Deleted on this server, or —
+   * only the sync wrote it — also from another place (filed as global
+   * before the device knew its project: applyTo moves it, and never makes a
+   * project note global). Deleted on this server, or —
    * for the computer, which moved every note there before it sends anything
    * — never moved here: the User deleted it, so it is not made again.
    */
@@ -228,9 +230,7 @@ export class HubCliMemory {
       left join member_memory_cli_notes c on c.note_id = n.id where n.id = ${quote(id)};`))[0];
     if (row) {
       if (row.author !== placed.author) return undefined;
-      // Moved by a member (into a project, say): theirs, kept where it is.
-      // Elsewhere and still only the sync's: not this entry's to take up.
-      if (row.scope !== placed.scope || row.scopeKey !== placed.scopeKey) return row.updatedBy !== placed.author && row.updatedBy !== "server" ? { id } : undefined;
+      // Moved or changed by a member: theirs, kept as it is (applyTo).
       if (!row.tracked && row.updatedBy === placed.author) {
         await this.deps.run(`insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values (${quote(id)}, ${quote(identity)}, ${Number(row.version)});`);
       }
