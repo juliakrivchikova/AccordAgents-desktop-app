@@ -12,6 +12,7 @@ import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../.
 import type { ChatImageAttachment, ChatMessage, ChatParticipant, Conversation } from "../../shared/types";
 import { isDeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { TURN_FINISHED_NOTE_SOURCE } from "../../shared/turnFinishedNoteSource";
+import { participantRequestVisibleRootId } from "../../shared/chatParticipantRequestThreads";
 import { ACCORD_CLOSED_SOURCE, accordClosedLaunchId, accordRefusedLines } from "../../shared/accordProgress";
 import { HubOps } from "../../hub/hubOps";
 import { HubServer } from "../../hub/hubServer";
@@ -331,6 +332,30 @@ test("a machine member's request to a computer member runs on the computer, and 
   assert.equal(asked.requestedBy, h.machineIdentity.originId, "asked by the machine");
   assert.equal(asked.executorDeviceId, h.desktopIdentity.originId, "taken by the computer");
   await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
+});
+
+test("a computer member's request to a machine member is answered in the request's thread, as a computer member answers one, so the requester reads the reply", async (t) => {
+  const asker: ChatParticipant = { ...desk, permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" }) };
+  const conversation = localChat("chat-d", { metadata: { participants: [asker, remote], participantSessions: [], running: false, warnings: [] } as never });
+  conversation.messages.push({ id: "user-message", role: "user", content: "@taylor ask drew", createdAt: "2026-10-28T08:01:00.000Z", status: "done" } as ChatMessage);
+  const h = await linked(t, conversation);
+  const result = await h.desktopChat.requestParticipantsFromTool({
+    conversationId: "chat-d", participantId: asker.id, roleConfigId: asker.roleConfigId, roleConfigVersion: 1,
+    capabilities: ["participants.request"], triggerMessageId: "user-message", triggerThreadId: "user-message",
+    snapshotMaxSequence: 1, continuation: false, participantRequestDepth: 0
+  } as never, { requests: [{ target: remote.handle, prompt: "Please check." }], timeoutMs: 20_000, resumeRequester: false });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const items = (result as { batch: { items: Array<{ status: string; reply?: string }> } }).batch.items;
+  assert.equal(items[0].status, "answered", JSON.stringify(items));
+  assert.match(items[0].reply ?? "", /^machine reply to /, "the machine's member answered");
+  await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
+  const desktop = (await h.desktopStorage.getConversation("chat-d"))!;
+  const request = desktop.messages.find((message) => message.metadata?.participantRequest)!;
+  const answer = desktop.messages.find((message) => message.role === "participant" && message.participantId === remote.id && message.status === "done")!;
+  assert.equal(answer.metadata?.serverWriter, h.machineIdentity.originId, "written by the machine");
+  const root = participantRequestVisibleRootId(desktop.messages, request);
+  assert.ok(root);
+  assert.equal(answer.metadata?.chatThreadRootId, root, "in the request's thread, where its requester's resume reads it");
 });
 
 test("the machine applies the settings the computer published before it runs a member's turn, including where the chat's project is", async (t) => {

@@ -1,6 +1,7 @@
 import { newOpId, serverSeqOf } from "../../chatServerOps";
 import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
+import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
 import type { AgentContextUsage, ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
 import { isMemberRestartTurnRequest } from "../../../../shared/memberRestart";
 import { markStopUnconfirmed } from "../../machineTurnOutcome";
@@ -336,7 +337,13 @@ export class ServerTurns {
         ? request.combined.flatMap((id) => chat.messages.filter((item) => item.id === id && item.id !== message.id && item.metadata?.participantRequest?.items
           .some((candidate) => candidate.targetParticipantId === participant.id)))
         : [];
-      await this.chat.participantBatch.runParticipantBatch(chat, [participant], message, runId, controller.signal, this.deps.onReviewProgress, warnings, {
+      // A request to this member is answered in the request's thread, as on
+      // the device that asked (ParticipantRequests): its requester's resume
+      // reads that thread.
+      const trigger = message.metadata?.participantRequest?.items.some((item) => item.targetParticipantId === participant.id)
+        ? { ...message, metadata: { ...message.metadata, chatThreadRootId: participantRequestVisibleRootId(chat.messages, message) } }
+        : message;
+      await this.chat.participantBatch.runParticipantBatch(chat, [participant], trigger, runId, controller.signal, this.deps.onReviewProgress, warnings, {
         targetRunIds: new Map([[participant.id, runId]]),
         ...(turn.pendingMessageId ? { pendingMessageIds: new Map([[participant.id, turn.pendingMessageId]]) } : {}),
         ...(combinedTriggers.length > 0 ? { combinedTriggers } : {})
