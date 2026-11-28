@@ -86,7 +86,8 @@ export function chatCodexApprovalRequest(approval: ChatAppToolApproval): ChatCod
       request.action === "fileChange" ||
       request.action === "permissions" ||
       request.action === "network" ||
-      request.action === "mcpToolCall"
+      request.action === "mcpToolCall" ||
+      request.action === "plan"
     ) &&
     Array.isArray(request.options) &&
     (isCodexGuardianTimedOutApprovalMethod(request.method) ? request.options.length === 0 : request.options.length > 0) &&
