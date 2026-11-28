@@ -214,6 +214,21 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   its tool call (no resume of its own) that the member asks back gets the
   member's reply at once, as before. A request
   inferred from a mention is not waited on.
+- **Nothing blocks archiving a chat** (the User, 2026-11-28, after Claude
+  Code desktop, whose archive stops the session at once). Every chat, both
+  views: the chat is archived at once, its members' running turns, turns
+  waiting their turn and waits on their own questions stop as Stop all stops
+  them, and their sessions close (`RunCancel.stopRunsHereForArchive`, then
+  `closeConversationSessions`, then the archived state). Each device stops
+  its own runs as the archive reaches it (a cloud machine too, `ServerChat`);
+  the archiving device also asks her server to stop other devices' turns. An
+  interrupted reply says it ("@member was interrupted: the chat was
+  archived.", or that line after a reply it had delivered; Claude Code has
+  no such line, she wants it), and so does a
+  task or request it stopped; no member is resumed or started in the
+  archived chat. Delete and member removal still wait for running members,
+  a waiting one included. The phone has no Archive of its own; it shows the
+  interrupted replies like any other.
 - **The Chat Assistant and the Workflow Manager role are not in new chats.**
   Chats made before stay exactly as they are (with their Assistant).
 

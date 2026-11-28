@@ -89,6 +89,20 @@ export class RequesterResumes {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "completed-in-tool-call", batch);
           return;
         }
+        // An archived chat starts no member (the archiving stopped its work):
+        // the requester is not resumed, and the request says why. Only its
+        // requester's device writes it.
+        if (conversation.metadata.archived === true) {
+          void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "chat-archived", batch);
+          const asker = chatParticipants(conversation).find((participant) => participant.id === batch.requesterParticipantId);
+          if (asker && this.chat.host.ownsParticipant(asker) && !batch.requesterResumeEnded && !batch.autoResumeMessageId) {
+            await this.chat.store.withChatMutation(conversation, async () => {
+              markParticipantRequestAutoResumeFailed(conversation, requestMessageId, "", "stopped");
+              this.chat.store.queueSnapshot(conversation);
+            });
+          }
+          return;
+        }
         if (!ownsEntry && !batch.delegation?.turnId) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "already-auto-resuming", batch);
           return;

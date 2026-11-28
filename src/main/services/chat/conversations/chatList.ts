@@ -17,7 +17,7 @@ export class ChatList {
   private readonly sessionsViewConversions = new Set<string>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "chatHistory" | "host" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "chatHistory" | "host" | "runCancel" | "store">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
 
@@ -59,8 +59,14 @@ export class ChatList {
     return saved;
   }
 
+  /** Archives a chat, or takes it back. Nothing blocks archiving (the User,
+   *  2026-11-28): members running or waiting in it stop at once, as her Stop
+   *  all stops them, and each interrupted reply says the archiving did it
+   *  (RunCancel.stopRunsHereForArchive); every other device stops its own
+   *  runs in it as the archive reaches it (ServerChat). */
   async setArchived(request: SetChatArchivedRequest): Promise<Conversation | undefined> {
-    return this.chat.activeRuns.withChatRunLock(request.conversationId, async () => {
+    let archived: Conversation | undefined;
+    const result = await this.chat.activeRuns.withChatRunLock(request.conversationId, async () => {
       await this.chat.store.waitForQueuedSave(request.conversationId);
       const conversation = await this.deps.storage.getConversation(request.conversationId);
       if (!conversation) {
@@ -70,15 +76,20 @@ export class ChatList {
         throw new Error("Only chat conversations can be archived.");
       }
       return this.chat.store.withChatMutation(conversation, async () => {
+        // An empty new chat archived as it is left: only while it is empty.
         if (request.archived && request.onlyIfEmpty && (
           conversation.messages.some(item => item.role !== "system")
           || conversation.metadata.running === true || this.chat.activeRuns.chatHasLiveWork(conversation.id)
         )) return conversation;
-        if (conversation.metadata.running === true || this.chat.activeRuns.chatHasLiveWork(conversation.id)) {
-          throw new Error("Chat cannot be archived while members are running.");
-        }
         const alreadyArchived = conversation.metadata.archived === true;
-        if (request.archived) await this.deps.cliRunner.closeConversationSessions(conversation.id);
+        if (request.archived) {
+          // Its runs stop (their ends are written after this, reading it
+          // archived), then its members' processes close before it is
+          // archived anywhere.
+          this.chat.runCancel.stopRunsHereForArchive(conversation.id);
+          await this.deps.cliRunner.closeConversationSessions(conversation.id);
+          archived = conversation;
+        }
         if (request.archived === alreadyArchived) {
           return conversation;
         }
@@ -95,10 +106,9 @@ export class ChatList {
         await this.chat.store.saveConversation(conversation);
         return conversation;
       });
-    }, {
-      rejectIfQueued: true,
-      queuedMessage: "Chat cannot be archived while members are running."
     });
+    if (archived) await this.chat.runCancel.askOthersToStopForArchive(archived);
+    return result;
   }
 
   /** Pins a chat to the top of the chat list, or unpins it. The User's own

@@ -37,11 +37,19 @@ export class ActiveRuns {
    *  their reply ends with what it wrote and the turn goes on in that
    *  message's reply, never as "stopped by user". Until the run unregisters. */
   readonly sentNowRunIds = new Set<string>();
+  /** Runs the User's archiving of their chat stopped (RunCancel.stopForArchive):
+   *  their reply says so. Until the run unregisters. */
+  readonly archiveStoppedRunIds = new Set<string>();
   /** Runs the User stopped (her Stop here, or on another device through her
    *  server), not ones the app ended itself (a member removed or restarted,
    *  a chat deleted, a mode change, a shutdown). Taken by what must tell them
    *  apart (a requester's resume stopped before it ran). */
   private readonly userStoppedRunIds = new Set<string>();
+
+  noteArchiveStop(runId: string): void {
+    this.archiveStoppedRunIds.add(runId);
+    while (this.archiveStoppedRunIds.size > 1_000) this.archiveStoppedRunIds.delete(this.archiveStoppedRunIds.values().next().value as string);
+  }
 
   noteUserStop(runId: string): void {
     this.userStoppedRunIds.add(runId);
@@ -234,6 +242,7 @@ export class ActiveRuns {
     }
     this.chatRunMeta.delete(runId);
     this.sentNowRunIds.delete(runId);
+    this.archiveStoppedRunIds.delete(runId);
     this.cliReturnedRunIds.delete(runId);
     this.chat.chatPostTools.appSendMessageCountsByRun.delete(runId);
     this.chat.chatPostTools.appSendMessageImageBytesByRun.delete(runId);
@@ -511,6 +520,12 @@ export class ActiveRuns {
 
   private activeConversationRunRefCount(conversationId: string, runId: string): number {
     return this.activeConversationRunRefCounts.get(conversationId)?.get(runId) ?? 0;
+  }
+
+  /** Every run of the chat alive here (turns, waits, compactions). */
+  chatRunIds(conversationId: string): string[] {
+    const meta = [...this.chatRunMeta.entries()].filter(([, run]) => run.conversationId === conversationId).map(([runId]) => runId);
+    return [...new Set([...(this.activeConversationRunIds.get(conversationId) ?? []), ...meta])];
   }
 
   chatHasLiveWork(conversationId: string): boolean {

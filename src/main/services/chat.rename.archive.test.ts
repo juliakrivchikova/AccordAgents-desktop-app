@@ -98,34 +98,31 @@ test("setArchived rejects non-chat conversations", async () => {
   );
 });
 
-test("setArchived rejects running chats", async () => {
+test("setArchived archives a running chat at once: nothing blocks archiving (the User, 2026-11-28)", async () => {
   const conversation = chatConversation({
     title: "Running chat",
     metadata: { running: true }
   });
   const { service, storage } = testService([conversation]);
 
-  await assert.rejects(
-    () => service.setArchived({ conversationId: conversation.id, archived: true }),
-    /cannot be archived while members are running/
-  );
-  assert.equal((await storage.getConversation(conversation.id))?.metadata.archived, undefined);
+  const saved = await service.setArchived({ conversationId: conversation.id, archived: true });
+
+  assert.equal(saved?.metadata.archived, true);
+  assert.equal((await storage.getConversation(conversation.id))?.metadata.archived, true);
 });
 
-test("setArchived rejects when a chat run already owns the run queue", async () => {
+test("setArchived waits for a message being taken into the chat, then archives it", async () => {
   const conversation = chatConversation({ title: "Queued chat" });
   const { service, storage } = testService([conversation]);
   const releaseRun = await holdChatRunLock(service, conversation.id);
 
-  try {
-    await assert.rejects(
-      () => service.setArchived({ conversationId: conversation.id, archived: true }),
-      /cannot be archived while members are running/
-    );
-    assert.equal((await storage.getConversation(conversation.id))?.metadata.archived, undefined);
-  } finally {
-    await releaseRun();
-  }
+  let archived = false;
+  const archiving = service.setArchived({ conversationId: conversation.id, archived: true }).then(() => { archived = true; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(archived, false);
+  await releaseRun();
+  await archiving;
+  assert.equal((await storage.getConversation(conversation.id))?.metadata.archived, true);
 });
 
 test("setArchived keeps a member's stored session so a later unarchive resumes it", async () => {

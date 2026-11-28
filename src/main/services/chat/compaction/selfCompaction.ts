@@ -21,7 +21,7 @@ import {
 } from "./selfCompactionMarks";
 import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
 import { chatParticipants, participantForRun } from "../members/identity";
-import { rollupParticipantRequestStatus, updateParticipantRequestBatch } from "../requests/requestRecords";
+import { rollupParticipantRequestStatus, updateParticipantRequestBatch, userStopText } from "../requests/requestRecords";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ParticipantTurnReservation } from "../types";
 import type { ChatModules } from "../modules";
@@ -237,7 +237,7 @@ export class SelfCompaction {
       const failed = answer.kind === "ended" ? answer.reason === "failed" : reply.status === "error";
       const status: ChatParticipantRequestStatus = onPermissionCard ? "running" : stopped || interrupted || cut ? "interrupted" : failed ? "failed" : "answered";
       const error = status === "interrupted"
-        ? interrupted ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : cut && !stopped ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : PARTICIPANT_REQUEST_STOPPED_BY_USER
+        ? interrupted ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : cut && !stopped ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation)
         : status === "failed" ? (answer.kind === "ended" ? answer.error : reply.content) || "It could not go on after its compaction." : undefined;
       updateParticipantRequestBatch(conversation, requestMessageId, (current) => {
         if (current.id !== batchId) return current;

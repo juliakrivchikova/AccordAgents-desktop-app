@@ -11,7 +11,7 @@ import {
   permissionApprovalResumeRunId, upsertAppToolApproval
 } from "../approvals/approvalRecords";
 import { participantForMentionHandle } from "../choices/mentions";
-import { HANDLE_PATTERN, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
+import { CHAT_ARCHIVED_INTERRUPTION, HANDLE_PATTERN, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
 import { chatParticipants, formatHandleList } from "../members/identity";
 import {
   CHAT_PARTICIPANT_REQUEST_MAX_ITEMS, CHAT_PARTICIPANT_REQUEST_WAIT_DEFAULT_MS, PARTICIPANT_REQUEST_SCRUTINY_APPENDIX
@@ -701,17 +701,27 @@ export function pendingParticipantRequestApprovalTargetIds(
  *  deleted, a mode change, a shutdown). */
 export type RequesterResumeCut = "failed" | "stopped" | "interrupted";
 
-export function markParticipantRequestAutoResumeFailed(conversation: Conversation, requestMessageId: string, error: unknown, how: RequesterResumeCut = "failed"): void {
+/** What a request the User stopped says: her archiving of the chat, when
+ *  that stopped it (RunCancel.stopForArchive), else her Stop. Read on the
+ *  chat as saved (inside its mutation). */
+export function userStopText(conversation: Conversation): string {
+  return conversation.metadata.archived === true ? CHAT_ARCHIVED_INTERRUPTION : PARTICIPANT_REQUEST_STOPPED_BY_USER;
+}
+
+export function markParticipantRequestAutoResumeFailed(conversation: Conversation, requestMessageId: string, error: unknown, cut: RequesterResumeCut = "failed"): void {
   const message = error instanceof Error ? error.message : String(error);
   const failure = message || "Requester auto-resume failed before completion.";
   const now = new Date().toISOString();
+  // An archived chat starts no member (beginChatRun): a resume it refused or
+  // cut ends as the archiving stopped it.
+  const how: RequesterResumeCut = conversation.metadata.archived === true ? "stopped" : cut;
   // Stopped or ended by the app while it waited its turn: it says so, as its
   // mark does (a request waiting on its answer ends the same way).
   updateParticipantRequestBatch(conversation, requestMessageId, (batch) => ({
     ...batch,
     status: how === "failed" ? "failed" : "interrupted",
     updatedAt: now,
-    error: how === "stopped" ? PARTICIPANT_REQUEST_STOPPED_BY_USER : how === "interrupted" ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : failure,
+    error: how === "stopped" ? userStopText(conversation) : how === "interrupted" ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : failure,
     requesterResumeEnded: how === "stopped" ? { reason: "stopped", at: now }
       : how === "interrupted" ? { reason: "not-made", at: now }
         : { reason: "failed", error: failure, at: now }

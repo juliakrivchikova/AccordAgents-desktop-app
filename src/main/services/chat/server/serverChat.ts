@@ -27,7 +27,7 @@ export class ServerChat {
     private readonly chat: Pick<
       ChatModules,
       | "autoWatch" | "deletion" | "host" | "list" | "memberMoves" | "members" | "queuedRosterChanges" | "replicatedChats"
-      | "serverCardMirrors" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store" | "unsentAlertCards"
+      | "runCancel" | "serverCardMirrors" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store" | "unsentAlertCards"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
@@ -210,8 +210,12 @@ export class ServerChat {
     // A member this device runs that the chat no longer has (removed on any
     // device) ends its process here, as a local member's does.
     this.chat.members.retireRemovedMembers(conversationId, dropped);
-    // An archived chat closes its members' sessions, wherever it was archived.
-    if (archivedNow) await this.deps.cliRunner.closeConversationSessions(conversationId).catch(() => undefined);
+    // An archived chat stops its runs here and closes its members' sessions,
+    // wherever it was archived (RunCancel.stopForArchive).
+    if (archivedNow) {
+      this.chat.runCancel.stopRunsHereForArchive(conversationId);
+      await this.deps.cliRunner.closeConversationSessions(conversationId).catch(() => undefined);
+    }
     // Switched to the sessions view on another device: its members with
     // rights from the classic view go into their CLI's own mode.
     if (entries.some((entry) => entry.deviceId !== me && entry.effect.kind === "conversation.update" && entry.effect.metadata?.chatView === "sessions")) {

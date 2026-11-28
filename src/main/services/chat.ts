@@ -89,11 +89,8 @@ export class ChatService {
     return this.modules.activeRuns.liveRunIds();
   }
 
-  /** A member's wait on its own requests runs here (not live work: a
-   *  restart arms it again; but a machine hosting one does not idle-stop). */
-  hasWaitOnlyWork(): boolean {
-    return this.modules.activeRuns.hasWaitOnlyWork();
-  }
+  /** A member's wait on its own requests here: no live work, but it keeps a machine on. */
+  hasWaitOnlyWork(): boolean { return this.modules.activeRuns.hasWaitOnlyWork(); }
 
   /** Turns the server asked of members here that this device took and that
    *  are not over: from before they become a run (reading the chat,
@@ -802,10 +799,8 @@ export class ChatService {
     return this.modules.attachments.putServerPictures(ops, put, alreadyPut);
   }
 
-  /** The User's Stop (noted where the run is: here, or ServerTurns). */
   cancelRun(runId: string): boolean {
-    if (this.modules.activeRuns.chatRunControllers.has(runId.trim())) this.modules.activeRuns.noteUserStop(runId.trim());
-    return this.modules.runCancel.cancelRun(runId);
+    return this.modules.runCancel.userStop(runId);
   }
 
   /** Send now on a message waiting behind a member's running reply (RunCancel.sendNow). */

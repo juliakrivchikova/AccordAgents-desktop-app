@@ -808,7 +808,7 @@ export class ParticipantTurn {
         // A Stop that lands as the reply finishes keeps the reply the member
         // already delivered, as the CLI does.
         markParticipantMessageStoppedByUser(pendingMessage, participant, {
-          preserveContent: result.ok && result.content.trim().length > 0
+          preserveContent: result.ok && result.content.trim().length > 0, archived: this.chat.activeRuns.archiveStoppedRunIds.has(runId)
         });
       } else if (!result.ok && this.chat.appQuit.endsByQuit(runId) && closedByQuit(result.error)) {
         // Its process closed because the User quits: what the quit says of
@@ -940,7 +940,7 @@ export class ParticipantTurn {
         if (sentNow) {
           markParticipantMessageSentNow(pendingMessage);
         } else if (signal?.aborted) {
-          markParticipantMessageStoppedByUser(pendingMessage, participant);
+          markParticipantMessageStoppedByUser(pendingMessage, participant, { archived: this.chat.activeRuns.archiveStoppedRunIds.has(runId) });
         } else {
           pendingMessage.status = "error";
         }

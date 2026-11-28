@@ -209,6 +209,7 @@ export function testService(options: {
   const runs: RunCall[] = [];
   const cliRunner = {
     async detectAgents() { options.onDetectAgents?.(); return clone(options.agents ?? []); },
+    async closeConversationSessions() {},
     async run(participant: ParticipantConfig, prompt: string, _repoPath: unknown, _diffMode: unknown, _kind: unknown, signal: AbortSignal | undefined, runOptions: any) {
       runs.push({ participant, prompt, options: runOptions });
       return options.run

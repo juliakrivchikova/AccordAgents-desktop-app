@@ -13,7 +13,7 @@ import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissio
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { hasPendingPermissionApprovalForParticipantTurn } from "../approvals/approvalRecords";
 import { participantForMentionHandle } from "../choices/mentions";
-import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
+import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION } from "../constants";
 import { chatParticipants, participantForRun } from "../members/identity";
 import { memberDeliveryWay } from "../members/roleRuntime";
 import { CombinedTurnStopped } from "../turns/turnQueue";
@@ -21,7 +21,7 @@ import {
   awaitParticipantRequestRunner, formatParticipantRequestMessage, isOpenParticipantRequestStatus, normalizeParticipantRequest,
   participantRequestBatchForTool, participantRequestFailedToolResult, participantRequestLimitError, participantRequestSummary,
   participantRequestToolResult, recordPreparedParticipantRequest, rollupParticipantRequestStatus, settleRequestsAnsweredWith,
-  updateParticipantRequestBatch
+  updateParticipantRequestBatch, userStopText
 } from "./requestRecords";
 import { asksBack, itemWaitsOnOwnRequests, memberWorksOnAfter, messagesById } from "./ownRequests";
 import { answerThroughOwnWork, type OwnWorkAnswer } from "./ownRequestWaits";
@@ -579,7 +579,7 @@ export class ParticipantRequests {
                       ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION
                       : stoppedByUser
                         ? (reply?.metadata?.turnContinues === true || (notRun && this.chat.activeRuns.sentNowRunIds.has(targetRunId!))
-                          ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : PARTICIPANT_REQUEST_STOPPED_BY_USER)
+                          ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation))
                         : reply?.status === "error" ? reply.content : notRun ? `@${target.handle} did not start on this request.` : undefined,
                   updatedAt: now
                 }
@@ -637,7 +637,7 @@ export class ParticipantRequests {
               // Cut short for a message the User sent now: what it wrote is not its answer.
               : reply?.metadata?.turnContinues === true ? `@${target.handle} was interrupted before it finished: it was sent a message to take now (by the User, or a request delivered now).`
               : !reply ? (!targetController.signal.aborted ? `@${target.handle} did not start on this request.`
-                : this.chat.activeRuns.sentNowRunIds.has(targetRunId) ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : PARTICIPANT_REQUEST_STOPPED_BY_USER) : undefined
+                : this.chat.activeRuns.sentNowRunIds.has(targetRunId) ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation)) : undefined
           });
         }
       } catch (error) {
@@ -648,7 +648,7 @@ export class ParticipantRequests {
         // Cut for a request delivered now, not stopped by the User.
         const cut = targetRunId !== undefined && this.chat.activeRuns.sentNowRunIds.has(targetRunId);
         const message = stoppedBeforeStart
-          ? (cut ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : PARTICIPANT_REQUEST_STOPPED_BY_USER)
+          ? (cut ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : userStopText(conversation))
           : error instanceof Error ? error.message : String(error);
         const now = new Date().toISOString();
         updateParticipantRequestBatch(conversation, requestMessageId, (current) => ({

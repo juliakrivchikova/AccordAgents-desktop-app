@@ -154,6 +154,13 @@ export class RunCancel {
     void this.deps.debugLogs.write("chat.deliver-now", { conversationId, participantId, runId: waitingRunId, way, cutRunIds: cut });
   }
 
+  /** The User's Stop: noted where the run is (here; on another device its
+   *  ServerTurns notes it), so what it ends can tell it from the app's own. */
+  userStop(runId: string): boolean {
+    if (this.chat.activeRuns.chatRunControllers.has(runId.trim())) this.chat.activeRuns.noteUserStop(runId.trim());
+    return this.cancelRun(runId);
+  }
+
   cancelRun(runId: string): boolean {
     const targetRunId = runId.trim();
     if (!targetRunId) {
@@ -189,6 +196,45 @@ export class RunCancel {
     return true;
   }
 
+  /**
+   * The User archived the chat (here, or on another device: her server
+   * brings it to this one): nothing blocks it, and its work stops at once as
+   * her Stop all stops it (the User, 2026-11-28; Claude Code desktop's
+   * archive stops the session too). Every run of the chat this device holds
+   * stops (turns, turns waiting their turn, a member's wait on its own
+   * questions), and its reply says the archiving interrupted it. Each device
+   * stops its own runs as the archive reaches it (ServerChat).
+   */
+  stopRunsHereForArchive(conversationId: string): string[] {
+    const local = this.chat.activeRuns.chatRunIds(conversationId).filter((runId) => this.chat.activeRuns.chatRunControllers.has(runId));
+    for (const runId of local) {
+      this.chat.activeRuns.noteArchiveStop(runId);
+      this.chat.activeRuns.noteUserStop(runId);
+      this.cancelRun(runId);
+    }
+    void this.deps.debugLogs.write("chat.archive.stopped-runs", { conversationId, runIds: local });
+    return local;
+  }
+
+  /** The device that archived the chat also asks the User's server to stop
+   *  the turns of members on other devices, as her Stop all does (the
+   *  turns' own devices stop them anyway once the archive reaches them). */
+  async askOthersToStopForArchive(conversation: Conversation): Promise<void> {
+    if (!this.chat.serverLink.current) return;
+    const members = new Map(chatParticipants(conversation).map((member) => [member.id, member]));
+    const remote = new Set(conversation.messages.flatMap((message) => {
+      const member = message.participantId ? members.get(message.participantId) : undefined;
+      const runId = message.metadata?.runId;
+      return message.role === "participant" && message.status === "pending" && runId && member && !this.chat.host.runsHere(member)
+        && !this.chat.activeRuns.chatRunControllers.has(runId) ? [runId] : [];
+    }));
+    for (const runId of remote) {
+      await this.cancelStoredRunIn(conversation, runId, {}).catch((error: unknown) => {
+        void this.deps.debugLogs.write("chat.archive.server-stop.error", { conversationId: conversation.id, runId, message: error instanceof Error ? error.message : String(error) });
+      });
+    }
+  }
+
   private async cancelStoredRun(runId: string, options: { sendNow?: boolean; waitingRunId?: string } = {}): Promise<boolean> {
     const targetRunId = runId.trim();
     if (!targetRunId) {
@@ -203,64 +249,73 @@ export class RunCancel {
       if (!conversation || conversation.kind !== "chat") {
         continue;
       }
-      const activeRunIds = readActiveRunIds(conversation.metadata);
-      // A row here is evidence about the run, not the authority over it. The
-      // machine owns its own runs: one it has started but not yet replicated
-      // here, and one whose row this copy has already settled, are both still
-      // alive there. Requiring a *pending* row meant such a Stop was never
-      // published to the machine at all, while cancelRun still reported it as
-      // requested -- the User pressed Stop and nothing happened.
-      // A run can own several rows (a resumed reply, a message the member posted
-      // through an app tool, a cloud preparation row): the pending one is the
-      // one Stop feedback belongs on, and a preparation row must not hide a
-      // reply row that names the member.
-      const runRows = conversation.messages.filter((message) => message.role === "participant" && message.metadata?.runId === targetRunId);
-      const pending = runRows.find((message) => message.status === "pending");
-      const runRow = pending ?? runRows.find((message) => !message.metadata?.cloudRunPreparation) ?? runRows[0];
-      const knownHere = runRows.length > 0 || activeRunIds.includes(targetRunId) || chatRunId(conversation) === targetRunId;
-      const participant = runRow && chatParticipants(conversation).find((member) => member.id === runRow.participantId);
-      // A row that names a member settles where the run lives: a local member's
-      // run stays local even when the chat also has a machine member. The
-      // single-machine fallback is only for a run this copy cannot attribute at
-      // all -- no row replicated yet, or a member since removed.
-      const homeMachineId = participant ? participant.homeMachineId : this.chat.host.soleMachineMemberHome(conversation);
-      // A run of a member on another device: its Stop is asked on the User's
-      // server, which the member's own device obeys (Д2, Д4).
-      if (knownHere && !runRow?.metadata?.cloudRunPreparation && this.chat.serverLink.current &&
-          (participant ? !this.chat.host.runsHere(participant) : Boolean(homeMachineId && homeMachineId !== this.chat.host.hostMachineId)) &&
-          await this.requestServerStop(conversation, targetRunId, runRow, options.sendNow === true, options.waitingRunId)) {
-        return true;
-      }
-      // A copied pending row is not evidence that this process owns its
-      // provider. Never sweep another host's run into a false stopped state.
-      if (participant && !this.chat.host.ownsParticipant(participant) && !pending?.metadata?.cloudRunPreparation
-        && !(participant.cloudRun && !participant.homeMachineId)) return false;
-      if (!activeRunIds.includes(targetRunId) && chatRunId(conversation) !== targetRunId) {
-        continue;
-      }
-      const ownerState = this.chat.runOwners.localRunOwnerState(conversation.metadata, targetRunId);
-      if (ownerState === "external-live") {
-        // Another live app instance owns this run (instances can share this
-        // userData, e.g. a second dev/QA instance). Sweeping its stored state
-        // here would strand the owner's CLI process, so record a cancel
-        // request that the owning instance consumes on its run-owner
-        // heartbeat.
-        await this.deps.storage.requestRunCancel(conversation.id, targetRunId);
-        void this.deps.debugLogs.write("chat.cancel.cross-instance-requested", {
-          conversationId: conversation.id,
-          runId: targetRunId
-        });
-        return true;
-      }
-      void this.deps.debugLogs.write("chat.cancel.stored-run-swept", {
-        conversationId: conversation.id,
-        runId: targetRunId,
-        ownerState
-      });
-      await this.cancelStoredOrphanedRun(conversation, targetRunId);
-      return true;
+      const outcome = await this.cancelStoredRunIn(conversation, targetRunId, options);
+      if (outcome !== undefined) return outcome;
     }
     return false;
+  }
+
+  /** The Stop of a run this device holds no controller for, in one chat;
+   *  undefined when the run is not this chat's. */
+  private async cancelStoredRunIn(
+    conversation: Conversation, targetRunId: string, options: { sendNow?: boolean; waitingRunId?: string }
+  ): Promise<boolean | undefined> {
+    const activeRunIds = readActiveRunIds(conversation.metadata);
+    // A row here is evidence about the run, not the authority over it. The
+    // machine owns its own runs: one it has started but not yet replicated
+    // here, and one whose row this copy has already settled, are both still
+    // alive there. Requiring a *pending* row meant such a Stop was never
+    // published to the machine at all, while cancelRun still reported it as
+    // requested -- the User pressed Stop and nothing happened.
+    // A run can own several rows (a resumed reply, a message the member posted
+    // through an app tool, a cloud preparation row): the pending one is the
+    // one Stop feedback belongs on, and a preparation row must not hide a
+    // reply row that names the member.
+    const runRows = conversation.messages.filter((message) => message.role === "participant" && message.metadata?.runId === targetRunId);
+    const pending = runRows.find((message) => message.status === "pending");
+    const runRow = pending ?? runRows.find((message) => !message.metadata?.cloudRunPreparation) ?? runRows[0];
+    const knownHere = runRows.length > 0 || activeRunIds.includes(targetRunId) || chatRunId(conversation) === targetRunId;
+    const participant = runRow && chatParticipants(conversation).find((member) => member.id === runRow.participantId);
+    // A row that names a member settles where the run lives: a local member's
+    // run stays local even when the chat also has a machine member. The
+    // single-machine fallback is only for a run this copy cannot attribute at
+    // all -- no row replicated yet, or a member since removed.
+    const homeMachineId = participant ? participant.homeMachineId : this.chat.host.soleMachineMemberHome(conversation);
+    // A run of a member on another device: its Stop is asked on the User's
+    // server, which the member's own device obeys (Д2, Д4).
+    if (knownHere && !runRow?.metadata?.cloudRunPreparation && this.chat.serverLink.current &&
+        (participant ? !this.chat.host.runsHere(participant) : Boolean(homeMachineId && homeMachineId !== this.chat.host.hostMachineId)) &&
+        await this.requestServerStop(conversation, targetRunId, runRow, options.sendNow === true, options.waitingRunId)) {
+      return true;
+    }
+    // A copied pending row is not evidence that this process owns its
+    // provider. Never sweep another host's run into a false stopped state.
+    if (participant && !this.chat.host.ownsParticipant(participant) && !pending?.metadata?.cloudRunPreparation
+      && !(participant.cloudRun && !participant.homeMachineId)) return false;
+    if (!activeRunIds.includes(targetRunId) && chatRunId(conversation) !== targetRunId) {
+      return undefined;
+    }
+    const ownerState = this.chat.runOwners.localRunOwnerState(conversation.metadata, targetRunId);
+    if (ownerState === "external-live") {
+      // Another live app instance owns this run (instances can share this
+      // userData, e.g. a second dev/QA instance). Sweeping its stored state
+      // here would strand the owner's CLI process, so record a cancel
+      // request that the owning instance consumes on its run-owner
+      // heartbeat.
+      await this.deps.storage.requestRunCancel(conversation.id, targetRunId);
+      void this.deps.debugLogs.write("chat.cancel.cross-instance-requested", {
+        conversationId: conversation.id,
+        runId: targetRunId
+      });
+      return true;
+    }
+    void this.deps.debugLogs.write("chat.cancel.stored-run-swept", {
+      conversationId: conversation.id,
+      runId: targetRunId,
+      ownerState
+    });
+    await this.cancelStoredOrphanedRun(conversation, targetRunId);
+    return true;
   }
 
   /**

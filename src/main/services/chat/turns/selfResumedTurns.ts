@@ -171,7 +171,7 @@ export class SelfResumedTurns {
         markParticipantMessageSentNow(pendingMessage);
       } else if (controller.signal.aborted) {
         markParticipantMessageStoppedByUser(pendingMessage, participant, {
-          preserveContent: result.ok && result.content.trim().length > 0
+          preserveContent: result.ok && result.content.trim().length > 0, archived: this.chat.activeRuns.archiveStoppedRunIds.has(runId)
         });
       } else if (result.ok) {
         pendingMessage.status = "done";
@@ -210,7 +210,7 @@ export class SelfResumedTurns {
         if (!pendingMessage.content.trim()) pendingMessage.content = progressSink.processingTranscript(new Date().toISOString())?.content ?? "";
         markParticipantMessageSentNow(pendingMessage);
       } else if (controller.signal.aborted) {
-        markParticipantMessageStoppedByUser(pendingMessage, participant);
+        markParticipantMessageStoppedByUser(pendingMessage, participant, { archived: this.chat.activeRuns.archiveStoppedRunIds.has(runId) });
       } else {
         pendingMessage.status = "error";
         pendingMessage.content = failedPrecreatedPendingMessageContent(participant, error);
