@@ -174,7 +174,7 @@ export class ChatCreation {
         throw new Error(`Duplicate member name: @${handle}.`);
       }
       handles.add(normalized);
-      if (item.kind !== "codex-cli" && item.kind !== "claude-code" && item.kind !== "gemini-cli") {
+      if (item.kind !== "codex-cli" && item.kind !== "claude-code" && item.kind !== "gemini-cli" && item.kind !== "grok-cli") {
         throw new Error("Chat supports local CLI members only.");
       }
       const role = roles.find((candidate) => candidate.id === item.roleConfigId);

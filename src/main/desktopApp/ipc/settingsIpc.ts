@@ -139,7 +139,7 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("settings:update-last-repo-path", (_event, repoPath: string) => desktopApp.settingsService.updateLastRepoPath(repoPath));
 
   ipcMain.handle("settings:list-provider-models", async (_event, kind: ProviderKind, hostId?: unknown) => {
-    if (kind === "codex-cli" || kind === "claude-code" || kind === "gemini-cli") {
+    if (kind === "codex-cli" || kind === "claude-code" || kind === "gemini-cli" || kind === "grok-cli") {
       // Only Antigravity lists other models on a key than on its sign-in.
       if (kind === "gemini-cli" && typeof hostId === "string" && hostId.trim()) {
         const secret = await desktopApp.settingsService.getCliProviderHostSecret(hostId);

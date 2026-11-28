@@ -88,7 +88,7 @@ export function refreshExistingSessionForParticipant(
     // change shape (its messages no longer repeat them; the fallback marks
     // it again if the CLI still refuses).
     roleRuntime: isKnownRoleRuntime(existing.roleRuntime) &&
-      !(existing.roleRuntime === "prompt-fallback" && participantKind !== "gemini-cli" && existing.runtimeConfigVersion !== runtimeConfigVersion)
+      !(existing.roleRuntime === "prompt-fallback" && participantKind !== "gemini-cli" && participantKind !== "grok-cli" && existing.runtimeConfigVersion !== runtimeConfigVersion)
       ? existing.roleRuntime
       : preferredRoleRuntimeForKind(participantKind),
     participantKind,
@@ -134,6 +134,10 @@ function preferredRoleRuntimeForKind(kind: ChatProviderKind): ChatRoleRuntime {
   // Antigravity print mode has no native role/agent registration; roles are
   // delivered through the prompt on the session's first turn.
   if (kind === "gemini-cli") {
+    return "prompt-fallback";
+  }
+  // Grok Build's `--rules` does not reach `grok agent` (1.0.92): the same.
+  if (kind === "grok-cli") {
     return "prompt-fallback";
   }
   return "codex-developer-instructions";

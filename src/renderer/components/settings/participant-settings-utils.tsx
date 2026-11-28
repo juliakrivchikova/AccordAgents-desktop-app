@@ -172,5 +172,5 @@ export function ParticipantEditorSwitch(props: {
 }
 
 export function providerClass(kind: ChatProviderKind): string {
-  return kind === "codex-cli" ? "is-codex" : kind === "gemini-cli" ? "is-gemini" : "is-claude";
+  return kind === "codex-cli" ? "is-codex" : kind === "gemini-cli" ? "is-gemini" : kind === "grok-cli" ? "is-grok" : "is-claude";
 }

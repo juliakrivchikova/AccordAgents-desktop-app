@@ -113,7 +113,7 @@ export function syncInterimPosts(copy, content, entry) {
 /** A member request as the server sent it (mobileTimeline.ts
  *  MobileTaskBatch), only what is well formed. */
 export function isProviderKind(value) {
-  return value === "codex-cli" || value === "claude-code" || value === "gemini-cli";
+  return value === "codex-cli" || value === "claude-code" || value === "gemini-cli" || value === "grok-cli";
 }
 
 function taskBatchOfEvent(event) {

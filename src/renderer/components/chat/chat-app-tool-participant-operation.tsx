@@ -168,7 +168,7 @@ export function ChatAppToolParticipantChangeOperation(props: {
                 label="Provider / CLI"
                 value={participantProviderLabel(participant.kind, participantHost?.label)}
                 current={chatProviderOptionId(participant.kind, participantHost?.id)}
-                options={chatProviderOptions(["codex-cli", "claude-code", "gemini-cli"], hosts).map((option) => ({ value: option.id, label: option.label }))}
+                options={chatProviderOptions(["codex-cli", "claude-code", "gemini-cli", "grok-cli"], hosts).map((option) => ({ value: option.id, label: option.label }))}
                 onSelect={(value) => {
                   if (value === chatProviderOptionId(participant.kind, participantHost?.id)) {
                     return;

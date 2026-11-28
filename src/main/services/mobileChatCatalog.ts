@@ -184,7 +184,7 @@ export function mobileChatMembers(conversation: Conversation | undefined): ChatP
       typeof participant.id === "string" &&
       typeof participant.handle === "string" &&
       typeof participant.roleConfigId === "string" &&
-      (participant.kind === "claude-code" || participant.kind === "codex-cli" || participant.kind === "gemini-cli")
+      (participant.kind === "claude-code" || participant.kind === "codex-cli" || participant.kind === "gemini-cli" || participant.kind === "grok-cli")
     ))
     : [];
 }

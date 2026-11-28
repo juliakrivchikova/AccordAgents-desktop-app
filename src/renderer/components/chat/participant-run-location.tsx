@@ -51,7 +51,7 @@ export function ParticipantRunLocation(props: {
     ? `machine:${props.homeMachineId}` : props.unassigned ? "unassigned" : "local";
   const options = [
     { value: "local", label: "Local · this computer" },
-    ...(props.kind !== "gemini-cli" ? [{ value: "cloud", label: "Cloud run · AWS" }] : []),
+    ...(props.kind !== "gemini-cli" && props.kind !== "grok-cli" ? [{ value: "cloud", label: "Cloud run · AWS" }] : []),
     ...machines.map(machine => ({ value: `machine:${machine.id}`, label: machine.awsInstanceId ? `${machine.name} · ${machine.awsInstanceId}` : machine.name })),
     ...(props.unassigned && !props.homeMachineId ? [{ value: "unassigned", label: "Choose Local or Cloud run" }] : [])
   ];

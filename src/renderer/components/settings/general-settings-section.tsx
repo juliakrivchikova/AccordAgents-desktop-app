@@ -45,7 +45,8 @@ const SHOW_MACHINES_SETTINGS = false;
 const CLI_ICON_URLS: Partial<Record<ProviderKind, string>> = {
   "codex-cli": new URL("../../assets/codex-cli.svg", import.meta.url).href,
   "claude-code": new URL("../../assets/claude-avatar.png", import.meta.url).href,
-  "gemini-cli": new URL("../../assets/antigravity-logo.png", import.meta.url).href
+  "gemini-cli": new URL("../../assets/antigravity-logo.png", import.meta.url).href,
+  "grok-cli": new URL("../../assets/grok-logo.png", import.meta.url).href
 };
 
 

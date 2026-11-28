@@ -202,7 +202,7 @@ export class ParticipantRequests {
             : `${handle} is working: the request goes into its running turn now, as a message typed into Claude Code mid-turn (it takes it at its next tool result, or its step is cut for it).`
         }];
       }
-      const cli = target.kind === "gemini-cli" ? "Antigravity" : target.kind === "codex-cli" ? "Codex" : "its CLI";
+      const cli = target.kind === "gemini-cli" ? "Antigravity" : target.kind === "grok-cli" ? "Grok" : target.kind === "codex-cli" ? "Codex" : "its CLI";
       return [{
         target: handle,
         way: "interrupted-and-restarted",

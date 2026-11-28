@@ -109,6 +109,9 @@ export function memberKindLabel(kind) {
   if (kind === "gemini-cli") {
     return "Gemini CLI";
   }
+  if (kind === "grok-cli") {
+    return "Grok Build";
+  }
   return "";
 }
 

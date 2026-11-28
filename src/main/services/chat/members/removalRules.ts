@@ -56,7 +56,7 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
     throw new Error("Member names may use letters, numbers, underscores, and hyphens only (at most 32).");
   }
   const kind = record.kind;
-  if (kind !== undefined && kind !== "claude-code" && kind !== "codex-cli" && kind !== "gemini-cli") {
+  if (kind !== undefined && kind !== "claude-code" && kind !== "codex-cli" && kind !== "gemini-cli" && kind !== "grok-cli") {
     throw new Error("kind is claude-code, codex-cli or gemini-cli.");
   }
   if (record.permissions !== undefined && record.permissions !== null && (typeof record.permissions !== "object" || Array.isArray(record.permissions))) {

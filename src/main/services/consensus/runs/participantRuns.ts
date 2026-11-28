@@ -62,7 +62,7 @@ export class ParticipantRuns {
       prompt
     });
     let result: ParticipantRunResult;
-    if (participant.kind === "codex-cli" || participant.kind === "claude-code" || participant.kind === "gemini-cli") {
+    if (participant.kind === "codex-cli" || participant.kind === "claude-code" || participant.kind === "gemini-cli" || participant.kind === "grok-cli") {
       result = await this.deps.cliRunner.run(
         participant,
         prompt,

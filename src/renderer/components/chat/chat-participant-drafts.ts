@@ -117,6 +117,9 @@ export function chatCliProviderLabel(kind: ChatProviderKind | undefined, hostLab
   if (kind === "gemini-cli") {
     return "Antigravity";
   }
+  if (kind === "grok-cli") {
+    return "Grok";
+  }
   return "CLI";
 }
 
@@ -570,7 +573,7 @@ export function validateChatParticipantDrafts(
     if (draft.behaviorRuleIds.some((id) => !availableRuleIds.has(id))) {
       return "Select valid behavior rules for every member.";
     }
-    if (draft.kind !== "codex-cli" && draft.kind !== "claude-code" && draft.kind !== "gemini-cli") {
+    if (draft.kind !== "codex-cli" && draft.kind !== "claude-code" && draft.kind !== "gemini-cli" && draft.kind !== "grok-cli") {
       return "Chat supports local CLI members only.";
     }
     if (draft.avatarId && !isChatAvatarIdForKind(draft.avatarId, draft.kind)) {

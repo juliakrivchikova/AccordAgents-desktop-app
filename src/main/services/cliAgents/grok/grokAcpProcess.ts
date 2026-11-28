@@ -54,6 +54,8 @@ interface GrokTurn {
   asks: Map<string, AbortController>;
   cancelled: boolean;
   compaction: boolean;
+  /** A compaction's figure after it (Grok's `auto_compact_completed`). */
+  compactedTokens?: number;
   onOutput?: CliAgentOutputCallback;
   onRequest?: CliAgentCodexServerRequestCallback;
   timer?: NodeJS.Timeout;
@@ -209,6 +211,14 @@ export class GrokAcpProcess {
   private handleNotification(method: string, params: Record<string, unknown>): void {
     if (method === "_x.ai/models/update") {
       this.noteModelState(params);
+      return;
+    }
+    if (method === "_x.ai/session_notification") {
+      const update = asRecord(params.update);
+      const after = update?.tokens_after;
+      if (this.turn?.compaction && stringField(update ?? {}, "sessionUpdate") === "auto_compact_completed" && typeof after === "number") {
+        this.turn.compactedTokens = after;
+      }
       return;
     }
     if (method !== "session/update") return;
@@ -463,8 +473,10 @@ export class GrokAcpProcess {
         for (const controller of turn.asks.values()) controller.abort(new Error("Grok turn ended before the approval was answered."));
         turn.asks.clear();
         if (this.turn === turn) this.turn = undefined;
-        const context = grokContextUsage(turn.usedTokens, this.windowTokens, this.model);
-        if (context && !turn.compaction) this.lastContext = context;
+        const context = turn.compaction
+          ? grokContextUsage(turn.compactedTokens, this.windowTokens, this.model)
+          : grokContextUsage(turn.usedTokens, this.windowTokens, this.model);
+        if (context) this.lastContext = context;
         callback();
       };
       this.turn = turn;

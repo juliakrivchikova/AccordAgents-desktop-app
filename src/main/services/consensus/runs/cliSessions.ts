@@ -16,7 +16,7 @@ export function asArbiterParticipant(arbiter: ParticipantConfig, kind: Conversat
 }
 
 export function isCliParticipant(participant: ParticipantConfig): boolean {
-  return participant.kind === "codex-cli" || participant.kind === "claude-code" || participant.kind === "gemini-cli";
+  return participant.kind === "codex-cli" || participant.kind === "claude-code" || participant.kind === "gemini-cli" || participant.kind === "grok-cli";
 }
 
 export function participantSessionKey(participant: ParticipantConfig): string {

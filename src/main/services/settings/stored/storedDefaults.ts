@@ -135,7 +135,7 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
 }
 
 export function normalizeChatProviderKind(value: unknown): ChatProviderKind | undefined {
-  return value === "codex-cli" || value === "claude-code" || value === "gemini-cli" ? value : undefined;
+  return value === "codex-cli" || value === "claude-code" || value === "gemini-cli" || value === "grok-cli" ? value : undefined;
 }
 
 export function hasLegacyProviderData(settings: StoredSettings): boolean {

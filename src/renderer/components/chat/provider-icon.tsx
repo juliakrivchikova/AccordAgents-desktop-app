@@ -23,6 +23,8 @@ export function ProviderIcon(props: {
     >
       {props.kind === "gemini-cli"
         ? <span className="provider-mark-antigravity" aria-hidden="true" />
+        : props.kind === "grok-cli"
+          ? <span className="provider-mark-grok" aria-hidden="true" />
         : props.kind === "codex-cli"
           ? <CodexGlyph />
           : <span className="provider-mark-claude" aria-hidden="true" />}

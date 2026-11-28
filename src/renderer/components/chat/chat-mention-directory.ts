@@ -55,7 +55,7 @@ export function chatMentionDirectory(
 }
 
 export function providerLabel(providerKind: ChatProviderKind): string {
-  return providerKind === "codex-cli" ? "Codex" : providerKind === "gemini-cli" ? "Gemini" : "Claude";
+  return providerKind === "codex-cli" ? "Codex" : providerKind === "gemini-cli" ? "Gemini" : providerKind === "grok-cli" ? "Grok" : "Claude";
 }
 
 /** `hostLabel` is the added provider's name when the member runs through one. */
@@ -68,6 +68,9 @@ export function participantProviderLabel(providerKind: ChatProviderKind, hostLab
   }
   if (providerKind === "gemini-cli") {
     return "Gemini CLI";
+  }
+  if (providerKind === "grok-cli") {
+    return "Grok Build";
   }
   return "Claude Code";
 }
