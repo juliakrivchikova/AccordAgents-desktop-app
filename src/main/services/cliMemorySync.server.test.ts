@@ -525,6 +525,17 @@ for (const serverMove of [false, true]) test(`a Claude folder inside a project f
   running.projectsChanged();
   assert.equal((await running.syncNow()).sent, 0);
   await running.stop();
+  // A look failing from the start (nothing found before): the folder's new
+  // entry is held back, never sent as of no project; sent once it answers.
+  await put(path.join(playground, "later.md"), "---\nname: Later one\ntype: reference\n---\nLater.\n");
+  const cold = desktopSync({ serverId: async () => server.id, folders: flaky });
+  assert.equal((await cold.syncNow()).sent, 0);
+  failing.on = false;
+  cold.projectsChanged();
+  assert.deepEqual((await cold.syncNow()).outcomes, { created: 1 });
+  assert.equal((await note("Later one")).projectPath, "/work/accord");
+  await cold.stop();
+  await unlink(path.join(playground, "later.md"));
   // A restart sends nothing.
   await after.stop();
   assert.equal((await desktopSync({ serverId: async () => server.id, folders: onDisk() }).syncNow()).sent, 0);
@@ -533,7 +544,7 @@ for (const serverMove of [false, true]) test(`a Claude folder inside a project f
   for (const key of Object.keys(disk)) delete disk[key];
   assert.deepEqual((await desktopSync({ serverId: async () => server.id, folders: onDisk() }).syncNow()).outcomes, { unchanged: 2, kept: 1 });
   assert.deepEqual([(await note("User profile and interests")).scope, (await note("Present a plan before making code changes")).projectPath], ["project", "/work/accord"]);
-  assert.equal((await notes()).length, 3);
+  assert.equal((await notes()).length, 4);
 
   // A cloud machine with its copy of the project and the same memory files
   // there: the same notes, not copies of them.
@@ -543,7 +554,7 @@ for (const serverMove of [false, true]) test(`a Claude folder inside a project f
   await put(path.join(copy, "profile.md"), profile);
   await put(path.join(copy, "MEMORY.md"), "- [plan.md](plan.md) — Present a plan before making code changes\n- [profile.md](profile.md)\n");
   assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { unchanged: 2 });
-  assert.equal((await notes()).length, 3);
+  assert.equal((await notes()).length, 4);
 });
 
 test("an entry's note never moves wider, two devices' notes of one title keep the device's name, and a machine follows a member's move", async (t) => {
@@ -595,20 +606,34 @@ test("a note filed elsewhere: one note for one entry, a machine writes only wher
   const disk: Record<string, string[]> = { "/work/accord": ["apps"], "/work/accord/apps": ["playground"], "/srv/copies/accord": ["apps"], "/srv/copies/accord/apps": ["playground"] };
   const onDisk = () => new ProjectFolders(async () => undefined, Date.now, async (dir) => disk[dir] ?? []);
   const notOnDisk = () => new ProjectFolders(async () => undefined, Date.now, async () => []);
-  // The same memory, byte for byte, on the computer and the machine; filed
-  // apart before (both global, the machine's named after it).
+  // One memory on the computer and the machine, the machine's saying
+  // something else at first: filed apart (both global, the machine's named
+  // after it).
   const same = "---\nname: Plan first\ntype: feedback\n---\nPlan, then code.\n";
+  const machinePlan = path.join(machineHome, ".claude", "projects", "-srv-copies-accord-apps-playground", "memory", "plan.md");
   await put(path.join(desktopHome, ".claude", "projects", "-work-accord-apps-playground", "memory", "plan.md"), same);
-  await put(path.join(machineHome, ".claude", "projects", "-srv-copies-accord-apps-playground", "memory", "plan.md"), same);
+  await put(machinePlan, same.replace("then code", "then test"));
   await desktopSync({ folders: notOnDisk() }).syncNow();
   await machineSync({ folders: notOnDisk() }).syncNow();
   const boxCopy = await note("Plan first (Box)");
-  // Both found in /work/accord now: one note, the machine's copy archived.
+  // Both found in /work/accord now, saying the same: one note, the machine's
+  // copy archived and its entry filling the computer's.
+  await put(machinePlan, same);
   assert.deepEqual((await desktopSync({ folders: onDisk() }).syncNow()).outcomes, { updated: 1 });
   assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { unchanged: 1 });
   const live = (await notes()).filter((item) => !item.archivedAt);
   assert.deepEqual(live.map((item) => [item.title, item.scope, item.projectPath]), [["Plan first", "project", "/work/accord"]]);
   assert.ok(ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: boxCopy.id })).archivedAt, "the machine's copy is archived");
+
+  // The same memory under two names from the start (found inside the project
+  // on the computer, of no project on the machine): one note.
+  const tip = "---\nname: Release tip\ntype: reference\n---\nTag, then build.\n";
+  await put(path.join(desktopHome, ".claude", "projects", "-work-accord-apps-playground", "memory", "tip.md"), tip);
+  await put(path.join(machineHome, ".claude", "projects", "-srv-elsewhere-apps-playground", "memory", "tip.md"), tip);
+  assert.deepEqual((await desktopSync({ folders: onDisk() }).syncNow()).outcomes, { created: 1 });
+  await hubStorage.sqlExecutor().runSql(`update member_memory_notes set scope = 'global', scope_key = '' where title = 'Release tip';`);
+  assert.deepEqual((await machineSync({ folders: onDisk() }).syncNow()).outcomes, { unchanged: 1 });
+  assert.equal((await notes()).filter((item) => item.title.startsWith("Release tip")).length, 1);
 
   // A note filed where the machine hosts no member (/work/other) is not
   // written through the machine's entry, even sent as of no project.

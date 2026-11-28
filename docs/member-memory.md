@@ -330,10 +330,12 @@ CLIs remember in members' memory too, one note per entry
   project (`/work/tool` does not hold `/work/tool-box/x`), looked for once per
   reading of the projects and only for a folder with memory files; when a
   look at the disk fails (not when it finds nothing), where the folder was
-  found last is kept while the app runs. Such an entry is named after its place in the project
+  found last is kept while the app runs, and a folder never found is held
+  back until the disk answers (never sent as of no project for it). Such an entry is named after its place in the project
   (`apps-mctb-playground/x.md`), the same on the computer and on a machine's
   copy, so both fill one note. Several worktree chats of one repository give
-  its folder to the first of them by path, whatever order the chats come in
+  its folder to the first of them by path (in code-point order, the same on
+  every device), whatever order the chats come in
   (before 2026-11-28 the first in the database's order: such notes may move
   once). A note the sync filed as global before is
   moved into the project at the next look (also after the notes moved to
@@ -423,7 +425,9 @@ CLIs remember in members' memory too, one note per entry
   (the User's `IdeaProjects`, one chat) takes the memory of every folder under
   it that no deeper project holds. A project the app knows under two folder names that both have
   memory files with the same file name gives the second its own note named
-  after the device. A note imported once stays in the session-start list of
+  after the device. A note's text and title being the same in one place is
+  taken as the same entry, whatever its name on each device (a folder
+  found inside a project on one device and of no project on another). A note imported once stays in the session-start list of
   members without search by meaning like any recently written note. A
   renamed entry is a new note; the old one stays until a member archives it.
   With search by meaning on, these notes are printed by OpenAI like every

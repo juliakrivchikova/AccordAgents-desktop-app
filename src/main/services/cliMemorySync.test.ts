@@ -196,6 +196,15 @@ test("a Claude folder inside a project belongs to the deepest project holding it
   // Gone from disk, or outside every project: none.
   assert.equal(await folders.claudeFolderWithin(folderOf("mctb-all", "apps", "gone"), projects), undefined);
   assert.equal(await folders.claudeFolderWithin(claudeProjectFolderName(path.join(root, "elsewhere", "x"))!, projects), undefined);
+  // A folder that cannot be read does not stop the search; with nothing else
+  // to look in, the failure is said (not taken as "in no project").
+  const denied = new ProjectFolders(async () => undefined, Date.now, async (dir) => {
+    if (dir === "/p/a") throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+    return ({ "/p": ["a", "a-b"], "/p/a-b": ["c"] } as Record<string, string[]>)[dir] ?? [];
+  });
+  const p = projectsOfChats(["/p"]);
+  assert.deepEqual(await denied.claudeFolderWithin("-p-a-b-c", p), { projectPath: "/p", within: "a-b-c" });
+  await assert.rejects(denied.claudeFolderWithin("-p-a-x", p), /EPERM/);
   // Without the projects folder as a project, a folder in no project stays in none.
   assert.equal(await folders.claudeFolderWithin(folderOf("tool-box", "src"), projects.filter((project) => project.projectPath !== ideas)), undefined);
 });

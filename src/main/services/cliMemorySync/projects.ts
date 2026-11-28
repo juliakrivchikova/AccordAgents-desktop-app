@@ -50,7 +50,7 @@ export class ProjectFolders {
     const folders = new Map<string, string>();
     // In one order whatever order the projects come in: worktrees of one
     // repository give it to the same project every time.
-    projects = [...projects].sort((a, b) => a.projectPath.localeCompare(b.projectPath));
+    projects = [...projects].sort((a, b) => byCodePoint(a.projectPath, b.projectPath));
     for (const project of projects) {
       const name = claudeProjectFolderName(project.localPath);
       if (name && !folders.has(name)) folders.set(name, project.projectPath);
@@ -79,7 +79,7 @@ export class ProjectFolders {
       if (name && folder.length > name.length + 1 && folder.startsWith(`${name}-`)) bases.push({ name, dir: project.localPath, projectPath: project.projectPath });
     }
     // The deepest first; two folders of one name (`/a/b-c`, `/a/b/c`) in one order.
-    bases.sort((a, b) => b.name.length - a.name.length || a.projectPath.localeCompare(b.projectPath));
+    bases.sort((a, b) => b.name.length - a.name.length || byCodePoint(a.projectPath, b.projectPath));
     for (const base of bases) {
       const within = folder.slice(base.name.length + 1);
       if (await this.holds(base.dir, within, 0)) return { projectPath: base.projectPath, within };
@@ -95,12 +95,21 @@ export class ProjectFolders {
       if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return [] as string[];
       throw error;
     });
+    // A folder that cannot be read does not stop the others being looked in;
+    // only when none holds it is the failure said.
+    let failure: unknown;
     for (const child of children) {
       const name = child.replace(/[^a-zA-Z0-9]/g, "-");
       if (!name) continue;
       if (encoded === name) return true;
-      if (encoded.startsWith(`${name}-`) && await this.holds(path.join(dir, child), encoded.slice(name.length + 1), depth + 1)) return true;
+      if (!encoded.startsWith(`${name}-`)) continue;
+      try {
+        if (await this.holds(path.join(dir, child), encoded.slice(name.length + 1), depth + 1)) return true;
+      } catch (error) {
+        failure ??= error;
+      }
     }
+    if (failure !== undefined) throw failure;
     return false;
   }
 
@@ -122,6 +131,11 @@ export class ProjectFolders {
     this.roots.set(dir, { root, at: this.now() });
     return root;
   }
+}
+
+/** Paths in one order on every device (not the locale's). */
+function byCodePoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /** The folders in a folder (not links). */

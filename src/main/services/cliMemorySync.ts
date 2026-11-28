@@ -293,6 +293,9 @@ export class CliMemorySync {
         continue;
       }
       const place = await this.claudePlace(folder, dir, projects);
+      // Its project could not be looked for: nothing sent for it this time
+      // (never as of no project because a disk did not answer).
+      if (place === "unknown") continue;
       const projectPath = place?.projectPath;
       entries.push(...await this.readFolder(dir, `claude:${projectPath ?? ""}:${place?.within ?? ""}`, async (files) => {
         const index = files.has("MEMORY.md") ? claudeIndex(await readRegularFile(path.join(dir, "MEMORY.md")) ?? "") : new Map<string, ClaudeIndexLine>();
@@ -320,7 +323,7 @@ export class CliMemorySync {
    *  it its name (or whose repository does), else the deepest one holding it
    *  on disk (looked for once per reading of the projects, and only for a
    *  folder with memory files in it). */
-  private async claudePlace(folder: string, dir: string, projects: Projects): Promise<{ projectPath: string; within?: string } | undefined> {
+  private async claudePlace(folder: string, dir: string, projects: Projects): Promise<{ projectPath: string; within?: string } | "unknown" | undefined> {
     const exact = projects.claude.get(folder);
     if (exact) return { projectPath: exact };
     const known = projects.within.get(folder);
@@ -335,11 +338,14 @@ export class CliMemorySync {
       this.options.log("cli-memory.folder-look-failed", { folder, message: error instanceof Error ? error.message : String(error) });
     }
     const last = this.lastWithin.get(folder);
-    const within = found ?? (failed && last && projects.list.some((project) => project.projectPath === last.projectPath) ? last : undefined);
-    if (within) this.lastWithin.set(folder, within);
+    if (failed) {
+      // Looked for again at the next look; meanwhile where it was found last.
+      return last && projects.list.some((project) => project.projectPath === last.projectPath) ? last : "unknown";
+    }
+    if (found) this.lastWithin.set(folder, found);
     else this.lastWithin.delete(folder);
-    projects.within.set(folder, within ?? null);
-    return within;
+    projects.within.set(folder, found ?? null);
+    return found;
   }
 
   private async codexEntries(dir: string, home: string, projects: Projects): Promise<LocalEntry[]> {

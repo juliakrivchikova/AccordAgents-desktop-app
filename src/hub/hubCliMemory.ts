@@ -208,14 +208,17 @@ export class HubCliMemory {
       where n.scope = ${quote(placed.scope)} and n.scope_key = ${quote(placed.scopeKey)} and n.author = ${quote(placed.author)}
       and ((n.archived_at is null and n.updated_by = ${quote(placed.author)})
         or (c.note_id is not null and n.archived_at is not null and n.updated_by = 'server' and n.kind = 'status'))
-      and (c.identity_key = ${quote(identity)} or (c.note_id is null and n.title_key = ${quote(memoryTitleKey(placed.title))}))
+      and (c.identity_key = ${quote(identity)} or n.title_key = ${quote(memoryTitleKey(placed.title))})
       order by n.created_at limit 20;`);
+    // This entry's note, or a note here saying exactly the same under this
+    // title (the same entry under another name on another device: a folder
+    // found inside a project on one, of no project on the other).
     const same = candidates.find((row) => row.kind === placed.kind && row.title === placed.title && (row.body ?? "") === placed.body &&
       JSON.stringify(parseTags(row.tagsJson)) === JSON.stringify(placed.tags));
     if (!same) return undefined;
-    await this.deps.run(same.tracked
-      ? `update member_memory_cli_notes set identity_key = ${quote(identity)} where note_id = ${quote(same.id)};`
-      : `insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values (${quote(same.id)}, ${quote(identity)}, ${Number(same.version)});`);
+    if (!same.tracked) {
+      await this.deps.run(`insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values (${quote(same.id)}, ${quote(identity)}, ${Number(same.version)});`);
+    }
     return { id: same.id };
   }
 
@@ -247,7 +250,9 @@ export class HubCliMemory {
         if (device.role !== "owner" && !await this.hostsPlaceOf(device, row)) return undefined;
       }
       if (!row.tracked && row.updatedBy === placed.author) {
-        await this.deps.run(`insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values (${quote(id)}, ${quote(identity)}, ${Number(row.version)});`);
+        // The entry as it is where the note is (applyTo moves both, or keeps both).
+        const here = identityOf({ ...placed, scope: row.scope as MemoryScope, scopeKey: row.scopeKey });
+        await this.deps.run(`insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values (${quote(id)}, ${quote(here)}, ${Number(row.version)});`);
       }
       return { id };
     }
