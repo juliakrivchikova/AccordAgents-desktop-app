@@ -2,7 +2,7 @@ import type { DeviceEventBlobReference } from "../deviceEventBlobs";
 import type { UrgentAlertView } from "../urgentAlerts";
 import type { ChatCardRefusal, ChatPendingChoice, ChatPendingMention, ChatServerCardMark } from "./cards";
 import type { ChatImportNotice } from "./cliImport";
-import type { ChatParticipantRequestBatch } from "./memberRequests";
+import type { ChatParticipantRequestBatch, ChatRequestAnswer } from "./memberRequests";
 import type { ChatMessageSessionCut, ChatStaleRunRecovery } from "./members";
 import type { ChatProviderKind } from "./providers";
 import type { RepoFileMention } from "./repositories";
@@ -91,6 +91,8 @@ export interface ChatMessageMetadata {
    *  a turn of its own (SelfCompactionResumes.continueAfterSelfCompaction). Written by
    *  the member's device and read by the one that waits for its answer. */
   selfCompaction?: ChatSelfCompactionMark;
+  /** How this reply stands to the request it answers (ChatRequestAnswer). */
+  requestAnswer?: ChatRequestAnswer;
   /** The message's place in the User's server's order (agreement Д1): set
    *  by the server when it accepted the message, the same on every device. */
   serverSeq?: number;

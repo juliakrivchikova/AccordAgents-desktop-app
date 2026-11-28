@@ -19,6 +19,7 @@ import {
   sessionsFormerMemberStatus,
   sessionsMemberActivity,
   sessionsMemberRows,
+  sessionsMembersWaitingOnOwnRequests,
   sessionsMembersWaitingSince,
   sessionsMemberTitle,
   sessionsRunningCount,
@@ -28,6 +29,7 @@ import {
   type SessionsMemberActivity,
   type SessionsMemberRow,
   type SessionsMemberTask,
+  type SessionsOwnRequestWait,
   type SessionsReplyEntry,
   type SessionsTaskEntry,
   type SessionsWorkStatus
@@ -69,6 +71,8 @@ export interface ChatSessionsView {
   waitingForUser: ReadonlySet<string>;
   /** When each of them began to wait. */
   waitingSince: ReadonlyMap<string, string>;
+  /** Members whose task waits on requests they made, whom for. */
+  ownRequestWaits: ReadonlyMap<string, SessionsOwnRequestWait>;
   activity: SessionsMemberActivity;
   /** Each request message's tasks, by the message's id. */
   taskEntriesByMessageId: ReadonlyMap<string, readonly SessionsTaskEntry[]>;
@@ -90,6 +94,7 @@ export interface ChatSessionsView {
 
 const NO_ENTRIES: readonly SessionsTaskEntry[] = [];
 const NO_WAITING: ReadonlyMap<string, string> = new Map();
+const NO_OWN_REQUEST_WAITS: ReadonlyMap<string, SessionsOwnRequestWait> = new Map();
 
 /** Keeps each value's identity while its signature is the same, so a row
  *  drawn from it is not drawn again on every update of the chat. */
@@ -110,7 +115,7 @@ function replySignature(entry: SessionsReplyEntry): string {
 
 function entriesSignature(entries: readonly SessionsTaskEntry[]): string {
   return entries.map((entry) =>
-    [entry.messageId, entry.item.targetParticipantId, entry.item.replyMessageId, entry.title, entry.status, entry.since, entry.durationMs, entry.line].join("\u0001")
+    [entry.messageId, entry.item.targetParticipantId, entry.item.replyMessageId, entry.title, entry.status, entry.since, entry.durationMs, entry.line, entry.followUpLine].join("\u0001")
   ).join("\u0002");
 }
 
@@ -177,6 +182,10 @@ export function useChatSessionsView(input: {
     [approvals, conversation.messages, liveRunIds, mainId]
   );
   const waitingForUser = useMemo(() => new Set(waitingSince.keys()), [waitingSince]);
+  const ownRequestWaits = useMemo(
+    () => (mainId ? sessionsMembersWaitingOnOwnRequests(conversation.messages) : NO_OWN_REQUEST_WAITS),
+    [conversation.messages, mainId]
+  );
 
   const former = useMemo(
     () => (mainId ? sessionsFormerMembers(conversation.messages, participants, mainId) : []),
@@ -218,7 +227,7 @@ export function useChatSessionsView(input: {
       workByReplyId.set(replyId, cached(`reply:${replyId}`, entriesSignature(entries), () => entries));
     }
     const index = placement.index;
-    const memberRows = sessionsMemberRows(participants, mainId, participantStatusById, placement.tasksByMember, activity.finishedAt, waitingForUser);
+    const memberRows = sessionsMemberRows(participants, mainId, participantStatusById, placement.tasksByMember, activity.finishedAt, waitingForUser, ownRequestWaits);
     return {
       mainSessionId: mainId,
       index,
@@ -230,6 +239,7 @@ export function useChatSessionsView(input: {
       tasksByMember: placement.tasksByMember,
       waitingForUser,
       waitingSince,
+      ownRequestWaits,
       activity,
       taskEntriesByMessageId,
       workByReplyId,
@@ -244,5 +254,5 @@ export function useChatSessionsView(input: {
       laneOf: (message: ChatMessage) => sessionsViewLane(message, index),
       hidesApproval: (approval: ChatAppToolApproval) => isMainSessionDelegationRosterCard(approval, mainId)
     };
-  }, [activity, former, mainId, participantStatusById, participants, placement, waitingForUser, waitingSince]);
+  }, [activity, former, mainId, ownRequestWaits, participantStatusById, participants, placement, waitingForUser, waitingSince]);
 }

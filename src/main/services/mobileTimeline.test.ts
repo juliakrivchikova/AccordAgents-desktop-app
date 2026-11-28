@@ -556,6 +556,20 @@ test("the main session's request travels as a small task batch: a line per task,
   assert.equal(events.find((event) => event.id === "ask")?.participantRequest, undefined);
 });
 
+test("the phone gets what a member's wait and its follow-ups are read from: the reply's mark, the task's follow-ups, a resume that will not come", () => {
+  const conversation = requestConversation("Ask @helper", 2);
+  const batch = conversation.messages[2]!.metadata!.participantRequest!;
+  batch.items[0] = { ...batch.items[0]!, followUpReplyMessageIds: ["follow-up"] };
+  batch.requesterResumeEnded = { reason: "stopped", at: "2026-11-20T10:03:00Z" };
+  conversation.messages.push({ id: "reply-0", role: "participant", participantId: "m0", participantLabel: "@member0", content: "Asked.", createdAt: "2026-11-20T10:02:00Z", status: "done",
+    metadata: { requestAnswer: { requestMessageId: "request", state: "interim", waitingOn: ["own-1"] } } } as ChatMessage);
+  const events = timelineEventsFromSnapshot(conversation);
+  const request = events.find((event) => event.id === "request")?.participantRequest;
+  assert.deepEqual(request?.items[0]?.followUpReplyMessageIds, ["follow-up"]);
+  assert.deepEqual(request?.requesterResumeEnded, { reason: "stopped", at: "2026-11-20T10:03:00Z" });
+  assert.deepEqual(events.find((event) => event.id === "reply-0")?.requestAnswer, { requestMessageId: "request", state: "interim", waitingOn: ["own-1"] });
+});
+
 test("a task travels with its short title: the main session's, else the desktop's from the whole task", () => {
   const conversation = requestConversation("Назови столицу Италии. Ответь ровно одним словом, без пояснений и пунктуации.", 2);
   const batch = conversation.messages[2]!.metadata!.participantRequest!;

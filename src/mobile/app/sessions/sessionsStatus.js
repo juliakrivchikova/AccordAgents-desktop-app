@@ -44,7 +44,9 @@ export function compactElapsed(startedAt) {
   return compactDuration(Number.isFinite(started) ? Date.now() - started : 0);
 }
 
-export function sessionsStatusElement(status) {
+/** `label`: the state in words when its name says too little (whom a
+ *  member waiting on its own requests waits for). */
+export function sessionsStatusElement(status, label) {
   const shared = sessionsRules();
   const node = document.createElement("span");
   node.className = "sessions-status is-" + status;
@@ -52,7 +54,7 @@ export function sessionsStatusElement(status) {
   const dot = document.createElement("span");
   dot.className = "sessions-status-dot";
   dot.setAttribute("aria-hidden", "true");
-  node.append(dot, document.createTextNode(shared ? shared.SESSIONS_WORK_STATUS_LABELS[status] || status : status));
+  node.append(dot, document.createTextNode(label || (shared ? shared.SESSIONS_WORK_STATUS_LABELS[status] || status : status)));
   return node;
 }
 
@@ -159,6 +161,13 @@ export function sessionsDelegationRowElement(view) {
     result.className = "sessions-delegation-result" + (view.lineMuted ? " is-muted" : "");
     result.textContent = view.line;
     main.append(result);
+  }
+  // What its member wrote on it on its own after answering, under its answer.
+  if (view.followUpLine) {
+    const followUp = document.createElement("span");
+    followUp.className = "sessions-delegation-result";
+    followUp.textContent = view.followUpLine;
+    main.append(followUp);
   }
   row.append(providerLogoWithStatus(view.kind, view.status), main);
   if (view.since) row.append(sessionsElapsedElement(view.since, "sessions-delegation-time"));

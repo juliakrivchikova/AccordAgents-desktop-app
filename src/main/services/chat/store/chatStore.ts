@@ -56,7 +56,7 @@ export class ChatStore {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "claudeModes" | "deletion" | "host" | "requestGrants" | "requestRecovery" | "runOwners"
+      | "activeRuns" | "claudeModes" | "deletion" | "host" | "requestGrants" | "requestRecovery" | "requestSettling" | "runOwners"
       | "selfCompaction" | "selfCompactionResumes" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onConversationSnapshot" | "storage">
@@ -238,6 +238,7 @@ export class ChatStore {
       }
       await this.saveConversation(conversation);
     }
+    this.chat.requestSettling.chatRead(conversation);
     return conversation;
   }
 
@@ -482,6 +483,8 @@ export class ChatStore {
   /** Whoever waits on a chat looks at it again, as it was saved. */
   private tellChatSaved(conversation: Conversation): void {
     for (const listener of [...this.chatSavedListeners.get(conversation.id) ?? []]) listener(conversation);
+    // What waited on what was just saved ends now (RequestSettling).
+    this.chat.requestSettling.chatSaved(conversation);
   }
 
   /** The chat's next save (the chat as saved), or undefined: a turn on the

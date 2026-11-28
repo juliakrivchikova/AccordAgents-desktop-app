@@ -141,6 +141,7 @@ function sameTimelineEntryContent(left, right) {
     Boolean(left.accordLaunchByMainSession) === Boolean(right.accordLaunchByMainSession) &&
     (left.workedMs || 0) === (right.workedMs || 0) &&
     Boolean(left.turnContinues) === Boolean(right.turnContinues) &&
+    JSON.stringify(left.requestAnswer || null) === JSON.stringify(right.requestAnswer || null) &&
     Boolean(left.stopped) === Boolean(right.stopped) &&
     // A running reply's steps, and what its Worked for opens to.
     activitySignature(left) === activitySignature(right) &&
@@ -312,6 +313,8 @@ export function putTimelineEntryDeduped(entry, options) {
           ...(stored.accordLaunchByMainSession && !entry.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
           ...(typeof stored.workedMs === "number" && typeof entry.workedMs !== "number" && !entry.turnContinues ? { workedMs: stored.workedMs } : {}),
           ...(stored.turnContinues && !entry.turnContinues ? { turnContinues: true } : {}),
+          // Nor one without the reply's mark (live progress carries none).
+          ...(stored.requestAnswer && !entry.requestAnswer ? { requestAnswer: stored.requestAnswer } : {}),
           // Nor one without the reply's steps (a live copy from a server
           // before it carried them).
           ...(Array.isArray(stored.activity) && !Array.isArray(entry.activity)

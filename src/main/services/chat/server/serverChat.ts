@@ -26,7 +26,7 @@ export class ServerChat {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "autoWatch" | "deletion" | "host" | "list" | "memberMoves" | "members" | "queuedRosterChanges" | "replicatedChats"
+      | "autoWatch" | "deletion" | "host" | "list" | "memberMoves" | "members" | "queuedRosterChanges" | "replicatedChats" | "requestSettling"
       | "serverCardMirrors" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store" | "unsentAlertCards"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
@@ -210,8 +210,16 @@ export class ServerChat {
     // A member this device runs that the chat no longer has (removed on any
     // device) ends its process here, as a local member's does.
     this.chat.members.retireRemovedMembers(conversationId, dropped);
-    // An archived chat closes its members' sessions, wherever it was archived.
-    if (archivedNow) await this.deps.cliRunner.closeConversationSessions(conversationId).catch(() => undefined);
+    // Archived on another device: what runs here stops as Stop all stops it,
+    // and its members' sessions close (RequestSettling).
+    if (archivedNow) this.chat.requestSettling.chatArchived(conversationId);
+    // The User's Stop, on another device, of a member waiting in a task this
+    // device wrote: the task ends here.
+    for (const entry of entries) {
+      if (entry.effect.kind === "request.stop") {
+        void this.chat.requestSettling.stopWaitingTask(conversationId, entry.effect.requestMessageId, entry.effect.participantId, true).catch(() => undefined);
+      }
+    }
     // Switched to the sessions view on another device: its members with
     // rights from the classic view go into their CLI's own mode.
     if (entries.some((entry) => entry.deviceId !== me && entry.effect.kind === "conversation.update" && entry.effect.metadata?.chatView === "sessions")) {
@@ -329,6 +337,7 @@ export class ServerChat {
         return;
       case "conversation.delete":
       case "chat.import":
+      case "request.stop":
         return;
     }
   }

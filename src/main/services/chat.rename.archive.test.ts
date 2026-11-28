@@ -19,7 +19,7 @@ test("setArchived archives a chat by stamping metadata and bumping updatedAt", a
   assert.equal(typeof stored?.metadata.archivedAt, "string");
 });
 
-test("archive and delete wait for this chat's native closure; a failed proof leaves the chat available", async () => {
+test("archive is saved at once and closes the chat's member processes after it, trying again when that fails; delete still waits for the closure", async () => {
   const conversation = chatConversation();
   const closed: string[] = [];
   let fail = true;
@@ -27,14 +27,21 @@ test("archive and delete wait for this chat's native closure; a failed proof lea
     closed.push(id);
     if (fail) throw new Error("native descendants still live");
   } });
-  await assert.rejects(service.setArchived({ conversationId: conversation.id, archived: true }), /descendants still live/);
-  assert.notEqual((await storage.getConversation(conversation.id))?.metadata.archived, true);
+  // Nothing blocks archiving (the User, 2026-11-28): a closure that fails is
+  // tried again, and never undoes the archive.
+  const saved = await service.setArchived({ conversationId: conversation.id, archived: true });
+  assert.equal(saved?.metadata.archived, true);
+  assert.equal((await storage.getConversation(conversation.id))?.metadata.archived, true);
+  const deadline = Date.now() + 5_000;
+  while (closed.length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok(closed.length >= 2, "tried again");
   fail = false;
-  await service.setArchived({ conversationId: conversation.id, archived: true });
+  while (closed.length < 3 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+  const tries = closed.length;
   fail = true;
   await assert.rejects(service.deleteConversation({ conversationId: conversation.id }), /descendants still live/);
   assert.ok(await storage.getConversation(conversation.id));
-  assert.deepEqual(closed, [conversation.id, conversation.id, conversation.id]);
+  assert.equal(closed.length, tries + 1);
 });
 
 test("replicated archive waits for closure and an archived machine chat cannot start a member", async () => {
@@ -98,34 +105,44 @@ test("setArchived rejects non-chat conversations", async () => {
   );
 });
 
-test("setArchived rejects running chats", async () => {
+test("setArchived archives a running chat at once: nothing blocks archiving (the User, 2026-11-28)", async () => {
   const conversation = chatConversation({
     title: "Running chat",
     metadata: { running: true }
   });
   const { service, storage } = testService([conversation]);
 
-  await assert.rejects(
-    () => service.setArchived({ conversationId: conversation.id, archived: true }),
-    /cannot be archived while members are running/
-  );
-  assert.equal((await storage.getConversation(conversation.id))?.metadata.archived, undefined);
+  const saved = await service.setArchived({ conversationId: conversation.id, archived: true });
+
+  assert.equal(saved?.metadata.archived, true);
+  assert.equal((await storage.getConversation(conversation.id))?.metadata.archived, true);
 });
 
-test("setArchived rejects when a chat run already owns the run queue", async () => {
+test("a run still stopping after the User took the chat back out of the archive does not archive it again", async () => {
+  const conversation = chatConversation({ metadata: { running: true } });
+  const { service, storage } = testService([conversation]);
+  await service.setArchived({ conversationId: conversation.id, archived: true });
+  // The run's copy, as it picked up the archive on its way to stopping.
+  const stopping = structuredClone((await storage.getConversation(conversation.id))!);
+  await service.setArchived({ conversationId: conversation.id, archived: false });
+  await chatParts(service).store.withChatMutation(stopping, async () => {
+    await chatParts(service).store.saveConversation(stopping);
+  });
+  assert.notEqual((await storage.getConversation(conversation.id))?.metadata.archived, true);
+});
+
+test("setArchived waits for a message being taken into the chat, then archives it", async () => {
   const conversation = chatConversation({ title: "Queued chat" });
   const { service, storage } = testService([conversation]);
   const releaseRun = await holdChatRunLock(service, conversation.id);
 
-  try {
-    await assert.rejects(
-      () => service.setArchived({ conversationId: conversation.id, archived: true }),
-      /cannot be archived while members are running/
-    );
-    assert.equal((await storage.getConversation(conversation.id))?.metadata.archived, undefined);
-  } finally {
-    await releaseRun();
-  }
+  let archived = false;
+  const archiving = service.setArchived({ conversationId: conversation.id, archived: true }).then(() => { archived = true; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(archived, false);
+  await releaseRun();
+  await archiving;
+  assert.equal((await storage.getConversation(conversation.id))?.metadata.archived, true);
 });
 
 test("setArchived keeps a member's stored session so a later unarchive resumes it", async () => {

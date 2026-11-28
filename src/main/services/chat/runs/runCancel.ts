@@ -154,7 +154,9 @@ export class RunCancel {
     void this.deps.debugLogs.write("chat.deliver-now", { conversationId, participantId, runId: waitingRunId, way, cutRunIds: cut });
   }
 
-  cancelRun(runId: string): boolean {
+  /** `reason`: why it stops, as its run reads it (ARCHIVE_STOP: the
+   *  archiving of the chat). */
+  cancelRun(runId: string, reason?: string): boolean {
     const targetRunId = runId.trim();
     if (!targetRunId) {
       return false;
@@ -173,7 +175,7 @@ export class RunCancel {
     let cancelled = false;
     if (controllers && controllers.size > 0) {
       for (const controller of controllers) {
-        controller.abort();
+        controller.abort(reason);
       }
       cancelled = true;
     }

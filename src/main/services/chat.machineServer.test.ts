@@ -536,6 +536,20 @@ test("a chat renamed while members run here and on a machine keeps its new name 
   assert.equal(manual(machine), "manual");
 });
 
+test("a chat archived on the computer while a machine member runs is archived at once, and the machine stops that turn and closes its sessions", async (t) => {
+  const h = await linked(t, localChat("chat-archive-run"));
+  h.machineControl.hold = true;
+  await h.desktopChat.sendMessage({ conversationId: "chat-archive-run", content: "@drew long job" } as never);
+  const started = await until(async () => h.turns, (turns) => turns.length === 1);
+  assert.equal(started[0].device, "machine");
+  const saved = await h.desktopChat.setArchived({ conversationId: "chat-archive-run", archived: true } as never);
+  assert.equal(saved?.metadata.archived, true, "nothing blocks archiving (the User, 2026-11-28)");
+  await until(async () => h.turns[0].signal?.aborted ?? false, (aborted) => aborted, 15_000);
+  await until(() => h.machineStorage.getConversation("chat-archive-run"), (chat) => chat?.metadata.archived === true);
+  await until(async () => h.machineControl.closed, (closed) => closed.includes("chat-archive-run"));
+  await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
+});
+
 test("a chat deleted on the computer is deleted on the machine too, through the server, with its members' sessions there closed", async (t) => {
   const h = await linked(t, localChat("chat-g"));
   await h.desktopChat.setArchived({ conversationId: "chat-g", archived: true } as never);

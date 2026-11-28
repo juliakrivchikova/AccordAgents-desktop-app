@@ -135,7 +135,7 @@ function ChatWorkRow(props: {
   participantId: string;
   participant?: ChatParticipant;
   kind?: ChatProviderKind;
-  row: { title: string; status: Exclude<SessionsWorkStatus, "idle">; line?: string; lineMuted?: true; since?: string; durationMs?: number };
+  row: { title: string; status: Exclude<SessionsWorkStatus, "idle">; line?: string; lineMuted?: true; followUpLine?: string; since?: string; durationMs?: number };
   onClick: () => void;
 }): JSX.Element {
   const { row, participant } = props;
@@ -158,6 +158,7 @@ function ChatWorkRow(props: {
       <span className="chat-delegation-text">
         <strong className="chat-delegation-title">{row.title}</strong>
         {row.line && <span className={row.lineMuted ? "chat-delegation-line is-muted" : "chat-delegation-line"}>{row.line}</span>}
+        {row.followUpLine && <span className="chat-delegation-line" data-testid="chat-delegation-follow-up">{row.followUpLine}</span>}
       </span>
       <span className="chat-delegation-time">
         {row.since

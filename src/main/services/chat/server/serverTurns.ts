@@ -1,10 +1,11 @@
 import { newOpId, serverSeqOf } from "../../chatServerOps";
+import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
 import type { AgentContextUsage, ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
 import { isMemberRestartTurnRequest } from "../../../../shared/memberRestart";
-import { markStopUnconfirmed } from "../../machineTurnOutcome";
+import { markStopUnconfirmed, memberStoppedText } from "../../machineTurnOutcome";
 import { advanceAutoWatchCursorForDirectTargets } from "../autoWatch/watchers";
 import { bareCompactCommand, parseCompactCommand } from "../compaction/compactionText";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
@@ -124,7 +125,9 @@ export class ServerTurns {
       return;
     }
     if (turn.state === "claimed" && turn.stopRequestedAt && turn.executorDeviceId === me) {
-      this.chat.runCancel.cancelRun(this.localRunOfServer.get(turn.runId) ?? turn.runId);
+      // Asked by the device that archived the chat: its reply says so.
+      const archived = this.chat.store.lastSavedSnapshots.get(turn.conversationId)?.snapshot.metadata.archived === true;
+      this.chat.runCancel.cancelRun(this.localRunOfServer.get(turn.runId) ?? turn.runId, archived ? ARCHIVE_STOP : undefined);
       return;
     }
     if (turn.state === "stopped" && !turn.executorDeviceId) {
@@ -573,7 +576,7 @@ export class ServerTurns {
    *  device): the line a member stopped while queued gets. */
   async noteTurnStoppedBeforeStart(conversation: Conversation, message: ChatMessage, participant: ChatParticipant): Promise<void> {
     await this.chat.store.withChatMutation(conversation, async () => {
-      conversation.messages.push(createChatMessage("system", `@${participant.handle} stopped by user.`, undefined, {
+      conversation.messages.push(createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, {
         threadId: message.metadata?.threadId ?? message.id,
         parentMessageId: message.id,
         chatThreadRootId: message.metadata?.chatThreadRootId

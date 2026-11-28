@@ -241,6 +241,9 @@ function sessionsMessageOf(row) {
       // a turn a "send now" cut.
       ...(row.status === "Stopped" ? { terminalReason: "user-stopped" } : {}),
       ...(row.turnContinues ? { turnContinues: true } : {}),
+      // How it stands to the request its turn answered (a member waiting on
+      // its own requests, a task's follow-up), as the computer holds it.
+      ...(row.requestAnswer ? { requestAnswer: row.requestAnswer } : {}),
       ...(Array.isArray(row.addressees) && row.addressees.length ? { deliveryTargets: row.addressees } : {}),
       ...(row.participantRequest ? { participantRequest: row.participantRequest } : {}),
       ...(waitingChoice ? { pendingChoice: { status: "pending" } } : {}),
@@ -272,12 +275,17 @@ function sessionsMessageOf(row) {
  *  again keeps the status it had then; the member's own reply to it is
  *  newer and says how it ended. Read from that reply, as the request
  *  itself would say once read again. Not while the member waits on the
- *  User's card, which keeps a task running after its reply. */
+ *  User's card, which keeps a task running after its reply, nor when that
+ *  reply waits on the member's own requests (its requestAnswer is interim):
+ *  its later answer ends the task. */
 function refreshTaskStates(messages, rows, statusById) {
   const replies = new Map();
+  const byId = new Map();
   messages.forEach(function (message, position) {
     const source = message.metadata.sourceMessageId;
-    if (message.role === "participant" && message.participantId && source) {
+    byId.set(message.id, { message: message, row: rows[position] });
+    // A request the member made in that turn is not its reply.
+    if (message.role === "participant" && message.participantId && source && !message.metadata.participantRequest) {
       replies.set(source + "\u0000" + message.participantId, { message: message, row: rows[position] });
     }
   });
@@ -287,8 +295,11 @@ function refreshTaskStates(messages, rows, statusById) {
     let changed = false;
     const items = batch.items.map(function (item) {
       if (item.status !== "running" || statusById.get(item.targetParticipantId) === "pending") return item;
-      const reply = replies.get(message.id + "\u0000" + item.targetParticipantId);
+      // The reply the task names, else the member's newest one to it.
+      const reply = (item.replyMessageId && byId.get(item.replyMessageId)) || replies.get(message.id + "\u0000" + item.targetParticipantId);
       if (!reply || reply.message.status === "pending") return item;
+      const answer = reply.message.metadata && reply.message.metadata.requestAnswer;
+      if (answer && answer.state === "interim") return item;
       changed = true;
       // Stopped (a Stop, the User quitting) is interrupted, as on the computer.
       const stopped = (reply.row && reply.row.stopRequested) || (reply.message.metadata && reply.message.metadata.terminalReason === "user-stopped");
@@ -348,7 +359,10 @@ export function sessionsStateFor(conversationId, chat, rows) {
     if (known === undefined || (card.createdAt && (!known || card.createdAt < known))) waitingSince.set(card.requesterParticipantId, card.createdAt || "");
   });
   const waitingForUser = new Set(waitingSince.keys());
-  const memberRows = shared.sessionsMemberRows(members, mainId, statusById, tasksByMember, activity.finishedAt, waitingForUser);
+  // Members whose turn is over while their task waits on requests they made
+  // (shared sessionsMembersWaitingOnOwnRequests): "Waiting for @y", with Stop.
+  const ownRequestWaits = typeof shared.sessionsMembersWaitingOnOwnRequests === "function" ? shared.sessionsMembersWaitingOnOwnRequests(messages) : new Map();
+  const memberRows = shared.sessionsMemberRows(members, mainId, statusById, tasksByMember, activity.finishedAt, waitingForUser, ownRequestWaits);
   const formerMembers = shared.sessionsFormerMembers(messages, members, mainId);
   const openCardIds = new Set(shared.openMemberCardMessages(messages, index).map(function (message) { return message.id; }));
   const mainMessages = shared.mainTimelineMessages(messages, index);
@@ -357,7 +371,7 @@ export function sessionsStateFor(conversationId, chat, rows) {
   const state = {
     conversationId: conversationId, chat: chat, mainId: mainId, mainMember: mainMember, mainHandle: mainMember ? mainMember.handle : "main",
     rows: rows, messages: messages, index: index, members: members, formerMembers: formerMembers,
-    statusById: statusById, runsByMember: runsByMember, tasksByMember: tasksByMember, titleTasksByMember: titleTasksByMember, waitingForUser: waitingForUser, waitingSince: waitingSince, memberRows: memberRows,
+    statusById: statusById, runsByMember: runsByMember, tasksByMember: tasksByMember, titleTasksByMember: titleTasksByMember, waitingForUser: waitingForUser, waitingSince: waitingSince, ownRequestWaits: ownRequestWaits, memberRows: memberRows,
     activity: activity, messagesById: messagesById, replies: replies, openCardIds: openCardIds,
     mainIds: new Set(mainMessages.map(function (message) { return message.id; })), placement: placement,
     // Running, not waiting for the User, as the computer counts them.
@@ -454,9 +468,13 @@ export function sessionsMemberSince(state, participantId) {
 
 export function sessionsCanStop(state, participantIds) {
   return participantIds.some(function (id) {
-    return (state.runsByMember.get(id) || []).some(function (run) { return !run.stopRequested; });
+    return (state.runsByMember.get(id) || []).some(function (run) { return !run.stopRequested; }) ||
+      Boolean(state.ownRequestWaits && state.ownRequestWaits.has(id) && !stopRequestedWaits.has(state.ownRequestWaits.get(id).requestMessageId + "\u0000" + id));
   });
 }
+
+/** Waiting tasks the User asked to stop from this phone, by request and member. */
+export const stopRequestedWaits = new Set();
 
 export function sessionsStopping(state, participantIds) {
   const runs = participantIds.flatMap(function (id) { return state.runsByMember.get(id) || []; });
@@ -492,6 +510,7 @@ export function sessionsDelegationsOf(state, message) {
       line: entry.line || "",
       // A stopped task's line says so, muted (shared sessionsTaskEntries).
       ...(entry.lineMuted ? { lineMuted: true } : {}),
+      ...(entry.followUpLine ? { followUpLine: entry.followUpLine } : {}),
       since: entry.since,
       durationMs: entry.durationMs,
       focus: sessionsTaskFocus(state, message.id, entry.item)

@@ -233,7 +233,10 @@ export class SelfCompaction {
       const stopped = answer.kind === "went-on" ? reply.metadata?.terminalReason === "user-stopped" : answer.reason === "stopped";
       const interrupted = answer.kind === "went-on" ? stopped && this.chat.appQuit.endsByQuit(reply.metadata?.runId) : answer.reason === "interrupted";
       const failed = answer.kind === "ended" ? answer.reason === "failed" : reply.status === "error";
-      const status: ChatParticipantRequestStatus = onPermissionCard ? "running" : stopped || interrupted ? "interrupted" : failed ? "failed" : "answered";
+      // The turn it went on in ended waiting on requests it made answering
+      // this one: the item waits for them (RequestSettling).
+      const waitsOnOwnQuestions = answer.kind === "went-on" && !stopped && !failed && reply.metadata?.requestAnswer?.state === "interim";
+      const status: ChatParticipantRequestStatus = onPermissionCard || waitsOnOwnQuestions ? "running" : stopped || interrupted ? "interrupted" : failed ? "failed" : "answered";
       const error = status === "interrupted"
         ? interrupted ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : PARTICIPANT_REQUEST_STOPPED_BY_USER
         : status === "failed" ? (answer.kind === "ended" ? answer.error : reply.content) || "It could not go on after its compaction." : undefined;

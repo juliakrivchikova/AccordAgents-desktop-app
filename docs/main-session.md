@@ -201,6 +201,58 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   Stop of one request that went out with others ends only that request (not
   the member going on after a compaction it asked for in that turn); a Stop
   of the reply ends all of them, before the member started too.
+- **A member's final result is never lost** (the User, 2026-11-28; design
+  artifact "Итог участника и архив — схема"). Every chat, both views, every
+  request (a task of the main session, a member's request), local and cloud
+  members alike. Three records, one writer each (`requests/requestAnswers.ts`,
+  `requests/requestSettling.ts`):
+  - The member's device marks each reply that answers a request
+    (`requestAnswer`): `interim` while requests it made answering it with
+    `app_chat_request_participants` (a resume of its own) will resume it,
+    `final`, `ended` (stopped, failed) or `follow-up`. A request it makes
+    notes the request it serves (`servesRequestId`) and the run that asked
+    (`requesterRunId`). A reply with no mark (an older machine runtime) is
+    its answer, as before.
+  - Only the device that wrote the request ends its item, by those marks,
+    after every save of the chat there and at its first read since the app
+    started: an item whose reply is `interim` stays running with no run held
+    for it; the member's later `final` reply ends it, its interim lines kept
+    (`earlierReplyMessageIds`) and read too, and the requester is woken once
+    with it. Its own requests all ending without resuming it
+    (`requesterResumeEnded`) end the task with that reason.
+  - Only the member's device closes its own requests: once the task they
+    serve ended without an answer, the run that asked was stopped by the
+    User, or the chat was archived, their open cards close (denied, with the
+    stop's or the archive's text), targets not started end, running targets
+    stop (as Esc stops subagents), and nobody is resumed with them.
+  The member's line in the side panel (desktop and phone) says "Waiting for
+  @y" or "Waiting for your decision" meanwhile, and its Stop ends that task
+  only, on the device that wrote it (`request.stop` through her server from
+  another device); Stop all ends every such task. A request denied in full
+  still resumes a member that made it answering a task, which then answers
+  it. No time limit: it waits until answered, stopped or its member removed.
+  A cloud machine that wrote a waiting task stays awake for it, as for a
+  running request. An inline request (no resume of its own) whose member
+  waits returns running in its call; its status tool shows the end.
+- **A background command's result reaches the requester** (the User,
+  2026-11-28, as Claude Code notifies a parent again when a background task
+  ends). A member's reply its CLI writes on its own after answering a
+  request (`SelfResumedTurns`) is marked `follow-up`; the device that wrote
+  the request records it on the item (`followUpReplyMessageIds`) and wakes
+  the requester once with it, whether it had waited in its tool call or not.
+  The task's row keeps its first answer and shows "Follow-up: …" under it.
+- **Nothing blocks archiving a chat** (the User, 2026-11-28, after Claude
+  Code desktop, whose archive stops the session at once). The archived state
+  is saved first; then every device stops its own runs in the chat as Stop
+  all does (`RequestSettling.chatArchived`, here and from `ServerChat` on the
+  others), and its members' processes close once those runs ended (tried
+  again a few times; a failure never undoes the archive). Waiting tasks and
+  the members' own requests close with the archive's text. An interrupted
+  reply says it ("@member was interrupted: the chat was archived.", or that
+  line after a reply it had delivered; Claude Code has no such line, she
+  wants it); nothing starts in the archived chat (`beginChatRun`, a member's
+  request). Delete and member removal still wait for running members. The
+  phone has no Archive of its own.
 - **The Chat Assistant and the Workflow Manager role are not in new chats.**
   Chats made before stay exactly as they are (with their Assistant).
 

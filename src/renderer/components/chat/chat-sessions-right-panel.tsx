@@ -154,6 +154,11 @@ export function ChatSessionsRightPanel(props: {
     const task = sessions.tasksByMember.get(participantId);
     return task ? sessions.taskEntriesByMessageId.get(task.messageId)?.find((entry) => entry.item.targetParticipantId === participantId)?.line : undefined;
   };
+  // The User's Stop of a member waiting on its own requests in a task: the
+  // task ends as she stopped it, on the device that wrote it.
+  const stopWaitingTask = (participantId: string, requestMessageId: string): void => {
+    void window.consensus.stopWaitingTask({ conversationId: conversation.id, requestMessageId, participantId });
+  };
   const taskDurationMs = (row: { task?: SessionsMemberRow["task"] }): number | undefined =>
     row.task ? sessionsTaskDurationMs(row.task.item, sessions.messagesById) : undefined;
   if (panel?.kind === "accord") {
@@ -192,6 +197,8 @@ export function ChatSessionsRightPanel(props: {
         taskResult={taskResult}
         onOpenMember={rightPanel.openMember}
         onStopRuns={props.onStopRuns}
+        ownRequestWaits={sessions.ownRequestWaits}
+        onStopWaitingTask={props.onStopRuns ? stopWaitingTask : undefined}
         onClose={rightPanel.close}
       />
     );
@@ -202,7 +209,9 @@ export function ChatSessionsRightPanel(props: {
   const task = sessions.tasksByMember.get(memberId)?.item;
   const status = former
     ? former.status
-    : sessionsMemberStatus(props.participantStatusById.get(memberId), task, sessions.activity.finishedAt.get(memberId), sessions.waitingForUser.has(memberId));
+    : sessionsMemberStatus(props.participantStatusById.get(memberId), task, sessions.activity.finishedAt.get(memberId), sessions.waitingForUser.has(memberId),
+      sessions.ownRequestWaits.has(memberId));
+  const ownWait = participant && status === "waiting" ? sessions.ownRequestWaits.get(memberId) : undefined;
   const sessionPanel = (detail: string): JSX.Element => (
     <ChatMemberSessionPanel
       key={memberId}
@@ -231,6 +240,7 @@ export function ChatSessionsRightPanel(props: {
       onDraftChange={(value) => rightPanel.setMemberDraft(memberId, value)}
       onSend={props.onSendToMember}
       onStopRuns={props.onStopRuns}
+      {...(ownWait && props.onStopRuns ? { onStopWaiting: () => stopWaitingTask(memberId, ownWait.requestMessageId) } : {})}
       waiting={waiting}
       sendNow={composerSendNow(conversation.messages, memberId, messageContext.onSendNow)}
       onBack={rightPanel.openMembers}

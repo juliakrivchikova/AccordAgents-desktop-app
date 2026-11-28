@@ -10,6 +10,7 @@ import { markChatMessageRemoved } from "../store/mergeStoredChat";
 import { clone, createChatMessage } from "../store/messages";
 import { promptContextScopeForTrigger } from "./promptContextRecords";
 import { emitProgress } from "./replyMessages";
+import { memberStoppedText } from "../../machineTurnOutcome";
 import { takenBackMark } from "./takenBackMessages";
 import type { ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
@@ -316,7 +317,7 @@ export class ParticipantBatch {
       if (!keptStoppedParticipantMessage && !this.chat.activeRuns.sentNowRunIds.has(runId)) {
         conversation.messages.push(createChatMessage(
           "system",
-          `@${participant.handle} stopped by user.`,
+          memberStoppedText(participant.handle, conversation.metadata.archived === true),
           undefined,
           { threadId, chatThreadRootId, ...takenBack }
         ));

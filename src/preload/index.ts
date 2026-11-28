@@ -291,6 +291,7 @@ const bridge: AppBridge = {
   createChatConversation: (request: CreateChatConversationRequest) => ipcRenderer.invoke("chat:create", request),
   renameChatConversation: (request: RenameChatConversationRequest) => ipcRenderer.invoke("chat:rename", request),
   setChatArchived: (request: SetChatArchivedRequest) => ipcRenderer.invoke("chat:set-archived", request),
+  stopWaitingTask: (request: { conversationId: string; requestMessageId?: string; participantId?: string }) => ipcRenderer.invoke("chat:stop-waiting-task", request),
   setChatPinned: (request: SetChatPinnedRequest) => ipcRenderer.invoke("chat:set-pinned", request),
   setChatView: (request: SetChatViewRequest) => ipcRenderer.invoke("chat:set-view", request),
   deleteChatConversation: (request: DeleteChatConversationRequest) => ipcRenderer.invoke("chat:delete", request),

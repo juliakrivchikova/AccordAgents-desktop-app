@@ -7,6 +7,7 @@ import {
   pendingParticipantRequestApprovalTargetIds, rollupParticipantRequestStatus, settleRequestsAnsweredWith, terminalParticipantRequestBatch,
   updateParticipantRequestBatch
 } from "./requestRecords";
+import { itemWaitsOnOwnQuestions } from "./requestAnswers";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -16,6 +17,20 @@ const PARTICIPANT_REQUEST_AUTO_RESUME_PREFIX = "Auto-resumed";
 /** How long after the last of the main session's tasks of a turn ended a
  *  restart may still resume it with them (delegationGroupRecoveryVerdict). */
 const DELEGATION_GROUP_RECOVERY_MAX_AGE_MS = 24 * 60 * 60_000;
+
+/** The requests among `messages` made answering another whose requester a
+ *  restart will not resume: written so (requesterResumeEnded). */
+function resumeNotMade(conversation: Conversation, messages: readonly ChatMessage[]): boolean {
+  let changed = false;
+  const now = new Date().toISOString();
+  for (const message of messages) {
+    const batch = conversation.messages.find((candidate) => candidate.id === message.id)?.metadata?.participantRequest;
+    if (!batch?.servesRequestId || batch.requesterResumeEnded || batch.autoResumeMessageId) continue;
+    updateParticipantRequestBatch(conversation, message.id, (current) => ({ ...current, requesterResumeEnded: { reason: "not-made", at: now }, updatedAt: now }));
+    changed = true;
+  }
+  return changed;
+}
 
 /** Requests whose run ended without an answer: after a restart, a quit or a lost turn. */
 export class RequestRecovery {
@@ -102,7 +117,9 @@ export class RequestRecovery {
       reason,
       now,
       (item) =>
-        ((item.status === "running" || item.status === "resuming_requester") && !leadOpen(item)) ||
+        // An item whose member's turn ended waiting on its own requests has
+        // no runner by design: it ends by the member's marks (RequestSettling).
+        ((item.status === "running" || item.status === "resuming_requester") && !leadOpen(item) && !itemWaitsOnOwnQuestions(conversation, item)) ||
         (item.status === "pending_approval" && !backedPendingTargetIds.has(item.targetParticipantId))
     );
     if (nextBatch === batch) {
@@ -133,6 +150,7 @@ export class RequestRecovery {
         if (verdict === "resume") {
           this.scheduleDelegationGroupResume(conversation.id, message.id);
         } else {
+          if (verdict !== "resume-already-made") resumeNotMade(conversation, group.map((entry) => entry.message));
           this.logDelegationGroupSettled(conversation.id, group.map((entry) => entry.message.id), verdict, false);
         }
       }
@@ -204,6 +222,9 @@ export class RequestRecovery {
       }
       const verdict = this.delegationGroupRecoveryVerdict(conversation, turnId, messages);
       if (verdict !== "resume") {
+        // A request made answering another will not resume its member: the
+        // one it served ends by that (RequestSettling).
+        if (verdict !== "resume-already-made" && resumeNotMade(conversation, messages)) changed = true;
         // Old requests of a long chat are weighed at every start: an old
         // request on its own is settled without a line each time.
         if (verdict !== "too-old" || turnId || cutShort) {
@@ -377,6 +398,8 @@ export class RequestRecovery {
     conversation: Conversation,
     batch: ChatParticipantRequestBatch
   ): boolean {
+    // A member waiting on its own requests in it has no run, and goes on.
+    if (batch.items.some((item) => itemWaitsOnOwnQuestions(conversation, item))) return true;
     const working = new Set<string>();
     for (const meta of this.chat.activeRuns.chatRunMeta.values()) {
       if (meta.conversationId === conversation.id) working.add(meta.participantId);

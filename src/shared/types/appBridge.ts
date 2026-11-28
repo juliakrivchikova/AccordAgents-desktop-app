@@ -231,6 +231,10 @@ export interface AppBridge {
   createChatConversation(request: CreateChatConversationRequest): Promise<StartReviewResult>;
   renameChatConversation(request: RenameChatConversationRequest): Promise<ChatTitleState | undefined>;
   setChatArchived(request: SetChatArchivedRequest): Promise<Conversation | undefined>;
+  /** The User's Stop of a member that waits, its turn over, on requests it
+   *  made answering a task; without a member, every such task of the chat
+   *  (Stop all). */
+  stopWaitingTask(request: { conversationId: string; requestMessageId?: string; participantId?: string }): Promise<void>;
   setChatPinned(request: SetChatPinnedRequest): Promise<ChatPinState | undefined>;
   setChatView(request: SetChatViewRequest): Promise<ChatViewState | undefined>;
   deleteChatConversation(request: DeleteChatConversationRequest): Promise<boolean>;

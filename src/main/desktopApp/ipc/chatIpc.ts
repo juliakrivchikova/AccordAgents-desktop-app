@@ -53,6 +53,10 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
     return desktopApp.chatService.setArchived(request);
   });
 
+  ipcMain.handle("chat:stop-waiting-task", async (_event, request: { conversationId: string; requestMessageId?: string; participantId?: string }) => {
+    return desktopApp.chatService.requestSettling.stopWaitingTasks(request);
+  });
+
   ipcMain.handle("chat:set-pinned", async (_event, request: SetChatPinnedRequest): Promise<ChatPinState | undefined> => {
     const saved = await desktopApp.chatService.setPinned(request);
     if (!saved) return undefined;

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ARCHIVE_STOP, followUpAnswerFor } from "../requests/requestAnswers";
 import type { ChatExecutionLeaseMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
 import type { CliAgentReplyOrigin, CliAgentSelfResumedTurn } from "../../cliAgents";
 import { cliFailureNoticeText } from "../../../../shared/warnings";
@@ -171,7 +172,8 @@ export class SelfResumedTurns {
         markParticipantMessageSentNow(pendingMessage);
       } else if (controller.signal.aborted) {
         markParticipantMessageStoppedByUser(pendingMessage, participant, {
-          preserveContent: result.ok && result.content.trim().length > 0
+          preserveContent: result.ok && result.content.trim().length > 0,
+          archived: controller.signal.reason === ARCHIVE_STOP
         });
       } else if (result.ok) {
         pendingMessage.status = "done";
@@ -210,7 +212,7 @@ export class SelfResumedTurns {
         if (!pendingMessage.content.trim()) pendingMessage.content = progressSink.processingTranscript(new Date().toISOString())?.content ?? "";
         markParticipantMessageSentNow(pendingMessage);
       } else if (controller.signal.aborted) {
-        markParticipantMessageStoppedByUser(pendingMessage, participant);
+        markParticipantMessageStoppedByUser(pendingMessage, participant, { archived: controller.signal.reason === ARCHIVE_STOP });
       } else {
         pendingMessage.status = "error";
         pendingMessage.content = failedPrecreatedPendingMessageContent(participant, error);
@@ -240,6 +242,13 @@ export class SelfResumedTurns {
         }
       }
       this.chat.executorLeases.releaseParticipantExecutorLease(conversation, executionLease);
+      // Written on its own after it answered a request (a background command
+      // finished): a follow-up of that request, whose requester is woken
+      // with it as Claude Code notifies a parent again (RequestSettling).
+      const originNow = origin ? (await this.chat.store.readStoredChatStateForRefresh(conversation.id).catch(() => undefined))?.stored?.messages
+        .find((message) => message.id === origin.id) ?? origin : undefined;
+      const followUp = followUpAnswerFor(originNow, pendingMessage);
+      if (followUp) pendingMessage.metadata = { ...pendingMessage.metadata, requestAnswer: followUp };
       try {
         await this.chat.pendingReplies.finalizePendingParticipantMessage(conversation, participant, pendingMessage);
       } finally {
