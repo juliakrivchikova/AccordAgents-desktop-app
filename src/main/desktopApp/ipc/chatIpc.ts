@@ -5,7 +5,7 @@ import type {
   AddChatParticipantRequest, CompactChatParticipantRequest, RestartChatParticipantRequest, CreateChatConversationRequest,
   DeleteChatConversationRequest, DismissConversationWarningsRequest, RenameChatConversationRequest, SetChatArchivedRequest,
   SetChatPinnedRequest, SetChatViewRequest, ChatViewState, ChatPinState, ChatTitleState, SendChatMessageRequest, StartChatAccordRequest,
-  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest
+  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest, StopWaitingTaskRequest
 } from "../../../shared/types";
 import { isUnknownMemoryAction, type MemoryNote, type MemoryNoteIdRequest, type MemorySettingsListRequest, type SemanticSettingsResult, type SemanticSettingsView } from "../../../shared/memory";
 import { emitReviewProgress } from "../chatServices";
@@ -53,7 +53,7 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
     return desktopApp.chatService.setArchived(request);
   });
 
-  ipcMain.handle("chat:stop-waiting-task", async (_event, request: { conversationId: string; requestMessageId?: string; participantId?: string }) => {
+  ipcMain.handle("chat:stop-waiting-task", async (_event, request: StopWaitingTaskRequest) => {
     return desktopApp.chatService.requestSettling.stopWaitingTasks(request);
   });
 

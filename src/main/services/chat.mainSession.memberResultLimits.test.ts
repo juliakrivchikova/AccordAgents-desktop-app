@@ -508,7 +508,9 @@ test("a turn the User's quit cut while a member went on with its own question's 
 test("archiving closes a member's own requests without rewriting how an ended one stands", () => {
   const conversation = machineMemberChat({ items: "answered", status: "completed", local: true });
   const own = conversation.messages.find((message) => message.id === "own")!;
-  own.metadata!.participantRequest = { ...own.metadata!.participantRequest!, status: "failed" };
+  // Still open (the main session still at it): archiving closes only those.
+  const asked = own.metadata!.participantRequest!;
+  own.metadata!.participantRequest = { ...asked, status: "failed", items: asked.items.map((entry) => ({ ...entry, status: "running" as const })) };
   conversation.metadata.archived = true;
   assert.ok(closeEndedQuestions(conversation, () => true).some((closed) => closed.requestMessageId === "own"));
   const closed = conversation.messages.find((message) => message.id === "own")!.metadata!.participantRequest!;

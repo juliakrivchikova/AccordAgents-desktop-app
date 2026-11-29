@@ -6,7 +6,7 @@ import { enqueueRequestStop, enqueueTurnStop, sendNow, stopRequestedRunIds, turn
 import { recordSendFailure } from "../outbox/sendLog.js";
 import {
   openTaskFolds, openWorkedFolds, sessionsCanStop, sessionsDelegationsOf, sessionsMemberDetailOf, sessionsMemberName,
-  sessionsMemberSince, sessionsMemberTitleOf, sessionsRules, sessionsStateState, sessionsStopping, stopRequestedWaits
+  ownRequestWaitTasks, sessionsMemberSince, sessionsMemberTitleOf, sessionsRules, sessionsStateState, sessionsStopping, stopRequestedWaits
 } from "./sessionsState.js";
 import { sessionsRunningText } from "./sessionsStatus.js";
 
@@ -212,11 +212,13 @@ async function enqueueOwnRequestWaitStops(conversationId, waits) {
 }
 
 /** The classic view's Stop of a member waiting on its own requests (its
- *  members sheet): the same request.stop the sessions view sends. */
-export async function stopOwnRequestWaitFromPhone(participantId, requestMessageId) {
+ *  members sheet): the same request.stop the sessions view sends, for every
+ *  task it waits in. */
+export async function stopOwnRequestWaitFromPhone(participantId, requestMessageIds) {
   const conversationId = selectedConversationId();
-  if (!conversationId || !participantId || !requestMessageId) return;
-  if (await enqueueOwnRequestWaitStops(conversationId, [{ participantId: participantId, requestMessageId: requestMessageId }]) === 0) return;
+  if (!conversationId || !participantId || !requestMessageIds || requestMessageIds.length === 0) return;
+  const waits = requestMessageIds.map(function (requestMessageId) { return { participantId: participantId, requestMessageId: requestMessageId }; });
+  if (await enqueueOwnRequestWaitStops(conversationId, waits) === 0) return;
   await render();
   await sendNow();
 }
@@ -230,11 +232,11 @@ export async function stopMembersFromPhone(participantIds) {
   const runs = participantIds.flatMap(function (id) { return state.runsByMember.get(id) || []; }).filter(function (run) {
     return !run.stopRequested && !stopRequestedRunIds.has(run.runId);
   });
-  // Members waiting on their own requests in a task have no turn to stop:
-  // their task is stopped (the device that wrote it ends it).
+  // Members waiting on their own requests in tasks have no turn to stop:
+  // every task each waits in is stopped (the device that wrote it ends it).
   const waits = await enqueueOwnRequestWaitStops(conversationId, participantIds.flatMap(function (id) {
     const wait = state.ownRequestWaits && state.ownRequestWaits.get(id);
-    return wait ? [{ participantId: id, requestMessageId: wait.requestMessageId }] : [];
+    return ownRequestWaitTasks(wait).map(function (requestMessageId) { return { participantId: id, requestMessageId: requestMessageId }; });
   }));
   if (runs.length === 0) {
     if (waits > 0) {

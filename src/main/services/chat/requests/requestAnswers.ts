@@ -35,6 +35,64 @@ function messageById(conversation: Conversation, id: string | undefined): ChatMe
   return id ? conversation.messages.find((message) => message.id === id) : undefined;
 }
 
+/**
+ * What a look at a chat's requests reads, gathered in one pass over its
+ * messages: RequestSettling.chatSaved looks after every save, and the User's
+ * chats hold thousands of messages and hundreds of requests. It reads the
+ * messages as they were when it was made: after a function changed the chat
+ * (settleWaitingItems, closeEndedQuestions), what reads next makes its own.
+ */
+export interface RequestView {
+  /** The messages that carry a request, in the chat's order. */
+  requests: readonly ChatMessage[];
+  /** The marked replies (requestAnswer) of each request, in the chat's order. */
+  answers: ReadonlyMap<string, readonly ChatMessage[]>;
+  /** The lines that woke a requester with a follow-up. */
+  wakeLines: readonly ChatMessage[];
+  /** A message by its id. */
+  message(id: string | undefined): ChatMessage | undefined;
+}
+
+export function requestView(conversation: Conversation): RequestView {
+  const messages = conversation.messages;
+  const requests: ChatMessage[] = [];
+  const answers = new Map<string, ChatMessage[]>();
+  const wakeLines: ChatMessage[] = [];
+  // What the looks ask for by id: requests and the replies that answer them.
+  const known = new Map<string, ChatMessage>();
+  for (const message of messages) {
+    const metadata = message.metadata;
+    if (!metadata) continue;
+    if (metadata.participantRequest) {
+      requests.push(message);
+      known.set(message.id, message);
+    }
+    const answer = metadata.requestAnswer;
+    if (answer) {
+      known.set(message.id, message);
+      if (message.role === "participant" && message.status !== "pending") {
+        const list = answers.get(answer.requestMessageId);
+        if (list) list.push(message); else answers.set(answer.requestMessageId, [message]);
+      }
+    }
+    if (metadata.followUpWake && message.role === "system") wakeLines.push(message);
+  }
+  // Any other message only if asked for (an item's reply without its mark).
+  let all: Map<string, ChatMessage> | undefined;
+  return {
+    requests,
+    answers,
+    wakeLines,
+    message: (id) => {
+      if (id === undefined) return undefined;
+      const found = known.get(id);
+      if (found) return found;
+      all ??= new Map(messages.map((message) => [message.id, message]));
+      return all.get(id);
+    }
+  };
+}
+
 /** The request a turn's start leads back to: the request itself, or, through
  *  the lines that resumed or continued the member, the request it made.
  *  None through a line that woke the member with a follow-up to a request it
@@ -137,8 +195,10 @@ export function followUpAnswerFor(origin: ChatMessage | undefined, reply: ChatMe
 
 /** Whether a request's item waits, its member's turn over, for requests the
  *  member made answering it. */
-export function itemWaitsOnOwnQuestions(conversation: Conversation, item: ChatParticipantRequestItem): boolean {
-  return item.status === "running" && messageById(conversation, item.replyMessageId)?.metadata?.requestAnswer?.state === "interim";
+export function itemWaitsOnOwnQuestions(conversation: Conversation, item: ChatParticipantRequestItem, view?: Pick<RequestView, "message">): boolean {
+  if (item.status !== "running" || !item.replyMessageId) return false;
+  const reply = view ? view.message(item.replyMessageId) : messageById(conversation, item.replyMessageId);
+  return reply?.metadata?.requestAnswer?.state === "interim";
 }
 
 export interface FollowUp { requestMessageId: string; participantId: string; replyMessageId: string }
@@ -156,16 +216,9 @@ export interface SettleOutcome {
  * answered one. Changes `conversation` only by replacing its messages, so a
  * shallow copy of a saved chat can be probed.
  */
-export function settleWaitingItems(conversation: Conversation, writtenHere: (message: ChatMessage) => boolean): SettleOutcome {
+export function settleWaitingItems(conversation: Conversation, writtenHere: (message: ChatMessage) => boolean, view: RequestView = requestView(conversation)): SettleOutcome {
   const outcome: SettleOutcome = { changed: false, ended: [], followUps: [] };
-  const answers = new Map<string, ChatMessage[]>();
-  for (const message of conversation.messages) {
-    const answer = message.metadata?.requestAnswer;
-    if (!answer || message.role !== "participant" || message.status === "pending") continue;
-    const list = answers.get(answer.requestMessageId) ?? [];
-    list.push(message);
-    answers.set(answer.requestMessageId, list);
-  }
+  const answers = view.answers;
   if (answers.size === 0) return outcome;
   // Where each message is, read once and only when an answer may be new: a
   // chat with thousands of messages and answered requests is settled after
@@ -177,7 +230,7 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
   };
   const members = new Set(chatParticipants(conversation).map((member) => member.id));
   const now = new Date().toISOString();
-  for (const requestMessage of [...conversation.messages]) {
+  for (const requestMessage of view.requests) {
     const batch = requestMessage.metadata?.participantRequest;
     const replies = answers.get(requestMessage.id);
     if (!batch || !replies || !writtenHere(requestMessage)) continue;
@@ -200,9 +253,9 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
         for (const reply of fresh) outcome.followUps.push({ requestMessageId: requestMessage.id, participantId: item.targetParticipantId, replyMessageId: reply.id });
         return { ...item, followUpReplyMessageIds: [...(item.followUpReplyMessageIds ?? []), ...fresh.map((reply) => reply.id)], updatedAt: now };
       }
-      if (!itemWaitsOnOwnQuestions(conversation, item)) return item;
+      if (!itemWaitsOnOwnQuestions(conversation, item, view)) return item;
       const answering = own.filter((reply) => reply.metadata!.requestAnswer!.state !== "follow-up");
-      const latest = answering.at(-1) ?? messageById(conversation, item.replyMessageId)!;
+      const latest = answering.at(-1) ?? view.message(item.replyMessageId)!;
       const answer = latest.metadata!.requestAnswer!;
       const earlier = [...new Set([...(item.earlierReplyMessageIds ?? []), ...answering.filter((reply) => reply.id !== latest.id).map((reply) => reply.id)])];
       const withReply = { ...item, replyMessageId: latest.id, ...(earlier.length > 0 ? { earlierReplyMessageIds: earlier } : {}), updatedAt: now };
@@ -220,7 +273,7 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
       }
       if (conversation.metadata.archived === true) return end("interrupted", CHAT_ARCHIVED_INTERRUPTION);
       if (!members.has(item.targetParticipantId)) return end("failed", "Target member is no longer in this chat.");
-      const waits = (answer.waitingOn ?? []).map((id) => messageById(conversation, id)?.metadata?.participantRequest);
+      const waits = (answer.waitingOn ?? []).map((id) => view.message(id)?.metadata?.participantRequest);
       const resumes = waits.filter((wait): wait is ChatParticipantRequestBatch => Boolean(wait)).map((wait) => wait.requesterResumeEnded);
       if (resumes.length > 0 && resumes.every(Boolean)) {
         const reasons = new Set(resumes.map((resume) => resume!.reason));
@@ -253,9 +306,9 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
  * with that turn's replies) or that a Stop ended it before it began
  * (`notRun`), nor one nobody could be woken with (unwokenFollowUpIds).
  */
-export function followUpsNotWoken(conversation: Conversation, writtenHere: (message: ChatMessage) => boolean): FollowUp[] {
+export function followUpsNotWoken(conversation: Conversation, writtenHere: (message: ChatMessage) => boolean, view: RequestView = requestView(conversation)): FollowUp[] {
   const recorded: FollowUp[] = [];
-  for (const message of conversation.messages) {
+  for (const message of view.requests) {
     const batch = message.metadata?.participantRequest;
     if (!batch || !batch.items.some((item) => item.followUpReplyMessageIds?.length) || !writtenHere(message)) continue;
     for (const item of batch.items) {
@@ -267,9 +320,9 @@ export function followUpsNotWoken(conversation: Conversation, writtenHere: (mess
   }
   if (recorded.length === 0) return recorded;
   const wakes = new Map<string, NonNullable<NonNullable<ChatMessage["metadata"]>["followUpWake"]>>();
-  for (const message of conversation.messages) {
-    const wake = message.metadata?.followUpWake;
-    if (wake && message.role === "system") wakes.set(wake.replyMessageId, wake);
+  for (const message of view.wakeLines) {
+    const wake = message.metadata!.followUpWake!;
+    wakes.set(wake.replyMessageId, wake);
   }
   return recorded.filter((followUp) => {
     const wake = wakes.get(followUp.replyMessageId);
@@ -299,9 +352,10 @@ export interface ClosedQuestion { requestMessageId: string; reason: QuestionClos
 
 /** Why a member's own request is to close now: the chat was archived, or the
  *  request it serves ended without an answer. */
-export function questionCloseReason(conversation: Conversation, batch: ChatParticipantRequestBatch): QuestionCloseReason | undefined {
+export function questionCloseReason(conversation: Conversation, batch: ChatParticipantRequestBatch, view?: Pick<RequestView, "message">): QuestionCloseReason | undefined {
   if (conversation.metadata.archived === true) return "archived";
-  const served = batch.servesRequestId ? messageById(conversation, batch.servesRequestId)?.metadata?.participantRequest : undefined;
+  const servedMessage = !batch.servesRequestId ? undefined : view ? view.message(batch.servesRequestId) : messageById(conversation, batch.servesRequestId);
+  const served = servedMessage?.metadata?.participantRequest;
   const item = served?.items.find((candidate) => candidate.targetParticipantId === batch.requesterParticipantId);
   return item && !isOpenParticipantRequestStatus(item.status) && item.status !== "answered" && item.status !== "completed" ? "stopped" : undefined;
 }
@@ -336,15 +390,31 @@ export function closeQuestion(conversation: Conversation, requestMessageId: stri
   return true;
 }
 
-/** Closes every own request of a member here that is to close now
- *  (questionCloseReason). */
-export function closeEndedQuestions(conversation: Conversation, writtenHere: (message: ChatMessage) => boolean): ClosedQuestion[] {
+/**
+ * Closes every own request of a member here that is to close now
+ * (questionCloseReason). Once the chat is archived, only those still open:
+ * one an item of which has not ended, with the main session's other tasks of
+ * that turn (they resume it together). One whose items all ended is either
+ * settled history (its resume was skipped long ago: denied, interrupted, too
+ * old, its requester gone), left as it is, or still to resume its requester,
+ * and that resume sees the archive and ends it (RequesterResumes).
+ */
+export function closeEndedQuestions(conversation: Conversation, writtenHere: (message: ChatMessage) => boolean, view: RequestView = requestView(conversation)): ClosedQuestion[] {
   const closed: ClosedQuestion[] = [];
-  for (const message of [...conversation.messages]) {
-    const batch = message.metadata?.participantRequest;
-    if (!batch || !resumesItsRequester(batch) || batch.status === "resuming_requester" || !writtenHere(message)) continue;
-    if (!batch.servesRequestId && conversation.metadata.archived !== true) continue;
-    const reason = questionCloseReason(conversation, batch);
+  const archived = conversation.metadata.archived === true;
+  const openTurns = new Set<string>();
+  if (archived) {
+    for (const message of view.requests) {
+      const batch = message.metadata!.participantRequest!;
+      if (batch.delegation?.turnId && participantRequestHasUnfinishedItems(batch)) openTurns.add(batch.delegation.turnId);
+    }
+  }
+  for (const message of view.requests) {
+    const batch = message.metadata!.participantRequest!;
+    if (!resumesItsRequester(batch) || batch.status === "resuming_requester") continue;
+    if (archived ? !participantRequestHasUnfinishedItems(batch) && !(batch.delegation?.turnId && openTurns.has(batch.delegation.turnId)) : !batch.servesRequestId) continue;
+    if (!writtenHere(message)) continue;
+    const reason = questionCloseReason(conversation, batch, view);
     if (reason && closeQuestion(conversation, message.id, reason)) closed.push({ requestMessageId: message.id, reason });
   }
   return closed;
@@ -363,8 +433,8 @@ export function stopWaitingItem(conversation: Conversation, requestMessageId: st
 }
 
 /** The items of this chat that wait on their members' own requests. */
-export function waitingItems(conversation: Conversation): Array<{ requestMessageId: string; participantId: string }> {
-  return conversation.messages.flatMap((message) => (message.metadata?.participantRequest?.items ?? [])
-    .filter((item) => itemWaitsOnOwnQuestions(conversation, item))
+export function waitingItems(conversation: Conversation, view: RequestView = requestView(conversation)): Array<{ requestMessageId: string; participantId: string }> {
+  return view.requests.flatMap((message) => message.metadata!.participantRequest!.items
+    .filter((item) => itemWaitsOnOwnQuestions(conversation, item, view))
     .map((item) => ({ requestMessageId: message.id, participantId: item.targetParticipantId })));
 }

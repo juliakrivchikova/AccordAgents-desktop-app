@@ -450,7 +450,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
           renderMemberSettings: props.renderMemberSettings,
           renderMemberChip: props.renderMemberChip,
           onStopRuns: props.onStopRun ? stopRuns : undefined,
-          onStopWaitingTask: props.onStopRun ? (participantId, requestMessageId) => waitingStops.stop({ participantId, requestMessageId }) : undefined,
+          onStopWaitingTask: props.onStopRun ? (participantId) => waitingStops.stop({ participantId }) : undefined,
           stoppingWaits: waitingStops.stopping,
           latestAccord,
           onOpenAccord: sessionsChrome.openAccord ?? rightPanel.openAccord,

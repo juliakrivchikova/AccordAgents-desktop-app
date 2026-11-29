@@ -125,3 +125,13 @@ export interface ChatRequestAnswer {
    *  turn to go on in after its own compaction. */
   reason?: "stopped" | "failed" | "interrupted";
 }
+
+/** The User's Stop of members waiting, their turns over, on requests they
+ *  made in tasks (RequestSettling.stopWaitingTasks): one task of one member
+ *  (`requestMessageId` and `participantId`), every task a member waits in
+ *  (`participantId`), or every such member of the chat (neither). */
+export interface StopWaitingTaskRequest {
+  conversationId: string;
+  requestMessageId?: string;
+  participantId?: string;
+}
