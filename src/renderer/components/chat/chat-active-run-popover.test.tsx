@@ -157,14 +157,21 @@ test("a Stop of a waiting task that failed says why and brings back that member'
   assert.deepEqual([...hook!.stopping], ["participant-2"]);
   assert.equal(errors.at(-1), "1 of 2 waiting members could not be stopped: This task was given on another device, and the server cannot be reached to stop it.");
 
-  // Its task ended, but it still waits in another: that one has its own Stop.
+  // Stop all stops every task it waits in: the next one it shows, while that
+  // Stop is still on its way, says Stopping… too.
   await act(async () => { renderer!.update(<Probe waits={[["participant-1", "task-a"], ["participant-2", "task-c"]]} />); });
-  assert.equal(hook!.stopping.has("participant-2"), false, "not stuck on Stopping…");
-  failing.clear();
-  await act(async () => { hook!.stop({ participantId: "participant-2" }); });
-  assert.deepEqual([...hook!.stopping], ["participant-2"]);
+  assert.deepEqual([...hook!.stopping], ["participant-2"], "no Stop back on its next task");
   await act(async () => { renderer!.update(<Probe waits={[["participant-1", "task-a"]]} />); });
-  assert.deepEqual([...hook!.stopping], [], "a wait gone forgets its Stop");
+  assert.deepEqual([...hook!.stopping], [], "a member waiting in nothing forgets its Stop");
+
+  // Its line's Stop marks that task only: once it ends, another task it
+  // waits in has its own Stop.
+  failing.clear();
+  await act(async () => { renderer!.update(<Probe waits={[["participant-1", "task-a"], ["participant-2", "task-d"]]} />); });
+  await act(async () => { hook!.stop({ participantId: "participant-2", requestMessageId: "task-d" }); });
+  assert.deepEqual([...hook!.stopping], ["participant-2"]);
+  await act(async () => { renderer!.update(<Probe waits={[["participant-1", "task-a"], ["participant-2", "task-e"]]} />); });
+  assert.deepEqual([...hook!.stopping], [], "not stuck on Stopping…");
   assert.equal(errors.length, 2);
   renderer!.unmount();
 });

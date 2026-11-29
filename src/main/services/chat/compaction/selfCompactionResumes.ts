@@ -135,18 +135,30 @@ export class SelfCompactionResumes {
    *  A reply nobody goes on from is the answer to the request its turn
    *  answers, and is marked so (markAnswersNotContinued). */
   withSelfCompactionMarks(conversation: Conversation): boolean {
+    const marks = this.selfCompactionMarks.get(conversation.id);
+    if (!marks) return false;
     let changed = false;
-    for (const { participantId, runId, mark } of this.selfCompactionMarks.get(conversation.id)?.values() ?? []) {
-      for (const message of repliesOfRun(conversation, participantId, runId)) {
+    for (const [key, { participantId, runId, mark }] of marks) {
+      const replies = repliesOfRun(conversation, participantId, runId);
+      let changedHere = false;
+      for (const message of replies) {
         const current = message.metadata?.selfCompaction;
         const next = current && furthestSelfCompactionMark(mark, current);
         if (!current || !next || (next.state === current.state && next.reason === current.reason)) continue;
         message.metadata = { ...message.metadata, selfCompaction: { ...next } };
-        changed = true;
+        changedHere = true;
       }
+      const final = mark.state === "ended" || (mark.state === "resumed" && Boolean(mark.reason));
       // Only once nobody goes on from it (each save would scan for nothing).
-      if ((mark.state === "ended" || (mark.state === "resumed" && mark.reason)) && markAnswersNotContinued(conversation, participantId, runId)) changed = true;
+      if (final && markAnswersNotContinued(conversation, participantId, runId)) changedHere = true;
+      changed ||= changedHere;
+      // A last mark the chat already holds on every reply that asked (and on
+      // what they answer) is not looked for again: what is saved keeps it
+      // (mergeStoredChat), and every save of a long chat would scan it. Not
+      // while a reply has no mark yet (still pending): it gets this one later.
+      if (final && replies.length > 0 && !changedHere && replies.every((message) => message.metadata?.selfCompaction)) marks.delete(key);
     }
+    if (marks.size === 0) this.selfCompactionMarks.delete(conversation.id);
     return changed;
   }
 

@@ -94,10 +94,12 @@ export interface ChatMessageMetadata {
   /** How this reply stands to the request it answers (ChatRequestAnswer). */
   requestAnswer?: ChatRequestAnswer;
   /** The line that wakes a requester with a follow-up to its request
-   *  (RequestSettling): which one, and `notRun` when its turn ended here
-   *  without running (a Stop before it began). A line with neither a reply
-   *  nor `notRun` was cut by a quit or a crash: the next start wakes it. */
-  followUpWake?: { requestMessageId: string; replyMessageId: string; notRun?: true };
+   *  (RequestSettling): which one; `ran` once its turn ran to its end here
+   *  (written with that turn's replies; a Stop of the User's in it too),
+   *  `notRun` when it ended without running (a Stop before it began). A line
+   *  with neither was cut by a quit or a crash, or its turn did not start:
+   *  the next start wakes it. */
+  followUpWake?: { requestMessageId: string; replyMessageId: string; ran?: true; notRun?: true };
   /** The message's place in the User's server's order (agreement Д1): set
    *  by the server when it accepted the message, the same on every device. */
   serverSeq?: number;

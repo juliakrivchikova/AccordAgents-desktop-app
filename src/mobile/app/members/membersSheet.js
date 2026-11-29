@@ -418,7 +418,9 @@ function renderMembersSheet(chat) {
     if (wait) {
       const status = document.createElement("span");
       status.className = "members-sheet-status is-waiting";
-      status.textContent = wait.label;
+      // Its Stop on its way: "Stopping…" and no Stop, as the computer's
+      // members panel says it.
+      status.textContent = wait.stopping ? "Stopping…" : wait.label;
       nameLine.append(status);
       row.dataset.waiting = "1";
     }
@@ -445,8 +447,8 @@ function renderMembersSheet(chat) {
     // roster card. A tap opens its item under the member (what it makes,
     // or why not, read from the server as the sessions view's title menu
     // reads it); a tap on the item makes the chat.
-    if (wait) {
-      const stop = sessionsStopButton([member.id], !wait.stopping, wait.stopping, "Stop " + member.displayName, "members-sheet-wait-stop");
+    if (wait && !wait.stopping) {
+      const stop = sessionsStopButton([member.id], true, false, "Stop " + member.displayName, "members-sheet-wait-stop");
       delete stop.dataset.stopMembers;
       stop.dataset.stopWait = member.id;
       stop.dataset.requestMessageId = wait.requestMessageId;
