@@ -130,21 +130,19 @@ test("a member the main session gives no permissions inherits its rights, and me
   assert.equal(granted.manageRolesParticipants, "deny");
 });
 
-test("delegation refuses the main session, Chat Assistant and Workflow Manager roles", async () => {
+test("a member given a task is a generic member: a chat with a main session uses no roles, and one named in the call is not taken", async () => {
   const main = mainSession();
-  const { service } = testService({ conversation: mainSessionChat([main]) });
-  for (const roleConfigId of ["main-session", "administrator", "workflow-manager"]) {
-    const result = await service.delegateTaskFromTool(mainActor(), { task: "T", roleConfigId });
-    assert.equal(result.ok, false);
-    assert.equal(result.code, "invalid_role");
-  }
+  const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
+  const result = await service.delegateTaskFromTool(mainActor(), { task: "T", roleConfigId: "administrator" });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(participantsOf(storage.current).find((participant) => participant.id === result.participantId)!.roleConfigId, GENERIC_ROLE.id);
 });
 
 // "No Custom in the sessions view" (the User, 2026-11-22): every member added
 // to a chat with a main session runs in its CLI's own mode, whoever added it.
-test("every member added to a chat with a main session runs in its CLI's own mode: on her approval card, by a member without a card, or by her from the roster", async () => {
+test("in a chat with a main session the member tool adds no one, for the main session or a member it made; a member she adds from the roster runs in its CLI's own mode", async () => {
   const main = mainSession();
-  const { service, storage } = testService({ conversation: mainSessionChat([main]) });
+  const { service, storage } = testService({ conversation: mainSessionChat([main, delegatedManager()]) });
   chatDependencies(service).cliRunner.detectAgents = async () => [
     { kind: "codex-cli", label: "Codex CLI", installed: true },
     { kind: "claude-code", label: "Claude Code", installed: true }
@@ -154,22 +152,14 @@ test("every member added to a chat with a main session runs in its CLI's own mod
     assert.equal(normalizeChatAgentPermissions(added.permissions).cliApprovals, true, `@${handle} in its CLI's own mode`);
     return selectedChatAccessOption(added.kind, added.agentMode, added.permissions)?.id;
   };
-  const actor = mainActor(["participants.manage"]);
-  // On her card (a member broader than the main session).
-  const asked = await service.requestParticipantChangeFromTool(actor, {
-    operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { handle: "web", roleConfigId: GENERIC_ROLE.id, kind: "codex-cli", permissions: permissions({ webAccess: true }) } }]
-  });
-  assert.equal(asked.status, "pending_user_approval");
-  const card = (storage.current.metadata.pendingAppToolApprovals as Array<{ id: string; status: string }>).find((approval) => approval.status === "pending")!;
-  await service.respondToAppToolApproval({ conversationId: storage.current.id, approvalId: card.id, approve: true });
-  await waitFor(() => participantsOf(storage.current).some((participant) => participant.handle === "web"));
-  assert.equal(accessOf("web"), "read-only", "Codex without file edits: Read Only");
-  // Without a card.
-  const within = await service.requestParticipantChangeFromTool(actor, {
-    operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { handle: "reader", roleConfigId: GENERIC_ROLE.id, kind: "claude-code", permissions: permissions() } }]
-  });
-  assert.equal(within.status, "auto_applied");
-  assert.equal(accessOf("reader"), "manual");
+  for (const actor of [mainActor(["participants.manage"]), childActor()]) {
+    await assert.rejects(() => service.requestParticipantChangeFromTool(actor, {
+      operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { handle: "web", roleConfigId: GENERIC_ROLE.id, kind: "codex-cli", permissions: permissions() } }]
+    }), /Roles and saved members are not used in a chat with a main session/);
+    await assert.rejects(() => service.requestRoleChangeFromTool(actor, { operations: [{ type: "create_role", role: { label: "Reviewer", instructions: "Review." } }] }),
+      /Roles and saved members are not used/);
+  }
+  assert.equal(participantsOf(storage.current).length, 2, "nobody added");
   // By her, from the roster.
   await service.addParticipant({
     conversationId: storage.current.id,
@@ -225,16 +215,14 @@ test("a chat in the sessions view opened on the computer moves its classic-right
     "not converted again after an older server dropped the mark");
 });
 
-test("a chat shown in the classic view, and any chat on a machine, is not converted when opened", async () => {
+test("a chat on a machine is not converted when opened", async () => {
   const main = mainSession();
   const classic = member("worker-id", "worker", { kind: "claude-code" });
-  const inClassic = testService({ conversation: mainSessionChat([main, classic], { chatView: "classic" }) });
-  await inClassic.service.hydrateContextUsage(clone(inClassic.storage.current));
   const onMachine = testService({ conversation: mainSessionChat([main, classic], { chatView: "sessions" }) });
   onMachine.service.setHostMachineId("box");
   await onMachine.service.hydrateContextUsage(clone(onMachine.storage.current));
   await new Promise((resolve) => setTimeout(resolve, 50));
-  for (const { storage } of [inClassic, onMachine]) {
+  for (const { storage } of [onMachine]) {
     assert.equal(storage.current.metadata.cliModesConvertedAt, undefined);
     assert.equal(normalizeChatAgentPermissions(participantsOf(storage.current)[1].permissions).cliApprovals, undefined);
   }
@@ -465,35 +453,7 @@ test("the main session's Accord always has its card: a draft collection is filed
   assert.deepEqual([unread.result.ok, unread.origin], [true, undefined]);
 });
 
-test("in a main-session chat shown the classic way another member's '@x /accord' reply starts nothing; the main session's still does", async () => {
-  const main = mainSession("codex-cli", { model: undefined });
-  const worker = member("worker-id", "worker", { permissions: permissions({ requestParticipants: "allow" }) });
-  const other = member("other-id", "other");
-  const conversation = mainSessionChat([main, worker, other], { chatView: "classic" });
-  const { service } = testService({ conversation });
-  chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
-
-  const fromWorker: ChatMessage = {
-    id: "worker-reply", role: "participant", participantId: worker.id, participantLabel: "@worker",
-    content: "@other /accord on the rollout plan.", createdAt: NOW, status: "done", metadata: { threadId: "user-message", runId: "worker-run" }
-  };
-  conversation.messages.push(fromWorker);
-  await chatParts(service).inferredRequests.createImplicitParticipantRequestApproval(conversation, worker, [fromWorker]);
-  assert.equal(conversation.messages.some((message) => message.metadata?.participantRequest), false, "no request, no Accord");
-  assert.equal(normalizeChatAgentPermissions(participantsOf(conversation).find((item) => item.id === other.id)!.permissions).requestParticipants, "ask");
-  assert.ok((conversation.metadata.warnings as string[]).some((warning) => warning.includes('"/accord" in a reply starts no Accord in this chat')));
-
-  const fromMain: ChatMessage = {
-    id: "main-reply", role: "participant", participantId: main.id, participantLabel: "@main",
-    content: "@other /accord on the rollout plan.", createdAt: NOW, status: "done", metadata: { threadId: "user-message", runId: "main-run" }
-  };
-  conversation.messages.push(fromMain);
-  await chatParts(service).inferredRequests.createImplicitParticipantRequestApproval(conversation, main, [fromMain]);
-  assert.ok(conversation.messages.some((message) => message.metadata?.participantRequest?.requesterParticipantId === main.id));
-  assert.equal(normalizeChatAgentPermissions(participantsOf(conversation).find((item) => item.id === other.id)!.permissions).requestParticipants, "allow");
-});
-
-test("in the sessions view an @handle in a member's reply or post starts nobody; the classic view still asks (the User, 2026-11-22)", async () => {
+test("in a chat with a main session an @handle in a member's reply or post starts nobody, whatever view it once saved (the User, 2026-11-22)", async () => {
   const main = mainSession("codex-cli", { model: undefined });
   const worker = member("worker-id", "worker", { permissions: permissions({ requestParticipants: "allow" }) });
   const other = member("other-id", "other");
@@ -503,7 +463,7 @@ test("in the sessions view an @handle in a member's reply or post starts nobody;
   });
   const requests = (conversation: Conversation) => conversation.messages.filter((message) => message.metadata?.participantRequest);
 
-  for (const chatView of [undefined, "sessions"] as const) {
+  for (const chatView of [undefined, "sessions", "classic"] as const) {
     const conversation = mainSessionChat([main, worker, other], chatView ? { chatView } : {});
     const { service } = testService({ conversation });
     chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
@@ -526,57 +486,6 @@ test("in the sessions view an @handle in a member's reply or post starts nobody;
       "no Accord leave either");
     assert.match(handleWritingLines(conversation).join("\n"), /starts nobody/);
   }
-
-  const classic = mainSessionChat([main, worker, other], { chatView: "classic" });
-  const { service } = testService({ conversation: classic });
-  chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
-  const fromMain = reply("main-reply", main, "@worker please check the logs.");
-  classic.messages.push(fromMain);
-  await chatParts(service).inferredRequests.createImplicitParticipantRequestApproval(classic, main, [fromMain]);
-  assert.equal(requests(classic).length, 1, "the classic view still reads it as a request");
-  assert.equal(requests(classic)[0]!.metadata?.participantRequest?.source, "inferred");
-  assert.match(handleWritingLines(classic).join("\n"), /is a request for that participant to run/);
-});
-
-test("the main session's inferred '@x /accord' gives its facilitator no more leave than its own (the classic view)", async () => {
-  const main = mainSession("codex-cli", { model: undefined, permissions: permissions({ requestParticipants: "ask" }) });
-  const other = member("other-id", "other", { permissions: permissions({ requestParticipants: "deny" }) });
-  const conversation = mainSessionChat([main, other], { chatView: "classic" });
-  const { service } = testService({ conversation });
-  chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
-  const fromMain: ChatMessage = {
-    id: "main-reply", role: "participant", participantId: main.id, participantLabel: "@main",
-    content: "@other /accord on the rollout plan.", createdAt: NOW, status: "done", metadata: { threadId: "user-message", runId: "main-run" }
-  };
-  conversation.messages.push(fromMain);
-  await chatParts(service).inferredRequests.createImplicitParticipantRequestApproval(conversation, main, [fromMain]);
-  assert.equal(normalizeChatAgentPermissions(participantsOf(conversation).find((item) => item.id === other.id)!.permissions).requestParticipants, "ask");
-});
-
-test("in a main-session chat a member's additions are held to its own rights and the main session's, or go to a card", async () => {
-  const main = mainSession();
-  const child = delegatedManager();
-  const { service, storage } = testService({ conversation: mainSessionChat([main, child]) });
-  const add = (handle: string, patch: Partial<ChatAgentPermissions>, agentMode: ChatParticipant["agentMode"] = "default") =>
-    service.requestParticipantChangeFromTool(childActor(), {
-      operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { handle, roleConfigId: GENERIC_ROLE.id, kind: "claude-code", agentMode, permissions: permissions(patch) } }]
-    });
-  // As broad as the main session (edits) but broader than the child: a card.
-  assert.equal((await add("writer", { workspaceWrite: true })).status, "pending_user_approval");
-  // Broader than both (web): a card.
-  assert.equal((await add("web", { webAccess: true })).status, "pending_user_approval");
-  assert.equal((await add("auto", {}, "auto")).status, "pending_user_approval");
-  // Within both: no card, and it says who added it.
-  const within = await add("reader", {});
-  assert.equal(within.status, "auto_applied", JSON.stringify(within));
-  const reader = participantsOf(storage.current).find((participant) => participant.handle === "reader")!;
-  assert.equal(reader.delegatedByParticipantId, child.id);
-  // The main session's own additions without a card say so too; ones the User adds say nothing.
-  const fromMain = await service.requestParticipantChangeFromTool(mainActor(["participants.manage"]), {
-    operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { handle: "helper", roleConfigId: GENERIC_ROLE.id, kind: "codex-cli", permissions: permissions() } }]
-  });
-  assert.equal(fromMain.status, "auto_applied");
-  assert.equal(participantsOf(storage.current).find((participant) => participant.handle === "helper")!.delegatedByParticipantId, main.id);
 });
 
 test("an Antigravity member in agy's own Accept edits or Auto, under a main session set from the classic controls, never runs with every confirmation skipped", () => {

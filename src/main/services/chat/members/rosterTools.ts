@@ -29,6 +29,14 @@ import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
+/** A chat with a main session uses no roles and no saved members (the User,
+ *  2026-11-29): they are kept for the chats made before it. */
+const NO_ROLES_IN_SESSIONS_CHAT = "Roles and saved members are not used in a chat with a main session; they are kept for chats made before it. To get work done by another agent here, give it a task with app_chat_delegate_task.";
+
+function isSessionsChat(conversation: Conversation): boolean {
+  return mainSessionParticipantId(conversation.metadata) !== undefined;
+}
+
 interface ParticipantManagementAuthorization {
   requester: ChatParticipant;
   manageRolesParticipants: ChatParticipantRequestPermission;
@@ -47,6 +55,7 @@ export class RosterTools {
   async requestRosterChangeFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     await this.chat.store.waitForQueuedSave(actor.conversationId);
     const conversation = await this.chat.store.requireChat(actor.conversationId);
+    if (isSessionsChat(conversation)) throw new Error(NO_ROLES_IN_SESSIONS_CHAT);
     const { requester, manageRolesParticipants } = await this.requireParticipantManager(conversation, actor);
 
     const prepared = await this.chat.rosterChanges.prepareRosterChange(conversation, normalizeRosterChangeRequest(rawRequest));
@@ -221,8 +230,9 @@ export class RosterTools {
         manageRolesParticipants: manageRolesParticipantsResolutionForRole(roleById.get(participant.roleConfigId), participant.permissions)
       })),
       // The roles a new member may be given: not the main session's or the
-      // Workflow Manager's (isRoleOfferedForNewMembers).
-      roles: settings.chatRoleConfigs.filter((role) => isRoleOfferedForNewMembers(role.id)).map((role) => ({
+      // Workflow Manager's (isRoleOfferedForNewMembers); none in a chat with
+      // a main session.
+      roles: settings.chatRoleConfigs.filter((role) => !isSessionsChat(conversation) && isRoleOfferedForNewMembers(role.id)).map((role) => ({
         id: role.id,
         label: role.label,
         version: role.version,
@@ -259,6 +269,7 @@ export class RosterTools {
   async describeRoleOptionsForTool(actor: ChatAppMcpActor): Promise<Record<string, unknown>> {
     await this.chat.store.waitForQueuedSave(actor.conversationId);
     const conversation = await this.chat.store.requireChat(actor.conversationId);
+    if (isSessionsChat(conversation)) throw new Error(NO_ROLES_IN_SESSIONS_CHAT);
     const { requester } = await this.requireParticipantManager(conversation, actor);
     const settings = await this.deps.settings.getPublicSettings();
     const presetUsageCounts = new Map<string, number>();
@@ -299,6 +310,16 @@ export class RosterTools {
 
   async describeParticipantOptionsForTool(actor: ChatAppMcpActor): Promise<Record<string, unknown>> {
     const roster = await this.describeRosterOptionsForTool(actor);
+    if (isSessionsChat(await this.chat.store.requireChat(actor.conversationId))) {
+      return {
+        ...roster,
+        participantChange: {
+          supportedOperations: ["remove_participant_from_chat"],
+          sessionsPolicy: NO_ROLES_IN_SESSIONS_CHAT,
+          removalPolicy: "remove_participant_from_chat takes a current member's participantId or handle and takes that member out of this chat. It follows your Manage members setting: with allow it needs no User approval (status auto_approved: decided, made after your turn), with ask the User approves it on a card. A removal takes effect after your turn ends and no member is running. The main session and the last member cannot be removed."
+        }
+      };
+    }
     const settings = await this.deps.settings.getPublicSettings();
     const roleById = new Map(settings.chatRoleConfigs.map((role) => [role.id, role]));
     return {
@@ -331,6 +352,7 @@ export class RosterTools {
   async requestRoleChangeFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     await this.chat.store.waitForQueuedSave(actor.conversationId);
     const conversation = await this.chat.store.requireChat(actor.conversationId);
+    if (isSessionsChat(conversation)) throw new Error(NO_ROLES_IN_SESSIONS_CHAT);
     const { requester, manageRolesParticipants } = await this.requireParticipantManager(conversation, actor);
     const prepared = await this.chat.rosterChanges.prepareRoleChange(normalizeRoleChangeRequest(rawRequest));
     if (manageRolesParticipants === "allow" && !prepared.managementEscalation) {
@@ -410,6 +432,7 @@ export class RosterTools {
     const conversation = await this.chat.store.requireChat(actor.conversationId);
     const { requester, manageRolesParticipants } = await this.requireParticipantManager(conversation, actor);
     const { removal, additions, additionNumbers } = splitParticipantRemovalInput(rawRequest);
+    if (isSessionsChat(conversation) && (!removal || additions)) throw new Error(NO_ROLES_IN_SESSIONS_CHAT);
     if (!removal) {
       return this.requestParticipantAdditionFromTool(conversation, requester, manageRolesParticipants, rawRequest);
     }
