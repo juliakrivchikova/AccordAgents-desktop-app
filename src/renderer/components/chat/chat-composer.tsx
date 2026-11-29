@@ -73,6 +73,10 @@ export interface ChatComposerProps {
   activeRunParticipantRows?: ChatActiveRunParticipantRow[];
   onStopAllRuns?: () => void;
   onStopParticipantRuns?: (runIds: string[]) => void;
+  /** Members with no run waiting on their own requests in a task: Stop all
+   *  ends those tasks too, and each one has its own Stop. */
+  waitingTaskCount?: number;
+  onStopWaiting?: (participantId: string) => void;
   onJumpToParticipantLastMessage?: (participantId: string) => void;
   status?: React.ReactNode;
   className?: string;
@@ -89,6 +93,9 @@ export interface ChatComposerProps {
     content?: string
   ) => boolean | void | Promise<boolean | void>;
   accordDisabledReason?: string;
+  /** The Accord button's tooltip while it does something else than open the
+   *  Accord (it opens the Agents list to add one). */
+  accordHint?: string;
   onOpenAccord?: () => void;
   /** What a dictation belongs to (a chat, or a thread in it); changing it
    *  drops a dictation in progress. Defaults to the chat. */
@@ -107,6 +114,9 @@ export interface ChatComposerProps {
   /** The chat's main composer: it takes the keyboard when its chat asked
    *  for it before it was opened (composer-focus-request.ts). */
   takesFocusRequests?: boolean;
+  /** The sessions view: a status line under the composer (the main
+   *  session's background tasks). */
+  below?: React.ReactNode;
 }
 
 /** Enter with nothing typed this soon after a message went is the same press. */
@@ -154,7 +164,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   // still loading is something to send.
   const draftEmpty = !props.draft.trim() && images.pendingImages.length === 0 && mentions.selectedSkillMentions.length === 0;
   const hasLeadingPluginToken = draftStartsWithPluginMention(props.draft, mentions.selectedPluginMentions);
-  const accordTooltip = props.accordDisabledReason ?? "Start an Accord: reach agreement among chat members";
+  const accordTooltip = props.accordDisabledReason ?? props.accordHint ?? "Start an Accord: reach agreement among chat members";
   const activeRunCount = props.activeRunCount ?? 0;
   const activeRunParticipantRows = props.activeRunParticipantRows ?? [];
 
@@ -256,21 +266,14 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
           artifactOptions={mentions.visibleArtifactOptions}
           fileIndex={mentions.fileIndex}
           insertArtifactMention={mentions.insertArtifactMention}
-          insertCommand={mentions.insertCommand}
           insertFileMention={mentions.insertFileMention}
           insertMention={mentions.insertMention}
-          insertSavedPrompt={mentions.insertSavedPrompt}
-          insertSkillMention={mentions.insertSkillMention}
-          insertPluginMention={mentions.insertPluginMention}
           mentionIndex={mentions.mentionIndex}
           mentionOptions={mentions.mentionOptions}
           participantRoleLabel={props.participantRoleLabel}
           renderParticipantAvatar={props.renderParticipantAvatar}
-          skillIndex={mentions.skillIndex}
-          skillQuery={mentions.skillQuery}
-          skillTargetLabel={mentions.skillTargetLabel}
+          slashMenu={mentions.slashMenu}
           visibleFileOptions={mentions.visibleFileOptions}
-          visibleSlashOptions={mentions.visibleSlashOptions}
         />
         <ResizableTextarea
           ref={textareaRef}
@@ -319,19 +322,24 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
               mentions.insertHashOptionAtIndex(mentions.fileIndex);
               return;
             }
-            if (mentions.visibleSlashOptionCount > 0 && event.key === "ArrowDown") {
+            if (mentions.slashNavCount > 0 && event.key === "ArrowDown") {
               event.preventDefault();
-              mentions.setSkillIndex((current) => (current + 1) % mentions.visibleSlashOptionCount);
+              mentions.moveSlashActive(1);
               return;
             }
-            if (mentions.visibleSlashOptionCount > 0 && event.key === "ArrowUp") {
+            if (mentions.slashNavCount > 0 && event.key === "ArrowUp") {
               event.preventDefault();
-              mentions.setSkillIndex((current) => (current - 1 + mentions.visibleSlashOptionCount) % mentions.visibleSlashOptionCount);
+              mentions.moveSlashActive(-1);
               return;
             }
-            if (mentions.visibleSlashOptionCount > 0 && (event.key === "Enter" || event.key === "Tab")) {
+            if (mentions.slashNavCount > 0 && (event.key === "Enter" || event.key === "Tab")) {
               event.preventDefault();
-              mentions.insertSlashOptionAtIndex(mentions.skillIndex);
+              mentions.activateSlashNavAtIndex(mentions.slashActiveIndex);
+              return;
+            }
+            if (mentions.slashSearching && (event.key === "Enter" || event.key === "Tab")) {
+              // Until the search answers, Enter would send the "/query" being typed.
+              event.preventDefault();
               return;
             }
             if (mentions.mentionOptions.length > 0 && event.key === "ArrowDown") {
@@ -415,9 +423,11 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
                 <TooltipContent side="top">{accordTooltip}</TooltipContent>
               </Tooltip>
             )}
-            {activeRunCount > 0 && props.onStopAllRuns && (
+            {(activeRunCount > 0 || (props.waitingTaskCount ?? 0) > 0) && props.onStopAllRuns && (
               <ChatActiveRunPopover
                 activeRunCount={activeRunCount}
+                waitingTaskCount={props.waitingTaskCount}
+                onStopWaiting={props.onStopWaiting}
                 activeRunParticipantRows={activeRunParticipantRows}
                 renderParticipantAvatar={props.renderParticipantAvatar}
                 participantRoleLabel={props.participantRoleLabel}
@@ -446,6 +456,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
         </div>
       </div>
       </ComposerFooterSlot.Provider>
+      {props.below}
     </div>
   );
 }

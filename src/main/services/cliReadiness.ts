@@ -21,6 +21,7 @@ import {
   spawnCommand
 } from "./command";
 import { terminateProcess } from "./processTermination";
+import { grokCommandEnv } from "./cliAgents/grok/grokExecutable";
 
 const READINESS_PROBE_TIMEOUT_MS = 8_000;
 
@@ -245,7 +246,8 @@ export class CliReadinessService {
     trigger: NonNullable<AgentDetectionRequest["trigger"]>
   ): Promise<AgentHealth> {
     const startedAt = Date.now();
-    const lookup = await this.dependencies.lookup(metadata.executable, env);
+    // Grok's installer puts it in ~/.grok/bin, which is not always on PATH.
+    const lookup = await this.dependencies.lookup(metadata.executable, metadata.kind === "grok-cli" ? grokCommandEnv(env) : env);
     if (lookup.status === "unknown") {
       const health = this.health(metadata.kind, checkedAt, generation, {
         detection: "unknown",
@@ -336,6 +338,9 @@ export class CliReadinessService {
       } catch {
         return auth;
       }
+    }
+    if (metadata.probeStrategy === "grok-models") {
+      return classifyGrokAuth(await this.captureCommand(executablePath, ["models"], { ...env, GROK_DISABLE_AUTOUPDATER: "1" }), env);
     }
     return classifyAntigravityAuth(await this.captureCommand(executablePath, ["models"], env));
   }
@@ -637,6 +642,24 @@ export function classifyAntigravityAuth(result: CliReadinessCommandResult): Auth
     .map((line) => line.trim())
     .filter((line) => line && !/^Fetching available models/i.test(line));
   if (!result.ok && outputLines.length === 1 && /^Error: Please sign in to view available models\b/.test(outputLines[0])) {
+    return { authentication: "required", diagnosticCode: "auth-required", exitCode: result.exitCode };
+  }
+  return { authentication: "unknown", diagnosticCode: "auth-check-failed", exitCode: result.exitCode };
+}
+
+/** `grok models` exits 0 either way and says the sign-in in words (grok
+ *  1.0.92): "You are logged in with grok.com." or "You are not
+ *  authenticated." An xAI API key in the members' environment signs it in
+ *  too (Grok's own `XAI_API_KEY`). */
+export function classifyGrokAuth(result: CliReadinessCommandResult, env: NodeJS.ProcessEnv = {}): AuthClassification {
+  if (result.timedOut) {
+    return { authentication: "unknown", diagnosticCode: "probe-timeout", exitCode: result.exitCode };
+  }
+  const output = `${result.stdout}\n${result.stderr}`;
+  if (env.XAI_API_KEY?.trim() || (result.ok && /you are logged in/i.test(output))) {
+    return { authentication: "ready", exitCode: result.exitCode };
+  }
+  if (result.ok && /not authenticated|not logged in/i.test(output)) {
     return { authentication: "required", diagnosticCode: "auth-required", exitCode: result.exitCode };
   }
   return { authentication: "unknown", diagnosticCode: "auth-check-failed", exitCode: result.exitCode };

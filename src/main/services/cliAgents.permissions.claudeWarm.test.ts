@@ -155,6 +155,41 @@ test("claude warm reply ends at its result while its background task keeps runni
   assert.equal(outputs.some((event) => /Waiting for background work/.test(event.text)), false);
 });
 
+test("claude warm: a background task's start is when the CLI first named it, kept through later lists, and dropped once the task ended", async () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
+  const { send, state } = harness;
+  harness.addReply({ origin: { runId: "run-1", messageId: "reply-1" } });
+  send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" });
+  send({ type: "system", subtype: "init" });
+  // Claude Code 2.1.332 lists the task before it reports it started.
+  send({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "t1", description: "Run the soak" }] });
+  const first = state.backgroundTaskStartedAt.get("t1");
+  assert.ok(first && !Number.isNaN(Date.parse(first)));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  send({ type: "system", subtype: "task_started", task_id: "t1", description: "Run the soak", is_backgrounded: true });
+  send({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "t1", description: "Run the soak" }, { task_id: "t2", description: "Watch logs" }] });
+  assert.equal(state.backgroundTaskStartedAt.get("t1"), first, "later events never restart its clock");
+  assert.ok(state.backgroundTaskStartedAt.get("t2"), "a task named later gets its own start");
+  send({ type: "system", subtype: "task_notification", task_id: "t1", status: "completed" });
+  assert.equal(state.backgroundTaskStartedAt.has("t1"), false, "a finished task is forgotten");
+  const second = state.backgroundTaskStartedAt.get("t2");
+  send({ type: "system", subtype: "background_tasks_changed", tasks: [] });
+  send({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "t2", description: "Watch logs" }] });
+  assert.equal(state.backgroundTaskStartedAt.get("t2"), second, "a list that left it out, out of order, does not restart its clock");
+  send({ type: "system", subtype: "task_notification", task_id: "t2", status: "stopped" });
+  assert.equal(state.backgroundTaskStartedAt.size, 0);
+
+  // A command that ran in the foreground and was moved to the background has
+  // run since it started.
+  send({ type: "system", subtype: "task_started", task_id: "t3", description: "Long build", is_backgrounded: false });
+  const foreground = state.backgroundTaskStartedAt.get("t3");
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  send({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "t3", description: "Long build" }] });
+  assert.ok(foreground);
+  assert.equal(state.backgroundTaskStartedAt.get("t3"), foreground);
+});
+
 test("claude warm: a background task finishing while idle produces a self-started reply that is attached, replayed and settled", async () => {
   const runner = makeRunner() as any;
   const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
@@ -318,7 +353,8 @@ test("claude warm: Stop interrupts only the running step and keeps the process a
   send({ type: "system", subtype: "task_started", task_id: "t1", description: "agent", is_backgrounded: true });
   cliParts(runner).claudeReplyFlow.stopClaudeWarmReply(state, reply, hooks, participant);
   const interrupt = written.find((message) => message.type === "control_request");
-  assert.deepEqual((interrupt as any)?.request, { subtype: "interrupt" });
+  // Since Claude Code 2.1.329 a plain interrupt ends background agents too.
+  assert.deepEqual((interrupt as any)?.request, { subtype: "interrupt", spare_background_tasks: true });
   send({ type: "control_response", response: { subtype: "success", request_id: (interrupt as any).request_id, response: { still_queued: [] } } });
   send({ type: "result", subtype: "error_during_execution", is_error: true });
   send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "cancelled" });
@@ -327,6 +363,53 @@ test("claude warm: Stop interrupts only the running step and keeps the process a
   assert.equal(harness.flags.unusable, false, "an acknowledged Stop does not retire the process");
   assert.equal(state.backgroundTasks.size, 1, "background work survives the Stop");
   clearTimeout(reply.stopTimer);
+});
+
+test("claude warm: a step Send now cut for the waiting message ends its reply with what it wrote, not stopped", () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
+  const { send, state } = harness;
+  const first = harness.addReply();
+  const waiting = harness.addReply();
+  send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" });
+  send({ type: "system", subtype: "init" });
+  send({ type: "system", subtype: "task_started", task_id: "t1", description: "agent", is_backgrounded: true });
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Reading the logs." }] } });
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "queued" });
+  first.reply.sentNow = true;
+  send({ type: "result", subtype: "error_during_execution", is_error: true });
+  assert.equal(first.rejected.length, 0);
+  assert.equal(first.resolved[0]?.ok, true);
+  assert.equal(first.resolved[0]?.content, "Reading the logs.");
+  assert.equal(first.resolved[0]?.turnContinues, true);
+  assert.equal(harness.flags.unusable, false);
+  assert.equal(state.backgroundTasks.size, 1);
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "started" });
+  send({ type: "system", subtype: "init" });
+  send({ type: "result", subtype: "success", result: "Answer." });
+  assert.equal(waiting.resolved[0]?.content, "Answer.");
+});
+
+test("claude warm: after Send now a real API error still fails the reply; only the CLI's own interrupt is a cut", () => {
+  const runner = makeRunner() as any;
+  const failing = makeClaudeWarmHarness(runner, { lifecycle: true });
+  const failed = failing.addReply();
+  failing.addReply();
+  failing.send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" });
+  failing.send({ type: "system", subtype: "init" });
+  failed.reply.sentNow = true;
+  failing.send({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["API Error: 529 overloaded"] });
+  assert.equal(failed.resolved[0]?.ok, false, "an error the CLI names is a failure");
+
+  const cut = makeClaudeWarmHarness(runner, { lifecycle: true });
+  const running = cut.addReply();
+  cut.addReply();
+  cut.send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" });
+  cut.send({ type: "system", subtype: "init" });
+  running.reply.sentNow = true;
+  cut.send({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_tools", errors: ["Request was aborted."] });
+  assert.equal(running.resolved[0]?.ok, true, "Claude Code's own interrupt ends the reply as a turn that goes on");
+  assert.equal(running.resolved[0]?.turnContinues, true);
 });
 
 test("claude warm: Stop on a message still queued in the CLI removes it from the queue", () => {

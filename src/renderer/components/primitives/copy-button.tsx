@@ -16,6 +16,8 @@ export function CopyButton(props: {
   size?: IconButtonSize;
   className?: string;
   disabled?: boolean;
+  /** On top of content (a code block): keeps a surface, as IconButton does. */
+  floating?: boolean;
   onCopied?: (result: ClipboardWriteResult) => void;
   "data-testid"?: string;
 }): JSX.Element {
@@ -40,6 +42,7 @@ export function CopyButton(props: {
         tooltip={tooltip}
         size={props.size}
         className={props.className}
+        floating={props.floating}
         disabled={props.disabled || !props.text}
         data-copy-state={result ?? "idle"}
         data-testid={props["data-testid"]}

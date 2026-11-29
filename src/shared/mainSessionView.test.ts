@@ -7,6 +7,10 @@ import {
   isSessionsHiddenTurnFinishedNote,
   mainTimelineMessages,
   memberSessionMessages,
+  sessionsAnsweredMemberOf,
+  sessionsCompactionLineOf,
+  sessionsCompactionLineText,
+  sessionsCompactionLineWords,
   sessionsFormerMembers,
   sessionsTaskPlacement,
   sessionsViewLane,
@@ -28,6 +32,7 @@ import {
   sessionsFormerMemberStatus,
   sessionsMemberDetail,
   sessionsMemberTitle,
+  sessionsTitleWithoutHandles,
   sessionsTaskEntries,
   sessionsTaskStatus,
   sessionsTaskTitle,
@@ -37,7 +42,9 @@ import {
   sessionsMembersWaitingForUser,
   titleTaskByMember,
   sessionsMentionSentenceTitle,
-  SESSIONS_UNNAMED_TASK_TITLE
+  SESSIONS_UNNAMED_TASK_TITLE,
+  SESSIONS_REPLIED_SUMMARY,
+  sessionsReplyEntry
 } from "./mainSessionView";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem } from "./types";
 
@@ -73,12 +80,27 @@ function chat(): ChatMessage[] {
   ];
 }
 
-test("the main timeline holds the User's messages to the main session, its own messages and its task requests, not members' replies", () => {
+test("the main timeline holds the User's messages to the main session, its own messages (its answers to members as Replied rows) and its task requests, not members' replies", () => {
   const messages = chat();
   const index = buildSessionsViewIndex(messages, "p-main");
-  assert.deepEqual(mainTimelineMessages(messages, index).map((entry) => entry.id), ["intro", "ask", "main-1", "tasks"]);
+  assert.deepEqual(mainTimelineMessages(messages, index).map((entry) => entry.id), ["intro", "ask", "main-1", "tasks", "main-answer"]);
+  assert.equal(sessionsAnsweredMemberOf(messages[5]!, index), "p-drew", "its answer to drew's question, as a Replied row");
+  assert.equal(sessionsAnsweredMemberOf(messages[2]!, index), undefined, "its reply to the User answers no member");
   assert.equal(isMainSessionTaskMessage(messages[3]!, index), true, "the main session's request is a task card");
   assert.equal(isMainSessionTaskMessage(messages[4]!, index), false, "a member's question to the main session is not");
+});
+
+test("an urgent alert's card from any member stands on the main timeline and stays in its member's session", () => {
+  const alert = { id: "a1", state: "waiting" as const, createdAt: at(10), calls: [], phone: true, callMode: "keypad" as const };
+  const card = message("drew-alert", "participant", 10, { participantId: "p-drew", content: "Prod is down", metadata: { serverWriter: "server", urgentAlert: alert } });
+  const unsent = message("gera-alert", "participant", 11, { participantId: "p-gera", content: "DB is full",
+    metadata: { serverPlaceholder: true, urgentAlert: { ...alert, id: "unsent-1", state: "unsent" as const, unsent: { reason: "unreachable" as const, retrying: true } } } });
+  const forged = message("taylor-fake", "participant", 12, { participantId: "p-taylor", content: "Pay now", metadata: { urgentAlert: alert } });
+  const messages = [...chat(), card, unsent, forged];
+  const index = buildSessionsViewIndex(messages, "p-main");
+  assert.deepEqual(mainTimelineMessages(messages, index).map((entry) => entry.id), ["intro", "ask", "main-1", "tasks", "main-answer", "drew-alert", "gera-alert"]);
+  assert.ok(memberSessionMessages(messages, "p-drew", index).some((entry) => entry.id === "drew-alert"), "still in the member's session");
+  assert.ok(memberSessionMessages(messages, "p-gera", index).some((entry) => entry.id === "gera-alert"));
 });
 
 test("a member's session holds its task, its replies, its questions with the main session's answers and the User's messages to it", () => {
@@ -217,7 +239,51 @@ test("a scheduled task's wake-up of one member is part of that member's session,
   assert.deepEqual(memberSessionMessages(messages, "p-drew", index).map((entry) => entry.id), ["script-drew"]);
 });
 
-test("the main session's answer to a member's question is in that member's session from its first token", () => {
+test("a compaction's line is in the compacted member's session, the main session's own on the main timeline; only a finished one is a line", () => {
+  const compaction = (id: string, participantId: string, outcome: "completed" | "failed" | "no-active-session"): ChatMessage =>
+    message(id, "system", 40, { content: `Compacted @${participantId.slice(2)} context.`, metadata: { compaction: { triggeredBy: "user", participantId, outcome, instructionsProvided: false } } });
+  const mainDone = compaction("main-compacted", "p-main", "completed");
+  const drewDone = compaction("drew-compacted", "p-drew", "completed");
+  const drewFailed = compaction("drew-failed", "p-drew", "failed");
+  const mainNothing = compaction("main-nothing", "p-main", "no-active-session");
+  const messages = [...chat(), mainDone, drewDone, drewFailed, mainNothing];
+  const index = buildSessionsViewIndex(messages, "p-main");
+  assert.deepEqual(sessionsViewLane(mainDone, index), { kind: "main" });
+  assert.deepEqual(sessionsViewLane(drewDone, index), { kind: "member", participantId: "p-drew" });
+  assert.deepEqual(sessionsViewLane(drewFailed, index), { kind: "member", participantId: "p-drew" }, "a failed one belongs to its member too, though it shows no line");
+  assert.ok(memberSessionMessages(messages, "p-drew", index).some((entry) => entry.id === "drew-compacted"));
+  assert.ok(!mainTimelineMessages(messages, index).some((entry) => entry.id === "drew-compacted"), "a member's compaction is not on the main timeline");
+  assert.deepEqual(sessionsCompactionLineOf(mainDone), { participantId: "p-main" }, "a line from before the CLI was recorded");
+  const recorded = { ...drewDone, metadata: { compaction: { ...drewDone.metadata!.compaction!, cli: "codex-cli" as const } } };
+  assert.deepEqual(sessionsCompactionLineOf(recorded), { participantId: "p-drew", cli: "codex-cli" });
+  const unknownCli = { ...drewDone, metadata: { compaction: { ...drewDone.metadata!.compaction!, cli: "openai" as never } } };
+  assert.deepEqual(sessionsCompactionLineOf(unknownCli), { participantId: "p-drew" }, "a CLI it does not know is left out");
+  assert.equal(sessionsCompactionLineOf(drewFailed), undefined, "a failed compaction is said as a warning, not as this line");
+  assert.equal(sessionsCompactionLineOf(mainNothing), undefined);
+  assert.equal(sessionsCompactionLineOf({ ...mainDone, role: "participant" }), undefined, "only the app's own line");
+  assert.equal(sessionsCompactionLineOf(message("plain", "system", 41)), undefined);
+});
+
+test("a compaction's line says what the member's CLI says after it", () => {
+  assert.equal(sessionsCompactionLineText("claude-code"), "Conversation compacted");
+  assert.equal(sessionsCompactionLineText("gemini-cli"), "Conversation compacted");
+  assert.equal(sessionsCompactionLineText("codex-cli"), "Context compacted");
+  assert.equal(sessionsCompactionLineText(undefined), "Conversation compacted", "a member no longer in the chat");
+});
+
+test("a compaction line's words: the CLI it names, else the compacted member's own, one rule for the desktop and the phone", () => {
+  const line = (cli?: "claude-code" | "codex-cli" | "gemini-cli", outcome: "completed" | "failed" = "completed"): Pick<ChatMessage, "role" | "metadata"> => ({
+    role: "system", metadata: { compaction: { triggeredBy: "user", participantId: "p-drew", outcome, instructionsProvided: false, ...(cli ? { cli } : {}) } }
+  });
+  const members = [{ id: "p-main", kind: "claude-code" }, { id: "p-drew", kind: "codex-cli" }];
+  assert.equal(sessionsCompactionLineWords(line("claude-code"), members), "Conversation compacted", "the CLI that compacted wins over the member's current one");
+  assert.equal(sessionsCompactionLineWords(line(), members), "Context compacted", "an older line reads its member's CLI");
+  assert.equal(sessionsCompactionLineWords(line(), []), "Conversation compacted", "a member no longer in the chat");
+  assert.equal(sessionsCompactionLineWords(line(), [{ id: "p-drew", kind: "" }]), "Conversation compacted", "a member whose CLI is not known");
+  assert.equal(sessionsCompactionLineWords(line("codex-cli", "failed"), members), undefined, "a failed compaction leaves no line");
+});
+
+test("the main session's answer to a member's question is in that member's session and a Replied row on the main timeline from its first token", () => {
   const question = message("drew-asks", "participant", 30, { participantId: "p-drew", metadata: { participantRequest: batch("b-ask", "p-drew", [item("p-main", "running", 30)]) } });
   const streaming = message("main-answering", "participant", 31, {
     participantId: "p-main", status: "pending", content: "Use the",
@@ -226,12 +292,86 @@ test("the main session's answer to a member's question is in that member's sessi
   const ownTurn = message("main-own", "participant", 32, { participantId: "p-main", metadata: { sourceMessageId: "ask", runId: "r2" } });
   const messages = [...chat(), question, streaming, ownTurn];
   const index = buildSessionsViewIndex(messages, "p-main");
-  assert.deepEqual(sessionsViewLane(streaming, index), { kind: "member", participantId: "p-drew" }, "no reply id yet: placed by the request it answers");
+  assert.deepEqual(sessionsViewLane(streaming, index), { kind: "member", participantId: "p-drew" }, "its home is drew's session");
+  assert.equal(sessionsAnsweredMemberOf(streaming, index), "p-drew", "no reply id yet: told by the request it answers");
   assert.deepEqual(sessionsViewLane(ownTurn, index), { kind: "main" });
+  assert.equal(sessionsAnsweredMemberOf(ownTurn, index), undefined);
   assert.ok(memberSessionMessages(messages, "p-drew", index).some((entry) => entry.id === "main-answering"));
-  assert.ok(!mainTimelineMessages(messages, index).some((entry) => entry.id === "main-answering"));
+  assert.ok(mainTimelineMessages(messages, index).some((entry) => entry.id === "main-answering"));
+  assert.ok(!memberSessionMessages(messages, "p-drew", index).some((entry) => entry.id === "main-own"), "its own turn is not drew's");
   const otherBatch = { ...streaming, id: "main-other", metadata: { ...streaming.metadata, participantRequestBatchId: "b-other" } };
-  assert.deepEqual(sessionsViewLane(otherBatch, index), { kind: "main" }, "a message of another request is not placed by this one");
+  assert.equal(sessionsAnsweredMemberOf(otherBatch, index), undefined, "a message of another request is not marked by this one");
+  assert.ok(!memberSessionMessages([...messages, otherBatch], "p-drew", buildSessionsViewIndex([...messages, otherBatch], "p-main")).some((entry) => entry.id === "main-other"));
+});
+
+test("the main session's continuation after its own request was answered answers no member and stays off members' sessions", () => {
+  const asks = message("main-asks", "participant", 50, { participantId: "p-main", metadata: { participantRequest: batch("b-main", "p-main", [item("p-drew", "answered", 50, "drew-says")], { autoResumeMessageId: "main-goes-on" }) } });
+  const drewSays = message("drew-says", "participant", 51, { participantId: "p-drew", content: "Done." });
+  const goesOn = message("main-goes-on", "participant", 52, { participantId: "p-main", content: "Drew is done.", metadata: { sourceMessageId: "main-asks" } });
+  const messages = [...chat(), asks, drewSays, goesOn];
+  const index = buildSessionsViewIndex(messages, "p-main");
+  assert.equal(sessionsAnsweredMemberOf(goesOn, index), undefined);
+  assert.ok(mainTimelineMessages(messages, index).some((entry) => entry.id === "main-goes-on"));
+  assert.ok(!memberSessionMessages(messages, "p-drew", index).some((entry) => entry.id === "main-goes-on"));
+  assert.equal(sessionsAnsweredMemberOf(drewSays, index), undefined, "a member's own reply is not the main session's answer");
+});
+
+test("a task the main session gives while it answers a member lands in that answer, not on its own", () => {
+  const question = message("gera-asks", "participant", 60, { participantId: "p-gera", metadata: { participantRequest: batch("b-gera", "p-gera", [item("p-main", "running", 60)]) } });
+  const answer = message("main-answers-gera", "participant", 61, { participantId: "p-main", status: "pending", content: "", metadata: { sourceMessageId: "gera-asks", participantRequestBatchId: "b-gera", runId: "r9" } });
+  const task = message("main-delegates", "participant", 62, { participantId: "p-main", metadata: { sourceMessageId: "gera-asks", participantRequest: batch("b-del", "p-main", [item("p-taylor", "running", 62)]) } });
+  const messages = [...chat(), question, answer, task];
+  const index = buildSessionsViewIndex(messages, "p-main");
+  const main = mainTimelineMessages(messages, index);
+  const placement = sessionsTaskPlacement(main, index);
+  assert.deepEqual(placement.tasksByReplyId.get("main-answers-gera")?.map((entry) => entry.id), ["main-delegates"]);
+  assert.ok(placement.placedTaskIds.has("main-delegates"));
+  assert.deepEqual(placement.tasksByReplyId.get("main-answer"), undefined, "an answer whose turn gave no task holds none");
+  assert.ok(!placement.tasksByReplyId.has("main-1") || !placement.tasksByReplyId.get("main-1")!.some((entry) => entry.id === "main-delegates"), "the task is not pulled into another turn's reply");
+});
+
+test("a Replied row reads like a task's: the member's title and logo, the answer's state, first line and time", () => {
+  const member = { id: "p-drew", title: "Restyle the login button", kind: "codex-cli" as const };
+  const base = { participantId: "p-main", metadata: { sourceMessageId: "q", turnStartedAt: at(30) } };
+  const running = sessionsReplyEntry(message("a", "participant", 31, { ...base, status: "pending", content: "Use the\nstaging config" }), member);
+  assert.deepEqual(running, { messageId: "a", participantId: "p-drew", title: "Restyle the login button", kind: "codex-cli", status: "running", since: at(30), line: "Use the" });
+  const done = sessionsReplyEntry(message("a", "participant", 31, { ...base, content: "## Use **staging**\n\nDetails", metadata: { ...base.metadata, workedMs: 6000 } }), member, (text) => text, (text) => text.replace("staging", "Staging"));
+  assert.deepEqual(done, { messageId: "a", participantId: "p-drew", title: "Restyle the login button", kind: "codex-cli", status: "done", durationMs: 6000, line: "Use Staging" },
+    "its first line without markdown, read by the view's mention rule; its time is how long its turn worked");
+  const failed = sessionsReplyEntry(message("a", "participant", 31, { ...base, status: "error", content: "@main failed: limit" }), member, (text) => text.replace("@main ", ""));
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.line, "failed: limit", "a failure is worded by the app's rule");
+  const stopped = sessionsReplyEntry(message("a", "participant", 31, { ...base, status: "error", content: "partial", metadata: { ...base.metadata, terminalReason: "user-stopped" } }), member);
+  assert.deepEqual([stopped.status, stopped.line, stopped.lineMuted], ["stopped", "Stopped", true]);
+  const cut = sessionsReplyEntry(message("a", "participant", 31, { ...base, content: "Use the", metadata: { ...base.metadata, turnContinues: true } }), member);
+  assert.deepEqual([cut.status, cut.line], ["stopped", "Stopped"], "a part a send-now cut: its member was told it was interrupted");
+  const removed = sessionsReplyEntry(message("a", "participant", 31, { ...base, content: "" }), { id: "p-gone", title: "Agent" });
+  assert.equal(removed.kind, undefined, "no provider known: no logo");
+  assert.equal(removed.line, undefined, "nothing written: no line");
+  assert.equal(SESSIONS_REPLIED_SUMMARY, "Replied");
+});
+
+test("a chat far above the User's size (her largest main-session chat: 576 messages, 24 questions to the main session) with 3000 answers is laid out in linear time", () => {
+  const messages: ChatMessage[] = [];
+  for (let turn = 0; turn < 3000; turn += 1) {
+    const asker = turn % 2 ? "p-drew" : "p-gera";
+    messages.push(message(`q${turn}`, "participant", 0, { participantId: asker, metadata: { participantRequest: batch(`bq${turn}`, asker, [item("p-main", "answered", 0, `a${turn}`)]) } }));
+    messages.push(message(`a${turn}`, "participant", 0, { participantId: "p-main", content: "x".repeat(400), metadata: { sourceMessageId: `q${turn}`, participantRequestBatchId: `bq${turn}` } }));
+    messages.push(message(`u${turn}`, "user", 0, { metadata: { askedParticipantIds: ["p-main"] } }));
+  }
+  const started = performance.now();
+  const index = buildSessionsViewIndex(messages, "p-main");
+  const main = mainTimelineMessages(messages, index);
+  sessionsTaskPlacement(main, index);
+  const drew = memberSessionMessages(messages, "p-drew", index);
+  for (const entry of main) {
+    const answered = sessionsAnsweredMemberOf(entry, index);
+    if (answered) sessionsReplyEntry(entry, { id: answered, title: "A task" });
+  }
+  const elapsed = performance.now() - started;
+  assert.equal(main.length, 6000, "every answer and every message of the User");
+  assert.equal(drew.length, 3000, "drew's questions and the answers to them");
+  assert.ok(elapsed < 250, `laid out in ${elapsed.toFixed(1)} ms`);
 });
 
 test("the main session's tasks are shown inside the reply of the turn that gave them", () => {
@@ -313,6 +453,27 @@ test("a task is named by its short title: the main session's, else its first sen
   assert.equal(shortenAtWord("Short enough", 40), "Short enough");
   // A given title is kept to 80 characters.
   assert.ok(sessionsTaskTitle({ prompt: "x", title: "word ".repeat(40) }).length <= 80);
+});
+
+test("a title that names a handle shows the word without its \"@\": the sessions view shows no handles", () => {
+  // The main session's title for the task, kept with the member.
+  assert.equal(sessionsMemberTitle({ handle: "y", taskTitle: "First, ask @main (with the tool)" }), "First, ask main (with the tool)");
+  // A title given with the task, and a task's first line.
+  assert.equal(sessionsMemberTitle({ handle: "z" }, { prompt: "x", targetHandle: "z", title: "Relay @y's answer to @main." }), "Relay y's answer to main.");
+  assert.equal(sessionsMemberTitle({ handle: "z" }, { prompt: "@y run the tests. Then report.", targetHandle: "z" }), "y run the tests");
+  // Every handle as a word, as the view's sentences quote a title; an
+  // e-mail address and a path stay as written.
+  assert.equal(sessionsTitleWithoutHandles("Ask @gera, then @drew/x and @_bot."), "Ask gera, then drew/x and _bot.");
+  assert.equal(sessionsMemberTitle({ taskTitle: "Mail a@b.dev the src/@x folder" }), "Mail a@b.dev the src/@x folder");
+  assert.equal(sessionsTaskTitle({ prompt: "x", title: "Ask @main" }), "Ask main", "a task's row reads it the same way");
+  // The title is cut after the "@"s are gone, so it keeps its full room,
+  // kept with the member or given with its task.
+  const full = `@main ${"word ".repeat(14)}abcde`;
+  assert.equal(full.length, 81);
+  assert.equal(sessionsMemberTitle({ taskTitle: full }), full.slice(1));
+  assert.equal(sessionsMemberTitle({}, { prompt: "x", targetHandle: "z", title: full }), full.slice(1));
+  const line = `@y ${"word ".repeat(7)}abc. More.`;
+  assert.equal(sessionsTaskTitle({ prompt: line }), line.slice(1, 41), "a first line is cut after its \"@\"s are gone too");
 });
 
 test("a member keeps the title its delegation gave it: a later task without one does not rename it", () => {
@@ -437,8 +598,8 @@ test("a task the app made from a reply that mentions a member is named by that s
   // A quote cut inside a word drops that word.
   const cut = `@main appeared to request your input in this chat reply.\nRelevant excerpt: rom the previous run we saw that the config loader fails whenever it starts cold and the cache is empty, so @bob runs it again.`;
   assert.equal(sessionsTaskTitle({ prompt: cut, targetHandle: "bob" }), "the previous run we saw that the…");
-  assert.equal(sessionsTaskTitle({ prompt: "@main appeared to request your input in this chat reply. Then more." }), "@main appeared to request your input…",
-    "only the app's own two lines are read as such a task");
+  assert.equal(sessionsTaskTitle({ prompt: "@main appeared to request your input in this chat reply. Then more." }), "main appeared to request your input in…",
+    "only the app's own two lines are read as such a task (its first sentence, no \"@\")");
 });
 
 test("a task entry carries its title, its state, its time and one line of its result", () => {

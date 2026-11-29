@@ -17,24 +17,29 @@ export class ChatList {
   private readonly sessionsViewConversions = new Set<string>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "chatHistory" | "host" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "chatHistory" | "host" | "requestSettling" | "store">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
 
+  /** Renames a chat, at any moment: while its members run, answer, carry
+   *  background tasks or compact too (the User, 2026-11-27). The chat is read
+   *  as saved inside its mutation queue, as a member's own first title is
+   *  written (ChatTitles.setChatTitleFromTool), so nothing a running turn
+   *  saved is overwritten; a turn's older copy saved later keeps the new name
+   *  (mergeStoredChatTitle, mergeStoredChatMetadata). It reaches the User's
+   *  server, the phone and the cloud machines with the save, as any rename.
+   *  The chat returned shares its messages with the saved copy: read it,
+   *  never edit it (the window gets only the name, chat:rename). */
   async renameConversation(request: RenameChatConversationRequest): Promise<Conversation | undefined> {
-    return this.chat.activeRuns.withChatRunLock(request.conversationId, async () => {
-      await this.chat.store.waitForQueuedSave(request.conversationId);
-      const conversation = await this.deps.storage.getConversation(request.conversationId);
+    const title = normalizeChatTitle(request.title);
+    let renamed: Conversation | undefined;
+    const saved = await this.chat.store.withSavedConversation(request.conversationId, async (conversation) => {
       if (!conversation) {
         return undefined;
       }
       if (conversation.kind !== "chat") {
         throw new Error("Only chat conversations can be renamed.");
       }
-      if (conversation.metadata.running === true || this.chat.activeRuns.chatHasLiveWork(conversation.id)) {
-        throw new Error("Chat name cannot be edited while members are running.");
-      }
-      const title = normalizeChatTitle(request.title);
       const existingAutoTitle = chatAutoTitleMetadata(conversation);
       const hadAutoTitleEligibility = Boolean(chatAutoTitleEligibility(conversation));
       if (title === conversation.title && existingAutoTitle?.source === "manual" && !hadAutoTitleEligibility) {
@@ -45,16 +50,25 @@ export class ChatList {
       conversation.metadata = metadataWithManualChatTitle(conversation.metadata, title, now);
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
-      await this.chat.chatHistory.ensureHistoryFiles(conversation);
+      renamed = conversation;
       return conversation;
-    }, {
-      rejectIfQueued: true,
-      queuedMessage: "Chat name cannot be edited while members are running."
     });
+    if (renamed) {
+      await this.chat.chatHistory.ensureHistoryFiles(renamed);
+    }
+    return saved;
   }
 
+  /** Archives a chat, or takes it back. Nothing blocks archiving (the User,
+   *  2026-11-28): the archive is saved first, then every device stops its own
+   *  work in the chat as Stop all does, saying the archive stopped it
+   *  (RequestSettling.chatArchived here; ServerChat on the others), and the
+   *  members' own requests and the tasks waiting on them close with it
+   *  (RequestSettling, after the save). A run asked for once it is saved does
+   *  not start (beginChatRun). */
   async setArchived(request: SetChatArchivedRequest): Promise<Conversation | undefined> {
-    return this.chat.activeRuns.withChatRunLock(request.conversationId, async () => {
+    let archivedNow = false;
+    const saved = await this.chat.activeRuns.withChatRunLock(request.conversationId, async () => {
       await this.chat.store.waitForQueuedSave(request.conversationId);
       const conversation = await this.deps.storage.getConversation(request.conversationId);
       if (!conversation) {
@@ -68,12 +82,7 @@ export class ChatList {
           conversation.messages.some(item => item.role !== "system")
           || conversation.metadata.running === true || this.chat.activeRuns.chatHasLiveWork(conversation.id)
         )) return conversation;
-        if (conversation.metadata.running === true || this.chat.activeRuns.chatHasLiveWork(conversation.id)) {
-          throw new Error("Chat cannot be archived while members are running.");
-        }
-        const alreadyArchived = conversation.metadata.archived === true;
-        if (request.archived) await this.deps.cliRunner.closeConversationSessions(conversation.id);
-        if (request.archived === alreadyArchived) {
+        if (request.archived === (conversation.metadata.archived === true)) {
           return conversation;
         }
         const nextMetadata = { ...conversation.metadata };
@@ -87,12 +96,13 @@ export class ChatList {
         conversation.metadata = nextMetadata;
         conversation.updatedAt = new Date().toISOString();
         await this.chat.store.saveConversation(conversation);
+        archivedNow = request.archived === true;
         return conversation;
       });
-    }, {
-      rejectIfQueued: true,
-      queuedMessage: "Chat cannot be archived while members are running."
     });
+    // Saved: what runs here stops now, and its members' processes close.
+    if (archivedNow || (request.archived && saved?.metadata.archived === true)) this.chat.requestSettling.chatArchived(request.conversationId);
+    return saved;
   }
 
   /** Pins a chat to the top of the chat list, or unpins it. The User's own

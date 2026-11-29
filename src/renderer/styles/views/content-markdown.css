@@ -930,3 +930,38 @@ ul.markdown-list {
     animation: none !important;
   }
 }
+
+/* A code block's copy button: top right, over the code, shown while the
+   block is hovered or the button has focus or just answered (the User,
+   2026-11-28). */
+.markdown-code-block {
+  position: relative;
+}
+
+/* Room for the button, so it never covers the end of the first line. */
+.markdown-text .markdown-code-block > .markdown-code {
+  padding-right: 34px;
+}
+
+.markdown-code-block .markdown-code-copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+  transition: opacity 120ms var(--ease-ui-out);
+}
+
+.markdown-code-block:hover .markdown-code-copy,
+.markdown-code-block .markdown-code-copy:focus-visible,
+.markdown-code-block .markdown-code-copy[data-copy-state="copied"],
+.markdown-code-block .markdown-code-copy[data-copy-state="failed"] {
+  opacity: 1;
+}
+
+/* Without hover (touch), the button is always shown, like the message's own
+   actions. */
+@media (hover: none) {
+  .markdown-code-block .markdown-code-copy {
+    opacity: 1;
+  }
+}

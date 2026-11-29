@@ -6,6 +6,7 @@ import { asRecord, stringField } from "../../runs/records";
 import type { CodexAppServerPendingRequest } from "../../types";
 import type { AppServerModules } from "./modules";
 import type { AppServerLaunch } from "./launch";
+import { runsOnOwnSignIn } from "../../../cliPlanUsage";
 
 /** The app-server process's own lines: requests sent to it, its answers, and its end. */
 export class AppServerConnection {
@@ -18,10 +19,12 @@ export class AppServerConnection {
 
   constructor(
     private readonly server: Pick<AppServerModules, "approvals" | "guardian" | "turns">,
-    private readonly launch: Pick<AppServerLaunch, "child" | "cli" | "participant">
+    private readonly launch: Pick<AppServerLaunch, "child" | "cli" | "options" | "participant">
   ) {}
 
-  sendRequest(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
+  /** `onAnswer`: told as Codex's answer is read, before the notifications
+   *  that follow it in the same output are (a steer hands its turn over there). */
+  sendRequest(method: string, params: unknown, timeoutMs?: number, onAnswer?: (answer: { ok: true; result: unknown } | { ok: false; error: Error }) => void): Promise<unknown> {
     if (this.closed || this.launch.child.exitCode !== null || this.launch.child.killed) {
       return Promise.reject(new Error("codex app-server process is not running"));
     }
@@ -41,8 +44,14 @@ export class AppServerConnection {
         this.pendingRequests.delete(id);
         callback();
       };
-      const resolveRequest = (result: unknown): void => settle(() => resolve(result));
-      const rejectRequest = (error: Error): void => settle(() => reject(error));
+      const resolveRequest = (result: unknown): void => settle(() => {
+        onAnswer?.({ ok: true, result });
+        resolve(result);
+      });
+      const rejectRequest = (error: Error): void => settle(() => {
+        onAnswer?.({ ok: false, error });
+        reject(error);
+      });
       this.pendingRequests.set(id, { method, resolve: resolveRequest, reject: rejectRequest });
       if (timeoutMs && timeoutMs > 0) {
         timer = setTimeout(() => {
@@ -107,6 +116,11 @@ export class AppServerConnection {
     }
     if (this.server.approvals.handleServerRequestResolved(record)) {
       return;
+    }
+    // Pushed with every model response: the account's plan usage (on the
+    // CLI's own sign-in only; an added provider has no plan).
+    if (record.method === "account/rateLimits/updated" && runsOnOwnSignIn(this.launch.participant, this.launch.options.agentEnv)) {
+      this.launch.cli.planUsage.noteCodexRateLimitsUpdated(record.params);
     }
     this.server.approvals.handleFileChangePatchUpdated(record);
     this.server.approvals.handleItemCompletedApprovalRetirement(record);

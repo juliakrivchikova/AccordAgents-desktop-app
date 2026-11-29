@@ -16,6 +16,12 @@ export const CHAT_ADMINISTRATOR_ROLE_ID = "administrator";
 export const GENERIC_PARTICIPANT_ROLE_ID = "generic-participant";
 
 export const PARTICIPANT_REQUEST_STOPPED_BY_USER = "Stopped by User.";
+/** A turn, wait or request the archiving of the chat stopped (the User,
+ *  2026-11-28: nothing blocks archiving; it stops the chat's work as Stop all
+ *  does, and what it interrupted says why). */
+export const CHAT_ARCHIVED_INTERRUPTION = "Interrupted: the chat was archived.";
+/** A request whose reply was cut short for a message the User sent now. */
+export const PARTICIPANT_REQUEST_CUT_BY_SEND_NOW = "Interrupted before it finished: the member was sent a message to take now (by the User, or a request delivered now).";
 
 /** Why a request the app lost track of (a restart, a run gone) ended. */
 export const PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION = "Request was interrupted before completion.";

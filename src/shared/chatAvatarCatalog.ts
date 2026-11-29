@@ -67,7 +67,9 @@ export const CHAT_AVATAR_CATALOG: ChatAvatarCatalogEntry[] = [
   { id: "claude-dog", kind: "claude-code", label: "Claude dog", assetFile: "participant-claude-dog.png", mediaMode: "photo" },
   { id: "claude-frog", kind: "claude-code", label: "Claude frog", assetFile: "participant-claude-frog.png", mediaMode: "photo" },
   { id: "claude-hamster", kind: "claude-code", label: "Claude hamster", assetFile: "participant-claude-hamster.png", mediaMode: "photo" },
-  { id: "gemini-logo", kind: "gemini-cli", label: "Gemini logo", assetFile: "gemini-cli.svg", mediaMode: "glyph", glyphKind: "gemini" }
+  { id: "gemini-logo", kind: "gemini-cli", label: "Antigravity logo", assetFile: "antigravity-logo.png", mediaMode: "glyph", glyphKind: "gemini" },
+  // Grok Build: the xAI mark, as a picture on the neutral disc (no tint of its own).
+  { id: "grok-logo", kind: "grok-cli", label: "Grok logo", assetFile: "grok-logo.png", mediaMode: "glyph", glyphKind: "custom" }
 ];
 
 /** The file name a surface that copies the catalog next to itself (the phone)
@@ -96,7 +98,7 @@ export function isChatAvatarIdForKind(avatarId: string | undefined, kind: ChatPr
 
 export function defaultChatAvatarId(kind: ChatProviderKind, seed = ""): string {
   const options = chatAvatarCatalogForKind(kind).filter((entry) => entry.defaultEligible !== false);
-  const fallback = kind === "claude-code" ? "claude-human" : kind === "gemini-cli" ? "gemini-logo" : "codex-human";
+  const fallback = kind === "claude-code" ? "claude-human" : kind === "gemini-cli" ? "gemini-logo" : kind === "grok-cli" ? "grok-logo" : "codex-human";
   if (options.length === 0) {
     return fallback;
   }
@@ -189,6 +191,9 @@ export function resolveChatAvatarByName(label: string, participantId?: string): 
   }
   if (text.includes("gemini")) {
     return { glyphKind: "gemini", label, mediaMode: "glyph", assetId: "gemini-logo" };
+  }
+  if (text.includes("grok")) {
+    return { glyphKind: "custom", label, mediaMode: "glyph", assetId: "grok-logo" };
   }
   return { glyphKind: "generic", label, mediaMode: "glyph", initials: chatAvatarInitials(label) };
 }

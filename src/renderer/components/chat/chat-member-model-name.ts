@@ -109,7 +109,7 @@ export function memberModelName(member: ModelNamedMember & { model?: string }, c
  *  than its chip did. */
 export function useMemberModelCatalog(member: ModelNamedMember, enabled = true, reuseMs = CATALOG_REUSE_MS): { catalog: ProviderModelCatalog | undefined; loading: boolean } {
   // An added provider's fixed list, the same object while its vendor is.
-  const fixed = useMemo(() => member.hostVendor && member.kind !== "gemini-cli"
+  const fixed = useMemo(() => member.hostVendor && (member.kind === "claude-code" || member.kind === "codex-cli")
     ? cliProviderHostModelCatalog({ vendor: member.hostVendor, cli: member.kind })
     : undefined, [member.hostVendor, member.kind]);
   const { key } = catalogKey(member);

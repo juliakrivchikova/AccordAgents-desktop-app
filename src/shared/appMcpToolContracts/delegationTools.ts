@@ -1,7 +1,7 @@
-import { APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL } from "./toolNames";
+import { APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
 
-/** New members and Accords. */
+/** New members, Accords and other members' compaction. */
 export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
   {
     // The main session's own (docs/main-session.md): only the chat's main
@@ -12,7 +12,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     capability: "participants.delegate",
     desktop: {
       "title": "Delegate a Task to a New Member",
-      "description": "Create a new member of this chat and give it a task in the same call; the app adds it without asking User and starts it at once. Returns at once with status running; the member's reply comes back to you in a fresh turn, so end your turn or continue other work. start \"clean\" (default): a new session that sees nothing but the task, so the task must be a complete brief (goal, context, constraints, what to report back). start \"fork\": a copy of your own CLI session, so the member knows this conversation; possible only for your own provider (Claude Code or Codex) on the same machine. When a fork is not possible the call returns ok false with code fork_unavailable; then start a clean member and put what it needs from this conversation into the task. The member gets your provider, model, mode and machine unless you name others, and never broader permissions than yours.",
+      "description": "Create a new member of this chat and give it a task in the same call; the app adds it without asking User and starts it at once. Returns at once with status running; the member's reply comes back to you in a fresh turn, so end your turn or continue other work. start \"clean\" (default): a new session that sees nothing but the task, so the task must be a complete brief (goal, context, constraints, what to report back). start \"fork\": a copy of your own CLI session, so the member knows this conversation; possible only for your own provider (Claude Code or Codex) on the same machine. When a fork is not possible the call returns ok false with code fork_unavailable; then start a clean member and put what it needs from this conversation into the task. The member runs on one of this chat's agents (chatSubagents in app_participants_describe_options: every CLI ready where your members run, less those User took out of this chat): the one you name, else yours when it is among them, else the first; with that agent's model and effort unless you name others. A provider User took out of this chat returns ok false with code provider_not_in_chat; one that is not ready returns provider_unavailable. It gets your mode and machine, and never broader permissions than yours.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -40,12 +40,12 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           },
           "kind": {
             "type": "string",
-            "enum": ["claude-code", "codex-cli", "gemini-cli"],
-            "description": "Optional CLI provider; defaults to yours."
+            "enum": ["claude-code", "codex-cli", "gemini-cli", "grok-cli"],
+            "description": "Optional CLI provider; one of this chat's agents (chatSubagents). Defaults to yours when it is one of them, else the first."
           },
           "model": {
             "type": "string",
-            "description": "Optional model id; defaults to yours for your own provider and to the provider's default for another."
+            "description": "Optional model id; defaults to the agent's model for this chat, then to yours for your own provider, then to the provider's default."
           },
           "reasoningEffort": {
             "type": "string",
@@ -113,14 +113,49 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     },
   },
   {
-    // The main session's own: only it starts an Accord (docs/main-session.md).
+    // The main session's own, only while its compaction right is allow
+    // (Settings → General → New chats → Compact without asking): it compacts
+    // another member as User would with `@x /compact` (docs/main-session.md).
+    name: APP_CHAT_COMPACT_PARTICIPANT_TOOL,
+    policyOrder: 50,
+    effect: "app-managed",
+    capability: "participants.compact",
+    desktop: {
+      "title": "Compact Another Member's Context",
+      "description": "Compact another member's context, as User would with `@handle /compact <instructions>`: its CLI replaces the older part of its conversation with a summary that keeps what instructions name. User is not asked; the chat shows a line when it is done. Returns once the compaction is queued (status started): a request you give that member afterwards runs after the compaction, so do not wait or poll for it. Refused for yourself (use app_chat_request_compaction), for a member that is working or waiting, and for one that has not worked in this chat yet.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "The member's handle (with or without @)."
+          },
+          "instructions": {
+            "type": "string",
+            "description": "What the summary must keep for the work that member does next: its task and User's decisions, files and branch, what is done and checked, open findings, the next step."
+          }
+        },
+        "required": ["target", "instructions"]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    // The main session's own, and every member's while the User's "Any agent
+    // can start an Accord" is on (docs/main-session.md).
     name: APP_CHAT_START_ACCORD_TOOL,
     policyOrder: 49,
     effect: "app-managed",
     capability: "accord.start",
     desktop: {
       "title": "Start an Accord",
-      "description": "Start an Accord: the facilitator runs the /accord skill with the named members on the subject until they agree on one resolution. The launch is posted in the chat as yours. The facilitator defaults to you; it may ask the named members without asking User, never with broader rights than yours. Returns at once; the Accord's progress shows in the chat.",
+      "description": "Start an Accord: the facilitator runs the /accord skill with the named members on the subject until they agree on one resolution. The launch is posted in the chat as yours. The facilitator defaults to you; it may ask the named members as far as you may ask them yourself (without asking User when you may), never with broader rights than yours. Returns at once; the Accord's progress shows in the chat.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

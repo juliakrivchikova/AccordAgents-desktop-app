@@ -52,7 +52,11 @@ export function chatInlineTranscriptBlocks(parts: ChatInlineTranscriptPart[]): C
   return blocks;
 }
 
-function chatActivityStandsAlone(event: ChatAgentActivityEvent): boolean {
+/** A notice about the run itself rather than a step of the member's (a
+ *  stalled provider, a re-sign-in, a background task running or finished):
+ *  shown as its own row where it came, never folded into a running reply's
+ *  one live step line (the User, 2026-11-27). */
+export function chatActivityStandsAlone(event: Pick<ChatAgentActivityEvent, "kind" | "status">): boolean {
   return event.kind === "status" || (event.kind === "approval" && event.status === "failed");
 }
 
@@ -165,30 +169,46 @@ export function chatInlineTranscriptParts(
   activityEvents: ChatAgentActivityEvent[],
   segment?: ChatTranscriptSegment
 ): ChatInlineTranscriptPart[] {
+  const { normalized, spans } = chatInlineTranscriptSpans(content, activityEvents, segment);
+  return spans.map((span) => span.kind === "text" ? { kind: "text", text: normalized.slice(span.from, span.to) } : span);
+}
+
+export type ChatInlineTranscriptSpan =
+  | { kind: "text"; from: number; to: number }
+  | { kind: "activity"; event: ChatAgentActivityEvent };
+
+/** The streamed text and the activity in the order they came, each text
+ *  part as where it sits in the text (its line ends made "\n"). */
+export function chatInlineTranscriptSpans(
+  content: string,
+  activityEvents: ChatAgentActivityEvent[],
+  segment?: ChatTranscriptSegment
+): { normalized: string; spans: ChatInlineTranscriptSpan[] } {
   const normalized = content.replace(/\r\n/g, "\n");
+  const fences = codeFenceRanges(normalized);
   // An event keeps its own object when its place does not move, so a row
   // drawn from it is not drawn again on every streamed update.
   const events = (segment ? chatActivityEventsForSegment(activityEvents, segment) : activityEvents).map((event) => {
-    const afterContentLength = snapActivityOffset(normalized, activityEventOffset(event, normalized.length));
+    const afterContentLength = outsideCodeFence(fences, snapActivityOffset(normalized, activityEventOffset(event, normalized.length)));
     return event.afterContentLength === afterContentLength ? event : { ...event, afterContentLength };
   }).sort((left, right) => {
     const offsetDelta = activityEventOffset(left, normalized.length) - activityEventOffset(right, normalized.length);
     return offsetDelta || left.sequence - right.sequence;
   });
-  const parts: ChatInlineTranscriptPart[] = [];
+  const spans: ChatInlineTranscriptSpan[] = [];
   let cursor = 0;
   for (const event of events) {
     const offset = activityEventOffset(event, normalized.length);
     if (offset > cursor) {
-      parts.push({ kind: "text", text: normalized.slice(cursor, offset) });
+      spans.push({ kind: "text", from: cursor, to: offset });
     }
-    parts.push({ kind: "activity", event });
+    spans.push({ kind: "activity", event });
     cursor = Math.max(cursor, offset);
   }
   if (cursor < normalized.length) {
-    parts.push({ kind: "text", text: normalized.slice(cursor) });
+    spans.push({ kind: "text", from: cursor, to: normalized.length });
   }
-  return parts;
+  return { normalized, spans };
 }
 
 function transcriptNotices(options: { truncated?: boolean; omittedActivityEventCount?: number }): string[] {
@@ -209,6 +229,44 @@ function normalizeComparableText(value: string): string {
 
 function activityEventOffset(event: ChatAgentActivityEvent, contentLength: number): number {
   return Math.max(0, Math.min(event.afterContentLength ?? 0, contentLength));
+}
+
+/** Where the text's fenced code blocks are, each from the start of its
+ *  opening fence line to the end of its closing one (or the end of the text,
+ *  while it is still open). */
+function codeFenceRanges(content: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  if (!content.includes("```") && !content.includes("~~~")) {
+    return ranges;
+  }
+  let open: { start: number; fence: string } | undefined;
+  let lineStart = 0;
+  while (lineStart <= content.length) {
+    const newline = content.indexOf("\n", lineStart);
+    const lineEnd = newline < 0 ? content.length : newline;
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(content.slice(lineStart, lineEnd))?.[1];
+    if (fence && !open) {
+      open = { start: lineStart, fence };
+    } else if (fence && open && fence[0] === open.fence[0] && fence.length >= open.fence.length
+      && !content.slice(lineStart, lineEnd).trim().slice(fence.length).trim()) {
+      ranges.push([open.start, lineEnd]);
+      open = undefined;
+    }
+    if (newline < 0) break;
+    lineStart = newline + 1;
+  }
+  if (open) ranges.push([open.start, content.length]);
+  return ranges;
+}
+
+/** A step made inside a code block is placed after the block, so the block
+ *  is never cut in two (its two halves would draw as broken code). */
+function outsideCodeFence(ranges: ReadonlyArray<[number, number]>, offset: number): number {
+  for (const [start, end] of ranges) {
+    if (offset > start && offset < end) return end;
+    if (start >= offset) break;
+  }
+  return offset;
 }
 
 function snapActivityOffset(content: string, offset: number): number {

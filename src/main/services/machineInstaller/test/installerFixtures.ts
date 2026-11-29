@@ -89,7 +89,7 @@ export interface Harness {
   progress: MachineInstallSnapshot[];
   logged: Array<Record<string, unknown>>;
   syncedUp: string[];
-  doctorCalls: Array<{ call: string; workerRoot?: string; options?: { requiredProviderKinds?: string[]; profileHome?: string } }>;
+  doctorCalls: Array<{ call: string; workerRoot?: string; options?: { requiredProviderKinds?: string[]; signedInByKey?: string[]; profileHome?: string } }>;
   waitedVersion: () => string | undefined;
 }
 

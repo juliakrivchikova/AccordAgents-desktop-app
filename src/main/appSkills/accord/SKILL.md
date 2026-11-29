@@ -20,6 +20,14 @@ participant. Not for an ordinary answer, a normal review, a "double-check", or a
 "what do you think". When unsure whether User wants multiple participants, ask
 first.
 
+**An Accord is started with the app's tool, not run ad hoc.** If you have the
+`app_chat_start_accord` tool and this turn was not started by an Accord launch
+(the app-written message `@<you> /accord` with `Subject:` and `Selected accord
+members:`), do not run this skill now: call `app_chat_start_accord` with the
+members and the subject, then end the turn. The app posts the Accord's card in
+the chat, as User's Accord button does, and your Accord turn starts from that
+launch; the app refuses a draft collection created outside it.
+
 ## Core Rules — independent drafts first; approval = current signatures
 
 Before anyone sees another participant's proposal, every Accord author must submit
@@ -81,9 +89,10 @@ never skip independent draft submission.
    Each participant must save and submit one proposal whose only explicit reader
    is you. Keep the default `resumeRequester: true`: the call returns at once
    and their replies come back in a fresh turn. Do not wait for their replies:
-   go straight to Step 5 in this same turn. A turn can hold only one open request,
-   so with more than four participants request the first four now and the rest
-   when their replies bring you back.
+   go straight to Step 5 in this same turn. One call asks at most four
+   participants, so with more than four make a second call for the rest in this
+   same turn (a turn may make up to four calls); each call's replies come back
+   in a fresh turn of their own.
 5. **Submit your facilitator draft in the same turn.** As soon as the request
    call returns, whatever its status, formulate your own concrete independent
    resolution while the participants write theirs.

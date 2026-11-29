@@ -1,7 +1,7 @@
 import path from "node:path";
 import type {
   AgentContextUsage, AgentDetectionRequest, AgentHealth, ChatProviderKind, CliProviderHost, ClaudeChromeSetting, ConversationKind,
-  GitDiffMode, ParticipantConfig, ProviderModelCatalog
+  GitDiffMode, ParticipantConfig, PlanUsageProvider, PlanUsageSnapshot, ProviderModelCatalog
 } from "../../shared/types";
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import { spawnCommand } from "./command";
@@ -13,7 +13,7 @@ import type { ClaudePermissionMode } from "./cliAgents/claude/permissionModes";
 import {
   CLAUDE_MODEL_PROBE_DIR, type ClaudeModelProbeExpectSpawn, type ClaudeModelProbePtySpawn
 } from "./cliAgents/models/claudeModelProbe";
-import type { CliAgentCompactResult, CliAgentDebugLogger, CliAgentRunnerOptions, CliAgentRunOptions } from "./cliAgents/types";
+import type { ClaudeSendNowOutcome, CliAgentCompactResult, CliAgentDebugLogger, CliAgentRunnerOptions, CliAgentRunOptions } from "./cliAgents/types";
 import { createCliModules, type CliModules } from "./cliAgents/modules";
 
 export { CLAUDE_PERMISSION_MODE_TIMEOUT_MS } from "./cliAgents/claude/claudeRuns";
@@ -26,7 +26,7 @@ export { withCliStartModel, parseAgyModelList, agyModelsInvocation } from "./cli
 export { antigravityExpectProgram, antigravityInteractiveGoalAtPrompt, antigravityInteractivePermissionPrompt } from "./cliAgents/gemini/goalTerminal";
 export { resolveCodexCompactTimeoutMs } from "./cliAgents/codex/appServer/appServerTurns";
 export { isForkSourceMissingError, forkCopyNotMade } from "./cliAgents/runs/forkSource";
-export type { CliAgentImageInput, CliAgentTurnImages, CliAgentRunOptions, NativeGoalRun, CliAgentOutputKind, CliAgentOutputEvent, CliAgentOutputCallback, CliAgentSessionIdCallback, CliAgentCodexServerRequest, CliAgentCodexServerRequestCallback, CliAgentWarmOptions, CliAgentBackgroundTask, CliAgentReplyOrigin, CliAgentReplyStart, CliAgentSelfResumedTurn, CliAgentRoleOptions, CliAgentAppMcpOptions, CliAgentAppMcpClientStatus, CliAgentCompactResult } from "./cliAgents/types";
+export type { CliAgentImageInput, CliAgentTurnImages, CliAgentRunOptions, NativeGoalRun, CliAgentOutputKind, CliAgentOutputEvent, CliAgentOutputCallback, CliAgentSessionIdCallback, CliAgentCodexServerRequest, CliAgentCodexServerRequestCallback, CliAgentWarmOptions, CliAgentBackgroundTask, CliAgentReplyOrigin, CliAgentReplyStart, CliAgentSelfResumedTurn, CliAgentRoleOptions, CliAgentAppMcpOptions, CliAgentAppMcpClientStatus, CliAgentCompactResult, ClaudeSendNowOutcome } from "./cliAgents/types";
 export { type ClaudePermissionMode, ClaudeControlError, isClaudeAutoModeRefusal, isClaudePermissionMode, CLAUDE_PERMISSION_MODE_LABELS, claudePermissionModeRank, claudeCodePermissionMode } from "./cliAgents/claude/permissionModes";
 export { ClaudeFolderNotTrustedError, parseClaudeModelPickerOutput, claudeModelProbeEnv, resolveClaudeModelProbeCwd, probeClaudeModelsInFolder, runClaudeModelProbeWithExpect, runClaudeModelProbeInPty } from "./cliAgents/models/claudeModelProbe";
 export { parseClaudeInitializeModels, claudeAppliedSettings, ClaudeModelListTimeoutError, runClaudeModelListProbe } from "./cliAgents/models/claudeModelList";
@@ -38,7 +38,7 @@ export class CliAgentRunner {
 
   constructor(
     debugLogs?: CliAgentDebugLogger,
-    manualReadinessEnvironment?: () => Promise<{ env: NodeJS.ProcessEnv }>,
+    manualReadinessEnvironment?: () => Promise<{ env: NodeJS.ProcessEnv; version?: string }>,
     codexExecutableOrOptions: string | CliAgentRunnerOptions = "codex",
     claudeModelProbePtySpawn?: ClaudeModelProbePtySpawn,
     claudeModelProbeExpectSpawn: ClaudeModelProbeExpectSpawn = spawnCommand
@@ -139,15 +139,20 @@ export class CliAgentRunner {
     return this.modules.warmAgents.shutdownWarmAgents();
   }
 
-  /** A changed agent environment: resident processes holding no work close
-   * now. A process still answering, queued for, or carrying background work
-   * keeps running with the values it started with, as a running dedicated CLI
-   * does, and keeps taking its member's messages meanwhile
-   * (withBusyMemberEnvironment); its key carries the environment version, so
-   * the member's first turn once it is idle replaces it, and otherwise its idle
-   * timer retires it. Nothing is fenced: turns keep starting meanwhile. */
-  retireIdleWarmAgents(reason: string): Promise<void> {
-    return this.modules.warmAgents.retireIdleWarmAgents(reason);
+  /** The environment members get changed (Settings → Environment saved, or
+   * a machine's settings imported). A member process started with other
+   * values closes once it holds no work, so the member's next message resumes
+   * its session in a new process with the new values (WarmEnvironment). A
+   * turn in progress finishes on the process it started on. Nothing is
+   * fenced: turns keep starting meanwhile. */
+  environmentChanged(): Promise<void> {
+    return this.modules.warmAgents.environmentChanged();
+  }
+
+  /** The environment changes told so far: read before a turn reads the
+   *  environment, and given with it as `agentEnvGeneration`. */
+  environmentGeneration(): number {
+    return this.modules.warmAgents.environment.currentGeneration();
   }
 
   /** Archive/delete closes resident processes, while leaving provider session
@@ -227,6 +232,12 @@ export class CliAgentRunner {
     return this.modules.warmAgents.memberClaudeControl(conversationId, participantId, request, timeoutMs, signal);
   }
 
+  /** Send now on the member's live Claude Code process, as the CLI's own
+   *  send-now; `unsupported` when it cannot (the caller stops the reply). */
+  memberClaudeSendNow(conversationId: string, participantId: string, waitingRunId?: string, runningRunId?: string): Promise<ClaudeSendNowOutcome> {
+    return this.modules.warmAgents.memberClaudeSendNow(conversationId, participantId, waitingRunId, runningRunId);
+  }
+
   /** Where this device's Claude Code keeps its members' sessions (the
    *  environment members get decides it: CLAUDE_CONFIG_DIR on a machine). */
   claudeProjectsDirectory(): Promise<string> {
@@ -242,6 +253,24 @@ export class CliAgentRunner {
    *  pick it up with their next turn once their process is idle. */
   setClaudeChromeEnabledByDefault(enabled: boolean): Promise<ClaudeChromeSetting> {
     return this.modules.claudeSettings.setClaudeChromeEnabledByDefault(enabled);
+  }
+
+  /** The plan usage of this device's CLI accounts, as their CLIs last
+   *  reported it (cliAgents/usage/planUsage.ts). */
+  planUsage(): PlanUsageSnapshot[] {
+    return this.modules.planUsage.list();
+  }
+
+  /** Told every change of planUsage(). Reads happen only while someone listens. */
+  onPlanUsageChanged(listener: (snapshots: PlanUsageSnapshot[]) => void): () => void {
+    return this.modules.planUsage.onChanged(listener);
+  }
+
+  /** Reads one CLI's account again (a card opened, Refresh): not twice at
+   *  once, and not again within a minute (ten seconds for Refresh). */
+  async refreshPlanUsage(provider: PlanUsageProvider, force = false): Promise<PlanUsageSnapshot[]> {
+    await this.modules.planUsage.refresh(provider, force);
+    return this.modules.planUsage.list();
   }
 
   /** Retire every warm process of one member, e.g. when the credential it was

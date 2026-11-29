@@ -5,10 +5,11 @@ import { AwsInstanceDiskService } from "../../services/awsInstanceDisk";
 import { ipcMain } from "electron";
 import type {
   AwsDiskChosenWork, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, ConnectAwsWorkerRequest,
-  AwsWorkerStartRequest, AwsDiskCleanCategory, SetAwsAutoStopRequest
+  AwsWorkerStartRequest, AwsDiskCleanCategory, SetAwsAutoStopRequest, CloudCliKind
 } from "../../../shared/types";
+import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 import { isMachineInstallTerminalPhase } from "../../../shared/machineInstall";
-import { enabledCloudProviders } from "../../services/cloudRunDoctor";
+import { enabledCloudProviders, providersSignedInByKey } from "../../services/cloudRunDoctor";
 import { inspectCloudMachine, machineListResult, testCloudRunWorker, withCloudRunWorker } from "../machineRequests";
 import { DESKTOP_LINK_STARTUP_GRACE_MS } from "../usageSignals";
 import { sendToMainWindow } from "../windowState";
@@ -26,12 +27,14 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
     try {
       const settings = await desktopApp.settingsService.getPublicSettings();
       const managedAws = !request && settings.cloudRuns.mode === "aws";
+      const signedInByKey = providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables());
       // A provider the User has not signed in yet is offered, not an error:
       // only its members cannot run in the cloud until then.
       return await withCloudRunWorker(desktopApp, request, (worker) => desktopApp.cloudRunDoctorService.diagnose(worker, {
         requirePersistentStorage: managedAws,
         requiredProviderKinds: enabledCloudProviders(settings.providers),
-        signIn: "optional"
+        signIn: "optional",
+        signedInByKey
       }), "inspect");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -39,16 +42,18 @@ export function registerCloudRunsIpc(desktopApp: DesktopApp): void {
     }
   });
 
-  ipcMain.handle("cloud-runs:setup-worker", (_event, request?: CloudRunWorkerSettings, options?: { signIn?: "codex-cli" | "claude-code" | "none" }) =>
+  ipcMain.handle("cloud-runs:setup-worker", (_event, request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }) =>
     desktopApp.cloudRunSetupSession.run(request, async publish => {
       const settings = await desktopApp.settingsService.getPublicSettings();
       const managedAws = !request && settings.cloudRuns.mode === "aws";
       // Sign in… on one provider signs in that one; Install or Fix signs in
       // nobody; the others stay as they are.
-      const signIn = options?.signIn === "codex-cli" || options?.signIn === "claude-code" ? options.signIn : undefined;
+      const signIn = isCloudCliKind(options?.signIn) ? options.signIn : undefined;
+      const signedInByKey = providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables());
       return withCloudRunWorker(desktopApp, request, worker => desktopApp.cloudRunDoctorService.setup(worker, publish, {
         requirePersistentStorage: managedAws,
         requiredProviderKinds: enabledCloudProviders(settings.providers),
+        signedInByKey,
         ...(signIn ? { signIn: "optional" as const, offerSignIn: [signIn] }
           : options?.signIn === "none" ? { signIn: "optional" as const, offerSignIn: [] } : {})
       }), "setup");

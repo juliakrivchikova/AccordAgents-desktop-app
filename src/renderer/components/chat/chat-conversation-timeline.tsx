@@ -27,6 +27,7 @@ import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import { ChatThinkingRowItem } from "./chat-streaming";
 import { ChatSessionsTimelineRow, type ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
 import { unmeasuredRowClip } from "./chat-timeline-row-clip";
+import { isScrollKey } from "./chat-timeline-follow";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
 
 type ThreadSummaryMap = Map<string, ChatThreadSummary>;
@@ -58,6 +59,7 @@ export function ChatConversationTimeline(props: {
   onScroll: () => void;
   onScrollIntent: () => void;
   onStopRun?: (runId: string) => void;
+  onSendNow?: (runId: string, waitingRunId?: string) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
   onDismissTurnFinishedNote?: (messageId: string) => void;
   participantStatusById: ReadonlyMap<string, ChatParticipantRosterStatus>;
@@ -92,6 +94,12 @@ export function ChatConversationTimeline(props: {
         }
       }}
       onScroll={props.onScroll}
+      // A drag with the button held (selecting text past the edge) scrolls too.
+      onPointerMove={(event) => {
+        if (event.buttons !== 0) {
+          props.onScrollIntent();
+        }
+      }}
       onTouchMove={props.onScrollIntent}
       onWheel={props.onScrollIntent}
     >
@@ -160,6 +168,7 @@ export function ChatConversationTimeline(props: {
                     onDismissTurnFinishedNote: props.onDismissTurnFinishedNote,
                     onCompactParticipant: props.onCompactParticipant,
                     onStopRun: props.onStopRun,
+                    onSendNow: props.onSendNow,
                     onRespondToAppToolApproval: props.onRespondToAppToolApproval
                   }}
                 />
@@ -183,16 +192,6 @@ export function ChatConversationTimeline(props: {
       </div>
     </div>
   );
-}
-
-function isScrollKey(key: string): boolean {
-  return key === "ArrowDown" ||
-    key === "ArrowUp" ||
-    key === "End" ||
-    key === "Home" ||
-    key === "PageDown" ||
-    key === "PageUp" ||
-    key === " ";
 }
 
 function ChatTimelineMessageRow(props: {

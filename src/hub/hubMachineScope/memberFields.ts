@@ -2,6 +2,7 @@ import { chatParticipantRequestPermissionExceeds } from "../../shared/agentPermi
 import { APP_TOOL_PERMISSION_TOOL } from "../../shared/appMcpToolContracts";
 import { isClaudePlanApprovalRequest } from "../../shared/claudePlanApproval";
 import type { HubUserApproval } from "../../shared/hubOps";
+import type { HubMemberRules } from "../../shared/hubProtocol";
 import type { ChatAppToolApproval, ChatParticipant, Conversation } from "../../shared/types";
 import { withRequestRight } from "./askRights";
 import { accordNaming } from "./grants";
@@ -11,12 +12,12 @@ import type { Approved, Update } from "./types";
 // --- its own members ----------------------------------------------------------
 
 /** A member a machine adds without what only the computer writes: a
- *  session handed over and a forked main session's origin; `removed` names
- *  the fields it brought. */
+ *  session handed over, a forked main session's origin and an imported
+ *  one's; `removed` names the fields it brought. */
 export function withoutComputerOnlyFields(member: ChatParticipant): { member: ChatParticipant; removed: string[] } {
-  const removed = (["sessionHandoff", "forkOrigin"] as const).filter((field) => field in member);
+  const removed = (["sessionHandoff", "forkOrigin", "importOrigin"] as const).filter((field) => field in member);
   if (removed.length === 0) return { member, removed };
-  const { sessionHandoff: _handoff, forkOrigin: _origin, ...rest } = member;
+  const { sessionHandoff: _handoff, forkOrigin: _origin, importOrigin: _imported, ...rest } = member;
   return { member: rest, removed };
 }
 
@@ -80,10 +81,17 @@ export function latestPlanAnswersOnly(approved: Approved[], approvals: HubUserAp
 /** A member that runs elsewhere, as the server has it; given leave to ask
  *  other members when `/accord` names it (and only that, as far as it
  *  gives). */
-export function keepElsewhere(conversation: Conversation, next: ChatParticipant, current: ChatParticipant, used: ReadonlySet<string>, noted: Set<string>): ChatParticipant {
+export function keepElsewhere(
+  conversation: Conversation,
+  next: ChatParticipant,
+  current: ChatParticipant,
+  used: ReadonlySet<string>,
+  noted: Set<string>,
+  rules?: Pick<HubMemberRules, "accordFromAnySession">
+): ChatParticipant {
   const had = requestRight(current);
   if (!chatParticipantRequestPermissionExceeds(requestRight(next), had)) return current;
-  const accord = accordNaming(conversation, current, used);
+  const accord = accordNaming(conversation, current, used, rules);
   if (!accord) return current;
   const allowed = lowerRight(requestRight(next), accord.cap);
   if (rank(allowed) <= rank(had)) return current;

@@ -79,7 +79,7 @@ export function normalizeAwsWorkerOperation(value: unknown): AwsWorkerOperationS
     return undefined;
   }
   // The page reads the steps as they are: anything else is dropped.
-  const stepIds = new Set(["instance", "tools", "sign-in-codex", "sign-in-claude", "program"]);
+  const stepIds = new Set(["instance", "tools", "sign-in-codex", "sign-in-claude", "sign-in-grok", "program"]);
   const stepStates = new Set(["pending", "current", "done", "skipped", "failed"]);
   const setupSteps = Array.isArray(record.setupSteps) ? record.setupSteps.filter((step): step is AwsSetupStep => Boolean(step)
     && typeof step === "object" && stepIds.has(step.id) && stepStates.has(step.state)

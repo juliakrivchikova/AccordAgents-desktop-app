@@ -1,8 +1,9 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import { chatSubagentProvidersOf } from "../../../shared/subagentProviders";
 
 import type { DockedAccord } from "../../../shared/accordProgress";
 import { memberSessionMessages } from "../../../shared/mainSession";
-import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
+import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsOwnRequestWaitLabel, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
 import { sessionsActivityRow } from "../../../shared/sessionsActivity";
 import type {
   AgentContextUsage,
@@ -24,12 +25,13 @@ import { chatRoleLabel, participantProviderLabel } from "./chat-mention-director
 import type { ChatMessageItem } from "./chat-message-item";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
 import { isWaitingReply, waitingMessages } from "../../../shared/waitingMessages";
-import { isChatMessageHiddenInChat } from "./chat-thread-data";
+import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 import { composerSendNow } from "./chat-waiting-message";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
 import { useMachineList } from "./use-cli-start-defaults";
 import { useMemberModelSummary, type MemberModelSummary } from "./use-member-model-summary";
+import { WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 
 type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
 
@@ -38,7 +40,7 @@ type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
  *  come from. */
 export type ChatPanelMessageContext = Pick<ChatMessageItemProps,
   | "activityDisclosure" | "conversationId" | "participantStatusById" | "busy" | "onApproveMentions"
-  | "onRejectMentions" | "onRespondToChoice" | "onToggleReaction" | "onDismissTurnFinishedNote" | "onStopRun">
+  | "onRejectMentions" | "onRespondToChoice" | "onToggleReaction" | "onDismissTurnFinishedNote" | "onStopRun" | "onSendNow">
   & Required<Pick<ChatMessageItemProps,
     "participants" | "submittingChoiceIds" | "submittingApprovalIds" | "onCompactParticipant" | "onRespondToAppToolApproval">> & {
   settings: AppSettings;
@@ -98,6 +100,9 @@ export function ChatSessionsRightPanel(props: {
   /** The chat's latest Accord (open, else the newest closed one). */
   latestAccord?: DockedAccord;
   onOpenAccord: (launchId: string) => void;
+  /** The chat has too few for an Accord: the Agents list, opened from the
+   *  Accord button, says so above its Add. */
+  accordNeedsAgent?: boolean;
   conversation: Conversation;
   participants: ChatParticipant[];
   participantStatusById: ReadonlyMap<string, ChatParticipantRosterStatus>;
@@ -108,6 +113,11 @@ export function ChatSessionsRightPanel(props: {
   onLoadOlderMessages: () => void;
   onSendToMember: (request: ChatMemberSendRequest) => Promise<boolean>;
   onStopRuns?: (runIds: readonly string[]) => void;
+  /** The User's Stop of a member waiting on its own requests in a task: the
+   *  task ends as she stopped it, on the device that wrote it. */
+  onStopWaitingTask?: (participantId: string) => void;
+  /** Members whose Stop of such a task is on its way. */
+  stoppingWaits?: ReadonlySet<string>;
   /** A member's … actions (Restart, Fork to new chat, Remove from chat) in
    *  its session's header. */
   renderMemberSettings?: (participantId: string) => ReactNode;
@@ -123,7 +133,7 @@ export function ChatSessionsRightPanel(props: {
   const former = memberId && !participant ? sessions.formerRows.find((row) => row.member.id === memberId) : undefined;
   const messages = useMemo(
     () => memberId
-      ? memberSessionMessages(conversation.messages, memberId, sessions.index).filter((message) => !isChatMessageHiddenInChat(conversation, message) && !isWaitingReply(message))
+      ? memberSessionMessages(conversation.messages, memberId, sessions.index).filter((message) => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message))
       : [],
     [conversation.messages, memberId, sessions.index]
   );
@@ -167,9 +177,16 @@ export function ChatSessionsRightPanel(props: {
   if (panel?.kind === "members") {
     return (
       <ChatMembersPanel
+        key={conversation.id}
         accord={props.latestAccord}
         onOpenAccord={props.onOpenAccord}
         rows={sessions.memberRows}
+        subagents={{
+          defaults: settings.subagentDefaults,
+          thread: chatSubagentProvidersOf(conversation.metadata),
+          main: props.participants.find((member) => member.id === conversation.metadata.mainSessionParticipantId),
+          ...(panel.addAgent !== undefined ? { add: { key: panel.addAgent, ...(props.accordNeedsAgent ? { forAccord: true } : {}) } } : {})
+        }}
         formerRows={sessions.formerRows}
         activity={sessions.activity}
         runIdsByParticipantId={props.runIdsByParticipantId}
@@ -181,6 +198,9 @@ export function ChatSessionsRightPanel(props: {
         taskResult={taskResult}
         onOpenMember={rightPanel.openMember}
         onStopRuns={props.onStopRuns}
+        ownRequestWaits={sessions.ownRequestWaits}
+        onStopWaitingTask={props.onStopWaitingTask}
+        stoppingWaits={props.stoppingWaits}
         onClose={rightPanel.close}
       />
     );
@@ -191,22 +211,26 @@ export function ChatSessionsRightPanel(props: {
   const task = sessions.tasksByMember.get(memberId)?.item;
   const status = former
     ? former.status
-    : sessionsMemberStatus(props.participantStatusById.get(memberId), task, sessions.activity.finishedAt.get(memberId), sessions.waitingForUser.has(memberId));
-  return (
+    : sessionsMemberStatus(props.participantStatusById.get(memberId), task, sessions.activity.finishedAt.get(memberId), sessions.waitingForUser.has(memberId),
+      sessions.ownRequestWaits.has(memberId));
+  const ownWait = participant && status === "waiting" ? sessions.ownRequestWaits.get(memberId) : undefined;
+  // Whom its task waits for is said when that is why it waits: a card of its
+  // for the User (or its roster's pending) says "Waiting for you" first.
+  const waitsForUser = sessions.waitingForUser.has(memberId) || props.participantStatusById.get(memberId) === "pending";
+  const sessionPanel = (detail: string): JSX.Element => (
     <ChatMemberSessionPanel
       key={memberId}
       member={participant
         ? { id: participant.id, kind: participant.kind, hostLabel: participant.hostLabel }
         : { id: memberId, ...(former?.member.kind ? { kind: former.member.kind } : {}) }}
       title={sessions.memberTitle(memberId)}
-      detail={participant ? <MemberSessionDetail member={participant} detail={memberDetail(participant)} /> : SESSIONS_REMOVED_MEMBER_DETAIL}
+      detail={detail}
       readOnly={!participant}
       settings={participant ? props.renderMemberSettings?.(participant.id) : undefined}
       chip={participant ? props.renderMemberChip?.(participant.id) : undefined}
       focus={panel?.kind === "member" ? panel.focus : undefined}
       mainSessionId={sessions.mainSessionId}
       status={status}
-      runningSince={sessions.activity.runningSince.get(memberId) ?? task?.createdAt}
       runIds={props.runIdsByParticipantId.get(memberId) ?? []}
       messages={messages}
       messageProps={(message) => panelMessageProps(messageContext, message)}
@@ -221,18 +245,36 @@ export function ChatSessionsRightPanel(props: {
       onDraftChange={(value) => rightPanel.setMemberDraft(memberId, value)}
       onSend={props.onSendToMember}
       onStopRuns={props.onStopRuns}
+      {...(ownWait && props.onStopWaitingTask && !props.stoppingWaits?.has(memberId)
+        ? { onStopWaiting: () => props.onStopWaitingTask?.(memberId) } : {})}
+      {...(ownWait && (props.stoppingWaits?.has(memberId) || !waitsForUser)
+        ? { statusLabel: props.stoppingWaits?.has(memberId) ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : {})}
       waiting={waiting}
-      sendNow={composerSendNow(conversation.messages, memberId, messageContext.onStopRun)}
+      sendNow={composerSendNow(conversation.messages, memberId, messageContext.onSendNow)}
       onBack={rightPanel.openMembers}
       onClose={rightPanel.close}
     />
   );
+  // One element for a member and for one just removed: its open session
+  // stays mounted (where she reads, its unfolded tasks) as it leaves.
+  return (
+    <MemberSessionDetail key={memberId} member={participant} kind={participant?.kind ?? former?.member.kind ?? "claude-code"} detail={memberDetail}>
+      {sessionPanel}
+    </MemberSessionDetail>
+  );
 }
 
-/** The line under a member's title in its session's header: its CLI, the
- *  model by its name in the CLI's list and its effort, as its row's card. */
-function MemberSessionDetail(props: { member: ChatParticipant; detail: ChatAgentDetail }): JSX.Element {
+/** A member's CLI, the model by its name in the CLI's list and its effort,
+ *  as its row's card says them, worked out once for its session's header
+ *  (its title's hover card and the heading's hidden text). */
+function MemberSessionDetail(props: {
+  member: ChatParticipant | undefined;
+  /** Its CLI, read for a removed member too, as hooks are always called. */
+  kind: ChatParticipant["kind"];
+  detail: (member: ChatParticipant) => ChatAgentDetail;
+  children: (detail: string) => JSX.Element;
+}): JSX.Element {
   const machines = useMachineList();
-  const model = useMemberModelSummary(props.member, machines);
-  return <>{props.detail(model)}</>;
+  const model = useMemberModelSummary(props.member ?? { kind: props.kind }, machines);
+  return props.children(props.member ? props.detail(props.member)(model) : SESSIONS_REMOVED_MEMBER_DETAIL);
 }

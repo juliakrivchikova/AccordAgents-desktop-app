@@ -141,6 +141,7 @@ function sameTimelineEntryContent(left, right) {
     Boolean(left.accordLaunchByMainSession) === Boolean(right.accordLaunchByMainSession) &&
     (left.workedMs || 0) === (right.workedMs || 0) &&
     Boolean(left.turnContinues) === Boolean(right.turnContinues) &&
+    JSON.stringify(left.requestAnswer || null) === JSON.stringify(right.requestAnswer || null) &&
     Boolean(left.stopped) === Boolean(right.stopped) &&
     // A running reply's steps, and what its Worked for opens to.
     activitySignature(left) === activitySignature(right) &&
@@ -250,7 +251,9 @@ export function putTimelineEntryDeduped(entry, options) {
         // reconnect.
         if (current.status !== "pending") return 0;
         if (isScaffoldingEntry(entry) && !isPlaceholderTimelineContent(current.content)) {
-          entry = { ...entry, content: current.content };
+          // With what that text is: where the run stands (its step), not
+          // words of the reply, drawn on its live line only.
+          entry = { ...entry, content: current.content, ...(current.liveStatus ? { liveStatus: true } : {}) };
         }
         // Live progress does not repeat the snapshot's visual thread metadata.
         entry = { ...entry, createdAt: current.createdAt, threadRootId: entry.threadRootId || current.threadRootId };
@@ -310,10 +313,18 @@ export function putTimelineEntryDeduped(entry, options) {
           ...(stored.accordLaunchByMainSession && !entry.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
           ...(typeof stored.workedMs === "number" && typeof entry.workedMs !== "number" && !entry.turnContinues ? { workedMs: stored.workedMs } : {}),
           ...(stored.turnContinues && !entry.turnContinues ? { turnContinues: true } : {}),
+          // Nor one without the reply's mark (live progress carries none).
+          ...(stored.requestAnswer && !entry.requestAnswer ? { requestAnswer: stored.requestAnswer } : {}),
           // Nor one without the reply's steps (a live copy from a server
           // before it carried them).
           ...(Array.isArray(stored.activity) && !Array.isArray(entry.activity)
-            ? { activity: stored.activity, ...(stored.activityMore ? { activityMore: stored.activityMore } : {}) } : {})
+            ? {
+              activity: stored.activity, ...(stored.activityMore ? { activityMore: stored.activityMore } : {}),
+              ...(stored.activitySteps ? { activitySteps: stored.activitySteps } : {}), ...(stored.activityLiveSummary ? { activityLiveSummary: stored.activityLiveSummary } : {}),
+              // (Its pieces are for the text they were made for: a row holding
+              // other text draws without them, liveSteps.js liveOrderOf.)
+              ...(stored.activityOrder && !entry.activityOrder ? { activityOrder: stored.activityOrder } : {})
+            } : {})
         };
         // Nor one that holds fewer of the reply's posts (a live copy from a
         // server before it carried them, a page read before the newest

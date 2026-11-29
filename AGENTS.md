@@ -70,52 +70,31 @@ In AccordAgents Chat, use the repo-local `/electron-desktop-qa` skill for this w
 
 If live desktop inspection cannot be completed after following that workflow, stop and ask the user how to proceed instead of silently substituting a browser/Vite check. Offer concrete options, such as relaunching Electron with the debug port, using a renderer mock/browser fixture as a limited fallback, or skipping visual verification.
 
-## MANDATORY: a change is done only after end-to-end QA and review
+## Verifying changes
 
-**When the User asks for a change, it is not done until it has been verified
-end to end through the real surface the User touches, and reviewed with the gstack
-`/review` skill.** Both, every time. Not only before a merge, and not only for
-a pull request — a commit straight to a branch, a deploy, or a report that it
-builds and the tests pass is an unfinished change without them. This holds for
-a one-line fix, for a change whose author reported passing tests, for a change
-you wrote yourself, and for every participant, local or in the cloud.
+Every change is verified end to end and reviewed by its own author before it is
+handed over, merged or pushed, small ones included: a one-line fix, a CSS or copy
+tweak, a config value, a rename. Neither step is left to a reviewer, a QA member
+or whoever releases, and no commit trailer or note hands it on (the User,
+2026-11-29). The `implement-change` skill lists the steps.
 
-Route every such request through the `implement-change` skill. There is no
-threshold below which it is skipped: a CSS tweak, a copy change, a config
-value and a rename all go through it, and so does the second and third attempt
-at the same defect. "It is one line", "it is only CSS", "I can see it is right
-by reading it" and "the User is waiting" are not reasons — the first three have
-each shipped broken work here, and the fourth is a trade the User gets to make,
-not one to make silently by skipping the step.
+- **End to end** means through the real surface the User touches: the running
+  Electron app for desktop behavior, the installed PWA against the real desktop
+  and server for phone behavior, a real machine for a cloud member's behavior.
+  Check the whole affected path, including the cancellation, archive, restart,
+  failure and other-device cases it touches. A unit test, a headless measurement
+  or a mocked event is supporting evidence, never the proof. When the real check
+  is genuinely impossible, say so plainly and name what is missing; never call a
+  weaker check verified.
+- **Review** is the author's own CLI review of the whole diff: Claude Code
+  `/code-review`, Codex `/review`. Not the gstack `/review`, and no other provider
+  unless the User asks. Fix what it finds that is real, then check the fix again.
+- When a change grows a payload, check its size on representative data and the
+  limits at its destination.
 
-End to end means the real thing: the running Electron app for desktop
-behavior, the installed PWA on the phone for phone behavior, against the real
-services involved. A unit test, a headless-browser measurement or a mocked
-event is supporting evidence, never the proof. When the real check is
-genuinely impossible, say so plainly and name what is missing — never
-substitute a weaker check and call it verified.
-
-That is not hypothetical. On 2026-08-31 a phone-app fix went through tests, a
-Chromium measurement and a deploy with neither step run; it shipped a second
-defect straight to the User's phone, and the User found it.
-
-Reading the author's summary and grepping the diff for the parts you decided
-were risky is not a review. That is exactly what was done to PR #17 on
-2026-08-21: the security surface was checked and passed, while the change
-quietly attached a full conversation snapshot to a payload that goes to SQLite
-as a command-line argument. On the User's real chat that argument is megabytes
-and the write fails; it failed 1696 times in one morning, on every message she
-sent, and nobody noticed until she said the app felt slow. The author's
-end-to-end verification was real but ran on a small conversation, so the size
-never showed.
-
-Two questions the review must answer out loud, because that defect would have
-been caught by either:
-
-- **How large does this get on the User's actual data?** This chat, thousands of
-  messages, is the case that matters — not a fixture.
-- **Where does this data end up?** A payload that grows is fine until something
-  downstream has a limit: an argument list, a request body, a column, a screen.
+Report which checks ran, what they showed and any gaps. A change without both is
+not done: it does not go into `beta` or `main`, and whoever releases sends it
+back to its author (the `release-beta` skill).
 
 ## Commit & Pull Request Guidelines
 

@@ -3,6 +3,7 @@ import { app } from "electron";
 import { machineSigningKey } from "../../shared/machineLink";
 import { MachineInstallerService } from "../services/machineInstaller";
 import { MachinePowerHandoffService } from "../services/machinePowerHandoff";
+import { providersSignedInByKey } from "../services/cloudRunDoctor";
 import { isMachineAutoUpgradeOperation, isMachineRecoveryOperation } from "../../shared/machineInstall";
 import { SET_UP_SERVER_FOR_MACHINES, createMachine, machineRuntimePayload, requireMachineLink } from "./machines";
 import { sendToMainWindow } from "./windowState";
@@ -71,6 +72,7 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
       if (!await desktopApp.settingsService.getHubConfig()) throw new Error(SET_UP_SERVER_FOR_MACHINES);
     },
     install: (request, progress) => desktopApp.machineInstallerService.install(request, progress),
+    signedInByKey: async () => providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables()),
     awaitActiveInstall: async (machineId) => { await desktopApp.machineInstallerService.activeOperation(machineId)?.catch(() => undefined); },
     isConnected: (machineId) => Boolean(desktopApp.machineLinkService?.isMachineConnected(machineId)),
     waitForConnected: async (machineId, timeoutMs) => Boolean(await desktopApp.machineLinkService?.waitForConnected(machineId, timeoutMs)),
@@ -90,7 +92,7 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
         runtimePath: `${record.installRoot}/current/accordagents-machine.cjs`,
         userDataDir: record.userDataDir,
         capabilityPath: `${record.installRoot}/current/maintenance-v1`
-      } };
+      }, signedInByKey: providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables()) };
       progress({ message: "Checking the provider on your cloud machine…" });
       let report = await desktopApp.cloudRunDoctorService.diagnose(scopedWorker, options);
       if (!report.ok) report = await desktopApp.cloudRunDoctorService.setup(scopedWorker, progress, options);

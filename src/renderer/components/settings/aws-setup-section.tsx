@@ -7,9 +7,11 @@ import { AwsSignInDialog, type AwsSignInRequest } from "./aws-sign-in-dialog";
 import { publishAwsAttention } from "./use-aws-attention";
 import { cleanError } from "./aws-shared";
 import { Delayed } from "@/components/ui/delayed";
+import type { CloudCliKind } from "../../../shared/types";
+import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 
 type Fix = "sign-in" | "install" | "fix";
-interface SetupItem { key: string; label: string; ok: boolean; required: boolean; detail: string; fix?: Fix; provider?: "codex-cli" | "claude-code" }
+interface SetupItem { key: string; label: string; ok: boolean; required: boolean; detail: string; fix?: Fix; provider?: CloudCliKind }
 
 const TOOLS: Record<string, { label: string; missing: string }> = {
   "gh": { label: "GitHub CLI", missing: "Missing: agents cannot open pull requests." },
@@ -35,7 +37,7 @@ export function setupItems(checks: CloudRunWorkerCheck[]): SetupItem[] {
   const add = (item: SetupItem): void => { items.push(item); };
   const connect = byId.get("connect");
   if (connect) add({ key: "connect", label: "Connection to the instance", ok: connect.status === "pass", required: connect.status === "fail", detail: connect.status === "pass" ? "Reached from this computer." : connect.detail ?? "Not reachable." });
-  for (const [cli, auth, label, provider] of [["claude", "claude-auth", "Claude Code", "claude-code"], ["codex", "codex-auth", "Codex", "codex-cli"]] as const) {
+  for (const [cli, auth, label, provider] of [["claude", "claude-auth", "Claude Code", "claude-code"], ["codex", "codex-auth", "Codex", "codex-cli"], ["grok", "grok-auth", "Grok", "grok-cli"]] as const) {
     const installed = byId.get(cli);
     const signedIn = byId.get(auth);
     if (!installed && !signedIn) continue;
@@ -48,7 +50,7 @@ export function setupItems(checks: CloudRunWorkerCheck[]): SetupItem[] {
     }
   }
   for (const check of checks) {
-    if (["connect", "claude", "claude-auth", "codex", "codex-auth"].includes(check.id)) continue;
+    if (["connect", "claude", "claude-auth", "codex", "codex-auth", "grok", "grok-auth"].includes(check.id)) continue;
     const ok = check.status === "pass";
     const tool = TOOLS[check.id];
     if (tool) { add({ key: check.id, label: tool.label, ok, required: check.status === "fail", detail: ok ? "Installed." : tool.missing, fix: !ok && check.fixable ? "install" : undefined }); continue; }
@@ -73,7 +75,7 @@ export function AwsSetupSection(props: { running: boolean; instanceId?: string; 
   const [error, setError] = useState<string>();
   const [setupRunning, setSetupRunning] = useState(false);
   const [progress, setProgress] = useState<CloudRunWorkerSetupProgress>();
-  const [signIn, setSignIn] = useState<{ provider: "codex-cli" | "claude-code"; open: boolean }>();
+  const [signIn, setSignIn] = useState<{ provider: CloudCliKind; open: boolean }>();
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -103,14 +105,14 @@ export function AwsSetupSection(props: { running: boolean; instanceId?: string; 
       const finished = next.stage === "complete" || next.stage === "error";
       setSetupRunning(!finished);
       setProgress(finished ? undefined : next);
-      if (next.authUrl && !finished) setSignIn({ provider: next.authProvider === "claude-code" ? "claude-code" : "codex-cli", open: true });
+      if (next.authUrl && !finished) setSignIn({ provider: isCloudCliKind(next.authProvider) ? next.authProvider : "codex-cli", open: true });
     };
     const off = window.consensus.onCloudRunSetupProgress((next) => { if (mounted.current) apply(next); });
     void window.consensus.getCloudRunSetupProgress?.().then((next) => { if (next && mounted.current) apply(next); }).catch(() => undefined);
     return off;
   }, []);
 
-  const runSetup = async (provider?: "codex-cli" | "claude-code"): Promise<void> => {
+  const runSetup = async (provider?: CloudCliKind): Promise<void> => {
     setSetupRunning(true);
     setError(undefined);
     if (provider) setSignIn({ provider, open: true });

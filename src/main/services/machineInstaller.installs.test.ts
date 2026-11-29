@@ -107,6 +107,16 @@ test("the chosen provider must be installed and signed in on the machine itself"
   assert.equal(h.uploads.length, 0);
 });
 
+test("a Grok machine with XAI_API_KEY among the members' variables is not asked for Grok's sign-in", async () => {
+  const h = harness();
+  await h.service.install({ machineId: "m1", operationId: "op-grok-key", target: TARGET, requiredProvider: "grok-cli", signedInByKey: ["grok-cli"] });
+  assert.ok(h.doctorCalls.length > 0);
+  for (const call of h.doctorCalls) {
+    assert.deepEqual(call.options?.requiredProviderKinds, ["grok-cli"]);
+    assert.deepEqual(call.options?.signedInByKey, ["grok-cli"]);
+  }
+});
+
 test("installing the program alone asks for no provider sign-in", async () => {
   const h = harness();
   await h.service.install({ machineId: "m1", operationId: "op-no-provider", target: TARGET });

@@ -77,13 +77,14 @@ export function normalizeCompactInstructions(value: string | undefined): string 
 
 export function normalizeSelfCompactionRequest(value: unknown): ChatSelfCompactionRequest {
   const record = value && typeof value === "object" && !Array.isArray(value)
-    ? value as { instructions?: unknown }
+    ? value as { instructions?: unknown; workDone?: unknown }
     : {};
   return {
     type: "self_compaction",
     instructions: normalizeCompactInstructions(
       typeof record.instructions === "string" ? record.instructions : undefined
-    )
+    ),
+    ...(record.workDone === true ? { workDone: true } : {})
   };
 }
 
@@ -191,7 +192,13 @@ export function pendingCompactionCard(conversation: Conversation, participantId:
     approval.requesterParticipantId === participantId && approval.resumeContext && runIdBase(approval.resumeContext.runId) === runIdBase(runId));
 }
 
-export function compactSuccessMessage(handle: string, instructions: string | undefined): string {
+export function compactSuccessMessage(handle: string, instructions: string | undefined, requestedByHandle?: string): string {
+  // The main session compacted it (app_chat_compact_participant): the User
+  // did not, so the line says who and what it kept.
+  if (requestedByHandle) {
+    const focus = instructions ? firstTextLine(instructions, 300) : "";
+    return `@${requestedByHandle} compacted @${handle} context${focus ? `. Focus: ${focus}` : "."}`;
+  }
   if (!instructions) {
     return `Compacted @${handle} context.`;
   }
@@ -210,10 +217,11 @@ export function compactRequestParticipant(conversation: Conversation, request: C
 }
 
 export function compactMessageMetadata(
-  request: Pick<CompactChatParticipantRequest, "threadId" | "parentMessageId" | "chatThreadRootId" | "runId" | "triggeredBy" | "instructions">,
-  participantId: string,
+  request: Pick<CompactChatParticipantRequest, "threadId" | "parentMessageId" | "chatThreadRootId" | "runId" | "triggeredBy" | "instructions" | "requestedByParticipantId">,
+  participant: Pick<ChatParticipant, "id" | "kind">,
   outcome: "completed" | "failed" | "no-active-session"
 ): ChatMessageMetadata {
+  const requestedBy = request.requestedByParticipantId?.trim();
   return {
     threadId: request.threadId?.trim() || undefined,
     parentMessageId: request.parentMessageId?.trim() || undefined,
@@ -221,9 +229,11 @@ export function compactMessageMetadata(
     runId: request.runId?.trim() || undefined,
     compaction: {
       triggeredBy: request.triggeredBy === "agent" ? "agent" : "user",
-      participantId,
+      participantId: participant.id,
       outcome,
-      instructionsProvided: Boolean(request.instructions?.trim())
+      instructionsProvided: Boolean(request.instructions?.trim()),
+      cli: participant.kind,
+      ...(requestedBy ? { requestedByParticipantId: requestedBy } : {})
     }
   };
 }

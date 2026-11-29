@@ -18,8 +18,19 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  before is given them once in its next message. 24: a message's app notes
  *  and whatever someone other than User wrote stand in blocks carrying the
  *  message's nonce, and the instructions say only text outside them is
- *  User's (buildPromptParts). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 24;
+ *  User's (buildPromptParts). 25: User's preferences go into the shared
+ *  memory as well as the CLI's own (MEMBER_MEMORY_INSTRUCTIONS). 26: a
+ *  member starts an Accord with app_chat_start_accord when it has the tool
+ *  (Settings → General → "Any agent can start an Accord"), else asks the main
+ *  session (mainSessionMemberRules). 27: a note about one project is
+ *  never global; another project's is filed under it with `project`, and
+ *  a global note of the member's project is moved there; who
+ *  merges or releases work updates the status notes of all it ships;
+ *  knowledge goes to the repository, then this memory first (a CLI's own
+ *  memory stays as the CLI keeps it);
+ *  a session starts with every note its member sees
+ *  (MEMBER_MEMORY_INSTRUCTIONS, memoryIndex). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 27;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
@@ -77,7 +88,7 @@ export function refreshExistingSessionForParticipant(
     // change shape (its messages no longer repeat them; the fallback marks
     // it again if the CLI still refuses).
     roleRuntime: isKnownRoleRuntime(existing.roleRuntime) &&
-      !(existing.roleRuntime === "prompt-fallback" && participantKind !== "gemini-cli" && existing.runtimeConfigVersion !== runtimeConfigVersion)
+      !(existing.roleRuntime === "prompt-fallback" && participantKind !== "gemini-cli" && participantKind !== "grok-cli" && existing.runtimeConfigVersion !== runtimeConfigVersion)
       ? existing.roleRuntime
       : preferredRoleRuntimeForKind(participantKind),
     participantKind,
@@ -123,6 +134,10 @@ function preferredRoleRuntimeForKind(kind: ChatProviderKind): ChatRoleRuntime {
   // Antigravity print mode has no native role/agent registration; roles are
   // delivered through the prompt on the session's first turn.
   if (kind === "gemini-cli") {
+    return "prompt-fallback";
+  }
+  // Grok Build's `--rules` does not reach `grok agent` (1.0.92): the same.
+  if (kind === "grok-cli") {
     return "prompt-fallback";
   }
   return "codex-developer-instructions";
@@ -261,7 +276,12 @@ export function manageRolesParticipantsResolutionForRole(
 /** A Claude Code member takes the User's new messages while it works (see
  *  reserveParticipantTurn), wherever it runs. A native goal runs in a process
  *  of its own on the member's session, so it stays exclusive. */
-export function participantTurnMode(participant: ChatParticipant, triggerMessage: ChatMessage): "exclusive" | "shared" {
+export function participantTurnMode(participant: ChatParticipant, triggerMessage: ChatMessage, mainSessionId?: string): "exclusive" | "shared" {
+  // A request asked with `deliver: "now"` goes into a Claude Code member's
+  // live CLI as a message typed there mid-turn does (TurnQueue `live`).
+  if (participant.kind === "claude-code" && deliversNow(triggerMessage, participant.id, mainSessionId)) {
+    return "shared";
+  }
   // Only the User's own messages: a request from another member, a resume
   // after an approval or a continuation is not something the User types
   // into the CLI, and it still waits for the member's running turn.
@@ -269,4 +289,32 @@ export function participantTurnMode(participant: ChatParticipant, triggerMessage
     return "exclusive";
   }
   return triggerMessage.metadata?.nativeCommand?.name === "goal" ? "exclusive" : "shared";
+}
+
+/** A member request asked with `deliver: "now"` (app_chat_request_participants):
+ *  the member takes it at once, even in the middle of a turn. */
+export function deliversNow(triggerMessage: ChatMessage, participantId: string, mainSessionId?: string): boolean {
+  const batch = triggerMessage.metadata?.participantRequest;
+  // Only the chat's main session delivers now, checked again where the turn
+  // runs (a copy from another device included): by who wrote the request,
+  // which the User's server vouches for, not only by what it says.
+  if (mainSessionId !== undefined && (batch?.requesterParticipantId !== mainSessionId ||
+    triggerMessage.role !== "participant" || triggerMessage.participantId !== mainSessionId)) return false;
+  // Only its first turn: a turn the same request starts later (an approval's
+  // resume) comes after the reply it already has.
+  return batch?.items.some((item) => item.targetParticipantId === participantId && item.deliver === "now" && !item.replyMessageId) === true;
+}
+
+/** How a busy member takes a message delivered now, as its dedicated CLI
+ *  takes one typed mid-turn: Claude Code into its running turn (its queue
+ *  hands it to the running step at the next tool result, and its send-now
+ *  makes that happen now); Codex steers its running turn with it (Enter
+ *  mid-turn in its CLI, `turn/steer`); a CLI that cannot take a message in
+ *  the middle of a turn (Antigravity runs a process per turn) has the turn
+ *  cut as Stop cuts it, and goes on with the message at once in the same
+ *  session. */
+export type DeliveryWay = "into-running-turn" | "interrupt-and-restart";
+
+export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind">): DeliveryWay {
+  return participant.kind === "claude-code" || participant.kind === "codex-cli" ? "into-running-turn" : "interrupt-and-restart";
 }

@@ -17,7 +17,7 @@ export class ChatDeletion {
   private onConversationDeleted?: (conversation: Pick<Conversation, "id" | "metadata">) => Promise<unknown>;
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "promptSuggestions" | "runCancel" | "serverLink" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "promptSuggestions" | "requestSettling" | "runCancel" | "serverLink" | "store">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
 
@@ -43,6 +43,7 @@ export class ChatDeletion {
       }
       await this.deps.cliRunner.closeConversationSessions(conversation.id);
       this.deletedConversationIds.add(conversation.id);
+      this.chat.requestSettling.forgetChat(conversation.id);
       this.chat.promptSuggestions.suggestions.forgetConversation(conversation.id);
       this.chat.store.snapshotRowStates.delete(conversation.id);
       this.chat.store.lastSavedSnapshots.delete(conversation.id);
@@ -162,6 +163,7 @@ export class ChatDeletion {
     // The caller stored the tombstone first. Fence every mutation and future
     // admission before cancelling existing work; retain the fence on failure.
     this.deletedConversationIds.add(conversationId);
+    this.chat.requestSettling.forgetChat(conversationId);
     this.chat.store.snapshotRowStates.delete(conversationId);
     this.chat.store.lastSavedSnapshots.delete(conversationId);
     for (const [runId, meta] of this.chat.activeRuns.chatRunMeta) {

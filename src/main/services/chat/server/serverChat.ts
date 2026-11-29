@@ -26,8 +26,8 @@ export class ServerChat {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "autoWatch" | "deletion" | "host" | "list" | "memberMoves" | "members" | "queuedRosterChanges" | "replicatedChats"
-      | "serverCardMirrors" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store"
+      | "autoWatch" | "deletion" | "host" | "list" | "memberMoves" | "members" | "queuedRosterChanges" | "replicatedChats" | "requestSettling"
+      | "serverCardMirrors" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store" | "unsentAlertCards"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
@@ -59,6 +59,7 @@ export class ServerChat {
       for (const turn of read.turns) markServerTurn(server, turn);
       await this.chat.store.saveConversation(server, { emitChanges: false });
       for (const turn of read.turns) this.chat.serverTurns.noteServerTurn(turn);
+      this.noteServerAlertCards(conversationId, server.messages);
       return;
     }
     await this.chat.store.withChatMutation(existing, async () => {
@@ -94,6 +95,15 @@ export class ServerChat {
       await this.chat.store.saveConversation(existing, { emitChanges: false });
     });
     for (const turn of read.turns) this.chat.serverTurns.noteServerTurn(turn);
+    this.noteServerAlertCards(conversationId, server.messages);
+  }
+
+  /** The server's alert cards now stored here: what this device kept for
+   *  them (an alert it could not raise yet, one she answered here) settles. */
+  private noteServerAlertCards(conversationId: string, messages: ChatMessage[]): void {
+    for (const message of messages) {
+      if (message.metadata?.urgentAlert) this.chat.unsentAlertCards.serverMessageArrived(conversationId, message);
+    }
   }
 
   /** Applies what the server accepted (from any device, this one included),
@@ -110,6 +120,9 @@ export class ServerChat {
     }
     for (const entry of entries) {
       for (const turn of turnsOfEffect(entry.effect)) this.chat.serverTurns.noteServerTurn(turn);
+      if ((entry.effect.kind === "message.create" || entry.effect.kind === "message.update") && entry.effect.message.metadata?.urgentAlert) {
+        this.chat.unsentAlertCards.serverMessageArrived(entry.conversationId, entry.effect.message);
+      }
     }
     this.chat.serverCards.noteServerCardEntries(entries);
   }
@@ -122,10 +135,15 @@ export class ServerChat {
       return;
     }
     if (await this.deps.storage.conversationTombstones().isDeleted(conversationId)) return;
-    // Moved to the server by the computer that held it: that computer has it
-    // already; any other device reads it again.
-    if (entries.some((entry) => entry.effect.kind === "chat.import" && entry.deviceId !== me)) {
-      await this.reloadChatFromServer(conversationId);
+    // Brought to the server whole (`chat.import`: the one-time move, or a chat
+    // imported from a CLI thread): read again once, when its last page is
+    // there, by every device; the computer that wrote it too, for the place
+    // the server gave its messages (without it a new message would sort
+    // above the whole history), as the move reads every chat after it.
+    if (entries.some((entry) => entry.effect.kind === "chat.import")) {
+      if (entries.some((entry) => entry.effect.kind === "chat.import" && entry.effect.last)) {
+        await this.reloadChatFromServer(conversationId);
+      }
       return;
     }
     let conversation = await this.deps.storage.getConversation(conversationId);
@@ -192,8 +210,16 @@ export class ServerChat {
     // A member this device runs that the chat no longer has (removed on any
     // device) ends its process here, as a local member's does.
     this.chat.members.retireRemovedMembers(conversationId, dropped);
-    // An archived chat closes its members' sessions, wherever it was archived.
-    if (archivedNow) await this.deps.cliRunner.closeConversationSessions(conversationId).catch(() => undefined);
+    // Archived on another device: what runs here stops as Stop all stops it,
+    // and its members' sessions close (RequestSettling).
+    if (archivedNow) this.chat.requestSettling.chatArchived(conversationId);
+    // The User's Stop, on another device, of a member waiting in a task this
+    // device wrote: the task ends here.
+    for (const entry of entries) {
+      if (entry.effect.kind === "request.stop") {
+        void this.chat.requestSettling.stopWaitingTask(conversationId, entry.effect.requestMessageId, entry.effect.participantId, true).catch(() => undefined);
+      }
+    }
     // Switched to the sessions view on another device: its members with
     // rights from the classic view go into their CLI's own mode.
     if (entries.some((entry) => entry.deviceId !== me && entry.effect.kind === "conversation.update" && entry.effect.metadata?.chatView === "sessions")) {
@@ -311,6 +337,7 @@ export class ServerChat {
         return;
       case "conversation.delete":
       case "chat.import":
+      case "request.stop":
         return;
     }
   }

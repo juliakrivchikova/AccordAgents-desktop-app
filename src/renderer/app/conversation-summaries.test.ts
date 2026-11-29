@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { ChatMessage, Conversation, ConversationSummary, ConversationUpdate } from "../../shared/types";
-import { RECENT_CHAT_LIMIT, pinnedChatSummaries, recentChatSummaries, upsertConversationSummary, withPinnedState } from "./conversation-summaries";
+import { RECENT_CHAT_LIMIT, buildProjectSessionGroups, pinnedChatSummaries, recentChatSummaries, upsertConversationSummary, withPinnedState } from "./conversation-summaries";
+import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
 
 // The chat list row shows work while a run of this device is in the chat, and
 // also while a member's reply has not ended anywhere — a machine member's turn
@@ -62,14 +63,28 @@ test("Pinned lists pinned chats in the order they were pinned, never an archived
   assert.deepEqual(pinnedChatSummaries(summaries).map((summary) => summary.id), ["early-pin", "late-pin"]);
 });
 
-test("Recents lists the newest chats of every project, pinned ones included, at most twenty", () => {
+test("Projects keep their places and list their most recently active chats first", () => {
+  const at = (day: number): string => `2026-11-${String(day).padStart(2, "0")}T10:00:00.000Z`;
+  const summaries = [
+    listed("a-new", at(5), { repoPath: "/a", createdAt: at(4) }),
+    listed("a-old", at(20), { repoPath: "/a", createdAt: at(1) }),
+    listed("b-first", at(25), { repoPath: "/b", createdAt: at(2), archived: true }),
+    listed("b-working", at(26), { repoPath: "/b", createdAt: at(10) }),
+    listed("c-new-project", at(3), { repoPath: "/c", createdAt: at(3) })
+  ];
+  const groups = buildProjectSessionGroups(summaries);
+  assert.deepEqual(groups.map((group) => group.repoPath), ["/a", "/b", "/c"], "by first appearance, the archived chat still holding /b's place");
+  assert.deepEqual(groups[0]!.sessions.map((summary) => summary.id), ["a-old", "a-new"], "an older chat with newer activity comes first");
+});
+
+test("Recents lists the newest chats of every project, pinned ones included, at most ten", () => {
   const summaries = Array.from({ length: 25 }, (_, index) =>
     listed(`chat-${index}`, new Date(Date.parse("2026-11-01T00:00:00.000Z") + index * 60_000).toISOString(), {
       repoPath: index % 2 ? "/a" : "/b", ...(index === 24 ? { pinned: true, pinnedAt: "2026-11-15T00:00:00.000Z" } : {}), ...(index === 23 ? { archived: true } : {})
     }));
   const recents = recentChatSummaries(summaries);
-  assert.equal(RECENT_CHAT_LIMIT, 20);
-  assert.equal(recents.length, 20);
+  assert.equal(RECENT_CHAT_LIMIT, 10);
+  assert.equal(recents.length, 10);
   assert.deepEqual(recents.slice(0, 3).map((summary) => summary.id), ["chat-24", "chat-22", "chat-21"], "newest first, pinned too, archived never");
 });
 
@@ -93,3 +108,11 @@ test("a chat's pin state is taken without its other fields, and a full update ca
   assert.equal(upsertConversationSummary([], answered)[0].waitingChoice, undefined);
 });
 
+
+test("a live update names the provider of the chat's main session, as the stored list does", () => {
+  const member = (id: string, kind: string, roleConfigId: string) => ({ id, handle: id, kind, roleConfigId });
+  const kindOf = (metadata: Record<string, unknown>) => upsertConversationSummary([], chat([asked], metadata))[0]?.mainSessionKind;
+  // By role, not by position: the main session here runs on Antigravity, its member on Codex.
+  assert.equal(kindOf({ participants: [member("worker", "codex-cli", "engineer"), member("main", "gemini-cli", MAIN_SESSION_ROLE_ID)], mainSessionParticipantId: "main" }), "gemini-cli");
+  assert.equal(kindOf({ participants: [member("assistant", "codex-cli", "chat-assistant")] }), undefined, "a classic chat with its Assistant");
+});

@@ -25,7 +25,10 @@ const INTERNAL_MARKER_FILE = ".accordagents-generated.json";
 const INTERNAL_TMP_PREFIX = ".accordagents-tmp-";
 const USER_SKILL_HASH_VERSION = "user-skills-v1";
 const DEFAULT_LIMIT = 30;
-const MAX_LIMIT = 100;
+// The composer's slash menu asks for every skill of the target and filters
+// them itself (initials, group counts), so the cap must stay above any real set.
+export const USER_SKILL_SEARCH_MAX_LIMIT = 500;
+const MAX_LIMIT = USER_SKILL_SEARCH_MAX_LIMIT;
 const MAX_SKILL_FRONTMATTER_BYTES = 64 * 1024;
 
 export interface UserSkillRunContext {
@@ -461,7 +464,7 @@ export class UserSkillsService {
     // selectable when it exists for the target provider and (for repo-local skills) the repo is the
     // effective run root/cwd. Whether the provider natively invokes it is not asserted here — the
     // UI labels these as selected skills, not "proven invoked".
-    if (variant.providerKind !== "codex-cli" && variant.providerKind !== "claude-code" && variant.providerKind !== "gemini-cli") {
+    if (variant.providerKind !== "codex-cli" && variant.providerKind !== "claude-code" && variant.providerKind !== "gemini-cli" && variant.providerKind !== "grok-cli") {
       return "unsupported";
     }
     if (!context.target.hasClearTargets) {
@@ -734,7 +737,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isChatProviderKind(value: unknown): value is ChatProviderKind {
-  return value === "codex-cli" || value === "claude-code" || value === "gemini-cli";
+  return value === "codex-cli" || value === "claude-code" || value === "gemini-cli" || value === "grok-cli";
 }
 
 function isUserSkillScope(value: unknown): value is UserSkillScope {
@@ -746,7 +749,7 @@ function isCapabilityState(value: unknown): value is UserSkillCapabilityState {
 }
 
 function providerLabel(providerKind: ChatProviderKind): string {
-  return providerKind === "codex-cli" ? "Codex" : providerKind === "gemini-cli" ? "Gemini" : "Claude";
+  return providerKind === "codex-cli" ? "Codex" : providerKind === "gemini-cli" ? "Gemini" : providerKind === "grok-cli" ? "Grok" : "Claude";
 }
 
 function errorText(error: unknown): string {

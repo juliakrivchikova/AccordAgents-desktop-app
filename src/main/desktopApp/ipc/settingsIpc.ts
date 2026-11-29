@@ -1,7 +1,7 @@
 import { app, ipcMain } from "electron";
 import type {
   CliProviderHostUpdate, DeleteAgentEnvironmentVariableRequest, ChatBehaviorRuleConfigUpdate, ChatProviderKind,
-  NewChatDefaultsUpdate, ChatPromptContextSettings, ChatSavedPromptConfigUpdate, ChatParticipantConfigUpdate,
+  NewChatDefaultsUpdate, SubagentDefaultUpdate, ChatPromptContextSettings, ChatSavedPromptConfigUpdate, ChatParticipantConfigUpdate,
   ChatRoleConfigUpdate, ProviderKind, ProviderSettingsUpdate, SaveAgentEnvironmentVariableRequest
 } from "../../../shared/types";
 import { stopCrashReporting } from "../../services/crashReporting";
@@ -55,8 +55,8 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("settings:save-agent-environment-variable", async (_event, request: SaveAgentEnvironmentVariableRequest) => {
     const snapshot = await desktopApp.agentEnvironmentService.save(request);
     // Work in progress keeps running with the values it started with; each
-    // member gets the new ones once its process is idle (retireIdleWarmAgents).
-    await desktopApp.cliAgentRunner.retireIdleWarmAgents("environment-changed");
+    // member's process is replaced as soon as it holds no work.
+    await desktopApp.cliAgentRunner.environmentChanged();
     desktopApp.cliAgentRunner.invalidateAgentReadiness();
     return snapshot;
   });
@@ -80,7 +80,7 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("settings:delete-agent-environment-variable", async (_event, request: DeleteAgentEnvironmentVariableRequest) => {
     const snapshot = await desktopApp.agentEnvironmentService.delete(request);
-    await desktopApp.cliAgentRunner.retireIdleWarmAgents("environment-changed");
+    await desktopApp.cliAgentRunner.environmentChanged();
     desktopApp.cliAgentRunner.invalidateAgentReadiness();
     return snapshot;
   });
@@ -101,6 +101,8 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("settings:set-new-chat-defaults", (_event, update: NewChatDefaultsUpdate) =>
     desktopApp.settingsService.setNewChatDefaults(update));
+  ipcMain.handle("settings:set-subagent-default", (_event, update: SubagentDefaultUpdate) =>
+    desktopApp.settingsService.setSubagentDefault(update));
 
   ipcMain.handle("settings:save-chat-role", (_event, update: ChatRoleConfigUpdate) => desktopApp.settingsService.saveChatRoleConfig(update));
   ipcMain.handle("settings:archive-chat-role", (_event, id: string) => desktopApp.settingsService.archiveChatRoleConfig(id));
@@ -137,7 +139,7 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("settings:update-last-repo-path", (_event, repoPath: string) => desktopApp.settingsService.updateLastRepoPath(repoPath));
 
   ipcMain.handle("settings:list-provider-models", async (_event, kind: ProviderKind, hostId?: unknown) => {
-    if (kind === "codex-cli" || kind === "claude-code" || kind === "gemini-cli") {
+    if (kind === "codex-cli" || kind === "claude-code" || kind === "gemini-cli" || kind === "grok-cli") {
       // Only Antigravity lists other models on a key than on its sign-in.
       if (kind === "gemini-cli" && typeof hostId === "string" && hostId.trim()) {
         const secret = await desktopApp.settingsService.getCliProviderHostSecret(hostId);

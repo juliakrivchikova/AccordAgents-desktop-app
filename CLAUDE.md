@@ -77,7 +77,7 @@ Services in `src/main/services` (most are a facade file and a folder of parts):
 - `chat.ts` — The current product orchestration service for the `chat` conversation kind. Maintains per-participant CLI sessions (`ChatParticipantSession`) with persistent `sessionId`s so Codex/Claude resume context across turns. Mention approvals (`ChatPendingMention`) gate when an `@handle` triggers another agent. Chat sends ingest the user message synchronously, then fan out mentioned participants in the background. Each target run has its own `runId`/`AbortController`; `metadata.activeRunIds` is the active-run source of truth, with `metadata.running`/`metadata.runId` kept for compatibility. Concurrent chat writes must go through `withChatMutation`, which waits for queued saves and refreshes/merges storage before mutating. Do not emit `queueSnapshot` or call `saveConversation` directly from long-running chat-turn code. Same-participant turns serialize via `participantTurnQueues`, while different participants can run concurrently. `cancelRun(runId)` may abort multiple controllers because resume flows can share a run id, so active run bookkeeping is ref-counted.
 - `consensus.ts` — Legacy review/consensus and implementation-plan orchestration. It still backs stored non-chat conversations and remaining IPC paths, but it is not the current user-facing product surface. Be careful around `ConversationKind` branching because `general`, `code-review`, and `implementation-plan` data may still exist in storage or compatibility code.
 - `providers.ts` — HTTP providers (OpenAI, Anthropic, Gemini). Reads API keys from `SettingsService` at call time. Normalizes responses to a `ParticipantRunResult`.
-- `cliAgents.ts` — Runs `codex`, `claude`, and `agy` (Antigravity/Gemini) CLIs. Detects them via `which`, then spawns `codex exec` / `claude` with carefully constructed argv: `--sandbox read-only`, `--cd <repo>`, `--skip-git-repo-check` for non-repo or `chat` runs, `--ephemeral --ignore-rules` when no repo is selected. Resumes Codex sessions via `codex exec resume <sessionId>`. Output goes through a temp `--output-last-message` file; raw stdout is mostly progress JSON. Gemini runs use `agy --print --output-format json` (built by `geminiExec.ts`), resume via `--conversation <id>`, tail the per-run `--log-file` plus the Antigravity brain transcript for early session ids and live activity, and reach app MCP tools through the bundled `geminiMcpProxy.js` registered in `~/.gemini/config/mcp_config.json` (per-run URL/token via env).
+- `cliAgents.ts` — Runs `codex`, `claude`, and `agy` (Antigravity/Gemini) CLIs. Detects them via `which`, then spawns `codex exec` / `claude` with carefully constructed argv: `--sandbox read-only`, `--cd <repo>`, `--skip-git-repo-check` for non-repo or `chat` runs, `--ephemeral --ignore-rules` when no repo is selected. Resumes Codex sessions via `codex exec resume <sessionId>`. Output goes through a temp `--output-last-message` file; raw stdout is mostly progress JSON. Gemini runs use `agy --print --output-format json` (built by `geminiExec.ts`), resume via `--conversation <id>`, tail the per-run `--log-file` plus the Antigravity brain transcript for early session ids and live activity, and reach app MCP tools through the bundled `geminiMcpProxy.js` registered in `~/.gemini/config/mcp_config.json` (per-run URL/token via env). Grok Build runs as one live `grok agent stdio` process per member over ACP (`cliAgents/grok/`, T3 Code's approach): `grok agent` takes no permission flags, so its mode goes with the session (`_meta.yoloMode` Always-approve, `_meta.autoMode` Auto-review, `session/set_mode plan`), its `session/request_permission` and `_x.ai/exit_plan_mode` become approval cards with Grok's own choices, and what the member's rights allow (pre-authorized app tools, classic rights, deny rules) the app answers by itself when Grok asks.
 - `settings.ts` — Reads/writes JSON settings under Electron `userData`. API keys are encrypted with Electron `safeStorage`; `hasApiKey` is the only key-related field exposed to the renderer. Owns `chatRoleConfigs` (instruction templates), `chatBehaviorRules` (reusable per-participant rule snippets), and `chatParticipantConfigs` (handle/role/CLI bindings) used by `ChatService`. See `docs/chat-roles-and-participants.md` before changing chat role presets, behavior rules, participant configs, or runtime session behavior.
 - `storage.ts` — Persists conversations to a SQLite DB at `userData/accordagents.sqlite3`. **Storage shells out to the `sqlite3` CLI** (`runCommand("sqlite3", ...)`); there is no native binding. The schema stores conversation summaries/payloads in `conversations` and paginated message rows in `conversation_messages`. On startup `clearInterruptedRuns` clears `metadata.running`, `metadata.runId`, and `metadata.activeRunIds` state and appends an interrupted-run warning when needed, so a crash mid-run leaves a recoverable record.
 - `git.ts` — Wraps `git` for repo inspection and the various `GitDiffMode` values. `pasted` mode bypasses git entirely.
@@ -101,52 +101,31 @@ Conversations are append-mostly. Chat conversations store timeline messages plus
 - Strict TS everywhere; keep types explicit at IPC, service, and shared boundaries. Add new shapes to the subject's file in `src/shared/types/` rather than redefining them on either side of the bridge.
 - Do not commit provider API keys, local repo paths, generated logs, `node_modules`, or `dist`. Treat saved conversations and `debug-logs/` as sensitive — they contain prompts, diffs, and raw model responses.
 
-## MANDATORY: a change is done only after end-to-end QA and review
+## Verifying changes
 
-**When the User asks for a change, it is not done until it has been verified
-end to end through the real surface the User touches, and reviewed with the gstack
-`/review` skill.** Both, every time. Not only before a merge, and not only for
-a pull request — a commit straight to a branch, a deploy, or a report that it
-builds and the tests pass is an unfinished change without them. This holds for
-a one-line fix, for a change whose author reported passing tests, for a change
-you wrote yourself, and for every participant, local or in the cloud.
+Every change is verified end to end and reviewed by its own author before it is
+handed over, merged or pushed, small ones included: a one-line fix, a CSS or copy
+tweak, a config value, a rename. Neither step is left to a reviewer, a QA member
+or whoever releases, and no commit trailer or note hands it on (the User,
+2026-11-29). The `implement-change` skill lists the steps.
 
-Route every such request through the `implement-change` skill. There is no
-threshold below which it is skipped: a CSS tweak, a copy change, a config
-value and a rename all go through it, and so does the second and third attempt
-at the same defect. "It is one line", "it is only CSS", "I can see it is right
-by reading it" and "the User is waiting" are not reasons — the first three have
-each shipped broken work here, and the fourth is a trade the User gets to make,
-not one to make silently by skipping the step.
+- **End to end** means through the real surface the User touches: the running
+  Electron app for desktop behavior, the installed PWA against the real desktop
+  and server for phone behavior, a real machine for a cloud member's behavior.
+  Check the whole affected path, including the cancellation, archive, restart,
+  failure and other-device cases it touches. A unit test, a headless measurement
+  or a mocked event is supporting evidence, never the proof. When the real check
+  is genuinely impossible, say so plainly and name what is missing; never call a
+  weaker check verified.
+- **Review** is the author's own CLI review of the whole diff: Claude Code
+  `/code-review`, Codex `/review`. Not the gstack `/review`, and no other provider
+  unless the User asks. Fix what it finds that is real, then check the fix again.
+- When a change grows a payload, check its size on representative data and the
+  limits at its destination.
 
-End to end means the real thing: the running Electron app for desktop
-behavior, the installed PWA on the phone for phone behavior, against the real
-services involved. A unit test, a headless-browser measurement or a mocked
-event is supporting evidence, never the proof. When the real check is
-genuinely impossible, say so plainly and name what is missing — never
-substitute a weaker check and call it verified.
-
-That is not hypothetical. On 2026-08-31 a phone-app fix went through tests, a
-Chromium measurement and a deploy with neither step run; it shipped a second
-defect straight to the User's phone, and the User found it.
-
-Reading the author's summary and grepping the diff for the parts you decided
-were risky is not a review. That is exactly what was done to PR #17 on
-2026-08-21: the security surface was checked and passed, while the change
-quietly attached a full conversation snapshot to a payload that goes to SQLite
-as a command-line argument. On the User's real chat that argument is megabytes
-and the write fails; it failed 1696 times in one morning, on every message she
-sent, and nobody noticed until she said the app felt slow. The author's
-end-to-end verification was real but ran on a small conversation, so the size
-never showed.
-
-Two questions the review must answer out loud, because that defect would have
-been caught by either:
-
-- **How large does this get on the User's actual data?** This chat, thousands of
-  messages, is the case that matters — not a fixture.
-- **Where does this data end up?** A payload that grows is fine until something
-  downstream has a limit: an argument list, a request body, a column, a screen.
+Report which checks ran, what they showed and any gaps. A change without both is
+not done: it does not go into `beta` or `main`, and whoever releases sends it
+back to its author (the `release-beta` skill).
 
 ## The phone app is deployed separately
 
@@ -166,18 +145,7 @@ busts the phone's cache.
 When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
 
 Key routing rules:
-- Product ideas/brainstorming → invoke /office-hours
-- Strategy/scope → invoke /plan-ceo-review
-- Architecture → invoke /plan-eng-review
-- Design system/plan review → invoke /design-consultation or /plan-design-review
-- Full review pipeline → invoke /autoplan
+
 - Fix a reported defect → invoke /fix-with-e2e-repro (reproduce end-to-end first, prove the fix with the same reproduction)
 - Make a main-process change go live → invoke /restart-the-app (build, restart through launchd, verify the process actually came back)
-- Bugs/errors → invoke /investigate
-- QA/testing site behavior → invoke /qa or /qa-only
-- Code review/diff check → invoke /review
 - Writing, changing or reviewing renderer UI or React code → invoke /renderer-ui-code (and read `src/components/ui/AGENTS.md`)
-- Visual polish → invoke /design-review
-- Ship/deploy/PR → invoke /ship or /land-and-deploy
-- Save progress → invoke /context-save
-- Resume context → invoke /context-restore

@@ -18,7 +18,7 @@ import {
   clearFocusMark, focusedMessage, focusMessageRow, messageRowFor, openChatState, selectedConversationId
 } from "../chats/openChat.js";
 import { syncComposerStop } from "../composer/composerStop.js";
-import { membersSheetOpen, renderMembersButton, renderMembersSheetIfOpen, updateMembersSheetTargets } from "../members/membersSheet.js";
+import { membersSheetOpen, noteClassicOwnRequestWaits, renderMembersButton, renderMembersSheetIfOpen, updateMembersSheetTargets } from "../members/membersSheet.js";
 import { clearForPairingNote } from "../newChat/newChatOffer.js";
 import { OUTBOX_REFUSED } from "../outbox/hubOutbox.js";
 import { listOutboxEntries } from "../outbox/outboxStore.js";
@@ -31,7 +31,7 @@ import { enableMessageAlerts, pushEndpointRejected } from "../push/messageAlerts
 import { renderChatViewSwitch } from "../sessions/chatTitleMenu.js";
 import { sessionsMainRows, sessionsMemberSessionRows } from "../sessions/sessionsRows.js";
 import {
-  chatViewOf, openMemberSessionId, openMemberSessionMember, openSessionsTarget, sessionsMemberName, sessionsStateFor,
+  chatViewOf, openMemberSessionId, openMemberSessionMember, openSessionsTarget, ownRequestWaitsOfRows, sessionsMemberName, sessionsStateFor,
   sessionsStateState, setOpenMemberSessionId
 } from "../sessions/sessionsState.js";
 import { homeTab, showScreen } from "../shell/home.js";
@@ -233,7 +233,9 @@ export async function render(connectionStatus) {
   const visibleTimelineEntries = dedupeTimelineEntries(timelineEntries.filter(function (entry) {
     return !(entry.role === "you" && serverCopies.has(entry.messageId || entry.sourceId));
   }));
-  state.textContent = connectionStatusText(connectionStatus);
+  // An archived chat says so where its state is, as the desktop lists it
+  // under Archived; what the archive stopped is in its timeline.
+  state.textContent = activeChat && activeChat.archived === true ? "Archived" : connectionStatusText(connectionStatus);
   renderSendLogButton();
   let rows = messageEntries.map(function (entry) {
     const serverCopy = serverCopies.get(entry.eventId);
@@ -290,6 +292,7 @@ export async function render(connectionStatus) {
       ...(entry.accordLaunchMessageId ? { accordLaunchMessageId: entry.accordLaunchMessageId } : {}),
       ...(entry.accordLaunch ? { accordLaunch: entry.accordLaunch } : {}),
       ...(entry.accordClosed ? { accordClosed: entry.accordClosed } : {}),
+      ...(entry.compaction ? { compaction: entry.compaction } : {}),
       // The desktop publishes the in-progress row the moment it accepts the
       // message, before routing has picked anyone, and can only guess a
       // handle from an explicit @mention in the text. With no mention there
@@ -322,8 +325,12 @@ export async function render(connectionStatus) {
       ...(entry.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
       ...(typeof entry.workedMs === "number" ? { workedMs: entry.workedMs } : {}),
       ...(entry.turnContinues ? { turnContinues: true } : {}),
+      ...(entry.requestAnswer ? { requestAnswer: entry.requestAnswer } : {}),
       ...(Array.isArray(entry.activity) && entry.activity.length ? { activity: entry.activity } : {}),
       ...(entry.activityMore ? { activityMore: entry.activityMore } : {}),
+      ...(entry.activitySteps ? { activitySteps: entry.activitySteps } : {}),
+      ...(entry.activityLiveSummary && entry.status === "pending" ? { activityLiveSummary: entry.activityLiveSummary } : {}),
+      ...(entry.activityOrder && entry.status === "pending" ? { activityOrder: entry.activityOrder } : {}),
       ...(entry.liveStatus && entry.status === "pending" ? { liveStatus: true } : {}),
       // Waiting behind the member's turn before it: "Queued", and its
       // "Working for …" starts once its own turn does (startedAt), as on
@@ -390,6 +397,9 @@ export async function render(connectionStatus) {
   // The sessions view (docs/main-session.md): every message in its one
   // place, by the desktop's rules, worked out from the rows drawn.
   const sessions = sessionsStateFor(activeId, activeChat, rows);
+  // The classic view's members sheet, while it is open: who waits on its
+  // own requests, with Stop (the sessions view has its own).
+  if (!sessions && membersSheetOpen) noteClassicOwnRequestWaits(activeId, ownRequestWaitsOfRows(rows));
   // The chat's Accord still open, for the panel and the members icon's dot,
   // which are drawn between redraws too.
   if (sessions) sessions.openAccord = accordStillOpen(activeId, accordLinesState.renderAccordProgress.docked);
@@ -413,7 +423,8 @@ export async function render(connectionStatus) {
         status: "Done", content: "", createdAt: "", presentation: "sessions", accordScreen: accordScreen }]
       : sessionsMainRows(sessions);
   } else {
-    rows = groupRowsIntoThreads(rows, openThread).rows;
+    // A compaction's line is the sessions view's only, as on the desktop.
+    rows = groupRowsIntoThreads(rows.filter(function (row) { return !row.compaction; }), openThread).rows;
   }
   // A member that left the chat is read only: no composer under it.
   const readOnlyScreen = Boolean(sessionMember && sessionMember.former) || Boolean(accordScreen);

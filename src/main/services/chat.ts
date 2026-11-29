@@ -1,5 +1,6 @@
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import type { ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
+import type { ImportedThread } from "./chat/conversations/chatImports";
 import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
 import { randomUUID } from "node:crypto";
 import type { HubNewChatOptions } from "../../shared/hubProtocol";
@@ -9,7 +10,7 @@ import type { ChatCardAppliers } from "./chatCards";
 import type { HubOpOutcome } from "./hubOpsClient";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
 import type {
-  AgentContextUsage, AddChatParticipantRequest, ChatBackgroundTasksEvent, ChatImageAttachment, ChatMessage, ChatParticipant,
+  AgentContextUsage, AddChatParticipantRequest, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatImageAttachment, ChatMessage, ChatParticipant,
   ChatParticipantActivitySnapshot, ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
   ChatProviderKind, ChatRosterAvailableOptions, CompactChatParticipantRequest, RestartChatParticipantRequest, Conversation,
   ConversationSummary, ConversationUpdate, ChatPromptSuggestion, ChatPromptSuggestionsUpdate, CreateChatConversationRequest,
@@ -17,7 +18,7 @@ import type {
   SetChatArchivedRequest, SetChatPinnedRequest, SetChatViewRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
   StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest,
-  UpdateChatParticipantRuntimeRequest, RemoveChatParticipantRequest
+  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest
 } from "../../shared/types";
 import type { ArtifactNoteLinks } from "./artifactClient";
 import type { DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
@@ -45,6 +46,7 @@ import type { ChatScriptHost } from "./chat/tools/scheduledTasks";
 import type {
   ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback
 } from "./chat/types";
+import type { AccordCollectionOrigin } from "./chat/accord/chatAccord";
 import { createChatModules, type ChatModules } from "./chat/modules";
 
 export { REPLIES_REPAIRED_KEY } from "./chat/runs/interruptions";
@@ -59,6 +61,8 @@ export type { ChatParticipantRun } from "./chat/runs/activeRuns";
 /** The chats of the app, as the rest of it sees them. The work is done by the parts in ./chat. */
 export class ChatService {
   private readonly modules: ChatModules;
+  /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
+  readonly requestSettling: ChatModules["requestSettling"];
 
   constructor(
     storage: StorageService,
@@ -75,6 +79,7 @@ export class ChatService {
     ) => void
   ) {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
+    this.requestSettling = this.modules.requestSettling;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {
@@ -251,6 +256,12 @@ export class ChatService {
     return this.modules.creation.createConversation(request, signal, progress);
   }
 
+  /** A chat made from a CLI thread of the User's own, going on in that CLI
+   *  session (docs/design/cli-import/plan.md). */
+  importCliThread(thread: ImportedThread, folder?: string): Promise<Conversation> {
+    return this.modules.imports.createImportedConversation(thread, folder);
+  }
+
   /**
    * What the phone's New chat offers, as this computer's New chat screen
    * does (the User, 2026-10-29): its projects (the folders its chats are in,
@@ -330,6 +341,11 @@ export class ChatService {
 
   updateParticipantRuntime(request: UpdateChatParticipantRuntimeRequest, moved?: ParticipantMoveApplied): Promise<Conversation | undefined> {
     return this.modules.members.updateParticipantRuntime(request, moved);
+  }
+
+  /** A change to the chat's Agents list (its side panel), for this chat only. */
+  updateSubagentProviders(request: UpdateChatSubagentProvidersRequest): Promise<UpdateChatSubagentProvidersResult> {
+    return this.modules.members.updateSubagentProviders(request);
   }
 
   removeParticipant(request: RemoveChatParticipantRequest): Promise<Conversation | undefined> {
@@ -441,12 +457,18 @@ export class ChatService {
   }
 
   /**
-   * The main session starts an Accord (app_chat_start_accord,
-   * docs/main-session.md): the same launch as the User's, written as the
-   * main session's message. The facilitator defaults to the main session.
+   * A member starts an Accord (app_chat_start_accord, docs/main-session.md):
+   * the main session, or any member while the User's switch is on. The same
+   * launch as the User's, written as that member's message. The facilitator
+   * defaults to that member.
    */
   startAccordFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     return this.modules.accord.startAccordFromTool(actor, rawRequest);
+  }
+
+  /** The main session compacts another member (app_chat_compact_participant). */
+  compactParticipantFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    return this.modules.memberCompaction.compactParticipantFromTool(actor, rawRequest);
   }
 
   requestSelfCompactionFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -526,8 +548,8 @@ export class ChatService {
     return this.modules.chatReadTools.describeChatParticipantsForTool(actor);
   }
 
-  describeChatParticipantActivityForTool(actor: ChatAppMcpActor): Promise<ChatParticipantActivitySnapshot> {
-    return this.modules.chatReadTools.describeChatParticipantActivityForTool(actor);
+  describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivitySnapshot> {
+    return this.modules.chatReadTools.describeChatParticipantActivityForTool(actor, rawRequest);
   }
 
   readChatMessagesForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -578,6 +600,12 @@ export class ChatService {
   // so a member cannot tie a document to an Accord it does not lead.
   accordLaunchMessageIdForActor(actor: ChatAppMcpActor): Promise<string | undefined> {
     return this.modules.accord.accordLaunchMessageIdForActor(actor);
+  }
+
+  // Where a member's new draft collection is filed, or why the main session
+  // may not create one in this turn (ChatAccord.accordCollectionOrigin).
+  accordCollectionOrigin(actor: ChatAppMcpActor): Promise<AccordCollectionOrigin> {
+    return this.modules.accord.accordCollectionOrigin(actor);
   }
 
   // Append a brief artifact note ("@gera revised [Plan](#artifact:id) · v3") to
@@ -694,8 +722,14 @@ export class ChatService {
   }
 
   /** The live background tasks of a chat's members, by member id. */
-  backgroundTasksForConversation(conversationId: string): Record<string, string[]> {
+  backgroundTasksForConversation(conversationId: string): Record<string, ChatBackgroundTask[]> {
     return this.modules.backgroundTasks.backgroundTasksForConversation(conversationId);
+  }
+
+  /** Members of a chat whose background tasks keep them on the environment
+   *  variables their process started with. */
+  environmentPendingForConversation(conversationId: string): string[] {
+    return this.modules.backgroundTasks.environmentPendingForConversation(conversationId);
   }
 
   /** Every member with live background work here (a machine reports these to
@@ -767,6 +801,11 @@ export class ChatService {
 
   cancelRun(runId: string): boolean {
     return this.modules.runCancel.cancelRun(runId);
+  }
+
+  /** Send now on a message waiting behind a member's running reply (RunCancel.sendNow). */
+  sendNow(runId: string, waitingRunId?: string): Promise<void> {
+    return this.modules.runCancel.sendNow(runId, waitingRunId);
   }
 
   /** Which conversation a run belongs to. Live progress carries no conversation
@@ -869,6 +908,11 @@ export class ChatService {
    *  says so with the reason, instead of waiting to be sent (Д3). */
   markMessageRefused(conversationId: string, messageId: string, reason: string): Promise<void> {
     return this.modules.serverPlaceholders.markMessageRefused(conversationId, messageId, reason);
+  }
+
+  /** Urgent alert cards this computer puts up while the server cannot take them. */
+  get unsentAlertCards(): import("./chat/server/unsentAlertCards").UnsentAlertCards {
+    return this.modules.unsentAlertCards;
   }
 
   /** Installs (or removes) the link to the User's server (Д1). Without a

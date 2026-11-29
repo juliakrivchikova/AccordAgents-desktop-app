@@ -1,77 +1,32 @@
 import {
   ACCORD_LAUNCHER_STORAGE_KEY,
-  ACTIVITY_ITEM_PREFERENCES_STORAGE_KEY,
   CHAT_SIDEBAR_WIDTH_STORAGE_KEY,
   DISMISSED_WARNINGS_STORAGE_KEY,
   LAST_VIEWED_AT_STORAGE_KEY,
   SETTINGS_SIDEBAR_WIDTH_STORAGE_KEY,
-  SIDEBAR_COLLAPSED_STORAGE_KEY
+  SIDEBAR_COLLAPSED_STORAGE_KEY,
+  SIDEBAR_SECTIONS_STORAGE_KEY
 } from "./constants";
 import {
   type AccordLauncherPreferences,
   normalizeAccordLauncherPreferences,
   parseAccordLauncherPreferencesJson
 } from "../../shared/accordLauncherPreferences";
-import type { ChatActivityItemPreferences } from "../../shared/chatActivity";
 import {
   type InitialAppSidebarWidths,
-  persistActivityListWidth as persistActivityListWidthToStorage,
   persistAppSidebarWidth,
-  readInitialActivityListWidth as readInitialActivityListWidthFromStorage,
   readInitialAppSidebarWidths as readInitialAppSidebarWidthsFromStorage
 } from "../lib/sidebar-width-storage";
+import {
+  DEFAULT_SIDEBAR_SECTIONS,
+  type SidebarSections,
+  parseSidebarSections,
+  serializeSidebarSections
+} from "../lib/sidebar-sections-storage";
 
 export type { AccordLauncherPreferences } from "../../shared/accordLauncherPreferences";
 
 export type DismissedWarningMap = Record<string, string[]>;
-
-export type ActivityItemPreferences = ChatActivityItemPreferences;
-
-const MAX_STORED_ACTIVITY_ITEM_IDS = 1_000;
-const MAX_STORED_ACTIVITY_CLEAR_HORIZONS = 500;
-
-export function readActivityItemPreferencesFromStorage(): ActivityItemPreferences {
-  try {
-    const raw = window.localStorage.getItem(ACTIVITY_ITEM_PREFERENCES_STORAGE_KEY);
-    if (!raw) return emptyActivityItemPreferences();
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return emptyActivityItemPreferences();
-    }
-    const record = parsed as Record<string, unknown>;
-    const clearedRecentThroughByGroup = storedActivityClearHorizons(record.clearedRecentThroughByGroup);
-    // The older global cutoff is kept as a frozen floor so rows cleared before the upgrade stay
-    // cleared; it is never extended, so it cannot hide one chat's rows because of another.
-    const clearedRecentThroughBefore = storedTimestamp(record.clearedRecentThroughBefore)
-      ?? storedTimestamp(record.clearedRecentThrough);
-    return {
-      readItemIds: storedActivityItemIds(record.readItemIds),
-      clearedItemIds: storedActivityItemIds(record.clearedItemIds),
-      ...(Object.keys(clearedRecentThroughByGroup).length > 0 ? { clearedRecentThroughByGroup } : {}),
-      ...(clearedRecentThroughBefore ? { clearedRecentThroughBefore } : {})
-    };
-  } catch {
-    return emptyActivityItemPreferences();
-  }
-}
-
-export function persistActivityItemPreferences(preferences: ActivityItemPreferences): void {
-  try {
-    window.localStorage.setItem(ACTIVITY_ITEM_PREFERENCES_STORAGE_KEY, JSON.stringify({
-      readItemIds: [...preferences.readItemIds].slice(-MAX_STORED_ACTIVITY_ITEM_IDS),
-      clearedItemIds: [...preferences.clearedItemIds].slice(-MAX_STORED_ACTIVITY_ITEM_IDS),
-      clearedRecentThroughByGroup: Object.fromEntries(
-        Object.entries(preferences.clearedRecentThroughByGroup ?? {}).slice(-MAX_STORED_ACTIVITY_CLEAR_HORIZONS)
-      ),
-      clearedRecentThroughBefore: preferences.clearedRecentThroughBefore,
-      // Also written under the old key: rolling back to a build that only understands the global
-      // cutoff must not resurrect every finished row the user had already cleared.
-      clearedRecentThrough: preferences.clearedRecentThroughBefore
-    }));
-  } catch {
-    // Local storage persistence is best-effort.
-  }
-}
 
 export function readLastViewedAtFromStorage(): Record<string, string> {
   try {
@@ -170,40 +125,18 @@ export function persistSettingsSidebarWidth(width: number): void {
   persistAppSidebarWidth(window.localStorage, SETTINGS_SIDEBAR_WIDTH_STORAGE_KEY, width);
 }
 
-export function readInitialActivityListWidth(): number {
-  return readInitialActivityListWidthFromStorage(window.localStorage);
-}
-
-export function persistActivityListWidth(width: number): void {
-  persistActivityListWidthToStorage(window.localStorage, width);
-}
-
-function emptyActivityItemPreferences(): ActivityItemPreferences {
-  return { readItemIds: new Set(), clearedItemIds: new Set() };
-}
-
-function storedActivityItemIds(value: unknown): Set<string> {
-  if (!Array.isArray(value)) {
-    return new Set();
+export function readSidebarSections(): SidebarSections {
+  try {
+    return parseSidebarSections(window.localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY));
+  } catch {
+    return DEFAULT_SIDEBAR_SECTIONS;
   }
-  return new Set(value
-    .filter((itemId): itemId is string => typeof itemId === "string" && itemId.trim().length > 0)
-    .slice(-MAX_STORED_ACTIVITY_ITEM_IDS));
 }
 
-function storedTimestamp(value: unknown): string | undefined {
-  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined;
-}
-
-function storedActivityClearHorizons(value: unknown): Record<string, string> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return {};
+export function persistSidebarSections(sections: SidebarSections): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_SECTIONS_STORAGE_KEY, serializeSidebarSections(sections));
+  } catch {
+    // Local storage persistence is best-effort.
   }
-  const horizons: Record<string, string> = {};
-  for (const [groupKey, timestamp] of Object.entries(value as Record<string, unknown>).slice(-MAX_STORED_ACTIVITY_CLEAR_HORIZONS)) {
-    if (groupKey.trim().length > 0 && typeof timestamp === "string" && Number.isFinite(Date.parse(timestamp))) {
-      horizons[groupKey] = timestamp;
-    }
-  }
-  return horizons;
 }

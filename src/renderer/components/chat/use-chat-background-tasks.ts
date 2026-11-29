@@ -1,21 +1,31 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ChatBackgroundTask } from "../../../shared/types";
 
 interface LoadedBackgroundTasks {
   conversationId: string;
-  byParticipant: Record<string, string[]>;
+  byParticipant: Record<string, ChatBackgroundTask[]>;
+  environmentPending: string[];
 }
 
-const EMPTY: ReadonlyMap<string, readonly string[]> = new Map();
+export interface ChatBackgroundTasksState {
+  tasks: ReadonlyMap<string, readonly ChatBackgroundTask[]>;
+  /** Members whose background tasks keep them on the environment variables
+   *  their process started with. */
+  environmentPending: ReadonlySet<string>;
+}
+
+const EMPTY: ChatBackgroundTasksState = { tasks: new Map(), environmentPending: new Set() };
 
 /**
  * Live background work of the open chat's members (Claude Code
- * `run_in_background`), as the main process sees it. Not stored with the
- * chat: it lives only as long as the CLI process that runs it.
+ * `run_in_background`), as the main process sees it, and which of them it
+ * keeps on old environment values. Not stored with the chat: it lives only
+ * as long as the CLI process that runs it.
  *
  * Each time a chat is opened its list is loaded afresh; changes pushed while
  * that load is on its way are applied on top of its answer, never dropped.
  */
-export function useChatBackgroundTasks(conversationId: string | undefined): ReadonlyMap<string, readonly string[]> {
+export function useChatBackgroundTasks(conversationId: string | undefined): ChatBackgroundTasksState {
   const [loaded, setLoaded] = useState<LoadedBackgroundTasks | undefined>();
   useEffect(() => {
     if (!conversationId) {
@@ -23,48 +33,54 @@ export function useChatBackgroundTasks(conversationId: string | undefined): Read
       return undefined;
     }
     let cancelled = false;
-    let base: Record<string, string[]> | undefined;
-    const pushed = new Map<string, string[]>();
+    let base: { tasks: Record<string, ChatBackgroundTask[]>; pending: string[] } | undefined;
+    const pushed = new Map<string, { tasks: ChatBackgroundTask[]; environmentPending: boolean }>();
     const publish = (): void => {
       if (cancelled || !base) {
         return;
       }
-      const byParticipant = { ...base };
-      for (const [participantId, labels] of pushed) {
-        if (labels.length > 0) {
-          byParticipant[participantId] = labels;
+      const byParticipant = { ...base.tasks };
+      const pending = new Set(base.pending);
+      for (const [participantId, update] of pushed) {
+        if (update.tasks.length > 0) {
+          byParticipant[participantId] = update.tasks;
         } else {
           delete byParticipant[participantId];
         }
+        if (update.environmentPending && update.tasks.length > 0) {
+          pending.add(participantId);
+        } else {
+          pending.delete(participantId);
+        }
       }
-      setLoaded({ conversationId, byParticipant });
+      setLoaded({ conversationId, byParticipant, environmentPending: Array.from(pending) });
     };
-    setLoaded({ conversationId, byParticipant: {} });
+    setLoaded({ conversationId, byParticipant: {}, environmentPending: [] });
     const unsubscribe = window.consensus.onChatBackgroundTasks?.((event) => {
       if (event.conversationId !== conversationId) {
         return;
       }
-      pushed.set(event.participantId, event.labels);
+      pushed.set(event.participantId, { tasks: event.tasks, environmentPending: event.environmentPending === true });
       publish();
     });
-    const answer = window.consensus.getChatBackgroundTasks?.(conversationId);
-    if (answer) {
-      void answer.then((byParticipant) => {
-        base = byParticipant ?? {};
-        publish();
-      }).catch(() => {
-        base = {};
-        publish();
-      });
-    } else {
-      base = {};
+    const answer = Promise.all([
+      window.consensus.getChatBackgroundTasks?.(conversationId) ?? Promise.resolve({}),
+      window.consensus.getChatEnvironmentPending?.(conversationId).catch(() => []) ?? Promise.resolve([])
+    ]);
+    void answer.then(([tasks, pending]) => {
+      base = { tasks: tasks ?? {}, pending: Array.isArray(pending) ? pending : [] };
       publish();
-    }
+    }).catch(() => {
+      base = { tasks: {}, pending: [] };
+      publish();
+    });
     return () => {
       cancelled = true;
       unsubscribe?.();
     };
   }, [conversationId]);
-  const own = loaded && loaded.conversationId === conversationId ? loaded.byParticipant : undefined;
-  return useMemo(() => (own ? new Map(Object.entries(own)) : EMPTY), [own]);
+  const own = loaded && loaded.conversationId === conversationId ? loaded : undefined;
+  return useMemo(() => (own
+    ? { tasks: new Map(Object.entries(own.byParticipant)), environmentPending: new Set(own.environmentPending) }
+    : EMPTY), [own]);
 }

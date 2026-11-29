@@ -1,4 +1,4 @@
-import type { CloudRunWorkerDoctorReport } from "./cloudRuns";
+import type { CloudCliKind, CloudRunWorkerDoctorReport } from "./cloudRuns";
 
 export interface AwsWorkerHandleInfo {
   instanceId: string;
@@ -132,7 +132,7 @@ export type AwsWorkerStartPhase =
 export type AwsWorkerSpecResolution = "keep" | "grow-disk" | "recreate";
 
 /** The parts of setting the AWS instance up, in the order they run. */
-export type AwsSetupStepId = "instance" | "tools" | "sign-in-codex" | "sign-in-claude" | "program";
+export type AwsSetupStepId = "instance" | "tools" | "sign-in-codex" | "sign-in-claude" | "sign-in-grok" | "program";
 
 /** One part of the setup as the User sees it: what it is doing now, or how
  *  it ended. Kept with the operation, so a reopened page shows the same. */
@@ -171,7 +171,7 @@ export interface AwsWorkerOperationSnapshot {
   error?: string;
   authUrl?: string;
   authCode?: string;
-  authProvider?: "codex-cli" | "claude-code";
+  authProvider?: CloudCliKind;
   authRequestId?: string;
   /** Present for a start or setup: every step with its state. */
   setupSteps?: AwsSetupStep[];

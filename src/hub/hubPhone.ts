@@ -4,8 +4,9 @@ import { gzipSync } from "node:zlib";
 import type { ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary } from "../shared/types";
 import { CHAT_DELIVERY_POLICY_OPTIONS, resolveChatDeliveryTargets } from "../shared/chatDeliveryPolicy";
 import { matchingChatSavedPrompts } from "../shared/chatSavedPrompts";
+import { COMPACT_COMMAND_DESCRIPTION, GOAL_COMMAND_DESCRIPTION } from "../shared/slashSuggestions";
 import { isDeviceEventBlobReference, type DeviceEventBlobReference } from "../shared/deviceEventBlobs";
-import type { HubComposerCatalog, HubDevice, HubPhoneForkSource, HubPhoneScope } from "../shared/hubProtocol";
+import type { HubComposerCatalog, HubDevice, HubPhoneDisplay, HubPhoneForkSource, HubPhoneScope } from "../shared/hubProtocol";
 import { mainSessionParticipantId } from "../shared/mainSession";
 import type { HubCard } from "../shared/hubOps";
 import { controlCardFromChoiceMessage, controlCardFromHubCard, type MobileControlCard } from "../shared/mobileControlCards";
@@ -160,6 +161,12 @@ const COMPOSER_TARGET_WINDOW = 200;
 /** A phone counts as looking at its app while its wait for news is open, and
  *  this long after it ended (the app asks again at once while it is open). */
 const PHONE_ACTIVE_GRACE_MS = 8_000;
+/** What every changes answer tells a phone app of 1.11.12-beta.3, which had
+ *  Settings → General → Show members’ actions: show them (the switch is gone,
+ *  steps always fold into one live line; the User, 2026-11-27). Can go, with
+ *  HubPhoneDisplay and the `shown=0` answer, once no paired phone can still
+ *  run that app (the phone app updates itself on its next launch). */
+const LEGACY_PHONE_DISPLAY: HubPhoneDisplay = Object.freeze({ showMemberActions: true });
 
 export class HubPhoneApi {
   private listCache = new Map<string, { seq: number; chats: MobileChatListItem[] }>();
@@ -176,6 +183,8 @@ export class HubPhoneApi {
   private readonly openedCache = new Map<string, { stamp: number; limit: number; opened: ConversationOpenResult }>();
   private readonly farMessageCache = new Map<string, { stamp: number; messages: Map<string, ChatMessage | undefined> }>();
   private catalogCache?: { at: number; catalog: HubComposerCatalog | undefined };
+  /** Counts catalog publications: a read older than the last one is not cached. */
+  private catalogGeneration = 0;
 
   constructor(private readonly options: HubPhoneOptions) {}
 
@@ -188,6 +197,7 @@ export class HubPhoneApi {
 
   /** The catalog was published again. */
   catalogChanged(): void {
+    this.catalogGeneration += 1;
     this.catalogCache = undefined;
     this.listCache.clear();
     this.rowCache.clear();
@@ -245,10 +255,13 @@ export class HubPhoneApi {
 
   private async catalog(): Promise<HubComposerCatalog | undefined> {
     if (this.catalogCache && Date.now() - this.catalogCache.at < 30_000) return this.catalogCache.catalog;
+    const generation = this.catalogGeneration;
     const stored = await this.options.store.hub().document("composer-catalog").catch(() => undefined);
     const value = stored?.value as HubComposerCatalog | undefined;
     const catalog = value && value.version === 1 ? value : undefined;
-    this.catalogCache = { at: Date.now(), catalog };
+    // A read begun before a new catalog was published does not stand for
+    // it: kept, every phone was offered the old catalog for 30 s.
+    if (generation === this.catalogGeneration) this.catalogCache = { at: Date.now(), catalog };
     return catalog;
   }
 
@@ -343,13 +356,15 @@ export class HubPhoneApi {
    *  phone learns that a turn it showed running has ended (its answer is
    *  written where the turn started, which can be far above the newest
    *  page). Not a page: it moves no cursor and states no cards. */
-  private async timelineMessage(scope: HubPhoneScope, conversationId: string, messageId: string): Promise<Answer> {
+  private async timelineMessage(conversationId: string, messageId: string): Promise<Answer> {
     if (messageId.length > 200 || /[\u0000-\u001f\u007f]/.test(messageId)) {
       return { status: 400, body: { ok: false, error: "messageId invalid" } };
     }
     const opened = await this.openedRecent(conversationId, 1);
     const conversation = opened?.conversation;
-    if (!conversation || conversation.kind !== "chat" || (scope.scope === "device" && conversation.metadata.archived === true)) {
+    // An archived chat too: a turn the phone showed running there ended
+    // with the archive (its page says so, timeline).
+    if (!conversation || conversation.kind !== "chat") {
       return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
     }
     const message = await this.options.store.conversationMessageById(conversationId, messageId);
@@ -376,24 +391,27 @@ export class HubPhoneApi {
     const conversationId = this.conversationParam(scope, query);
     if (typeof conversationId !== "string") return conversationId;
     const messageRaw = query.get("messageId")?.trim() ?? "";
-    if (messageRaw) return this.timelineMessage(scope, conversationId, messageRaw);
+    if (messageRaw) return this.timelineMessage(conversationId, messageRaw);
     const beforeRaw = query.get("beforeMessageId")?.trim() ?? "";
     const before = beforeRaw && beforeRaw.length <= 200 && !/[\u0000-\u001f\u007f]/.test(beforeRaw) ? beforeRaw : undefined;
     const presence = await this.options.store.conversationPresence(conversationId);
     if (!presence || presence.kind !== "chat") return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
     const page = await buildMobileTimelinePage(this.options.store, conversationId, before ? { beforeMessageId: before } : {});
     const conversation = page.conversation;
-    // Every chat the desktop would show: an archived one only to the pairing
-    // made for it.
-    if (!conversation || (scope.scope === "device" && conversation.metadata.archived === true)) {
+    if (!conversation) {
       return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
     }
+    // An archived chat leaves the phone's list, as the desktop's Recents, but
+    // its page is still served: a phone that has it open shows the archive
+    // and what it stopped, as the desktop does (the User's QA, 2026-11-29).
+    const archived = conversation.metadata.archived === true;
     return {
       status: 200,
       body: {
         ok: true,
         type: "mobile.timeline.events",
         conversationId,
+        ...(archived ? { archived: true } : {}),
         // The User's messages say where each turn they asked for stands.
         events: await this.withTurns(conversationId, page.events, conversation.messages),
         // The newest page states the chat's cards, as the desktop's did.
@@ -589,8 +607,8 @@ export class HubPhoneApi {
     const clear = target.targets.length > 0 && target.unknownHandles.length === 0;
     const needle = text.trim().toLowerCase();
     const commands = clear && target.targets.length === 1 ? [
-      ...("compact".startsWith(needle) ? [{ id: "compact", label: "/compact", description: "Compact the mentioned member context" }] : []),
-      ...("goal".startsWith(needle) ? [{ id: "goal", label: "/goal", description: "Run the mentioned member until the goal is finished" }] : [])
+      ...("compact".startsWith(needle) ? [{ id: "compact", label: "/compact", description: COMPACT_COMMAND_DESCRIPTION }] : []),
+      ...("goal".startsWith(needle) ? [{ id: "goal", label: "/goal", description: GOAL_COMMAND_DESCRIPTION }] : [])
     ] : [];
     if (!catalog) {
       return { status: 200, body: { ...empty, commands, catalogMissing: true } };
@@ -666,17 +684,22 @@ export class HubPhoneApi {
     const instance = query.get("instance") ?? "";
     const after = Number(query.get("after") ?? "");
     const waitMs = Math.max(0, Math.min(CHANGES_WAIT_MAX_MS, Number(query.get("waitMs") ?? CHANGES_WAIT_MAX_MS) || 0));
-    const reset = () => ({ status: 200, body: { ok: true, instance: feed.instance, seq: feed.current(), reset: true } });
+    // A phone app of 1.11.12-beta.3 hides members' steps while the last
+    // answer it had said so (HubPhoneDisplay): every answer says to show
+    // them, and one that still hides them ("shown=0") is answered at once.
+    const display = LEGACY_PHONE_DISPLAY;
+    const reset = () => ({ status: 200, body: { ok: true, instance: feed.instance, seq: feed.current(), reset: true, display } });
+    const behind = query.get("shown") === "0";
     if (instance !== feed.instance || !Number.isSafeInteger(after) || after < 0) return reset();
     const mine = (ids: string[]) => ids.filter((id) => scopeCovers(scope, id));
     let news = feed.since(after);
     if (news.reset) return reset();
     let conversationIds = mine(news.conversationIds);
-    if (conversationIds.length === 0 && waitMs > 0) {
+    if (conversationIds.length === 0 && waitMs > 0 && !behind) {
       const waiting = this.waitersByDevice.get(deviceId) ?? 0;
       // Too many waiting: answered at once, and told when to ask again.
       if (feed.waiting() >= WAITERS_MAX || waiting >= WAITERS_PER_DEVICE_MAX) {
-        return { status: 200, body: { ok: true, instance: feed.instance, seq: after, conversationIds: [], retryAfterMs: 5_000 } };
+        return { status: 200, body: { ok: true, instance: feed.instance, seq: after, conversationIds: [], retryAfterMs: 5_000, display } };
       }
       this.waitersByDevice.set(deviceId, waiting + 1);
       try {
@@ -702,7 +725,7 @@ export class HubPhoneApi {
         if (this.lastWaitEndedAt.size > 1_000) this.lastWaitEndedAt.clear();
       }
     }
-    return { status: 200, body: { ok: true, instance: feed.instance, seq: feed.current(), conversationIds } };
+    return { status: 200, body: { ok: true, instance: feed.instance, seq: feed.current(), conversationIds, display } };
   }
 }
 

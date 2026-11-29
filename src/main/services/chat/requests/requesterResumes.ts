@@ -17,6 +17,8 @@ import type { ChatDependencies } from "../dependencies";
 /** The turn that gives a requester its answers back. */
 export class RequesterResumes {
   readonly participantRequestAutoResumes = new Set<string>();
+  /** Requests asked to resume while a look at them was under way. */
+  private readonly autoResumeRechecks = new Set<string>();
   /** Groups of the main session's tasks being resumed now, by chat and turn. */
   readonly delegationGroupResumes = new Set<string>();
 
@@ -51,18 +53,27 @@ export class RequesterResumes {
     }
     const ownsEntry = !this.participantRequestAutoResumes.has(requestMessageId);
     if (!ownsEntry && !options.groupCheck) {
+      // The look under way may have read it unfinished a moment before it
+      // ended: it looks again when it is done (a request that went out with
+      // another ends when that one does).
+      this.autoResumeRechecks.add(requestMessageId);
       void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "already-auto-resuming");
       return;
     }
     if (ownsEntry) this.participantRequestAutoResumes.add(requestMessageId);
     let backgroundStarted = false;
     let claimedGroupKey: string | undefined;
+    // The requests that went out in one turn with this one ended with it
+    // (settleRequestsAnsweredWith): their requesters are resumed too.
+    let answeredWith: string[] = [];
     try {
       const ingest = await this.chat.activeRuns.withChatRunLock(conversationId, async () => {
         // Read as saved: a task of the same turn that ended a moment ago
         // must be seen ended.
         await this.chat.store.waitForQueuedSave(conversationId);
         const conversation = await this.chat.store.requireChat(conversationId);
+        answeredWith = conversation.messages.filter((message) => message.metadata?.participantRequest?.items
+          .some((item) => item.answeredWith?.requestMessageId === requestMessageId)).map((message) => message.id);
         const requestMessage = conversation.messages.find((message) => message.id === requestMessageId);
         const batch = requestMessage?.metadata?.participantRequest;
         if (!requestMessage || !batch) {
@@ -75,6 +86,20 @@ export class RequesterResumes {
         }
         if (batch.completedInToolCall) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "completed-in-tool-call", batch);
+          return;
+        }
+        // Closed for its requester (the request it served ended, its run was
+        // stopped, the chat archived): nobody is resumed with it.
+        if (batch.requesterResumeEnded) {
+          void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "requester-resume-ended", batch);
+          return;
+        }
+        // Never resumed with these answers, now or after an unarchive: written
+        // so, and a request one of them serves ends by that (settleWaitingItems)
+        // instead of waiting for ever.
+        if (conversation.metadata.archived === true) {
+          void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "chat-archived", batch);
+          await this.endResumes(conversation, delegationTurnGroup(conversation, requestMessage, batch), "archived");
           return;
         }
         if (!ownsEntry && !batch.delegation?.turnId) {
@@ -104,7 +129,9 @@ export class RequesterResumes {
           return;
         }
         const items = group.flatMap((entry) => entry.batch.items);
-        if (items.length > 0 && items.every((item) => item.status === "denied")) {
+        // A request made answering another goes on to that one's answer even
+        // when the User denied all of it: the requester is told.
+        if (items.length > 0 && items.every((item) => item.status === "denied") && !batch.servesRequestId) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "all-items-denied", batch);
           return;
         }
@@ -112,15 +139,26 @@ export class RequesterResumes {
         // (markOrphanedParticipantRequestInterrupted) do not wake it. A request
         // made with app_chat_request_participants does, with the interruption:
         // its requester waits for that answer and has no other way back to it.
-        if (batch.delegation && items.length > 0 &&
+        // So do tasks it gave answering a request asked of it: it owes that
+        // one an answer, and is told why its tasks will not give it one.
+        if (batch.delegation && !group.some((entry) => entry.batch.servesRequestId) && items.length > 0 &&
           items.every((item) => item.status === "interrupted" && item.error === PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION)) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "all-items-interrupted-before-completion", batch);
           return;
         }
         const requester = chatParticipants(conversation).find((participant) => participant.id === batch.requesterParticipantId);
-        if (!requester || !this.chat.host.ownsParticipant(requester)) {
+        // One device resumes it: the one that wrote the request (as it ends
+        // its items), wherever its requester runs now (moved to a cloud
+        // machine after it asked, say), whose turn is then asked of that
+        // device through the User's server (runParticipantTurnSerialized), as
+        // every turn of it is. Without the server's word on who wrote it, the
+        // device its requester runs on (requestRecovery takes the same rule).
+        if (!requester || this.chat.host.writtenElsewhere(conversation, requestMessage)) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId,
             requester ? "requester-owned-elsewhere" : "requester-missing", batch);
+          // Its requester left the chat: nobody is ever resumed with it. One
+          // written on another device is that device's to resume or end.
+          if (!requester) await this.endResumes(conversation, group, "not-made");
           return;
         }
         if (groupKey) {
@@ -145,7 +183,11 @@ export class RequesterResumes {
             ? delegationGroupResumeText(conversation, requester, group)
             : [
                 `Auto-resumed @${requester.handle} after member request.`,
-                "Target replies/errors are in the transcript above. Continue from your request using the available answers and errors."
+                "Target replies/errors are in the transcript above. Continue from your request using the available answers and errors.",
+                // A reply cut short (for a message delivered now, a Stop) may
+                // hold no words at all: why it ended is said here.
+                ...batch.items.filter((item) => (item.status === "interrupted" && item.error) || item.status === "denied")
+                  .map((item) => `@${item.targetHandle}: ${item.error ?? "The User denied this request."}`)
               ].join("\n"),
           undefined,
           {
@@ -160,9 +202,11 @@ export class RequesterResumes {
         await this.chat.activeRuns.beginChatRun(conversation, resumeRunId, [requester.id]);
         // The replies of the other tasks are not in the first one's thread:
         // the turn reads them as well, and what a member wrote before it went
-        // on after a compaction of its own.
+        // on after a compaction of its own, and a reply in another request's
+        // thread (it answered requests that went out together in one turn).
         const compacted = group.some((entry) => entry.batch.items.some((item) => item.earlierReplyMessageIds?.length));
-        const extraPromptContextMessageIds = group.length > 1 || compacted
+        const answeredElsewhere = group.some((entry) => entry.batch.items.some((item) => item.answeredWith));
+        const extraPromptContextMessageIds = group.length > 1 || compacted || answeredElsewhere
           ? group.flatMap((entry) => entry.batch.items.flatMap((item) => [...(item.earlierReplyMessageIds ?? []), ...(item.replyMessageId ? [item.replyMessageId] : [])]))
           : undefined;
         if (group.length > 1) {
@@ -205,7 +249,10 @@ export class RequesterResumes {
           });
         })
         .finally(() => {
-          if (ownsEntry) this.participantRequestAutoResumes.delete(requestMessageId);
+          if (ownsEntry) {
+            this.participantRequestAutoResumes.delete(requestMessageId);
+            this.autoResumeRechecks.delete(requestMessageId);
+          }
           if (claimedGroupKey) this.delegationGroupResumes.delete(claimedGroupKey);
         });
     } finally {
@@ -213,7 +260,37 @@ export class RequesterResumes {
         if (ownsEntry) this.participantRequestAutoResumes.delete(requestMessageId);
         if (claimedGroupKey) this.delegationGroupResumes.delete(claimedGroupKey);
       }
+      if (ownsEntry && this.autoResumeRechecks.delete(requestMessageId) && !backgroundStarted) {
+        void this.autoResumeParticipantRequest(conversationId, requestMessageId, resumeProgress, options).catch(() => undefined);
+      }
+      for (const linked of answeredWith) {
+        void this.autoResumeParticipantRequest(conversationId, linked, resumeProgress).catch(() => undefined);
+      }
     }
+  }
+
+  /** Requests whose requester will never be resumed with their answers
+   *  (the chat archived, the requester gone): written so on the ones this
+   *  device wrote (requesterResumeEnded), so that what waits on them ends:
+   *  the request one of them serves (settleWaitingItems), a member's
+   *  "Waiting for …", a machine kept awake for it. The chat keeps its time. */
+  private async endResumes(
+    conversation: Conversation,
+    entries: ReadonlyArray<{ message: ChatMessage }>,
+    reason: "archived" | "not-made"
+  ): Promise<void> {
+    const ids = new Set(entries.map((entry) => entry.message.id));
+    await this.chat.store.withChatMutation(conversation, async () => {
+      const now = new Date().toISOString();
+      let changed = false;
+      for (const message of conversation.messages) {
+        const batch = message.metadata?.participantRequest;
+        if (!batch || !ids.has(message.id) || batch.requesterResumeEnded || batch.autoResumeMessageId || this.chat.host.writtenElsewhere(conversation, message)) continue;
+        updateParticipantRequestBatch(conversation, message.id, (current) => ({ ...current, requesterResumeEnded: { reason, at: now }, updatedAt: now }));
+        changed = true;
+      }
+      if (changed) this.chat.store.queueSnapshot(conversation);
+    });
   }
 
   private async logParticipantRequestAutoResumeSkipped(

@@ -1,253 +1,23 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { hubTurnRunId, type HubChatPage, type HubMachineSettings } from "../../shared/hubOps";
-import { deriveMachineChannelKey } from "../../shared/machineChannelKey";
-import { isMachineSettingsDocument, type MachineSettingsDocument, type MachineSettingsSnapshot } from "../../shared/machineLink";
+import { hubTurnRunId, type HubMachineSettings } from "../../shared/hubOps";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import type { ChatImageAttachment, ChatMessage, ChatParticipant, Conversation } from "../../shared/types";
 import { isDeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { TURN_FINISHED_NOTE_SOURCE } from "../../shared/turnFinishedNoteSource";
+import { participantRequestVisibleRootId } from "../../shared/chatParticipantRequestThreads";
 import { ACCORD_CLOSED_SOURCE, accordClosedLaunchId, accordRefusedLines } from "../../shared/accordProgress";
-import { HubOps } from "../../hub/hubOps";
-import { HubServer } from "../../hub/hubServer";
 import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
 import { buildChatParticipantStatusMap } from "../../shared/chatRosterStatus";
 import { DeviceIdentityService } from "./deviceIdentity";
-import { ChatSearchService } from "./chatSearch";
 import { HubClient, HubHttpError } from "./hubClient";
-import { signHubRequest, type HubSigningIdentity } from "./hubAuth";
-import { openChannelPayload } from "./machineChannelSealing";
-import { MachineLinkService } from "./machineLink";
-import { MachineServerSettings } from "./machineServerSettings";
-import { ServerChatLink } from "./serverChatLink";
 import { StorageService } from "./storage";
-
-/**
- * A cloud machine as a plain client of the User's server: a real server, the
- * computer's ChatService and the machine's ChatService, each with its own
- * storage and its own link to the server, and no other way between them.
- * Members' CLIs are played by the test.
- */
-
-const desk: ChatParticipant = {
-  id: "11111111-1111-4111-8111-111111111111", handle: "taylor", roleConfigId: "software-engineer", kind: "claude-code",
-  permissions: normalizeChatAgentPermissions(defaultChatAgentPermissions())
-};
-const remote: ChatParticipant = {
-  id: "22222222-2222-4222-8222-222222222222", handle: "drew", roleConfigId: "software-engineer", kind: "codex-cli", homeMachineId: "box",
-  permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" })
-};
-
-/** ACCORD_TEST_TRACE=1 prints what the links do, with times. */
-const started = Date.now();
-function trace(device: string, event: string, payload: Record<string, unknown>): void {
-  if (process.env.ACCORD_TEST_TRACE) process.stderr.write(`${Date.now() - started}ms ${device} ${event} ${JSON.stringify(payload).slice(0, 300)}\n`);
-}
-
-interface Turn { device: "desktop" | "machine"; participantId: string; triggerId: string; runId: string; signal?: AbortSignal; settingsAtStart?: number }
-
-function chatService(storage: StorageService, turns: Turn[], device: Turn["device"], control: { hold: boolean; releases: Array<() => void>; settingsApplied?: () => number; closed?: string[];
-  reply?: (pending: ChatMessage) => void }): ChatService {
-  const settings = {
-    async getPublicSettings() {
-      return { chatRoleConfigs: [], chatParticipantConfigs: [], providers: [{ kind: "claude-code", enabled: true }, { kind: "codex-cli", enabled: true }] };
-    }
-  };
-  const cliRunner = { async detectAgents() { return []; }, async contextUsageForSession() { return undefined; },
-    async closeConversationSessions(conversationId: string) { control.closed?.push(conversationId); } };
-  const chat = new ChatService(storage as never, settings as never, cliRunner as never, { async write(event: string, payload: Record<string, unknown>) { trace(device, event, payload); } } as never);
-  (chatParts(chat).chatHistory as unknown as { ensureHistoryFiles: () => Promise<string> }).ensureHistoryFiles = async () => tmpdir();
-  (chatParts(chat).participantTurn as unknown as { runParticipantTurn: (...args: unknown[]) => Promise<ChatMessage[]> }).runParticipantTurn = async (_conversation, participant, trigger, runId, signal, _progress, options) => {
-    const turn: Turn = { device, participantId: (participant as ChatParticipant).id, triggerId: (trigger as ChatMessage).id, runId: runId as string,
-      signal: signal as AbortSignal, settingsAtStart: control.settingsApplied?.() };
-    turns.push(turn);
-    if (control.hold) {
-      await new Promise<void>((resolve) => {
-        control.releases.push(resolve);
-        (signal as AbortSignal | undefined)?.addEventListener("abort", () => resolve(), { once: true });
-      });
-    }
-    if ((signal as AbortSignal | undefined)?.aborted) throw new Error("Chat run cancelled.");
-    const pending = (options as { existingPendingMessage?: ChatMessage }).existingPendingMessage as ChatMessage;
-    pending.content = `${device} reply to ${(trigger as ChatMessage).content}`;
-    pending.status = "done";
-    control.reply?.(pending);
-    return [pending];
-  };
-  return chat;
-}
-
-async function setup(t: test.TestContext) {
-  const dir = await mkdtemp(path.join(tmpdir(), "accord-machine-server-"));
-  // The computer: its identity owns the server.
-  const desktopStorage = new StorageService({ dbPath: path.join(dir, "desktop.sqlite3") });
-  const desktopEvents = new DeviceIdentityService(desktopStorage);
-  const desktopIdentity = await desktopEvents.getOrCreateDeviceIdentity();
-  // The machine: its own storage and identity.
-  const machineStorage = new StorageService({ dbPath: path.join(dir, "machine.sqlite3") });
-  const machineEvents = new DeviceIdentityService(machineStorage);
-  const machineIdentity = await machineEvents.getOrCreateDeviceIdentity();
-  // The server, with the machine on its roster as the desktop's machine "box".
-  const hubStorage = new StorageService({ dbPath: path.join(dir, "hub.sqlite3") });
-  await hubStorage.init();
-  await hubStorage.hub().setOwner({ deviceId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64, name: "Desktop", addedAt: new Date().toISOString() });
-  await hubStorage.hub().replaceRoster([{ deviceId: machineIdentity.originId, publicKeyDerBase64: machineIdentity.publicKeyDerBase64, role: "machine", name: "Box",
-    machineId: "box", addedAt: "" }], new Date().toISOString());
-  const ops = new HubOps(hubStorage, (event, payload) => trace("hub", event, payload));
-  const hubServer = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search: new ChatSearchService(hubStorage), vapidPublicKey: "BPUB", ops });
-  const http = await hubServer.listenHttp(0, "127.0.0.1");
-  const hubUrl = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-
-  const turns: Turn[] = [];
-  const desktopControl = { hold: false, releases: [] as Array<() => void> };
-  const applied: MachineSettingsDocument[] = [];
-  const machineControl = { hold: false, releases: [] as Array<() => void>, settingsApplied: () => applied.length, takes: true, closed: [] as string[],
-    reply: undefined as ((pending: ChatMessage) => void) | undefined, prepareDelayMs: 0 };
-  const desktopChat = chatService(desktopStorage, turns, "desktop", desktopControl);
-  const machineChat = chatService(machineStorage, turns, "machine", machineControl);
-
-  const desktopLink = new ServerChatLink({
-    storage: desktopStorage, chat: desktopChat,
-    identity: () => desktopEvents.getOrCreateDeviceIdentity(),
-    hubConfig: async () => ({ url: hubUrl }),
-    machineNames: async () => [{ id: "box", name: "Box" }],
-    movesChats: true,
-    log: (event, payload) => trace("desktop", event, payload)
-  });
-  const machineHub = new HubClient({ url: hubUrl, identity: () => machineEvents.getOrCreateDeviceIdentity() });
-  const desktopHub = new HubClient({ url: hubUrl, identity: () => desktopEvents.getOrCreateDeviceIdentity() });
-  const machineLink = new ServerChatLink({
-    storage: machineStorage, chat: machineChat,
-    identity: () => machineEvents.getOrCreateDeviceIdentity(),
-    hubConfig: async () => ({ url: hubUrl }),
-    machineNames: async () => [],
-    movesChats: false,
-    log: (event, payload) => trace("machine", event, payload)
-  });
-
-  // The computer publishes the machine's settings on the server, sealed for
-  // it alone, as MachineLinkService does after every settings save.
-  const pairing = {
-    version: 1, purpose: "machine-host", rendezvousId: "room-1", stableRoutingId: "room-1", relaySealKeyBase64: "unused", hubUrl,
-    issuer: { originId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64 }, capabilities: [], fingerprint: "f",
-    createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3_600_000).toISOString()
-  };
-  let snapshot: MachineSettingsSnapshot = { version: 1, exportedAt: new Date().toISOString(), settingsJson: JSON.stringify({ marker: "first" }), agentEnvironment: [{ key: "TOKEN", value: "one" }] };
-  const machineRecord = { id: "box", name: "Box", deviceId: machineIdentity.originId, devicePublicKeyDerBase64: machineIdentity.publicKeyDerBase64, pairingKey: "room-1", createdAt: new Date().toISOString() };
-  const settingsLink = new MachineLinkService({
-    async listMachines() { return [machineRecord]; },
-    async saveMachine() { return undefined; },
-    async removeMachine() { return undefined; },
-    async getMachinePairing() { return pairing as never; },
-    async exportMachineSettingsSnapshot() { return snapshot; }
-  } as never, { async write() { return undefined; } }, {
-    appVersion: "test", desktopDeviceId: desktopIdentity.originId, deviceIdentity: desktopEvents,
-    publishSettings: async (machineId, sealed) => { await desktopHub.putMachineSettings({ machineId, sealed }); },
-    machineProjects: async () => ({ "/Users/me/project": "/home/box/project" })
-  });
-  const machineSettings = new MachineServerSettings({
-    read: (since) => machineHub.machineSettings(since),
-    open: async (sealed) => {
-      const document = await openChannelPayload<unknown>(sealed, deriveMachineChannelKey(await machineEvents.getOrCreateDeviceIdentity(), desktopIdentity.publicKeyDerBase64, "room-1"));
-      if (!isMachineSettingsDocument(document)) throw new Error("unreadable");
-      return document;
-    },
-    apply: async (document) => {
-      applied.push(document);
-      machineChat.setMachineProjects(document.projects);
-    },
-    log: () => undefined
-  });
-  // As the machine runtime does: nothing new while it stops (`takes` false
-  // plays a held or idle-fenced runtime), then its settings and project folder.
-  machineChat.setServerTurnPreparation(async (turn) => {
-    if (!machineControl.takes) return false;
-    // A real machine reaches the server over the internet and syncs the
-    // project here: that takes it a second or more, not a few milliseconds.
-    if (machineControl.prepareDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, machineControl.prepareDelayMs));
-    await machineSettings.refresh("turn");
-    await machineChat.refreshMachineRepository(turn.conversationId);
-    return true;
-  });
-  // The computer asks a machine member's turn once its settings are there.
-  desktopChat.setRemoteTurnPreparation({ beforeRemoteTurn: () => settingsLink.syncSettings() });
-
-  t.after(async () => {
-    settingsLink.close();
-    await machineLink.stop();
-    await desktopLink.stop();
-    await hubServer.close();
-    // Saves already queued finish before the folders go.
-    await Promise.all([desktopChat.settleChatSaves(), machineChat.settleChatSaves()]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  });
-
-  const call = async <T>(who: HubSigningIdentity, method: string, pathWithQuery: string): Promise<T> => {
-    const response = await fetch(`${hubUrl}${pathWithQuery}`, { method, headers: { authorization: signHubRequest(who, { method, pathWithQuery, body: "" }) } });
-    return await response.json() as T;
-  };
-  const page = (conversationId: string) => call<HubChatPage>(desktopIdentity, "GET", `/v3/chat?conversationId=${conversationId}`);
-
-  /** The machine as its runtime starts: which machine it is (the server's
-   *  roster), its settings, then its chats and turns. */
-  const startMachine = async () => {
-    const me = await machineHub.me();
-    assert.equal(me.role, "machine");
-    machineChat.setHostMachineId(me.machineId);
-    await machineSettings.refresh("start");
-    await machineLink.start();
-  };
-
-  return {
-    hubStorage, hubServer, desktopStorage, machineStorage, desktopChat, machineChat, desktopLink, machineLink, desktopIdentity, machineIdentity,
-    turns, desktopControl, machineControl, applied, settingsLink, machineSettings, machineHub, desktopHub, page, startMachine,
-    setSnapshot: (next: MachineSettingsSnapshot) => { snapshot = next; }
-  };
-}
-
-async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, ms = 15_000): Promise<T> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const value = await read();
-    if (done(value)) return value;
-    if (Date.now() > deadline) {
-      const pending = (value as { messages?: ChatMessage[] } | undefined)?.messages?.filter((message) => message.status === "pending");
-      throw new Error(`Timed out; last: ${JSON.stringify(pending?.length ? { pending } : value).slice(0, 4_000)}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
-function localChat(id: string, extra: Partial<Conversation> = {}): Conversation {
-  const at = "2026-10-28T08:00:00.000Z";
-  return {
-    id, title: "Plans", kind: "chat", createdAt: at, updatedAt: at, findings: [],
-    messages: [{ id: `${id}-start`, role: "system", content: "Chat started.", createdAt: at, status: "done" }],
-    metadata: { participants: [desk, remote], participantSessions: [], running: false, warnings: [] },
-    ...extra
-  } as Conversation;
-}
-
-const save = (chat: ChatService, conversation: Conversation) => (chatParts(chat).store as unknown as { saveConversation(c: Conversation): Promise<void> }).saveConversation(conversation);
-
-async function linked(t: test.TestContext, conversation: Conversation) {
-  const h = await setup(t);
-  await save(h.desktopChat, conversation);
-  await h.desktopLink.start();
-  await until(() => h.page(conversation.id), (page) => Boolean((page as { messages?: unknown[] }).messages?.length));
-  await h.settingsLink.syncSettings();
-  await h.startMachine();
-  // The machine reads the chat from the server.
-  await until(() => h.machineStorage.getConversation(conversation.id), (chat) => Boolean(chat));
-  return h;
-}
+import { desk, linked, localChat, remote, save, setup, until } from "./chat/test/machineServerFixtures";
 
 test("a message on the computer to a machine member is taken and answered by the machine; the computer shows its reply and drops its placeholder", async (t) => {
   const h = await linked(t, localChat("chat-a"));
@@ -331,6 +101,30 @@ test("a machine member's request to a computer member runs on the computer, and 
   assert.equal(asked.requestedBy, h.machineIdentity.originId, "asked by the machine");
   assert.equal(asked.executorDeviceId, h.desktopIdentity.originId, "taken by the computer");
   await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
+});
+
+test("a computer member's request to a machine member is answered in the request's thread, as a computer member answers one, so the requester reads the reply", async (t) => {
+  const asker: ChatParticipant = { ...desk, permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" }) };
+  const conversation = localChat("chat-d", { metadata: { participants: [asker, remote], participantSessions: [], running: false, warnings: [] } as never });
+  conversation.messages.push({ id: "user-message", role: "user", content: "@taylor ask drew", createdAt: "2026-10-28T08:01:00.000Z", status: "done" } as ChatMessage);
+  const h = await linked(t, conversation);
+  const result = await h.desktopChat.requestParticipantsFromTool({
+    conversationId: "chat-d", participantId: asker.id, roleConfigId: asker.roleConfigId, roleConfigVersion: 1,
+    capabilities: ["participants.request"], triggerMessageId: "user-message", triggerThreadId: "user-message",
+    snapshotMaxSequence: 1, continuation: false, participantRequestDepth: 0
+  } as never, { requests: [{ target: remote.handle, prompt: "Please check." }], timeoutMs: 20_000, resumeRequester: false });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const items = (result as { batch: { items: Array<{ status: string; reply?: string }> } }).batch.items;
+  assert.equal(items[0].status, "answered", JSON.stringify(items));
+  assert.match(items[0].reply ?? "", /^machine reply to /, "the machine's member answered");
+  await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
+  const desktop = (await h.desktopStorage.getConversation("chat-d"))!;
+  const request = desktop.messages.find((message) => message.metadata?.participantRequest)!;
+  const answer = desktop.messages.find((message) => message.role === "participant" && message.participantId === remote.id && message.status === "done")!;
+  assert.equal(answer.metadata?.serverWriter, h.machineIdentity.originId, "written by the machine");
+  const root = participantRequestVisibleRootId(desktop.messages, request);
+  assert.ok(root);
+  assert.equal(answer.metadata?.chatThreadRootId, root, "in the request's thread, where its requester's resume reads it");
 });
 
 test("the machine applies the settings the computer published before it runs a member's turn, including where the chat's project is", async (t) => {
@@ -476,6 +270,53 @@ test("an unpin made while a member's turn holds an older copy of the chat stays 
   assert.equal((await h.desktopStorage.getConversation("chat-pin-run"))!.metadata.pinned, undefined, "not pinned again here");
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal((await h.page("chat-pin-run")).conversation.metadata.pinned, undefined, "nor on the server");
+});
+
+test("a chat renamed while members run here and on a machine keeps its new name here, on the server and on the machine, after their turns end", async (t) => {
+  // Named by its first member earlier: the turns' older copies hold that name's record.
+  const base = localChat("chat-rename-run");
+  const h = await linked(t, { ...base, metadata: { ...base.metadata, autoTitle: { source: "first-agent", title: "Plans", appliedAt: base.createdAt, participantId: desk.id } } });
+  h.desktopControl.hold = true;
+  h.machineControl.hold = true;
+  // Replies that mention nobody, so no further turn starts.
+  const plainReply = (pending: ChatMessage) => { pending.content = "Done."; };
+  (h.desktopControl as { reply?: (pending: ChatMessage) => void }).reply = plainReply;
+  h.machineControl.reply = plainReply;
+  await h.desktopChat.sendMessage({ conversationId: "chat-rename-run", content: "@taylor @drew long job" } as never);
+  await until(async () => h.desktopControl.releases.length + h.machineControl.releases.length, (count) => count === 2);
+  const renamed = await h.desktopChat.renameConversation({ conversationId: "chat-rename-run", title: "Renamed mid-run" });
+  assert.equal(renamed?.title, "Renamed mid-run", "renamed while both members run");
+  await until(() => h.page("chat-rename-run"), (page) => page.conversation?.title === "Renamed mid-run");
+  await until(() => h.machineStorage.getConversation("chat-rename-run"), (chat) => chat?.title === "Renamed mid-run");
+  // Both turns end, each saving the copy of the chat it read before the rename.
+  for (const release of [...h.desktopControl.releases, ...h.machineControl.releases]) release();
+  await until(() => h.page("chat-rename-run"), (page) => page.messages.filter((message) => message.role === "participant" && message.status === "done").length === 2);
+  await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const manual = (chat: Conversation | undefined) => (chat?.metadata.autoTitle as { source?: string } | undefined)?.source;
+  const desktop = await h.desktopStorage.getConversation("chat-rename-run");
+  assert.equal(desktop?.title, "Renamed mid-run", "here");
+  assert.equal(manual(desktop), "manual");
+  const server = (await h.page("chat-rename-run")).conversation as Conversation;
+  assert.equal(server.title, "Renamed mid-run", "on the server");
+  assert.equal(manual(server), "manual");
+  const machine = await h.machineStorage.getConversation("chat-rename-run");
+  assert.equal(machine?.title, "Renamed mid-run", "on the machine");
+  assert.equal(manual(machine), "manual");
+});
+
+test("a chat archived on the computer while a machine member runs is archived at once, and the machine stops that turn and closes its sessions", async (t) => {
+  const h = await linked(t, localChat("chat-archive-run"));
+  h.machineControl.hold = true;
+  await h.desktopChat.sendMessage({ conversationId: "chat-archive-run", content: "@drew long job" } as never);
+  const started = await until(async () => h.turns, (turns) => turns.length === 1);
+  assert.equal(started[0].device, "machine");
+  const saved = await h.desktopChat.setArchived({ conversationId: "chat-archive-run", archived: true } as never);
+  assert.equal(saved?.metadata.archived, true, "nothing blocks archiving (the User, 2026-11-28)");
+  await until(async () => h.turns[0].signal?.aborted ?? false, (aborted) => aborted, 15_000);
+  await until(() => h.machineStorage.getConversation("chat-archive-run"), (chat) => chat?.metadata.archived === true);
+  await until(async () => h.machineControl.closed, (closed) => closed.includes("chat-archive-run"));
+  await until(async () => h.desktopChat.liveRunIds().length + h.machineChat.liveRunIds().length, (count) => count === 0);
 });
 
 test("a chat deleted on the computer is deleted on the machine too, through the server, with its members' sessions there closed", async (t) => {

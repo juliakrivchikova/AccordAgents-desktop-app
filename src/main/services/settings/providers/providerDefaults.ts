@@ -1,5 +1,6 @@
 import { applyNewChatDefaultsUpdate, newChatDefaultsForProvider, normalizeNewChatDefaults } from "../../../../shared/newChatDefaults";
-import type { AppSettings, AgentHealth, ChatProviderKind, NewChatDefaultsUpdate, ProviderSettingsUpdate } from "../../../../shared/types";
+import type { AppSettings, AgentHealth, ChatProviderKind, NewChatDefaultsUpdate, ProviderSettingsUpdate, SubagentDefaultUpdate } from "../../../../shared/types";
+import { applySubagentDefaultUpdate, normalizeSubagentProviderEntries } from "../../../../shared/subagentProviders";
 import { preferredReadyAssistantProviderKind } from "../../../../shared/cliReadiness";
 import { normalizeChatProviderKind } from "../stored/storedDefaults";
 import type { SettingsModules } from "../modules";
@@ -41,6 +42,29 @@ export class ProviderDefaults {
       stored.assistantProviderKind = normalized;
       // Another CLI: a new chat's model, effort and mode go back to its own.
       stored.newChatDefaults = newChatDefaultsForProvider(stored.newChatDefaults);
+      await this.settings.settingsStore.writeStored(stored);
+      return this.settings.publicSettings.getPublicSettings();
+    });
+  }
+
+  /** One CLI's model and effort for the agents a chat gives tasks to
+   *  (Settings → General → Agents, shared/subagentProviders.ts). */
+  async setSubagentDefault(update: SubagentDefaultUpdate): Promise<AppSettings> {
+    if (!update || typeof update !== "object" || !normalizeChatProviderKind(update.kind)) {
+      throw new Error(`Unknown provider: ${String(update?.kind)}`);
+    }
+    const valueOk = (value: unknown): boolean => value === undefined || value === null || typeof value === "string";
+    if (!valueOk(update.model) || !valueOk(update.reasoningEffort)) {
+      throw new Error("Invalid agent model or effort.");
+    }
+    return this.withAssistantProviderMutation(async () => {
+      const stored = await this.settings.settingsStore.readStored();
+      const current = normalizeSubagentProviderEntries(stored.subagentDefaults, false);
+      const next = applySubagentDefaultUpdate(current, update);
+      if (JSON.stringify(next) === JSON.stringify(current)) {
+        return this.settings.publicSettings.getPublicSettings();
+      }
+      stored.subagentDefaults = next;
       await this.settings.settingsStore.writeStored(stored);
       return this.settings.publicSettings.getPublicSettings();
     });

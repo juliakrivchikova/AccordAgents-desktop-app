@@ -2,7 +2,7 @@ import { refreshChatListSoon } from "../activity/activityData.js";
 import { createEventId, nowIso, recordRelayDebug } from "../base/bytes.js";
 import { storeControlCards } from "../cards/controlCardStore.js";
 import { render } from "../chat/render.js";
-import { markConversationsUnread, markConversationViewed } from "../chats/chatStore.js";
+import { markConversationsUnread, markConversationViewed, noteChatArchived } from "../chats/chatStore.js";
 import { openChatState, selectedConversationId } from "../chats/openChat.js";
 import { timelineAttachmentsFromEvent } from "../media/attachments.js";
 import { isSupersededPendingEvent, rememberTerminalRun } from "../store/terminalRuns.js";
@@ -12,6 +12,16 @@ import {
 } from "../store/timelineRows.js";
 import { dismissedFinishedNotes, dropRemovedFinishedNotes, finishedNoteOfEvent } from "./finishedNotes.js";
 import { renderMessageContentIfChanged } from "../text/messageText.js";
+
+// The line a finished compaction left (shared/mainSession.ts
+// sessionsCompactionLineOf): the member compacted and the CLI that did it.
+// It travels with no words; the sessions view words it by that CLI, and the
+// shared rule leaves out a CLI it does not know.
+function compactionOfEvent(event) {
+  const line = event && event.role === "system" ? event.compaction : undefined;
+  if (!line || typeof line.participantId !== "string" || !line.participantId) return undefined;
+  return { participantId: line.participantId, ...(typeof line.cli === "string" && line.cli ? { cli: line.cli } : {}) };
+}
 
 // What a member posted during its turn is part of its reply (the desktop's
 // shared/interimPosts.ts): shown inside the reply, above its final words.
@@ -52,15 +62,61 @@ function activityOfEvent(event) {
   if (!event || !Array.isArray(event.activity)) return {};
   const activity = event.activity.filter(function (row) {
     return row && SESSIONS_ACTIVITY_KINDS.has(row.kind) && typeof row.text === "string" && row.text.trim();
-  }).slice(-24).map(function (row) { return { kind: row.kind, text: row.text.slice(0, 200), ...(row.folded === true ? { folded: true } : {}) }; });
+  }).slice(-24).map(function (row) {
+    return { kind: row.kind, text: row.text.slice(0, 200), ...(row.folded === true ? { folded: true } : {}), ...(row.notice === true ? { notice: true } : {}) };
+  });
   if (activity.length === 0) return {};
   const more = Number.isFinite(event.activityMore) && event.activityMore > 0 ? Math.floor(event.activityMore) : 0;
-  return more > 0 ? { activity: activity, activityMore: more } : { activity: activity };
+  // How many steps the rows stand for (a folded row is several).
+  const steps = Number.isFinite(event.activitySteps) && event.activitySteps > 0 ? { activitySteps: Math.floor(event.activitySteps) } : {};
+  // A running Claude Code reply: what its newest fold came to so far.
+  if (typeof event.activityLiveSummary === "string" && event.activityLiveSummary.trim()) steps.activityLiveSummary = event.activityLiveSummary.slice(0, 200);
+  return more > 0 ? { activity: activity, activityMore: more, ...steps } : { activity: activity, ...steps };
+}
+
+// A running reply's words, steps, notices and posts in the order they came
+// (shared/liveReplyOrder.ts), as the server made them for the text it sent:
+// only what is well formed, and no more than the server sends.
+function liveRowOf(row) {
+  return row && SESSIONS_ACTIVITY_KINDS.has(row.kind) && typeof row.text === "string"
+    ? { kind: row.kind, text: row.text.slice(0, 200), ...(row.folded === true ? { folded: true } : {}), ...(row.notice === true ? { notice: true } : {}) }
+    : undefined;
+}
+
+function livePieceOf(piece, len) {
+  if (!piece || typeof piece !== "object") return undefined;
+  if (Array.isArray(piece.text)) {
+    const from = piece.text[0];
+    const to = piece.text[1];
+    return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from < to && to <= len ? { text: [from, to] } : undefined;
+  }
+  if (Number.isInteger(piece.steps) && piece.steps > 0 && Number.isFinite(piece.key)) {
+    const rows = (Array.isArray(piece.rows) ? piece.rows : []).slice(-12).map(liveRowOf).filter(Boolean);
+    return {
+      steps: piece.steps, key: piece.key, rows: rows,
+      ...(Number.isInteger(piece.more) && piece.more > 0 ? { more: piece.more } : {}),
+      ...(piece.live === true ? { live: true } : {}),
+      ...(typeof piece.summary === "string" && piece.summary.trim() ? { summary: piece.summary.slice(0, 200) } : {})
+    };
+  }
+  if (piece.notice) {
+    const row = liveRowOf(piece.notice);
+    return row ? { notice: row, ...(Number.isFinite(piece.key) ? { key: piece.key } : {}) } : undefined;
+  }
+  return typeof piece.post === "string" && piece.post ? { post: piece.post } : undefined;
+}
+
+function activityOrderOfEvent(event) {
+  const order = event && event.status === "pending" ? event.activityOrder : undefined;
+  if (!order || typeof order !== "object" || !Number.isInteger(order.len) || order.len < 0 || !Array.isArray(order.pieces)) return {};
+  // The server sends 100 pieces and up to 25 kept from before them.
+  const pieces = order.pieces.slice(-128).map(function (piece) { return livePieceOf(piece, order.len); }).filter(Boolean);
+  return pieces.length > 0 ? { activityOrder: { len: order.len, pieces: pieces } } : {};
 }
 
 export function activitySignature(entry) {
   return entry && Array.isArray(entry.activity) && entry.activity.length
-    ? JSON.stringify([entry.activity, entry.activityMore || 0])
+    ? JSON.stringify([entry.activity, entry.activityMore || 0, entry.activitySteps || 0, entry.activityLiveSummary || ""])
     : "";
 }
 
@@ -97,7 +153,7 @@ export function syncInterimPosts(copy, content, entry) {
 /** A member request as the server sent it (mobileTimeline.ts
  *  MobileTaskBatch), only what is well formed. */
 export function isProviderKind(value) {
-  return value === "codex-cli" || value === "claude-code" || value === "gemini-cli";
+  return value === "codex-cli" || value === "claude-code" || value === "gemini-cli" || value === "grok-cli";
 }
 
 function taskBatchOfEvent(event) {
@@ -126,7 +182,9 @@ function taskBatchOfEvent(event) {
       ...(typeof item.error === "string" && item.error ? { error: item.error } : {}),
       // The member's provider when the task was given: its logo once it
       // has left the chat.
-      ...(isProviderKind(item.targetKind) ? { targetKind: item.targetKind } : {})
+      ...(isProviderKind(item.targetKind) ? { targetKind: item.targetKind } : {}),
+      // What the member added after it answered: the task's follow-up line.
+      ...(Array.isArray(item.followUpReplyMessageIds) ? { followUpReplyMessageIds: item.followUpReplyMessageIds.filter(function (id) { return typeof id === "string" && id; }).slice(-24) } : {})
     };
   });
   if (items.length === 0) return {};
@@ -136,7 +194,23 @@ function taskBatchOfEvent(event) {
     requesterHandle: text(batch.requesterHandle),
     resumeRequester: batch.resumeRequester !== false,
     ...(typeof batch.autoResumeMessageId === "string" && batch.autoResumeMessageId ? { autoResumeMessageId: batch.autoResumeMessageId } : {}),
+    // Its requester is not resumed any more: a task waiting on it has ended.
+    ...(batch.requesterResumeEnded && typeof batch.requesterResumeEnded.reason === "string" ? { requesterResumeEnded: { reason: batch.requesterResumeEnded.reason, at: text(batch.requesterResumeEnded.at) } } : {}),
     items: items
+  } };
+}
+
+/** A reply's mark (mobileTimeline.ts requestAnswer), only what is well formed:
+ *  how it stands to the request its turn answered. */
+function requestAnswerOfEvent(event) {
+  const answer = event && event.requestAnswer;
+  const states = ["interim", "final", "ended", "follow-up"];
+  if (!answer || typeof answer.requestMessageId !== "string" || !states.includes(answer.state)) return {};
+  return { requestAnswer: {
+    requestMessageId: answer.requestMessageId,
+    state: answer.state,
+    ...(Array.isArray(answer.waitingOn) ? { waitingOn: answer.waitingOn.filter(function (id) { return typeof id === "string" && id; }).slice(0, 24) } : {}),
+    ...(answer.reason === "stopped" || answer.reason === "failed" || answer.reason === "interrupted" ? { reason: answer.reason } : {})
   } };
 }
 
@@ -171,6 +245,11 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
   if (Array.isArray(payload.cards) && storeControlCards(conversationId, payload.cards)) {
     stored += 1;
   }
+  // A page says whether its chat is archived (it left the list; the open
+  // chat keeps its row and says "Archived").
+  if (payload.page && typeof payload.page === "object" && noteChatArchived(conversationId, payload.archived === true)) {
+    stored += 1;
+  }
   for (const event of payload.events) {
     if (!event || typeof event !== "object") {
       continue;
@@ -179,15 +258,17 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
     const content = typeof event.content === "string" ? event.content.trim() : "";
     const attachments = timelineAttachmentsFromEvent(event);
     const interimPosts = event.role === "participant" ? interimPostsOfEvent(event) : {};
-    const activity = event.role === "participant" ? activityOfEvent(event) : {};
+    const activity = event.role === "participant" ? { ...activityOfEvent(event), ...activityOrderOfEvent(event) } : {};
+    const compaction = compactionOfEvent(event);
     // A picture with no caption is still a message. Requiring text dropped it.
     if (!content && attachments.length === 0) {
       // A turn that ended with nothing to say travels hidden and empty: it
       // still ends its run below, and no bubble is stored for it.
       const endsRunUnseen = event.hidden === true && (event.status === "done" || event.status === "error");
       // A reply whose words all went out as posts during its turn shows them;
-      // a part of a turn her next message joined shows its steps.
-      if (!endsRunUnseen && !interimPosts.interimPosts && !(event.turnContinues === true && activity.activity)) {
+      // a part of a turn her next message joined shows its steps; a
+      // compaction's line travels with no words of its own.
+      if (!endsRunUnseen && !compaction && !interimPosts.interimPosts && !(event.turnContinues === true && activity.activity)) {
         continue;
       }
     }
@@ -282,6 +363,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       // The line a closed Accord left: the phone draws its card there.
       ...(role === "system" && event.accordClosed && typeof event.accordClosed.launchMessageId === "string" && event.accordClosed.launchMessageId
         ? { accordClosed: { launchMessageId: event.accordClosed.launchMessageId, ...(typeof event.accordClosed.title === "string" ? { title: event.accordClosed.title } : {}) } } : {}),
+      // A compaction's line: the sessions view shows it in that member's session.
+      ...(compaction ? { compaction: compaction } : {}),
       // Who leads that Accord and who is in it: its card without its launch.
       ...(role === "system" && event.accordLaunch && typeof event.accordLaunch.facilitator === "string" && Array.isArray(event.accordLaunch.members)
         ? { accordLaunch: { facilitator: event.accordLaunch.facilitator, members: event.accordLaunch.members.filter(function (member) { return typeof member === "string"; }) } }
@@ -314,6 +397,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
         ? { workedMs: event.workedMs } : {}),
       // A part of a turn her next message joined: no Worked for, its steps open.
       ...(role === "participant" && event.turnContinues === true ? { turnContinues: true } : {}),
+      // How it stands to the request its turn answered: "Waiting for @y".
+      ...(role === "participant" ? requestAnswerOfEvent(event) : {}),
       // A reply stopped before its member finished (a Stop, a quit).
       ...(role === "participant" && status === "error" && event.stopped === true ? { stopped: true } : {}),
       ...(settledAt ? { settledAt: settledAt } : {})

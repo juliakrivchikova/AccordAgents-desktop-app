@@ -55,7 +55,7 @@ export function delegationRequestedPermissions(given: Record<string, unknown> | 
  *  (code-reviewer), or its CLI's for the generic role. */
 export function delegatedMemberHandleBase(role: ChatRoleConfig, kind: ChatProviderKind): string {
   if (role.id === GENERIC_PARTICIPANT_ROLE_ID) {
-    return kind === "codex-cli" ? "codex" : kind === "gemini-cli" ? "gemini" : "claude";
+    return kind === "codex-cli" ? "codex" : kind === "gemini-cli" ? "gemini" : kind === "grok-cli" ? "grok" : "claude";
   }
   const slug = role.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
   return slug || "member";
@@ -152,7 +152,7 @@ export function normalizeRosterChangeRequest(raw: unknown): ChatRosterChangeRequ
       const handle = typeof participantRecord.handle === "string" ? participantRecord.handle.trim() : "";
       const roleConfigId = typeof participantRecord.roleConfigId === "string" ? participantRecord.roleConfigId.trim() : "";
       const kind = participantRecord.kind;
-      if (kind !== "codex-cli" && kind !== "claude-code" && kind !== "gemini-cli") {
+      if (kind !== "codex-cli" && kind !== "claude-code" && kind !== "gemini-cli" && kind !== "grok-cli") {
         throw new Error(`Roster operation ${index + 1} has an unsupported CLI kind.`);
       }
       return {
@@ -476,7 +476,7 @@ export function normalizeParticipantChangeRequest(raw: unknown): ChatParticipant
       }
       const participantRecord = participant as Record<string, unknown>;
       const kind = participantRecord.kind;
-      if (kind !== "codex-cli" && kind !== "claude-code" && kind !== "gemini-cli") {
+      if (kind !== "codex-cli" && kind !== "claude-code" && kind !== "gemini-cli" && kind !== "grok-cli") {
         throw new Error(`Member operation ${index + 1} has an unsupported CLI kind.`);
       }
       const roleConfigId = typeof participantRecord.roleConfigId === "string" ? participantRecord.roleConfigId.trim() : "";

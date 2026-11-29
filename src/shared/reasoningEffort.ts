@@ -16,6 +16,9 @@ const CLAUDE_REASONING_EFFORTS: ChatReasoningEffort[] = ["low", "medium", "high"
 // Antigravity CLI (`agy`) folds effort into the model label (e.g. "Gemini 3.5 Flash (High)"),
 // so gemini-cli exposes no separate reasoning-effort dimension.
 const GEMINI_CLI_REASONING_EFFORTS: ChatReasoningEffort[] = [];
+// Grok Build 1.0.92's `/effort` for grok-4.7 (its ACP reasoning_effort
+// option): Extra High, High (recommended, its default), Medium, Low.
+const GROK_CLI_REASONING_EFFORTS: ChatReasoningEffort[] = ["low", "medium", "high", "xhigh"];
 
 export function normalizeChatReasoningEffort(value: unknown, kind?: ChatProviderKind): ChatReasoningEffort | undefined {
   if (typeof value !== "string") {
@@ -51,6 +54,9 @@ function reasoningEffortsForProvider(kind: ChatProviderKind): ChatReasoningEffor
   }
   if (kind === "gemini-cli") {
     return GEMINI_CLI_REASONING_EFFORTS;
+  }
+  if (kind === "grok-cli") {
+    return GROK_CLI_REASONING_EFFORTS;
   }
   return CODEX_REASONING_EFFORTS;
 }

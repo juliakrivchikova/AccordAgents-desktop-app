@@ -113,6 +113,15 @@
   color: var(--fg);
 }
 
+/* Whom a member waits for: long lists of members shorten, the name stays. */
+.members-sheet-status.is-waiting {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .members-sheet-copy strong {
   font: 600 15.5px var(--disp);
   letter-spacing: -0.012em;

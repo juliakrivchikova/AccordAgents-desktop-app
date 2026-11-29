@@ -1,34 +1,35 @@
 import type { ConversationSummary, ConversationUpdate } from "../../shared/types";
 import { isPendingReply, isWaitingChoice } from "../../shared/chatActiveRuns";
-import { normalizeConversationSummaryChatParticipants } from "../../shared/conversationSummary";
+import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../shared/conversationSummary";
 import type { ProjectSessionGroup } from "../components/shell";
 import { NO_PROJECT_GROUP_KEY } from "./constants";
 import { normalizeProjectPath, projectLabelForPath } from "../../shared/newChat";
 
 export { normalizeProjectPath };
 
+/** Projects stay in order of first appearance, including archived chats.
+ *  Within each project, the most recently updated chat comes first. */
 export function buildProjectSessionGroups(summaries: ConversationSummary[]): ProjectSessionGroup[] {
   const groups = new Map<string, ProjectSessionGroup>();
+  const firstCreated = new Map<string, number>();
 
   for (const summary of summaries) {
+    const projectPath = normalizeProjectPath(summary.repoPath);
+    const key = projectPath ?? NO_PROJECT_GROUP_KEY;
+    const created = conversationTimeValue(summary.createdAt);
+    firstCreated.set(key, Math.min(firstCreated.get(key) ?? created, created));
     if (summary.archived) {
       continue;
     }
-    const projectPath = normalizeProjectPath(summary.repoPath);
-    const key = projectPath ?? NO_PROJECT_GROUP_KEY;
     const existing = groups.get(key);
     if (existing) {
       existing.sessions.push(summary);
-      if (conversationTimeValue(summary.updatedAt) > conversationTimeValue(existing.updatedAt)) {
-        existing.updatedAt = summary.updatedAt;
-      }
       continue;
     }
     groups.set(key, {
       key,
       label: projectPath ? projectLabelForPath(projectPath) : "No project",
       repoPath: projectPath,
-      updatedAt: summary.updatedAt,
       sessions: [summary],
       isNoProject: !projectPath
     });
@@ -43,13 +44,13 @@ export function buildProjectSessionGroups(summaries: ConversationSummary[]): Pro
       if (left.isNoProject !== right.isNoProject) {
         return left.isNoProject ? 1 : -1;
       }
-      const timeDelta = conversationTimeValue(right.updatedAt) - conversationTimeValue(left.updatedAt);
-      return timeDelta || left.label.localeCompare(right.label);
+      const timeDelta = (firstCreated.get(left.key) ?? 0) - (firstCreated.get(right.key) ?? 0);
+      return timeDelta || left.label.localeCompare(right.label) || left.key.localeCompare(right.key);
     });
 }
 
 /** How many chats Recents lists, as Claude's does. */
-export const RECENT_CHAT_LIMIT = 20;
+export const RECENT_CHAT_LIMIT = 10;
 
 /** Pinned chats, in the order they were pinned (a newly pinned chat goes to
  *  the bottom, so the list does not shift under the User; one whose time is
@@ -89,13 +90,12 @@ export function upsertConversationSummary(summaries: ConversationSummary[], conv
   ].sort(compareConversationSummaries);
 }
 
-/** A folder's chats, newest first, as its sidebar group lists them: what New
- *  chat offers to continue. */
+/** A folder's most recently active chats: what New chat offers to continue. */
 export function projectChatSummaries(summaries: ConversationSummary[], repoPath: string | undefined, limit: number): ConversationSummary[] {
   const projectPath = normalizeProjectPath(repoPath);
   if (!projectPath) return [];
   const group = buildProjectSessionGroups(summaries).find((item) => item.repoPath === projectPath);
-  return group ? group.sessions.filter((summary) => summary.kind === "chat").sort(compareConversationSummaries).slice(0, limit) : [];
+  return group ? group.sessions.filter((summary) => summary.kind === "chat").slice(0, limit) : [];
 }
 
 export function compareConversationSummaries(left: ConversationSummary, right: ConversationSummary): number {
@@ -126,6 +126,9 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
   const chatParticipants = conversation.kind === "chat"
     ? normalizeConversationSummaryChatParticipants(conversation.metadata?.participants)
     : undefined;
+  const mainSessionKind = conversation.kind === "chat"
+    ? conversationSummaryMainSessionKind(conversation.metadata?.participants, conversation.metadata?.mainSessionParticipantId)
+    : undefined;
   return {
     id: conversation.id,
     title: conversation.title,
@@ -138,6 +141,7 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
     archived: conversation.metadata?.archived === true,
     ...(pinned ? { pinned: true, ...(pinnedAt ? { pinnedAt } : {}) } : {}),
     ...(waitingChoice ? { waitingChoice: true } : {}),
-    ...(chatParticipants ? { chatParticipants } : {})
+    ...(chatParticipants ? { chatParticipants } : {}),
+    ...(mainSessionKind ? { mainSessionKind } : {})
   };
 }

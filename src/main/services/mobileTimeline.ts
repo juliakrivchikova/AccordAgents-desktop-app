@@ -5,15 +5,17 @@ import type {
   ChatParticipantRequestBatch,
   ChatParticipantRequestStatus,
   ChatProviderKind,
+  ChatRequestAnswer,
   ChatTurnFinishedNoteMetadata,
   ChatViewMode,
   Conversation
 } from "../../shared/types";
-import { chatMessageAddressees, chatViewFor } from "../../shared/mainSession";
+import { chatImportedAtMs, chatMessageAddressees, chatViewFor, sessionsCompactionLineOf } from "../../shared/mainSession";
 import { remoteRunStreamingStartedAt } from "../../shared/remoteRunStreaming";
 import { firstTextLine, sessionsTaskTitle } from "../../shared/mainSessionView";
 import { APP_CHAT_SEND_MESSAGE_TOOL } from "../../shared/appMcpToolContracts";
 import { chatInterimPostsOf } from "../../shared/interimPosts";
+import { phoneLiveOrder, type PhoneLiveOrder } from "../../shared/liveReplyOrder";
 import { isClaudeMember, phoneSessionsActivity, type PhoneActivityRow } from "../../shared/sessionsActivity";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
 import { accordClosedLaunchId, accordClosedLineTitle } from "../../shared/accordProgress";
@@ -73,7 +75,7 @@ export interface MobileChatMember {
   mentionHandle: string;
   displayName: string;
   roleLabel: string;
-  kind: "claude-code" | "codex-cli" | "gemini-cli";
+  kind: "claude-code" | "codex-cli" | "gemini-cli" | "grok-cli";
   avatarId?: string;
   /** The chat assistant, which shows the app mark rather than a member avatar. */
   isAssistant?: boolean;
@@ -170,6 +172,13 @@ export interface MobileTimelineEvent {
   accordClosed?: { launchMessageId: string; title?: string };
   /** Who leads that Accord and who is in it (the card without its launch). */
   accordLaunch?: { facilitator: string; members: string[] };
+  /** The line a finished compaction left (shared/mainSession.ts
+   *  sessionsCompactionLineOf): the member compacted and the CLI that did
+   *  it. The sessions view shows it in that member's session, in the CLI's
+   *  words; the classic view shows none. Its content travels empty: the
+   *  phone words the line itself, and a phone shell from before drops an
+   *  event with no words instead of drawing the stored sentence. */
+  compaction?: { participantId: string; cli?: ChatProviderKind };
   /** The User's message: the members it was addressed to where it was
    *  written (shared/mainSession.ts chatMessageAddressees), which the
    *  sessions view places it by. */
@@ -185,6 +194,10 @@ export interface MobileTimelineEvent {
   /** A part of a turn the User's next message joined: no "Worked for" of its
    *  own, its steps open (ChatMessageMetadata.turnContinues). */
   turnContinues?: true;
+  /** A member's reply: how it stands to the request its turn answered
+   *  (ChatMessageMetadata.requestAnswer): the sessions view's "Waiting for
+   *  @y" and a task's follow-up line read it, as the desktop does. */
+  requestAnswer?: ChatRequestAnswer;
   /** A member's reply: what it posted during its turn, shown inside the
    *  reply above its final text (shared/interimPosts.ts). Their pictures are
    *  among the reply's attachments. */
@@ -194,6 +207,15 @@ export interface MobileTimelineEvent {
    *  were besides. */
   activity?: PhoneActivityRow[];
   activityMore?: number;
+  /** How many steps those rows stand for, where that differs from their count. */
+  activitySteps?: number;
+  /** A running Claude Code reply: what its newest fold came to so far (that
+   *  row names the step in progress). */
+  activityLiveSummary?: string;
+  /** A running reply's words, steps, notices and posts in the order they
+   *  came (shared/liveReplyOrder.ts): each run folded where it was made, the
+   *  newest the live line at the bottom (the User, 2026-11-28). */
+  activityOrder?: PhoneLiveOrder;
 }
 
 export interface MobileInterimPost {
@@ -216,6 +238,9 @@ export interface MobileTaskBatch {
   /** False: the requester does not wait for the answers. */
   resumeRequester: boolean;
   autoResumeMessageId?: string;
+  /** Its requester is not to be resumed with the answers (a task waiting on
+   *  it ends then). */
+  requesterResumeEnded?: ChatParticipantRequestBatch["requesterResumeEnded"];
   items: MobileTaskItem[];
 }
 
@@ -243,6 +268,8 @@ export interface MobileTaskItem {
   /** The member's provider when the task was given: its logo stays once the
    *  member has left the chat. */
   targetKind?: ChatProviderKind;
+  /** What the member added after it answered (its follow-ups), newest last. */
+  followUpReplyMessageIds?: string[];
 }
 
 /** The members of one request the phone is told of at most. */
@@ -277,8 +304,11 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
   const pendingByRun = new Map<string, MobileTimelineEvent>();
   const doneByMember = new Map<string, MobileTimelineEvent>();
   const askingByMember = new Map<string, MobileTimelineEvent>();
+  // An imported chat's history happened in the CLI, before it came here.
+  const importedAtMs = chatImportedAtMs(conversation.metadata);
   for (const message of conversation.messages) {
     if (message.role !== "participant" || !messageTravelsToPhone(conversation, message) || messageIsHiddenOnPhone(conversation, message)) continue;
+    if (Date.parse(message.createdAt) < importedAtMs) continue;
     const status = message.status ?? "done";
     if (status === "done" && !(now - Date.parse(message.createdAt) <= PHONE_ACTIVITY_DONE_MS)) continue;
     if (status !== "pending" && status !== "done") continue;
@@ -286,7 +316,7 @@ export function phoneActivityEvents(conversation: Conversation, now = Date.now()
     // posts made during the turn (the chat's page carries them), and no
     // Accord launch mark or working time.
     const { attachments: _attachments, participantRequest: _request, addressees: _addressees, interimPosts: _posts, accordLaunchByMainSession: _launch, workedMs: _worked, turnContinues: _continues,
-      activity: _activity, activityMore: _activityMore, ...event } =
+      activity: _activity, activityMore: _activityMore, activitySteps: _activitySteps, activityLiveSummary: _activityLiveSummary, activityOrder: _order, ...event } =
       timelineEventFromMessage(message, message.id, conversation, threadRoots);
     const short = { ...event, content: event.content.slice(0, PHONE_ACTIVITY_CONTENT_CHARS) };
     // Messages are oldest first: a later one of the same run or member wins.
@@ -328,7 +358,8 @@ function messageIsVisibleOnPhone(message: ChatMessage): boolean {
  *  "Auto-resumed @x after member request", control text, waiting statuses,
  *  inferred request carriers — is off the phone's too, by the same rule; only
  *  artifact notes and turn-finished notes among system messages are the
- *  User's to see. A hidden
+ *  User's to see (and, for the sessions view only, the line a finished
+ *  compaction left: messageTravelsToPhone lets it through). A hidden
  *  member message still travels, flagged: it can be the message that ends a
  *  run, and without it the phone's pending row for that run never settles. */
 export function messageIsHiddenOnPhone(
@@ -359,6 +390,11 @@ function isEmptyFinishedTurn(message: ChatMessage): boolean {
 }
 
 function messageTravelsToPhone(conversation: Pick<Conversation, "messages">, message: ChatMessage): boolean {
+  // The line a finished compaction left, for the sessions view (the desktop's
+  // isChatMessageHiddenInSessions); a line the desktop hid stays home.
+  if (sessionsCompactionLineOf(message)) {
+    return message.metadata?.hiddenFromTimeline !== true;
+  }
   if (!messageIsVisibleOnPhone(message) && !isEmptyFinishedTurn(message)) {
     return false;
   }
@@ -408,12 +444,23 @@ function timelineEventFromMessage(
   const midTurn = message.role === "participant" && message.status === "done" &&
     message.metadata?.appMessageSource === APP_CHAT_SEND_MESSAGE_TOOL;
   const finishedNote = turnFinishedNoteOf(message);
+  const compaction = sessionsCompactionLineOf(message);
   const addressees = message.role === "user" ? chatMessageAddressees(message).slice(0, PHONE_ADDRESSEES_MAX) : [];
   const request = message.role === "participant" && !hidden ? mobileTaskBatch(message.metadata?.participantRequest) : undefined;
   const interimPosts = message.role === "participant" && !hidden ? mobileInterimPosts(message) : [];
-  const activity = message.role === "participant" && !hidden && !midTurn && showsSteps
+  // A running reply's steps in either view: its one live line opens to them
+  // (the User, 2026-11-27).
+  const activity = message.role === "participant" && !hidden && !midTurn && (showsSteps || message.status === "pending")
     ? phoneSessionsActivity(message.metadata?.activityEvents, {
         claude: isClaudeMember(conversation!.metadata.participants, message.participantId), live: message.status === "pending"
+      }) : undefined;
+  // Its words and steps in the order they came, where it is still written.
+  // The phone trims the row's text: the offsets are in the trimmed text.
+  const liveText = message.content.trim();
+  const order = activity && message.status === "pending"
+    ? phoneLiveOrder(liveText, message.metadata?.activityEvents, chatInterimPostsOf(message), {
+        claude: isClaudeMember(conversation!.metadata.participants, message.participantId),
+        offset: liveText ? message.content.length - message.content.trimStart().length : 0
       }) : undefined;
   const turnTiming = message.role === "participant" && message.status === "pending" ? phoneTurnTiming(message) : {};
   return {
@@ -431,12 +478,14 @@ function timelineEventFromMessage(
       ? { accordClosed: { launchMessageId: accordClosedLaunchId(message) as string, ...(accordClosedLineTitle(message) ? { title: accordClosedLineTitle(message) } : {}) } }
       : {}),
     ...(message.role === "system" && message.metadata?.accordLaunch ? { accordLaunch: message.metadata.accordLaunch } : {}),
+    ...(compaction ? { compaction } : {}),
     ...(addressees.length ? { addressees } : {}),
     ...(request ? { participantRequest: request } : {}),
     ...(message.role === "participant" && message.metadata?.accordLaunchByMainSession === true ? { accordLaunchByMainSession: true as const } : {}),
     ...(message.role === "participant" && message.status !== "pending" && typeof message.metadata?.workedMs === "number" &&
       Number.isFinite(message.metadata.workedMs) && message.metadata.workedMs >= 0 ? { workedMs: Math.round(message.metadata.workedMs) } : {}),
     ...(message.role === "participant" && message.status === "done" && message.metadata?.turnContinues === true ? { turnContinues: true as const } : {}),
+    ...(message.role === "participant" && message.metadata?.requestAnswer ? { requestAnswer: mobileRequestAnswer(message.metadata.requestAnswer) } : {}),
     // A scheduled script's message is not the User's: the phone has no script
     // author, so it shows as an author named after the script.
     role: message.role === "participant" || message.role === "script" ? "participant" : message.role === "system" ? "system" : "you",
@@ -445,12 +494,13 @@ function timelineEventFromMessage(
     ...(typeof message.metadata?.threadId === "string" && message.metadata.threadId !== message.id ? { threadId: message.metadata.threadId } : {}),
     ...(message.role === "participant" && typeof message.metadata?.sourceMessageId === "string" && message.metadata.sourceMessageId
       ? { sourceMessageId: message.metadata.sourceMessageId } : {}),
-    content: message.content.trim() || message.role !== "participant" || message.status !== "pending"
+    content: compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"
       ? message.content
       : pendingParticipantContent(message.participantLabel),
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(interimPosts.length > 0 ? { interimPosts } : {}),
     ...(activity ?? {}),
+    ...(order ? { activityOrder: order } : {}),
     ...turnTiming,
     status: message.status ?? "done",
     ...(message.role === "participant" && message.status === "error" && message.metadata?.terminalReason === "user-stopped" ? { stopped: true as const } : {}),
@@ -517,7 +567,9 @@ export function mobileTaskBatch(batch: ChatParticipantRequestBatch | undefined):
       ...(typeof item.updatedAt === "string" && item.updatedAt ? { updatedAt: item.updatedAt } : {}),
       ...(typeof item.replyMessageId === "string" && item.replyMessageId ? { replyMessageId: item.replyMessageId } : {}),
       ...(error ? { error } : {}),
-      ...(isChatProviderKind((item as { targetKind?: unknown }).targetKind) ? { targetKind: (item as { targetKind: ChatProviderKind }).targetKind } : {})
+      ...(isChatProviderKind((item as { targetKind?: unknown }).targetKind) ? { targetKind: (item as { targetKind: ChatProviderKind }).targetKind } : {}),
+      ...(Array.isArray(item.followUpReplyMessageIds) && item.followUpReplyMessageIds.length > 0
+        ? { followUpReplyMessageIds: item.followUpReplyMessageIds.slice(-PHONE_TASK_ITEMS_MAX) } : {})
     });
   }
   if (items.length === 0) return undefined;
@@ -527,7 +579,19 @@ export function mobileTaskBatch(batch: ChatParticipantRequestBatch | undefined):
     requesterHandle: typeof batch.requesterHandle === "string" ? batch.requesterHandle : "",
     resumeRequester: batch.resumeRequester !== false,
     ...(typeof batch.autoResumeMessageId === "string" && batch.autoResumeMessageId ? { autoResumeMessageId: batch.autoResumeMessageId } : {}),
+    ...(batch.requesterResumeEnded ? { requesterResumeEnded: { reason: batch.requesterResumeEnded.reason, at: batch.requesterResumeEnded.at } } : {}),
     items
+  };
+}
+
+/** A reply's mark as the phone gets it: the requests it waits on, at most
+ *  PHONE_TASK_ITEMS_MAX of them. */
+function mobileRequestAnswer(answer: ChatRequestAnswer): ChatRequestAnswer {
+  return {
+    requestMessageId: answer.requestMessageId,
+    state: answer.state,
+    ...(Array.isArray(answer.waitingOn) ? { waitingOn: answer.waitingOn.slice(0, PHONE_TASK_ITEMS_MAX) } : {}),
+    ...(answer.reason ? { reason: answer.reason } : {})
   };
 }
 

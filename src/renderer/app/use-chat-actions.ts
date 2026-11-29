@@ -1,4 +1,5 @@
 import type {
+  SubagentProviderChange,
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
   ChatAppToolApprovalScope,
@@ -80,6 +81,8 @@ export interface ChatActions {
   addChatParticipant: () => Promise<void>;
   addSavedChatParticipant: (config: ChatParticipantConfig) => Promise<void>;
   updateChatParticipantRuntime: (participantId: string, patch: ChatParticipantRuntimePatch) => Promise<boolean>;
+  /** A change to the open chat's sub-agents (side panel), for it or its project. */
+  updateChatSubagentProviders: (change: SubagentProviderChange) => Promise<boolean>;
   removeChatParticipant: (participantId: string) => Promise<void>;
   compactChatParticipant: (participantId: string, options?: ChatRunScopeOptions) => Promise<boolean>;
   restartChatParticipant: (participantId: string, stopBackgroundTasks?: boolean) => Promise<boolean>;
@@ -123,6 +126,8 @@ export interface ChatRunScopeOptions {
 export interface StartChatAccordOptions {
   facilitatorParticipantId: string;
   targetParticipantIds: string[];
+  /** Agents-list CLIs with no member yet, made members as the Accord starts. */
+  targetProviderKinds?: ChatProviderKind[];
   subject: string;
 }
 
@@ -197,16 +202,12 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     state.chatCreationRef.current = creation;
     state.setBusy(true);
     let createdConversationId: string | undefined;
-    // An Activity preview opened meanwhile is the User's later choice: the new
-    // chat must not replace it (Back from Activity lands on the new chat).
+    // A chat opened from the sidebar or search while this one was being
+    // created is the User's later choice: once it is on screen, the new chat
+    // does not take its place. An empty screen (still on New chat) shows the
+    // new chat. A chat still opening counts as on screen: the new one does not
+    // flash in before it.
     const openRequestAtStart = state.openConversationRequestRef.current;
-    const previewingElsewhere = (): boolean =>
-      state.railViewRef.current === "activity" && state.openConversationRequestRef.current !== openRequestAtStart;
-    // So is a chat opened from the sidebar or search while this one was being
-    // created: once it is on screen, the new chat does not take its place. An
-    // empty screen (still on New chat, or back from Activity) shows the new chat.
-    // A chat still opening counts as on screen: the new one does not flash in
-    // before it (Back from Activity clears that target and lands here).
     const showCreated = (created: Conversation): void => {
       state.setConversation((current) => {
         if (state.openConversationRequestRef.current === openRequestAtStart) return created;
@@ -325,15 +326,8 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       markOwnChatSeen(result.conversation);
       creation.signal.throwIfAborted();
       state.chatCreationRef.current = undefined;
-      if (!previewingElsewhere()) {
-        showCreated(result.conversation);
-        state.setWarnings(result.warnings);
-      }
-      // Opened Activity while this chat was being created: Back lands on it,
-      // not on an empty new-chat screen.
-      if (state.chatBeforeActivityRef.current && !state.chatBeforeActivityRef.current.conversationId) {
-        state.chatBeforeActivityRef.current = { conversationId: result.conversation.id };
-      }
+      showCreated(result.conversation);
+      state.setWarnings(result.warnings);
       const sendResult = await window.consensus.sendChatMessage({
         conversationId: result.conversation.id,
         runId,
@@ -343,10 +337,8 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
         imageAttachments
       });
       markOwnChatSeen(sendResult.conversation);
-      if (!previewingElsewhere()) {
-        showCreated(mergeProgressIntoConversation(sendResult.conversation, state.progressLogRef.current.filter((item) => item.runId === runId)));
-        state.setWarnings([...result.warnings, ...sendResult.warnings]);
-      }
+      showCreated(mergeProgressIntoConversation(sendResult.conversation, state.progressLogRef.current.filter((item) => item.runId === runId)));
+      state.setWarnings([...result.warnings, ...sendResult.warnings]);
       await refreshPersistedProviderPreference();
       state.setQuestion("");
       state.setNewChatPendingImages((current) => {
@@ -372,12 +364,8 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
         }).catch(() => window.consensus.getConversation(conversationId).catch(() => undefined));
         if (saved?.metadata.archived === true) {
           state.setConversation((current) => current?.id === conversationId ? undefined : current);
-          // Back from Activity returns to the restored draft, not the archived chat.
-          if (state.chatBeforeActivityRef.current?.conversationId === conversationId) {
-            state.chatBeforeActivityRef.current = {};
-          }
           state.setQuestion(draftMessage);
-        } else if (saved && !previewingElsewhere()) {
+        } else if (saved) {
           showCreated(saved);
         }
         await conversationActions.refreshConversations().catch(() => undefined);
@@ -396,6 +384,10 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     }
   }
 
+  /** Renames the open chat, members running or not. The answer is only the
+   *  chat's name, never its messages: an open chat keeps what it shows, a
+   *  member's live reply included (the save's own update brings the rest, as
+   *  for the pin). */
   async function renameChatConversation(title: string): Promise<boolean> {
     if (!state.conversation || state.conversation.kind !== "chat") return false;
     const conversationId = state.conversation.id;
@@ -406,8 +398,8 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
         state.setError("Chat was not found.");
         return false;
       }
-      state.setConversation((current) => (current?.id === conversationId ? saved : current));
-      state.setSummaries((current) => upsertConversationSummary(current, saved));
+      state.setConversation((current) => (current?.id === conversationId ? { ...current, title: saved.title } : current));
+      state.setSummaries((current) => current.map((summary) => summary.id === conversationId ? { ...summary, title: saved.title } : summary));
       return true;
     } catch (caught) {
       state.setError(errorText(caught));
@@ -477,7 +469,6 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       }
       const wasActive = state.conversation?.id === conversationId;
       state.clearChatMessageDraft(conversationId);
-      state.archivedConversationIdsRef.current.delete(conversationId);
       state.setUnreadConversationIds((current) => {
         const next = new Set(current);
         next.delete(conversationId);
@@ -493,7 +484,6 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       state.lastViewedAtRef.current = remainingLastViewed;
       persistLastViewedAt(remainingLastViewed);
       state.setSummaries((current) => current.filter((summary) => summary.id !== conversationId));
-      state.setActivityItems((current) => current.filter((item) => item.conversationId !== conversationId));
       if (wasActive) {
         await conversationActions.newChatSession();
       }
@@ -666,6 +656,23 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     }
   }
 
+  async function updateChatSubagentProviders(change: SubagentProviderChange): Promise<boolean> {
+    const conversation = state.conversation;
+    if (!conversation || conversation.kind !== "chat") return false;
+    state.setError(undefined);
+    try {
+      const result = await window.consensus.updateChatSubagentProviders({ conversationId: conversation.id, change });
+      // Only the chat's own changes: its messages and runs here stay as they are.
+      state.setConversation((current) => current?.id === result.conversationId
+        ? { ...current, metadata: { ...current.metadata, subagentProviders: result.subagentProviders } }
+        : current);
+      return true;
+    } catch (caught) {
+      state.setError(errorText(caught));
+      return false;
+    }
+  }
+
   async function removeChatParticipant(participantId: string): Promise<void> {
     if (!state.conversation || state.conversation.kind !== "chat") return;
     state.setError(undefined);
@@ -737,10 +744,9 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     state.startingChatRef.current = true;
     state.setError(undefined);
     // Still on the chat she forked from, on the same screen: no other chat
-    // opened since (from the sidebar, search, Activity or a notice), not New
-    // chat, Activity or Settings. Back from Activity and a click on the open
-    // chat count as open requests too, so the latest request is told by
-    // what it was for, never by the count alone.
+    // opened since (from the sidebar, search or a notice), not New chat or
+    // Settings. A click on the open chat counts as an open request too, so the
+    // latest request is told by what it was for, never by the count alone.
     const railViewAtClick = state.railViewRef.current;
     const openRequestAtClick = state.openConversationRequestRef.current;
     // A refusal said by a notice once she has gone elsewhere is worded by the
@@ -835,6 +841,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
         conversationId: state.conversation.id,
         facilitatorParticipantId: options.facilitatorParticipantId,
         targetParticipantIds: options.targetParticipantIds,
+        ...(options.targetProviderKinds?.length ? { targetProviderKinds: options.targetProviderKinds } : {}),
         subject: options.subject
       });
       const saved = await window.consensus.getConversation(state.conversation.id);
@@ -912,7 +919,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
   }
 
   // An answer can take seconds to come back, and by then the User may be in
-  // another chat or previewing one in Activity. It updates its own chat only
+  // another chat. It updates its own chat only
   // while that chat is still the one loaded, and never brings it back on
   // screen: answering a card and moving on used to throw the User back to the
   // card's chat once the answer landed.
@@ -936,7 +943,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
   return {
     startChat, renameChatConversation, setChatArchived, setChatPinned, deleteChatConversation, sendChatMessage, respondToChatMentions,
     toggleChatReaction, dismissTurnFinishedNote, respondToChatChoice, addChatParticipant, addSavedChatParticipant,
-    updateChatParticipantRuntime, removeChatParticipant, compactChatParticipant, restartChatParticipant, forkChatParticipantToNewChat, startChatAccord,
+    updateChatParticipantRuntime, updateChatSubagentProviders, removeChatParticipant, compactChatParticipant, restartChatParticipant, forkChatParticipantToNewChat, startChatAccord,
     respondToChatAppToolApproval
   };
 }

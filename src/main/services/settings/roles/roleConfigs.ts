@@ -244,7 +244,7 @@ export class RoleConfigs {
       if (duplicate) {
         throw new Error(`Duplicate member name: @${handle}.`);
       }
-      if (update.kind !== "codex-cli" && update.kind !== "claude-code" && update.kind !== "gemini-cli") {
+      if (update.kind !== "codex-cli" && update.kind !== "claude-code" && update.kind !== "gemini-cli" && update.kind !== "grok-cli") {
         throw new Error("Chat supports local CLI members only.");
       }
       const requestedRuleIds = new Set(normalizeBehaviorRuleIds(update.behaviorRuleIds));

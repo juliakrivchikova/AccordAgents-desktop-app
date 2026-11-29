@@ -20,12 +20,14 @@ export * from "./types/chatRequests";
 export * from "./types/agents";
 export * from "./types/memberActivity";
 export * from "./types/chatSearch";
-export * from "./types/chatActivity";
 export * from "./types/files";
 export * from "./types/artifacts";
 export * from "./types/appBridge";
 export * from "./types/phoneInvites";
 export * from "./types/speechToText";
+export * from "./types/subagentProviders";
+export * from "./types/cliImport";
+export * from "./types/planUsage";
 export type {
   MachineInstallRecord,
   MachineInstallRequest,

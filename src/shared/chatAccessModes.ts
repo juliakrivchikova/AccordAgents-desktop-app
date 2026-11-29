@@ -108,6 +108,23 @@ const ANTIGRAVITY_ACCESS: ChatAccessModeSet = {
   note: "Antigravity cannot ask for approval here, so what a mode would prompt for is refused."
 };
 
+/** Grok Build 1.0.92: the modes its Shift+Tab cycles in its terminal, in
+ *  that order ("Normal / Plan / Auto-review / Always-approve"), described in
+ *  its own guide's words (its `/always-approve` and `/auto-review` commands
+ *  and its permission modes table). Grok has `acceptEdits` and `dontAsk`
+ *  too, by flag or config only; its cycle does not offer them. A mode is a
+ *  launch flag of `grok agent` (grokLaunch.ts), and what it asks about comes
+ *  as an approval card. */
+const GROK_ACCESS: ChatAccessModeSet = {
+  title: "Permission mode",
+  options: [
+    { id: "default", label: "Normal", detail: "Only read-only tools and read-only shell commands run without asking", agentMode: "default", workspaceWrite: false },
+    { id: "plan", label: "Plan", detail: "Designs an implementation approach and writes it to the plan file", agentMode: "plan" },
+    { id: "auto-review", label: "Auto-review", detail: "A classifier approves safe tools (dangerous ones may still prompt)", agentMode: "auto" },
+    { id: "always-approve", label: "Always-approve", detail: "Skip all permission prompts", agentMode: "full-access" }
+  ]
+};
+
 /**
  * What Codex asks before it switches to Full Access, in its own words: its
  * `/permissions` picker, Codex 0.155.1 in a terminal (2026-11-22), shows
@@ -212,7 +229,7 @@ const RENAMED_ACCESS_IDS: Partial<Record<ChatProviderKind, Record<string, string
 };
 
 export function chatAccessModeSet(kind: ChatProviderKind): ChatAccessModeSet {
-  return kind === "claude-code" ? CLAUDE_ACCESS : kind === "codex-cli" ? CODEX_ACCESS : ANTIGRAVITY_ACCESS;
+  return kind === "claude-code" ? CLAUDE_ACCESS : kind === "codex-cli" ? CODEX_ACCESS : kind === "grok-cli" ? GROK_ACCESS : ANTIGRAVITY_ACCESS;
 }
 
 /** The modes a CLI offers (its hidden ones left out). */
@@ -238,7 +255,9 @@ export function currentChatAccessId(kind: ChatProviderKind, id: string | undefin
  *  only when that cannot be read. */
 export function defaultChatAccessOption(kind: ChatProviderKind): ChatAccessOption {
   const options = chatAccessOptions(kind);
-  const id = kind === "codex-cli" ? "workspace-write" : kind === "claude-code" ? "manual" : "default";
+  // Grok's terminal starts in Auto-review (its guide: "A new TUI session
+  // starts in auto-review mode"); `grok agent` itself starts in ask.
+  const id = kind === "codex-cli" ? "workspace-write" : kind === "claude-code" ? "manual" : kind === "grok-cli" ? "auto-review" : "default";
   return options.find((option) => option.id === id) ?? options[0]!;
 }
 

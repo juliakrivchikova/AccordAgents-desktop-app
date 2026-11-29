@@ -12,13 +12,14 @@ import {
 import { readinessForProvider } from "../../../../shared/cliReadiness";
 import { normalizeChatAttachmentListRequest, normalizeChatAttachmentReadRequest } from "../attachments/exportTargets";
 import { chatImageAttachmentForTool, visibleImageAttachmentRecords } from "../attachments/imageRecords";
-import { CHAT_CONTEXT_READ_DEFAULT_LIMIT } from "../constants";
+import { CHAT_ADMINISTRATOR_ROLE_ID, CHAT_CONTEXT_READ_DEFAULT_LIMIT } from "../constants";
 import { chatParticipants, isUserOnlyMessage, messageAuthor, normalizeBehaviorRuleIds, roleLabelForParticipant } from "../members/identity";
 import { rosterParticipantSummary } from "../members/rosterRequests";
 import { chatMessageForTool, historyFilePaths } from "../store/historyText";
 import { CHAT_CONTEXT_READ_MAX_LIMIT } from "./constants";
 import { normalizeChatMessageReadRequest } from "./toolInputs";
 import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy } from "../turns/promptSections";
+import { accordFromAnySessionOn } from "../../../../shared/newChatDefaults";
 import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -64,7 +65,8 @@ export class ChatReadTools {
         triggerChatThreadRootId: actor.triggerChatThreadRootId,
         snapshotMaxSequence: actor.snapshotMaxSequence,
         continuation: Boolean(actor.continuation),
-        triggerMessage: triggerMessage ? chatMessageForTool(triggerMessage, triggerSequence) : undefined
+        // As stored, as before: app_chat_read_messages is what reads lightly.
+        triggerMessage: triggerMessage ? chatMessageForTool(triggerMessage, triggerSequence, "full") : undefined
       },
       contextSources: {
         preferredMessageTool: APP_CHAT_READ_MESSAGES_TOOL,
@@ -98,13 +100,13 @@ export class ChatReadTools {
 
     const settings = await this.deps.settings.getPublicSettings();
     const agents = await this.deps.cliRunner.detectAgents().catch((): AgentHealth[] => []);
-    const providers = (["codex-cli", "claude-code", "gemini-cli"] as ChatProviderKind[]).map((kind) => {
+    const providers = (["codex-cli", "claude-code", "gemini-cli", "grok-cli"] as ChatProviderKind[]).map((kind) => {
       const provider = settings.providers.find((item) => item.kind === kind);
       const health = agents.find((item) => item.kind === kind);
       const readiness = readinessForProvider(kind, agents, settings.providers);
       return {
         kind,
-        label: provider?.label ?? health?.label ?? (kind === "codex-cli" ? "Codex CLI" : kind === "gemini-cli" ? "Gemini CLI (Antigravity)" : "Claude Code"),
+        label: provider?.label ?? health?.label ?? (kind === "codex-cli" ? "Codex CLI" : kind === "gemini-cli" ? "Gemini CLI (Antigravity)" : kind === "grok-cli" ? "Grok Build" : "Claude Code"),
         enabled: Boolean(provider?.enabled),
         installed: Boolean(health?.installed),
         configuredModel: provider?.model?.trim() || undefined,
@@ -136,7 +138,8 @@ export class ChatReadTools {
             role?.appToolCapabilities,
             role?.participantDefaults,
             normalizeChatAgentPermissions(participant.permissions),
-            isMainSessionParticipant(conversation.metadata, participant.id)
+            isMainSessionParticipant(conversation.metadata, participant.id),
+            accordFromAnySessionOn(settings.newChatDefaults) && participant.roleConfigId !== CHAT_ADMINISTRATOR_ROLE_ID
           ),
           kind: participant.kind,
           model: participant.model,
@@ -152,7 +155,7 @@ export class ChatReadTools {
     };
   }
 
-  async describeChatParticipantActivityForTool(actor: ChatAppMcpActor): Promise<ChatParticipantActivitySnapshot> {
+  async describeChatParticipantActivityForTool(actor: ChatAppMcpActor, rawRequest?: unknown): Promise<ChatParticipantActivitySnapshot> {
     await this.chat.store.waitForQueuedSave(actor.conversationId);
     const conversation = await this.chat.store.requireChat(actor.conversationId);
     const requester = chatParticipants(conversation)
@@ -160,7 +163,11 @@ export class ChatReadTools {
     if (!requester) {
       throw new Error("The requesting member is no longer in this chat.");
     }
-    return buildChatParticipantActivitySnapshot(conversation, undefined, new Map(Object.entries(this.chat.backgroundTasks.backgroundTasksForConversation(conversation.id))));
+    const snapshot = buildChatParticipantActivitySnapshot(conversation, undefined, new Map(Object.entries(this.chat.backgroundTasks.backgroundTasksForConversation(conversation.id))));
+    // Only the members asked about (the main session looks at one before it
+    // gives it more work): the chat's counts stay the whole chat's.
+    const named = activityHandles(rawRequest);
+    return named ? { ...snapshot, participants: snapshot.participants.filter((entry) => named.has(entry.handle.toLowerCase())) } : snapshot;
   }
 
   async readChatMessagesForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -217,9 +224,10 @@ export class ChatReadTools {
         threadId: request.threadId,
         beforeSequence: request.beforeSequence,
         afterSequence: request.afterSequence,
-        limit: request.limit
+        limit: request.limit,
+        detail: request.detail
       },
-      messages: selectedMessages.map(({ message, sequence }) => chatMessageForTool(message, sequence)),
+      messages: selectedMessages.map(({ message, sequence }) => chatMessageForTool(message, sequence, request.detail)),
       page: {
         oldestSequence,
         newestSequence,
@@ -300,4 +308,13 @@ export class ChatReadTools {
       dataBase64
     };
   }
+}
+
+/** The handles an activity request names (`participants`), lowercased
+ *  without @; undefined for every member. */
+function activityHandles(value: unknown): Set<string> | undefined {
+  const list = value && typeof value === "object" && !Array.isArray(value) ? (value as { participants?: unknown }).participants : undefined;
+  if (!Array.isArray(list)) return undefined;
+  const handles = list.filter((item): item is string => typeof item === "string").map((item) => item.trim().replace(/^@/, "").toLowerCase()).filter(Boolean);
+  return handles.length > 0 ? new Set(handles) : undefined;
 }

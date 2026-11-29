@@ -134,6 +134,46 @@ test("a machine changes what concerns its own members; members elsewhere, the fo
   assert.equal(started.body.results[0].status, "rejected");
 });
 
+test("a machine compacts a member elsewhere only for the chat's main session that runs on it and compacts without asking", async (t) => {
+  const h = await hub(t);
+  const write = async (right: "allow" | "ask", mainMachine = "machine-1") => {
+    const chat = id("chat");
+    const main = { id: "p-main", handle: "main", label: "Main", roleConfigId: "main-session", homeMachineId: mainMachine, permissions: { requestCompaction: right } };
+    const desk = { id: "p-desk", handle: "desk", label: "Desk" };
+    await h.write(h.owner, { opId: id("op"), kind: "conversation.create", conversationId: chat,
+      conversation: { title: "Plans", kind: "chat", createdAt: new Date().toISOString(), metadata: { participants: [main, desk], mainSessionParticipantId: "p-main" } } } as HubOp);
+    await h.write(h.owner, { opId: id("op"), kind: "message.create", conversationId: chat, message: userMessage("u-user", "earlier words") });
+    return (request: Record<string, unknown>) => h.write(h.machine, { opId: id("op"), kind: "turn.request", conversationId: chat,
+      runId: `turn-${id("x")}`, messageId: "u-user", participantId: "p-desk", request } as HubOp);
+  };
+  const allowed = await write("allow");
+  assert.equal((await allowed({ kind: "compaction", triggeredBy: "agent", instructions: "Keep it.", requestedByParticipantId: "p-main" })).body.results[0].status,
+    "accepted", "its main session compacts the computer's member");
+  assert.equal((await allowed({ kind: "compaction", triggeredBy: "agent" })).body.results[0].status, "rejected", "not without naming the main session");
+  assert.equal((await allowed({ kind: "turn", requestedByParticipantId: "p-main" })).body.results[0].status, "rejected", "and only to compact it");
+  assert.equal((await allowed({ kind: "compaction", triggeredBy: "agent", requestedByParticipantId: "p-main", resume: { runId: "turn-x" } })).body.results[0].status,
+    "rejected", "never with a member's own going on after it, which would run the member");
+  assert.equal((await allowed({ kind: "compaction", requestedByParticipantId: "p-desk" })).body.results[0].status, "rejected", "naming another member as the one asking");
+  const asks = await write("ask");
+  assert.equal((await asks({ kind: "compaction", requestedByParticipantId: "p-main" })).body.results[0].status, "rejected", "Compact without asking off");
+  const elsewhere = await write("allow", "machine-2");
+  assert.equal((await elsewhere({ kind: "compaction", requestedByParticipantId: "p-main" })).body.results[0].status, "rejected",
+    "a machine the main session does not run on");
+  // Its own member: compacted as before, but naming the main session only
+  // when that holds.
+  const ownChat = id("chat");
+  const ownMain = { id: "p-main", handle: "main", label: "Main", roleConfigId: "main-session", homeMachineId: "machine-2", permissions: { requestCompaction: "allow" } };
+  const ownBox = { id: "p-box", handle: "box", label: "Box", homeMachineId: "machine-1" };
+  await h.write(h.owner, { opId: id("op"), kind: "conversation.create", conversationId: ownChat,
+    conversation: { title: "Own", kind: "chat", createdAt: new Date().toISOString(), metadata: { participants: [ownMain, ownBox], mainSessionParticipantId: "p-main" } } } as HubOp);
+  await h.write(h.owner, { opId: id("op"), kind: "message.create", conversationId: ownChat, message: userMessage("u-own", "words") });
+  const askOwn = (request: Record<string, unknown>) => h.write(h.machine, { opId: id("op"), kind: "turn.request", conversationId: ownChat,
+    runId: `turn-${id("x")}`, messageId: "u-own", participantId: "p-box", request } as HubOp);
+  assert.equal((await askOwn({ kind: "compaction", requestedByParticipantId: "p-main" })).body.results[0].status, "rejected",
+    "its own member, named as compacted by a main session that runs elsewhere");
+  assert.equal((await askOwn({ kind: "compaction", triggeredBy: "agent" })).body.results[0].status, "accepted", "its own member's own compaction");
+});
+
 test("the User's rules for members come only from her computer, and a machine adds members by them", async (t) => {
   const h = await hub(t);
   const chat = id("chat");
@@ -267,4 +307,54 @@ test("a closed Accord's line comes only from the User's devices, once per Accord
   assert.deepEqual(page.body.messages.map((message) => message.id), ["launch-1", "note-2", "l-desk", "l-phone"]);
   assert.equal(page.body.conversation.updatedAt, before.body.conversation.updatedAt, "the chat keeps its place in her list");
   assert.deepEqual((await h.storage.getConversation(chat))?.metadata.accordClosedLaunchIds, ["launch-1", "launch-2"], "the server's own record, for the phone's list");
+});
+
+test("a machine's member starts an Accord with the app tool: its facilitator elsewhere runs once while her switch is on, never with it off", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  const own = { repoRead: true, webAccess: false, workspaceWrite: false, shell: { enabled: false, rules: [] } };
+  const main = { id: "p-main", handle: "main", label: "Main", kind: "claude-code", roleConfigId: "main-session", agentMode: "default", permissions: own };
+  const helper = { id: "p-helper", handle: "helper", label: "Helper", kind: "claude-code", roleConfigId: "r", homeMachineId: "machine-1", agentMode: "default",
+    permissions: { ...own, requestParticipants: "ask" } };
+  const desk = { id: "p-desk", handle: "desk", label: "Desk", kind: "claude-code", roleConfigId: "r", agentMode: "default", permissions: own };
+  await h.write(h.owner, { opId: id("op"), kind: "conversation.create", conversationId: chat,
+    conversation: { title: "Accord", kind: "chat", createdAt: new Date().toISOString(), metadata: { participants: [main, helper, desk], mainSessionParticipantId: "p-main" } } } as HubOp);
+  const launchText = "@desk /accord\n\nSubject:\nPick the queue.\n\nSelected accord members: main.\nRun the accord skill for exactly those selected members and this subject. " +
+    "Use app_chat_request_participants for those members only. The app has left your requests to members to the user's approval in this chat, as for the member who started it; the user can change it from your member controls.";
+  const status = (response: { body: HubOpsResponse }) => response.body.results[0] as { status: string; reason?: string };
+  assert.equal(status(await h.write(h.machine, { opId: id("op"), kind: "message.create", conversationId: chat,
+    message: { ...reply("m-launch", "p-helper", "done", launchText), metadata: { accordLaunchByMainSession: true } } })).status, "accepted");
+  const ask = () => h.write(h.machine, { opId: id("op"), kind: "turn.request", conversationId: chat, runId: `turn-${id("x")}`, messageId: "m-launch", participantId: "p-desk",
+    request: { kind: "turn" } } as HubOp);
+  const rules = (on: boolean) => ({ version: 1, roles: {}, presets: {}, ...(on ? { accordFromAnySession: true } : {}) });
+
+  assert.equal((await h.call(h.owner, "PUT", "/v1/member-rules", rules(false))).status, 200);
+  assert.equal(status(await ask()).status, "rejected", "switch off: its own 'ask' right goes, no card");
+  assert.equal((await h.call(h.owner, "PUT", "/v1/member-rules", rules(true))).status, 200);
+  assert.equal(status(await ask()).status, "accepted", "switch on: the facilitator runs, as the app runs it");
+  assert.equal(status(await ask()).status, "rejected", "once per launch");
+});
+
+test("requests a machine sends out together in one turn of a member elsewhere are only ones its own members may ask without her approval", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  const free = { id: "p-free", handle: "free", label: "Free", roleConfigId: "r", homeMachineId: "machine-1", permissions: { requestParticipants: "allow" } };
+  const asks = { id: "p-asks", handle: "asks", label: "Asks", roleConfigId: "r", homeMachineId: "machine-1", permissions: { requestParticipants: "ask" } };
+  const desk = { id: "p-desk", handle: "desk", label: "Desk", roleConfigId: "r" };
+  await h.write(h.owner, { opId: id("op"), kind: "conversation.create", conversationId: chat,
+    conversation: { title: "Plans", kind: "chat", createdAt: new Date().toISOString(), metadata: { participants: [desk, free, asks] } } } as HubOp);
+  const request = (messageId: string, participantId: string, target = "p-desk") => ({ ...reply(messageId, participantId, "done", "a question"),
+    metadata: { participantRequest: { id: `b-${messageId}`, requesterParticipantId: participantId, items: [{ targetParticipantId: target, prompt: "a question", status: "running" }] } } }) as ChatMessage;
+  for (const message of [request("r-1", "p-free"), request("r-2", "p-free"), request("r-3", "p-asks"), request("r-4", "p-free", "p-free")]) {
+    await h.write(h.machine, { opId: id("op"), kind: "message.create", conversationId: chat, message });
+  }
+  await h.write(h.owner, { opId: id("op"), kind: "message.create", conversationId: chat, message: userMessage("u-user", "her words") });
+  const asked = await h.write(h.machine, { opId: id("op"), kind: "turn.request", conversationId: chat, runId: `turn-${id("x")}`, messageId: "r-1", participantId: "p-desk",
+    request: { kind: "turn", combined: ["r-2", "r-3", "r-4", "u-user", "r-1", "missing"] } } as HubOp);
+  assert.equal(asked.body.results[0].status, "accepted");
+  assert.deepEqual((asked.body.results[0] as { turn?: { request?: { combined?: string[] } } }).turn?.request?.combined, ["r-2"],
+    "not one needing her approval, one to another member, her words, the turn's own or one that is not there");
+  const none = await h.write(h.machine, { opId: id("op"), kind: "turn.request", conversationId: chat, runId: `turn-${id("x")}`, messageId: "r-2", participantId: "p-desk",
+    request: { kind: "turn", combined: ["r-3"] } } as HubOp);
+  assert.equal((none.body.results[0] as { turn?: { request?: Record<string, unknown> } }).turn?.request?.combined, undefined);
 });

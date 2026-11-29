@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { WarningIcon, CheckIcon, DownloadSimpleIcon, FolderOpenIcon } from "@phosphor-icons/react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { CloudCliKind } from "../../../shared/types";
 import { isMachineInstallTerminalPhase, type MachineInstallRecord, type MachineInstallSnapshot, type MachineMirrorBootstrapResult, type MachineSshTarget } from "../../../shared/machineInstall";
 import { MACHINE_INSTALL_PHASE_ORDER, machineInstallPhaseLabel } from "../../../shared/machineInstall";
 import { CloudProviderAuth } from "../cloud-provider-auth";
 import { Spinner } from "@/components/ui/spinner";
+import { AppSelect } from "../primitives";
 
 /**
  * Installing and upgrading the runtime on a machine, from Settings.
@@ -29,7 +31,7 @@ export function MachineSetupPanel(props: {
   // behaviour (no provider check); picking one makes the setup require that
   // provider to be installed AND signed in ON the machine, and hand over its
   // sign-in when it is not.
-  const [requiredProvider, setRequiredProvider] = useState<"" | "codex-cli" | "claude-code">("");
+  const [requiredProvider, setRequiredProvider] = useState<"" | CloudCliKind>("");
   const [snapshot, setSnapshot] = useState<MachineInstallSnapshot | undefined>(install?.lastOperation);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -123,17 +125,21 @@ export function MachineSetupPanel(props: {
         </div>
         <div className="machine-setup-field">
           <Label htmlFor={`machine-provider-${machineId}`}>Provider to sign in</Label>
-          <select
+          <AppSelect
             id={`machine-provider-${machineId}`}
-            className="machine-setup-select"
-            data-testid="machine-setup-provider"
+            className="w-full min-w-0"
+            testId="machine-setup-provider"
             value={requiredProvider}
-            onChange={(event) => setRequiredProvider(event.target.value as "" | "codex-cli" | "claude-code")}
-          >
-            <option value="">Do not check</option>
-            <option value="codex-cli">Codex CLI</option>
-            <option value="claude-code">Claude Code</option>
-          </select>
+            placeholder="Do not check"
+            ariaLabel="Provider to sign in"
+            options={[
+              { value: "", label: "Do not check" },
+              { value: "codex-cli", label: "Codex CLI" },
+              { value: "claude-code", label: "Claude Code" },
+              { value: "grok-cli", label: "Grok" }
+            ]}
+            onValueChange={(value) => setRequiredProvider(value as "" | CloudCliKind)}
+          />
         </div>
         <div className="machine-setup-field">
           <Label htmlFor={`machine-root-${machineId}`}>Install directory (optional)</Label>

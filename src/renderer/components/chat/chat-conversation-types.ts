@@ -55,6 +55,10 @@ export interface ChatConversationViewProps {
     targetParticipantIds?: string[]
   ) => Promise<boolean>;
   accordDisabledReason?: string;
+  /** The sessions view of a chat with a main session has too few for an
+   *  Accord (accordLaunch): the button opens the side panel's Agents list to
+   *  add one instead of the Accord dialog. */
+  accordNeedsAgent?: boolean;
   onOpenAccord?: () => void;
   onSendThread: (
     rootMessage: Conversation["messages"][number],
@@ -95,7 +99,8 @@ export interface ChatConversationViewProps {
   setRepoFileExternalOpenPreference: (action: RepoFileExternalOpenAction | null) => Promise<void>;
   onCompactParticipant: ParticipantCompactHandler;
   onStopRun?: (runId: string) => void;
+  /** Send now on a message waiting behind the running reply `runId` (the
+   *  CLI's send-now), the one waiting as `waitingRunId`, or every one. */
+  onSendNow?: (runId: string, waitingRunId?: string) => void;
   onJumpToParticipantLastMessage: (participantId: string) => void;
-  /** Called after a click outside the focused (highlighted) message dismisses that highlight. */
-  onDismissMessageFocus?: () => void;
 }

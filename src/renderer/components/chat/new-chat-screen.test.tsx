@@ -370,6 +370,11 @@ test("a new chat that opens in the sessions view has no members picker: the comp
   assert.equal(renderer.root.findAll(hasClass("new-chat-participant-trigger")).length, 0, "no members picker");
   assert.doesNotMatch(textOf(renderer.root), /members?/i, "no member wording");
   assert.doesNotMatch(textOf(renderer.root), /@drew/, "no saved member, handle or avatar");
+  const usage = rowsOf(renderer.root, "chat-plan-usage")[0];
+  assert.ok(usage, "plan usage is available before sending the first message");
+  await click(usage);
+  assert.match(textOf(rowsOf(renderer.root, "chat-plan-usage-detail")[0]), /Codex/);
+  await click(usage);
   const chip = control(renderer.root, "model");
   assert.equal(textOf(chip), "GPT-5.5", "the CLI's default model by name");
   assert.equal(textOf(control(renderer.root, "effort")), "High", "the effort, a control of its own");
@@ -435,7 +440,11 @@ test("New chat's controls start from Settings → General → New chats; another
   installModelBridge();
   installWindowBridge({
     listProviderModels: async (kind: string) => CATALOGS[kind],
-    listMachines: async () => ({ machines: [{ id: "m-1", name: "Studio" }], status: [] })
+    listMachines: async () => ({ machines: [{ id: "m-1", name: "Studio" }], status: [] }),
+    getPlanUsage: async () => ({
+      local: [{ provider: "codex-cli", hasPlanLimits: false }],
+      machines: { "m-1": { snapshots: [{ provider: "codex-cli", plan: "Studio account", hasPlanLimits: true, windows: [], facts: [], observedAt: new Date().toISOString() }] } }
+    })
   });
   const settings: AppSettings = { ...SETTINGS, assistantProviderKind: "codex-cli",
     newChatDefaults: { kind: "codex-cli", model: "gpt-5.5-mini", reasoningEffort: "low", access: "auto-review", homeMachineId: "m-1", compactWithoutAsking: true } };
@@ -445,6 +454,8 @@ test("New chat's controls start from Settings → General → New chats; another
   assert.equal(textOf(control(renderer.root, "effort")), "Low");
   assert.equal(textOf(control(renderer.root, "mode")), "Approve for me", "Codex's own name for the mode");
   assert.equal(textOf(control(renderer.root, "runs-on")), "Studio", "the machine Settings names");
+  await click(rowsOf(renderer.root, "chat-plan-usage")[0]);
+  assert.match(textOf(rowsOf(renderer.root, "chat-plan-usage-detail")[0]), /Studio account/);
   renderer.unmount();
 
   // The chip chose Claude Code for this chat: its own model and mode; where
@@ -601,6 +612,29 @@ function savedMember(): ChatParticipantConfig {
 function hasClass(name: string) {
   return (node: ReactTestInstance): boolean => typeof node.type === "string" && typeof node.props.className === "string" && node.props.className.split(" ").includes(name);
 }
+
+test("Enter does not start the chat while a typed /query is still being searched", async () => {
+  installWindowBridge({ searchUserSkills: () => new Promise(() => undefined) });
+  let starts = 0;
+  const Harness = () => {
+    const [prompt, setPrompt] = useState("");
+    return <NewChatScreen {...baseProps(readyAgents(), { prompt, onPromptChange: setPrompt, onStart: async () => { starts += 1; return true; } })} />;
+  };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(<Harness />);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  });
+  const prompt = () => renderer.root.findByProps({ "data-testid": "new-chat-prompt" });
+  await act(async () => prompt().props.onChange({ target: { value: "/zz" } }));
+  await act(async () => {
+    prompt().props.onKeyDown({ key: "Enter", shiftKey: false, metaKey: false, ctrlKey: false, repeat: false, preventDefault: () => undefined });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  });
+  assert.equal(starts, 0);
+  assert.equal(prompt().props.value, "/zz");
+  renderer.unmount();
+});
 
 function GoalCommandHarness(): JSX.Element {
   const [prompt, setPrompt] = useState("");

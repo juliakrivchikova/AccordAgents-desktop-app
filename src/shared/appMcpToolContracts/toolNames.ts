@@ -15,6 +15,7 @@ export const APP_ARTIFACT_REVISE_TOOL = "app_artifact_revise";
 export const APP_ARTIFACT_SET_ACCESS_TOOL = "app_artifact_set_access";
 export const APP_ARTIFACT_SET_ARCHIVED_TOOL = "app_artifact_set_archived";
 export const APP_ARTIFACT_SIGN_TOOL = "app_artifact_sign";
+export const APP_CHAT_COMPACT_PARTICIPANT_TOOL = "app_chat_compact_participant";
 export const APP_CHAT_DELEGATE_TASK_TOOL = "app_chat_delegate_task";
 export const APP_CHAT_EXPORT_ATTACHMENT_TOOL = "app_chat_export_attachment";
 export const APP_CHAT_GET_CONTEXT_TOOL = "app_chat_get_context";
@@ -53,6 +54,9 @@ export const APP_MEMORY_READ_TOOL = "app_memory_read";
 export const APP_MEMORY_WRITE_TOOL = "app_memory_write";
 export const APP_MEMORY_ARCHIVE_TOOL = "app_memory_archive";
 export const APP_MEMORY_TAGS_TOOL = "app_memory_tags";
+/** Messages of the chats of a member's project (through the User's server,
+ *  beside memory: HubMemory "chat-search"). */
+export const APP_CHAT_SEARCH_TOOL = "app_chat_search";
 
 /** Reaching the User outside the app when something urgent happens
  *  (shared/urgentAlerts.ts). */
@@ -63,7 +67,8 @@ export const APP_MEMORY_TOOL_NAMES = [
   APP_MEMORY_TAGS_TOOL,
   APP_MEMORY_READ_TOOL,
   APP_MEMORY_WRITE_TOOL,
-  APP_MEMORY_ARCHIVE_TOOL
+  APP_MEMORY_ARCHIVE_TOOL,
+  APP_CHAT_SEARCH_TOOL
 ] as const;
 
 export const APP_SCRIPT_TOOL_NAMES = [

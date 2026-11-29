@@ -2,6 +2,7 @@ import type {
   ChatMessage, ChatParticipant, ChatPromptContextPointerAdvance, ChatPromptContextPointerEntry, Conversation
 } from "../../../../shared/types";
 import { cappedTaskReplyRecords } from "../requests/delegationGroups";
+import { participantRequestReplyIdsFor } from "../requests/requestRecords";
 import {
   inFlightPromptContextKey, isParticipantOwnPromptContextMessage, isPromptContextMessage, newestPostsReadThrough,
   normalizedPromptContextPointers, promptContextBlock, promptContextPointerAtOrAfter, promptContextPointerForScope,
@@ -53,7 +54,10 @@ export class PromptContext {
      *  context like the scope's own. */
     extraMessageIds?: readonly string[],
     /** The message's nonce (ChatPromptBuildOptions.turnNonce). */
-    nonce: string = newMessageNonce()
+    nonce: string = newMessageNonce(),
+    /** Requests that go out with the trigger, given as requests, not as chat
+     *  (TurnQueue takeCombinableTurns). */
+    combinedMessageIds: readonly string[] = []
   ): Promise<PreparedPromptContext> {
     const settings = await this.deps.settings.getPublicSettings();
     const policy = scope.type === "thread"
@@ -71,8 +75,8 @@ export class PromptContext {
       const pointer = inFlight && !promptContextPointerAtOrAfter(committed, inFlight) ? inFlight : committed;
       const records = promptContextRecordsAfterPointer(promptConversation.messages, scope, pointer, triggerMessage.id);
       const takenBack = takenBackMessageIds([...promptConversation.messages, ...conversation.messages], participant.id);
-      const renderCandidates = records.filter((record) =>
-        record.message.id !== triggerMessage.id && !takenBack.has(record.message.id) && !record.message.metadata?.takenBack);
+      const renderCandidates = records.filter((record) => record.message.id !== triggerMessage.id &&
+        !combinedMessageIds.includes(record.message.id) && !takenBack.has(record.message.id) && !record.message.metadata?.takenBack);
       const resumedRenderCandidates = isResumingSession
         ? renderCandidates.filter((record) => !isParticipantOwnPromptContextMessage(record.message, participant.id))
         : renderCandidates;
@@ -89,20 +93,26 @@ export class PromptContext {
       const extraIds = new Set(extraMessageIds ?? []);
       const outsideExtra = <T extends { message: ChatMessage }>(records: T[]): T[] =>
         extraIds.size > 0 ? records.filter((record) => !extraIds.has(record.message.id)) : records;
-      block = promptContextBlock(scope, policy, outsideExtra(selection.included), selection.omittedCount, undefined, nonce);
+      // The replies to its own requests it reads whole: what their turns
+      // wrote, without the steps.
+      const ownReplyIds = participantRequestReplyIdsFor(promptConversation.messages, participant.id);
+      block = promptContextBlock(scope, policy, outsideExtra(selection.included), selection.omittedCount, undefined, nonce, ownReplyIds);
       resumeFallbackBlock = promptContextBlock(
         scope,
         policy,
         outsideExtra(fallbackSelection.included),
         fallbackSelection.omittedCount,
         undefined,
-        nonce
+        nonce,
+        ownReplyIds
       );
       if (extraIds.size > 0) {
         const records = cappedTaskReplyRecords(promptConversation.messages
           .map((message, sequence) => ({ message, sequence }))
           .filter((record) => extraIds.has(record.message.id) && record.message.id !== triggerMessage.id && isPromptContextMessage(record.message)));
-        const extra = promptContextBlock(scope, { mode: "all_unseen" }, records, 0, "Replies to the tasks you gave in one turn", nonce);
+        // Read as they were measured: each one's whole turn's text.
+        const extra = promptContextBlock(scope, { mode: "all_unseen" }, records, 0, "Replies to the tasks you gave in one turn", nonce,
+          new Set([...ownReplyIds, ...records.map((record) => record.message.id)]));
         block = [block, extra].filter(Boolean).join("\n\n");
         resumeFallbackBlock = [resumeFallbackBlock, extra].filter(Boolean).join("\n\n");
       }

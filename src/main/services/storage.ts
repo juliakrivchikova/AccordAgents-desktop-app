@@ -2,7 +2,7 @@ import path from "node:path";
 import { userDataPath } from "../platform";
 import type {
   ChatForkSeenReply, ChatMessage, ChatParticipantRequestBatch, ChatRunningMessageTarget, Conversation, ConversationMessagePage,
-  ConversationMessagePageRequest, ConversationOpenResult, ConversationSummary, ListChatActivityRequest, ListChatActivityResult
+  ConversationMessagePageRequest, ConversationOpenResult, ConversationSummary
 } from "../../shared/types";
 import type { ChatSearchDocument } from "../../shared/chatSearchDocuments";
 import { DeviceEventBlobStorage } from "./deviceEventBlobStorage";
@@ -102,6 +102,10 @@ export class StorageService {
     return this.modules.conversationLists.listChatMemberProviders();
   }
 
+  listChatCliSessions(): Promise<Array<{ conversationId: string; sessionId: string }>> {
+    return this.modules.conversationLists.listChatCliSessions();
+  }
+
   /** The chats with a User message written since `since` (the weekly usage
    *  snapshot), each with what decides the view it is shown in
    *  (shared/mainSession.ts chatViewFor): its main session, whether that is
@@ -124,10 +128,6 @@ export class StorageService {
     return this.modules.chatActivity.listPendingChoiceMessages(conversationIds);
   }
 
-  listChatActivity(request: ListChatActivityRequest = {}): Promise<ListChatActivityResult> {
-    return this.modules.chatActivity.listChatActivity(request);
-  }
-
   getConversation(id: string): Promise<Conversation | undefined> {
     return this.modules.conversationReads.getConversation(id);
   }
@@ -136,6 +136,10 @@ export class StorageService {
    *  thousands of messages long. `undefined` when the chat is not stored. */
   conversationRepoPath(id: string): Promise<{ repoPath?: string } | undefined> {
     return this.modules.conversationReads.conversationRepoPath(id);
+  }
+
+  chatProjectPaths(): Promise<string[]> {
+    return this.modules.conversationReads.chatProjectPaths();
   }
 
   /** Whether a chat is stored here (and holds one message), without reading

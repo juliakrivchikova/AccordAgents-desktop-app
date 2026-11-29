@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { CaretDownIcon } from "@phosphor-icons/react";
 import type { ChatProviderKind } from "../../../shared/types";
 import type { MachineRecord } from "../../../shared/machineLink";
-import type { CloudRunPreparationState, CloudRunSelection } from "../../../shared/cloudRunPreparation";
+import { isCloudCliKind, type CloudRunPreparationState, type CloudRunSelection } from "../../../shared/cloudRunPreparation";
 import { CloudProviderAuth } from "../cloud-provider-auth";
+import { AppSelect } from "../primitives";
 
 export function ParticipantRunLocation(props: {
   kind: ChatProviderKind;
@@ -18,6 +18,8 @@ export function ParticipantRunLocation(props: {
   /** The sessions view names nobody: "Moving to …". */
   anonymous?: boolean;
   hideLabel?: boolean;
+  /** Placement of the select where it stands (a form row stretches it). */
+  selectClassName?: string;
   onChange: (patch: { homeMachineId?: string; cloudRun?: CloudRunSelection; remoteExecution: "local" }) => unknown;
 }): JSX.Element {
   const [machines, setMachines] = useState<MachineRecord[]>([]);
@@ -32,7 +34,7 @@ export function ParticipantRunLocation(props: {
   }, []);
   useEffect(() => {
     setProgress(undefined);
-    if (!props.cloudRun || (props.kind !== "codex-cli" && props.kind !== "claude-code")) return;
+    if (!props.cloudRun || !isCloudCliKind(props.kind)) return;
     let alive = true;
     let received = false;
     const matches = (snapshot: CloudRunPreparationState): boolean => snapshot.provider === props.kind
@@ -60,7 +62,7 @@ export function ParticipantRunLocation(props: {
 
   function prepare(selection: CloudRunSelection): void {
     const provider = props.kind;
-    if (provider !== "codex-cli" && provider !== "claude-code") return;
+    if (!isCloudCliKind(provider)) return;
     // The main process owns this work and its latest snapshot. Closing this
     // control never cancels it or loses the saved choice; completion never
     // writes a late machine selection over a newer Local choice.
@@ -85,7 +87,7 @@ export function ParticipantRunLocation(props: {
         .catch(error => setSelectionError(error instanceof Error ? error.message : String(error)));
       return;
     }
-    if (props.kind !== "codex-cli" && props.kind !== "claude-code") return;
+    if (!isCloudCliKind(props.kind)) return;
     const selection = selectedMachine?.awsInstanceId ? { instanceId: selectedMachine.awsInstanceId } : {};
     void track(props.onChange({ homeMachineId: undefined, cloudRun: selection, remoteExecution: "local" }))
       .then(saved => { if (saved !== false) prepare(selection); })
@@ -97,14 +99,11 @@ export function ParticipantRunLocation(props: {
     <div className="participant-run-location">
       <div className="chat-rt-toggleline">
         {!props.hideLabel && <span className="chat-rt-toggle-label">Run on:</span>}
-        <span className={`chat-rt-ghost${props.disabled || props.locked ? " is-disabled" : ""}`} title={props.locked ? lockedReason : undefined}>
-          <span className="chat-rt-ghost-val">{options.find(option => option.value === selected)?.label}</span>
-          <CaretDownIcon size={11} aria-hidden />
-          <select className="chat-rt-ghost-native" aria-label="Run on" value={selected}
-            disabled={props.disabled || props.locked || (moving ? true : undefined)} onChange={event => select(event.currentTarget.value)}>
-            {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </select>
-        </span>
+        {/* The kit select, as every other choice of a value; why it is locked
+            is said under it. */}
+        <AppSelect variant="ghost" className={props.selectClassName} value={selected} options={options}
+          placeholder="Run on" ariaLabel="Run on" testId="participant-run-on"
+          disabled={props.disabled || props.locked || Boolean(moving)} onValueChange={select} />
       </div>
       {selectionError && <p role="alert" className="text-destructive text-xs">{selectionError}</p>}
       {props.locked && <p className="text-muted-foreground text-xs">{lockedReason}</p>}

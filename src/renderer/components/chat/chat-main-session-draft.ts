@@ -3,7 +3,7 @@ import type { ChatParticipantConfig, ChatProviderKind } from "../../../shared/ty
 import { newChatMemberPermissions } from "../../../shared/agentPermissions";
 import { applyChatAccessOption, codexModesUnavailableReason, startChatAccessOption } from "../../../shared/chatAccessModes";
 import { newChatMainSessionStart, withNewChatRights, type NewChatMainSessionStart } from "../../../shared/newChatDefaults";
-import type { CloudRunSelection } from "../../../shared/cloudRunPreparation";
+import { isCloudCliKind, type CloudRunSelection } from "../../../shared/cloudRunPreparation";
 import type { MachineListResult } from "../../../shared/machineLink";
 import { machineOf } from "./use-cli-start-defaults";
 import { isChatAssistantParticipant } from "../conversation/conversation-display";
@@ -123,9 +123,10 @@ export function newChatDesktopStartFor(
   const fullAccess = provider.kind === "codex-cli" && startChatAccessOption(provider.kind, access).agentMode === "full-access";
   const keepAccess = access && !(fullAccess && codexModesUnavailableReason({ kind: provider.kind, homeMachineId: machineId }, machineOf(machines, machineId)));
   const instanceId = machineId ? machines.machines.find((machine) => machine.id === machineId)?.awsInstanceId : undefined;
-  // Cloud run is Claude Code's and Codex's: the control sets a machine on
-  // the AWS instance for them only, so Antigravity stays on this computer.
-  const cloudCli = provider.kind === "claude-code" || provider.kind === "codex-cli";
+  // Cloud run is Claude Code's, Codex's and Grok's: the control sets a
+  // machine on the AWS instance for them only, so Antigravity stays on this
+  // computer.
+  const cloudCli = isCloudCliKind(provider.kind);
   const place = !machineId ? {} : !instanceId ? { homeMachineId: machineId } : cloudCli ? { cloudRun: { instanceId } } : {};
   return { ...rest, ...(keepAccess ? { access } : {}), ...place };
 }

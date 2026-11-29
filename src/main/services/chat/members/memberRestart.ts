@@ -92,14 +92,14 @@ export class MemberRestart {
     if (!member) throw new Error("Chat member was not found.");
     const busy = new Error(`@${member.handle} is busy. Restart it when it is done.`);
     if (this.chat.members.memberAnswersNow(conversation, participantId)) throw busy;
-    const reservation = this.chat.turnQueue.reserveParticipantTurn(conversationId, participantId, "exclusive");
+    const reservation = this.chat.turnQueue.reserveParticipantTurn(conversationId, participantId, "exclusive", { operation: true });
     try {
       await reservation.wait();
       // A reply its CLI started on its own (a background task finished) is
       // not a run of the chat yet; the process knows it.
       const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "memberProcessAnswering" | "closeWarmAgents">>;
       if (runner.memberProcessAnswering?.call(this.deps.cliRunner, conversationId, participantId)) throw busy;
-      const backgroundTasks = this.chat.backgroundTasks.memberBackgroundTasks.get(conversationId)?.get(participantId)?.labels.length ?? 0;
+      const backgroundTasks = this.chat.backgroundTasks.memberBackgroundTasks.get(conversationId)?.get(participantId)?.tasks.length ?? 0;
       if (backgroundTasks > 0 && !stopBackgroundTasks) {
         throw new Error(`@${member.handle} has background tasks running. Restart it again to stop them.`);
       }

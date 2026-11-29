@@ -446,6 +446,31 @@ test("a turn-finished note travels to the phone with the reply it leads to, and 
   assert.equal(mobileWhoLabel({ ...note, metadata: { ...note.metadata, turnFinishedNote: { ...note.metadata.turnFinishedNote, participantLabel: "" } } }), "system:");
 });
 
+test("a finished compaction's line travels to the phone with its member and CLI and no words; a failed one, one with nothing to compact and a hidden one stay home", () => {
+  const compaction = (id: string, participantId: string, outcome: "completed" | "failed" | "no-active-session", extra: Partial<ChatMessage["metadata"]> = {}, cli?: "codex-cli"): ChatMessage => ({
+    id, role: "system", content: `Compacted @${participantId.slice(2)} context.`, status: "done", createdAt: "2026-11-26T10:00:00Z",
+    metadata: { compaction: { triggeredBy: "user", participantId, outcome, instructionsProvided: false, ...(cli ? { cli } : {}) }, ...extra }
+  });
+  const conversation: Conversation = {
+    id: "compact-chat", kind: "chat", title: "Compact", createdAt: "2026-11-26T09:00:00Z", updatedAt: "2026-11-26T10:00:00Z", findings: [],
+    metadata: { mainSessionParticipantId: "p-main", chatView: "sessions" },
+    messages: [
+      compaction("main-done", "p-main", "completed"),
+      compaction("drew-done", "p-drew", "completed", {}, "codex-cli"),
+      compaction("drew-failed", "p-drew", "failed"),
+      compaction("main-nothing", "p-main", "no-active-session"),
+      compaction("drew-hidden", "p-drew", "completed", { hiddenFromTimeline: true })
+    ]
+  };
+  const events = timelineEventsFromSnapshot(conversation);
+  assert.deepEqual(events.map((event) => [event.id, event.role, event.content, event.compaction]), [
+    ["main-done", "system", "", { participantId: "p-main" }],
+    ["drew-done", "system", "", { participantId: "p-drew", cli: "codex-cli" }]
+  ], "the phone words the line itself; a shell from before drops an event with no words");
+  const classic = timelineEventsFromSnapshot({ ...conversation, metadata: { ...conversation.metadata, chatView: "classic" } });
+  assert.deepEqual(classic.map((event) => event.id), ["main-done", "drew-done"], "a classic chat's lines travel too: the phone's view can switch, and its classic view draws none");
+});
+
 test("an artifact note filed under an Accord travels to the phone with its launch, so the phone folds it into the Accord's card", () => {
   const conversation: Conversation = {
     id: "accord-chat", kind: "chat", title: "Accord", createdAt: "2026-11-08T10:00:00Z", updatedAt: "2026-11-08T10:02:00Z", findings: [], metadata: {},
@@ -529,6 +554,20 @@ test("the main session's request travels as a small task batch: a line per task,
   assert.equal(request.items[1].error, "The CLI exited.", "an error's first line");
   assert.equal(JSON.stringify(request).includes("xxxx"), false, "no reasons");
   assert.equal(events.find((event) => event.id === "ask")?.participantRequest, undefined);
+});
+
+test("the phone gets what a member's wait and its follow-ups are read from: the reply's mark, the task's follow-ups, a resume that will not come", () => {
+  const conversation = requestConversation("Ask @helper", 2);
+  const batch = conversation.messages[2]!.metadata!.participantRequest!;
+  batch.items[0] = { ...batch.items[0]!, followUpReplyMessageIds: ["follow-up"] };
+  batch.requesterResumeEnded = { reason: "stopped", at: "2026-11-20T10:03:00Z" };
+  conversation.messages.push({ id: "reply-0", role: "participant", participantId: "m0", participantLabel: "@member0", content: "Asked.", createdAt: "2026-11-20T10:02:00Z", status: "done",
+    metadata: { requestAnswer: { requestMessageId: "request", state: "interim", waitingOn: ["own-1"] } } } as ChatMessage);
+  const events = timelineEventsFromSnapshot(conversation);
+  const request = events.find((event) => event.id === "request")?.participantRequest;
+  assert.deepEqual(request?.items[0]?.followUpReplyMessageIds, ["follow-up"]);
+  assert.deepEqual(request?.requesterResumeEnded, { reason: "stopped", at: "2026-11-20T10:03:00Z" });
+  assert.deepEqual(events.find((event) => event.id === "reply-0")?.requestAnswer, { requestMessageId: "request", state: "interim", waitingOn: ["own-1"] });
 });
 
 test("a task travels with its short title: the main session's, else the desktop's from the whole task", () => {
@@ -615,7 +654,7 @@ test("the phone's chat list says which chats have a main session and the view ea
   }
 });
 
-test("a reply's step rows travel to the phone only for a chat in the sessions view; a classic chat's reply carries none", () => {
+test("a reply's step rows travel to the phone for a chat in the sessions view, and for a running reply in either view; a classic chat's finished reply carries none", () => {
   const steps = [
     { id: "s1", sequence: 1, kind: "command" as const, label: "Running command", detail: "npm test", createdAt: "2026-11-20T10:03:00Z" },
     { id: "s2", sequence: 2, kind: "tool" as const, label: "Reading file", detail: "src/a.ts", createdAt: "2026-11-20T10:03:10Z" }
@@ -628,12 +667,44 @@ test("a reply's step rows travel to the phone only for a chat in the sessions vi
     return conversation;
   };
   const rowsOf = (conversation: Conversation) => timelineEventsFromSnapshot(conversation).find((event) => event.id === "worked");
-  assert.deepEqual(rowsOf(withReply({ chatView: "sessions" }))?.activity, [{ kind: "status", folded: true, text: "Read 1 file, ran 1 shell command" }], "folded as Claude Code folds them");
+  const folded = rowsOf(withReply({ chatView: "sessions" }));
+  assert.deepEqual(folded?.activity, [{ kind: "status", folded: true, text: "Read 1 file, ran 1 shell command" }], "folded as Claude Code folds them");
+  assert.equal(folded?.activitySteps, 2, "with how many steps the folded row stands for (its part's \"N steps\")");
   const codex = (requestConversation("Task", 1).metadata.participants as Array<{ id: string }>).map((item) => item.id === "main" ? { ...item, kind: "codex-cli" } : item);
-  assert.deepEqual(rowsOf(withReply({ chatView: "sessions", participants: codex }))?.activity, [{ kind: "shell", text: "npm test" }, { kind: "read", text: "src/a.ts" }]);
+  const rowEach = rowsOf(withReply({ chatView: "sessions", participants: codex }));
+  assert.deepEqual(rowEach?.activity, [{ kind: "shell", text: "npm test" }, { kind: "read", text: "src/a.ts" }]);
+  assert.equal(rowEach?.activitySteps, undefined, "a row each: the rows are the count");
   const classic = rowsOf(withReply({ chatView: "classic" }));
   assert.equal(classic?.activity, undefined, "the classic view shows no step rows");
   assert.equal(classic?.activityMore, undefined);
+  // Running, its one live line opens to its steps in the classic view too
+  // (the User, 2026-11-27): the step it is at, with that step's kind.
+  const runningClassic = withReply({ chatView: "classic" });
+  const reply = runningClassic.messages.at(-1)!;
+  reply.status = "pending";
+  assert.deepEqual(rowsOf(runningClassic)?.activity, [{ kind: "read", folded: true, text: "src/a.ts" }], "the live fold names the step it is at");
+  assert.equal(rowsOf(runningClassic)?.activityLiveSummary, "Read 1 file, ran 1 shell command", "and what it came to so far travels beside it, for the opened list");
+  assert.equal(folded?.activityLiveSummary, undefined, "a finished reply's fold says it in its row");
+  // A notice about the run after its steps (a background task finishing) is
+  // not the step in progress: the fold before it still names its step.
+  reply.metadata = { ...reply.metadata, activityEvents: [...steps,
+    { id: "n1", sequence: 3, kind: "status" as const, label: "Background task finished: tests", createdAt: "2026-11-20T10:03:20Z" }] };
+  const noticed = rowsOf(runningClassic);
+  assert.deepEqual(noticed?.activity?.map((row) => [row.text, row.notice ?? false]), [["src/a.ts", false], ["Background task finished: tests", true]]);
+  assert.equal(noticed?.activityLiveSummary, "Read 1 file, ran 1 shell command");
+  // Its words and steps in the order they came (the User, 2026-11-28): the
+  // steps before its words fold above them, the notice where it came.
+  assert.deepEqual(noticed?.activityOrder, { len: 5, pieces: [
+    { steps: 2, key: 1, rows: [{ kind: "status", folded: true, text: "Read 1 file, ran 1 shell command" }] },
+    { notice: { kind: "status", text: "Background task finished: tests", notice: true }, key: 3 },
+    { text: [0, 5] }
+  ] });
+  assert.equal(folded?.activityOrder, undefined, "a finished reply is drawn as before");
+  // The phone trims the row's text: the offsets are in what it keeps.
+  reply.content = "\n Done.\n";
+  assert.equal(rowsOf(runningClassic)?.activityOrder?.len, 5);
+  assert.deepEqual(rowsOf(runningClassic)?.activityOrder?.pieces.at(-1), { text: [0, 5] });
+  reply.content = "Done.";
   const old = rowsOf(withReply({ mainSessionParticipantId: undefined, participants: [{ id: "admin", handle: "admin", kind: "claude-code", roleConfigId: "administrator" }] }));
   assert.equal(old?.activity, undefined, "a chat without a main session is always classic");
 });

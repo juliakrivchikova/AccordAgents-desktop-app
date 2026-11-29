@@ -106,6 +106,13 @@ export function claudeLaunchArgs(
   } else if (newSessionId) {
     args.push("--session-id", newSessionId);
   }
+  // Named after the member and its chat, so the main session can find a
+  // Claude Code member's live session (ListAgents) and write to it
+  // (SendMessage) when the app's tools cannot reach it in time (the User,
+  // 2026-11-29).
+  if (options.claudeSessionName) {
+    args.push("--name", options.claudeSessionName);
+  }
   if (participant.model) {
     args.push("--model", participant.model);
   }

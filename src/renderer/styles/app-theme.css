@@ -78,12 +78,9 @@
   --app-window-header-height: 46px;
   --app-header-height: var(--app-window-header-height);
   --app-subbar-height: 38px;
-  --activity-list-width: 320px;
   --app-sidebar-width: 320px;
   --app-bg: var(--ui-bg-sidebar);
   --app-new-chat-bg: var(--ui-bg);
-  --app-activity-bg: var(--ui-bg);
-  --app-activity-token: #0ea5a5;
   --bg-sunken: var(--ui-bg-sidebar);
   --app-workspace-bg: var(--ui-bg);
   --app-sidebar-bg: var(--ui-bg-sidebar);
@@ -173,8 +170,6 @@
   --app-danger-soft: #fff0ef;
   --app-danger-border: #f2c0bb;
   /* An urgent alert's card header: a saturated red, the same in both themes. */
-  --app-urgent: #dc2626;
-  --app-urgent-fg: #ffffff;
   --app-avatar-bg: #f8fbff;
   --app-avatar-border: #cbd5e1;
   --app-avatar-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
@@ -366,8 +361,6 @@
   --ui-shadow-md: 0 0 0 1px var(--ui-border), 0 10px 28px -6px rgba(0, 0, 0, 0.6);
   --ui-shadow-lg: 0 0 0 1px var(--ui-border), 0 28px 56px -12px rgba(0, 0, 0, 0.7);
   --app-bg: var(--ui-bg-sidebar);
-  --app-activity-bg: var(--ui-bg);
-  --app-activity-token: #5eead4;
   --bg-sunken: var(--ui-bg-sidebar);
   --app-workspace-bg: var(--ui-bg);
   --app-sidebar-bg: var(--ui-bg-sidebar);
@@ -450,8 +443,6 @@
   --app-danger: #ff8b7e;
   --app-danger-soft: #421f1d;
   --app-danger-border: #823c35;
-  --app-urgent: #dc2626;
-  --app-urgent-fg: #ffffff;
   --app-avatar-bg: #1b202b;
   --app-avatar-border: #3a4353;
   --app-avatar-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);

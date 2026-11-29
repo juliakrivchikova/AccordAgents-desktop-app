@@ -27,6 +27,7 @@ import {
   normalizeChatRoleManagementPermission
 } from "../../../shared/agentPermissions";
 import { normalizeChatReasoningEffort } from "../../../shared/reasoningEffort";
+import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 import { chatProviderKind, preferredChatProviderSetting } from "../../../shared/chatProviders";
 import {
   cliProviderHostDefaultModel,
@@ -117,6 +118,9 @@ export function chatCliProviderLabel(kind: ChatProviderKind | undefined, hostLab
   if (kind === "gemini-cli") {
     return "Antigravity";
   }
+  if (kind === "grok-cli") {
+    return "Grok";
+  }
   return "CLI";
 }
 
@@ -206,7 +210,7 @@ export const CHAT_AGENT_MODE_OPTIONS: Array<{ value: ChatAgentMode; label: strin
 ];
 
 export function chatProviderSupportsCloudRun(kind: ChatProviderKind | undefined): boolean {
-  return kind === "codex-cli" || kind === "claude-code";
+  return isCloudCliKind(kind);
 }
 
 export { WORKFLOW_MANAGER_ROLE_ID };
@@ -570,7 +574,7 @@ export function validateChatParticipantDrafts(
     if (draft.behaviorRuleIds.some((id) => !availableRuleIds.has(id))) {
       return "Select valid behavior rules for every member.";
     }
-    if (draft.kind !== "codex-cli" && draft.kind !== "claude-code" && draft.kind !== "gemini-cli") {
+    if (draft.kind !== "codex-cli" && draft.kind !== "claude-code" && draft.kind !== "gemini-cli" && draft.kind !== "grok-cli") {
       return "Chat supports local CLI members only.";
     }
     if (draft.avatarId && !isChatAvatarIdForKind(draft.avatarId, draft.kind)) {

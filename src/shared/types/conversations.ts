@@ -1,3 +1,4 @@
+import type { ChatSubagentProviders } from "./subagentProviders";
 import type { ChatLastMessageByParticipant, ChatMessage, ChatPromptContextPointers } from "./messages";
 import type { ChatProviderKind } from "./providers";
 import type { Finding } from "./reviews";
@@ -27,6 +28,11 @@ export interface ConversationSummary {
    *  (`isWaitingChoice`): the chat list marks the chat with it. */
   waitingChoice?: boolean;
   chatParticipants?: ConversationSummaryChatParticipant[];
+  /** The provider of the chat's main session (shared/mainSession.ts): the
+   *  chat list shows its glyph before the title (the User, 2026-11-26,
+   *  variant A). Absent for a chat without one (a classic chat with its
+   *  Assistant). */
+  mainSessionKind?: ChatProviderKind;
 }
 
 export interface ConversationSummaryChatParticipant {
@@ -71,6 +77,10 @@ export type ConversationMetadata = Record<string, unknown> & {
    *  message without an addressee goes to. Set when the chat is made and
    *  never changed; a chat without it is an Assistant chat from before. */
   mainSessionParticipantId?: string;
+  /** The chat's own changes to its Agents list (src/shared/subagentProviders.ts):
+   *  a CLI taken out, or its own model and effort. Set empty when the chat is
+   *  made; none, or none for a CLI, means every ready CLI on Settings' values. */
+  subagentProviders?: ChatSubagentProviders;
   /** The chat's view, switched by the User any number of times and shared
    *  through her server like the pin. Read it through chatViewFor(). */
   chatView?: ChatViewMode;

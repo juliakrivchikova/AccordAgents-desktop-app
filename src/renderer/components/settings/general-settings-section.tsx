@@ -6,6 +6,8 @@ import type {
   ChatProviderKind,
   NewChatDefaults,
   NewChatDefaultsUpdate,
+  SubagentDefaultUpdate,
+  SubagentProviderEntry,
   CliProviderHost,
   CliProviderHostUpdate,
   ChatPromptContextSettings,
@@ -17,6 +19,7 @@ import type {
 } from "../../../shared/types";
 import { BetaUpdatesRow } from "./beta-updates-row";
 import { SpeechToTextRow } from "./speech-to-text-row";
+import { SemanticSearchRow } from "./semantic-search-row";
 import { ClaudeChromeRow } from "./claude-chrome-row";
 import { DevicePairingSection } from "./device-pairing-section";
 import { HubServerSection } from "./hub-server-section";
@@ -35,13 +38,15 @@ import {
   PromptContextControl
 } from "./general-settings-controls";
 import { NewChatDefaultsRows, providerDisplayLabel } from "./new-chat-defaults-rows";
+import { SUBAGENT_DEFAULTS_DESCRIPTION, SubagentDefaultsRows } from "./subagent-defaults-rows";
 
 const SHOW_MACHINES_SETTINGS = false;
 
 const CLI_ICON_URLS: Partial<Record<ProviderKind, string>> = {
   "codex-cli": new URL("../../assets/codex-cli.svg", import.meta.url).href,
   "claude-code": new URL("../../assets/claude-avatar.png", import.meta.url).href,
-  "gemini-cli": new URL("../../assets/antigravity-logo.png", import.meta.url).href
+  "gemini-cli": new URL("../../assets/antigravity-logo.png", import.meta.url).href,
+  "grok-cli": new URL("../../assets/grok-logo.png", import.meta.url).href
 };
 
 
@@ -53,6 +58,7 @@ export function GeneralSettingsSection(props: {
   agents: AgentHealth[];
   assistantProviderKind?: ChatProviderKind;
   newChatDefaults?: NewChatDefaults;
+  subagentDefaults?: SubagentProviderEntry[];
   repoFileOpenAction?: RepoFileOpenAction;
   repoFileExternalOpenAction?: RepoFileExternalOpenAction;
   betaUpdates: boolean;
@@ -66,6 +72,7 @@ export function GeneralSettingsSection(props: {
   updateProvider: (provider: ProviderSettings, patch: { enabled?: boolean }) => Promise<void>;
   setAssistantProviderKind: (kind: ChatProviderKind) => Promise<void>;
   setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void>;
+  setSubagentDefault: (update: SubagentDefaultUpdate) => Promise<void>;
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
   setRepoFileExternalOpenPreference: (action: RepoFileExternalOpenAction | null) => Promise<void>;
   setBetaUpdates: (enabled: boolean) => Promise<void>;
@@ -149,6 +156,19 @@ export function GeneralSettingsSection(props: {
         </div>
       </section>
 
+      <section className="gen-section" data-testid="agents-defaults-section">
+        <h2 className="gen-section-title">Agents</h2>
+        <p className="gen-section-desc">{SUBAGENT_DEFAULTS_DESCRIPTION}</p>
+        <div className="gen-card">
+          <SubagentDefaultsRows
+            providers={props.providers}
+            agents={props.agents}
+            subagentDefaults={props.subagentDefaults}
+            setSubagentDefault={props.setSubagentDefault}
+          />
+        </div>
+      </section>
+
       <section className="gen-section">
         <h2 className="gen-section-title gen-section-title-solo">General</h2>
         <div className="gen-card">
@@ -179,6 +199,7 @@ export function GeneralSettingsSection(props: {
             />
           </div>
           <SpeechToTextRow />
+          <SemanticSearchRow />
           <BetaUpdatesRow enabled={props.betaUpdates} onChange={props.setBetaUpdates} />
           <div className="gen-card-divider" />
           <div className="gen-row">

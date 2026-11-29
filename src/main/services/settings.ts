@@ -11,7 +11,7 @@ import type {
   AwsWorkerOperationSnapshot, AwsWorkerSpec, AwsWorkerVolumeExpansion, CloudRunsSettingsUpdate, CloudRunWorkerMode,
   CliProviderHost, CliProviderHostUpdate, ChatParticipantConfigUpdate, ChatPromptContextSettings, ChatProviderKind,
   ChatRoleChangeOperation, ChatRoleConfigUpdate, NewChatDefaultsUpdate, AgentEnvironmentVariable, ProviderSettingsUpdate,
-  RepoFileExternalOpenAction, RepoFileOpenAction, SaveAgentEnvironmentVariableRequest
+  RepoFileExternalOpenAction, RepoFileOpenAction, SaveAgentEnvironmentVariableRequest, SubagentDefaultUpdate
 } from "../../shared/types";
 import type { ReadCustomAvatarResult, SaveCustomAvatarRequest } from "../../shared/avatarStudio";
 import type { AwsWorkerCredentials } from "./awsWorkerProvisioning";
@@ -64,6 +64,12 @@ export class SettingsService {
    *  shared/newChatDefaults.ts). */
   setNewChatDefaults(update: NewChatDefaultsUpdate): Promise<AppSettings> {
     return this.modules.providerDefaults.setNewChatDefaults(update);
+  }
+
+  /** One CLI's model and effort for the agents a chat gives tasks to
+   *  (Settings → General → Agents, shared/subagentProviders.ts). */
+  setSubagentDefault(update: SubagentDefaultUpdate): Promise<AppSettings> {
+    return this.modules.providerDefaults.setSubagentDefault(update);
   }
 
   ensureAssistantProviderDefault(agents: AgentHealth[]): Promise<AppSettings> {

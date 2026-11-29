@@ -3,18 +3,9 @@ import test from "node:test";
 import { buildChatParticipantActivitySnapshot } from "../../shared/chatParticipantActivity";
 import { remoteAppMcpToolContracts } from "../../shared/appMcpToolContracts";
 import type {
-  ChatAppToolApproval,
-  ChatMessage,
-  ChatParticipant,
-  ChatParticipantRequestBatch,
-  ChatParticipantRequestStatus,
-  ChatParticipantSession,
-  Conversation
+  ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestStatus, ChatParticipantSession, Conversation
 } from "../../shared/types";
-import {
-  APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL,
-  AppMcpService
-} from "./appMcp";
+import { APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL, AppMcpService } from "./appMcp";
 import { appMcpParts } from "./appMcp/test/appMcpParts";
 import { toolsForActor } from "./appMcp/protocol";
 import { ChatService } from "./chat";
@@ -687,7 +678,9 @@ test("app MCP dispatches participant activity as capability-free read-only JSON"
   assert.deepEqual(tool?.inputSchema, {
     type: "object",
     additionalProperties: false,
-    properties: {}
+    properties: {
+      participants: { type: "array", items: { type: "string" }, description: "Optional: only these members (handles, with or without @)." }
+    }
   });
   assert.deepEqual(tool?.annotations, {
     readOnlyHint: true,
@@ -991,7 +984,7 @@ test("members see a member's live background work in its activity status, as the
   const worker = participant("worker", "worker", "claude-code");
   const idle = participant("idle", "idle", "codex-cli");
   const conversation = chatConversation([worker, idle]);
-  const snapshot = buildChatParticipantActivitySnapshot(conversation, SNAPSHOT_AT, new Map([[worker.id, ["Run the soak"]]]));
+  const snapshot = buildChatParticipantActivitySnapshot(conversation, SNAPSHOT_AT, new Map([[worker.id, [{ label: "Run the soak" }]]]));
   assert.equal(snapshot.participants.find((entry) => entry.participantId === worker.id)?.status, "background");
   assert.equal(snapshot.statusCounts.background, 1);
   assert.equal(snapshot.statusCounts.idle, 1);

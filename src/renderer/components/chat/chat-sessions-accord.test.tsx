@@ -4,26 +4,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { act, create, type ReactTestInstance } from "react-test-renderer";
-import type { ReactElement } from "react";
+import { act as reactAct, type ReactElement } from "react";
+import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ACCORD_NEEDS_AGENT_LINE, ACCORD_NEEDS_AGENT_SETUP_LINE } from "../../../shared/accordCandidates";
 import { parseAccordLaunchCard } from "../../../shared/accordLaunchCard";
 import { accordProgressFromNotes, type DockedAccord } from "../../../shared/accordProgress";
-import type { AppSettings, Conversation } from "../../../shared/types";
-import { ArtifactsContext } from "../artifacts/artifacts-context";
+import type { AppSettings, ChatParticipant, Conversation } from "../../../shared/types";
+import { ArtifactsContext, type ArtifactFocus } from "../artifacts/artifacts-context";
 import { resetAccordDockStoreForTests } from "./accord-dock-store";
 import { ChatAccordDockSlot } from "./chat-accord-dock";
 import { ChatMembersPanel } from "./chat-members-panel";
 import { ChatSessionsPresentationContext } from "./chat-member-mark";
+import { resetMemberModelCatalogs } from "./chat-member-model-name";
+import { ChatSessionsLinksContext, type ChatSessionsLinks } from "./chat-sessions-links";
 import { ChatSessionsRightPanel, type ChatPanelMessageContext } from "./chat-sessions-right-panel";
 import { DREW, MAIN, PARTICIPANTS } from "./chat-sessions-fixtures.test";
 import type { ChatRightPanel, ChatRightPanelState } from "./use-chat-right-panel";
+import { SubagentProvidersContext, type SubagentProvidersActions } from "./subagent-providers-context";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
 
 const NOW = "2026-11-20T10:00:00.000Z";
 const noop = (): void => undefined;
+// What is on screen: words for screen readers only are left out.
 const textOf = (node: ReactTestInstance | string): string =>
-  typeof node === "string" ? node : node.children.map(textOf).join("");
+  typeof node === "string" ? node : node.props?.className === "sr-only" ? "" : node.children.map(textOf).join("");
 const hasClass = (name: string) => (node: ReactTestInstance): boolean =>
   typeof node.type === "string" && typeof node.props.className === "string" && node.props.className.split(/\s+/).includes(name);
 const byTestId = (id: string) => (node: ReactTestInstance): boolean => typeof node.type === "string" && node.props["data-testid"] === id;
@@ -44,18 +50,25 @@ function accord(): DockedAccord {
   return { launchId: "launch-1", card, progress };
 }
 
-function renderIn(sessions: boolean, element: ReactElement): { root: ReactTestInstance; unmount: () => void } {
+function renderIn(
+  sessions: boolean,
+  element: ReactElement,
+  extra: { links?: ChatSessionsLinks; openArtifact?: (artifactId: string, focus?: ArtifactFocus) => void } = {}
+): { root: ReactTestInstance; update: (next: ReactElement) => void; unmount: () => void } {
   let renderer: ReturnType<typeof create> | undefined;
+  const wrap = (inner: ReactElement): ReactElement => (
+    <TooltipProvider>
+      <ArtifactsContext.Provider value={{ byId: new Map(), openArtifact: extra.openArtifact ?? noop }}>
+        <ChatSessionsLinksContext.Provider value={extra.links}>
+          <ChatSessionsPresentationContext.Provider value={sessions}>{inner}</ChatSessionsPresentationContext.Provider>
+        </ChatSessionsLinksContext.Provider>
+      </ArtifactsContext.Provider>
+    </TooltipProvider>
+  );
   act(() => {
-    renderer = create(
-      <TooltipProvider>
-        <ArtifactsContext.Provider value={{ byId: new Map(), openArtifact: noop }}>
-          <ChatSessionsPresentationContext.Provider value={sessions}>{element}</ChatSessionsPresentationContext.Provider>
-        </ArtifactsContext.Provider>
-      </TooltipProvider>
-    );
+    renderer = create(wrap(element));
   });
-  return { root: renderer!.root, unmount: () => act(() => renderer!.unmount()) };
+  return { root: renderer!.root, update: (next) => act(() => renderer!.update(wrap(next))), unmount: () => act(() => renderer!.unmount()) };
 }
 
 test("above the composer the sessions view keeps one line, Accord · name · where it stands, that opens the Accord in the right panel", async (t) => {
@@ -97,12 +110,13 @@ test("above the composer the sessions view keeps one line, Accord · name · whe
 function rightPanel(panel: ChatRightPanel, calls: string[]): ChatRightPanelState {
   return {
     panel, memberDrafts: {}, selectThread: noop, setMemberDraft: noop, reset: noop,
-    openMembers: () => calls.push("members"), openMember: (id) => calls.push(`member:${id}`),
+    openMembers: () => calls.push("members"), openAgentsToAdd: () => calls.push("add-agent"), openMember: (id) => calls.push(`member:${id}`),
     openAccord: (id) => calls.push(`accord:${id}`), close: () => calls.push("close")
   };
 }
 
-function rightPanelElement(panel: ChatRightPanel, calls: string[], latest?: DockedAccord): ReactElement {
+function rightPanelElement(panel: ChatRightPanel, calls: string[], latest?: DockedAccord,
+  chat: { conversation?: Conversation; participants?: ChatParticipant[]; accordNeedsAgent?: boolean } = {}): ReactElement {
   const settings = { chatRoleConfigs: [] } as unknown as AppSettings;
   return (
     <ChatSessionsRightPanel
@@ -110,8 +124,9 @@ function rightPanelElement(panel: ChatRightPanel, calls: string[], latest?: Dock
       sessions={{ memberRows: { current: [], previous: [] } } as unknown as ChatSessionsView}
       latestAccord={latest}
       onOpenAccord={(id) => calls.push(`open-accord:${id}`)}
-      conversation={{ id: "chat-1", messages: [] } as unknown as Conversation}
-      participants={PARTICIPANTS}
+      accordNeedsAgent={chat.accordNeedsAgent}
+      conversation={chat.conversation ?? { id: "chat-1", messages: [] } as unknown as Conversation}
+      participants={chat.participants ?? PARTICIPANTS}
       participantStatusById={new Map()}
       runIdsByParticipantId={new Map()}
       messageContext={{ settings } as unknown as ChatPanelMessageContext}
@@ -175,4 +190,111 @@ test("the members panel lists the chat's latest Accord first, as a row that open
   ));
   assert.equal(none.root.findAll(byTestId("chat-members-accord")).length, 0, "no Accord, no row");
   none.unmount();
+});
+
+/** Detection as the app reports it: these CLIs ready, the others not installed. */
+function agentsReady(ready: string[]): SubagentProvidersActions["agents"] {
+  return ["codex-cli", "claude-code", "gemini-cli", "grok-cli"].map((kind) => (ready.includes(kind)
+    ? { kind, label: kind, installed: true, detection: "detected", runnable: "ready", authentication: "ready" }
+    : { kind, label: kind, installed: false, detection: "not-detected" })) as unknown as SubagentProvidersActions["agents"];
+}
+
+test("opened from the Accord button with too few for an Accord, the side panel says what Accord needs and brings back a CLI this chat took out", async () => {
+  const updates: unknown[] = [];
+  const opened: string[] = [];
+  const actions = (ready: string[]): SubagentProvidersActions => ({
+    agents: agentsReady(ready), providers: [], hosts: [], openSetup: () => opened.push("setup"),
+    update: async (change) => { updates.push(change); return true; }
+  });
+  const chat = (entries: unknown[]): Conversation =>
+    ({ id: "chat-1", messages: [], metadata: { participants: [MAIN], mainSessionParticipantId: MAIN.id, subagentProviders: { entries } } }) as unknown as Conversation;
+  const element = (accordNeedsAgent: boolean, conversation: Conversation, ready = ["codex-cli", "gemini-cli"]): ReactElement => (
+    <TooltipProvider>
+      <ChatSessionsPresentationContext.Provider value>
+        <SubagentProvidersContext.Provider value={actions(ready)}>
+          {rightPanelElement({ kind: "members", addAgent: 1 }, [], undefined, { conversation, participants: [MAIN], accordNeedsAgent })}
+        </SubagentProvidersContext.Provider>
+      </ChatSessionsPresentationContext.Provider>
+    </TooltipProvider>
+  );
+  // In a document: Add opens its list in a popover, which react-test-renderer cannot draw.
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const byId = (id: string): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`));
+  const render = async (next: ReactElement): Promise<void> => {
+    await reactAct(async () => { root.render(next); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  };
+  try {
+    await render(element(true, chat([{ kind: "codex-cli", removed: true }, { kind: "gemini-cli", removed: true }])));
+    assert.equal(byId("chat-subagents-note")[0]?.textContent, ACCORD_NEEDS_AGENT_LINE, "Add is open with what Accord needs");
+    const codex = document.querySelector<HTMLElement>('[data-testid="chat-subagent-pick"] [data-provider-kind="codex-cli"] [data-testid="chat-subagent-pick-add"]');
+    assert.ok(codex, "the CLIs this chat took out are offered back");
+    await reactAct(async () => { codex.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.deepEqual(updates, [{ type: "add", kind: "codex-cli" }], "back in this chat, nothing else changed");
+    await render(element(false, chat([{ kind: "gemini-cli", removed: true }])));
+    assert.equal(byId("chat-subagent-add")[0]?.getAttribute("data-state"), "closed", "the request was answered: Add does not open again");
+    await render(element(false, chat([])));
+    assert.equal(byId("chat-subagent-add").length, 0, "nothing taken out: no Add");
+    assert.equal(byId("chat-subagents-note").length, 0, "once Accord has enough, the line is gone");
+
+    // Nothing this chat can have back: another CLI has to be set up first.
+    await render(element(true, chat([]), ["codex-cli"]));
+    assert.equal(byId("chat-subagent-add").length, 0);
+    assert.equal(byId("chat-subagents-note")[0]?.textContent, ACCORD_NEEDS_AGENT_SETUP_LINE);
+    await reactAct(async () => { byId("chat-subagents-setup")[0]!.click(); });
+    assert.deepEqual(opened, ["setup"]);
+  } finally {
+    await reactAct(async () => { root.unmount(); });
+    container.remove();
+  }
+});
+
+test("in the sessions view the card names members by model and effort; a submitted draft and the published version open in the document", async (t) => {
+  resetAccordDockStoreForTests();
+  resetMemberModelCatalogs();
+  const page = window as unknown as { consensus?: unknown };
+  const bridge = page.consensus;
+  const catalog = (kind: string, models: unknown[]) => ({ kind, models, authoritative: true, fetchedAt: NOW });
+  page.consensus = {
+    listMachines: async () => ({ machines: [], status: [] }),
+    listProviderModels: async (kind: string) => kind === "claude-code"
+      ? catalog(kind, [{ id: "claude-opus-5-5", label: "Opus 5.5" }])
+      : catalog(kind, [{ id: "gpt-5.5", label: "GPT-5.5 (gpt-5.5)", supportedReasoningEfforts: [{ id: "high", label: "High" }] }])
+  };
+  t.after(() => {
+    page.consensus = bridge;
+    resetMemberModelCatalogs();
+    resetAccordDockStoreForTests();
+  });
+  const participants = [{ ...MAIN, model: "claude-opus-5-5", reasoningEffort: "xhigh" }, { ...DREW, model: "gpt-5.5", reasoningEffort: "high" }] as typeof PARTICIPANTS;
+  const links: ChatSessionsLinks = {
+    mainSessionId: MAIN.id,
+    mainHandle: "main",
+    byHandle: new Map([["drew", { id: DREW.id, title: "Fix the login page", kind: DREW.kind }]]),
+    openMember: noop
+  };
+  const opened: Array<[string, ArtifactFocus | undefined]> = [];
+  const latest = accord();
+  const card = renderIn(true, rightPanelElement({ kind: "accord", launchId: "launch-1" }, [], latest, { participants }), {
+    links, openArtifact: (artifactId, focus) => opened.push([artifactId, focus])
+  });
+  // The model lists come a moment later.
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const chips = card.root.findAll(hasClass("chat-accord-progress-member"));
+  assert.deepEqual(chips.map(textOf), ["Opus 5.5 Extra High", "GPT-5.5 High", "Opus 5.5 Extra High", "GPT-5.5 High"]);
+  assert.equal(textOf(card.root.find(hasClass("chat-accord-dock-meta"))), "Accord · with GPT-5.5 High", "the head names the members the same way, the main session by nothing");
+
+  // Drafts open; signatures do not.
+  assert.deepEqual(chips.map((chip) => chip.type), ["button", "button", "span", "span"]);
+  act(() => chips[1]!.props.onClick());
+  act(() => card.root.find((node) => node.type === "button" && hasClass("chat-accord-progress-label")(node)).props.onClick());
+  assert.deepEqual(opened, [["art-1", { draftAuthor: "drew" }], ["art-1", { version: 1 }]]);
+  card.unmount();
+
+  // A former member is named by its task's title.
+  const former = renderIn(true, rightPanelElement({ kind: "accord", launchId: "launch-1" }, [], latest, { participants: [participants[0]!] }), { links });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  assert.deepEqual(former.root.findAll(hasClass("chat-accord-progress-member")).map(textOf).slice(0, 2), ["Opus 5.5 Extra High", "Fix the login page"]);
+  former.unmount();
 });

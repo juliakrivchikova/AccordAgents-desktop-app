@@ -169,7 +169,7 @@ test("participantPermissionPolicy guides blocked repoRead to request before refu
 test("Claude's background-work execution model is said once, in its session's instructions, never in a message", () => {
   const { service } = testService();
   const permissions = normalizeChatAgentPermissions(defaultChatAgentPermissions());
-  const parts = (kind: ChatProviderKind, includeRoleInstructions: boolean, onMachine = false): { prompt: string; instructions: string } => {
+  const parts = (kind: ChatProviderKind, includeRoleInstructions: boolean, onMachine = false, roleConfigId = ROLE.id): { prompt: string; instructions: string } => {
     const participant = onMachine
       ? { ...chatParticipant(kind), homeMachineId: "machine-1" }
       : chatParticipant(kind);
@@ -177,7 +177,7 @@ test("Claude's background-work execution model is said once, in its session's in
     const session: ChatParticipantSession = {
       participantId: participant.id,
       sessionId: includeRoleInstructions ? "" : "provider-session",
-      roleConfigId: ROLE.id,
+      roleConfigId,
       roleConfigVersion: ROLE.version,
       roleLabel: ROLE.label,
       roleInstructions: ROLE.instructions,
@@ -203,12 +203,19 @@ test("Claude's background-work execution model is said once, in its session's in
     assert.match(text, /Stop by User interrupts only your current step; background work keeps running/);
     assert.match(text, /never say you are waiting for something that is not a tracked background task/);
     assert.doesNotMatch(text, /appended to the same reply|This chat turn is one-shot/);
+    assert.doesNotMatch(text, /ListAgents/, "only the main session writes into members' sessions");
   }
+  // The main session on Claude Code: how to reach a Claude member the app's tools cannot reach in time (the User, 2026-11-29).
+  const main = parts("claude-code", false, false, "main-session").instructions;
+  assert.match(main, /session named `<handle>-<first 8 characters of this chat's id>`/);
+  assert.match(main, /find it with `ListAgents` and send with `SendMessage`/);
+  assert.match(main, /Codex, Antigravity or a cloud machine has no such session: ask User to press Stop/);
   assert.doesNotMatch(claude.prompt, /Claude Code execution model/, "a resumed message is User's text");
   // A session told its instructions again gets them with the model once.
   assert.equal((parts("claude-code", true).prompt.match(/Claude Code execution model in AccordAgents Chat/g) ?? []).length, 1);
   const codex = parts("codex-cli", false);
   assert.doesNotMatch(codex.instructions, /Claude Code execution model in AccordAgents Chat/);
+  assert.doesNotMatch(codex.instructions, /ListAgents/);
   assert.doesNotMatch(codex.prompt, /resumed on the same session with the task notification/);
 });
 

@@ -11,8 +11,8 @@ import {
 import { CHAT_AUTO_WATCH_WAKE_LIMIT_DEFAULT } from "../../../../shared/chatAutoWatch";
 import { EMPTY_MOBILE_CONTROL_SETTINGS } from "../../../../shared/mobilePairing";
 import type {
-  AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
-  ChatProviderKind, ChatRoleConfig, Conversation, ParticipantConfig
+  AgentHealth, AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
+  ChatProviderKind, ChatRoleConfig, Conversation, ConversationUpdate, ParticipantConfig
 } from "../../../../shared/types";
 
 // The main session of a chat (docs/main-session.md): it gives new members
@@ -131,6 +131,20 @@ export function testService(options: {
   conversation: Conversation;
   run?: (participant: ParticipantConfig, prompt: string, options: any, signal?: AbortSignal) => Promise<any>;
   userSkills?: unknown;
+  /** Settings over the fixture's defaults (Settings' model and effort for the agents, say). */
+  settings?: Partial<AppSettings>;
+  /** The CLIs' readiness here; none: every CLI on in Settings counts as ready. */
+  agents?: AgentHealth[];
+  /** Called each time the CLIs are checked (the User acting meanwhile). */
+  onDetectAgents?: () => void;
+  /** The machines Settings knows. */
+  machines?: unknown[];
+  /** Closing the chat's member processes (archive, delete). */
+  closeSessions?: (conversationId: string) => Promise<void>;
+  /** Every update the open chat's window gets (conversations:updated). */
+  onSnapshot?: (conversation: Conversation, update: ConversationUpdate) => void;
+  /** How long a save takes to reach the database (sqlite3 is never instant). */
+  saveDelayMs?: number;
 }) {
   const tempRoot = path.join(tmpdir(), "accordagents-main-session-test");
   const storage = {
@@ -142,7 +156,9 @@ export function testService(options: {
       return this.current.id === id ? clone(this.current) : undefined;
     },
     async saveConversation(conversation: Conversation): Promise<void> {
-      this.current = clone(conversation);
+      const saved = clone(conversation);
+      if (options.saveDelayMs) await new Promise((resolve) => setTimeout(resolve, options.saveDelayMs));
+      this.current = saved;
     },
     async chatRequestBatches(id: string) {
       return this.current.id === id
@@ -151,6 +167,10 @@ export function testService(options: {
     },
     conversationTombstones() {
       return { isDeleted: async () => false, mark: async () => undefined, pendingCopies: async () => [] };
+    },
+    async conversationMessageById(id: string, messageId: string): Promise<ChatMessage | undefined> {
+      const found = this.current.id === id ? this.current.messages.find((message: ChatMessage) => message.id === messageId) : undefined;
+      return found ? clone(found) : undefined;
     },
     async requestRunCancel(): Promise<void> {},
     async takeRunCancelRequests(): Promise<string[]> {
@@ -180,12 +200,13 @@ export function testService(options: {
     chatSavedPrompts: [],
     chatParticipantConfigs: [],
     chatParticipantSeedState: {},
-    cliProviderHosts: []
+    cliProviderHosts: [],
+    ...options.settings
   } as unknown as AppSettings);
   const settings = {
     async getPublicSettings() { return publicSettings(); },
     async ensureAssistantProviderDefault() { return publicSettings(); },
-    async listMachines() { return []; },
+    async listMachines() { return clone(options.machines ?? []); },
     async listMachineInstalls() { return []; },
     async ensureGenericChatParticipantSeeds() { return publicSettings(); },
     async recordSuccessfulChatProvider() {},
@@ -195,7 +216,8 @@ export function testService(options: {
   };
   const runs: RunCall[] = [];
   const cliRunner = {
-    async detectAgents() { return []; },
+    async detectAgents() { options.onDetectAgents?.(); return clone(options.agents ?? []); },
+    async closeConversationSessions(conversationId: string) { await options.closeSessions?.(conversationId); },
     async run(participant: ParticipantConfig, prompt: string, _repoPath: unknown, _diffMode: unknown, _kind: unknown, signal: AbortSignal | undefined, runOptions: any) {
       runs.push({ participant, prompt, options: runOptions });
       return options.run
@@ -205,7 +227,7 @@ export function testService(options: {
   };
   const debugEvents: Array<{ event: string; payload: Record<string, unknown> }> = [];
   const debugLogs = { async write(event: string, payload: Record<string, unknown>) { debugEvents.push({ event, payload }); } };
-  const service = new ChatService(storage as never, settings as never, cliRunner as never, debugLogs as never, undefined, undefined, options.userSkills as never);
+  const service = new ChatService(storage as never, settings as never, cliRunner as never, debugLogs as never, undefined, options.onSnapshot, options.userSkills as never);
   chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
   return { service, storage, runs, debugEvents };
 }
@@ -221,6 +243,20 @@ export function mainActor(capabilities: string[] = ["participants.manage", "part
     triggerThreadId: "user-message",
     participantRequestDepth: 0,
     ...patch
+  };
+}
+
+/** The /accord skill as the user's skills offer it to Claude Code and Codex. */
+export function accordSkills() {
+  const variant = (kind: ChatProviderKind) => ({ providerKind: kind, scope: "personal", rootKind: "personal", sourceKey: "src", frontmatterName: "accord", contentHash: "hash", capabilityState: "invocable" });
+  const skill = {
+    skillId: "skill-1", displayName: "/accord", frontmatterName: "accord", description: "Accord", contentHash: "hash", capabilityState: "invocable",
+    variants: [variant("claude-code"), variant("codex-cli")]
+  };
+  return {
+    async search() { return { skills: [skill] }; },
+    async validateMentionForParticipant(mention: unknown) { return { ok: true, mention }; },
+    async resolveInvocableSkillsForParticipant() { return [{ name: "accord", dir: "/tmp/accord-skill" }]; }
   };
 }
 

@@ -1,5 +1,8 @@
 import type { ChatCodexApprovalMethod, ChatCodexApprovalOption } from "../../../shared/types";
-import { isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod } from "../../../shared/codexApproval";
+import {
+  GROK_PERMISSION_APPROVAL_METHOD, GROK_PLAN_APPROVAL_METHOD, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod
+} from "../../../shared/codexApproval";
+import { prepareGrokPermissionApproval, prepareGrokPlanApproval } from "./grok";
 import { MAX_DISPLAY_PATH, MAX_DISPLAY_TEXT } from "./constants";
 import {
   commandDecision, commandDecisionDetail, commandDecisionId, commandDecisionLabel, commandDecisionOutcome, grantedPermissions,
@@ -24,6 +27,9 @@ export function isCodexApprovalMethod(method: string): method is ChatCodexApprov
 }
 
 export function codexApprovalCancellationResult(method: ChatCodexApprovalMethod): unknown {
+  // Grok: its prompt withdrawn (ACP's cancelled outcome), its plan sent back.
+  if (method === GROK_PERMISSION_APPROVAL_METHOD) return { outcome: { outcome: "cancelled" } };
+  if (method === GROK_PLAN_APPROVAL_METHOD) return { outcome: "request_changes" };
   if (isCodexGuardianDeniedApprovalMethod(method) || isCodexGuardianTimedOutApprovalMethod(method)) {
     return { decision: "keepDenied" };
   }
@@ -42,6 +48,12 @@ export function prepareCodexApproval(input: Pick<CodexInboundServerRequest, "id"
   }
   if (isCodexGuardianTimedOutApprovalMethod(input.method)) {
     return prepareGuardianTimedOutApproval(input.id, input.params);
+  }
+  if (input.method === GROK_PERMISSION_APPROVAL_METHOD) {
+    return prepareGrokPermissionApproval(input.id, input.params);
+  }
+  if (input.method === GROK_PLAN_APPROVAL_METHOD) {
+    return prepareGrokPlanApproval(input.id, input.params);
   }
   if (!isCodexApprovalMethod(input.method)) {
     throw new Error(`Unsupported Codex approval method: ${input.method}`);

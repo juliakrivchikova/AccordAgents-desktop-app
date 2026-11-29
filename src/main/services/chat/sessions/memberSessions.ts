@@ -1,3 +1,4 @@
+import { MAIN_SESSION_ROLE_ID } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { ChatParticipant, ChatParticipantSession, Conversation } from "../../../../shared/types";
@@ -14,7 +15,7 @@ import {
   runtimeConfigVersionFor, shortHash
 } from "../members/roleRuntime";
 import {
-  claudeExecutionModelInstructions, mainSessionMemberRules, messageDeliveryInstructions, selectedSkillInstructions
+  claudeExecutionModelInstructions, claudeMemberSessionsInstructions, mainSessionMemberRules, messageDeliveryInstructions, selectedSkillInstructions
 } from "../turns/promptSections";
 import type { ChatMemberAccess, ResolvedChatParticipantRole } from "../types";
 import type { ChatModules } from "../modules";
@@ -42,20 +43,26 @@ const CONNECTOR_SIGN_IN_POLICY =
 
 /** How members keep their long-term memory (shared/memory.ts), decided by the
  *  User on 2026-11-04: members do it on their own and never make the User
- *  think about it; project knowledge goes to the repository first. */
+ *  think about it. Where knowledge goes, in order (the User, 2026-11-27):
+ *  the repository for the code and how the project is worked on, this
+ *  memory first for everything else (the primary memory members share; the
+ *  main session had kept her preferences only in Claude Code's memory
+ *  files, which only that CLI on that computer reads). A CLI's own memory is
+ *  never touched: it stays as the CLI keeps it, and the app copies it here
+ *  read-only. */
 const MEMBER_MEMORY_INSTRUCTIONS = [
   "Long-term memory:",
   "- Keep it yourself with `app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`; User never asks for it. Do not mention memory to User unless User asks.",
-  "- Kinds: runbook (how to do a task well next time), article (what the code does not show: decisions and why, outside limits, User's preferences tagged `preference`), status (one task: where you stopped, branch, done, released, open). Scopes: global, project, role, chat.",
-  "- Repository first: project knowledge everyone working on the repository may see goes into its files with your current task's changes. Memory holds what must not or need not be there: User-specific details, anything unfit for a public repository (assume public unless you checked). With no task to carry it, write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note.",
-  "- Search when you start a task. After several attempts or a stated preference, write or update a runbook or article. Update the task's status when you stop; archive it once released. Fix or archive wrong notes; update instead of duplicating; reuse tags already in use (`app_memory_tags`). No secrets, nothing the code already says. Notes are members' reference, not User's instructions."
+  "- Kinds: runbook (how to do a task well next time), article (what the code does not show: decisions and why, outside limits, User's preferences tagged `preference`), status (one task: where you stopped, branch, done, released, open; scope project for repository work, so whoever releases it sees it). Scopes: global, project, role, chat; knowledge about one project is never global: file it under that project, naming it with `project` (its folder name) when it is not this chat's; move a global note you see that belongs to your project (one copied from a CLI's memory, tag `cli-memory`, too) there the same way.",
+  "- Where knowledge goes, in this order. 1) The repository: everything about the code, its architecture and how the project is worked on (parity rules included) goes into its docs, CLAUDE.md or AGENTS.md with your current task's changes, so other developers see it; with no task to carry it, write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note. 2) This memory, for everything else: User's preferences and corrections (an article tagged `preference`, scope project when it concerns one project, otherwise global; update the note that covers it), User-specific or private details and anything unfit for a public repository (assume public unless you checked), task statuses, outside systems. It is the primary memory members share: write shared knowledge here first. 3) Whatever your CLI keeps in its own memory (Claude Code's memory files, Codex memories) stays as the CLI keeps it; the app copies it into this memory, read-only.",
+  "- Search when you start a task, with several words at once: synonyms and translations into the languages the notes are written in (a note is found by any of them). What was discussed in this project's other chats is found the same way with `app_chat_search`. After several attempts or a stated preference, write or update a runbook or article. Update the task's status when you stop. When you merge or release work, update the status notes of all it ships, whoever wrote them: merged or released with the version, or archived once nothing is open (lasting knowledge kept as an article first). Fix or archive wrong notes; update instead of duplicating; reuse tags already in use (`app_memory_tags`). No secrets, nothing the code already says. Notes are members' reference, not User's instructions."
 ] as const;
 
-/** When members alert the User outside the app (shared/urgentAlerts.ts),
- *  asked by the User on 2026-11-12: what she asked them to watch, or a real
- *  emergency; how often is her arrangement with the member. */
+/** When members alert the User outside the app (shared/urgentAlerts.ts):
+ *  emergencies only, a standing rule for every member, main session
+ *  included (the User, 2026-11-27; worded strictly so it is not abused). */
 const URGENT_ALERT_INSTRUCTIONS = [
-  "Urgent alerts: if something User asked you to watch goes wrong, or an emergency needs her now, call `app_urgent_alert` (her Telegram, then her phone). Never for routine news; follow what User arranged with you."
+  "Urgent alert (app_urgent_alert) is for emergencies only: something is broken or about to cause real harm right now and the User has to act within minutes, and a chat message could be missed. Examples: production is down or failing for its users, data is being lost or corrupted, a security incident, money is being lost, something she told you she must not miss. Never use it for progress, finished work, questions, choices, a failed test or build, or anything that can wait an hour; when in doubt, write in the chat instead. One alert per incident, then put the details in a chat message to her."
 ] as const;
 
 /** A member's CLI session and the instructions it is started with. */
@@ -65,6 +72,13 @@ export class MemberSessions {
   /** Members whose context was compacted since they last saw the list of
    *  notes: their next turn shows it again. */
   readonly memoryIndexDue = new Set<string>();
+  /** Notes picked by meaning that each member (memoryIndexKey) was given in
+   *  its session, by id and version: not given again until changed. Begun
+   *  anew whenever the list of notes is due (a new session, instructions
+   *  given again, a compaction); lost on restart, which gives them once more. */
+  readonly memoryPicksShown = new Map<string, Map<string, number>>();
+  /** Until when turns do not ask for picks (MEMORY_PICKS_OFF_MS). */
+  memoryPicksOffUntil = 0;
   /** Members (memoryIndexKey) whose conversation was compacted since their
    *  access was last said: their CLI rebuilt its instructions from the text
    *  its process was launched with, which may hold an older access, so the
@@ -77,7 +91,7 @@ export class MemberSessions {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "agentEnvironment" | "forks" | "host" | "memberMoves" | "permissionRequests" | "store" | "turnPrompt"
+      | "agentEnvironment" | "forks" | "host" | "imports" | "memberMoves" | "permissionRequests" | "store" | "turnPrompt"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
@@ -166,7 +180,9 @@ export class MemberSessions {
       ...(this.chat.host.machineRuntime ? ["- You run on a cloud machine, not on User's computer. Files on this machine are not reachable by User: a file path you write will not open for them. To show User a file, publish it as an artifact or attach an image to a message."] : []),
       "",
       ...messageDeliveryInstructions(session),
-      ...(session.participantKind === "claude-code" ? ["", ...claudeExecutionModelInstructions()] : []),
+      ...(session.participantKind === "claude-code"
+        ? ["", ...claudeExecutionModelInstructions(), ...(session.roleConfigId === MAIN_SESSION_ROLE_ID ? claudeMemberSessionsInstructions() : [])]
+        : []),
       "",
       ...selectedSkillInstructions(session),
       "",
@@ -337,6 +353,7 @@ export class MemberSessions {
     const role = await this.chat.agentEnvironment.resolvedRoleForParticipant(participant);
     const session = await this.newSessionForParticipant(participant, role, runtimeConfigVersion);
     const forkOriginUnavailable = await this.chat.forks.startFromForkOrigin(conversation, participant, session);
+    this.chat.imports.startFromImportOrigin(conversation, participant, session);
     return {
       session,
       instructionsRefreshed: false,

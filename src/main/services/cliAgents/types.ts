@@ -54,18 +54,31 @@ export interface CliAgentRunOptions {
   clearCompactPrompt?: boolean;
   extraReadableDirs?: string[];
   resumeFallbackPrompt?: string;
+  /** The session must be resumed: a session the CLI cannot find is an error
+   *  (resumeOnlyMissError), never a clean start (an imported thread before
+   *  its first turn, whose history is only in that session). */
+  resumeOnly?: boolean;
   images?: CliAgentTurnImages;
   role?: CliAgentRoleOptions;
   appMcp?: CliAgentAppMcpOptions;
   /** Claude: start the CLI with `--chrome` (decided once per run from the
    *  CLI's own setting; part of the warm process key). */
   claudeChrome?: boolean;
+  /** Claude: the session's display name (`--name`), which other Claude Code
+   *  sessions on this computer see it under (ListAgents) and write to
+   *  (SendMessage): claudeMemberSessionName. Part of the warm process key,
+   *  so a renamed member's next turn starts under its new name. */
+  claudeSessionName?: string;
   agentEnv?: NodeJS.ProcessEnv;
   /** Only the values from Settings → Environment (no added-provider keys):
    *  Codex gets them through its own shell policy, which is what wins over
    *  the shell profile it reads again before each command. */
   settingsEnv?: NodeJS.ProcessEnv;
   agentEnvKey?: string;
+  /** The environment changes told before `agentEnv` was read
+   *  (CliAgentRunner.environmentGeneration): a process started with it is
+   *  judged by every change told after that read. */
+  agentEnvGeneration?: number;
   warm?: CliAgentWarmOptions;
   onOutput?: CliAgentOutputCallback;
   onSessionId?: CliAgentSessionIdCallback;
@@ -76,6 +89,9 @@ export interface CliAgentRunOptions {
   nativeGoal?: NativeGoalRun;
   onProviderActivity?: () => void;
   onCodexServerRequest?: CliAgentCodexServerRequestCallback;
+  /** Codex only: a request delivered now goes into the member's running turn
+   *  (WarmAgentEntry.steer); told whether it did, before the reply ends. */
+  steerIntoRunningTurn?: (outcome: "steered" | "not-steered" | "after-turn") => void;
   /**
    * App-internal run that is not a participant turn: keep the user's MCP servers,
    * skills and subagents out of it. Used by the avatar studio.
@@ -122,7 +138,7 @@ export interface CliAgentWarmOptions {
   onSelfResumedTurn?: (turn: CliAgentSelfResumedTurn) => void;
   /** Claude: the member's live background tasks changed (one started or
    *  finished, or the process ended with them). Always the full current list. */
-  onBackgroundTasksChanged?: (tasks: CliAgentBackgroundTask[]) => void;
+  onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
   /** Claude: the CLI handed this run's message to a step (it starts now, or
    *  joins the step that is running). Until then the process may still be
    *  working on an earlier message. */
@@ -147,10 +163,18 @@ export interface CliAgentWarmOptions {
   onCliPermissionMode?: (mode: ClaudePermissionMode) => void;
 }
 
+/** A member's live background tasks, the full current list. With
+ *  `environmentPending` its process still runs with the environment variables
+ *  it started with, while members get other values now: it is replaced (and
+ *  resumes the same session) once these tasks have finished. */
+export type CliAgentBackgroundTasksCallback = (tasks: CliAgentBackgroundTask[], environmentPending?: boolean) => void;
+
 /** A background task the CLI reports as live, with the reply that started it. */
 export interface CliAgentBackgroundTask {
   id: string;
   label: string;
+  /** When the CLI first reported it (ISO): its events carry no time. */
+  startedAt: string;
   origin?: CliAgentReplyOrigin;
 }
 
@@ -232,6 +256,12 @@ export type ClaudePermissionDenialLayer =
   | "provider-sandbox-settings-or-os"
   | "unknown-provider-runtime";
 
+/** What a Claude Code process did with Send now: the CLI's own answer;
+ *  `not_at_cli` when it can but the message is still on its way to it (just
+ *  sent: the caller asks again shortly); or `unsupported` (an older CLI, no
+ *  reply running here), when the caller stops the reply for the message. */
+export type ClaudeSendNowOutcome = "delivering" | "stopped" | "nothing_waiting" | "not_at_cli" | "unsupported";
+
 export interface WarmAgentEntry {
   key: string;
   scopeKey: string;
@@ -268,6 +298,24 @@ export interface WarmAgentEntry {
    *  becomes idle after work it did on its own. */
   idleTimeoutMs?: number;
   compact?: (instructions?: string, signal?: AbortSignal, onSessionId?: CliAgentSessionIdCallback) => Promise<CliAgentCompactResult>;
+  /** Codex only: a message typed into the running turn, as Codex's own steer
+   *  (`turn/steer`, Enter mid-turn in its CLI). The running reply ends there
+   *  as a turn that goes on (`turnContinues`) and the rest of the turn is
+   *  this message's reply, as Claude Code's transcript splits a step a
+   *  message joined. `after-turn` while the turn waits on the User's
+   *  approval (the CLI's prompt holds what is typed then): the message runs
+   *  right after that turn. Undefined when there is no turn to steer (none
+   *  runs, or Codex refused it): the caller runs the message as a turn of its
+   *  own. */
+  steer?: (
+    prompt: string,
+    signal?: AbortSignal,
+    onOutput?: CliAgentOutputCallback,
+    onSessionId?: CliAgentSessionIdCallback,
+    timeoutMs?: number,
+    onCodexServerRequest?: CliAgentCodexServerRequestCallback,
+    images?: CliAgentImageInput[]
+  ) => Promise<Promise<ParticipantRunResult> | "after-turn" | undefined>;
   /** Claude only: the context the live session holds now, as the CLI's own
    *  `/context` counts it (`get_context_usage`); after a `/compact`, the
    *  compacted figure. Undefined when the CLI does not answer it. */
@@ -276,6 +324,17 @@ export interface WarmAgentEntry {
    *  `mcp_authenticate`, `mcp_reconnect`), answered while a reply runs too.
    *  Its response, or an error with the CLI's words. */
   control?: (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => Promise<Record<string, unknown>>;
+  /** Claude only: Send now on a message waiting behind the running reply, as
+   *  the CLI's own send-now (`interrupt` with `send_now`, advertised as
+   *  interrupt_send_now_v1): it stops no background task, and the CLI may
+   *  take the message into the running step instead of ending it. With no
+   *  waiting run named, every message waiting at the CLI counts. */
+  sendNow?: (waitingRunId?: string, runningRunId?: string) => Promise<ClaudeSendNowOutcome>;
+  /** Claude only: the capabilities the CLI announced on `system/init`. */
+  cliCapabilities?: () => ReadonlySet<string>;
+  /** Claude only: the member runs on the CLI's own sign-in (not an added
+   *  provider), so the account's plan usage can be read through it. */
+  ownSignIn?: boolean;
   /** Claude only: the permission mode the process is in, as far as the app
    *  knows: `--permission-mode` at its start, then each `set_permission_mode`
    *  it accepted and each mode the CLI reported itself (its `system` events). */
@@ -288,6 +347,16 @@ export interface WarmAgentEntry {
   queue: Promise<void>;
   /** Runs admitted on this process and not yet settled (queued ones too). */
   activeRuns?: number;
+  /** Claude only: tells its background tasks again, whether its environment
+   *  is now outdated (WarmAgents.environmentChanged) included. */
+  refreshBackgroundReport?: () => void;
+  /** Turns routed into this process with the environment it started with
+   *  (WarmAgents.withBusyMemberEnvironment) and not yet over: it is not
+   *  replaced for a changed environment under them. */
+  environmentHolds?: number;
+  /** The environment change (WarmEnvironment.currentGeneration) its process
+   *  started after: only a later change can find it outdated. */
+  environmentGeneration?: number;
   idleTimer?: NodeJS.Timeout;
   closed: boolean;
   /** Set when the process can no longer carry another turn cleanly (an error
@@ -312,7 +381,7 @@ export interface WarmAgentEntry {
 export interface ClaudeWarmRunContext {
   origin?: CliAgentReplyOrigin;
   onSelfResumedTurn?: (turn: CliAgentSelfResumedTurn) => void;
-  onBackgroundTasksChanged?: (tasks: CliAgentBackgroundTask[]) => void;
+  onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
   onReplyStarted?: (start?: CliAgentReplyStart) => void;
   onMessageWritten?: () => void;
   onPromptSuggestion?: (suggestion: string) => void;
@@ -347,6 +416,11 @@ export interface ClaudeWarmReply {
   settled: boolean;
   /** Stop was requested: an interrupt (running) or a queue removal (waiting). */
   stopRequested: boolean;
+  /** Send now was pressed on a message waiting behind this running reply (the
+   *  CLI's send-now): if the CLI cuts the step for that message, this reply
+   *  ends with what it wrote and the member's turn goes on in that message's
+   *  reply. It was not stopped. */
+  sentNow?: boolean;
   startedAt: number;
   messages: string[];
   streamedText: string;

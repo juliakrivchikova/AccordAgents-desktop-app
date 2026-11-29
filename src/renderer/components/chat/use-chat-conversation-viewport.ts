@@ -2,10 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useVirtualizer, type VirtualItem, type Virtualizer } from "@tanstack/react-virtual";
 
 import type { ChatMessage, Conversation, ReviewProgress } from "../../../shared/types";
-import { focusRenderedMessage } from "../content/markdown-text";
+import { markRenderedMessage } from "../content/markdown-text";
 import type { ChatTimelineRow } from "./chat-conversation-data";
 import type { ChatMessageFocusRequest } from "./chat-conversation-types";
 import { measureRowAndRemember } from "./chat-timeline-row-clip";
+import { followsLatestAfterScroll, SUBPIXEL_PX } from "./chat-timeline-follow";
 import { useAnchoredVirtualItems, useOlderMessagesTopUp } from "./chat-timeline-scroll";
 import { useChatFocusNavigation } from "./use-chat-focus-navigation";
 import type { ChatThreadSummary } from "./chat-thread-data";
@@ -38,6 +39,10 @@ export function useChatConversationViewport(props: {
   /** The sessions view: a loaded message that is not on the main timeline
    *  opens where it lives (its member's session); true when it did. */
   openOutsideTimeline?: (messageId: string) => boolean;
+  /** The sessions view: a message shown on the main timeline that lives in a
+   *  member's session (the main session's answer, a "Replied" row there): a
+   *  jump to it opens that session and marks it there. */
+  livesOutsideTimeline?: (messageId: string) => boolean;
   onLoadOlderMessages: () => void;
   onLoadMessagePageForMessage: (messageId: string) => Promise<boolean>;
 }): {
@@ -60,6 +65,13 @@ export function useChatConversationViewport(props: {
   const loadingFocusMessageIdRef = useRef<string | undefined>();
   const stickToBottomRef = useRef(true);
   const [isStuckToBottom, setIsStuckToBottom] = useState(true);
+  // The position the User last left, or the app last wrote: a scroll event moves
+  // from it by the User's own move only.
+  const lastScrollTopRef = useRef(0);
+  const lastScrollHeightRef = useRef(0);
+  const noteScrollWritten = (scrollTop: number): void => {
+    lastScrollTopRef.current = scrollTop;
+  };
   const scrollScheduleIdRef = useRef(0);
   const handledFocusNonceRef = useRef(0);
   const userScrollIntentUntilRef = useRef(0);
@@ -97,7 +109,7 @@ export function useChatConversationViewport(props: {
   const rowsRef = useRef(props.chatTimelineRows);
   rowsRef.current = props.chatTimelineRows;
   // While the User is turning the wheel the view does not snap back to the bottom.
-  const chatVirtualItems = useAnchoredVirtualItems(chatVirtualizer, timelineRef, () => stickToBottomRef.current && !hasRecentUserScrollIntent());
+  const chatVirtualItems = useAnchoredVirtualItems(chatVirtualizer, timelineRef, () => stickToBottomRef.current && !hasRecentUserScrollIntent(), noteScrollWritten);
   // A jump to a message is not interrupted by older pages arriving under it.
   // The sessions view's main timeline (it alone opens messages outside it)
   // shows few of the loaded messages: it stops after two pages added none.
@@ -142,11 +154,27 @@ export function useChatConversationViewport(props: {
     if (!timeline) {
       return;
     }
-    const nextStickToBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 96;
-    if (nextStickToBottom) {
+    const moved = timeline.scrollTop - lastScrollTopRef.current;
+    const contentShrank = timeline.scrollHeight < lastScrollHeightRef.current;
+    lastScrollTopRef.current = timeline.scrollTop;
+    lastScrollHeightRef.current = timeline.scrollHeight;
+    const wasFollowing = stickToBottomRef.current;
+    const follows = followsLatestAfterScroll({
+      distanceFromBottom: timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight,
+      moved,
+      contentShrank,
+      userScrolling: hasRecentUserScrollIntent(),
+      following: stickToBottomRef.current
+    });
+    if (follows) {
       setStickToBottom(true);
-      clearUserScrollIntent();
-    } else if (hasRecentUserScrollIntent() || !stickToBottomRef.current) {
+      // Only coming back to the end ends the User's scroll: a scroll event that moved
+      // nothing (one the app's pin queued) must not, or the rest of her drag or
+      // smooth scroll would no longer count as hers.
+      if (!wasFollowing || moved > SUBPIXEL_PX) {
+        clearUserScrollIntent();
+      }
+    } else {
       detachFromBottom();
     }
     requestOlderMessages();
@@ -157,10 +185,13 @@ export function useChatConversationViewport(props: {
       return;
     }
     clearUserScrollIntent();
-    chatVirtualizer.scrollToIndex(props.chatTimelineRows.length - 1, { align: "end" });
+    // A plain write, not the virtualizer's scrollToIndex: that keeps steering to the
+    // last row for up to five seconds, and pulled the view back down as the answer
+    // grew when the User had scrolled up within a frame of the pin.
     const timeline = timelineRef.current;
     if (timeline) {
       timeline.scrollTop = timeline.scrollHeight;
+      noteScrollWritten(timeline.scrollTop);
     }
   }
 
@@ -185,6 +216,13 @@ export function useChatConversationViewport(props: {
   function scrollToLatest(): void {
     clearUserScrollIntent();
     setStickToBottom(true);
+    // A jump to a message leaves the virtualizer steering to its row for up to five
+    // seconds; an offset target ends that, so an older page landing then cannot pull
+    // the view back up.
+    const timeline = timelineRef.current;
+    if (timeline && props.chatTimelineRows.length > 0) {
+      chatVirtualizer.scrollToOffset(timeline.scrollHeight, { align: "start" });
+    }
     scheduleScrollToChatBottom();
   }
 
@@ -234,9 +272,18 @@ export function useChatConversationViewport(props: {
     });
   }
 
-  function renderedMessageElement(messageId: string): HTMLElement | undefined {
-    return Array.from(viewRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [])
-      .find((candidate) => candidate.dataset.messageId === messageId);
+  /** Where a jump to a message marks it (chatRenderedMessageElement): on
+   *  the timeline when it is one of its rows, so a copy of it in the side
+   *  panel (a member's open card) is not marked instead, and the row is
+   *  waited for while it is not drawn yet; where it lives otherwise (a
+   *  thread, a member's session, the main session's answer to a member). */
+  function messageFocusPlace(messageId: string): ChatMessageFocusPlace {
+    if (props.livesOutsideTimeline?.(messageId)) return "outside";
+    return rowsRef.current.some((row) => row.type === "message" && row.message.id === messageId) ? "timeline" : "outside";
+  }
+
+  function renderedMessageElement(messageId: string, place: ChatMessageFocusPlace = messageFocusPlace(messageId)): HTMLElement | undefined {
+    return chatRenderedMessageElement(viewRef.current, timelineRef.current, messageId, place);
   }
 
   function renderedApprovalElement(approvalId: string): HTMLElement | undefined {
@@ -279,12 +326,15 @@ export function useChatConversationViewport(props: {
     });
   }
 
-  function alignRenderedMessageToTimelineStart(messageId: string): boolean {
-    if (!focusRenderedMessage(viewRef.current, messageId, { scroll: false })) {
+  function alignRenderedMessageToTimelineStart(messageId: string, place?: ChatMessageFocusPlace): boolean {
+    const view = viewRef.current;
+    const message = renderedMessageElement(messageId, place);
+    if (!view || !message) {
       return false;
     }
-    const message = renderedMessageElement(messageId);
-    return message ? alignRenderedMessageElementToTimelineStart(message) : true;
+    // One mark in the whole chat, timeline and side panel.
+    markRenderedMessage(view, message, { scroll: false });
+    return alignRenderedMessageElementToTimelineStart(message);
   }
 
   function alignRenderedMessageElementToTimelineStart(message: HTMLElement): boolean {
@@ -326,7 +376,7 @@ export function useChatConversationViewport(props: {
       if (rowIndex >= 0) {
         chatVirtualizer.scrollToIndex(rowIndex, { align: "start" });
       }
-      focused = alignRenderedMessageToTimelineStart(messageId);
+      focused = alignRenderedMessageToTimelineStart(messageId, "timeline");
       return focused;
     };
     if (attempt()) {
@@ -345,7 +395,11 @@ export function useChatConversationViewport(props: {
   }
 
   function focusLoadedChatMessage(messageId: string, threadRootId?: string): boolean {
-    if (props.chatTimelineRows.some((row) => row.type === "message" && row.message.id === messageId)) {
+    const onTimeline = props.chatTimelineRows.some((row) => row.type === "message" && row.message.id === messageId);
+    // The main session's answer to a member: shown on the main timeline as a
+    // row, read in its member's session, where a jump to it goes.
+    const livesOutside = props.livesOutsideTimeline?.(messageId) === true;
+    if (onTimeline && !livesOutside) {
       scheduleScrollToRowAndFocus(messageId);
       return true;
     }
@@ -372,6 +426,10 @@ export function useChatConversationViewport(props: {
     if (props.openOutsideTimeline?.(messageId)) {
       detachFromBottom();
       scheduleFocusRenderedMessage(messageId);
+      return true;
+    }
+    if (onTimeline) {
+      scheduleScrollToRowAndFocus(messageId);
       return true;
     }
     return false;
@@ -549,4 +607,21 @@ export function useChatConversationViewport(props: {
     updateStickToBottom,
     viewRef
   };
+}
+
+/** Where a jump marks a message: its row on the timeline, or a copy of it
+ *  outside the timeline (a thread, the side panel). */
+export type ChatMessageFocusPlace = "timeline" | "outside";
+
+/** The drawn copy of a message a jump marks in that place; none while that
+ *  copy is not drawn yet (the jump waits for it rather than mark another). */
+export function chatRenderedMessageElement(
+  view: ParentNode | null,
+  timeline: HTMLElement | null,
+  messageId: string,
+  place: ChatMessageFocusPlace
+): HTMLElement | undefined {
+  const copies = Array.from(view?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []).filter((copy) => copy.dataset.messageId === messageId);
+  if (!timeline) return copies[0];
+  return copies.find((copy) => timeline.contains(copy) === (place === "timeline"));
 }

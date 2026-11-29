@@ -171,7 +171,7 @@ test("a lone task the User stopped resumes the main session with the task list t
   assert.doesNotMatch(resumes[0]!.prompt, /Target replies\/errors are in the transcript above/, "not the generic line");
 });
 
-test("a combined resume cuts oversized replies: each to 12,000 characters, all to 60,000, each cut one saying where the rest is", async () => {
+test("a combined resume cuts oversized replies from their start: each to 12,000 characters, all to 60,000, each cut one saying where the rest is", async () => {
   const main = mainSession("codex-cli", { model: undefined });
   const conversation = mainSessionChat([main], { participantSessions: [sessionRecord(main, "main-thread")] });
   const letters = "abcdef";
@@ -196,7 +196,7 @@ test("a combined resume cuts oversized replies: each to 12,000 characters, all t
   const prompt = resumes[0]!.prompt;
   const replyIds = delegationBatches(storage.current).map((batch) => batch.items[0]!.replyMessageId!);
   for (const id of replyIds) {
-    assert.ok(prompt.includes(`…cut; read the full reply with app_chat_read_messages (message id ${id}).`), `the cut reply ${id} says where the rest is`);
+    assert.match(prompt, new RegExp(`\\(Its first \\d+ characters are cut; read them with app_chat_read_messages, messageId ${id}, detail "turn"\\.\\)`), `the cut reply ${id} says where the rest is`);
   }
   const kept = [...letters].map((letter) => (prompt.match(new RegExp(`${letter}{100,}`, "g")) ?? []).reduce((sum, run) => sum + run.length, 0));
   assert.ok(kept.every((count) => count <= 12_000), `each reply at most 12,000 characters: ${kept.join(", ")}`);

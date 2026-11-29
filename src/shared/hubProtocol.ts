@@ -9,7 +9,7 @@
  */
 
 import type { CliStartDefaultsByKind } from "./cliStartDefaults";
-import type { ChatAgentMode, ChatAgentPermissions, ChatForkSeenReply, ChatParticipant, ChatParticipantRequestPermission, ChatProviderKind, ChatSkillMention, ChatViewMode } from "./types";
+import type { ChatAgentMode, ChatAgentPermissions, ChatForkSeenReply, ChatParticipant, ChatParticipantRequestPermission, ChatProviderKind, ChatSkillMention, ChatViewMode, PlanUsageProvider, PlanUsageSnapshot } from "./types";
 import type { NewChatMemberOption, NewChatProviderOffer } from "./newChat";
 import type { ForkToNewChatOffer } from "./forkToNewChat";
 import type { MachineProgressFrame } from "./machineProgress";
@@ -213,6 +213,54 @@ export interface HubProgressPost {
   frames: MachineProgressFrame[];
 }
 
+/** Each device's plan usage of its CLI accounts (types/planUsage.ts), put by
+ *  the device that runs the members (the computer, a machine): its last
+ *  value only, a few kilobytes, kept so a server restart loses nothing. The
+ *  computer reads every device's (GET) to show a cloud member's ring as a
+ *  local one's; a put is told on the live socket (HubLivePlanUsage). */
+export const HUB_PLAN_USAGE_PATH = "/v1/plan-usage";
+/** POST: the computer (or the phone) asks a machine to read its usage again
+ *  now (HubLivePlanUsageRefresh on that machine's live socket). */
+export const HUB_PLAN_USAGE_REFRESH_PATH = "/v1/plan-usage/refresh";
+export const HUB_PLAN_USAGE_MAX_SNAPSHOTS = 6;
+export const HUB_PLAN_USAGE_MAX_SNAPSHOT_BYTES = 2_048;
+
+export interface HubPlanUsagePut {
+  snapshots: PlanUsageSnapshot[];
+}
+
+export interface HubPlanUsageDevice {
+  deviceId: string;
+  /** The machine it is, as the server's roster names it. */
+  machineId?: string;
+  snapshots: PlanUsageSnapshot[];
+  updatedAt: string;
+}
+
+export interface HubPlanUsageResponse {
+  devices: HubPlanUsageDevice[];
+}
+
+export interface HubPlanUsageRefresh {
+  machineId: string;
+  provider: PlanUsageProvider;
+  /** The User pressed Refresh: read sooner than an opened card would. */
+  force?: boolean;
+}
+
+/** The live word that a device put its plan usage (to every live device). */
+export interface HubLivePlanUsage {
+  type: "plan-usage";
+  deviceId: string;
+}
+
+/** The live word to a machine: read this CLI's plan usage again now. */
+export interface HubLivePlanUsageRefresh {
+  type: "plan-usage-refresh";
+  provider: PlanUsageProvider;
+  force?: boolean;
+}
+
 export function hubPhoneInviteSigningText(invite: HubPhoneInvite): string {
   return `accord-hub-phone-invite-v1\n${stableJson(invite)}`;
 }
@@ -291,6 +339,14 @@ export interface HubComposerCatalog {
   avatars: Record<string, { mimeType: string; blob: { type: "device.event.blob"; blobHash: string; byteLength: number; fragments: number } }>;
   /** What the phone's New chat offers, as the computer's does. */
   newChat?: HubNewChatOptions;
+}
+
+/** What a phone app of 1.11.12-beta.3 draws chats by, from every answer to
+ *  GET /v1/phone/changes: it hid members' steps while `showMemberActions` was
+ *  false. The switch is gone (the User, 2026-11-27); the server always says
+ *  true so such an app shows them again. */
+export interface HubPhoneDisplay {
+  showMemberActions: boolean;
 }
 
 /** A new chat as the computer's New chat screen offers it, prepared by the
@@ -390,6 +446,11 @@ export interface HubMemberRules {
    *  a machine asks; the computer refuses its own. A computer from before
    *  lists none. */
   machineCliModes?: Record<string, boolean>;
+  /** Settings → General → New chats → "Any agent can start an Accord" is
+   *  on: another member's Accord launch (app_chat_start_accord) gives its
+   *  facilitator leave to ask the members, as the main session's does, never
+   *  more than that member's own (src/hub/hubMachineScope/grants.ts). */
+  accordFromAnySession?: true;
 }
 
 export const HUB_MEMBER_RULES_PATH = "/v1/member-rules";

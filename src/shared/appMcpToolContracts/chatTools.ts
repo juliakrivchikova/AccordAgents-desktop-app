@@ -80,11 +80,17 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Get Chat Member Activity",
-      "description": "Return one authoritative snapshot of every current chat member's roster status, active app-managed work, and latest finished message. This is read-only.",
+      "description": "Return one authoritative snapshot of every current chat member's roster status, active app-managed work, latest finished message, when it last worked (lastTurnEndedAt, minutesSinceLastTurn) and how full its context is (context). Name members in participants to get only theirs. This is read-only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "properties": {}
+        "properties": {
+          "participants": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Optional: only these members (handles, with or without @)."
+          }
+        }
       },
       "annotations": {
         "readOnlyHint": true,
@@ -125,14 +131,19 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Read Chat Messages",
-      "description": "Read paginated chat messages from the current conversation, optionally filtered to one thread. Use this instead of rereading full history files when you need prior chat context.",
+      "description": "Read paginated chat messages from the current conversation, optionally filtered to one thread. Use this instead of rereading full history files when you need prior chat context. Each message comes as its text and what you act on (ids, author, time, status, thread, reactions, pictures, a request's or a choice's state); a member reply whose turn wrote more than its final text says how long that is (turnTextChars): read it with detail \"turn\".",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "messageId": {
             "type": "string",
-            "description": "Optional message id. When set, returns only that single message (with metadata.reactions) if it is visible to this turn; other filters are ignored. Use this to read the exact canonical message under approval."
+            "description": "Optional message id. When set, returns only that single message (with its reactions) if it is visible to this turn; other filters are ignored. Use this to read the exact canonical message under approval."
+          },
+          "detail": {
+            "type": "string",
+            "enum": ["text", "turn", "full"],
+            "description": "How much of each message: \"text\" (default) its text and the fields above; \"turn\" also a member reply's whole turn's text without its steps (turnText: what it wrote between its tool calls, its posts, its final text); \"full\" everything stored with the message, its turn's steps included (often 50-150 KB for one long reply)."
           },
           "threadId": {
             "type": "string",

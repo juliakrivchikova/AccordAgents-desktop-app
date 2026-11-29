@@ -62,12 +62,18 @@ export type CloudRunWorkerCheckId =
   | "codex-auth"
   | "claude"
   | "claude-auth"
+  | "grok"
+  | "grok-auth"
   | "git-identity"
   | "persistent-storage"
   | "userns"
   | "browser"
   | "headless-display"
   | "sqlite3";
+
+/** The CLIs a cloud machine installs and signs in on the machine itself
+ *  (Antigravity does not run there). */
+export type CloudCliKind = "codex-cli" | "claude-code" | "grok-cli";
 
 export type CloudRunWorkerCheckStatus = "pass" | "warn" | "fail";
 
@@ -93,7 +99,7 @@ export interface CloudRunWorkerSetupProgress {
   // sign-in in their browser.
   authUrl?: string;
   authCode?: string;
-  authProvider?: "codex-cli" | "claude-code";
+  authProvider?: CloudCliKind;
   authRequestId?: string;
   /** How a provider sign-in ended, on its last frame. */
   signInOutcome?: "completed" | "skipped" | "expired" | "failed";

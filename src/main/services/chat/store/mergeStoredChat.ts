@@ -24,18 +24,25 @@ const CHAT_ACTIVITY_EVENT_MAX_COUNT = 500;
 const CHAT_ACTIVITY_DETAILS_TOTAL_MAX_CHARS = 24_000;
 
 export function mergeStoredChatTitle(stored: Conversation, current: Conversation): string {
-  const storedTitle = chatAutoTitleMetadata(stored);
-  const currentTitle = chatAutoTitleMetadata(current);
-  if (!storedTitle && !currentTitle) {
-    return current.title;
+  return storedChatTitleWins(stored.metadata, current.metadata) ? stored.title : current.title;
+}
+
+/** Whether the saved chat's name is newer than the one a copy holds: the name
+ *  changes while members run (a rename, a member's first title, either from
+ *  another device through the server), so the newer one wins, by when it was
+ *  given (metadata.autoTitle). The name and that record always come from the
+ *  same side (mergeStoredChatMetadata): a copy keeping its older record would
+ *  tie with the next older copy, which would then bring its old name back. */
+export function storedChatTitleWins(storedMetadata: Conversation["metadata"], currentMetadata: Conversation["metadata"]): boolean {
+  const storedTitle = chatAutoTitleMetadata({ metadata: storedMetadata } as Conversation);
+  const currentTitle = chatAutoTitleMetadata({ metadata: currentMetadata } as Conversation);
+  if (!storedTitle) {
+    return false;
   }
-  if (storedTitle && !currentTitle) {
-    return stored.title;
+  if (!currentTitle) {
+    return true;
   }
-  if (!storedTitle && currentTitle) {
-    return current.title;
-  }
-  return (storedTitle?.appliedAt ?? "") > (currentTitle?.appliedAt ?? "") ? stored.title : current.title;
+  return storedTitle.appliedAt > currentTitle.appliedAt;
 }
 
 export function mergeStoredChatMessages(storedMessages: ChatMessage[], currentMessages: ChatMessage[], shared = false): ChatMessage[] {
@@ -64,7 +71,7 @@ function mergeStoredChatMessage(
 ): ChatMessage {
   const chosen = preferredChatMessageForRefresh(stored, current);
   const preferred = chosen === stored ? adopt(stored) : chosen;
-  if (chosen === stored && stored.status !== current.status) {
+  if (chosen === stored && (stored.status !== current.status || placeholderReplaced(stored, current))) {
     // The stored copy is the finished message and the current one a stale
     // in-flight copy (another turn's view of it): the finished message's own
     // metadata (worked time, transcript, choices) is the truth. Merging the
@@ -87,7 +94,18 @@ function mergeStoredChatMessage(
   return preferred;
 }
 
+/** The stored copy is the server's message that took the place of a
+ *  placeholder this copy still holds (the server's card of an alert this
+ *  computer had put up itself, a member's bubble written elsewhere): the
+ *  placeholder is gone, whatever it said. */
+function placeholderReplaced(stored: ChatMessage, current: ChatMessage): boolean {
+  return current.metadata?.serverPlaceholder === true && stored.metadata?.serverPlaceholder !== true && stored.metadata?.serverSeq !== undefined;
+}
+
 function preferredChatMessageForRefresh(stored: ChatMessage, current: ChatMessage): ChatMessage {
+  if (placeholderReplaced(stored, current)) {
+    return stored;
+  }
   if (stored.status === "done" && current.status !== "done") {
     return stored;
   }
@@ -125,7 +143,10 @@ function mergeStoredChatMessageMetadata(
     !storedMetadata?.serverTurns &&
     !storedMetadata?.serverRejected &&
     !storedMetadata?.serverCard &&
-    !storedMetadata?.selfCompaction
+    !storedMetadata?.urgentAlert &&
+    !storedMetadata?.selfCompaction &&
+    !storedMetadata?.requestAnswer &&
+    !storedMetadata?.followUpWake
   ) {
     return undefined;
   }
@@ -142,12 +163,25 @@ function mergeStoredChatMessageMetadata(
   if (!merged.serverRejected && storedMetadata?.serverRejected) merged.serverRejected = storedMetadata.serverRejected;
   const selfCompaction = furthestSelfCompactionMark(storedMetadata?.selfCompaction, currentMetadata?.selfCompaction);
   if (selfCompaction) merged.selfCompaction = { ...selfCompaction };
+  // A reply's mark for the request it answers, and how a follow-up's wake
+  // ended (it ran, or did not), are written once and never taken back
+  // (requestAnswers): an older copy without them keeps them.
+  if (!merged.requestAnswer && storedMetadata?.requestAnswer) merged.requestAnswer = cloneJsonValue(storedMetadata.requestAnswer);
+  if (storedMetadata?.followUpWake) {
+    const stored = storedMetadata.followUpWake;
+    const current = merged.followUpWake;
+    merged.followUpWake = { ...stored, ...current, ...(stored.ran || current?.ran ? { ran: true as const } : {}), ...(stored.notRun || current?.notRun ? { notRun: true as const } : {}) };
+  }
   const serverTurns = furthestTurnMarks(storedMetadata?.serverTurns, currentMetadata?.serverTurns);
   if (serverTurns) merged.serverTurns = cloneJsonValue(serverTurns);
   // An answer elsewhere to a machine member's card, as the feed last said
   // (only ever written through the stored copy): the stored one, or none.
   if (storedMetadata?.serverCard) merged.serverCard = cloneJsonValue(storedMetadata.serverCard);
   else delete merged.serverCard;
+  // An urgent alert's card, as the server (or, while it could not take the
+  // alert, this computer) last wrote it: only ever written through the stored
+  // copy, so a running turn's older copy never takes it back.
+  if (storedMetadata?.urgentAlert) merged.urgentAlert = cloneJsonValue(storedMetadata.urgentAlert);
   if (storedMetadata?.reactions) {
     merged.reactions = cloneJsonValue(storedMetadata.reactions);
   } else {

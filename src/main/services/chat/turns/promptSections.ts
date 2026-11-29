@@ -10,12 +10,14 @@ import {
   resolveChatManageRolesParticipantsPermission, chatAgentModeForKind
 } from "../../../../shared/agentPermissions";
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
+import { buildChatParticipantActivitySnapshot } from "../../../../shared/chatParticipantActivity";
 import { chatPermissionPromptLines, chatPermissionSummaryLine } from "../../../../shared/permissionPrompt";
 import {
   APP_CHAT_READ_ATTACHMENT_TOOL, appMcpToolNamesForCapabilities,
   autoPreauthorizedAppMcpToolNames as classifiedAutoPreauthorizedAppMcpToolNames
 } from "../../appMcp";
 import { chatSkillMentions, repoFileMentions } from "../choices/mentions";
+import { CHAT_ADMINISTRATOR_ROLE_ID } from "../constants";
 import { messageAuthor } from "../members/identity";
 import { shortHash } from "../members/roleRuntime";
 import { participantRequestPromptForTarget } from "../requests/requestRecords";
@@ -84,11 +86,56 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   return [`<<<EVENT ${nonce}>>>`, text, `<<<END EVENT ${nonce}>>>`].join("\n");
 }
 
+/** Said with requests from other members that waited for the member while
+ *  it was busy and go out together in one message (TurnQueue
+ *  takeCombinableTurns), as its dedicated CLI sends what was queued. */
+export function combinedRequestsNote(count: number): string {
+  return `These ${count} requests waited for you while you were busy and reach you together, each in its own REQUEST block, in the order they were made. Answer every one of them in this reply: it goes back to each member who asked as its answer.`;
+}
+
+/** Antigravity gets its prompt as a command-line argument (macOS takes 1 MB
+ *  for the arguments and environment together): requests that would go out
+ *  together in a prompt larger than this stay out of it and run on their own. */
+export const COMBINED_ARGUMENT_PROMPT_MAX_BYTES = 512 * 1024;
+
+/** The request depth a turn answering requests that went out together asks
+ *  other members from: the deepest of them (the limit on how deep requests
+ *  go holds for each). */
+export function combinedRequestDepth(depth: number | undefined, combined: readonly ChatMessage[] | undefined): number {
+  return Math.max(depth ?? 0, ...(combined ?? []).map((message) => message.metadata?.participantRequest?.depth ?? 0));
+}
+
+/** The request chains of requests that went out together with a turn's own
+ *  (each keeps its own: the chain limit holds for every one of them). */
+export function combinedChainRootIds(combined: readonly ChatMessage[] | undefined): string[] | undefined {
+  const roots = (combined ?? []).flatMap((message) => {
+    const batch = message.metadata?.participantRequest;
+    return batch ? [batch.chainRootId ?? batch.id] : [];
+  });
+  return roots.length > 0 ? [...new Set(roots)] : undefined;
+}
+
 /** The app's own notes in one message, between markers with the message's
  *  nonce (buildPromptParts); nothing when there are none. */
 export function appNotesBlock(nonce: string, notes: readonly string[]): string {
   const kept = notes.filter((note) => note.trim());
   return kept.length > 0 ? [`<<<APP ${nonce}>>>`, kept.join("\n\n"), `<<<END APP ${nonce}>>>`].join("\n") : "";
+}
+
+/** A Claude Code member's session name (`--name`): its handle and the
+ *  first 8 characters of its chat's id, the same on every turn. */
+export function claudeMemberSessionName(handle: string, conversationId: string): string {
+  return `${handle}-${conversationId.slice(0, 8)}`;
+}
+
+/** For the main session on Claude Code: how to reach a Claude Code member of
+ *  this computer the app's tools cannot reach in time (the User,
+ *  2026-11-29). Its chat's id is not written in: a fork keeps its source's
+ *  instructions. */
+export function claudeMemberSessionsInstructions(): string[] {
+  return [
+    "- Every Claude Code member of this chat on this computer runs as a Claude Code session named `<handle>-<first 8 characters of this chat's id>` (the chat's id is `conversationId` in `app_chat_get_context`). When the app's tools cannot reach a member in time (it must stop or change course now, and a request would only queue behind its current work or cannot be sent), and that member is Claude Code on this computer, write to its live session directly: find it with `ListAgents` and send with `SendMessage`; it reads your message at its next tool result. Then say in the chat what you sent. A member on Codex, Antigravity or a cloud machine has no such session: ask User to press Stop on it instead."
+  ];
 }
 
 /** Claude Code in AccordAgents Chat runs exactly as its CLI: said once, in
@@ -218,7 +265,7 @@ export function mainSessionMemberRules(mainSessionHandle: string): string[] {
     `- This chat has a main session, @${mainSessionHandle}: it works with User and gives other members their tasks.`,
     `- When you need a decision or information from User, ask @${mainSessionHandle} with \`app_chat_request_participants\` instead of asking User; it answers from what it knows of User's intent and asks User itself when it must.`,
     `- Do not write a \`User choice:\` block unless @${mainSessionHandle} asked you to put a question to User.`,
-    `- Do not start an Accord; when one is needed, ask @${mainSessionHandle}.`
+    `- Start an Accord only with \`app_chat_start_accord\`; when you do not have that tool and one is needed, ask @${mainSessionHandle}.`
   ];
 }
 
@@ -226,13 +273,18 @@ export function appToolCapabilitiesForRun(
   conversation: Conversation,
   participant: ChatParticipant,
   session: ChatParticipantSession,
-  permissions: ChatAgentPermissions
+  permissions: ChatAgentPermissions,
+  /** Settings → General → New chats → "Any agent can start an Accord", as
+   *  it is when the run starts (ChatAccord.accordFromAnySession). */
+  accordFromAnySession = false
 ): ChatAppToolCapability[] {
   return appToolCapabilitiesForRolePolicy(
     session.roleAppToolCapabilities,
     session.roleParticipantDefaults,
     permissions,
-    isMainSessionParticipant(conversation.metadata, participant.id)
+    isMainSessionParticipant(conversation.metadata, participant.id),
+    // The Chat Assistant takes no part in an Accord (startAccord refuses it).
+    accordFromAnySession && session.roleConfigId !== CHAT_ADMINISTRATOR_ROLE_ID
   );
 }
 
@@ -242,7 +294,10 @@ export function appToolCapabilitiesForRolePolicy(
   permissions: ChatAgentPermissions,
   /** The chat's own main session (docs/main-session.md): only it delegates
    *  tasks and starts Accords, whatever another member's role says. */
-  isMainSession: boolean
+  isMainSession: boolean,
+  /** The User's switch: every member starts an Accord, whatever its role
+   *  says (the User, 2026-11-26). */
+  accordFromAnySession = false
 ): ChatAppToolCapability[] {
   const requestParticipantsPermission = normalizeChatParticipantRequestPermission(permissions.requestParticipants);
   const requestCompactionPermission = normalizeChatParticipantRequestPermission(permissions.requestCompaction);
@@ -251,14 +306,20 @@ export function appToolCapabilitiesForRolePolicy(
     permissions.manageRolesParticipants
   ).effective;
   const staticRoleAppToolCapabilities = normalizeChatAppToolCapabilities(roleAppToolCapabilities)
-    .filter((capability) => capability !== "participants.request" && capability !== "compaction.request" && capability !== "participants.manage")
+    .filter((capability) => capability !== "participants.request" && capability !== "compaction.request" && capability !== "participants.manage" &&
+      capability !== "participants.compact")
     .filter((capability) => isMainSession || (capability !== "participants.delegate" && capability !== "accord.start"));
   return normalizeChatAppToolCapabilities([
     ...staticRoleAppToolCapabilities,
     "permissions.request",
     ...(requestParticipantsPermission === "deny" ? [] : ["participants.request" as const]),
     ...(requestCompactionPermission === "deny" ? [] : ["compaction.request" as const]),
-    ...(manageRolesParticipantsPermission === "deny" ? [] : ["participants.manage" as const])
+    // Only the main session, and only while it compacts without asking
+    // (Settings → General → New chats → Compact without asking; the User,
+    // 2026-11-26): it compacts other members too.
+    ...(isMainSession && requestCompactionPermission === "allow" ? ["participants.compact" as const] : []),
+    ...(manageRolesParticipantsPermission === "deny" ? [] : ["participants.manage" as const]),
+    ...(accordFromAnySession ? ["accord.start" as const] : [])
   ]);
 }
 
@@ -278,22 +339,81 @@ export function preauthorizedAppMcpToolNamesFor(toolNames: string[]): string[] {
  *  to do it without a card (Settings → General → New chats, or "Don't ask
  *  again" on its card) decides whether it does it on its own (the User,
  *  2026-11-25). */
-export function compactionAccessLines(permissions: ChatAgentPermissions): string[] {
+export function compactionAccessLines(permissions: ChatAgentPermissions, isMainSession = false, kind?: ChatParticipant["kind"]): string[] {
+  // Claude Code defers MCP tools: the call is one ToolSearch away.
+  const load = kind === "claude-code" ? " (load it with ToolSearch if it is deferred)" : "";
   switch (normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(permissions).requestCompaction)) {
     case "allow":
       return [
-        "Compaction: compact your own context yourself with `app_chat_request_compaction`; User is not asked. It runs right after your reply ends, and then the app calls you again to go on, so nobody has to call you.",
-        "- Do it when most of what your context holds is not needed for what comes next and a short summary carries the rest: before you start a new task or the next stage of a big task, after an investigation or approach that led nowhere, once large outputs (logs, test runs, file dumps, screenshots) have served their purpose, when you switch to unrelated work.",
-        "- Not because of context size alone, not while details in your context are still needed, and not when nothing is left to do or you only wait for someone.",
-        "- Say in the reply what is done and what comes next. Give `instructions` naming what the summary must keep: the goal and User's decisions (a task that has just arrived, in full), branch and changed files, what is done and checked, open findings, the next step. Then end the reply."
+        `Compaction: when a big stage of your work is finished, your next step is \`app_chat_request_compaction\`${load}, not the next stage; User is not asked. Your reply ends with the call: the compaction runs next, before anything waiting for you, then the app calls you again right away to go on, so nobody has to call you and nothing of your work is lost.`,
+        "- The moments, inside one task given in stages too: your task is done and the next one starts; implementation is done and QA starts; QA or review is done and the report or the next fix starts; an investigation ended (found or led nowhere) and its findings are written. For example: findings written, compact (`instructions`: where the findings are, what the next stage must do), the app calls you, you implement.",
+        "- Never in the middle of a stage, not because of context size alone, and not when you only wait for someone.",
+        "- Say in the reply what is done and what comes next. Give `instructions` naming what the summary must keep: the goal and User's decisions (a task that has just arrived, in full), branch and changed files, what is done and checked, open findings, the next step. Then end the reply: no more tool calls.",
+        "- `workDone: true` only when nothing is left of your task: you are not called again; what waits for you runs next.",
+        ...(isMainSession ? memberCompactionAccessLines() : [])
       ];
     case "ask":
       return [
-        "Compaction: `app_chat_request_compaction` asks User on a card to compact your own context after your reply; ask only when it would materially help the work that comes next, naming in `instructions` what the summary must keep, then end the reply. Once she answers the app calls you again to go on, with your context compacted, or as it is if she declines."
+        "Compaction: `app_chat_request_compaction` asks User on a card to compact your context after your reply. Ask between big finished stages (task done, implementation done and QA next, review done, investigation over), never mid-stage or for size alone; `instructions` name what the summary keeps; then end the reply. Once she answers the app calls you again to go on; `workDone: true` only if nothing of your task is left."
       ];
     default:
       return [];
   }
+}
+
+/** One line with the work a member is given by another member (a request, a
+ *  delegated task): a rule in its instructions alone is not applied as one
+ *  stage ends and the next begins (e2e, 2026-11-27: four Sonnet members never
+ *  compacted between two stages; with this line next to the task, one did).
+ *  The User's own messages stay as she typed them. */
+export function stagedWorkCompactionNote(triggerMessage: ChatMessage, participant: ChatParticipant, permissions: ChatAgentPermissions): string {
+  const asked = triggerMessage.metadata?.participantRequest?.items.some((item) => item.targetParticipantId === participant.id) === true;
+  if (!asked) return "";
+  switch (normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(permissions).requestCompaction)) {
+    case "allow":
+      return "Compaction: when a big stage of this work is finished, compact your context before the next one, as your Compaction instructions say.";
+    case "ask":
+      return "Compaction: when a big stage of this work is finished, ask to compact your context before the next one, as your Compaction instructions say.";
+    default:
+      return "";
+  }
+}
+
+/** Tokens above which an idle member's context is worth compacting before
+ *  it works again: about three times what a CLI's own instructions and tools
+ *  take, so the summary is a fraction of what its next turn would re-read. */
+export const MEMBER_COMPACTION_MIN_TOKENS = 100_000;
+
+/** The main session compacts other members, part of its access while it
+ *  compacts without asking (the User, 2026-11-26): a member's prompt cache
+ *  lives about an hour, so a member that grew large and comes back to work
+ *  after that re-reads its whole context at the full price. */
+function memberCompactionAccessLines(): string[] {
+  return [
+    "Members' compaction: compact another member's context with `app_chat_compact_participant`, as User would with `@handle /compact`; User is not asked. A member's prompt cache lives about an hour after its last turn: after that its next turn re-reads its whole context at the full price, while a compacted context costs a fraction of it.",
+    `- The app names in its notes, with each message, the members idle for over an hour with over ${MEMBER_COMPACTION_MIN_TOKENS.toLocaleString("en-US")} tokens of context (\`app_chat_get_participant_activity\` gives every member's \`minutesSinceLastTurn\` and \`context\` too). Before you give one of them more work (\`app_chat_request_participants\`), compact it first, with \`instructions\` naming what the summary must keep for that work (its task and User's decisions, files and branch, what is done and checked, open findings, the next step), then give it the work: it runs after the compaction.`,
+    "- Do not compact a member that is working or waiting, that worked within the last hour, whose context is smaller than that, or that has nothing more to do: a compaction re-reads its whole context once too, so it pays off only for a member that works again.",
+    "- The chat shows a line when the compaction is done: do not wait or poll for it."
+  ];
+}
+
+/** The app's note, with each message to a main session that compacts other
+ *  members, naming the members idle for over an hour with a large context
+ *  (the User, 2026-11-26): it sees them without asking, as she sees their
+ *  context indicators. Empty when there are none. */
+export function idleLargeMembersNote(conversation: Conversation, participant: ChatParticipant, permissions: ChatAgentPermissions): string {
+  if (!isMainSessionParticipant(conversation.metadata, participant.id)) return "";
+  if (normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(permissions).requestCompaction) !== "allow") return "";
+  const idle = buildChatParticipantActivitySnapshot(conversation).participants.filter((entry) =>
+    entry.participantId !== participant.id && (entry.status === "idle" || entry.status === "stopped" || entry.status === "error") &&
+    (entry.minutesSinceLastTurn ?? 0) >= 60 && (entry.context?.usedTokens ?? 0) > MEMBER_COMPACTION_MIN_TOKENS);
+  if (idle.length === 0) return "";
+  const idleFor = (minutes: number) => minutes >= 120 ? `${Math.floor(minutes / 60)} h` : `${minutes} min`;
+  return [
+    "Members idle for over an hour with a large context (their prompt cache is gone: their next turn re-reads all of it at the full price):",
+    ...idle.map((entry) => `- @${entry.handle}: idle ${idleFor(entry.minutesSinceLastTurn ?? 0)}, ${Math.round((entry.context?.usedTokens ?? 0) / 1000)}k tokens of context.`),
+    "Before you give one of them more work, compact it first with `app_chat_compact_participant`, `instructions` naming what that work needs. Leave the ones you are not giving work to as they are."
+  ].join("\n");
 }
 
 /** Leave to create scheduled tasks without a card (Settings → General →

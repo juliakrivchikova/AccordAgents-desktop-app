@@ -2,8 +2,9 @@ import { useMemo, useRef } from "react";
 
 import {
   buildSessionsViewIndex,
-  isSessionsHiddenTurnFinishedNote,
+  isMainTimelineMessage,
   mainSessionParticipantId,
+  sessionsAnsweredMemberOf,
   sessionsFormerMembers,
   sessionsTaskPlacement,
   sessionsViewLane,
@@ -18,14 +19,18 @@ import {
   sessionsFormerMemberStatus,
   sessionsMemberActivity,
   sessionsMemberRows,
+  sessionsMembersWaitingOnOwnRequests,
   sessionsMembersWaitingSince,
   sessionsMemberTitle,
   sessionsRunningCount,
+  sessionsReplyEntry,
   sessionsTaskEntries,
   titleTaskByMember,
   type SessionsMemberActivity,
   type SessionsMemberRow,
   type SessionsMemberTask,
+  type SessionsOwnRequestWait,
+  type SessionsReplyEntry,
   type SessionsTaskEntry,
   type SessionsWorkStatus
 } from "../../../shared/mainSessionView";
@@ -33,7 +38,7 @@ import { sessionsMentionText, sessionsViewNames, sessionsViewText } from "../../
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatViewMode, Conversation } from "../../../shared/types";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
 import { isWaitingReply, waitingMessages, type WaitingMessage } from "../../../shared/waitingMessages";
-import { isChatMessageHiddenInChat } from "./chat-thread-data";
+import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 
 export { useChatSessionsChrome } from "./use-chat-sessions-chrome";
 
@@ -57,12 +62,17 @@ export interface ChatSessionsView {
   mainMessages: ChatMessage[];
   /** Members' messages on the main timeline only for their open card. */
   openCardMessageIds: ReadonlySet<string>;
+  /** The main session's answers to members' requests, each shown on the main
+   *  timeline as a "Replied" row in place of its text, by the answer's id. */
+  repliedByMessageId: ReadonlyMap<string, SessionsReplyEntry>;
   messagesById: ReadonlyMap<string, ChatMessage>;
   tasksByMember: ReadonlyMap<string, SessionsMemberTask>;
   /** Members a card waits on the User for: "Waiting for you" while they run. */
   waitingForUser: ReadonlySet<string>;
   /** When each of them began to wait. */
   waitingSince: ReadonlyMap<string, string>;
+  /** Members whose task waits on requests they made, whom for. */
+  ownRequestWaits: ReadonlyMap<string, SessionsOwnRequestWait>;
   activity: SessionsMemberActivity;
   /** Each request message's tasks, by the message's id. */
   taskEntriesByMessageId: ReadonlyMap<string, readonly SessionsTaskEntry[]>;
@@ -84,6 +94,7 @@ export interface ChatSessionsView {
 
 const NO_ENTRIES: readonly SessionsTaskEntry[] = [];
 const NO_WAITING: ReadonlyMap<string, string> = new Map();
+const NO_OWN_REQUEST_WAITS: ReadonlyMap<string, SessionsOwnRequestWait> = new Map();
 
 /** Keeps each value's identity while its signature is the same, so a row
  *  drawn from it is not drawn again on every update of the chat. */
@@ -98,9 +109,13 @@ function useSignatureCache<T>(): (key: string, signature: string, value: () => T
   };
 }
 
+function replySignature(entry: SessionsReplyEntry): string {
+  return [entry.participantId, entry.title, entry.kind, entry.status, entry.since, entry.durationMs, entry.line, entry.lineMuted].join("\u0001");
+}
+
 function entriesSignature(entries: readonly SessionsTaskEntry[]): string {
   return entries.map((entry) =>
-    [entry.messageId, entry.item.targetParticipantId, entry.item.replyMessageId, entry.title, entry.status, entry.since, entry.durationMs, entry.line].join("\u0001")
+    [entry.messageId, entry.item.targetParticipantId, entry.item.replyMessageId, entry.title, entry.status, entry.since, entry.durationMs, entry.line, entry.followUpLine].join("\u0001")
   ).join("\u0002");
 }
 
@@ -116,23 +131,31 @@ export function useChatSessionsView(input: {
   const { conversation, view, participants, participantStatusById } = input;
   const mainId = view === "sessions" ? mainSessionParticipantId(conversation.metadata) : undefined;
   const cached = useSignatureCache<readonly SessionsTaskEntry[]>();
+  const cachedReply = useSignatureCache<SessionsReplyEntry>();
 
   const placement = useMemo(() => {
     if (!mainId) return undefined;
     const messages = conversation.messages;
     const index = buildSessionsViewIndex(messages, mainId);
     // A reply that has not started has no row: the message it answers says so.
-    const shown = (message: ChatMessage): boolean => !isChatMessageHiddenInChat(conversation, message) && !isWaitingReply(message);
+    const shown = (message: ChatMessage): boolean => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message);
     const openCards = openMemberCardMessages(messages, index).filter(shown);
     const openCardMessageIds = new Set(openCards.map((message) => message.id));
-    const lane = messages.filter((message) => openCardMessageIds.has(message.id) ||
-      (sessionsViewLane(message, index).kind === "main" && shown(message) && !isSessionsHiddenTurnFinishedNote(message)));
+    // A member's urgent alert and the main session's "Replied" rows stand here too (isMainTimelineMessage).
+    const lane = messages.filter((message) => openCardMessageIds.has(message.id) || (isMainTimelineMessage(message, index) && shown(message)));
     const tasks = sessionsTaskPlacement(lane, index);
+    const mainMessages = lane.filter((message) => !tasks.placedTaskIds.has(message.id));
+    const answeredMemberById = new Map<string, string>();
+    for (const message of mainMessages) {
+      const answered = sessionsAnsweredMemberOf(message, index);
+      if (answered) answeredMemberById.set(message.id, answered);
+    }
     return {
       index,
-      mainMessages: lane.filter((message) => !tasks.placedTaskIds.has(message.id)),
+      mainMessages,
       tasks,
       openCardMessageIds,
+      answeredMemberById,
       waiting: waitingMessages(messages, mainId),
       messagesById: new Map(messages.map((message) => [message.id, message])),
       tasksByMember: latestTaskByMember(messages),
@@ -159,6 +182,10 @@ export function useChatSessionsView(input: {
     [approvals, conversation.messages, liveRunIds, mainId]
   );
   const waitingForUser = useMemo(() => new Set(waitingSince.keys()), [waitingSince]);
+  const ownRequestWaits = useMemo(
+    () => (mainId ? sessionsMembersWaitingOnOwnRequests(conversation.messages) : NO_OWN_REQUEST_WAITS),
+    [conversation.messages, mainId]
+  );
 
   const former = useMemo(
     () => (mainId ? sessionsFormerMembers(conversation.messages, participants, mainId) : []),
@@ -186,23 +213,33 @@ export function useChatSessionsView(input: {
       const entries = sessionsTaskEntries(message, batch, participantStatusById, activity, placement.messagesById, appText, wordsText, waitingForUser);
       taskEntriesByMessageId.set(message.id, cached(message.id, entriesSignature(entries), () => entries));
     }
+    const repliedByMessageId = new Map<string, SessionsReplyEntry>();
+    for (const [messageId, participantId] of placement.answeredMemberById) {
+      const message = placement.messagesById.get(messageId);
+      if (!message) continue;
+      const kind = byId.get(participantId)?.kind ?? formerById.get(participantId)?.kind;
+      const entry = sessionsReplyEntry(message, { id: participantId, title: memberTitle(participantId), ...(kind ? { kind } : {}) }, appText, wordsText);
+      repliedByMessageId.set(messageId, cachedReply(messageId, replySignature(entry), () => entry));
+    }
     const workByReplyId = new Map<string, readonly SessionsTaskEntry[]>();
     for (const [replyId, tasks] of placement.tasks.tasksByReplyId) {
       const entries = tasks.flatMap((task) => taskEntriesByMessageId.get(task.id) ?? NO_ENTRIES);
       workByReplyId.set(replyId, cached(`reply:${replyId}`, entriesSignature(entries), () => entries));
     }
     const index = placement.index;
-    const memberRows = sessionsMemberRows(participants, mainId, participantStatusById, placement.tasksByMember, activity.finishedAt, waitingForUser);
+    const memberRows = sessionsMemberRows(participants, mainId, participantStatusById, placement.tasksByMember, activity.finishedAt, waitingForUser, ownRequestWaits);
     return {
       mainSessionId: mainId,
       index,
       mainMessages: placement.mainMessages,
       openCardMessageIds: placement.openCardMessageIds,
+      repliedByMessageId,
       waiting: placement.waiting,
       messagesById: placement.messagesById,
       tasksByMember: placement.tasksByMember,
       waitingForUser,
       waitingSince,
+      ownRequestWaits,
       activity,
       taskEntriesByMessageId,
       workByReplyId,
@@ -217,5 +254,5 @@ export function useChatSessionsView(input: {
       laneOf: (message: ChatMessage) => sessionsViewLane(message, index),
       hidesApproval: (approval: ChatAppToolApproval) => isMainSessionDelegationRosterCard(approval, mainId)
     };
-  }, [activity, former, mainId, participantStatusById, participants, placement, waitingForUser, waitingSince]);
+  }, [activity, former, mainId, ownRequestWaits, participantStatusById, participants, placement, waitingForUser, waitingSince]);
 }

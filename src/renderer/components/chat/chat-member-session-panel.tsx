@@ -1,18 +1,20 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { ArrowLeftIcon, CaretDownIcon, CaretRightIcon, SquareIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, CaretDownIcon, CaretRightIcon, XIcon } from "@phosphor-icons/react";
+import { HoverCard } from "radix-ui";
 
-import { SESSIONS_REMOVED_MEMBER_DETAIL, firstTextLine, type SessionsWorkStatus } from "../../../shared/mainSessionView";
+import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, firstTextLine, type SessionsWorkStatus } from "../../../shared/mainSessionView";
 import type { AppSettings, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
 import type { WaitingMessage } from "../../../shared/waitingMessages";
+import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
 import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
-import { useSessionsViewNames } from "./chat-sessions-links";
+import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
-import { ChatElapsed, ChatWorkStatusLabel } from "./chat-task-card";
+import { followsLatestAfterScroll, isScrollKey, SUBPIXEL_PX } from "./chat-timeline-follow";
 
 type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
 
@@ -32,26 +34,56 @@ export interface ChatSessionMember {
   hostLabel?: string;
 }
 
+/** Its task's title on one line; its CLI, model and effort and a state other
+ *  than running, in words, are in the card hovering the title shows, as a
+ *  members panel row's card (the User, 2026-11-27). */
+const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus; statusLabel?: string }): JSX.Element => (
+  <HoverCard.Root openDelay={500} closeDelay={60}>
+    <HoverCard.Trigger asChild>
+      {/* Focusable, so the keyboard opens its card too. */}
+      <h2 className="chat-member-session-title" data-testid="chat-member-session-title" tabIndex={0}>
+        {props.title}
+        {props.detail && <span className="sr-only">, {props.detail}</span>}
+      </h2>
+    </HoverCard.Trigger>
+    <HoverCard.Portal>
+      <HoverCard.Content side="bottom" align="start" sideOffset={8} collisionPadding={8} className="chat-agent-card" data-testid="chat-member-session-card">
+        <span className="chat-agent-card-title">{props.title}</span>
+        {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
+        {props.status !== "idle" && props.status !== "running" && (
+          <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}</span></span>
+        )}
+      </HoverCard.Content>
+    </HoverCard.Portal>
+  </HoverCard.Root>
+);
+
 const NO_MENTIONS: ChatParticipant[] = [];
 const FOCUS_HIGHLIGHT_MS = 1600;
+// How long after a wheel turn, touch, key or press on the scrollbar a move counts as the User's.
+const USER_SCROLL_INTENT_MS = 900;
 
 /**
  * One member's whole session in the sessions view's right panel: its task
  * folded to one line, its replies, its questions and the main session's
  * answers, the User's messages to it, and a composer that writes to it only.
- * A member no longer in the chat is read-only: no composer, no Stop. Opened
+ * A member no longer in the chat is read-only: no composer, so no Stop. Opened
  * from a task or a mention, it shows the message that was about.
  */
 export function ChatMemberSessionPanel(props: {
   member: ChatSessionMember;
-  /** Its task's title and the line under it (provider, model, role). */
+  /** Its task's title, and its provider, model and role, which hovering the
+   *  title shows. */
   title: string;
-  detail: ReactNode;
+  detail: string;
   readOnly: boolean;
   focus?: { messageId: string; nonce: number };
   mainSessionId: string;
   status: SessionsWorkStatus;
-  runningSince?: string;
+  /** Said in place of its state's name, and under its composer: whom its
+   *  waiting task waits for ("Waiting for @y"), "Stopping…" once the User
+   *  stopped it, until the wait is gone. */
+  statusLabel?: string;
   runIds: readonly string[];
   messages: readonly ChatMessage[];
   messageProps: (message: ChatMessage) => ChatMessageItemProps;
@@ -72,6 +104,8 @@ export function ChatMemberSessionPanel(props: {
   onDraftChange: (value: string) => void;
   onSend: (request: ChatMemberSendRequest) => Promise<boolean>;
   onStopRuns?: (runIds: readonly string[]) => void;
+  /** Its task waits on requests it made: Stop ends the task. */
+  onStopWaiting?: () => void;
   /** The User's messages to it that it has not taken yet, by message id. */
   waiting?: ReadonlyMap<string, WaitingMessage>;
   sendNow?: ChatComposerSendNow;
@@ -79,10 +113,29 @@ export function ChatMemberSessionPanel(props: {
   onClose: () => void;
 }): JSX.Element {
   const { member } = props;
-  const since = props.status === "running" ? props.runningSince : undefined;
+  // Stop is in the composer, as the main session's: the button becomes Stop while
+  // a run of this member is live, and stops the runs the header's button did (its
+  // accessible name too, so it is told apart from the main composer's).
+  const stop = props.onStopRuns && props.runIds.length > 0
+    ? { label: `Stop ${props.title}`, onStop: () => props.onStopRuns?.(props.runIds) }
+    : props.onStopWaiting ? { label: `Stop ${props.title}`, onStop: props.onStopWaiting }
+    : undefined;
+  // Whom it waits for (or "Stopping…"), as the view names members.
+  const appText = useSessionsViewText();
+  const waitLine = props.status === "waiting" && props.statusLabel ? appText(props.statusLabel) : undefined;
   const bodyRef = useRef<HTMLDivElement>(null);
   const stuckRef = useRef(true);
+  // The position the User last left, or this panel last wrote: a scroll event
+  // moves from it by the User's own move only.
+  const lastScrollTopRef = useRef(0);
+  const lastScrollHeightRef = useRef(0);
+  // Until when a move here is the User's (wheel, touch, keys, the scrollbar), as
+  // in the main timeline; the browser's own scroll anchoring (older messages
+  // landing above) is not her coming back to the end.
+  const userScrollUntilRef = useRef(0);
+  const markUserScroll = (): void => { userScrollUntilRef.current = Date.now() + USER_SCROLL_INTENT_MS; };
   const focusedNonceRef = useRef<number | undefined>();
+  const firstMessageIdRef = useRef<string | undefined>();
   const last = props.messages[props.messages.length - 1];
   useLayoutEffect(() => {
     stuckRef.current = true;
@@ -96,13 +149,26 @@ export function ChatMemberSessionPanel(props: {
         focusedNonceRef.current = focus.nonce;
         stuckRef.current = false;
         target.scrollIntoView?.({ block: "center" });
+        lastScrollTopRef.current = body.scrollTop;
         target.classList.add("message-focused");
         window.setTimeout(() => target.classList.remove("message-focused"), FOCUS_HIGHLIGHT_MS);
         return;
       }
     }
-    if (body && stuckRef.current) {
+    // Not while the User is scrolling, as in the main timeline: a message landing
+    // before her first step's scroll event would pin the panel back and erase it.
+    const pinned = Boolean(body && stuckRef.current && Date.now() > userScrollUntilRef.current);
+    if (body && pinned) {
       body.scrollTop = body.scrollHeight;
+    }
+    // Older messages landing above move the position by the browser's own scroll
+    // anchoring; recorded here, its scroll event is not taken for the User's. Only
+    // then or after the pin: otherwise it would swallow a move of hers still on its way.
+    const firstId = props.messages[0]?.id;
+    const prepended = firstMessageIdRef.current !== undefined && firstId !== firstMessageIdRef.current;
+    firstMessageIdRef.current = firstId;
+    if (body && (pinned || prepended)) {
+      lastScrollTopRef.current = body.scrollTop;
     }
   }, [member.id, props.focus?.nonce, props.messages.length, last?.content.length, last?.status]);
 
@@ -120,6 +186,8 @@ export function ChatMemberSessionPanel(props: {
     if (sent) {
       props.onDraftChange("");
       stuckRef.current = true;
+      // Her own message is shown even right after a wheel turn.
+      userScrollUntilRef.current = 0;
     }
     return sent;
   }
@@ -130,27 +198,48 @@ export function ChatMemberSessionPanel(props: {
         <div>
           <IconButton icon={ArrowLeftIcon} label="Back" tooltip="Back" data-testid="chat-member-session-back" onClick={props.onBack} />
           {member.kind && <ChatProviderMark member={{ kind: member.kind, hostLabel: member.hostLabel }} />}
-          <span className="chat-member-session-title">
-            <h2>{props.title}</h2>
-            {props.detail && <span className="chat-member-session-provider">{props.detail}</span>}
-          </span>
-          {props.status !== "idle" && <ChatWorkStatusLabel status={props.status} />}
-          {since && <ChatElapsed className="chat-members-row-elapsed" since={since} />}
+          <SessionHeadTitle title={props.title} detail={props.detail} status={props.status} statusLabel={props.statusLabel} />
+          {/* No "Running" or its time here (the User, 2026-11-26): that it works
+              shows in the composer's Stop. Any other state by its dot alone, as
+              its members panel row shows it; its card and accessible name say
+              it in words. */}
+          {props.status !== "idle" && props.status !== "running" && (
+            <span className={`chat-work-status is-${props.status}`} data-work-status={props.status} role="img" aria-label={props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}>
+              <span className="chat-work-status-dot" aria-hidden="true" />
+            </span>
+          )}
         </div>
         <div className="thread-panel-actions">
           {props.settings}
-          {!props.readOnly && props.onStopRuns && props.runIds.length > 0 && (
-            <IconButton tone="danger" icon={SquareIcon} iconWeight="fill" iconClassName="chat-agent-stop-icon" label={`Stop ${props.title}`} tooltip="Stop" data-testid="chat-member-session-stop" onClick={() => props.onStopRuns?.(props.runIds)} />
-          )}
           <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
         </div>
       </header>
       <div
         className="chat-thread-body chat-member-session-body"
         ref={bodyRef}
+        onWheel={markUserScroll}
+        onTouchMove={markUserScroll}
+        onPointerMove={(event) => { if (event.buttons !== 0) markUserScroll(); }}
+        onKeyDown={(event) => { if (isScrollKey(event.key)) markUserScroll(); }}
+        onPointerDown={(event) => { if (event.target === event.currentTarget) markUserScroll(); }}
         onScroll={(event) => {
           const body = event.currentTarget;
-          stuckRef.current = body.scrollHeight - body.scrollTop - body.clientHeight < 96;
+          const moved = body.scrollTop - lastScrollTopRef.current;
+          const contentShrank = body.scrollHeight < lastScrollHeightRef.current;
+          lastScrollTopRef.current = body.scrollTop;
+          lastScrollHeightRef.current = body.scrollHeight;
+          const wasFollowing = stuckRef.current;
+          stuckRef.current = followsLatestAfterScroll({
+            distanceFromBottom: body.scrollHeight - body.scrollTop - body.clientHeight,
+            moved,
+            contentShrank,
+            userScrolling: Date.now() <= userScrollUntilRef.current,
+            following: stuckRef.current
+          });
+          // Back at the end, her scroll is over: the next message follows at once.
+          if (stuckRef.current && (!wasFollowing || moved > SUBPIXEL_PX)) {
+            userScrollUntilRef.current = 0;
+          }
         }}
       >
         {props.hasOlderMessages && (
@@ -195,9 +284,21 @@ export function ChatMemberSessionPanel(props: {
           onDraftChange={props.onDraftChange}
           onSend={send}
           isRunning={props.busy}
+          stop={stop}
           placeholder={`Message ${props.title}...`}
           sendNow={props.sendNow}
           footerChip={props.chip}
+          below={<>
+            {/* Its turn is over and its task waits on requests it made: what
+                its Stop ends, in words, where Claude Code says what it waits
+                on (under its prompt). */}
+            {waitLine && (
+              <div className="chat-background-tasks" data-testid="chat-member-session-wait">
+                <span className="chat-background-tasks-line">{waitLine}</span>
+              </div>
+            )}
+            <ChatBackgroundTasksLine participantId={member.id} />
+          </>}
           testId="chat-member-composer"
           renderParticipantAvatar={renderComposerMemberMark}
           participantRoleLabel={() => ""}

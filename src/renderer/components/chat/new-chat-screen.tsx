@@ -64,7 +64,7 @@ import { sortSavedParticipantOptionsByUsage } from "./new-chat-participant-usage
 import { useCloseOnOutside, useNewChatMenuMaxHeight } from "./new-chat-menu-hooks";
 import { NewChatModelChip } from "./new-chat-model-chip";
 import { NewChatRecent } from "./new-chat-recent";
-import { ChatCreationStatusLine } from "./chat-creation-state";
+import { NewChatFromClis } from "../cli-import/new-chat-from-clis";
 import { ComposerBranchMenu, ComposerContextStrip, ComposerFooterSlot } from "./composer-context";
 import { FOLDER_BUSY_REASON, folderBusy, normalizeProjectPath, projectLabelForPath } from "../../../shared/newChat";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -137,8 +137,6 @@ export function NewChatScreen(props: {
   onRepoInfoChange?: (info: GitRepoInfo) => void;
   /** Stops a chat being made (its CLI check or its creation). */
   onStopStart?: () => void;
-  /** While the chat is being made: what its preparation is doing. */
-  creationStatus?: string;
   /** Opens one of the folder's recent chats listed under the heading. */
   onOpenChat?: (conversationId: string) => void;
   onOpenProviderSettings: () => void;
@@ -480,6 +478,7 @@ export function NewChatScreen(props: {
             <h1 className="new-chat-title">{props.repoPath ? `New chat in ${projectLabelForPath(props.repoPath)}` : "New chat"}</h1>
             <p className="new-chat-hint">Describe the task. / runs a command, # adds a file.</p>
             {props.repoPath && props.onOpenChat && <NewChatRecent summaries={props.summaries} repoPath={props.repoPath} onOpen={props.onOpenChat} />}
+            {props.repoPath && props.onOpenChat && <NewChatFromClis key={props.repoPath} repoPath={props.repoPath} onOpen={props.onOpenChat} />}
           </>
         )}
       </div>
@@ -503,7 +502,6 @@ export function NewChatScreen(props: {
         {!needsProviderSetup && !chosenProviderGone && assistantNote && !chosenProviderInEffect && (
           <p className="new-chat-assistant-note" data-testid="new-chat-assistant-note">{assistantNote}</p>
         )}
-        {props.creationStatus !== undefined && <ChatCreationStatusLine text={props.creationStatus} />}
         <ChatComposerAttachmentChips
           pendingImages={images.pendingImages}
           removeFileMention={mentions.removeFileMention}
@@ -556,21 +554,14 @@ export function NewChatScreen(props: {
         <div className={["chat-input-wrap", "new-chat-input-wrap", mentions.showSkillHighlights ? "has-skill-highlights" : ""].filter(Boolean).join(" ")} {...{ [DICTATION_SESSION_ATTRIBUTE]: "new-chat" }}>
           <ChatComposerMenus
             fileIndex={mentions.fileIndex}
-            insertCommand={mentions.insertCommand}
             insertFileMention={mentions.insertFileMention}
             insertMention={mentions.insertMention}
-            insertSavedPrompt={mentions.insertSavedPrompt}
-            insertSkillMention={mentions.insertSkillMention}
-            insertPluginMention={mentions.insertPluginMention}
             mentionIndex={mentions.mentionIndex}
             mentionOptions={mentions.mentionOptions}
             participantRoleLabel={props.participantRoleLabel}
             renderParticipantAvatar={props.renderParticipantAvatar}
-            skillIndex={mentions.skillIndex}
-            skillQuery={mentions.skillQuery}
-            skillTargetLabel={mentions.skillTargetLabel}
+            slashMenu={mentions.slashMenu}
             visibleFileOptions={mentions.visibleFileOptions}
-            visibleSlashOptions={mentions.visibleSlashOptions}
           />
           <textarea
             ref={promptRef}
@@ -623,19 +614,24 @@ export function NewChatScreen(props: {
                 mentions.insertFileMention(mentions.visibleFileOptions[mentions.fileIndex] ?? mentions.visibleFileOptions[0]);
                 return;
               }
-              if (mentions.visibleSlashOptionCount > 0 && event.key === "ArrowDown") {
+              if (mentions.slashNavCount > 0 && event.key === "ArrowDown") {
                 event.preventDefault();
-                mentions.setSkillIndex((current) => (current + 1) % mentions.visibleSlashOptionCount);
+                mentions.moveSlashActive(1);
                 return;
               }
-              if (mentions.visibleSlashOptionCount > 0 && event.key === "ArrowUp") {
+              if (mentions.slashNavCount > 0 && event.key === "ArrowUp") {
                 event.preventDefault();
-                mentions.setSkillIndex((current) => (current - 1 + mentions.visibleSlashOptionCount) % mentions.visibleSlashOptionCount);
+                mentions.moveSlashActive(-1);
                 return;
               }
-              if (mentions.visibleSlashOptionCount > 0 && (event.key === "Enter" || event.key === "Tab")) {
+              if (mentions.slashNavCount > 0 && (event.key === "Enter" || event.key === "Tab")) {
                 event.preventDefault();
-                mentions.insertSlashOptionAtIndex(mentions.skillIndex);
+                mentions.activateSlashNavAtIndex(mentions.slashActiveIndex);
+                return;
+              }
+              if (mentions.slashSearching && (event.key === "Enter" || event.key === "Tab")) {
+                // Until the search answers, Enter would send the "/query" being typed.
+                event.preventDefault();
                 return;
               }
               if (mentions.mentionOptions.length > 0 && event.key === "ArrowDown") {

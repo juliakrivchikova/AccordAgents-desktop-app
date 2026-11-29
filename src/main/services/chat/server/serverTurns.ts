@@ -1,9 +1,11 @@
 import { newOpId, serverSeqOf } from "../../chatServerOps";
+import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
+import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
 import type { AgentContextUsage, ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
 import { isMemberRestartTurnRequest } from "../../../../shared/memberRestart";
-import { markStopUnconfirmed } from "../../machineTurnOutcome";
+import { markStopUnconfirmed, memberStoppedText } from "../../machineTurnOutcome";
 import { advanceAutoWatchCursorForDirectTargets } from "../autoWatch/watchers";
 import { bareCompactCommand, parseCompactCommand } from "../compaction/compactionText";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
@@ -13,6 +15,7 @@ import { abortableWait } from "../runs/abortableWait";
 import { INTERRUPTED_REPLY_TEXT } from "../runs/interruptions";
 import { endAbortedServerTurn, turnShown } from "../runs/runOwnerRecords";
 import { createChatMessage } from "../store/messages";
+import { TurnClaimRefusedError } from "./remoteTurnErrors";
 import { deliveryTargetsOf } from "../turns/deliveryTargets";
 import type { ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
@@ -56,7 +59,7 @@ export class ServerTurns {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "appQuit" | "compaction" | "host" | "memberMoves" | "memberRestart" | "members" | "participantBatch"
-      | "runCancel" | "selfCompaction" | "selfCompactionResumes" | "serverChat" | "serverLink" | "store" | "titles"
+      | "runCancel" | "selfCompaction" | "selfCompactionResumes" | "serverChat" | "serverLink" | "store" | "titles" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "settings" | "storage">
   ) {}
@@ -116,8 +119,15 @@ export class ServerTurns {
       });
       return;
     }
+    if (turn.state === "claimed" && turn.sendNowRequestedAt && !turn.stopRequestedAt && turn.executorDeviceId === me) {
+      const waiting = turn.sendNowWaitingRunId;
+      void this.chat.runCancel.sendNow(this.localRunOfServer.get(turn.runId) ?? turn.runId, waiting ? this.localRunOfServer.get(waiting) ?? waiting : undefined);
+      return;
+    }
     if (turn.state === "claimed" && turn.stopRequestedAt && turn.executorDeviceId === me) {
-      this.chat.runCancel.cancelRun(this.localRunOfServer.get(turn.runId) ?? turn.runId);
+      // Asked by the device that archived the chat: its reply says so.
+      const archived = this.chat.store.lastSavedSnapshots.get(turn.conversationId)?.snapshot.metadata.archived === true;
+      this.chat.runCancel.cancelRun(this.localRunOfServer.get(turn.runId) ?? turn.runId, archived ? ARCHIVE_STOP : undefined);
       return;
     }
     if (turn.state === "stopped" && !turn.executorDeviceId) {
@@ -235,14 +245,49 @@ export class ServerTurns {
         : undefined;
       const request = turn.request ?? {};
       if (request.kind === "compaction" || (compact && compact.handle.toLowerCase() === participant.handle.toLowerCase())) {
+        // The main session's compaction of a member holds the member's turns
+        // from before it is taken: the work it gives that member a moment
+        // later runs after it (app_chat_compact_participant).
+        // A member's own compaction asked here holds its place from when it
+        // asked: right after the reply that asked, before what waited
+        // (startQueuedSelfCompaction).
+        const heldOwn = request.kind === "compaction" ? this.chat.selfCompaction.takeHeldCompactionTurn(turn.runId) : undefined;
+        const heldEarly = heldOwn
+          ?? (request.kind === "compaction" && typeof request.requestedByParticipantId === "string"
+            ? this.chat.turnQueue.reserveParticipantTurn(chat.id, participant.id, "exclusive", { operation: true }) : undefined);
+        // A member's own compaction not taken here this time only because
+        // the server could not be reached keeps its place for when it is
+        // offered again: the turn it goes on in waits behind it. Stopped
+        // meanwhile, refused by the server, or another device's, it is not
+        // offered here again: its place goes.
+        const giveBack = (reofferable: boolean): void => {
+          if (heldOwn && reofferable && !controller.signal.aborted) this.chat.selfCompaction.holdCompactionTurn(turn.runId, heldOwn);
+          else heldEarly?.release();
+        };
+        // A member's own compaction: it goes on from it here.
+        const resume = request.kind === "compaction" && request.triggeredBy === "agent" ? selfCompactionResumeFrom(request.resume) : undefined;
         // Taken on the server first, like any turn (Д5); a Stop from any
         // device reaches it by its run id.
-        if (await this.claimServerTurnHere(turn, controller.signal) !== "claimed") return true;
+        let claimed: Awaited<ReturnType<ServerTurns["claimServerTurnHere"]>>;
+        try {
+          claimed = await this.claimServerTurnHere(turn, controller.signal);
+        } catch (error) {
+          const refused = error instanceof TurnClaimRefusedError;
+          giveBack(!refused);
+          // It cannot run here: the member goes on, told its compaction failed.
+          if (refused && resume) {
+            void this.chat.selfCompactionResumes.continueAfterSelfCompaction(chat.id, participant.id, resume, { kind: "failed", reason: error.message },
+              typeof request.instructions === "string" ? request.instructions : undefined);
+          }
+          throw error;
+        }
+        if (claimed !== "claimed") {
+          giveBack(claimed === "unlinked");
+          return true;
+        }
         const run = this.chat.participantBatch.registerBackgroundRunController(runId, controller.signal);
         let outcome: "done" | "error" | "stopped" = "error";
         let usage: AgentContextUsage | undefined;
-        // A member's own compaction: it goes on from it here.
-        const resume = request.kind === "compaction" && request.triggeredBy === "agent" ? selfCompactionResumeFrom(request.resume) : undefined;
         let end: SelfCompactionEnd = { kind: "failed" };
         const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : undefined;
         try {
@@ -250,12 +295,15 @@ export class ServerTurns {
             conversationId: chat.id, participantId: participant.id, handle: participant.handle,
             instructions: typeof request.instructions === "string" ? request.instructions : compact?.instructions,
             triggeredBy: request.triggeredBy === "agent" ? "agent" : "user", runId,
+            // The chat's main session asked for it (app_chat_compact_participant).
+            ...(request.kind === "compaction" && typeof request.requestedByParticipantId === "string"
+              ? { requestedByParticipantId: request.requestedByParticipantId } : {}),
             // Asked as a compaction: in the thread it was asked from (none for
             // a member's own); typed as a message: under that message.
             ...(request.kind === "compaction"
               ? { threadId: text(request.threadId), parentMessageId: text(request.parentMessageId), chatThreadRootId: text(request.chatThreadRootId) }
               : { threadId: message.metadata?.threadId ?? message.id, parentMessageId: message.id, chatThreadRootId: message.metadata?.chatThreadRootId })
-          }, run.signal, this.deps.onReviewProgress, (ended) => { end = ended; });
+          }, run.signal, this.deps.onReviewProgress, (ended) => { end = ended; }, undefined, heldEarly);
           usage = agentContextUsageByParticipant(compacted.conversation)[participant.id];
           outcome = run.signal.aborted ? "stopped" : "done";
         } catch (error) {
@@ -282,9 +330,26 @@ export class ServerTurns {
         return true;
       });
       if (!stillMember) return false;
-      await this.chat.participantBatch.runParticipantBatch(chat, [participant], message, runId, controller.signal, this.deps.onReviewProgress, warnings, {
+      // Requests that waited for the member and go out with this one, as the
+      // device that asked put them together (TurnQueue takeCombinableTurns);
+      // one not here is not answered by this reply, and runs on its own there.
+      // Only requests to this member (the server let only those through that
+      // the asking device may ask; their state here is not this device's to
+      // judge: a request made elsewhere is not running here).
+      const combinedTriggers = Array.isArray(request.combined)
+        ? request.combined.flatMap((id) => chat.messages.filter((item) => item.id === id && item.id !== message.id && item.metadata?.participantRequest?.items
+          .some((candidate) => candidate.targetParticipantId === participant.id)))
+        : [];
+      // A request to this member is answered in the request's thread, as on
+      // the device that asked (ParticipantRequests): its requester's resume
+      // reads that thread.
+      const trigger = message.metadata?.participantRequest?.items.some((item) => item.targetParticipantId === participant.id)
+        ? { ...message, metadata: { ...message.metadata, chatThreadRootId: participantRequestVisibleRootId(chat.messages, message) } }
+        : message;
+      await this.chat.participantBatch.runParticipantBatch(chat, [participant], trigger, runId, controller.signal, this.deps.onReviewProgress, warnings, {
         targetRunIds: new Map([[participant.id, runId]]),
-        ...(turn.pendingMessageId ? { pendingMessageIds: new Map([[participant.id, turn.pendingMessageId]]) } : {})
+        ...(turn.pendingMessageId ? { pendingMessageIds: new Map([[participant.id, turn.pendingMessageId]]) } : {}),
+        ...(combinedTriggers.length > 0 ? { combinedTriggers } : {})
       });
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -322,9 +387,9 @@ export class ServerTurns {
 
   /** Takes a turn the server asked of a member here, for a run that has no
    *  turn of its own to open it (a compaction). */
-  async claimServerTurnHere(turn: HubTurn, signal: AbortSignal): Promise<"claimed" | "stopped" | "skip"> {
+  async claimServerTurnHere(turn: HubTurn, signal: AbortSignal): Promise<"claimed" | "stopped" | "skip" | "unlinked"> {
     const link = this.chat.serverLink.current;
-    if (!link) return "skip";
+    if (!link) return "unlinked";
     this.inProcessServerTurns.add(turn.runId);
     this.serverRunOfLocal.set(turn.runId, { runId: turn.runId, conversationId: turn.conversationId, participantId: turn.participantId });
     this.localRunOfServer.set(turn.runId, turn.runId);
@@ -336,13 +401,15 @@ export class ServerTurns {
       const opId = newOpId();
       await link.enqueue([{ opId, kind: "turn.claim", conversationId: turn.conversationId, runId: turn.runId, messageId: turn.messageId, participantId: turn.participantId }]);
       const answer = await link.opAnswered(opId, signal);
-      if (answer.status === "rejected") throw new Error(`The server did not give this turn: ${answer.reason}`);
+      if (answer.status === "rejected") throw new TurnClaimRefusedError(`The server did not give this turn: ${answer.reason}`);
       void this.deps.debugLogs.write("chat.server-turn.claim", { conversationId: turn.conversationId, runId: turn.runId, participantId: turn.participantId, claim: answer.claim });
       if (answer.claim === "claimed" || answer.claim === "already-yours") return "claimed";
       forget();
       return answer.claim === "stopped" ? "stopped" : "skip";
     } catch (error) {
       forget();
+      // Not taken: offered again (a reconnect, the feed), it is claimed again.
+      this.inProcessServerTurns.delete(turn.runId);
       throw error;
     }
   }
@@ -509,7 +576,7 @@ export class ServerTurns {
    *  device): the line a member stopped while queued gets. */
   async noteTurnStoppedBeforeStart(conversation: Conversation, message: ChatMessage, participant: ChatParticipant): Promise<void> {
     await this.chat.store.withChatMutation(conversation, async () => {
-      conversation.messages.push(createChatMessage("system", `@${participant.handle} stopped by user.`, undefined, {
+      conversation.messages.push(createChatMessage("system", memberStoppedText(participant.handle, conversation.metadata.archived === true), undefined, {
         threadId: message.metadata?.threadId ?? message.id,
         parentMessageId: message.id,
         chatThreadRootId: message.metadata?.chatThreadRootId

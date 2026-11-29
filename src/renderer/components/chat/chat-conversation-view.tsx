@@ -12,12 +12,16 @@ import type {
   RepoFileMention
 } from "../../../shared/types";
 import type { ChatThreadSummary } from "./chat-thread-data";
+import { ACCORD_NEEDS_AGENT_TOOLTIP } from "../../../shared/accordCandidates";
 import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
+import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { LocalFileLinkContext, LocalFileOpenChooser } from "../content/local-file-link";
 import { MessageLinkContext } from "../content/markdown-text";
 import { MentionDirectoryContext } from "../content/participant-hover-card";
 import { RunStatusLine } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
+import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
+import { ChatMemberWaitLabelsContext } from "./chat-roster-status";
 import { ChatComposer } from "./chat-composer";
 import { ChatSessionsPresentationContext, renderComposerMemberMark } from "./chat-member-mark";
 import {
@@ -51,10 +55,12 @@ import { useChatConversationViewport } from "./use-chat-conversation-viewport";
 import { useChatActivityDisclosure } from "./use-chat-activity-disclosure";
 import { useChatLocalFileOpen } from "./use-chat-local-file-open";
 import { useSubmittingIdSet } from "./use-submitting-id-set";
+import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 import { useStableChatMessageActions } from "./use-stable-chat-message-actions";
 import { useChatPromptSuggestions } from "./use-chat-prompt-suggestions";
 import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
 import { useChatRightPanel, useChatRightPanelWidth } from "./use-chat-right-panel";
+import { useSidePanelMotion } from "./use-side-panel-motion";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
 import { useChatViewMode } from "./use-chat-view-mode";
 import { ChatViewHeaderContext } from "./chat-view-switch";
@@ -110,6 +116,19 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     participantsById,
     participantStatusById
   ]);
+  // Members whose turn is over, waiting on their own requests in a task: no
+  // run, yet Stop all ends their tasks and each has its own Stop.
+  const ownRequestWaits = useMemo(() => sessionsMembersWaitingOnOwnRequests(props.conversation.messages), [props.conversation.messages]);
+  const waitingStops = useWaitingTaskStops(props.conversation.id, ownRequestWaits, props.onChatViewError);
+  const waitingTaskRows = useMemo(() => [...ownRequestWaits].flatMap(([participantId, wait]) => {
+    const participant = participantsById.get(participantId);
+    const stopping = waitingStops.stopping.has(participantId);
+    return participant && !activeRunSummary.runIdsByParticipantId.get(participantId)?.length
+      ? [{ participant, runIds: [] as string[], status: "pending" as const, statusLabel: stopping ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(wait), stopping }] : [];
+  }), [activeRunSummary, participantsById, ownRequestWaits, waitingStops.stopping]);
+  // Their state in words wherever it is said (its messages' and the roster's
+  // status): the wait, not "Idle".
+  const memberWaitLabels = useMemo(() => new Map(waitingTaskRows.map((row) => [row.participant.id, row.statusLabel] as const)), [waitingTaskRows]);
   const viewMode = useChatViewMode({
     conversation: props.conversation,
     onSaved: props.onChatViewSaved,
@@ -178,6 +197,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     onToggleReaction: props.onToggleReaction,
     onCompactParticipant: props.onCompactParticipant,
     onStopRun: props.onStopRun,
+    onSendNow: props.onSendNow,
     onDismissTurnFinishedNote: props.onDismissTurnFinishedNote,
     runChoiceWithSubmittingId: choiceSubmission.runWithSubmittingId
   });
@@ -240,6 +260,12 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   const sessionsChrome = useChatSessionsChrome({
     sessions, viewMode, rightPanel, participantsById, closeArtifacts: artifacts.closePanel, accordOpen: Boolean(dockedAccord)
   });
+  // Accord needs one more agent (accordLaunch): the side panel opens on its
+  // Agents list with Add open, in the place of any file or artifact there.
+  const openAgentsToAdd = (): void => {
+    artifacts.closePanel();
+    rightPanel.openAgentsToAdd();
+  };
   // The names the app's own words use in the sessions view, the same object
   // while no name changes (rows that read them are not drawn again per token).
   const sessionsNames = useStableSessionsViewNames(sessionsChrome.links);
@@ -266,6 +292,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     thinkingSignature,
     messageFocusRequest: props.messageFocusRequest,
     openOutsideTimeline: sessionsChrome.openOutsideTimeline,
+    livesOutsideTimeline: sessionsChrome.livesOutsideTimeline,
     onLoadOlderMessages: props.onLoadOlderMessages,
     onLoadMessagePageForMessage: props.onLoadMessagePageForMessage
   });
@@ -389,12 +416,62 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     liveProgressById,
     ...chatMessageActions,
     onStopRun: props.onStopRun ? chatMessageActions.onStopRun : undefined,
+    onSendNow: props.onSendNow ? chatMessageActions.onSendNow : undefined,
     onDismissTurnFinishedNote: props.onDismissTurnFinishedNote ? chatMessageActions.onDismissTurnFinishedNote : undefined,
     onRespondToAppToolApproval: stableAppToolApproval
   };
 
+  // The right side's panels, kept on screen while they slide out (useSidePanelMotion).
+  const rightSide = useSidePanelMotion(hasThread || showArtifactsPanel ? (
+    <>
+      <ChatViewRightPanels
+        shown={hasThread}
+        onStartResize={panelWidth.startResize}
+        context={panelMessageContext}
+        conversation={props.conversation}
+        thread={selectedThreadRoot ? {
+          root: selectedThreadRoot,
+          summary: selectedThreadSummary,
+          draft: threadDrafts[selectedThreadRoot.id] ?? "",
+          approvalsByMessageId: approvalPlacement.byMessageId,
+          onDraftChange: (value) => setThreadDrafts((current) => ({ ...current, [selectedThreadRoot.id]: value })),
+          onSend: (repoFileMentions, imageAttachments, skillMentions, content) =>
+            sendThreadDraft(selectedThreadRoot, repoFileMentions, imageAttachments, skillMentions, content),
+          onClose: rightPanel.close
+        } : undefined}
+        sessions={sessions && sessionsPanelOpen ? {
+          view: sessions,
+          rightPanel,
+          runIdsByParticipantId: activeRunSummary.runIdsByParticipantId,
+          hasOlderMessages: props.hasOlderMessages,
+          olderMessagesLoading: props.olderMessagesLoading,
+          onLoadOlderMessages: props.onLoadOlderMessages,
+          onSendToMember: props.onSendToMember ?? (async () => false),
+          renderMemberSettings: props.renderMemberSettings,
+          renderMemberChip: props.renderMemberChip,
+          onStopRuns: props.onStopRun ? stopRuns : undefined,
+          onStopWaitingTask: props.onStopRun ? (participantId) => waitingStops.stop({ participantId }) : undefined,
+          stoppingWaits: waitingStops.stopping,
+          latestAccord,
+          onOpenAccord: sessionsChrome.openAccord ?? rightPanel.openAccord,
+          accordNeedsAgent: props.accordNeedsAgent
+        } : undefined}
+      />
+      {showArtifactsPanel && (
+        <ChatSidePanel
+          conversation={props.conversation}
+          settings={props.settings}
+          artifacts={artifacts}
+          backToThread={sidePanel.backToThread}
+          openFileOutside={(ref, action) => void localFileOpen.openFileOutside(ref, action)}
+        />
+      )}
+    </>
+  ) : null);
+
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
+    <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
     <MentionDirectoryContext.Provider value={mentionDirectory}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}>
       <ArtifactsContext.Provider value={artifacts.context}>
@@ -407,6 +484,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
           data-testid="chat-view"
           data-chat-view={viewMode.view}
           data-right-panel={panel?.kind}
+          data-side-panel-motion={rightSide.motion}
           ref={viewport.viewRef}
           style={{ "--chat-thread-width": `${panelWidth.width}px` } as CSSProperties}
           onClick={(event) => {
@@ -415,9 +493,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             if (event.defaultPrevented) {
               return;
             }
-            if (viewport.dismissMessageFocus(event.target)) {
-              props.onDismissMessageFocus?.();
-            }
+            viewport.dismissMessageFocus(event.target);
           }}
         >
           <ChatViewHeaderContext.Provider value={headerState}>{props.topBar}</ChatViewHeaderContext.Provider>
@@ -442,6 +518,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               onScroll={viewport.updateStickToBottom}
               onScrollIntent={viewport.markUserScrollIntent}
               onStopRun={props.onStopRun ? chatMessageActions.onStopRun : undefined}
+              onSendNow={props.onSendNow ? chatMessageActions.onSendNow : undefined}
               onToggleReaction={chatMessageActions.onToggleReaction}
               onDismissTurnFinishedNote={props.onDismissTurnFinishedNote ? chatMessageActions.onDismissTurnFinishedNote : undefined}
               participantStatusById={participantStatusById}
@@ -483,14 +560,18 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               onDraftChange={props.onDraftChange}
               onSend={sendDraft}
               accordDisabledReason={props.accordDisabledReason}
-              onOpenAccord={props.onOpenAccord}
+              {...(props.accordNeedsAgent && sessions ? { accordHint: ACCORD_NEEDS_AGENT_TOOLTIP, onOpenAccord: openAgentsToAdd } : { onOpenAccord: props.onOpenAccord })}
               isRunning={props.isRunning}
               activeRunCount={activeRunSummary.runIds.length}
-              activeRunParticipantRows={activeRunParticipantRows}
+              activeRunParticipantRows={[...activeRunParticipantRows, ...waitingTaskRows]}
+              waitingTaskCount={waitingTaskRows.length}
+              onStopWaiting={(participantId) => waitingStops.stop({ participantId })}
               onStopAllRuns={props.onStopRun ? () => {
                 for (const runId of activeRunSummary.runIds) {
                   props.onStopRun?.(runId);
                 }
+                // And the tasks whose members wait on their own requests (no run).
+                waitingStops.stop({});
               } : undefined}
               onStopParticipantRuns={props.onStopRun ? (runIds) => {
                 for (const runId of runIds) {
@@ -505,51 +586,14 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               contextLead={sessions ? <ComposerRepoLead repoPath={props.conversation.repoPath} repo={repo} onRepoChange={setRepo}
                 lockedReason={props.isRunning ? FOLDER_BUSY_REASON : undefined} /> : undefined}
               testId="chat-main-composer"
-              sendNow={sessions && composerSendNow(props.conversation.messages, sessions.mainSessionId, props.onStopRun)}
+              below={sessions ? <ChatBackgroundTasksLine participantId={sessions.mainSessionId} /> : undefined}
+              sendNow={sessions && composerSendNow(props.conversation.messages, sessions.mainSessionId, props.onSendNow)}
               takesFocusRequests
               renderParticipantAvatar={renderComposerMemberMark}
               participantRoleLabel={(participant) => chatRoleLabel(props.settings.chatRoleConfigs, participant)}
             />
           </div>
-          <ChatViewRightPanels
-            shown={hasThread}
-            onStartResize={panelWidth.startResize}
-            context={panelMessageContext}
-            conversation={props.conversation}
-            thread={selectedThreadRoot ? {
-              root: selectedThreadRoot,
-              summary: selectedThreadSummary,
-              draft: threadDrafts[selectedThreadRoot.id] ?? "",
-              approvalsByMessageId: approvalPlacement.byMessageId,
-              onDraftChange: (value) => setThreadDrafts((current) => ({ ...current, [selectedThreadRoot.id]: value })),
-              onSend: (repoFileMentions, imageAttachments, skillMentions, content) =>
-                sendThreadDraft(selectedThreadRoot, repoFileMentions, imageAttachments, skillMentions, content),
-              onClose: rightPanel.close
-            } : undefined}
-            sessions={sessions && sessionsPanelOpen ? {
-              view: sessions,
-              rightPanel,
-              runIdsByParticipantId: activeRunSummary.runIdsByParticipantId,
-              hasOlderMessages: props.hasOlderMessages,
-              olderMessagesLoading: props.olderMessagesLoading,
-              onLoadOlderMessages: props.onLoadOlderMessages,
-              onSendToMember: props.onSendToMember ?? (async () => false),
-              renderMemberSettings: props.renderMemberSettings,
-              renderMemberChip: props.renderMemberChip,
-              onStopRuns: props.onStopRun ? stopRuns : undefined,
-              latestAccord,
-              onOpenAccord: sessionsChrome.openAccord ?? rightPanel.openAccord
-            } : undefined}
-          />
-          {showArtifactsPanel && (
-            <ChatSidePanel
-              conversation={props.conversation}
-              settings={props.settings}
-              artifacts={artifacts}
-              backToThread={sidePanel.backToThread}
-              openFileOutside={(ref, action) => void localFileOpen.openFileOutside(ref, action)}
-            />
-          )}
+          {rightSide.content}
           <LocalFileOpenChooser
             fileRef={localFileOpen.chooserFileRef}
             open={localFileOpen.chooserOpen}
@@ -564,6 +608,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </ArtifactsContext.Provider>
     </MessageLinkContext.Provider>
     </MentionDirectoryContext.Provider>
+    </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>
   );
 }

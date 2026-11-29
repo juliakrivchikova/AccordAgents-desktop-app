@@ -4,10 +4,10 @@ import { ipcMain } from "electron";
 import type {
   AddChatParticipantRequest, CompactChatParticipantRequest, RestartChatParticipantRequest, CreateChatConversationRequest,
   DeleteChatConversationRequest, DismissConversationWarningsRequest, RenameChatConversationRequest, SetChatArchivedRequest,
-  SetChatPinnedRequest, SetChatViewRequest, ChatViewState, ChatPinState, SendChatMessageRequest, StartChatAccordRequest,
-  UpdateChatParticipantRuntimeRequest, RemoveChatParticipantRequest
+  SetChatPinnedRequest, SetChatViewRequest, ChatViewState, ChatPinState, ChatTitleState, SendChatMessageRequest, StartChatAccordRequest,
+  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest, StopWaitingTaskRequest
 } from "../../../shared/types";
-import type { MemoryNote, MemoryNoteIdRequest, MemorySettingsListRequest } from "../../../shared/memory";
+import { isUnknownMemoryAction, type MemoryNote, type MemoryNoteIdRequest, type MemorySettingsListRequest, type SemanticSettingsResult, type SemanticSettingsView } from "../../../shared/memory";
 import { emitReviewProgress } from "../chatServices";
 import { listMemoryNotesForSettings } from "../toolWiring";
 import { observeAddedMember } from "../usageSignals";
@@ -44,12 +44,17 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
     }
   });
 
-  ipcMain.handle("chat:rename", async (_event, request: RenameChatConversationRequest) => {
-    return desktopApp.chatService.renameConversation(request);
+  ipcMain.handle("chat:rename", async (_event, request: RenameChatConversationRequest): Promise<ChatTitleState | undefined> => {
+    const saved = await desktopApp.chatService.renameConversation(request);
+    return saved ? { conversationId: saved.id, title: saved.title } : undefined;
   });
 
   ipcMain.handle("chat:set-archived", async (_event, request: SetChatArchivedRequest) => {
     return desktopApp.chatService.setArchived(request);
+  });
+
+  ipcMain.handle("chat:stop-waiting-task", async (_event, request: StopWaitingTaskRequest) => {
+    return desktopApp.chatService.requestSettling.stopWaitingTasks(request);
   });
 
   ipcMain.handle("chat:set-pinned", async (_event, request: SetChatPinnedRequest): Promise<ChatPinState | undefined> => {
@@ -83,6 +88,10 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("chat:update-participant-runtime", async (_event, request: UpdateChatParticipantRuntimeRequest) => {
     return desktopApp.chatService.updateParticipantRuntime(request);
+  });
+
+  ipcMain.handle("chat:update-subagent-providers", async (_event, request: UpdateChatSubagentProvidersRequest) => {
+    return desktopApp.chatService.updateSubagentProviders(request);
   });
 
   ipcMain.handle("chat:remove-participant", async (_event, request: RemoveChatParticipantRequest) => {
@@ -165,6 +174,9 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("chat:get-background-tasks", (_event, conversationId: unknown) =>
     typeof conversationId === "string" ? desktopApp.chatService.backgroundTasksForConversation(conversationId) : {});
 
+  ipcMain.handle("chat:get-environment-pending", (_event, conversationId: unknown) =>
+    typeof conversationId === "string" ? desktopApp.chatService.environmentPendingForConversation(conversationId) : []);
+
   ipcMain.handle("chat:send", async (_event, request: SendChatMessageRequest) => {
     const runId = request.runId ?? randomUUID();
     const controller = new AbortController();
@@ -194,6 +206,19 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("memory:read", (_event, request: MemoryNoteIdRequest) =>
     desktopApp.serverChatLink.memory<MemoryNote>({ action: "owner-read", noteId: String(request?.noteId ?? "") }));
+
+  // Search by meaning: the key goes to the User's server and stays there;
+  // only whether one is set comes back (SemanticSettingsView).
+  ipcMain.handle("semantic-search:settings", async (): Promise<SemanticSettingsResult> => {
+    const result = await desktopApp.serverChatLink.memory<SemanticSettingsView>({ action: "semantic-settings" });
+    if (result.ok) return { status: "ok", view: result.value };
+    const older = isUnknownMemoryAction(result);
+    return { status: "unavailable", message: older ? "Your server is older than this app; it searches by meaning once it updates." : result.error.message };
+  });
+  ipcMain.handle("semantic-search:set-key", (_event, request: { key?: unknown }) =>
+    desktopApp.serverChatLink.memory<SemanticSettingsView>({ action: "semantic-key", key: typeof request?.key === "string" ? request.key : "" }));
+  ipcMain.handle("semantic-search:remove-key", () =>
+    desktopApp.serverChatLink.memory<SemanticSettingsView>({ action: "semantic-key", remove: true }));
 
   ipcMain.handle("memory:delete", async (_event, request: MemoryNoteIdRequest) => {
     const noteId = String(request?.noteId ?? "");

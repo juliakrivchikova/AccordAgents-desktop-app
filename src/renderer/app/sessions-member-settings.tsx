@@ -3,6 +3,7 @@ import { mainSessionParticipantId } from "../../shared/mainSession";
 import { memberSessionMoves } from "../../shared/memberSessionMove";
 import { restartingMembers } from "../../shared/memberRestart";
 import { ChatMemberActionsMenu, ChatMemberComposerSettings, memberSettingsActions } from "../components/chat/chat-member-model-access";
+import { chatContextUsageByParticipant } from "../components/chat/chat-message-metadata";
 import type { MainSessionActions } from "../components/chat/chat-view-switch";
 import type { useAppViewModel } from "./use-app-view-model";
 import type { ChatActions } from "./use-chat-actions";
@@ -48,6 +49,7 @@ export function sessionsMemberSettings(input: {
       return (
         <ChatMemberComposerSettings
           participant={participant}
+          contextUsage={chatContextUsageByParticipant(conversation).get(memberId)}
           working={status === "running" || status === "compacting"}
           runLocationLocked={hasRun && !memberSessionMoves(participant)}
           runLocationMoves={hasRun && memberSessionMoves(participant)}

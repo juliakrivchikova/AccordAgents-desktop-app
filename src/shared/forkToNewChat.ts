@@ -101,6 +101,9 @@ export function forkToNewChatUnavailableReason(check: ForkToNewChatCheck): strin
   if (participant.kind === "gemini-cli") {
     return "Antigravity has no session fork.";
   }
+  if (participant.kind === "grok-cli") {
+    return "Grok sessions cannot be forked from the app yet.";
+  }
   if (!isForkableSessionKind(participant.kind)) {
     return "Only Claude Code and Codex sessions can be forked.";
   }

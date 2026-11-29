@@ -1,3 +1,4 @@
+import { claudeMemberSessionName } from "../turns/promptSections";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { newOpId } from "../../chatServerOps";
@@ -29,7 +30,7 @@ import {
   appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, preauthorizedAppMcpToolNamesFor
 } from "../turns/promptSections";
 import { emitChatRunFailure, emitProgress } from "../turns/replyMessages";
-import type { ChatAppMcpTokenGrant, ProgressCallback } from "../types";
+import type { ChatAppMcpTokenGrant, ParticipantTurnReservation, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -38,7 +39,7 @@ export class Compaction {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "backgroundTasks" | "chatHistory" | "host" | "memberMoves"
+      | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "backgroundTasks" | "chatHistory" | "host" | "memberMoves"
       | "memberSessions" | "promptSuggestions" | "remoteTurns" | "scheduledTasks" | "selfCompaction" | "selfResumedTurns"
       | "serverLink" | "serverTurns" | "store" | "turnPrompt" | "turnQueue"
     >,
@@ -50,13 +51,36 @@ export class Compaction {
     signal?: AbortSignal,
     progress?: ProgressCallback,
     /** How it ended here (a member's own compaction goes on from it). */
-    onEnded?: (end: SelfCompactionEnd) => void
+    onEnded?: (end: SelfCompactionEnd) => void,
+    /** It holds the member's turns: any turn asked after this runs after it. */
+    onQueued?: () => void,
+    /** The member's turns, held already by the caller (from before its turn
+     *  on the server was taken); released here whatever happens. */
+    heldTurns?: ParticipantTurnReservation
+  ): Promise<StartReviewResult> {
+    try {
+      return await this.compactParticipantHeld(request, signal, progress, onEnded, onQueued, heldTurns);
+    } finally {
+      // Released by the compaction once it ran; before that, here.
+      heldTurns?.release();
+    }
+  }
+
+  private async compactParticipantHeld(
+    request: CompactChatParticipantRequest,
+    signal: AbortSignal | undefined,
+    progress: ProgressCallback | undefined,
+    onEnded: ((end: SelfCompactionEnd) => void) | undefined,
+    onQueued: (() => void) | undefined,
+    heldTurns: ParticipantTurnReservation | undefined
   ): Promise<StartReviewResult> {
     const runId = request.runId ?? randomUUID();
-    // A member that is moving is compacted once it moved, where it runs then.
+    // A member that is moving is compacted once it moved, where it runs then;
+    // one whose turns are held already is not moving (its move waits for
+    // them), and it is compacted where it runs now.
     const stored = (await this.chat.store.readStoredChatStateForRefresh(request.conversationId)).stored;
     const compacted = stored && stored.kind === "chat" ? compactRequestParticipant(stored, request) : undefined;
-    const moving = compacted ? this.chat.memberMoves.memberMoveGate(request.conversationId, compacted.id) : undefined;
+    const moving = compacted && !heldTurns ? this.chat.memberMoves.memberMoveGate(request.conversationId, compacted.id) : undefined;
     if (moving) await abortableWait(moving, signal);
     const triggeredBy = request.triggeredBy === "agent" ? "agent" : "user";
     const compactInstructions = normalizeCompactInstructions(request.instructions);
@@ -96,7 +120,7 @@ export class Compaction {
               "system",
               `@${participant.handle} does not have an active session to compact yet.`,
               undefined,
-              compactMessageMetadata(request, participant.id, "no-active-session")
+              compactMessageMetadata(request, participant, "no-active-session")
             ));
             conversation.updatedAt = new Date().toISOString();
             await this.chat.store.saveConversation(conversation);
@@ -136,7 +160,8 @@ export class Compaction {
     emitProgress(runId, progress, "initial", `Compacting @${ingest.participant.handle}.`, {
       participantLabel: `@${ingest.participant.handle}`
     });
-    const reservation = this.chat.turnQueue.reserveParticipantTurn(ingest.conversation.id, ingest.participant.id);
+    const reservation = heldTurns ?? this.chat.turnQueue.reserveParticipantTurn(ingest.conversation.id, ingest.participant.id, "exclusive", { operation: true });
+    onQueued?.();
     try {
       await reservation.wait();
       const conversation = ingest.conversation;
@@ -154,8 +179,11 @@ export class Compaction {
       const agentMode = agentModeForSession(session, participant);
       const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(normalizeChatAgentPermissions(participantForRun(conversation, participant).permissions));
       session.participantPermissions = permissions;
+      // The member's tools as its turns have them (the User's Accord switch too).
+      const accordFromAnySession = await this.chat.accord.accordFromAnySession();
       const runPath = runPathForParticipant(conversation, participant, workspacePath, agentMode, permissions);
       const baseCliParticipant = cliParticipantForSession(participant, session);
+      const agentEnvGeneration = this.deps.cliRunner.environmentGeneration?.();
       const agentEnvironment = await this.chat.agentEnvironment.agentEnvironmentForParticipant(participant, baseCliParticipant.model);
       const cliParticipant = cliParticipantWithHost(baseCliParticipant, agentEnvironment);
       if (agentEnvironment.problem) {
@@ -164,10 +192,11 @@ export class Compaction {
       const result: CliAgentCompactResult = agentEnvironment.problem
         ? { participant: cliParticipant, ok: false, error: agentEnvironment.problem }
         : await this.deps.cliRunner.compactSession(cliParticipant, runPath, undefined, "chat", signal, {
-            ...this.memberProcessOptionsForCompaction(conversation, participant, session, request, runId, runPath, workspacePath, agentMode, permissions),
+            ...this.memberProcessOptionsForCompaction(conversation, participant, session, request, runId, runPath, workspacePath, agentMode, permissions, accordFromAnySession),
             agentEnv: agentEnvironment.env,
             settingsEnv: agentEnvironment.settingsEnv,
             agentEnvKey: agentEnvironment.version,
+            agentEnvGeneration,
             ...(compactInstructions ? { compactInstructions } : {}),
             onSessionId: (sessionId) => {
               this.chat.memberSessions.persistParticipantSessionId(conversation, session, sessionId);
@@ -215,13 +244,13 @@ export class Compaction {
         ? (await this.chat.host.missingRunFolder(conversation, runPath))?.reason : undefined;
       await this.chat.store.withChatMutation(conversation, async () => {
         const content = result.ok
-          ? compactSuccessMessage(participant.handle, compactInstructions)
+          ? compactSuccessMessage(participant.handle, compactInstructions, requesterHandle(conversation, request))
           : compactionFailureLine(participant.handle, missingFolder ?? result.error);
         conversation.messages.push(createChatMessage(
           "system",
           content,
           undefined,
-          compactMessageMetadata(request, participant.id, result.ok ? "completed" : "failed")
+          compactMessageMetadata(request, participant, result.ok ? "completed" : "failed")
         ));
         if (!result.ok) {
           warnings.push(content);
@@ -275,9 +304,10 @@ export class Compaction {
     runPath: string,
     workspacePath: string,
     agentMode: ChatAgentMode,
-    permissions: ChatAgentPermissions
+    permissions: ChatAgentPermissions,
+    accordFromAnySession: boolean
   ): CliAgentRunOptions {
-    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions);
+    const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, accordFromAnySession);
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
     const appMcpToolInventoryKey = appMcpToolInventoryKeyFor(appMcpToolNames);
     const appMcpClientGenerationId = appMcpClientGenerationIdFor(conversation, participant, session, appMcpToolInventoryKey);
@@ -327,6 +357,7 @@ export class Compaction {
       // renders its system prompt again from them once it has compacted. The
       // prompt fallback is never sent for a resumed session.
       role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions }, workspacePath, ""),
+      ...(participant.kind === "claude-code" ? { claudeSessionName: claudeMemberSessionName(participant.handle, conversation.id) } : {}),
       appMcp: appMcp
         ? {
             ...appMcp,
@@ -346,7 +377,7 @@ export class Compaction {
         // Called only before a process is started for the compaction.
         onReplyStarted: grantBeforeStart,
         onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
-        onBackgroundTasksChanged: (tasks) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks),
+        onBackgroundTasksChanged: (tasks, environmentPending) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending),
         // Started with suggestions on, as a turn starts it; the compaction
         // itself is not a reply a suggestion follows.
         onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
@@ -421,6 +452,7 @@ export class Compaction {
               kind: "compaction",
               triggeredBy: request.triggeredBy === "agent" ? "agent" : "user",
               ...(compactInstructions ? { instructions: compactInstructions } : {}),
+              ...(request.requestedByParticipantId ? { requestedByParticipantId: request.requestedByParticipantId } : {}),
               ...(request.threadId?.trim() ? { threadId: request.threadId.trim() } : {}),
               ...(request.parentMessageId?.trim() ? { parentMessageId: request.parentMessageId.trim() } : {}),
               ...(request.chatThreadRootId?.trim() ? { chatThreadRootId: request.chatThreadRootId.trim() } : {})
@@ -470,7 +502,7 @@ export class Compaction {
         : machineCompactionFailureLine(participant.handle, stoppedBeforeStart ? "interrupted" : "failed",
           stoppedBeforeStart ? undefined : "the machine ended the compaction without saying how it went");
       await this.chat.store.withChatMutation(conversation, async () => {
-        conversation.messages.push(createChatMessage("system", content, undefined, compactMessageMetadata(request, participant.id, "failed")));
+        conversation.messages.push(createChatMessage("system", content, undefined, compactMessageMetadata(request, participant, "failed")));
         conversation.updatedAt = new Date().toISOString();
         await this.chat.store.saveConversation(conversation);
       });
@@ -507,7 +539,7 @@ export class Compaction {
         "system",
         `@${participant.handle} does not have an active session to compact yet.`,
         undefined,
-        compactMessageMetadata({ ...request, runId }, participant.id, "no-active-session")
+        compactMessageMetadata({ ...request, runId }, participant, "no-active-session")
       ));
       conversation.updatedAt = new Date().toISOString();
       await this.chat.store.saveConversation(conversation);
@@ -515,4 +547,10 @@ export class Compaction {
     await this.deps.debugLogs.write("chat.compaction.finished", { ...auditBase, participantId: participant.id, participantHandle: participant.handle, outcome: "no-active-session" });
     return { conversation, warnings };
   }
+}
+
+/** The main session's handle when it asked for this compaction. */
+function requesterHandle(conversation: Conversation, request: CompactChatParticipantRequest): string | undefined {
+  const id = request.requestedByParticipantId;
+  return id ? chatParticipants(conversation).find((participant) => participant.id === id)?.handle : undefined;
 }

@@ -1,5 +1,6 @@
 import type {
   ChatProviderKind,
+  CloudCliKind,
   ProviderSettings,
   CloudRunWorkerCheck,
   CloudRunWorkerCheckId,
@@ -19,6 +20,7 @@ import type { RemoteRunWorkerTarget } from "./remoteWorkerTarget";
 import { remoteProfileCommand } from "./remoteWorkerTarget";
 import { machineMaintenanceCommand, type MachineMaintenanceTarget } from "./machineMaintenanceCommand";
 import { CloudRunClaudeAuth } from "./cloudRunClaudeAuth";
+import { isCloudCliKind } from "../../shared/cloudRunPreparation";
 import type { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
 
@@ -46,6 +48,8 @@ const CHECK_LABELS: Record<CloudRunWorkerCheckId, string> = {
   "codex-auth": "Codex signed in",
   "claude": "Claude Code CLI",
   "claude-auth": "Claude Code signed in",
+  "grok": "Grok CLI",
+  "grok-auth": "Grok signed in",
   "git-identity": "Git identity",
   "persistent-storage": "Persistent session storage",
   "userns": "Sandbox kernel setting",
@@ -66,6 +70,10 @@ interface CloudRunDoctorOptions {
    */
   signIn?: "required" | "optional";
   offerSignIn?: ChatProviderKind[];
+  /** CLIs a key among the variables members get signs in on the machine
+   *  (Grok's own XAI_API_KEY, `providersSignedInByKey`), as it does on this
+   *  computer: their sign-in counts as done and is never asked for. */
+  signedInByKey?: CloudCliKind[];
   maintenance?: MachineMaintenanceTarget;
   profileHome?: string;
 }
@@ -98,8 +106,8 @@ export class CloudRunDoctorService {
   private readonly logger?: (event: string, payload: Record<string, unknown>) => void;
   private readonly environmentForWorker?: CloudRunDoctorServiceOptions["environmentForWorker"];
   private readonly claudeAuth: CloudRunClaudeAuth;
-  /** Codex sign-ins waiting on the User, by request id, so Skip ends them. */
-  private readonly codexLogins = new Map<string, AbortController>();
+  /** Codex and Grok sign-ins waiting on the User, by request id, so Skip ends them. */
+  private readonly deviceLogins = new Map<string, AbortController>();
 
   constructor(options: CloudRunDoctorServiceOptions = {}) {
     this.sshExec = options.sshExec ?? defaultSshExec;
@@ -113,9 +121,9 @@ export class CloudRunDoctorService {
   submitAuthCode(requestId: string, code: string): void { this.claudeAuth.submit(requestId, code); }
   cancelAuth(requestId: string): void {
     this.claudeAuth.cancel(requestId);
-    this.codexLogins.get(requestId)?.abort();
+    this.deviceLogins.get(requestId)?.abort();
   }
-  isAuthActive(requestId: string): boolean { return this.claudeAuth.isActive(requestId) || this.codexLogins.has(requestId); }
+  isAuthActive(requestId: string): boolean { return this.claudeAuth.isActive(requestId) || this.deviceLogins.has(requestId); }
 
   private async resolveWorker(settings: CloudRunWorkerSettings, options: CloudRunDoctorOptions, readOnly = false): Promise<(RemoteRunWorkerTarget & { maintenance?: MachineMaintenanceTarget }) | undefined> {
     const worker = workerTarget(settings, options.maintenance, options.profileHome);
@@ -137,7 +145,7 @@ export class CloudRunDoctorService {
     try {
       output = await this.sshExec({
         worker,
-        command: probeScript(worker),
+        command: probeScript(worker, grokWanted(options)),
         timeoutMs: PROBE_TIMEOUT_MS,
         retryAttempts: 1
       });
@@ -229,6 +237,12 @@ export class CloudRunDoctorService {
         await this.fix(worker, "sudo -n sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && printf 'kernel.apparmor_restrict_unprivileged_userns=0\\n' | sudo -n tee /etc/sysctl.d/99-accordagents-userns.conf > /dev/null");
       }
     }
+    // Grok's own installer needs no sudo: it puts grok in ~/.grok/bin of the
+    // profile it runs in, beside the sign-in it keeps in ~/.grok.
+    if (blocking("grok")) {
+      await progress("grok", "Installing the Grok CLI…");
+      await this.fix(worker, GROK_INSTALL_COMMAND);
+    }
 
     if (failing("git-identity")) {
       await progress("git-identity", "Copying your git identity to the instance…");
@@ -245,7 +259,7 @@ export class CloudRunDoctorService {
       ? failing(id) && (options.offerSignIn ?? []).includes(provider)
       : blocking(id);
     if (signInWanted("codex-cli", "codex-auth") && (!failing("codex") || hasSudo)) {
-      await this.runDeviceAuth(worker, progress);
+      await this.runDeviceAuth(worker, progress, "codex-cli");
     }
     if (signInWanted("claude-code", "claude-auth") && (!failing("claude") || hasSudo)) {
       try {
@@ -262,6 +276,10 @@ export class CloudRunDoctorService {
         const reason = detail.replace(/\s*Start setup again[^.]*\./i, "").trim();
         await progress("claude-auth", skipped ? "Claude Code sign-in skipped." : reason || "Claude Code sign-in did not complete.", { signInOutcome: skipped ? "skipped" : "failed" });
       }
+    }
+    // In the order the AWS setup lists its sign-ins: Codex, Claude Code, Grok.
+    if (signInWanted("grok-cli", "grok-auth") && (!failing("grok") || blocking("grok"))) {
+      await this.runDeviceAuth(worker, progress, "grok-cli");
     }
 
     await progress("diagnose", "Checking the instance again…");
@@ -286,22 +304,26 @@ export class CloudRunDoctorService {
     await this.sshExec({ worker, command, timeoutMs: FIX_TIMEOUT_MS });
   }
 
-  // Runs `codex login --device-auth` on the box, surfaces the verification URL
-  // and code the moment codex prints them (and opens the URL locally), then
-  // blocks until codex reports the login finished or the timeout hits.
+  // Runs `codex login --device-auth` (or `grok login --device-auth`) on the
+  // box, surfaces the verification URL and code the moment the CLI prints them
+  // (and opens the URL locally), then blocks until the CLI reports the login
+  // finished or the timeout hits.
   private async runDeviceAuth(
     worker: RemoteRunWorkerTarget,
-    progress: (stage: string, message: string, extra?: Partial<CloudRunWorkerSetupProgress>) => void | Promise<unknown>
+    progress: (stage: string, message: string, extra?: Partial<CloudRunWorkerSetupProgress>) => void | Promise<unknown>,
+    provider: "codex-cli" | "grok-cli"
   ): Promise<void> {
-    // The request id is known before Codex prints anything, so the User can
+    const name = provider === "grok-cli" ? "Grok" : "Codex";
+    const stage = provider === "grok-cli" ? "grok-auth" : "codex-auth";
+    // The request id is known before the CLI prints anything, so the User can
     // skip a sign-in that is still starting.
     const requestId = randomUUID();
     const skip = new AbortController();
-    this.codexLogins.set(requestId, skip);
+    this.deviceLogins.set(requestId, skip);
     try {
-      await progress("codex-auth", "Starting Codex sign-in on the instance…", { authProvider: "codex-cli", authRequestId: requestId });
+      await progress(stage, `Starting ${name} sign-in on the instance…`, { authProvider: provider, authRequestId: requestId });
     } catch (error) {
-      this.codexLogins.delete(requestId);
+      this.deviceLogins.delete(requestId);
       throw error;
     }
     let buffered = "";
@@ -315,18 +337,20 @@ export class CloudRunDoctorService {
     // Skip may have come while the first step was being saved.
     if (skip.signal.aborted) abort.abort();
     else skip.signal.addEventListener("abort", () => abort.abort(), { once: true });
-    const codexPath = worker.codexPath?.trim() || "codex";
     // The login on the instance does not end when this connection does, so it
     // carries this sign-in's id on its command line: a skipped or expired one
     // is ended there by that id, and it never outlives the wait for it.
     const marker = `ACCORDAGENTS_LOGIN=${requestId}`;
     const loginSeconds = Math.max(30, Math.floor(DEVICE_AUTH_TIMEOUT_MS / 1000) - 10);
     let completed = false;
+    const login = provider === "grok-cli"
+      ? `${GROK_BIN_SHELL}; exec timeout -k 5 ${loginSeconds} env ${marker} GROK_DISABLE_AUTOUPDATER=1 "$grok_bin" login --device-auth < /dev/null 2>&1`
+      : `exec timeout -k 5 ${loginSeconds} env ${marker} ${shellQuotePosix(worker.codexPath?.trim() || "codex")} login --device-auth < /dev/null 2>&1`;
     try {
-      if (abort.signal.aborted) throw new Error("Codex sign-in skipped.");
+      if (abort.signal.aborted) throw new Error(`${name} sign-in skipped.`);
       await this.sshExec({
         worker,
-        command: `exec timeout -k 5 ${loginSeconds} env ${marker} ${shellQuotePosix(codexPath)} login --device-auth < /dev/null 2>&1`,
+        command: login,
         timeoutMs: DEVICE_AUTH_TIMEOUT_MS,
         keepAlive: "none",
         signal: abort.signal,
@@ -341,12 +365,12 @@ export class CloudRunDoctorService {
           const progressKey = `${authUrl}:${authCode ?? ""}`;
           if (progressKey !== lastProgressKey) {
             lastProgressKey = progressKey;
-            const challenge = { authUrl, authCode, authProvider: "codex-cli" as const, authRequestId: requestId };
+            const challenge = { authUrl, authCode, authProvider: provider, authRequestId: requestId };
             published = published.then(async () => {
               if (publishError) return;
-              await progress("codex-auth", challenge.authCode
-                ? "Approve the Codex sign-in with the device code."
-                : "Approve the Codex sign-in; waiting for the device code…", challenge);
+              await progress(stage, challenge.authCode
+                ? `Approve the ${name} sign-in with the device code.`
+                : `Approve the ${name} sign-in; waiting for the device code…`, challenge);
               if (!opened && !abort.signal.aborted) {
                 opened = true;
                 this.openExternal?.(challenge.authUrl);
@@ -358,19 +382,19 @@ export class CloudRunDoctorService {
       await published;
       if (publishError) throw publishError;
       completed = true;
-      await progress("codex-auth", "Codex sign-in completed.", { signInOutcome: "completed" });
+      await progress(stage, `${name} sign-in completed.`, { signInOutcome: "completed" });
     } catch (error) {
       await published;
-      if (publishError) throw new Error("The app could not save the Codex sign-in step. Start setup again.");
+      if (publishError) throw new Error(`The app could not save the ${name} sign-in step. Start setup again.`);
       const reason = errorMessage(error);
       // The wait here or the bound on the instance (timeout exits 124) ran out.
       const expired = /timed out/i.test(reason) || (error instanceof CommandError && error.result.exitCode === 124);
       const outcome = skip.signal.aborted ? "skipped" as const : expired ? "expired" as const : "failed" as const;
-      await progress("codex-auth", outcome === "skipped" ? "Codex sign-in skipped."
-        : outcome === "expired" ? "Codex sign-in was not approved within 5 minutes."
-          : `Codex sign-in did not complete: ${reason}`, { signInOutcome: outcome });
+      await progress(stage, outcome === "skipped" ? `${name} sign-in skipped.`
+        : outcome === "expired" ? `${name} sign-in was not approved within 5 minutes.`
+          : `${name} sign-in did not complete: ${reason}`, { signInOutcome: outcome });
     } finally {
-      this.codexLogins.delete(requestId);
+      this.deviceLogins.delete(requestId);
       // `timeout` keeps the marker in its own command line and passes the
       // signal on to the login. The bracket keeps pkill from matching the
       // shell that runs it.
@@ -391,8 +415,11 @@ function workerTarget(settings: CloudRunWorkerSettings, maintenance?: MachineMai
   return normalized.host ? { ...normalized, host: normalized.host, maintenance, profileHome } : undefined;
 }
 
-// One SSH round-trip probing everything; each line is `key=value`.
-function probeScript(worker: RemoteRunWorkerTarget): string {
+// One SSH round-trip probing everything; each line is `key=value`. Grok is
+// probed only where a Grok member needs it or its sign-in is offered, beside
+// the rest rather than after it: `grok models` asks x.ai, as the Codex probe
+// asks OpenAI, and the two waits must not add up against PROBE_TIMEOUT_MS.
+function probeScript(worker: RemoteRunWorkerTarget, includeGrok = false): string {
   const codexPath = worker.codexPath?.trim() || "codex";
   const claudePath = worker.claudePath?.trim() || "claude";
   const workerRoot = worker.workerRoot?.trim() || "~/.accordagents/remote-runs";
@@ -402,6 +429,7 @@ function probeScript(worker: RemoteRunWorkerTarget): string {
       ? '"$HOME"'
       : `"$HOME"/${shellQuotePosix(workerRoot.replace(/^~\//, ""))}`;
   return [
+    ...(includeGrok ? [`grok_probe="$(mktemp 2>/dev/null)" && { ( ${grokProbeShell()} ) > "$grok_probe" 2>/dev/null & grok_probe_pid=$!; }`] : []),
     "have() { command -v \"$2\" >/dev/null 2>&1 && printf '%s=ok\\n' \"$1\" || printf '%s=missing\\n' \"$1\"; }",
     "have rsync rsync",
     "have git git",
@@ -425,7 +453,43 @@ function probeScript(worker: RemoteRunWorkerTarget): string {
     "printf 'git-email=%s\\n' \"$(git config --global user.email 2>/dev/null | head -c 80)\"",
     `is_ebs_path() { source="$(findmnt -n -o SOURCE -T "$1" 2>/dev/null)"; [ -n "$source" ] || return 1; device="$(readlink -f "$source" 2>/dev/null || printf '%s' "$source")"; lsblk -s -n -o SERIAL "$device" 2>/dev/null | tr -d '-' | grep -Eq '^vol[0-9a-fA-F]+'; }; worker_root=${workerRootExpression}; codex_home="\${CODEX_HOME:-$HOME/.codex}"; mkdir -p "$worker_root" "$codex_home"; worker_mount="$(findmnt -n -o SOURCE,FSTYPE -T "$worker_root" 2>/dev/null | head -c 200)"; codex_mount="$(findmnt -n -o SOURCE,FSTYPE -T "$codex_home" 2>/dev/null | head -c 200)"; if is_ebs_path "$worker_root" && is_ebs_path "$codex_home"; then printf 'persistent-storage=ok\\n'; else printf 'persistent-storage=missing\\n'; fi; printf 'storage-detail=%s | %s\\n' "$worker_mount" "$codex_mount"`,
     codexAuthProbeShell(codexPath),
-    `${shellQuotePosix(claudePath)} auth status 2>/dev/null | grep -Eq '"loggedIn"[[:space:]]*:[[:space:]]*true' && printf 'claude-auth=ok\\n' || printf 'claude-auth=missing\\n'`
+    `${shellQuotePosix(claudePath)} auth status 2>/dev/null | grep -Eq '"loggedIn"[[:space:]]*:[[:space:]]*true' && printf 'claude-auth=ok\\n' || printf 'claude-auth=missing\\n'`,
+    ...(includeGrok ? [`if [ -n "\${grok_probe_pid:-}" ]; then wait "$grok_probe_pid" 2>/dev/null; cat "$grok_probe" 2>/dev/null; fi; rm -f "\${grok_probe:-}"`] : [])
+  ].join("; ");
+}
+
+/** Whether these checks are for a Grok member, or offer Grok's sign-in. */
+function grokWanted(options: CloudRunDoctorOptions): boolean {
+  return requiredChecksForOptions(options).has("grok") || Boolean(options.offerSignIn?.includes("grok-cli"));
+}
+
+/** The CLIs the members' variables sign in on a machine: Grok with its own
+ *  XAI_API_KEY (`classifyGrokAuth` counts it on this computer too). */
+export function providersSignedInByKey(variables: ReadonlyArray<{ key: string; enabled: boolean }>): CloudCliKind[] {
+  return variables.some((variable) => variable.key === "XAI_API_KEY" && variable.enabled) ? ["grok-cli"] : [];
+}
+
+/** Grok's own installer (x.ai/cli/install.sh), the way its docs install it.
+ *  Run from a file so a failed download fails the step. */
+const GROK_INSTALL_COMMAND = "tmp=\"$(mktemp)\" && { curl -fsSL -o \"$tmp\" https://x.ai/cli/install.sh && bash \"$tmp\" < /dev/null; rc=$?; rm -f \"$tmp\"; exit \"$rc\"; }";
+
+/** Sets `grok_bin` to grok on PATH, else where its installer puts it
+ *  (~/.grok/bin, which it adds only to the shell's startup files). */
+const GROK_BIN_SHELL = "grok_bin=\"$(command -v grok 2>/dev/null || { [ -x \"$HOME/.grok/bin/grok\" ] && printf '%s' \"$HOME/.grok/bin/grok\"; } || true)\"";
+
+/**
+ * `grok=ok` when grok is there; `grok-auth=ok` when `grok models` says it is
+ * signed in (grok 1.0.92 exits 0 either way: "You are logged in with
+ * grok.com." or "You are not authenticated."), as the local readiness reads
+ * it (`classifyGrokAuth`). The output is read whole, so the check holds
+ * under `pipefail` too.
+ */
+export function grokProbeShell(): string {
+  return [
+    GROK_BIN_SHELL,
+    "if [ -n \"$grok_bin\" ]; then printf 'grok=ok\\n'; else printf 'grok=missing\\n'; fi",
+    "grok_models=\"$([ -n \"$grok_bin\" ] && GROK_DISABLE_AUTOUPDATER=1 timeout -k 2 10 \"$grok_bin\" models < /dev/null 2>&1 || true)\"",
+    "if printf '%s\\n' \"$grok_models\" | grep -qi 'you are logged in'; then printf 'grok-auth=ok\\n'; else printf 'grok-auth=missing\\n'; fi"
   ].join("; ");
 }
 
@@ -515,6 +579,8 @@ function parseProbeOutput(output: string, options: CloudRunDoctorOptions): Cloud
   checks.push(tool("sqlite3", true, "Needed for cloud-side Electron QA; the app fails to start without the sqlite3 CLI."));
   checks.push(tool("codex", true, "The remote agent runtime."));
   checks.push(tool("claude", true, "Needed to run Claude Code participants on the worker."));
+  const grok = grokWanted(options);
+  if (grok) checks.push(tool("grok", true, "Needed to run Grok participants on the worker."));
   checks.push({
     id: "persistent-storage",
     label: CHECK_LABELS["persistent-storage"],
@@ -561,18 +627,26 @@ function parseProbeOutput(output: string, options: CloudRunDoctorOptions): Cloud
       : "Claude Code is not signed in. Set up the worker to sign in through your browser.",
     fixable: true
   });
+  const grokKeyed = Boolean(options.signedInByKey?.includes("grok-cli"));
+  if (grok) checks.push({
+    id: "grok-auth",
+    label: CHECK_LABELS["grok-auth"],
+    status: values.get("grok-auth") === "ok" || grokKeyed ? "pass" : requiredChecks.has("grok-auth") ? "fail" : "warn",
+    detail: values.get("grok-auth") === "ok" ? undefined : grokKeyed ? "Signed in with XAI_API_KEY from the members' variables." : "Grok is not signed in on the worker.",
+    fixable: true
+  });
   return checks;
 }
 
-export function enabledCloudProviders(providers: ProviderSettings[]): ChatProviderKind[] {
-  return providers.flatMap(provider => provider.enabled && (provider.kind === "codex-cli" || provider.kind === "claude-code")
-    ? [provider.kind] : []);
+export function enabledCloudProviders(providers: ProviderSettings[]): CloudCliKind[] {
+  return providers.flatMap(provider => provider.enabled && isCloudCliKind(provider.kind) ? [provider.kind] : []);
 }
 
 function requiredChecksForOptions(options: CloudRunDoctorOptions): ReadonlySet<CloudRunWorkerCheckId> {
   const required = new Set(BASE_REQUIRED_CHECKS);
   for (const provider of options.requiredProviderKinds ?? [options.requiredProviderKind ?? "codex-cli"]) {
-    const check = provider === "claude-code" ? "claude" : "codex";
+    if (!isCloudCliKind(provider)) continue;
+    const check = provider === "claude-code" ? "claude" : provider === "grok-cli" ? "grok" : "codex";
     required.add(check);
     if (options.signIn !== "optional") required.add(`${check}-auth`);
   }

@@ -17,6 +17,35 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
   has no fork, and a fork cannot cross providers or devices: the tool refuses
   it and the main session starts a clean member with a full brief instead.
+- **It gives tasks only to the chat's agents** (the User, 2026-11-26;
+  `src/shared/subagentProviders.ts`). The side panel's Agents list the CLIs it
+  may use, each with a model and an effort: every CLI that is ready (installed,
+  signed in, on in Settings) is there from the start, with no Add step, on its
+  model and effort from Settings → General → Agents (the CLI's own when none is
+  set there). A chat may take a CLI out, bring it back (the
+  panel's + shows only then) or give it a model and effort of its own, for that
+  chat only; a value set in the chat wins over Settings', which wins over the
+  CLI's own. There is no project scope: the projects' lists of the first
+  version (`subagentProvidersByProject`) are no longer read. Ready is counted
+  where the main session's members run (`src/shared/subagentReadiness.ts`): for
+  a main session here, the CLIs ready here, its own CLI included when it runs
+  through an added provider with a key; for one on a machine, on that machine
+  when it gives a task, and the CLIs the machine said it has installed for the
+  panel and an Accord started here; a Cloud run main session's list leaves out
+  Antigravity. An agent's model and effort come, in this order (the User,
+  2026-11-27, through the main session): (1) the chat's own change in its
+  panel; (2) Settings → General → Agents for that CLI; (3) when General has
+  nothing for it and it is the main session's own CLI, the main session's
+  model and effort; (4) otherwise the CLI's own. So while General is empty
+  nothing changes, and a value set in General wins over the main session's.
+  An effort set alone (in the panel or General) goes with the CLI's own model,
+  which it was chosen for; the main session's effort goes only with its own
+  model (`Delegation.newMemberInput`, the panel's `SubagentValues`).
+  A task without a provider goes to the
+  main session's own CLI when it is in the list, else to the first one; a CLI
+  the chat took out is refused (`provider_not_in_chat`), one that is not ready
+  `provider_unavailable`. A change applies to new tasks; members already at
+  work keep their own model and effort.
 - **The main session is woken only by its own tasks** (the User,
   2026-11-21): when the tasks it gave end. A member's turn that is not its
   task (the User's message in that member's session, a scheduled task's
@@ -36,6 +65,50 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   Approvals of members' commands still reach the User on the main timeline.
 - **Only the main session can start an Accord** (`app_chat_start_accord`); a
   member that needs one asks the main session. The User still can, as today.
+  Settings → General → New chats → **Any agent can start an Accord** (off
+  unless she turns it on; the User, 2026-11-26: one switch, as for
+  compaction) gives every member of every chat the tool, whatever its role
+  (`appToolCapabilitiesForRolePolicy`), read when each turn starts and again
+  when the tool is called (`ChatAccord.accordFromAnySession`), on this
+  computer and on a cloud machine alike (the setting travels with the
+  settings the computer publishes for its machines). Its launch is written as
+  its message, as the main session's is, and its facilitator's leave to ask
+  the members is never more than its own as it runs now (a member the main
+  session added: held to the main session's); the launch tells the
+  facilitator which leave it has. The switch goes to the User's server with
+  her member rules (`HubMemberRules.accordFromAnySession`): the server
+  accepts that leave from such a launch on the same terms (`accordNaming`),
+  and a machine's request for the facilitator's turn on a launch its member
+  wrote with the tool runs it as the app runs it, at once
+  (`launchesFacilitator`; the main session's launch too, whatever its own
+  right to ask). With it on, any member that has the tool is refused an ad
+  hoc draft collection as the main session is, below. Turning it on or off
+  changes members' tools, so each member's CLI process starts afresh on its
+  next turn, as for any change of its tools.
+  When she does, each CLI of the Agents list with no member here yet counts
+  as a candidate (the User, 2026-11-26; `src/shared/accordCandidates.ts`):
+  Start Accord lists it as "New agent", and starting the Accord makes its
+  member first, as the main session's member for a task that names only that
+  CLI (its model and effort from the list, held to the main session,
+  `Delegation.addAccordMembers`), then the Accord runs as with any member.
+  With fewer than two candidates, the sessions view's Accord button opens the
+  side panel on its Agents list with Add open and the line "Accord needs at
+  least one more agent. Add one here." when the chat took a ready CLI out, else
+  the line "Accord needs at least one more agent. Set up another CLI in
+  Settings." with Set up; the classic view keeps its disabled button and "Add
+  at least two members to start Accord."
+  **An Accord looks the same whoever starts it** (the User, 2026-11-26): the
+  main session never runs the accord skill ad hoc, which would leave no card
+  and every step as a note of its own. A draft collection is filed under the
+  launch its turn runs for, else under the chat's newest launch when the
+  member leads it, it is open (not folded) and has no document yet (her
+  message joined the running step and took the turn's tools along; the
+  launch's turn was stopped and she said to go on). With no such launch the
+  main session's collection is refused (`accord_not_launched`,
+  `ChatAccord.accordCollectionOrigin`, on this computer and on a cloud
+  machine alike) and it is pointed at `app_chat_start_accord`; when it leads
+  the Accord itself, the tool's answer tells it to end the turn, and its
+  Accord turn starts from the launch, as from the User's Accord button.
 - **In the sessions view an @handle in a member's reply starts nobody**
   (the User, 2026-11-22), as a mention in text wakes nobody in Claude Code:
   no turn, no task row, whoever wrote it (the main session included) and
@@ -53,6 +126,208 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   from the main session's `app_chat_start_accord` launch, not from an
   "@x /accord" in its reply. The classic view of the same chat keeps reading
   such a mention as a request, as before.
+- **Several requests in one turn** (2026-11-29): a turn may call
+  `app_chat_request_participants` again while its earlier requests are still
+  waiting, as Claude Code's main agent starts several agents in one turn. Each
+  call is a request of its own: its own runner, approval card and resume of
+  the requester with its own replies (one resume per request, never one for
+  all, never two for one). Only the per-turn count (4 calls) and the chat's
+  rate limit hold (`participantRequestLimitError`). After a restart, the
+  requester's resume with the answers to another request of the same asking
+  turn (and what that resume asked in turn), and another request message of
+  that turn, do not count as it going on (`RequestRecovery.siblingResumeTurns`):
+  a request a restart left unanswered still resumes it. The same code runs on
+  this computer and on a cloud machine.
+- **A request can reach a busy member now** (the User, 2026-11-27):
+  `app_chat_request_participants` with `deliver: "now"` (for every target,
+  or on one request: members put it there) gives it to the member at once, the way its CLI takes a message typed mid-turn, and the
+  reply still goes back to the requester. A Claude Code member gets it in its
+  live CLI (TurnQueue `live`): once the message is in the CLI's queue the app
+  sends the CLI's own send-now for it (`RunCancel.deliverNow`), so the running
+  step takes it at its next tool result or is cut for it. A Codex member's
+  running turn is steered with it (`turn/steer`, Enter mid-turn in its CLI):
+  the reply so far ends as a turn that goes on and the rest of the turn is the
+  request's reply, split as Claude's is (`AppServerTurns.steer`, handed over
+  as Codex's answer is read); while the turn waits on the User's approval
+  it is neither steered nor cut (the CLI's prompt holds what is typed then):
+  it runs right after that turn, her card kept; when Codex cannot take it
+  (no turn yet, it refuses) the turn is cut as below. Only a request the
+  main session wrote delivers now (the server vouches for who wrote it). A member whose CLI
+  cannot take a message in the middle of a turn (Antigravity runs a process
+  per turn) has its running turn cut as Send now cuts it (it keeps what it
+  wrote, its run settles, a request it answered ends interrupted) and goes on
+  with the request at once in the same session (`next`). Either way the
+  request goes before the work already waiting for the member, which runs
+  after it; a compaction, restart or move of the member runs first. A member
+  on a machine gets the same there (its device orders its turns). The tool's
+  result says per target which way it went (`delivery`: `started`,
+  `into-running-turn`, `interrupted-and-restarted`, `after-operation`).
+- **Requests that piled up for a busy member go out in one turn** (the User,
+  2026-11-27), as each dedicated CLI sends what was queued while it worked:
+  Claude Code hands every queued message to the next step together, Codex
+  merges the messages it could not steer in into one next turn, Antigravity
+  holds follow-ups until the turn ends and sends them together. When the
+  member frees up, the request whose turn begins takes the requests from
+  other members waiting right behind it (`TurnQueue.takeCombinableTurns`):
+  each is its own REQUEST block, in the order they were made, with one note
+  that they came together and that the reply goes back to each requester.
+  The reply (in the first request's thread) is every one's answer: each item
+  is linked to the first one (`answeredWith`) and ends as it does, with the
+  same reply, wherever that one ends (its turn, an approval's resume, a
+  compaction of the member's own, a Stop, a quit: `updateParticipantRequestBatch`),
+  and each requester is resumed with it, reading it even outside its own
+  thread (and the reply of the turn it went out in, when an approval or a
+  compaction gave the first one a later reply). Not taken: the User's own
+  message (a request behind it waits for the turn after it; a Claude Code
+  member's CLI takes her messages itself), a request delivered now, an
+  inline request (its requester's Stop stops it), a resume or an operation;
+  at most 8 requests, and only while their text stays within one request's
+  limit. Antigravity gets its prompt as a command-line argument (1 MB for
+  arguments and environment together): a prompt that would pass 512 KB with
+  them (a long unseen thread, say) goes out without them, and they run on
+  their own. What the turn asks of other members counts from the deepest of
+  the requests it answers, and within every one's chain limit
+  (`combinedChainRootIds` on its grant); each request keeps its own depth and
+  chain. A request stopped before its member started ends interrupted, here
+  and on a machine alike, never answered without a reply; a turn that failed
+  before its reply existed leaves the requests that went out with it to run
+  on their own, so none waits forever. A member on a machine
+  gets them in one turn too: the asking device names them in the turn's
+  request (`combined`), the server lets through only requests to that member
+  the asking device may ask (from a machine: its own members' requests that
+  need no approval of hers), and the machine's reply lists the ones it
+  answered (`combinedRequestMessageIds`); one it did not answer (left out,
+  an older machine program) runs on its own after it, so nothing is lost. A
+  Stop of one request that went out with others ends only that request (not
+  the member going on after a compaction it asked for in that turn); a Stop
+  of the reply ends all of them, before the member started too.
+- **A member's final result is never lost** (the User, 2026-11-28; design
+  artifact "Итог участника и архив — схема"). Every chat, both views, every
+  request (a task of the main session, a member's request), local and cloud
+  members alike. Three records, one writer each (`requests/requestAnswers.ts`,
+  `requests/requestSettling.ts`):
+  - The member's device marks each reply that answers a request
+    (`requestAnswer`): `interim` while requests it made answering it with
+    `app_chat_request_participants` (a resume of its own) will resume it,
+    `final`, `ended` (stopped, failed, interrupted) or `follow-up`. A reply
+    that asked to compact its own context is marked once nobody goes on
+    from it (it said its work is done, the compaction failed or was
+    stopped, a quit or a restart cut it) and the turn it was to go on in
+    wrote nothing (`requestAnswerNotContinued`, as a first turn's answer is
+    by `settleSelfCompactedItem`); the turn it goes on in is marked as any.
+    A request it makes notes the request it serves (`servesRequestId`) and
+    the run that asked (`requesterRunId`). A reply with no mark (an older
+    machine runtime) is its answer, as before. A turn the User's quit cut
+    is marked `ended` with reason `interrupted`, never as her Stop. A
+    record without `resumeRequester` waits, as the timeline reads it.
+  - Only the device that wrote the request ends its item, by those marks,
+    after every save of the chat there and at its first read since the app
+    started: an item whose reply is `interim` stays running with no run held
+    for it; the member's later `final` reply ends it, its interim lines kept
+    (`earlierReplyMessageIds`) and read too, and the requester is woken once
+    with it. Its own requests all ending without resuming it
+    (`requesterResumeEnded`) end the task with that reason: a resume that
+    is never made (the chat archived, the requester gone, a restart that
+    will not make it) is written so by the device that wrote the request,
+    so the task it serves never waits for ever. That device
+    resumes the requester wherever it runs now: one that moved to another
+    device after it asked (a cloud machine, say) has that turn asked of its
+    device through her server (`runParticipantTurnSerialized`), as every turn
+    of it is (local/cloud parity, @main 2026-11-29); a request another device
+    wrote is that device's to resume, unless its requester runs here.
+  - Only the member's device closes its own requests: once the task they
+    serve ended without an answer, the run that asked was stopped by the
+    User, or the chat was archived, their open cards close (denied, with the
+    stop's or the archive's text), targets not started end, running targets
+    stop (as Esc stops subagents), and nobody is resumed with them; a
+    request whose items had all ended keeps its status. The archive closes
+    only requests still open (an item not ended, with the main session's
+    other tasks of that turn): settled history is left as it is, and a
+    resume still to come sees the archive and writes itself not made.
+  Settling after a save reads the chat once (`requestView`: its requests,
+  their marked replies and wake lines, looked up by id): on a chat of 3,500
+  messages and 300 requests a save's look takes about 0.26 ms (0.71 ms
+  before), on 7,000 and 600 about 0.5 ms; a chat without requests stops at
+  that pass.
+  The member's line in the side panel (desktop and phone; the classic view's
+  members list on the phone, the composer's waiting list on the desktop) says "Waiting for
+  @y" or "Waiting for your decision" meanwhile (on the desktop's side-panel
+  row by its dot, in its hover card and name, as the User's row rule has
+  it; in its open session under its composer, beside its Stop, as Claude
+  Code says what it waits on under its prompt; in the classic view where its
+  state is said, its messages' header and the roster, not "Idle"). Its ended
+  run stays ended there: a flow's older copy of the chat (the asked member's
+  turn, saving its CLI session id half a minute in) does not bring a run of
+  this process back when it merges with the saved chat, nor drop one still
+  running here (`ActiveRuns.liveRunStateOfMerge`); before, the member read
+  "Running" until the next run-owner heartbeat. A member
+  waiting in several tasks names whom it waits for in the oldest, and its
+  Stop ends every task it waits in, as the Stop of a running member stops
+  all its runs, each on the device that wrote it (`request.stop` through
+  her server from another device); Stop all ends every such task. After her
+  Stop the member says "Stopping…" with no Stop until it waits in none (on
+  the desktop and the phone alike, the phone's classic members list too: a
+  Stop sent to another device ends once that device takes it); a
+  Stop that cannot reach the device that wrote the task says why, and Stop
+  all stops every one it can, then names those it could not
+  (`useWaitingTaskStops`, `RequestSettling.stopWaitingTasks`). The
+  composer's pill counts both: "2 active runs, 1 waiting". A request denied in full
+  still resumes a member that made it answering a task, which then answers
+  it. No time limit: it waits until answered, stopped or its member removed.
+  A cloud machine that wrote a waiting task stays awake for it, as for a
+  running request. An inline request (no resume of its own) whose member
+  waits returns running in its call; its status tool shows the end.
+- **A background command's result reaches the requester** (the User,
+  2026-11-28, as Claude Code notifies a parent again when a background task
+  ends). A member's reply its CLI writes on its own after answering a
+  request (`SelfResumedTurns`) is marked `follow-up`; the device that wrote
+  the request records it on the item (`followUpReplyMessageIds`) and wakes
+  the requester once with it, whether it had waited in its tool call or not.
+  The line that wakes it carries `followUpWake`, and says `ran` once that
+  turn ran to its end here, written together with its replies (a turn the
+  User stopped or that failed ran too; one whose replies could not be
+  written is marked alone, so its member is not woken with it twice). A
+  follow-up recorded with no line, or whose line says neither `ran` nor
+  `notRun`, wakes the requester at the next start (`followUpsNotWoken`): a
+  quit or a crash cut it (even while it waited behind the requester's turn,
+  whatever stopped or half-written reply it left), or its CLI did not start,
+  which fails as any run does. A Stop before that turn began, or the chat
+  archived or the requester removed meanwhile, writes `notRun`, and nobody
+  is woken again. A requester on another device (moved there after it
+  asked) is woken there: its turn is asked of that device through her
+  server, as its first answer is; its line says `ran` once that device
+  answered. A follow-up nobody can be woken with (the chat archived, its
+  requester gone) gets no line at all: its request item keeps it
+  (`unwokenFollowUpIds`), the chat keeps its time, and no later start wakes
+  it. The turn a
+  follow-up wakes answers no request: its requester answered its own task
+  already, so what it writes then (and the requests it makes in that turn)
+  serves nothing, and the follow-up does not climb to the requester above
+  it and on up the chain (`requestBehind` stops at a `followUpWake` line).
+  The task's row keeps its first answer and shows "Follow-up: …" under it.
+- **Nothing blocks archiving a chat** (the User, 2026-11-28, after Claude
+  Code desktop, whose archive stops the session at once). The archived state
+  is saved first; then every device stops its own runs in the chat as Stop
+  all does (`RequestSettling.chatArchived`, here and from `ServerChat` on the
+  others), and its members' processes close once those runs ended (tried
+  again a few times; a failure never undoes the archive). Waiting tasks and
+  the members' own requests close with the archive's text. An interrupted
+  reply says it ("@member was interrupted: the chat was archived.", or that
+  line after a reply it had delivered; Claude Code has no such line, she
+  wants it); nothing starts in the archived chat (`beginChatRun`, a member's
+  request). Each device closes its own idle members' waiting cards too (a
+  choice, closed as expired with `archivedAt` whatever the server holds,
+  and their mention approvals, rejected), as the archive closes their
+  request cards (`ChoiceExpiry.chatArchived`); they stay closed once the
+  chat is taken back. Delete and member removal still wait for running
+  members. The phone has no Archive of its own; a chat archived while the
+  phone has it open stays open there, its header saying "Archived", its
+  title and members kept, and its replies show what the archive stopped
+  ("Interrupted: the chat was archived."): the server still serves an
+  archived chat's page (with `archived: true`), only its list leaves it out.
+  That is her own phone (paired for all her chats) reading by id the pages
+  of a chat that is hers, as a pairing made for that one chat always could;
+  nothing else is opened to it.
 - **The Chat Assistant and the Workflow Manager role are not in new chats.**
   Chats made before stay exactly as they are (with their Assistant).
 
@@ -425,11 +700,51 @@ switch is disabled.
     session itself runs and nothing is typed, its send button is Stop for
     the main session's run, as in T3 Code and Claude; with something typed
     a secondary Stop stands next to Send (a CLI interrupts whatever is in
-    its prompt), and Send still sends the message to it;
+    its prompt), and Send still sends the message to it. While the main
+    session has background tasks running, a line under the composer says
+    only "2 background tasks", as Claude Code says it under its prompt; its
+    hover card lists each task with how long it runs ("running 14m"), and
+    the names stay out of the line (the User, 2026-11-26;
+    `ChatBackgroundTasksLine`). The start is the time the CLI first named
+    the task (its events carry none), taken where the CLI runs and sent with
+    the task from a machine; a machine on an older runtime sends names only,
+    and its tasks say only "running". A member's session in the side panel
+    has the same line under its own composer, for that member's background
+    tasks (the User, 2026-11-26: as each session in Claude Code has it);
   - the main timeline holds the User's messages to the main session, the
     main session's messages, system lines and the cards the User must
     answer; the member-added cards of its delegations are not shown
-    (`isMainSessionDelegationRosterCard`);
+    (`isMainSessionDelegationRosterCard`). The main session's answer to a
+    member's request is there too, not as its text but as a "Replied" row
+    (the User, 2026-11-27: an answer that also told her something reached
+    only the member's session and she never saw it; the full text on the
+    main timeline was noise, so it is a row like a turn's tasks). The
+    answer's turn has its "Worked for …" like any reply, and in place of
+    its text a muted line with a reply icon (Phosphor ArrowBendUpLeft) and
+    the word "Replied" (her word: no count), then one row in the task rows'
+    style: the member's logo with a dot for the answer's state, the
+    member's task title in bold (never a handle), the answer's first line
+    muted, how long its turn worked, a chevron. While the answer is being
+    written it is a running row from its first token ("Working for …" over
+    it, its line what has streamed so far). The row opens the member's
+    session at the answer, where its whole text stays; Search, Activity and
+    links reach the answer there too. A task its turn gave is inside its
+    "Worked for …" as in any reply (`sessionsAnsweredMemberOf`,
+    `isMainTimelineMessage`, `sessionsReplyEntry`, `ChatRepliedRows`; the
+    phone's `sessionsRepliedElement`). The classic view is unchanged;
+  - a finished compaction leaves a muted line in the compacted session, as
+    Claude Code leaves "Conversation compacted" in its transcript after
+    `/compact` and after a compaction of its own: the main session's on the
+    main timeline, a member's in its session in the side panel
+    (`sessionsCompactionLineOf`, `ChatCompactionLine`; the User, 2026-11-26).
+    Its words are those of the CLI that compacted, recorded with the line
+    (`metadata.compaction.cli`; Codex: "Context compacted"); a failed one is
+    a warning, one with nothing to compact shows nothing, the classic view
+    shows none. The phone's sessions view shows the same line in the same
+    places: it travels with the member and the CLI and no words of its own
+    (`MobileTimelineEvent.compaction`), so a phone app from before drops it,
+    and both apps word it by `sessionsCompactionLineWords`. The composer's `/compact` and `/goal` hints say
+    what the command does for the session it goes to, naming no member;
   - the main session's tasks are not cards: each is a row inside the
     "Worked for …" fold of the reply of the turn that gave it
     (`sessionsTaskPlacement`, by the message both answer; under the reply
@@ -444,17 +759,32 @@ switch is disabled.
   - a reply still being written reads as T3 Code's turn in progress (the
     User, 2026-11-21), on the desktop and the phone, on the main timeline
     and in a member's session: a quiet "Working for 4s" (live) over a
-    hairline, then one muted line per step with an outline icon by its kind
-    and what it is about (`sessionsActivityRow`, from the activity events
-    the run already reports): thinking (brain), web search (globe), shell
-    (terminal), file read (file), edit (pencil), any other tool (wrench);
-    the newest one shimmers (still for reduced motion). A Claude Code
-    member's reads, searches, listings, shell commands and MCP calls in a
-    row are folded into one line, as its CLI folds them (the User,
-    2026-11-25; `claudeStepFold.ts`): the step it is at while they run,
-    then how many of each ("Read 2 files, called accord_agents 4 times, ran
-    3 shell commands"); on the desktop the line opens to their rows. Edits,
-    new files, fetches, web searches and subagents stay rows of their own.
+    hairline, then its words and steps in the order they came, as Claude
+    Code shows a turn (the User, 2026-11-28; `liveReplyOrder.ts`
+    `chatLiveReplyPieces`, `chat-live-steps.tsx`, the phone's `liveOrder.js`):
+    each run of steps (no words between them) folds into one quiet line
+    "N steps ›" where it was made, above the words that followed it, and
+    opens to its steps; the newest run, when no words came after it, is the
+    live line at the bottom under the latest words (the User, 2026-11-27;
+    the phone's `liveSteps.js`): the step it is at, in the words that step's
+    row has, shimmering (still for reduced motion), the newest step
+    replacing it. Pressed, the line opens to every step of its run, which
+    keeps growing while open; pressed again, it folds; once words follow
+    it, the run is "N steps ›" in place and stays open if it was. While
+    the member writes (words after its newest step, also the end of the
+    sentence a step was made in) there is no live line. Its posts and its
+    notices about the run come where they were made (a post made after the
+    step in progress is under the line; a notice ends a run). Opened, each step is one muted row with an outline icon by its
+    kind and what it is about (`sessionsActivityRow`, from the activity
+    events the run already reports): thinking (brain), web search (globe),
+    shell (terminal), file read (file), edit (pencil), any other tool
+    (wrench). The classic view does the same, with its "Thinking" status
+    until the first words or step. A Claude Code member's reads, searches, listings, shell
+    commands and MCP calls in a row are folded into one row there, as its
+    CLI folds them (the User, 2026-11-25; `claudeStepFold.ts`): how many of
+    each ("Read 2 files, called accord_agents 4 times, ran 3 shell
+    commands"); on the desktop it opens to their rows. Edits, new files,
+    fetches, web searches and subagents stay rows of their own.
     A step says what
     the member's own CLI says for it (`cliToolActivity.ts`, 2026-11-22: "Using
     Bash" told the User nothing): Claude Code's "Running <description in its
@@ -475,25 +805,52 @@ switch is disabled.
     A message the User sends while a Claude member works waits until its
     CLI hands it to the running step at the next tool result; from then its
     reply is the turn's one "Working for", counted
-    from the start of the step it joined, as the CLI's one spinner is. The member's words and its posts
-    stay its words, in order between the rows; its turn's tasks follow as
-    their rows. No status label, no "Thinking" word, no grouped boxes, no
+    from the start of the step it joined, as the CLI's one spinner is. The member's words, its posts
+    and its notices about the run itself (a stalled provider, a re-sign-in,
+    a background task running or finished: `chatActivityStandsAlone`) stay
+    in the reply in order, never folded into a run; its turn's tasks
+    follow as their rows. No status label, no "Thinking" word, no grouped boxes, no
     Stop or copy on a running reply (the composer stops it, also with
     text typed; a member's session head stops the member). A reply that
     has not started has no row (the User, 2026-11-25: as Claude does, no
-    "Queued"); the message it answers has "Send now", which interrupts the
-    reply being written so the member takes what waits, and a × that takes
-    the message back (`waitingMessages.ts`, desktop and phone). In the
+    "Queued"); the message it answers has "Send now", the CLI's own
+    send-now, and a × that takes the message back (`waitingMessages.ts`,
+    desktop and phone). Send now is not a Stop (`RunCancel.sendNow`): a
+    Claude Code member gets `interrupt` with `send_now` and the waiting
+    message's uuid (interrupt_send_now_v1), which ends no background agent
+    and often lets the running step take the message in; a member of
+    another CLI, or a Claude Code without it, has its reply stopped for
+    the message. Either way the reply keeps what it wrote and ends as a
+    turn that goes on (`turnContinues`), never "stopped by user"; a member
+    on another device gets it as `turn.stop` with `sendNow` through the
+    server. A Stop of a Claude Code member sends `spare_background_tasks`,
+    so its background agents keep running, as with Esc in the CLI (since
+    2.1.329 a plain interrupt from a client ends them). In the
     composer Enter sends and waits, Cmd or Ctrl with Enter sends now, and
-    Enter with nothing typed sends what already waits. A long turn
-    draws its newest 50 steps (a folded line is one) under a muted "N
-    earlier steps" (a finished fold opens them); a reply that waited in the queue counts its
+    Enter with nothing typed sends what already waits. A long turn's
+    opened line draws its newest 50 steps (a folded row is one) under a
+    muted "N earlier steps", which opens them, as a finished fold does; a reply that waited in the queue counts its
     "Working for" from its own turn's start (`turnStartedAt`). A run on a
     machine shows where it stands ("Preparing the workspace") as its
     current step until its first own step. The phone gets a reply's newest 12 steps, each one
     line of at most 120 characters, with how many earlier ones there were
     (`phoneSessionsActivity`; the live copy marks text that is only where
-    the run stands, `liveStatus`);
+    the run stands, `liveStatus`), for a running reply in either view and a
+    finished one in this view. A running Claude Code reply's newest fold
+    names the step it is at (a notice after it, such as a background task
+    finishing, does not count), with what that fold came to so far beside
+    it (`activityLiveSummary`) for the opened list; a finished part of a
+    turn that folds into "N steps" gets how many steps its rows stand for
+    (`activitySteps`). On her biggest chat in this view (576 messages) these
+    add 2.3 KB to a 649 KB page; a chat in the classic view gets no rows for
+    its finished replies. A running reply's copy also carries its pieces in
+    order (`activityOrder`, `phoneLiveOrder`): its words as where they sit in
+    the text the phone is sent (the newest 12,000 characters; steps and posts
+    made before that come first), each run's step count and newest rows
+    (12 a run, 36 in all, the newest runs first), its notices as rows, its
+    posts by id; at most 100 pieces, the words of earlier ones kept as one.
+    A phone holding other text than the pieces were made for, or a server
+    from before them, draws the reply as before (line at the top);
   - every finished reply says how long it worked T3 Code's quiet way,
     on the main timeline and in a member's session: muted "Worked for 44s"
     and a chevron, no pill; the chevron opens, in place, the same rows its
@@ -545,7 +902,8 @@ switch is disabled.
     "Back", "Close";
   - no threads UI: every message has one place (`sessionsViewLane`); the
     main session's answer to a member's question is in that member's
-    session from its first token (placed by the request it answers);
+    session from its first token (told by the request it answers, before
+    its reply id is set), and its "Replied" row on the main timeline;
   - a finished message shows no member state; its time is with its controls
     on hover. A reply still being written has its "Working for …" (above);
   - a task's state is not taken from the member's earlier stopped or failed
@@ -576,6 +934,11 @@ switch is disabled.
     either: in a member's session its task is "Task" and its answers carry
     its provider's logo; Stop is "Stop"; the New chat note says which CLI
     runs the chat;
+  - an urgent alert's card stands on the main timeline whichever member
+    raised it, and stays in that member's session too; Got it (or the cross)
+    in either place folds it in both, on the computer and the phone (the
+    User, 2026-11-27: the card must reach her in any case, and what she has
+    to see is on the main timeline; `isMainTimelineAlertCard`);
   - the Accord: above the composer one quiet line (Accord · its name ·
     where it stands) that opens the whole card in the side panel; the
     classic view keeps the pinned card;
@@ -623,7 +986,16 @@ name no main session.
   right to compact its context without a card (`requestCompaction` `allow`;
   off: `ask`). With the right it is told when to compact on its own (before
   a new task, before the next stage of a big one); after its compaction the
-  app calls it again (docs/chat-roles-and-participants.md).
+  app calls it again (docs/chat-roles-and-participants.md). With it, and only
+  with it, the main session also compacts other members
+  (`app_chat_compact_participant`, the User, 2026-11-26): before it gives
+  more work to a member whose last turn ended over an hour ago and whose
+  context is over 100,000 tokens, it compacts that member first with
+  instructions naming what the work needs, because the member's prompt cache
+  is gone and its next turn would re-read the whole context at full price.
+  The app names such members in its notes with each of its messages.
+  It is the User's `@x /compact <instructions>`, wherever the member runs;
+  the line says "@main compacted @x context. Focus: …".
 - **Create scheduled tasks without asking**, a switch, off by default (the
   User, 2026-11-25): the main session's right to create scheduled tasks
   without a card (`scheduleWithoutAsking`). Its `app_scripts_request_change`
@@ -1099,22 +1471,25 @@ the phone alike, and that the member's mode then follows the CLI.
   looks again), not while one of them runs, then with one trigger listing
   each task and how it ended (a lone task too, a stopped one as "stopped by
   User"; its row in the sessions view says "Stopped", muted), and the other tasks' replies read as untrusted
-  context (`extraPromptContextMessageIds`), each cut to 12,000 characters
+  context (`extraPromptContextMessageIds`), each its whole turn's text
+  (`chatMessageTurnText`), cut from its start to 12,000 characters
   and all to 60,000, a cut one naming its message for
-  `app_chat_read_messages` (`cappedTaskReplyRecords`; Antigravity takes
-  its prompt on the command line); every batch gets the same
+  `app_chat_read_messages` with `detail: "turn"` (`cappedTaskReplyRecords`;
+  Antigravity takes its prompt on the command line); every batch gets the same
   `autoResumeMessageId`. A task a restart ended
   (`markOrphanedParticipantRequestInterrupted`) makes the app look at its
   turn's tasks again; when the restart ended all of them the main session is
-  not woken, as a lone task never was. A turn that a restart ended while
+  not woken, as a lone task never was, unless it gave them answering a
+  request asked of it: it owes that one an answer, and is woken with the
+  interruption. A turn that a restart ended while
   its tasks were held, or whose resume a restart cut short, is looked at
   once on the first read of the chat (`recoverDelegationGroupsOfEndedTurns`):
   the main session is resumed with every answer; a resume that was made and
   failed is not made again. On a cloud machine the same runs on
   the machine that runs the main session.
 - `ChatParticipantRequestBatch.delegation?: { start, turnId? }`: the main session's
-  task to a member it made (`app_chat_delegate_task`); not held to the
-  one-request-per-turn limit. Delegations and a member's requests to the
+  task to a member it made (`app_chat_delegate_task`); not held to (nor
+  counted toward) the per-turn count of `app_chat_request_participants` calls. Delegations and a member's requests to the
   main session alone are not held to (nor counted toward) the per-message
   chain limit (`CHAT_PARTICIPANT_REQUEST_MAX_CHAIN_BATCHES`; the User: no
   limit on members); the depth and rate limits still hold.

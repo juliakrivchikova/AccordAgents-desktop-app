@@ -1,3 +1,4 @@
+import type { SubagentProviderEntry } from "./subagentProviders";
 import type { MobileControlSettings } from "../mobilePairing";
 import type { CustomAvatarSummary } from "../avatarStudio";
 import type { CloudRunsSettings } from "./cloudRuns";
@@ -46,6 +47,10 @@ export interface AppSettings {
   assistantProviderKind?: ChatProviderKind;
   /** How a new chat starts besides its CLI (src/shared/newChatDefaults.ts). */
   newChatDefaults?: NewChatDefaults;
+  /** Each CLI's model and effort for the agents a chat gives tasks to
+   *  (Settings → General → Agents, src/shared/subagentProviders.ts); a CLI
+   *  with nothing set runs on its own. */
+  subagentDefaults?: SubagentProviderEntry[];
   lastSuccessfulChatProviderKind?: ChatProviderKind;
   lastRepoPath?: string;
   repoFileOpenAction?: RepoFileOpenAction;
@@ -70,6 +75,10 @@ export interface NewChatDefaults {
   compactWithoutAsking: boolean;
   /** Creating scheduled tasks without a card. Off (none): it asks first. */
   scheduleWithoutAsking?: true;
+  /** Every member of a chat, not only its main session, starts an Accord
+   *  (app_chat_start_accord), in every chat while it is on (the User,
+   *  2026-11-26). Off (none): only the main session does. */
+  accordFromAnySession?: true;
 }
 
 /** A change from Settings: a value, `null` to go back to the CLI's own, or
@@ -83,6 +92,7 @@ export interface NewChatDefaultsUpdate {
   homeMachineId?: string | null;
   compactWithoutAsking?: boolean;
   scheduleWithoutAsking?: boolean;
+  accordFromAnySession?: boolean;
 }
 
 /** How a chat with a main session is shown (shared/mainSession.ts): "classic"

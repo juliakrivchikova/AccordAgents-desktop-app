@@ -1,86 +1,24 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createDeviceIdentity } from "../main/services/deviceIdentity";
-import { hubCertificateCrypto, sha256Hex, signHubRequest, signHubText } from "../main/services/hubAuth";
+import { hubCertificateCrypto } from "../main/services/hubAuth";
 import { StorageService } from "../main/services/storage";
 import { storageParts } from "../main/services/storage/test/storageParts";
-import { createHubDeviceClient, enrollHubPhone, createHubDeviceIdentity, hubTurnRunId, signHubRequestWeb } from "../shared/hubDeviceClient";
+import { createHubDeviceIdentity, hubTurnRunId, signHubRequestWeb } from "../shared/hubDeviceClient";
 import type { HubOp, HubOpsResponse } from "../shared/hubOps";
-import { hubPhoneInviteSigningText, verifyHubPhoneCertificate, verifyHubPhoneEnrollment, type HubPhoneCertificate, type HubPhoneInvite, type HubRosterResponse } from "../shared/hubProtocol";
+import { verifyHubPhoneCertificate, verifyHubPhoneEnrollment, type HubPhoneCertificate, type HubRosterResponse } from "../shared/hubProtocol";
 import { encodeMachineProgress } from "../shared/machineProgress";
 import { lastMemberTurnEnd } from "../shared/forkToNewChat";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ReviewProgress } from "../shared/types";
-import { composeHub } from "./main";
 import { HubWaker } from "./hubPhoneState";
 import { HubRetention, HUB_RETENTION_DEFAULTS } from "./hubRetention";
+import { hub, pairPhone } from "./test/hubPhoneFixtures";
 
 type Identity = ReturnType<typeof createDeviceIdentity>;
-
-function vapid() {
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const jwk = publicKey.export({ format: "jwk" });
-  const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, "base64url"), Buffer.from(jwk.y!, "base64url")]);
-  return { publicKey: point.toString("base64url"), privateJwk: privateKey.export({ format: "jwk" }) };
-}
-
-async function hub(t: test.TestContext) {
-  const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-phone-"));
-  const storage = new StorageService({ dbPath: path.join(dir, "hub.sqlite3"), sqliteExecutable: "sqlite3" });
-  await storage.init();
-  const owner = createDeviceIdentity(new Date().toISOString());
-  await storage.hub().setOwner({ deviceId: owner.originId, publicKeyDerBase64: owner.publicKeyDerBase64, name: "Mac", addedAt: new Date().toISOString() });
-  const rings: Array<{ url: string; at: number }> = [];
-  const aws: Array<{ url: string; body: string }> = [];
-  const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
-    const text = String(url);
-    if (text.startsWith("https://fcm.googleapis.com/")) {
-      rings.push({ url: text, at: Date.now() });
-      return new Response("", { status: 201 });
-    }
-    aws.push({ url: text, body: String(init?.body ?? "") });
-    return new Response("<StartInstancesResponse/>", { status: 200 });
-  }) as typeof fetch;
-  const composed = composeHub({ storage, hubId: "hub-phone-test", version: "test", keys: vapid(), log: () => undefined, fetchImpl, pushDebounceMs: 50 });
-  const http = await composed.server.listenHttp(0, "127.0.0.1");
-  const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-  t.after(async () => {
-    await composed.close();
-    await rm(dir, { recursive: true, force: true });
-  });
-  const call = async (identity: Identity, method: string, pathWithQuery: string, body?: unknown) => {
-    const text = body === undefined ? "" : JSON.stringify(body);
-    const response = await fetch(`${base}${pathWithQuery}`, {
-      method,
-      headers: { authorization: signHubRequest(identity, { method, pathWithQuery, body: text }), ...(body === undefined ? {} : { "content-type": "application/json" }) },
-      ...(body === undefined ? {} : { body: text })
-    });
-    return { status: response.status, body: await response.json() as Record<string, unknown> };
-  };
-  /** What the server does after an answer (rings, live progress) is done by then. */
-  const settle = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  };
-  return { dir, storage, owner, base, call, settle, rings, aws, ...composed };
-}
-
-/** The desktop invites, the phone enrolls the way the PWA does: WebCrypto. */
-async function pairPhone(h: Awaited<ReturnType<typeof hub>>, scope: HubPhoneInvite["scope"] = { scope: "device" }) {
-  const token = randomBytes(32).toString("base64url");
-  const invite: HubPhoneInvite = {
-    version: 1, inviteId: `invite-${randomBytes(8).toString("hex")}`, hubId: "hub-phone-test", issuerDeviceId: h.owner.originId,
-    tokenHash: sha256Hex(token), scope, name: "Phone", issuedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 600_000).toISOString()
-  };
-  assert.equal((await h.call(h.owner, "PUT", "/v1/phone-invites", { invite, signature: signHubText(h.owner, hubPhoneInviteSigningText(invite)) })).status, 200);
-  const identity = await createHubDeviceIdentity();
-  const answer = await enrollHubPhone({ hubUrl: h.base, hubId: "hub-phone-test", token, identity, name: "iPhone" });
-  const client = createHubDeviceClient({ hubUrl: h.base, identity: async () => identity });
-  return { identity, client, answer, invite };
-}
 
 /** Operations a device writes, signed as the request that carries them. */
 function writer(h: Awaited<ReturnType<typeof hub>>) {
@@ -149,6 +87,35 @@ test("a phone's message is an operation the server takes once, asking a turn of 
   assert.equal(asMember.results[0].status, "rejected");
   const reused = await write(h.owner, { opId: message.id, kind: "message.create", conversationId: "chat-1", message: phoneMessage("again", []) });
   assert.equal(reused.results[0].status, "rejected");
+});
+
+test("a chat archived while a phone has it open leaves the list, and its page still comes, saying it is archived, with what the archive stopped", async (t) => {
+  const h = await hub(t);
+  const machine = createDeviceIdentity(new Date().toISOString());
+  const { opId, write } = await seedChat(h, machine);
+  const { client } = await pairPhone(h);
+  const at = new Date().toISOString();
+  await write(h.owner, { opId: opId(), kind: "message.create", conversationId: "chat-1",
+    message: { id: "running-1", role: "participant", participantId: localMember.id, content: "", createdAt: at, status: "pending" } as ChatMessage });
+  type Page = { archived?: boolean; events: Array<{ messageId: string; status?: string; content?: string }> };
+  const open = await client.getJson<Page>("/v1/phone/timeline", { conversationId: "chat-1" });
+  assert.equal(open.archived, undefined);
+  // The computer archives it: the archive stops its member and says so.
+  await write(h.owner, { opId: opId(), kind: "conversation.update", conversationId: "chat-1", metadata: { archived: true } });
+  await write(h.owner,
+    { opId: opId(), kind: "message.update", conversationId: "chat-1",
+      message: { id: "running-1", role: "participant", participantId: localMember.id, content: "Interrupted: the chat was archived.", createdAt: at, status: "error" } as ChatMessage },
+    { opId: opId(), kind: "message.create", conversationId: "chat-1",
+      message: { id: "note-1", role: "system", content: "@mac was interrupted: the chat was archived.", createdAt: new Date().toISOString(), status: "done" } as ChatMessage });
+  const chats = await client.getJson<{ chats: Array<{ id: string }> }>("/v1/phone/chats");
+  assert.equal(chats.chats.some((chat) => chat.id === "chat-1"), false, "out of the list, as the desktop's Recents");
+  const page = await client.getJson<Page>("/v1/phone/timeline", { conversationId: "chat-1" });
+  assert.equal(page.archived, true);
+  const stopped = page.events.find((event) => event.messageId === "running-1");
+  assert.deepEqual([stopped?.status, stopped?.content], ["error", "Interrupted: the chat was archived."], "the turn it showed running ended, saying the archive stopped it");
+  // A turn it showed running is read by itself too (how a phone learns it ended).
+  const one = await client.getJson<Page>("/v1/phone/timeline", { conversationId: "chat-1", messageId: "running-1" });
+  assert.equal(one.events[0]?.status, "error");
 });
 
 test("a machine's card on the server is the phone's card: it rings once, an answer from the phone waits, and settled it leaves", async (t) => {
@@ -471,6 +438,16 @@ test("a running reply's steps reach the phone as the sessions view's short rows,
   const [event] = live.events;
   assert.equal(event?.content, "Reading file");
   assert.equal(event?.liveStatus, true, "its text is where the run stands, not words of the reply");
+  // A notice about the run in progress is marked: it stays in view under the
+  // one live line, which names the step in progress.
+  const stalled = { id: "n1", sequence: 30, kind: "status" as const, label: "@mac has produced no provider output for 5 minutes.", createdAt: at };
+  const noticeFrame = encodeMachineProgress(progress, { ...progress, agentProgress: { ...progress.agentProgress!, activity: stalled.label, activityEvents: [...steps, stalled] } },
+    { conversationId: "chat-s", streamId: "stream-steps", sequence: 2 });
+  assert.equal((await h.call(h.owner, "POST", "/v1/progress", { frames: [noticeFrame] })).status, 200);
+  const noticed = (await client.getJson<{ events: Array<{ content: string; activity?: Array<{ text: string; notice?: boolean }> }> }>(
+    "/v1/phone/progress", { conversationId: "chat-s" })).events[0];
+  assert.equal(noticed?.content, stalled.label);
+  assert.deepEqual(noticed?.activity?.filter((row) => row.notice).map((row) => row.text), [stalled.label], "and its row is marked as a notice");
   assert.equal(event?.activity?.length, 12, "the newest steps only");
   assert.equal(event?.activityMore, 4);
   assert.deepEqual(event?.activity?.[0], { kind: "shell", text: "npm test 3" }, "the command's first line");
@@ -480,8 +457,8 @@ test("a running reply's steps reach the phone as the sessions view's short rows,
   assert.ok(last.text.endsWith("…"));
   assert.ok(JSON.stringify(event).length < 4_000, "a reply that ran many tools stays small on the wire");
 
-  // A classic chat's running reply carries no step rows: its phone, as its
-  // desktop, shows none.
+  // A classic chat's running reply carries its step rows too: its one live
+  // line opens to them, as the sessions view's does (the User, 2026-11-27).
   const classicRun = "turn-run-classic-1";
   const classicPending: ChatMessage = { ...pending, id: "bubble-classic", metadata: { runId: classicRun } as ChatMessage["metadata"] };
   await write(h.owner, { opId: opId(), kind: "message.create", conversationId: "chat-1", message: classicPending });
@@ -491,8 +468,8 @@ test("a running reply's steps reach the phone as the sessions view's short rows,
   const classicLive = await client.getJson<{ events: Array<{ id: string; activity?: unknown; activityMore?: number }> }>("/v1/phone/progress", { conversationId: "chat-1" });
   const classicEvent = classicLive.events.find((item) => item.id === "bubble-classic");
   assert.ok(classicEvent, "the classic chat's running reply is there");
-  assert.equal(classicEvent.activity, undefined, "no step rows in a classic chat");
-  assert.equal(classicEvent.activityMore, undefined);
+  assert.equal((classicEvent.activity as unknown[] | undefined)?.length, 12, "the newest step rows, as in the sessions view");
+  assert.equal(classicEvent.activityMore, 4);
 });
 
 test("a queued running reply reaches the phone as queued, and a machine's run with the time its own run began", async (t) => {

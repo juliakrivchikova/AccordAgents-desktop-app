@@ -217,6 +217,7 @@ export function normalizeChatMessageReadRequest(raw: unknown): {
   beforeSequence?: number;
   afterSequence?: number;
   limit: number;
+  detail: "text" | "turn" | "full";
 } {
   if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
     throw new Error("Chat message read request must be an object.");
@@ -228,9 +229,13 @@ export function normalizeChatMessageReadRequest(raw: unknown): {
   const threadId = typeof record.threadId === "string"
     ? record.threadId.trim().slice(0, 200) || undefined
     : undefined;
+  if (record.detail !== undefined && record.detail !== null && record.detail !== "text" && record.detail !== "turn" && record.detail !== "full") {
+    throw new Error("detail must be \"text\", \"turn\" or \"full\".");
+  }
   return {
     messageId,
     threadId,
+    detail: record.detail === "turn" || record.detail === "full" ? record.detail : "text",
     beforeSequence: optionalNonNegativeInteger(record.beforeSequence, "beforeSequence"),
     afterSequence: optionalNonNegativeInteger(record.afterSequence, "afterSequence"),
     limit: optionalBoundedPositiveInteger(

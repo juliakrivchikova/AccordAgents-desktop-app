@@ -3,7 +3,8 @@ import type {
   ChatAppToolApproval, ChatAppToolApprovalScope, ChatMessage, ChatParticipant, ChatParticipantRequestApprovalRequest,
   ChatParticipantRequestBatch, ChatParticipantRequestInput, ChatParticipantRequestItem, ChatParticipantRequestStatus, Conversation
 } from "../../../../shared/types";
-import { chatMessageMemberText } from "../../../../shared/interimPosts";
+import { chatMessageMemberText, chatMessageTurnText } from "../../../../shared/interimPosts";
+import { requesterReplyText } from "./delegationGroups";
 import { CHAT_PARTICIPANT_REQUEST_MAX_CHAIN_BATCHES } from "../../../../shared/chatParticipantRequests";
 import { APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_PERMISSIONS_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import {
@@ -86,7 +87,13 @@ export function normalizeParticipantRequest(raw: unknown): {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("Member request must be an object.");
   }
-  const record = raw as { requests?: unknown; timeoutMs?: unknown; resumeRequester?: unknown };
+  const record = raw as { requests?: unknown; timeoutMs?: unknown; resumeRequester?: unknown; deliver?: unknown };
+  // For every target (top level), or for one (its request), which wins.
+  const deliverOf = (value: unknown): "now" | "queue" | undefined => {
+    if (value !== undefined && value !== "queue" && value !== "now") throw new Error("deliver is \"queue\" or \"now\".");
+    return value;
+  };
+  const deliverAll = deliverOf(record.deliver);
   if (!Array.isArray(record.requests) || record.requests.length === 0) {
     throw new Error("Member request needs at least one target.");
   }
@@ -98,7 +105,8 @@ export function normalizeParticipantRequest(raw: unknown): {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new Error("Each member request item must be an object.");
     }
-    const candidate = item as { target?: unknown; prompt?: unknown; reason?: unknown };
+    const candidate = item as { target?: unknown; prompt?: unknown; reason?: unknown; deliver?: unknown };
+    const deliver = deliverOf(candidate.deliver) ?? deliverAll;
     const target = typeof candidate.target === "string" ? candidate.target.trim().replace(/^@/, "") : "";
     const prompt = typeof candidate.prompt === "string" ? candidate.prompt.trim() : "";
     if (!HANDLE_PATTERN.test(target)) {
@@ -110,7 +118,8 @@ export function normalizeParticipantRequest(raw: unknown): {
     requests.push({
       target,
       prompt,
-      reason: typeof candidate.reason === "string" ? candidate.reason.trim().slice(0, 500) || undefined : undefined
+      reason: typeof candidate.reason === "string" ? candidate.reason.trim().slice(0, 500) || undefined : undefined,
+      ...(deliver === "now" ? { deliver } : {})
     });
   }
   return {
@@ -142,15 +151,23 @@ export function participantRequestLimitError(
   // members, 2026-11-20); the depth limit above and the rate limit below
   // still stop a loop.
   const mainId = mainSessionParticipantId(conversation.metadata);
-  const chainBatches = asksMainSessionOnly ? [] : participantRequestBatches(conversation).filter((batch) =>
-    participantRequestBatchChainRootId(batch) === chainRootId && !isMainSessionTaskOrQuestion(batch, mainId)
-  );
-  if (chainBatches.length >= CHAT_PARTICIPANT_REQUEST_MAX_CHAIN_BATCHES) {
-    return `member request chain limit (${CHAT_PARTICIPANT_REQUEST_MAX_CHAIN_BATCHES}) reached`;
+  // A turn answering requests that went out together asks for each of them:
+  // every one's chain stays within the limit.
+  for (const root of asksMainSessionOnly ? [] : [chainRootId, ...(actor.combinedChainRootIds ?? [])]) {
+    const chainBatches = participantRequestBatches(conversation).filter((batch) =>
+      participantRequestBatchChainRootId(batch) === root && !isMainSessionTaskOrQuestion(batch, mainId)
+    );
+    if (chainBatches.length >= CHAT_PARTICIPANT_REQUEST_MAX_CHAIN_BATCHES) {
+      return `member request chain limit (${CHAT_PARTICIPANT_REQUEST_MAX_CHAIN_BATCHES}) reached`;
+    }
   }
   // The main session's tasks to members it made (app_chat_delegate_task)
   // are not member requests in this sense: it may give any number of them
   // in one turn and still ask a member something.
+  // A turn may make several requests while the earlier ones are still
+  // waiting, as Claude Code's main agent starts several agents in one turn:
+  // each request is its own (its own runner, approval card and resume of the
+  // requester with its replies). Only the count below and the rate limit hold.
   const sameTurnMcpBatches = actor.triggerMessageId
     ? participantRequestBatches(conversation).filter((batch) =>
         batch.requesterParticipantId === requester.id &&
@@ -159,9 +176,6 @@ export function participantRequestLimitError(
         !batch.delegation
       )
     : [];
-  if (sameTurnMcpBatches.some((batch) => participantRequestHasUnfinishedItems(batch))) {
-    return "one active request batch is already attached to this requester turn";
-  }
   if (sameTurnMcpBatches.length >= CHAT_PARTICIPANT_REQUEST_MAX_BATCHES_PER_TURN) {
     return `member request turn limit (${CHAT_PARTICIPANT_REQUEST_MAX_BATCHES_PER_TURN}) reached`;
   }
@@ -332,7 +346,49 @@ export function updateParticipantRequestBatch(
       }
     };
   });
+  // Every way a request's item ends (its turn, an approval's resume, a
+  // compaction the member went on from, a Stop, a quit, a restart) goes
+  // through here: the requests that went out with it end with it.
+  if (updated) settleRequestsAnsweredWith(conversation, requestMessageId, updated);
   return updated;
+}
+
+/** The requests that went out in one turn with `requestMessageId`'s
+ *  (ChatParticipantRequestItem.answeredWith) and are still open end as its
+ *  item for the same target has ended: the same status, reply and error, and
+ *  they read the reply of the turn they went out in as well (an approval's
+ *  resume or a compaction may have given the request a later reply). */
+export function settleRequestsAnsweredWith(conversation: Conversation, requestMessageId: string, batch: ChatParticipantRequestBatch): void {
+  const ended = batch.items.filter((item) => !isOpenParticipantRequestStatus(item.status));
+  if (ended.length === 0) return;
+  // Nothing went out with it (nearly always): the chat is left as it is.
+  const linked = (message: ChatMessage) => message.metadata?.participantRequest?.items.some((item) => item.answeredWith?.requestMessageId === requestMessageId) === true;
+  if (!conversation.messages.some(linked)) return;
+  const now = new Date().toISOString();
+  conversation.messages = conversation.messages.map((message) => {
+    const other = message.metadata?.participantRequest;
+    if (!other || message.id === requestMessageId) return message;
+    let changed = false;
+    const items = other.items.map((item) => {
+      const lead = item.answeredWith?.requestMessageId === requestMessageId && isOpenParticipantRequestStatus(item.status)
+        ? ended.find((candidate) => candidate.targetParticipantId === item.targetParticipantId)
+        : undefined;
+      if (!lead) return item;
+      changed = true;
+      const turnReply = item.answeredWith?.replyMessageId;
+      const earlier = [...new Set([...(lead.earlierReplyMessageIds ?? []), ...(turnReply && turnReply !== lead.replyMessageId ? [turnReply] : [])])];
+      return {
+        ...item,
+        status: lead.status,
+        replyMessageId: lead.replyMessageId,
+        error: lead.error,
+        ...(earlier.length > 0 ? { earlierReplyMessageIds: earlier } : {}),
+        updatedAt: now
+      };
+    });
+    if (!changed) return message;
+    return { ...message, metadata: { ...message.metadata, participantRequest: { ...other, items, status: rollupParticipantRequestStatus(items), updatedAt: now } } };
+  });
 }
 
 export async function awaitParticipantRequestRunner(
@@ -437,9 +493,10 @@ export function participantRequestFailedToolResult(error: string): Record<string
 export function participantRequestBatchForTool(
   conversation: Conversation,
   batch: ChatParticipantRequestBatch,
-  options: { includeReplies?: boolean } = {}
+  options: { includeReplies?: boolean; replyText?: "turn" | "final" } = {}
 ): Record<string, unknown> {
   const includeReplies = options.includeReplies ?? true;
+  const replyText = options.replyText ?? "turn";
   return {
     id: batch.id,
     status: batch.status,
@@ -447,18 +504,41 @@ export function participantRequestBatchForTool(
     resumeRequester: batch.resumeRequester,
     requester: `@${batch.requesterHandle}`,
     items: batch.items.map((item) => {
-      const reply = item.replyMessageId ? conversation.messages.find((message) => message.id === item.replyMessageId) : undefined;
+      const reply = includeReplies && item.replyMessageId ? conversation.messages.find((message) => message.id === item.replyMessageId) : undefined;
+      // The whole turn's text, without its steps (chatMessageTurnText); a
+      // list of requests gives each reply's final text and how long the
+      // whole one is, read with its requestId.
+      const finalText = reply && replyText === "final" ? chatMessageMemberText(reply) : undefined;
+      const turnChars = finalText !== undefined && reply ? chatMessageTurnText(reply).trim().length : undefined;
       return {
         target: `@${item.targetHandle}`,
         prompt: item.prompt,
         reason: item.reason,
         status: item.status,
         replyMessageId: includeReplies ? item.replyMessageId : undefined,
-        reply: includeReplies && reply ? chatMessageMemberText(reply) : undefined,
+        reply: finalText ?? (reply ? requesterReplyText(reply) : undefined),
+        ...(turnChars !== undefined && turnChars > finalText!.trim().length ? { replyTurnChars: turnChars } : {}),
         error: item.error
       };
     })
   };
+}
+
+/** The replies to the requests a member made (each request's reply, and
+ *  what it wrote before compactions of its own): that member reads them
+ *  as their whole turn's text (chatMessageTurnText). */
+export function participantRequestReplyIdsFor(messages: readonly ChatMessage[], requesterParticipantId: string): Set<string> {
+  const ids = new Set<string>();
+  for (const message of messages) {
+    const batch = message.metadata?.participantRequest;
+    if (!batch || batch.requesterParticipantId !== requesterParticipantId) continue;
+    for (const item of batch.items) {
+      if (item.replyMessageId) ids.add(item.replyMessageId);
+      if (item.answeredWith?.replyMessageId) ids.add(item.answeredWith.replyMessageId);
+      for (const id of item.earlierReplyMessageIds ?? []) ids.add(id);
+    }
+  }
+  return ids;
 }
 
 export function resolveParticipantRequestApprovalItems(
@@ -617,9 +697,13 @@ export function pendingParticipantRequestApprovalTargetIds(
 
 export function markParticipantRequestAutoResumeFailed(conversation: Conversation, requestMessageId: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
+  const now = new Date().toISOString();
   updateParticipantRequestBatch(conversation, requestMessageId, (batch) => ({
     ...batch,
     status: "failed",
+    // Its requester was not resumed with these answers: a request it served
+    // ends by that (RequestSettling).
+    requesterResumeEnded: batch.requesterResumeEnded ?? { reason: "failed", at: now },
     updatedAt: new Date().toISOString(),
     error: message || "Requester auto-resume failed before completion."
   }));

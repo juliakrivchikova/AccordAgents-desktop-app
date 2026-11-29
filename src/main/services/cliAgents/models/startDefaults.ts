@@ -15,7 +15,9 @@ export async function cliConfigStamp(kind: ChatProviderKind): Promise<string> {
     ? path.join(env.CODEX_HOME?.trim() || path.join(homedir(), ".codex"), "config.toml")
     : kind === "claude-code"
       ? path.join(env.CLAUDE_CONFIG_DIR?.trim() || path.join(homedir(), ".claude"), "settings.json")
-      : geminiUserSettingsPath(homedir());
+      : kind === "grok-cli"
+        ? path.join(env.GROK_HOME?.trim() || path.join(homedir(), ".grok"), "config.toml")
+        : geminiUserSettingsPath(homedir());
   try {
     const info = await stat(file);
     return `${info.size}:${info.mtimeMs}`;

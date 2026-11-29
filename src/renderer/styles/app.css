@@ -8,7 +8,6 @@
 @import "./views/review-layout.css" layer(components);
 @import "./views/chat-setup/new-chat.css" layer(components);
 @import "./views/chat-setup/cli-readiness.css" layer(components);
-@import "./views/chat-setup/cli-sign-in.css" layer(components);
 @import "./views/chat-setup/prompt.css" layer(components);
 @import "./views/chat-setup/menus.css" layer(components);
 @import "./views/chat-setup/member-setup.css" layer(components);
@@ -32,6 +31,7 @@
 @import "./views/chat-conversation/dictation.css" layer(components);
 @import "./views/chat-conversation/composer-shell.css" layer(components);
 @import "./views/chat-conversation/composer-menus.css" layer(components);
+@import "./views/chat-conversation/slash-menu.css" layer(components);
 @import "./views/chat-conversation/images.css" layer(components);
 @import "./views/chat-conversation/artifact-notes.css" layer(components);
 @import "./views/chat-conversation/accord-cards.css" layer(components);
@@ -53,7 +53,6 @@
 @import "./views/artifacts/versions.css" layer(components);
 @import "./views/terminal.css" layer(components);
 @import "./views/file-panel.css" layer(components);
-@import "./views/activity.css" layer(components);
 @import "./views/content-markdown.css" layer(components);
 @import "./views/visual-normalization.css" layer(components);
 @import "./views/token-overrides.css" layer(components);
@@ -72,10 +71,12 @@
 @import "./views/chat-sessions/sessions-view.css" layer(components);
 @import "./views/chat-sessions/provider-icons.css" layer(components);
 @import "./views/chat-sessions/side-panel.css" layer(components);
+@import "./views/chat-sessions/subagents.css" layer(components);
 @import "./views/chat-sessions/member-tasks.css" layer(components);
 @import "./views/chat-sessions/accord.css" layer(components);
 @import "./views/chat-sessions/title-menu.css" layer(components);
 @import "./views/chat-sessions/delegations.css" layer(components);
 @import "./views/chat-sessions/model-chip.css" layer(components);
+@import "./views/chat-sessions/plan-usage.css" layer(components);
 @import "./views/chat-model-access.css" layer(components);
 @import "./views/chat-sessions-activity.css" layer(components);

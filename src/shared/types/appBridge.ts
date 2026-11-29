@@ -28,18 +28,20 @@ import type {
   AwsWorkerOperationSnapshot, AwsWorkerStartRequest, AwsWorkerStartResult, AwsWorkerStatus, ConnectAwsWorkerRequest,
   SetAwsAutoStopRequest
 } from "./awsWorker";
-import type { ListChatActivityRequest, ListChatActivityResult } from "./chatActivity";
 import type {
-  AddChatParticipantRequest, ChatPinState, ChatViewState, CloseAccordCardRequest, CompactChatParticipantRequest,
+  AddChatParticipantRequest, ChatPinState, ChatTitleState, ChatViewState, CloseAccordCardRequest, CompactChatParticipantRequest,
   CreateChatConversationRequest, DeleteChatConversationRequest, DismissConversationWarningsRequest,
   DismissTurnFinishedNoteRequest, ReadChatAttachmentRequest, ReadChatAttachmentResult, RemoveChatParticipantRequest,
   RenameChatConversationRequest, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
   RestartChatParticipantRequest, SendChatMessageRequest, SetChatArchivedRequest, SetChatPinnedRequest, SetChatViewRequest,
   StartChatAccordRequest, StartChatAccordResult, ToggleChatReactionRequest, UpdateChatParticipantRuntimeRequest
 } from "./chatRequests";
+import type { SubagentDefaultUpdate, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult } from "./subagentProviders";
+import type { StopWaitingTaskRequest } from "./memberRequests";
 import type { ChatSearchRequest, ChatSearchResponse } from "./chatSearch";
+import type { CliImportListResult, CliImportRequest, CliImportResult } from "./cliImport";
 import type {
-  CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, CloudRunWorkerSetupProgress,
+  CloudCliKind, CloudRunsSettingsUpdate, CloudRunWorkerDoctorReport, CloudRunWorkerSettings, CloudRunWorkerSetupProgress,
   CloudRunWorkerTestResult
 } from "./cloudRuns";
 import type {
@@ -51,7 +53,7 @@ import type {
   OpenLocalFileResult, ReadFilePreviewRequest, RepoFileExternalOpenAction, RepoFileOpenAction, UnsavedFileEdit,
   WriteFilePreviewRequest, WriteFilePreviewResult
 } from "./files";
-import type { ChatBackgroundTasksEvent, ReviewProgress } from "./messages";
+import type { ChatBackgroundTask, ChatBackgroundTasksEvent, ReviewProgress } from "./messages";
 import type { CreatePhoneInviteRequest, CreatePhoneInviteResult, RevokePhoneInviteResult } from "./phoneInvites";
 import type { ChatProviderKind, CliProviderHostUpdate, ProviderKind, ProviderModelCatalog, ProviderSettingsUpdate } from "./providers";
 import type {
@@ -72,6 +74,9 @@ import type { DisableSpeechToTextRequest, SpeechToTextState, TranscribeSpeechReq
 
 export interface AppBridge {
   getAppVersion(): Promise<string>;
+  /** Whether the window is in full screen, where macOS hides its traffic lights. */
+  isFullScreen(): Promise<boolean>;
+  onFullScreenChanged(callback: (fullScreen: boolean) => void): () => void;
   openExternal(url: string): Promise<void>;
   inspectLocalFile(request: InspectLocalFileRequest): Promise<InspectLocalFileResult>;
   openLocalFile(request: OpenLocalFileRequest): Promise<OpenLocalFileResult>;
@@ -108,7 +113,7 @@ export interface AppBridge {
   diagnoseCloudRunWorker(request?: CloudRunWorkerSettings): Promise<CloudRunWorkerDoctorReport>;
   /** `signIn`: sign in only this provider; without it every enabled
    *  provider must be signed in, as before. */
-  setupCloudRunWorker(request?: CloudRunWorkerSettings, options?: { signIn?: "codex-cli" | "claude-code" | "none" }): Promise<CloudRunWorkerDoctorReport>;
+  setupCloudRunWorker(request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }): Promise<CloudRunWorkerDoctorReport>;
   getCloudRunSetupProgress(): Promise<CloudRunWorkerSetupProgress | null>;
   submitCloudRunAuthCode(request: { requestId: string; code: string }): Promise<void>;
   cancelCloudRunAuth(requestId: string): Promise<void>;
@@ -157,6 +162,7 @@ export interface AppBridge {
   getSettings(): Promise<AppSettings>;
   setAssistantProviderKind(kind: ChatProviderKind): Promise<AppSettings>;
   setNewChatDefaults(update: NewChatDefaultsUpdate): Promise<AppSettings>;
+  setSubagentDefault(update: SubagentDefaultUpdate): Promise<AppSettings>;
   updateProviderSettings(update: ProviderSettingsUpdate): Promise<AppSettings>;
   saveChatRoleConfig(update: ChatRoleConfigUpdate): Promise<AppSettings>;
   archiveChatRoleConfig(id: string): Promise<AppSettings>;
@@ -209,7 +215,11 @@ export interface AppBridge {
   refreshPlugins(request?: PluginListRequest): Promise<PluginListResult>;
   listConversations(): Promise<ConversationSummary[]>;
   searchChats(request: ChatSearchRequest): Promise<ChatSearchResponse>;
-  listChatActivity(request?: ListChatActivityRequest): Promise<ListChatActivityResult>;
+  /** The User's own CLI threads on this computer (docs/design/cli-import/plan.md). */
+  listCliImportThreads(): Promise<CliImportListResult>;
+  /** Each thread as a chat that goes on in its CLI session; a thread a chat
+   *  already holds is not imported again (that chat is returned). */
+  importCliThreads(request: CliImportRequest): Promise<CliImportResult>;
   getConversation(id: string): Promise<Conversation | undefined>;
   openConversation(id: string, limit?: number): Promise<ConversationOpenResult | undefined>;
   listConversationMessages(request: ConversationMessagePageRequest): Promise<ConversationMessagePage>;
@@ -220,8 +230,12 @@ export interface AppBridge {
   saveDecisionResolutions(conversationId: string, resolutions: Record<string, boolean>): Promise<Conversation | undefined>;
   savePlanItemReview(request: PlanItemReviewRequest): Promise<Conversation | undefined>;
   createChatConversation(request: CreateChatConversationRequest): Promise<StartReviewResult>;
-  renameChatConversation(request: RenameChatConversationRequest): Promise<Conversation | undefined>;
+  renameChatConversation(request: RenameChatConversationRequest): Promise<ChatTitleState | undefined>;
   setChatArchived(request: SetChatArchivedRequest): Promise<Conversation | undefined>;
+  /** The User's Stop of a member that waits, its turn over, on requests it
+   *  made answering a task; without a member, every such task of the chat
+   *  (Stop all). */
+  stopWaitingTask(request: StopWaitingTaskRequest): Promise<void>;
   setChatPinned(request: SetChatPinnedRequest): Promise<ChatPinState | undefined>;
   setChatView(request: SetChatViewRequest): Promise<ChatViewState | undefined>;
   deleteChatConversation(request: DeleteChatConversationRequest): Promise<boolean>;
@@ -229,6 +243,8 @@ export interface AppBridge {
   dismissConversationWarnings(request: DismissConversationWarningsRequest): Promise<Conversation | undefined>;
   addChatParticipant(request: AddChatParticipantRequest): Promise<Conversation | undefined>;
   updateChatParticipantRuntime(request: UpdateChatParticipantRuntimeRequest): Promise<Conversation | undefined>;
+  /** A change to the chat's Agents list (side panel), for this chat only. */
+  updateChatSubagentProviders(request: UpdateChatSubagentProvidersRequest): Promise<UpdateChatSubagentProvidersResult>;
   removeChatParticipant(request: RemoveChatParticipantRequest): Promise<Conversation | undefined>;
   compactChatParticipant(request: CompactChatParticipantRequest): Promise<StartReviewResult>;
   getClaudeChromeSetting(): Promise<ClaudeChromeSetting>;
@@ -254,6 +270,11 @@ export interface AppBridge {
   /** Urgent alerts on the User's server: Settings → Alerts, and closing an
    *  alert's card (shared/urgentAlerts.ts). */
   urgentAlertRequest(request: import("../urgentAlerts").UrgentAlertUserRequest): Promise<import("../urgentAlerts").HubAlertResult<unknown>>;
+  /** Settings → Alerts → Add to contacts: opens a contact card for the number
+   *  alert calls come from (shared/alertCallContact.ts) with the system. */
+  openAlertCallContact(): Promise<import("../alertCallContactText").OpenAlertCallContactResult>;
+  /** Settings → Alerts → Save logo: the same picture as a PNG, where she chooses. */
+  saveAlertCallLogo(): Promise<import("../alertCallContactText").SaveAlertCallLogoResult>;
   getHubSetupCommand(request: import("../hubSetup").HubSetupCommandRequest): Promise<import("../hubSetup").HubSetupCommandResult>;
   installHub(request: import("../hubSetup").HubInstallRequest): Promise<import("../hubSetup").HubSetupState>;
   onHubSetupProgress(callback: (state: import("../hubSetup").HubSetupState) => void): () => void;
@@ -283,6 +304,9 @@ export interface AppBridge {
   recoverImplementationPlan(request: RecoverImplementationPlanRequest): Promise<StartReviewResult>;
   reviseImplementationPlan(request: ReviseImplementationPlanRequest): Promise<StartReviewResult>;
   cancelReview(runId: string): Promise<void>;
+  /** Send now on a message waiting behind the member's running reply `runId`
+   *  (the CLI's send-now): the one waiting as `waitingRunId`, or every one. */
+  sendNowChatRun(runId: string, waitingRunId?: string): Promise<void>;
   listArtifacts(request: ListArtifactsRequest): Promise<ArtifactResult<ArtifactSummary[]>>;
   readArtifact(request: ReadArtifactRequest): Promise<ArtifactResult<ArtifactReadResult>>;
   diffArtifactVersions(request: DiffArtifactRequest): Promise<ArtifactResult<ArtifactDiffResult>>;
@@ -317,6 +341,10 @@ export interface AppBridge {
   listMemoryNotes(request: import("../memory").MemorySettingsListRequest): Promise<import("../memory").MemorySettingsListResult>;
   readMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
   deleteMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<{ deleted: boolean }>>;
+  // Search by meaning (Settings → General): the User's OpenAI key, kept on her server.
+  getSemanticSearchSettings(): Promise<import("../memory").SemanticSettingsResult>;
+  setSemanticSearchKey(request: { key: string }): Promise<import("../memory").MemoryResult<import("../memory").SemanticSettingsView>>;
+  removeSemanticSearchKey(): Promise<import("../memory").MemoryResult<import("../memory").SemanticSettingsView>>;
   // Machines transport: machines that host participants.
   listMachines(): Promise<MachineListResult>;
   getCloudRunPreparation(request: Pick<import("../cloudRunPreparation").PrepareCloudRunRequest, "provider" | "instanceId">): Promise<import("../cloudRunPreparation").CloudRunPreparationState | undefined>;
@@ -351,6 +379,14 @@ export interface AppBridge {
   getChatPromptSuggestions(conversationId: string): Promise<ChatPromptSuggestion[]>;
   onChatPromptSuggestions(callback: (update: ChatPromptSuggestionsUpdate) => void): () => void;
   /** Live background work of the chat's members, by member id. */
-  getChatBackgroundTasks(conversationId: string): Promise<Record<string, string[]>>;
+  getChatBackgroundTasks(conversationId: string): Promise<Record<string, ChatBackgroundTask[]>>;
+  /** Members of the chat whose background tasks keep them on the environment
+   *  variables their process started with (ChatBackgroundTasksEvent). */
+  getChatEnvironmentPending(conversationId: string): Promise<string[]>;
   onChatBackgroundTasks(callback: (event: ChatBackgroundTasksEvent) => void): () => void;
+  /** The plan usage of the members' CLI accounts: this computer's, and each
+   *  machine's as it put them on the User's server. */
+  getPlanUsage(): Promise<import("./planUsage").PlanUsageView>;
+  refreshPlanUsage(request: import("./planUsage").PlanUsageRefreshRequest): Promise<import("./planUsage").PlanUsageRefreshResult>;
+  onPlanUsageChanged(callback: (view: import("./planUsage").PlanUsageView) => void): () => void;
 }

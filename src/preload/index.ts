@@ -3,7 +3,7 @@ import type { ScriptsUpdatedEvent } from "../shared/scripts";
 import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/terminal";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
-import type { DisableSpeechToTextRequest, SpeechToTextState, TranscribeSpeechRequest } from "../shared/types";
+import type { CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
 import type { SpeechHoldKey } from "../shared/speechToText";
 import type {
   CreateMachineRequest,
@@ -41,6 +41,7 @@ import type {
   ChatBehaviorRuleConfigUpdate,
   ChatProviderKind,
   NewChatDefaultsUpdate,
+  SubagentDefaultUpdate,
   CreateArtifactRequest,
   DiffArtifactRequest,
   ListArtifactDraftsRequest,
@@ -62,6 +63,7 @@ import type {
   ChatSavedPromptConfigUpdate,
   ChatSearchRequest,
   CloudRunsSettingsUpdate,
+  CloudCliKind,
   CloudRunWorkerSettings,
   CloudRunWorkerSetupProgress,
   ConnectAwsWorkerRequest,
@@ -86,7 +88,6 @@ import type {
   DismissConversationWarningsRequest,
   GitDiffRequest,
   InspectLocalFileRequest,
-  ListChatActivityRequest,
   OpenLocalFileRequest,
   PlanDecisionClarificationRequest,
   PlanItemReviewRequest,
@@ -114,6 +115,7 @@ import type {
   CloseAccordCardRequest,
   DismissTurnFinishedNoteRequest,
   UpdateChatParticipantRuntimeRequest,
+  UpdateChatSubagentProvidersRequest,
   RemoveChatParticipantRequest,
   UserSkillDiagnosticsRequest,
   UserSkillListRequest,
@@ -125,6 +127,12 @@ const CRASH_REPORTS_ACTIVE_ARG = "--accordagents-crash-reports=on";
 
 const bridge: AppBridge = {
   getAppVersion: () => ipcRenderer.invoke("app:get-version"),
+  isFullScreen: () => ipcRenderer.invoke("app:is-full-screen"),
+  onFullScreenChanged: (callback: (fullScreen: boolean) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, fullScreen: boolean) => callback(fullScreen);
+    ipcRenderer.on("app:full-screen-changed", listener);
+    return () => ipcRenderer.removeListener("app:full-screen-changed", listener);
+  },
   openExternal: (url: string) => ipcRenderer.invoke("app:open-external", url),
   openTerminal: () => ipcRenderer.invoke("app:open-terminal"),
   listTerminals: () => ipcRenderer.invoke("terminal:list"),
@@ -184,7 +192,7 @@ const bridge: AppBridge = {
   saveCloudRunsSettings: (update: CloudRunsSettingsUpdate) => ipcRenderer.invoke("settings:save-cloud-runs", update),
   testCloudRunWorker: (request?: CloudRunWorkerSettings) => ipcRenderer.invoke("cloud-runs:test-worker", request),
   diagnoseCloudRunWorker: (request?: CloudRunWorkerSettings) => ipcRenderer.invoke("cloud-runs:diagnose-worker", request),
-  setupCloudRunWorker: (request?: CloudRunWorkerSettings, options?: { signIn?: "codex-cli" | "claude-code" | "none" }) => ipcRenderer.invoke("cloud-runs:setup-worker", request, options),
+  setupCloudRunWorker: (request?: CloudRunWorkerSettings, options?: { signIn?: CloudCliKind | "none" }) => ipcRenderer.invoke("cloud-runs:setup-worker", request, options),
   getCloudRunSetupProgress: () => ipcRenderer.invoke("cloud-runs:get-setup-progress"),
   submitCloudRunAuthCode: request => ipcRenderer.invoke("cloud-runs:submit-auth-code", request),
   cancelCloudRunAuth: requestId => ipcRenderer.invoke("cloud-runs:cancel-auth", requestId),
@@ -230,6 +238,7 @@ const bridge: AppBridge = {
   getSettings: () => ipcRenderer.invoke("settings:get"),
   setAssistantProviderKind: (kind: ChatProviderKind) => ipcRenderer.invoke("settings:set-assistant-provider", kind),
   setNewChatDefaults: (update: NewChatDefaultsUpdate) => ipcRenderer.invoke("settings:set-new-chat-defaults", update),
+  setSubagentDefault: (update: SubagentDefaultUpdate) => ipcRenderer.invoke("settings:set-subagent-default", update),
   updateProviderSettings: (update: ProviderSettingsUpdate) => ipcRenderer.invoke("settings:update-provider", update),
   saveChatRoleConfig: (update: ChatRoleConfigUpdate) => ipcRenderer.invoke("settings:save-chat-role", update),
   archiveChatRoleConfig: (id: string) => ipcRenderer.invoke("settings:archive-chat-role", id),
@@ -268,7 +277,8 @@ const bridge: AppBridge = {
   refreshPlugins: (request?: PluginListRequest) => ipcRenderer.invoke("plugins:refresh", request),
   listConversations: () => ipcRenderer.invoke("conversations:list"),
   searchChats: (request: ChatSearchRequest) => ipcRenderer.invoke("chat-search:query", request),
-  listChatActivity: (request?: ListChatActivityRequest) => ipcRenderer.invoke("conversations:list-activity", request),
+  listCliImportThreads: () => ipcRenderer.invoke("cli-import:list"),
+  importCliThreads: (request: CliImportRequest) => ipcRenderer.invoke("cli-import:import", request),
   getConversation: (id: string) => ipcRenderer.invoke("conversations:get", id),
   openConversation: (id: string, limit?: number) => ipcRenderer.invoke("conversations:open", id, limit),
   listConversationMessages: (request: ConversationMessagePageRequest) => ipcRenderer.invoke("conversations:list-messages", request),
@@ -282,12 +292,14 @@ const bridge: AppBridge = {
   createChatConversation: (request: CreateChatConversationRequest) => ipcRenderer.invoke("chat:create", request),
   renameChatConversation: (request: RenameChatConversationRequest) => ipcRenderer.invoke("chat:rename", request),
   setChatArchived: (request: SetChatArchivedRequest) => ipcRenderer.invoke("chat:set-archived", request),
+  stopWaitingTask: (request: StopWaitingTaskRequest) => ipcRenderer.invoke("chat:stop-waiting-task", request),
   setChatPinned: (request: SetChatPinnedRequest) => ipcRenderer.invoke("chat:set-pinned", request),
   setChatView: (request: SetChatViewRequest) => ipcRenderer.invoke("chat:set-view", request),
   deleteChatConversation: (request: DeleteChatConversationRequest) => ipcRenderer.invoke("chat:delete", request),
   dismissConversationWarnings: (request: DismissConversationWarningsRequest) => ipcRenderer.invoke("chat:dismiss-warnings", request),
   addChatParticipant: (request: AddChatParticipantRequest) => ipcRenderer.invoke("chat:add-participant", request),
   updateChatParticipantRuntime: (request: UpdateChatParticipantRuntimeRequest) => ipcRenderer.invoke("chat:update-participant-runtime", request),
+  updateChatSubagentProviders: (request: UpdateChatSubagentProvidersRequest) => ipcRenderer.invoke("chat:update-subagent-providers", request),
   removeChatParticipant: (request: RemoveChatParticipantRequest) => ipcRenderer.invoke("chat:remove-participant", request),
   compactChatParticipant: (request: CompactChatParticipantRequest) => ipcRenderer.invoke("chat:compact-participant", request),
   getClaudeChromeSetting: () => ipcRenderer.invoke("claude-chrome:get"),
@@ -306,6 +318,8 @@ const bridge: AppBridge = {
   revokePhoneInvite: (request: { inviteId: string }) => ipcRenderer.invoke("mobile:revoke-phone-invite", request),
   getHubSetupState: () => ipcRenderer.invoke("hub:setup-state"),
   urgentAlertRequest: (request) => ipcRenderer.invoke("alerts:request", request),
+  openAlertCallContact: () => ipcRenderer.invoke("alerts:open-call-contact"),
+  saveAlertCallLogo: () => ipcRenderer.invoke("alerts:save-call-logo"),
   getHubSetupCommand: (request: HubSetupCommandRequest) => ipcRenderer.invoke("hub:setup-command", request),
   installHub: (request: HubInstallRequest) => ipcRenderer.invoke("hub:install", request),
   onHubSetupProgress: (callback: (state: HubSetupState) => void) => {
@@ -337,6 +351,7 @@ const bridge: AppBridge = {
   reviseImplementationPlan: (request: ReviseImplementationPlanRequest) =>
     ipcRenderer.invoke("conversations:revise-implementation-plan", request),
   cancelReview: (runId: string) => ipcRenderer.invoke("conversations:cancel-review", runId),
+  sendNowChatRun: (runId: string, waitingRunId?: string) => ipcRenderer.invoke("chat:send-now", runId, waitingRunId),
   listArtifacts: (request: ListArtifactsRequest) => ipcRenderer.invoke("artifacts:list", request),
   readArtifact: (request: ReadArtifactRequest) => ipcRenderer.invoke("artifacts:read", request),
   diffArtifactVersions: (request: DiffArtifactRequest) => ipcRenderer.invoke("artifacts:diff", request),
@@ -383,6 +398,13 @@ const bridge: AppBridge = {
     ipcRenderer.on("machines:install-progress", listener);
     return () => ipcRenderer.off("machines:install-progress", listener);
   },
+  getPlanUsage: () => ipcRenderer.invoke("plan-usage:get"),
+  refreshPlanUsage: (request) => ipcRenderer.invoke("plan-usage:refresh", request),
+  onPlanUsageChanged: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, view: Parameters<typeof callback>[0]) => callback(view);
+    ipcRenderer.on("plan-usage:changed", listener);
+    return () => ipcRenderer.removeListener("plan-usage:changed", listener);
+  },
   onMachinesUpdated: (callback: (result: MachineListResult) => void) => {
     const listener = (_event: unknown, result: MachineListResult): void => callback(result);
     ipcRenderer.on("machines:updated", listener);
@@ -406,6 +428,9 @@ const bridge: AppBridge = {
   listMemoryNotes: (request) => ipcRenderer.invoke("memory:list", request),
   readMemoryNote: (request) => ipcRenderer.invoke("memory:read", request),
   deleteMemoryNote: (request) => ipcRenderer.invoke("memory:delete", request),
+  getSemanticSearchSettings: () => ipcRenderer.invoke("semantic-search:settings"),
+  setSemanticSearchKey: (request) => ipcRenderer.invoke("semantic-search:set-key", request),
+  removeSemanticSearchKey: () => ipcRenderer.invoke("semantic-search:remove-key"),
   listMachineInactivityQuestions: (): Promise<MachineInactivityQuestion[]> => ipcRenderer.invoke("machines:inactivity-questions"),
   answerMachineInactivity: (request: AnswerMachineInactivityRequest): Promise<MachineInactivityQuestion[]> =>
     ipcRenderer.invoke("machines:inactivity-answer", request),
@@ -441,6 +466,7 @@ const bridge: AppBridge = {
     return () => ipcRenderer.removeListener("chat:prompt-suggestions", listener);
   },
   getChatBackgroundTasks: (conversationId: string) => ipcRenderer.invoke("chat:get-background-tasks", conversationId),
+  getChatEnvironmentPending: (conversationId: string) => ipcRenderer.invoke("chat:get-environment-pending", conversationId),
   onChatBackgroundTasks: (callback: (event: ChatBackgroundTasksEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, update: ChatBackgroundTasksEvent) => callback(update);
     ipcRenderer.on("chat:background-tasks", listener);

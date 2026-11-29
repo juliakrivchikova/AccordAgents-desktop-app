@@ -94,6 +94,34 @@ export class ClaudeModes {
     });
   }
 
+  /**
+   * Grok left Plan itself: the User approved its plan ("leave plan mode and
+   * start implementing") or quit it ("turn plan mode off"), as its plan dialog
+   * does in its terminal. A member saved in Plan is saved in Normal, the mode
+   * under Plan in Grok's Shift+Tab cycle, so its next process is not put back
+   * in Plan and every device shows the mode it is in.
+   */
+  followGrokPlanExit(conversationId: string, participantId: string): void {
+    const audit = { conversationId, participantId, from: "plan", to: "default" };
+    const conversation = { id: conversationId, kind: "chat", messages: [], metadata: {} } as unknown as Conversation;
+    void this.chat.store.withSavedChat(conversation, async () => {
+      const member = chatParticipants(conversation).find((participant) => participant.id === participantId);
+      if (!member || member.kind !== "grok-cli" || normalizeChatAgentMode(member.agentMode) !== "plan") return "not-plan";
+      const next = applyChatAccessOptionById("grok-cli", "default", member.permissions);
+      conversation.metadata = {
+        ...conversation.metadata,
+        participants: chatParticipants(conversation).map((participant) =>
+          participant.id === participantId ? { ...participant, agentMode: next.agentMode, permissions: next.permissions } : participant)
+      };
+      conversation.updatedAt = new Date().toISOString();
+      await this.chat.store.saveConversation(conversation);
+      return "saved";
+    }).then(
+      (outcome) => this.deps.debugLogs.write("chat.member-mode.followed-cli", { ...audit, outcome }),
+      (error) => this.deps.debugLogs.write("chat.member-mode.follow-cli-failed", { ...audit, message: error instanceof Error ? error.message : String(error) })
+    ).catch(() => undefined);
+  }
+
   /** The member's saved mode becomes the mode the CLI moved to (its file-edit
    *  right telling Manual from Accept edits, every other right kept), through
    *  the member settings' own save. A mode she picked meanwhile wins: the

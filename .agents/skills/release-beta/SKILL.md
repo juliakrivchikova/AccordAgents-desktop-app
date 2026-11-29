@@ -22,6 +22,9 @@ Betas have no Windows build: Windows ships only with stable releases, signed on 
   `git merge-base --is-ancestor origin/main origin/beta` succeeds.
 - The approved commit has already passed the targeted tests its changes require; the workflow runs
   typecheck and the packaging checks, not the test suites.
+- Every change in the release was verified end to end and reviewed by its own author before it was
+  merged (`CLAUDE.md`, Verifying changes), small fixes included. A change whose report does not show
+  both goes back to its author and stays off `beta`; you do not do its checks for it.
 - Start one run per release and never re-run a run that pushed its version bump (see Recovery).
 - Do not report success from typecheck, signing, notarization, or update-feed checks alone. They do not
   prove the packaged app can resolve runtime modules.
@@ -33,6 +36,11 @@ Betas have no Windows build: Windows ships only with stable releases, signed on 
 Merge the approved feature branches into `beta` (`--no-ff`, from a clean checkout or clone) and push
 `beta` to origin. The run releases exactly the commit `beta` pointed to when it was started; if `beta`
 moves before the bump, the run stops without using a version and you start a new one.
+
+Before you push `beta`, check every change the merged commit ships: its author's report names the
+end-to-end check through the real surface and the author's own CLI review, with what each showed. A
+change without either goes back to its author and stays off `beta` until it has both; a failure goes
+back to the change, not onto `beta`.
 
 ## 2. Start the release
 
@@ -77,10 +85,18 @@ Read the run (`gh run view <run-id> --log` for details) and report:
 
 - Released version and tag, and the GitHub Release URL
 - Run URL and the final `origin/beta` commit (the bump commit)
+- The commits you reviewed or verified end to end before the run (step 1), and any that could not be
+  checked live, with the reason
 - Result of the published-download step, and the screenshots in the `release-evidence` artifact
 - Phone app: the `ASSET_VERSION` the `Phone app` job reports `mobile.accordagents.com` now serves
 - Update feed: offered, or the warning if it still lags (the release is published; re-probe the feed,
   never re-run the release)
+
+Then update members' memory: find the status notes of everything the release ships with
+`app_memory_search` (branch names, features), whoever wrote them, and mark each released with the
+version, or archive it once nothing is open (lasting knowledge kept as an article first). Report which
+notes you updated. A status kept in another chat (chat scope) is not visible from yours: name the
+shipped work you could not find a status for, so its chat can update it.
 
 ## Recovery
 

@@ -106,7 +106,9 @@ test("requestSelfCompactionFromTool queues behind the current participant turn a
       }
     });
     chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+    // The member's turn that asks runs (its wait is over).
     const activeTurn = chatParts(service).turnQueue.reserveParticipantTurn(conversation.id, participant.id);
+    await activeTurn.wait();
 
     const result = await service.requestSelfCompactionFromTool(selfCompactionActor(participant), {
       instructions: "Preserve the implementation decisions."
@@ -124,7 +126,8 @@ test("requestSelfCompactionFromTool queues behind the current participant turn a
       triggeredBy: "agent",
       participantId: participant.id,
       outcome: "completed",
-      instructionsProvided: true
+      instructionsProvided: true,
+      cli: participant.kind
     });
     assert.deepEqual(debugEvents.filter(({ event }) => event.startsWith("chat.compaction.")).map(({ event, payload }) => ({ event, triggeredBy: payload.triggeredBy, outcome: payload.outcome })), [
       { event: "chat.compaction.requested", triggeredBy: "agent", outcome: undefined },

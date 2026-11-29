@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { AwsWorkerStatus, CloudRunWorkerSettings } from "../../shared/types";
+import type { AwsWorkerStatus, CloudCliKind, CloudRunWorkerSettings } from "../../shared/types";
 import type { MachineRecord } from "../../shared/machineLink";
 import type { MachineInstallRecord, MachineInstallRequest, MachineInstallResult, MachineInstallSnapshot, MachineMirrorBootstrapResult } from "../../shared/machineInstall";
 import { MACHINE_RECOVERY_OPERATION_PREFIX } from "../../shared/machineInstall";
 import { MACHINE_RECOVERY_AFTER_MS } from "./machineRecovery";
-import type { CloudRunPreparationProgress, CloudRunPreparationState, PrepareCloudRunRequest, PrepareCloudRunResult } from "../../shared/cloudRunPreparation";
+import { isCloudCliKind, type CloudRunPreparationProgress, type CloudRunPreparationState, type PrepareCloudRunRequest, type PrepareCloudRunResult } from "../../shared/cloudRunPreparation";
 
 interface Options {
   onProgress?(snapshot: CloudRunPreparationState): void;
@@ -22,6 +22,8 @@ interface Options {
    *  for a cloud machine to connect through: checked before AWS is touched. */
   requireServer?(): Promise<void>;
   install(request: MachineInstallRequest, progress: (snapshot: MachineInstallSnapshot) => void): Promise<MachineInstallResult>;
+  /** CLIs a key among the members' variables signs in on the machine. */
+  signedInByKey?(): Promise<CloudCliKind[]>;
   /** A setup or update already running on the machine (the automatic
    *  upgrade after a desktop update): waited for, so selecting a member does
    *  not fail on a lock held by a background action. */
@@ -243,7 +245,7 @@ export class CloudRunPreparationService {
    *  instance is started and waited for; selecting Cloud leaves it as it is. */
   async prepare(request: PrepareCloudRunRequest, progress: (snapshot: CloudRunPreparationProgress) => void,
     options: { startStopped?: boolean } = {}): Promise<PrepareCloudRunResult> {
-    if (typeof request?.operationId !== "string" || !request.operationId.trim() || (request.provider !== "codex-cli" && request.provider !== "claude-code")) {
+    if (typeof request?.operationId !== "string" || !request.operationId.trim() || !isCloudCliKind(request.provider)) {
       throw new Error("Choose a supported provider before preparing Cloud run.");
     }
     request = { ...request };
@@ -464,6 +466,7 @@ export class CloudRunPreparationService {
       // A setup that trusted the SSH check is marked, so the drain refuses a
       // program that came back while the new release was being staged.
       machineId: machine.id, operationId: `${runtime.agentsChecked || booted ? MACHINE_RECOVERY_OPERATION_PREFIX : ""}${randomUUID()}`, requiredProvider: provider,
+      ...(provider ? { signedInByKey: await this.options.signedInByKey?.() } : {}),
       installRoot: established?.installRoot || `~/${directory}`,
       userDataDir: established?.userDataDir || undefined,
       serviceName: established?.serviceName || undefined,

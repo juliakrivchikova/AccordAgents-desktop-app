@@ -1,7 +1,7 @@
 import { isMemberRestartTurnRequest } from "../../shared/memberRestart";
 import { isMemberSessionExportTurnRequest } from "../../shared/memberSessionMove";
 import { claimOutcomeFor } from "../../main/services/hubOpsStore";
-import { askNeedsApproval, machineMayAsk, runsOnMachine } from "../hubMachineScope";
+import { askNeedsApproval, launchesFacilitator, machineMayAsk, machineMayCompact, runsOnMachine } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
 import { chatViewFor } from "../../shared/mainSession";
 import type { HubFeedEntry, HubOp, HubOpEffect, HubOpResult, HubTurn } from "../../shared/hubOps";
@@ -53,6 +53,12 @@ export class Turns {
     }
 
     if (op.kind === "turn.stop") {
+      if (op.sendNow === true) {
+        // Send now is not a Stop: the turn stays as it is (a Stop after it is
+        // still heard), and its device hears it once, in the feed.
+        if (!current || current.state !== "claimed" || current.stopRequestedAt) return unchanged();
+        return place_({ ...current, sendNowRequestedAt: acceptedAt, ...(op.waitingRunId ? { sendNowWaitingRunId: op.waitingRunId } : {}) });
+      }
       if (!current) {
         return place_({ runId: op.runId, conversationId: op.conversationId, messageId: op.messageId, participantId: op.participantId,
           state: "stopped", finishedAt: acceptedAt, outcome: "stopped" });
@@ -103,27 +109,46 @@ export class Turns {
       if (device.role === "machine") {
         const members = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as Array<{ id?: unknown; homeMachineId?: string }> : [];
         const member = (id: unknown) => members.find((item) => item?.id === id);
-        if (!runsOnMachine(member(op.participantId), device.machineId)) {
+        const elsewhere = !runsOnMachine(member(op.participantId), device.machineId);
+        // The chat's main session on this machine compacts any member, one
+        // that runs elsewhere too, as the computer may, while it compacts
+        // without asking; a compaction that names it otherwise is refused,
+        // so the line never says it compacted a member when it did not.
+        const namesMain = op.request?.kind === "compaction" && op.request.requestedByParticipantId !== undefined;
+        if (namesMain && !machineMayCompact(conversation, device.machineId, op.participantId, op.request)) {
+          return reject(opId, "Only the chat's main session on this machine compacts other members, and only while it compacts without asking.");
+        }
+        if (elsewhere && !namesMain) {
           const message = conversation.messages.find((item) => item.id === op.messageId);
           const ownMembers = message?.role === "participant" && runsOnMachine(member(message.participantId), device.machineId);
           if (!ownMembers || op.request?.kind === "compaction" || isMemberRestartTurnRequest(op.request)) {
             return reject(opId, "A cloud machine asks a member that runs elsewhere only to answer a message of one of its own members.");
           }
-          // Only as the app lets that member ask: with its leave to ask
-          // other members, or with the User's approval of this request.
-          const needs = askNeedsApproval(conversation, message!);
-          const asked = machineMayAsk(conversation, device.machineId, message!, op.participantId,
+          // The facilitator of an Accord its member started with the app
+          // tool runs as the app runs it, at once and once.
+          const launched = launchesFacilitator(conversation, message!, op.participantId, await this.ops.memberRules.memberRules(),
+            await store.usedGrants(op.conversationId));
+          // Otherwise only as the app lets that member ask: with its leave to
+          // ask other members, or with the User's approval of this request.
+          const needs = !launched && askNeedsApproval(conversation, message!);
+          const asked = launched ?? machineMayAsk(conversation, device.machineId, message!, op.participantId,
             needs ? await store.userApprovals(op.conversationId, device.deviceId) : [], contentHash(message!.content),
             needs ? await store.usedGrants(op.conversationId) : new Set());
           if (!asked) return reject(opId, "This member may ask a member that runs elsewhere only with leave to ask other members or with your approval.");
-          // Her approval runs the member once: noted with the turn.
+          // A launch runs its facilitator once, her approval the member once:
+          // noted with the turn.
           if (typeof asked === "object") askGrant = store.useGrantsSql(op.conversationId, [asked.grant], acceptedAt);
         }
       }
+      // Requests that go out with this one in the member's turn (the
+      // asking device put them together): each a request to this member,
+      // and from a machine only one its own member may ask without the
+      // User's approval. One left out runs on its own, asked as any is.
+      const request = op.request && "combined" in op.request ? withCombinedAllowed(op.request, conversation, op.participantId, op.messageId, device) : op.request;
       return place_({ runId: op.runId, conversationId: op.conversationId, messageId: op.messageId, participantId: op.participantId,
         state: "requested", requestedAt: acceptedAt, requestedBy: device.deviceId,
         ...(op.pendingMessageId ? { pendingMessageId: op.pendingMessageId } : {}),
-        ...(op.request ? { request: op.request } : {}) }, undefined, askGrant);
+        ...(request ? { request } : {}) }, undefined, askGrant);
     }
 
     // turn.claim: only where the member runs (Д4), once (Д5).
@@ -153,4 +178,24 @@ export class Turns {
   async claimedTurns(device: HubDevice): Promise<HubTurn[]> {
     return this.deps.storage.hubOps().claimedBy(device.deviceId);
   }
+}
+
+/** A turn's request with only the requests that may go out with its own
+ *  (`combined`, TurnQueue takeCombinableTurns on the asking device): each a
+ *  request in this chat to this member, other than the turn's own; from a
+ *  machine, only one of its own members' requests that member may ask
+ *  without the User's approval (one her approval lets run is asked on its
+ *  own, which uses that approval). */
+function withCombinedAllowed(request: Record<string, unknown>, conversation: Conversation, participantId: string, messageId: string, device: HubDevice): Record<string, unknown> {
+  const { combined, ...rest } = request;
+  const members = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as Array<{ id?: unknown; homeMachineId?: string }> : [];
+  const allowed = (Array.isArray(combined) ? combined : []).filter((id): id is string => {
+    if (typeof id !== "string" || id === messageId) return false;
+    const message = conversation.messages.find((item) => item.id === id);
+    if (!message?.metadata?.participantRequest?.items?.some((item) => item.targetParticipantId === participantId)) return false;
+    if (device.role !== "machine") return true;
+    return message.role === "participant" && runsOnMachine(members.find((item) => item?.id === message.participantId), device.machineId) &&
+      !askNeedsApproval(conversation, message);
+  });
+  return allowed.length > 0 ? { ...rest, combined: allowed } : rest;
 }

@@ -34,7 +34,7 @@ export class MemberMoves {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "backgroundTasks" | "bodyTransport" | "host" | "machineSupport" | "memberRestart" | "memberSessions"
+      | "activeRuns" | "backgroundTasks" | "bodyTransport" | "host" | "imports" | "machineSupport" | "memberRestart" | "memberSessions"
       | "members" | "remoteTurns" | "serverLink" | "serverTurns" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs">
@@ -103,13 +103,13 @@ export class MemberMoves {
       if (this.chat.members.memberAnswersNow(chat, member.id) || this.chat.memberRestart.memberRestartsInFlight.has(`${chat.id}:${member.id}`)) {
         throw new Error(`${label} is busy. Move it when it is done.`);
       }
-      if ((this.chat.backgroundTasks.memberBackgroundTasks.get(chat.id)?.get(member.id)?.labels.length ?? 0) > 0) {
+      if ((this.chat.backgroundTasks.memberBackgroundTasks.get(chat.id)?.get(member.id)?.tasks.length ?? 0) > 0) {
         throw new Error(`${label} has background tasks running. Move it when they are done.`);
       }
     };
     refuseBusy(conversation);
     const releaseGate = this.openMemberMoveGate(conversation.id, member.id);
-    const reservation = this.chat.turnQueue.reserveParticipantTurn(conversation.id, member.id, "exclusive");
+    const reservation = this.chat.turnQueue.reserveParticipantTurn(conversation.id, member.id, "exclusive", { operation: true });
     let moved: Conversation | undefined;
     // A machine that handed the session over holds the member's turns for
     // the move; a move that then fails tells it to let them go.
@@ -148,10 +148,15 @@ export class MemberMoves {
         if (current.sessionHandoff && session?.importedHandoff !== current.sessionHandoff.blob.blobHash) {
           // Handed here and not taken yet: that session goes on, as it is.
           handoff = current.sessionHandoff;
-        } else if (session?.sessionId) {
-          await runner.closeWarmAgents?.call(this.deps.cliRunner, conversation.id, member.id, "member-moved");
-          handoff = await this.packLocalSession(latest, session, label);
-          if (!handoff) sessionNote = "Its session was not found on this computer, so it starts a new one there.";
+        } else {
+          // An imported thread that has not run here yet goes with its
+          // session too, not told yet that it is the main session.
+          const local = session?.sessionId ? session : await this.chat.imports.importedSessionToMove(latest, member);
+          if (local?.sessionId) {
+            await runner.closeWarmAgents?.call(this.deps.cliRunner, conversation.id, member.id, "member-moved");
+            handoff = await this.packLocalSession(latest, local, label);
+            if (!handoff) sessionNote = "Its session was not found on this computer, so it starts a new one there.";
+          }
         }
       } else if (sourceMachineId) {
         const exported = await this.exportSessionFromMachine(latest, current);
@@ -372,8 +377,8 @@ export class MemberMoves {
    *  and not taken yet is passed on as it is. */
   private async exportSessionHere(chat: Conversation, participant: ChatParticipant, signal: AbortSignal): Promise<Omit<MemberSessionExportReport, "runId" | "participantId">> {
     if (this.chat.members.memberAnswersNow(chat, participant.id)) return { reason: "busy" };
-    if ((this.chat.backgroundTasks.memberBackgroundTasks.get(chat.id)?.get(participant.id)?.labels.length ?? 0) > 0) return { reason: "background" };
-    const reservation = this.chat.turnQueue.reserveParticipantTurn(chat.id, participant.id, "exclusive");
+    if ((this.chat.backgroundTasks.memberBackgroundTasks.get(chat.id)?.get(participant.id)?.tasks.length ?? 0) > 0) return { reason: "background" };
+    const reservation = this.chat.turnQueue.reserveParticipantTurn(chat.id, participant.id, "exclusive", { operation: true });
     try {
       await reservation.wait();
       if (signal.aborted) return { reason: "failed" };
@@ -519,6 +524,9 @@ export class MemberMoves {
         ...(typeof moved.roleInstructions === "string" ? { roleInstructions: moved.roleInstructions } : {}),
         ...(typeof moved.roleLabel === "string" ? { roleLabel: moved.roleLabel } : {}),
         ...(Array.isArray(moved.participantBehaviorRules) ? { participantBehaviorRules: moved.participantBehaviorRules } : {}),
+        // An imported thread's session not told yet that it is the main
+        // session: told at its first turn there (ParticipantTurn).
+        ...(moved.importIntroPending === true ? { importIntroPending: true } : {}),
         importedHandoff: handoff.blob.blobHash,
         movedHere: {
           from: placeName(handoff.fromName) ?? "another computer",

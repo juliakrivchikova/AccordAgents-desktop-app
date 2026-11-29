@@ -11,7 +11,7 @@ export class CodexAppServer {
   constructor(
     private readonly cli: Pick<
       CliModules,
-      | "cliRuns" | "codexAppServerNotifications" | "codexRuns" | "sessionLogs" | "warmAgentClose" | "warmAgents"
+      | "cliRuns" | "codexAppServerNotifications" | "codexRuns" | "planUsage" | "sessionLogs" | "warmAgentClose" | "warmAgents"
     >,
     private readonly deps: Pick<CliDependencies, "debugLogs">
   ) {}
@@ -26,7 +26,7 @@ export class CodexAppServer {
     options: CliAgentRunOptions,
     codexExecutable: string
   ): Promise<WarmAgentEntry> {
-    return this.cli.warmAgents.createTrackedWarmAgent(key, () => this.constructCodexAppServerWarmAgent(key, scopeKey, participant, repoPath, diffMode, kind, options, codexExecutable));
+    return this.cli.warmAgents.createTrackedWarmAgent(key, () => this.constructCodexAppServerWarmAgent(key, scopeKey, participant, repoPath, diffMode, kind, options, codexExecutable), options.agentEnvGeneration);
   }
 
   private async constructCodexAppServerWarmAgent(

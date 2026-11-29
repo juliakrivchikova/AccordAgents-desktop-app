@@ -2,6 +2,7 @@ import type { ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePl
 import type { CloudRunRemoteExecutionMode } from "./cloudRuns";
 import type { ChatAgentMode, ChatAgentPermissions, ChatParticipantInput, ChatReasoningEffort } from "./members";
 import type { ChatImageAttachment, ChatImageInput } from "./messages";
+import type { ChatProviderKind } from "./providers";
 import type { RepoFileMention } from "./repositories";
 import type { ChatViewMode } from "./settings";
 import type { ChatSkillMention } from "./skills";
@@ -54,6 +55,9 @@ export interface CompactChatParticipantRequest {
   handle?: string;
   instructions?: string;
   triggeredBy?: "user" | "agent";
+  /** The chat's main session compacted this member
+   *  (`app_chat_compact_participant`); its line says so. */
+  requestedByParticipantId?: string;
   runId?: string;
   threadId?: string;
   parentMessageId?: string;
@@ -72,6 +76,13 @@ export interface RestartChatParticipantRequest {
 }
 
 export interface RenameChatConversationRequest {
+  conversationId: string;
+  title: string;
+}
+
+/** A chat's name as saved: all the window needs back from a rename (the chat
+ *  itself can be megabytes, and the rest comes with the chat's own update). */
+export interface ChatTitleState {
   conversationId: string;
   title: string;
 }
@@ -114,6 +125,10 @@ export interface StartChatAccordRequest {
   conversationId: string;
   facilitatorParticipantId: string;
   targetParticipantIds: string[];
+  /** A chat with a main session: CLIs of its Agents list with no member yet
+   *  (src/shared/accordCandidates.ts), each made a member when the Accord
+   *  starts and asked with the other members. */
+  targetProviderKinds?: ChatProviderKind[];
   subject: string;
 }
 

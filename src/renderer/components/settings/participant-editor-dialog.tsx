@@ -87,7 +87,7 @@ export function ParticipantEditorDialog(props: {
     .map((role) => ({ value: role.id, label: role.archivedAt ? `${displayChatRoleLabel(role)} (deleted)` : displayChatRoleLabel(role) }));
   const hosts = props.settings.cliProviderHosts ?? [];
   const draftHost = chatParticipantHost(draft, hosts);
-  const providerOptions = chatProviderOptions(["codex-cli", "claude-code", "gemini-cli"] as ChatProviderKind[], hosts).map((option) => ({
+  const providerOptions = chatProviderOptions(["codex-cli", "claude-code", "gemini-cli", "grok-cli"] as ChatProviderKind[], hosts).map((option) => ({
     value: option.id,
     label: option.host && !option.host.hasApiKey ? `${option.label} (no API key)` : option.label
   }));
@@ -213,6 +213,7 @@ export function ParticipantEditorDialog(props: {
             {chatProviderSupportsCloudRun(draft.kind) && (
               <ChatParticipantSpecRow label="Run on">
                 <ParticipantRunLocation kind={draft.kind} homeMachineId={draft.homeMachineId} cloudRun={draft.cloudRun} hideLabel
+                  selectClassName="-mx-2 -my-1 h-auto w-full justify-between px-2 py-1 font-medium text-ui-text [&>svg]:size-3.5"
                   unassigned={chatParticipantHomeIsUnassigned(draft)} disabled={saving}
                   onChange={patchDraft} />
               </ChatParticipantSpecRow>

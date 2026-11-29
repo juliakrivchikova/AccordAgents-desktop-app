@@ -1,10 +1,12 @@
-import { cloudRunSelection } from "../../../../shared/cloudRunPreparation";
+import { cloudRunSelection, isCloudCliKind } from "../../../../shared/cloudRunPreparation";
 import { randomUUID } from "node:crypto";
 import { memberSessionMoves, type ChatSessionHandoff } from "../../../../shared/memberSessionMove";
 import type {
   AddChatParticipantRequest, ChatParticipant, ChatParticipantConfig, CliProviderHost, ChatParticipantSession, ChatProviderKind,
-  Conversation, UpdateChatParticipantRuntimeRequest, RemoveChatParticipantRequest
+  Conversation, UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest
 } from "../../../../shared/types";
+import { applySubagentProviderChange, chatSubagentProvidersOf } from "../../../../shared/subagentProviders";
+import { isChatProviderKind } from "../../../../shared/chatProviders";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { cliProviderHostDefaultModel } from "../../../../shared/cliProviderHosts";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
@@ -107,6 +109,29 @@ export class ChatMembers {
     });
   }
 
+  /** A change to the chat's Agents list (its side panel): a CLI taken out or
+   *  back, or its own model and effort. It is for this chat only; the list
+   *  itself is every ready CLI on Settings' values (shared/subagentProviders.ts). */
+  async updateSubagentProviders(request: UpdateChatSubagentProvidersRequest): Promise<UpdateChatSubagentProvidersResult> {
+    if (!isChatProviderKind(request.change?.kind) || !["add", "remove", "set"].includes(request.change.type)) {
+      throw new Error("Invalid agent change.");
+    }
+    const read = (await this.chat.store.readStoredChatStateForRefresh(request.conversationId)).stored;
+    if (!read || read.kind !== "chat") {
+      throw new Error("Chat was not found.");
+    }
+    const conversation: Conversation = { ...read, messages: [], metadata: {} };
+    const subagentProviders = await this.chat.store.withSavedChat(conversation, async () => {
+      const entries = applySubagentProviderChange(chatSubagentProvidersOf(conversation.metadata)?.entries ?? [], request.change);
+      // Not activity: the chat keeps its place in the list (CHAT_LIST_ORDER_METADATA_KEYS).
+      conversation.metadata = { ...conversation.metadata, subagentProviders: { entries } };
+      await this.chat.store.saveConversation(conversation);
+      return { entries };
+    });
+    // Only what changed travels back: a chat's messages can be megabytes.
+    return { conversationId: read.id, subagentProviders };
+  }
+
   async updateParticipantRuntime(request: UpdateChatParticipantRuntimeRequest, moved?: ParticipantMoveApplied): Promise<Conversation | undefined> {
     const read = (await this.chat.store.readStoredChatStateForRefresh(request.conversationId)).stored;
     if (!read || read.kind !== "chat") {
@@ -150,7 +175,7 @@ export class ChatMembers {
       }
       const nextCloudRun = Object.prototype.hasOwnProperty.call(request, "cloudRun")
         ? cloudRunSelection(request.cloudRun) : target.cloudRun;
-      if (nextCloudRun && target.kind !== "codex-cli" && target.kind !== "claude-code") {
+      if (nextCloudRun && !isCloudCliKind(target.kind)) {
         throw new Error("This provider does not support Cloud run.");
       }
       if (!moved && JSON.stringify(nextCloudRun) !== JSON.stringify(target.cloudRun) && chatParticipantHasRun(conversation, target.id)) {

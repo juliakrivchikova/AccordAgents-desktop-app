@@ -1,7 +1,7 @@
 import type { ClaudeToolActivityContext } from "../../cliToolActivity";
 import type { ClaudePermissionMode } from "./permissionModes";
 import type {
-  ClaudeCompactBoundary, ClaudePermissionDenialLayer, ClaudeWarmReply, CliAgentBackgroundTask, CliAgentOutputEvent,
+  ClaudeCompactBoundary, ClaudePermissionDenialLayer, ClaudeWarmReply, CliAgentBackgroundTasksCallback, CliAgentOutputEvent,
   CliAgentReplyOrigin, CliAgentSelfResumedTurn
 } from "../types";
 
@@ -34,6 +34,9 @@ export interface ClaudeWarmProcessState {
    *  live list so its notification can still be named. */
   backgroundTaskLabels: Map<string, string>;
   backgroundTaskOrigins: Map<string, CliAgentReplyOrigin | undefined>;
+  /** When each task was first reported (ISO), foreground ones too, until
+   *  its notification says it ended: "running 3m" in the app. */
+  backgroundTaskStartedAt: Map<string, string>;
   /** Tasks whose notification already arrived; a stale `background_tasks_changed`
    *  ordered after it must not resurrect them. */
   finishedTaskIds: Set<string>;
@@ -46,9 +49,12 @@ export interface ClaudeWarmProcessState {
   sessionId?: string;
   model?: string;
   onSelfResumedTurn?: (turn: CliAgentSelfResumedTurn) => void;
-  onBackgroundTasksChanged?: (tasks: CliAgentBackgroundTask[]) => void;
+  onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
   /** What was last reported through onBackgroundTasksChanged. */
   reportedBackgroundTasks: string;
+  /** Whether the process still runs with environment values members no
+   *  longer get (WarmEnvironment.pending); told with its background tasks. */
+  environmentPending?: () => boolean;
   /** Where the CLI's next `prompt_suggestion` goes: the reply that ended last,
    *  until a step starts (the CLI drops a pending suggestion then, too). */
   promptSuggestionTarget?: (suggestion: string) => void;
@@ -69,6 +75,8 @@ export interface ClaudeWarmProcessState {
   errorOutsideReply?: string;
   /** What it last wrote to stderr since a step began. */
   stderr?: string;
+  /** What the CLI says it can do (`capabilities` of its `system/init`). */
+  capabilities: ReadonlySet<string>;
   /** control_request ids of our own questions to the CLI, and who waits. */
   controlWaiters: Map<string, (response: Record<string, unknown> | undefined) => void>;
   /** What the CLI said about the last compaction of this session, numbered,

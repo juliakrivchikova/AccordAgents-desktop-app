@@ -157,7 +157,8 @@ export class InstallRun {
       // program alone (from Settings → AWS, a recovery or an update) needs no
       // provider: nobody may be there to approve a sign-in, and a provider the
       // User has not signed in must not stop the program from installing.
-      const doctorOptions = { requiredProviderKinds: request.requiredProvider ? [request.requiredProvider] : [], maintenance, profileHome: record.profileHome };
+      const doctorOptions = { requiredProviderKinds: request.requiredProvider ? [request.requiredProvider] : [], signedInByKey: request.signedInByKey,
+        maintenance, profileHome: record.profileHome };
       let report = await this.deps.options.doctor.diagnose(worker, doctorOptions);
       if (!report.ok) {
         // Each doctor frame saves a snapshot, so

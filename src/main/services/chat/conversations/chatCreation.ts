@@ -1,4 +1,4 @@
-import { cloudRunSelection } from "../../../../shared/cloudRunPreparation";
+import { cloudRunSelection, isCloudCliKind } from "../../../../shared/cloudRunPreparation";
 import { applyChatAccessOptionById, inCliOwnMode } from "../../../../shared/chatAccessModes";
 import { newChatMainSessionStart, withNewChatRights } from "../../../../shared/newChatDefaults";
 import {
@@ -116,6 +116,9 @@ export class ChatCreation {
           participantSessions: [],
           warnings: [],
           running: false,
+          // No changes of its own to its Agents list: the chat gives tasks to
+          // every ready CLI, on Settings' model and effort.
+          subagentProviders: { entries: [] },
           // Every new chat opens in the sessions view (the User, 2026-11-22);
           // its header switches it afterwards.
           ...(mainSession ? { mainSessionParticipantId: mainSession.id, chatView: DEFAULT_CHAT_VIEW } : {})
@@ -171,7 +174,7 @@ export class ChatCreation {
         throw new Error(`Duplicate member name: @${handle}.`);
       }
       handles.add(normalized);
-      if (item.kind !== "codex-cli" && item.kind !== "claude-code" && item.kind !== "gemini-cli") {
+      if (item.kind !== "codex-cli" && item.kind !== "claude-code" && item.kind !== "gemini-cli" && item.kind !== "grok-cli") {
         throw new Error("Chat supports local CLI members only.");
       }
       const role = roles.find((candidate) => candidate.id === item.roleConfigId);
@@ -187,7 +190,7 @@ export class ChatCreation {
       if (role.id === MAIN_SESSION_ROLE_ID && options.mainSession !== true) {
         throw new Error(`The "${role.label}" role cannot be given to @${handle}: a chat gives it only to its own session.`);
       }
-      if (item.cloudRun && item.kind !== "codex-cli" && item.kind !== "claude-code") throw new Error("This provider does not support Cloud run.");
+      if (item.cloudRun && !isCloudCliKind(item.kind)) throw new Error("This provider does not support Cloud run.");
       const requestedRuleIds = new Set(normalizeBehaviorRuleIds(item.behaviorRuleIds));
       const behaviorRuleIds = (settings.chatBehaviorRules ?? []).map((rule) => rule.id).filter((id) => requestedRuleIds.has(id));
       const wantsAutoWatch = item.autoWatch === true || (item.autoWatch === undefined && role.participantDefaults?.autoWatch === true);

@@ -8,8 +8,10 @@ import type { ArtifactStore } from "../services/artifactStore";
 import type { ScriptService } from "../services/scripts";
 import type { ScriptHub } from "../services/scriptHub";
 import type { HubClient } from "../services/hubClient";
+import type { PlanUsageLink } from "../services/planUsageLink";
 import type { ServerChatLink } from "../services/serverChatLink";
 import type { MemoryMirror } from "../services/memoryMirror";
+import type { CliMemorySync } from "../services/cliMemorySync";
 import type { HubPhonePublisher } from "../services/hubPhonePublisher";
 import type { HubMemberRulesPublisher } from "../services/hubMemberRules";
 import type { DeviceIdentityService } from "../services/deviceIdentity";
@@ -44,6 +46,7 @@ import type { createFileEditFlusher } from "../services/filePanelWindow";
 import type { WorkspaceFileResolver } from "../services/workspaceFiles";
 import type { SettingsService } from "../services/settings";
 import type { StorageService } from "../services/storage";
+import type { CliImportService } from "../services/cliImport";
 import type { ChatSearchService } from "../services/chatSearch";
 import type { PluginService } from "../services/plugins";
 import type { UserSkillsService } from "../services/userSkills";
@@ -72,6 +75,7 @@ export interface DesktopApp {
   storageService: StorageService;
   debugLogService: DebugLogService;
   chatSearchService: ChatSearchService;
+  cliImportService: CliImportService;
   terminalService: TerminalService;
   quitConfirmation: QuitConfirmation;
   workspaceFileResolver: WorkspaceFileResolver;
@@ -96,6 +100,8 @@ export interface DesktopApp {
   cloudRunDoctorService: CloudRunDoctorService;
   cloudRunSetupSession: CloudRunSetupSession;
   hubClient: HubClient | undefined;
+  /** The plan usage rings: this computer's CLI accounts and the machines' through the server. */
+  planUsageLink: PlanUsageLink;
   hubRosterPublish: Promise<void> | undefined;
   hubRosterAgain: boolean;
   hubRosterRetry: ReturnType<typeof setTimeout> | undefined;
@@ -104,7 +110,10 @@ export interface DesktopApp {
   artifactStore: ArtifactStore;
   artifactService: ArtifactClient;
   memoryMirror: MemoryMirror;
+  cliMemorySync: CliMemorySync;
   serverChatLink: ServerChatLink;
+  /** Members' urgent alerts its server has not taken yet (their cards here). */
+  urgentAlertOutbox?: import("../services/urgentAlertTools").UrgentAlertOutbox;
   serverChatLinkStarted: boolean;
   lastNewChatOptions: import("../../shared/hubProtocol").HubNewChatOptions | undefined;
   hubMemberRulesPublisher: HubMemberRulesPublisher;

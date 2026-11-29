@@ -9,8 +9,10 @@ import { CodexAppServer } from "./codex/codexAppServer";
 import { CodexAppServerNotifications } from "./codex/codexAppServerNotifications";
 import { CodexRuns } from "./codex/codexRuns";
 import { GeminiRuns } from "./gemini/geminiRuns";
+import { GrokRuns } from "./grok/grokRuns";
 import { ModelCatalogs } from "./models/modelCatalogs";
 import { SessionLogs } from "./runs/sessionLogs";
+import { PlanUsage } from "./usage/planUsage";
 import { WarmAgentClose } from "./warm/warmAgentClose";
 import { WarmAgents } from "./warm/warmAgents";
 
@@ -23,6 +25,7 @@ export interface CliModules {
   readonly warmAgents: WarmAgents;
   readonly warmAgentClose: WarmAgentClose;
   readonly geminiRuns: GeminiRuns;
+  readonly grokRuns: GrokRuns;
   readonly codexRuns: CodexRuns;
   readonly codexAppServer: CodexAppServer;
   readonly codexAppServerNotifications: CodexAppServerNotifications;
@@ -30,6 +33,7 @@ export interface CliModules {
   readonly claudeProcess: ClaudeProcess;
   readonly claudeReplyFlow: ClaudeReplyFlow;
   readonly claudeSettings: ClaudeSettings;
+  readonly planUsage: PlanUsage;
 }
 
 /** Builds every part around one registry: parts call each other only once all of them exist. */
@@ -42,6 +46,7 @@ export function createCliModules(deps: CliDependencies): CliModules {
   modules.warmAgents = new WarmAgents(modules, deps);
   modules.warmAgentClose = new WarmAgentClose(modules);
   modules.geminiRuns = new GeminiRuns(modules, deps);
+  modules.grokRuns = new GrokRuns(modules, deps);
   modules.codexRuns = new CodexRuns(modules);
   modules.codexAppServer = new CodexAppServer(modules, deps);
   modules.codexAppServerNotifications = new CodexAppServerNotifications(deps);
@@ -49,5 +54,6 @@ export function createCliModules(deps: CliDependencies): CliModules {
   modules.claudeProcess = new ClaudeProcess(modules);
   modules.claudeReplyFlow = new ClaudeReplyFlow(modules);
   modules.claudeSettings = new ClaudeSettings(modules, deps);
+  modules.planUsage = new PlanUsage(modules, deps);
   return modules;
 }

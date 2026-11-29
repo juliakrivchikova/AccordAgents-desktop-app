@@ -1,15 +1,16 @@
 import type { CloudRunRemoteExecutionMode, RemoteParticipantSessionHandle } from "./cloudRuns";
 import type { ChatProviderKind, CliProviderHostVendor, ProviderKind } from "./providers";
+import type { ChatParticipantImportOrigin } from "./cliImport";
 import type { ChatBehaviorRuleSnapshot, ChatRoleParticipantDefaults, ChatRoleRuntime } from "./roles";
 
-export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start";
+export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact";
 
 export interface ChatStaleRunRecovery {
   runId?: string;
   at: string;
 }
 
-export type AgentContextUsageSource = Extract<ProviderKind, "codex-cli" | "claude-code" | "gemini-cli">;
+export type AgentContextUsageSource = Extract<ProviderKind, "codex-cli" | "claude-code" | "gemini-cli" | "grok-cli">;
 
 export interface AgentContextUsage {
   usedTokens: number;
@@ -119,9 +120,11 @@ export interface ChatParticipant {
   autoWatch?: boolean;
   /** In a chat with a main session, the member that added this one without
    *  a card (the main session delegating, or a member it made adding its
-   *  own): its rights and mode never go above the main session's as they are
-   *  at each turn (docs/main-session.md). Absent for members the User added
-   *  or approved herself. Set once, when the member is added. */
+   *  own), or the main session for an Agents-list CLI an Accord the User
+   *  started added (made as for a delegated task): its rights and mode never
+   *  go above the main session's as they are at each turn
+   *  (docs/main-session.md). Absent for members the User added or approved
+   *  herself. Set once, when the member is added. */
   delegatedByParticipantId?: string;
   /** The short title the main session gave the task it made this member for
    *  (app_chat_delegate_task): its name in the sessions view
@@ -135,6 +138,11 @@ export interface ChatParticipant {
    *  device the main session runs on copies that member's session (which it
    *  holds: a fork never crosses devices) at its first turn. */
   forkOrigin?: ChatParticipantForkOrigin;
+  /** The main session of a chat imported from a CLI thread of the User's own
+   *  (src/shared/types/cliImport.ts): that thread's CLI session, which its
+   *  first turn resumes. Written once, by the computer, when the chat is
+   *  made. */
+  importOrigin?: ChatParticipantImportOrigin;
 }
 
 /** Where a forked main session comes from: a member of another chat. */
@@ -244,6 +252,12 @@ export interface ChatParticipantSession {
   /** Device-local: it moved here with this session, and its next turn tells
    *  it so (memberMovedNote); cleared once a turn of it succeeded. */
   movedHere?: { from: string; to: string; at: string };
+  /** An imported main session not yet told it is one (importOrigin): its
+   *  turns carry the chat's full instructions and its access until a turn of
+   *  it succeeded; meanwhile a session the CLI cannot resume is an error, not
+   *  a clean start (it would run without the imported history). Travels
+   *  with the session when it moves. */
+  importIntroPending?: boolean;
   /** A hash of the member's access (repository, mode, permissions, what an
    *  @handle does) as its CLI session was last told it, in its instructions
    *  or a note: the CLI keeps the instructions a session started with, so a
@@ -252,6 +266,10 @@ export interface ChatParticipantSession {
    *  CLI rebuilt its instructions from the text its process was launched
    *  with, which may be older): its next turn says its access again. */
   instructionsAccessHash?: string;
+  /** Its list of memory notes said that notes come with each message
+   *  (search by meaning picks them): while picks are off it gets the list
+   *  instead. Kept with the session, so a restart does not forget it. */
+  memoryNotesPicked?: boolean;
   updatedAt: string;
 }
 

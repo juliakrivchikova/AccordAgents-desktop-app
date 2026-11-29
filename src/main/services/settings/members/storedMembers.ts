@@ -28,7 +28,7 @@ export function normalizeParticipantConfigs(
       const handle = typeof participant.handle === "string" ? participant.handle.trim().replace(/^@/, "") : "";
       const normalized = handle.toLowerCase();
       const kind = participant.kind as ChatProviderKind;
-      if (!CHAT_HANDLE_PATTERN.test(handle) || seenHandles.has(normalized) || (kind !== "codex-cli" && kind !== "claude-code" && kind !== "gemini-cli")) {
+      if (!CHAT_HANDLE_PATTERN.test(handle) || seenHandles.has(normalized) || (kind !== "codex-cli" && kind !== "claude-code" && kind !== "gemini-cli" && kind !== "grok-cli")) {
         return false;
       }
       seenHandles.add(normalized);
@@ -127,14 +127,14 @@ function normalizeSeedRecords(value: unknown): Partial<Record<ChatProviderKind, 
 }
 
 export function genericSeedParticipant(kind: ChatProviderKind, participants: ChatParticipantConfig[], now: string): ChatParticipantConfig {
-  const baseHandle = kind === "codex-cli" ? "codex" : kind === "gemini-cli" ? "gemini" : "claude";
+  const baseHandle = kind === "codex-cli" ? "codex" : kind === "gemini-cli" ? "gemini" : kind === "grok-cli" ? "grok" : "claude";
   return {
     id: randomUUID(),
     handle: uniqueParticipantConfigHandle(baseHandle, participants),
     roleConfigId: GENERIC_PARTICIPANT_ROLE_ID,
     behaviorRuleIds: [],
     kind,
-    avatarId: kind === "codex-cli" ? "codex-logo" : kind === "gemini-cli" ? "gemini-logo" : "claude-logo",
+    avatarId: kind === "codex-cli" ? "codex-logo" : kind === "gemini-cli" ? "gemini-logo" : kind === "grok-cli" ? "grok-logo" : "claude-logo",
     agentMode: "default",
     // A chat with a project gives it repoRead (seededParticipantInputs).
     permissions: newChatMemberPermissions(false),

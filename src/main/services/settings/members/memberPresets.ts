@@ -42,7 +42,7 @@ export class MemberPresets {
     }
     const requestedRuleIds = new Set(normalizeBehaviorRuleIds(update.behaviorRuleIds));
     const behaviorRuleIds = (stored.chatBehaviorRules ?? []).map((rule) => rule.id).filter((id) => requestedRuleIds.has(id));
-    if (update.kind !== "codex-cli" && update.kind !== "claude-code" && update.kind !== "gemini-cli") {
+    if (update.kind !== "codex-cli" && update.kind !== "claude-code" && update.kind !== "gemini-cli" && update.kind !== "grok-cli") {
       throw new Error("Chat supports local CLI members only.");
     }
 

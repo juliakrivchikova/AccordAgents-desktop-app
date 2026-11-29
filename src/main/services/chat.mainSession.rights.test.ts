@@ -7,9 +7,11 @@ import { accordLaunchCardForMessage } from "../../shared/accordLaunchCard";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { applyChatAccessOptionById, selectedChatAccessOption } from "../../shared/chatAccessModes";
 import { buildGeminiExecInvocation } from "./geminiExec";
+import { wireArtifactToolHandler } from "../appToolWiring";
+import { APP_ARTIFACT_CREATE_TOOL } from "../../shared/appMcpToolContracts";
 import type { ChatAgentPermissions, ChatMessage, ChatParticipant, ChatProviderKind, Conversation } from "../../shared/types";
 import {
-  childActor, clone, delegatedManager, delegationBatches, GENERIC_ROLE, MAIN_ROLE, mainActor, mainSession, mainSessionChat,
+  accordSkills, childActor, clone, delegatedManager, delegationBatches, GENERIC_ROLE, MAIN_ROLE, mainActor, mainSession, mainSessionChat,
   member, NOW, participantsOf, permissions, sessionRecord, testService, waitFor
 } from "./chat/test/mainSessionFixtures";
 
@@ -30,6 +32,22 @@ test("delegate and start-Accord tools reach only the chat's own main session, wh
   // A chat without a main session gives them to nobody.
   const plain = { ...conversation, metadata: { participants: [main, impostor] } } as Conversation;
   assert.equal(appToolCapabilitiesForRun(plain, main, sessionRecord(main, "s"), normalizeChatAgentPermissions(main.permissions)).includes("participants.delegate"), false);
+});
+
+test("with Any agent can start an Accord on, every member gets the start-Accord tool, in any chat; delegating stays the main session's", () => {
+  const main = mainSession();
+  const worker = member("worker-id", "worker");
+  const conversation = mainSessionChat([main, worker]);
+  testService({ conversation });
+  const forWorker = (chat: Conversation, on: boolean) =>
+    appToolCapabilitiesForRun(chat, worker, sessionRecord(worker, "s", GENERIC_ROLE), normalizeChatAgentPermissions(worker.permissions), on);
+  assert.equal(forWorker(conversation, false).includes("accord.start"), false, "off: as before");
+  assert.ok(forWorker(conversation, true).includes("accord.start"));
+  assert.equal(forWorker(conversation, true).includes("participants.delegate"), false);
+  const plain = { ...conversation, metadata: { participants: [main, worker] } } as Conversation;
+  assert.ok(forWorker(plain, true).includes("accord.start"), "a chat without a main session too");
+  assert.ok(appToolCapabilitiesForRun(conversation, main, sessionRecord(main, "s"), normalizeChatAgentPermissions(main.permissions), false).includes("accord.start"),
+    "the main session keeps it with the switch off");
 });
 
 // --- delegation ----------------------------------------------------------------
@@ -237,7 +255,7 @@ test("members of a main-session chat ask the main session, not User, and do not 
   const workerInstructions = chatParts(internals).memberSessions.sessionInstructions(conversation, worker, sessionRecord(worker, "s", GENERIC_ROLE), access, "/tmp/accordagents-history") as string;
   assert.match(workerInstructions, /ask @main with `app_chat_request_participants` instead of asking User/);
   assert.match(workerInstructions, /Do not write a `User choice:` block unless @main asked you to put a question to User\./);
-  assert.match(workerInstructions, /Do not start an Accord; when one is needed, ask @main\./);
+  assert.match(workerInstructions, /Start an Accord only with `app_chat_start_accord`; when you do not have that tool and one is needed, ask @main\./);
   assert.match(workerInstructions, /"target": "main"/);
   assert.doesNotMatch(workerInstructions, /Ask User directly/);
 
@@ -248,19 +266,6 @@ test("members of a main-session chat ask the main session, not User, and do not 
 });
 
 // --- Accord --------------------------------------------------------------------
-
-function accordSkills() {
-  const variant = (kind: ChatProviderKind) => ({ providerKind: kind, scope: "personal", rootKind: "personal", sourceKey: "src", frontmatterName: "accord", contentHash: "hash", capabilityState: "invocable" });
-  const skill = {
-    skillId: "skill-1", displayName: "/accord", frontmatterName: "accord", description: "Accord", contentHash: "hash", capabilityState: "invocable",
-    variants: [variant("claude-code"), variant("codex-cli")]
-  };
-  return {
-    async search() { return { skills: [skill] }; },
-    async validateMentionForParticipant(mention: unknown) { return { ok: true, mention }; },
-    async resolveInvocableSkillsForParticipant() { return [{ name: "accord", dir: "/tmp/accord-skill" }]; }
-  };
-}
 
 test("the main session's Accord is launched as its own message and read as an Accord card", async () => {
   const main = mainSession();
@@ -301,6 +306,165 @@ test("only the main session starts an Accord through the tool", async () => {
   assert.equal(storage.current.messages.length, 1);
 });
 
+test("with Any agent can start an Accord on, another member starts one through the tool, as its own message, its facilitator's leave held to its own; off, it is refused again", async () => {
+  const main = mainSession();
+  const worker = member("worker-id", "worker", { permissions: permissions({ requestParticipants: "ask" }) });
+  const lead = member("lead-id", "lead", { permissions: permissions({ requestParticipants: "deny" }) });
+  const settings: Record<string, unknown> = { newChatDefaults: { compactWithoutAsking: true, accordFromAnySession: true } };
+  const { service, storage, runs } = testService({ conversation: mainSessionChat([main, worker, lead]), userSkills: accordSkills(), settings: settings as never });
+  const workerActor = (patch: Record<string, unknown> = {}) => mainActor(["participants.request", "accord.start"], { participantId: worker.id, ...patch });
+
+  const own = await service.startAccordFromTool(workerActor(), { targets: ["main"], subject: "Pick the queue." });
+  assert.equal(own.ok, true, JSON.stringify(own));
+  assert.equal(own.facilitator, "@worker", "it leads it by default");
+  assert.match(String(own.next), /end this turn/);
+  const launch = storage.current.messages.find((message: ChatMessage) => message.id === own.launchMessageId)!;
+  assert.deepEqual([launch.role, launch.participantId, launch.metadata?.accordLaunchByMainSession], ["participant", worker.id, true]);
+  assert.deepEqual(accordLaunchCardForMessage(launch), { facilitator: "worker", members: ["main"], subject: "Pick the queue." });
+  await waitFor(() => runs.some((run) => run.participant.id === worker.id && run.prompt.includes("/accord")));
+
+  const named = await service.startAccordFromTool(workerActor(), { targets: ["main"], subject: "Agree on it.", facilitator: "lead" });
+  assert.equal(named.ok, true, JSON.stringify(named));
+  const leadAfter = participantsOf(storage.current).find((participant) => participant.id === lead.id)!;
+  assert.equal(normalizeChatAgentPermissions(leadAfter.permissions).requestParticipants, "ask", "never more than the worker may ask itself");
+
+  assert.match(String(storage.current.messages.find((message: ChatMessage) => message.id === named.launchMessageId)?.content),
+    /left your requests to members to the user's approval/, "the launch tells the facilitator what it may do");
+
+  // Turned off while its turn still has the tool: refused, nothing written.
+  settings.newChatDefaults = { compactWithoutAsking: true };
+  const count = storage.current.messages.length;
+  const refused = await service.startAccordFromTool(workerActor(), { targets: ["main"], subject: "Again." });
+  assert.deepEqual([refused.ok, refused.code], [false, "not_main_session"]);
+  assert.equal(storage.current.messages.length, count);
+  // The main session still starts one.
+  assert.equal((await service.startAccordFromTool(mainActor(), { targets: ["worker"], subject: "Main's own." })).ok, true);
+});
+
+test("a member the main session added gives its facilitator no more than the main session may now", async () => {
+  const main = mainSession("claude-code", { permissions: permissions({ requestParticipants: "ask" }) });
+  const worker = member("worker-id", "worker", { delegatedByParticipantId: main.id, permissions: permissions({ requestParticipants: "allow" }) });
+  const lead = member("lead-id", "lead", { permissions: permissions({ requestParticipants: "deny" }) });
+  const settings = { newChatDefaults: { compactWithoutAsking: true, accordFromAnySession: true } };
+  const { service, storage } = testService({ conversation: mainSessionChat([main, worker, lead]), userSkills: accordSkills(), settings: settings as never });
+  const result = await service.startAccordFromTool(mainActor(["accord.start"], { participantId: worker.id }), { targets: ["main"], subject: "X", facilitator: "lead" });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const leadAfter = participantsOf(storage.current).find((participant) => participant.id === lead.id)!;
+  assert.equal(normalizeChatAgentPermissions(leadAfter.permissions).requestParticipants, "ask", "its stored allow is held to the main session's ask");
+});
+
+test("the Chat Assistant gets no start-Accord tool from the switch", () => {
+  const main = mainSession();
+  const assistant = { ...member("assistant-id", "assistant"), roleConfigId: "administrator" };
+  const conversation = mainSessionChat([main, assistant]);
+  testService({ conversation });
+  const session = { ...sessionRecord(assistant, "s", GENERIC_ROLE), roleConfigId: "administrator" };
+  assert.equal(appToolCapabilitiesForRun(conversation, assistant, session, normalizeChatAgentPermissions(assistant.permissions), true).includes("accord.start"), false);
+});
+
+test("with Any agent can start an Accord on, any member's ad hoc draft collection is refused as the main session's is; off, it is not", async () => {
+  const main = mainSession();
+  const worker = member("worker-id", "worker");
+  const settings: Record<string, unknown> = { newChatDefaults: { compactWithoutAsking: true, accordFromAnySession: true } };
+  const { service } = testService({ conversation: mainSessionChat([main, worker]), userSkills: accordSkills(), settings: settings as never });
+  let handler: ((actor: unknown, toolName: string, request: unknown) => Promise<any>) | undefined;
+  wireArtifactToolHandler({ setArtifactToolHandler: (next: typeof handler) => { handler = next; } } as never, service,
+    async () => ({ ok: true, value: {} }));
+  const collection = { initialState: "collecting_drafts", name: "Pick the queue", operationId: "accord:y:create" };
+  const workerActor = mainActor(["participants.request", "accord.start"], { participantId: worker.id });
+  const adHoc = await handler!(workerActor, APP_ARTIFACT_CREATE_TOOL, collection);
+  assert.equal(adHoc.ok, false);
+  assert.equal(adHoc.error.code, "accord_not_launched");
+  assert.match(adHoc.error.message, /app_chat_start_accord/);
+  // A member without the tool (its turn began with the switch off) is not held to it.
+  assert.equal((await handler!(mainActor(["participants.request"], { participantId: worker.id }), APP_ARTIFACT_CREATE_TOOL, collection)).ok, true);
+  settings.newChatDefaults = { compactWithoutAsking: true };
+  assert.equal((await handler!(workerActor, APP_ARTIFACT_CREATE_TOOL, collection)).ok, true, "off: as before");
+});
+
+test("the main session's Accord always has its card: a draft collection is filed under the launch it runs for, and one with no launch at all is refused", async () => {
+  const main = mainSession();
+  const worker = member("worker-id", "worker");
+  const { service, storage } = testService({ conversation: mainSessionChat([main, worker]), userSkills: accordSkills() });
+  const dispatched: Array<{ member: string; origin?: string }> = [];
+  let handler: ((actor: unknown, toolName: string, request: unknown) => Promise<any>) | undefined;
+  wireArtifactToolHandler({ setArtifactToolHandler: (next: typeof handler) => { handler = next; } } as never, service,
+    async (member, _conversationId, _toolName, _request, context) => {
+      dispatched.push({ member, ...(context?.originMessageId ? { origin: context.originMessageId } : {}) });
+      return { ok: true, value: {} };
+    });
+  const collection = { initialState: "collecting_drafts", name: "Pick the database", operationId: "accord:x:create" };
+  const create = async (actor: unknown) => {
+    dispatched.length = 0;
+    const result = await handler!(actor, APP_ARTIFACT_CREATE_TOOL, collection);
+    return { result, origin: dispatched[0]?.origin, reached: dispatched.length > 0 };
+  };
+
+  // Run by itself in the turn of User's message (the accord skill straight
+  // away), with no launch in the chat: refused before anything is made,
+  // pointing at app_chat_start_accord.
+  const adHoc = await create(mainActor());
+  assert.equal(adHoc.result.ok, false);
+  assert.equal(adHoc.result.error.code, "accord_not_launched");
+  assert.match(adHoc.result.error.message, /app_chat_start_accord/);
+  assert.equal(adHoc.reached, false, "nothing reached the documents");
+
+  // A plain document, another member's collection, or a main session that
+  // cannot start an Accord with the tool, is not held to it.
+  assert.equal((await handler!(mainActor(), APP_ARTIFACT_CREATE_TOOL, { name: "Notes", content: "Text" })).ok, true);
+  const workerOwn = await create(mainActor(["participants.request"], { participantId: worker.id }));
+  assert.deepEqual([workerOwn.result.ok, workerOwn.origin], [true, undefined]);
+  const noStartTool = await create(mainActor(["participants.request"]));
+  assert.deepEqual([noStartTool.result.ok, noStartTool.origin], [true, undefined]);
+
+  // Started with the tool, as User's button does: the main session leads it
+  // and is told to end the turn.
+  const started = await service.startAccordFromTool(mainActor(), { targets: ["worker"], subject: "Pick the database." });
+  assert.equal(started.ok, true, JSON.stringify(started));
+  assert.match(String(started.next), /end this turn/);
+  const launchId = String(started.launchMessageId);
+  assert.ok(storage.current.messages.some((message: ChatMessage) => message.id === launchId && accordLaunchCardForMessage(message)));
+  // Its collection is filed under the launch: in the turn the launch starts,
+  // in a later turn of the launch's thread, and in a turn whose trigger is
+  // another message -- the one that called the tool, her message that joined
+  // the running step, a "go on" after the launch's turn was stopped -- as long
+  // as the launch is the chat's newest, open and without a document.
+  for (const patch of [
+    { triggerMessageId: launchId, triggerThreadId: launchId },
+    { triggerMessageId: "auto-resume", triggerThreadId: launchId },
+    {},
+    { triggerMessageId: "user-joined", triggerThreadId: "user-joined" }
+  ]) {
+    const filed = await create(mainActor(undefined, patch));
+    assert.deepEqual([filed.result.ok, filed.origin], [true, launchId], JSON.stringify(patch));
+  }
+
+  // Once a document is filed under it, a collection outside its turns is not
+  // reached back for: with no other launch, it is refused again.
+  await service.postArtifactChatNote(storage.current.id, "e1", "@main created draft collection [Pick](#artifact:a1) · Drafts 0/2", { originMessageId: launchId });
+  assert.equal((await create(mainActor())).result.error?.code, "accord_not_launched");
+  assert.equal((await create(mainActor(undefined, { triggerMessageId: launchId, triggerThreadId: launchId }))).origin, launchId,
+    "its own turns still file under it");
+
+  // A newer launch another member leads hides it; a folded one is not open.
+  const named = await service.startAccordFromTool(mainActor(), { targets: ["main"], subject: "Other.", facilitator: "worker" });
+  assert.equal(named.ok, true, JSON.stringify(named));
+  assert.equal(named.next, undefined, "a facilitator it names is told nothing of the kind");
+  assert.equal((await create(mainActor())).result.error?.code, "accord_not_launched", "the newest launch is the worker's");
+  const workerLeads = await create(mainActor(["participants.request"], { participantId: worker.id }));
+  assert.equal(workerLeads.origin, String(named.launchMessageId), "the worker's collection files under the launch it leads");
+  await service.closeAccordCard({ conversationId: storage.current.id, launchMessageId: String(named.launchMessageId) });
+  assert.equal((await create(mainActor(["participants.request"], { participantId: worker.id }))).origin, undefined, "a folded launch is not open");
+
+  // A turn whose trigger cannot be read files the collection under nothing,
+  // as before, rather than refusing it for a reason that is not the member's.
+  const lookup = storage.conversationMessageById;
+  storage.conversationMessageById = async () => { throw new Error("sqlite busy"); };
+  const unread = await create(mainActor(undefined, { triggerMessageId: "paged-out", triggerThreadId: "paged-out" }));
+  storage.conversationMessageById = lookup;
+  assert.deepEqual([unread.result.ok, unread.origin], [true, undefined]);
+});
+
 test("in a main-session chat shown the classic way another member's '@x /accord' reply starts nothing; the main session's still does", async () => {
   const main = mainSession("codex-cli", { model: undefined });
   const worker = member("worker-id", "worker", { permissions: permissions({ requestParticipants: "allow" }) });
@@ -317,7 +481,7 @@ test("in a main-session chat shown the classic way another member's '@x /accord'
   await chatParts(service).inferredRequests.createImplicitParticipantRequestApproval(conversation, worker, [fromWorker]);
   assert.equal(conversation.messages.some((message) => message.metadata?.participantRequest), false, "no request, no Accord");
   assert.equal(normalizeChatAgentPermissions(participantsOf(conversation).find((item) => item.id === other.id)!.permissions).requestParticipants, "ask");
-  assert.ok((conversation.metadata.warnings as string[]).some((warning) => warning.includes("only this chat's own session starts one")));
+  assert.ok((conversation.metadata.warnings as string[]).some((warning) => warning.includes('"/accord" in a reply starts no Accord in this chat')));
 
   const fromMain: ChatMessage = {
     id: "main-reply", role: "participant", participantId: main.id, participantLabel: "@main",

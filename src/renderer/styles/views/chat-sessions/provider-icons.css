@@ -1,6 +1,7 @@
 .chat-provider-icon.is-chip svg,
 .chat-provider-icon.is-chip .provider-mark-claude,
-.chat-provider-icon.is-chip .provider-mark-antigravity {
+.chat-provider-icon.is-chip .provider-mark-antigravity,
+.chat-provider-icon.is-chip .provider-mark-grok {
   width: 11px;
   height: 11px;
 }
@@ -13,7 +14,8 @@
 
 .chat-provider-icon.is-mini svg,
 .chat-provider-icon.is-mini .provider-mark-claude,
-.chat-provider-icon.is-mini .provider-mark-antigravity {
+.chat-provider-icon.is-mini .provider-mark-antigravity,
+.chat-provider-icon.is-mini .provider-mark-grok {
   width: 16px;
   height: 16px;
 }
@@ -26,7 +28,8 @@
 
 .chat-provider-icon.is-large svg,
 .chat-provider-icon.is-large .provider-mark-claude,
-.chat-provider-icon.is-large .provider-mark-antigravity {
+.chat-provider-icon.is-large .provider-mark-antigravity,
+.chat-provider-icon.is-large .provider-mark-grok {
   width: 18px;
   height: 18px;
 }
@@ -37,6 +40,14 @@
 
 .chat-provider-icon .provider-mark-antigravity {
   background: url("../../../assets/antigravity-logo.png") center / contain no-repeat;
+}
+
+/* Grok's mark takes the text's color, so it reads on light and dark tiles. */
+.chat-provider-icon .provider-mark-grok {
+  color: var(--app-text-strong);
+  background: currentColor;
+  -webkit-mask: url("../../../assets/grok-logo.png") center / contain no-repeat;
+  mask: url("../../../assets/grok-logo.png") center / contain no-repeat;
 }
 
 /* The bare glyph (the sessions view, T3 Code's way): no tile, no rounded
@@ -56,7 +67,8 @@
 
 .chat-provider-icon.is-bare svg,
 .chat-provider-icon.is-bare .provider-mark-claude,
-.chat-provider-icon.is-bare .provider-mark-antigravity {
+.chat-provider-icon.is-bare .provider-mark-antigravity,
+.chat-provider-icon.is-bare .provider-mark-grok {
   width: 100%;
   height: 100%;
 }
@@ -80,6 +92,29 @@
   background: var(--brand-anthropic);
   -webkit-mask: url("../../../assets/claude-avatar.png") center / contain no-repeat;
   mask: url("../../../assets/claude-avatar.png") center / contain no-repeat;
+}
+
+/* The glyph in one color, the muted text's (the chat list: only the open
+   chat's row keeps the provider's own colors, the User, 2026-11-26). */
+.chat-provider-icon.is-bare.is-mono {
+  color: var(--ui-text-3);
+  --provider-setup-codex-gradient-top: currentColor;
+  --provider-setup-codex-gradient-mid: currentColor;
+  --provider-setup-codex-gradient-bottom: currentColor;
+}
+
+.chat-provider-icon.is-bare.is-mono .provider-mark-claude {
+  background: currentColor;
+}
+
+.chat-provider-icon.is-bare.is-mono .provider-mark-antigravity {
+  background: currentColor;
+  -webkit-mask: url("../../../assets/antigravity-logo.png") center / contain no-repeat;
+  mask: url("../../../assets/antigravity-logo.png") center / contain no-repeat;
+}
+
+.chat-provider-icon.is-bare.is-mono .provider-mark-grok {
+  color: inherit;
 }
 
 /* Task status (task cards, members panel) */
@@ -138,14 +173,6 @@
   .chat-work-status-dot {
     animation: none !important;
   }
-}
-
-/* Task cards */
-
-.chat-members-row-elapsed {
-  color: var(--app-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
 }
 
 /* A member's open choice card */
