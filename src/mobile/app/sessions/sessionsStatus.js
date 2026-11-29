@@ -117,9 +117,9 @@ export function providerLogoElement(kind, className, options) {
     path.setAttribute("d", CODEX_MARK_PATH);
     svg.append(defs, path);
     tile.append(svg);
-  } else if (kind === "claude-code" || kind === "gemini-cli") {
+  } else if (kind === "claude-code" || kind === "gemini-cli" || kind === "grok-cli") {
     const mark = document.createElement("span");
-    mark.className = "provider-logo-mark " + (kind === "claude-code" ? "is-claude" : "is-antigravity");
+    mark.className = "provider-logo-mark " + (kind === "claude-code" ? "is-claude" : kind === "grok-cli" ? "is-grok" : "is-antigravity");
     mark.setAttribute("aria-hidden", "true");
     tile.append(mark);
   }

@@ -51,6 +51,7 @@ const providerTarget = path.join(assetTarget, "providers");
 await mkdir(providerTarget, { recursive: true });
 await cp(path.join(rendererAssets, "claude-avatar.png"), path.join(providerTarget, "claude.png"));
 await cp(path.join(rendererAssets, "antigravity-logo.png"), path.join(providerTarget, "antigravity.png"));
+await cp(path.join(rendererAssets, "grok-logo.png"), path.join(providerTarget, "grok.png"));
 // Every built-in avatar the desktop can show, copied under its catalog id so
 // the phone resolves `assetId` -> file without a list of its own. The catalog
 // is read from the same module the desktop ships, bundled as ESM in memory:

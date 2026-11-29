@@ -87,7 +87,7 @@ export function ParticipantEditorDialog(props: {
     .map((role) => ({ value: role.id, label: role.archivedAt ? `${displayChatRoleLabel(role)} (deleted)` : displayChatRoleLabel(role) }));
   const hosts = props.settings.cliProviderHosts ?? [];
   const draftHost = chatParticipantHost(draft, hosts);
-  const providerOptions = chatProviderOptions(["codex-cli", "claude-code", "gemini-cli"] as ChatProviderKind[], hosts).map((option) => ({
+  const providerOptions = chatProviderOptions(["codex-cli", "claude-code", "gemini-cli", "grok-cli"] as ChatProviderKind[], hosts).map((option) => ({
     value: option.id,
     label: option.host && !option.host.hasApiKey ? `${option.label} (no API key)` : option.label
   }));

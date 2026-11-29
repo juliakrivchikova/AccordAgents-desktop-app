@@ -442,9 +442,9 @@ function pluginAction(plugin: PluginCatalogItem): { button: string; label: strin
 }
 
 function providerLabel(providerKind: ChatProviderKind): string {
-  return providerKind === "codex-cli" ? "Codex" : providerKind === "gemini-cli" ? "Gemini" : "Claude";
+  return providerKind === "codex-cli" ? "Codex" : providerKind === "gemini-cli" ? "Gemini" : providerKind === "grok-cli" ? "Grok" : "Claude";
 }
 
 function providerClass(providerKind: ChatProviderKind): string {
-  return providerKind === "codex-cli" ? "is-codex" : providerKind === "gemini-cli" ? "is-gemini" : "is-claude";
+  return providerKind === "codex-cli" ? "is-codex" : providerKind === "gemini-cli" ? "is-gemini" : providerKind === "grok-cli" ? "is-grok" : "is-claude";
 }

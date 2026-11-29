@@ -194,7 +194,7 @@ test("the members panel lists the chat's latest Accord first, as a row that open
 
 /** Detection as the app reports it: these CLIs ready, the others not installed. */
 function agentsReady(ready: string[]): SubagentProvidersActions["agents"] {
-  return ["codex-cli", "claude-code", "gemini-cli"].map((kind) => (ready.includes(kind)
+  return ["codex-cli", "claude-code", "gemini-cli", "grok-cli"].map((kind) => (ready.includes(kind)
     ? { kind, label: kind, installed: true, detection: "detected", runnable: "ready", authentication: "ready" }
     : { kind, label: kind, installed: false, detection: "not-detected" })) as unknown as SubagentProvidersActions["agents"];
 }

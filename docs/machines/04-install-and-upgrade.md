@@ -37,7 +37,7 @@ section can show verbatim:
 
 | Phase | What happens |
 |---|---|
-| `preflight` | `CloudRunDoctorService` checks and, if needed, repairs the machine: Node, git, `sqlite3`, the Codex sandbox kernel setting, and **the provider sign-in, performed on the machine**. `authUrl`/`authCode` on the snapshot are the device-auth handoff. |
+| `preflight` | `CloudRunDoctorService` checks and, if needed, repairs the machine: Node, git, `sqlite3`, the Codex sandbox kernel setting, the provider's CLI (Codex and Claude Code through npm, Grok through its own installer `x.ai/cli/install.sh` into `~/.grok/bin` of the machine profile, which needs no sudo), and **the provider sign-in, performed on the machine** (`codex login --device-auth`, Claude Code's `/login`, `grok login --device-auth`). `authUrl`/`authCode` on the snapshot are the device-auth handoff. |
 | `bundle` | The local `dist/machine` bundle is read and fingerprinted. |
 | `transfer` | The bundle is copied into `releases/<version>-<digest>` beside whatever is already there. |
 | `dependencies` | `npm ci --omit=dev` inside that release. |

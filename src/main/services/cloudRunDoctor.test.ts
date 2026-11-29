@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import test, { type TestContext } from "node:test";
-import { CloudRunDoctorService, codexAuthProbeShell, enabledCloudProviders } from "./cloudRunDoctor";
+import { CloudRunDoctorService, codexAuthProbeShell, enabledCloudProviders, grokProbeShell, providersSignedInByKey } from "./cloudRunDoctor";
 import { shellQuotePosix } from "./cloudRunWorkers";
 import type { CloudRunSshExecRequest } from "./cloudRunDoctor";
 import { isTransientSshError, runWithSshRetries } from "./sshRetry";
@@ -503,10 +503,152 @@ test("a sign-in offered to nobody is not started, and a missing one only warns",
   assert.equal(report.ok, true);
   assert.equal(commands.some((command) => command.includes("login --device-auth") || command.includes('["auth", "login"]')), false);
   const diagnosis = await service.diagnose(WORKER, { requiredProviderKinds: ["codex-cli", "claude-code"], signIn: "optional" });
-  assert.deepEqual(diagnosis.checks.filter((check) => check.id.endsWith("-auth")).map((check) => check.status), ["warn", "warn"]);
+  assert.deepEqual(Object.fromEntries(diagnosis.checks.filter((check) => check.id.endsWith("-auth")).map((check) => [check.id, check.status])),
+    { "codex-auth": "warn", "claude-auth": "warn" });
   // Required as before when sign-in is not optional.
   const required = await service.diagnose(WORKER, { requiredProviderKinds: ["codex-cli"] });
   assert.equal(required.checks.find((check) => check.id === "codex-auth")?.status, "fail");
+});
+
+// What `grok login --device-auth` prints (grok 1.0.92), the colours included.
+const GROK_DEVICE_AUTH_OUTPUT = [
+  "", "To sign in, open this URL in your browser:", "", "  https://accounts.x.ai/oauth2/device?user_code=TJ2T-424G", "",
+  "Confirm this code in your browser:", "", "  TJ2T-424G", "",
+  "\u001b[90mOnly continue with a code you requested. Don't share it with anyone.\u001b[0m", "", "Waiting for authorization..."
+].join("\n");
+
+test("a Grok member's machine gets grok from its own installer, without sudo, and signs in with grok login --device-auth", async () => {
+  let probes = 0;
+  const progress: Array<{ stage: string; message: string; authUrl?: string; authCode?: string; authProvider?: string }> = [];
+  let opened: string | undefined;
+  const { service, commands } = doctorWith(async (request) => {
+    if (request.command.includes("have rsync")) {
+      probes += 1;
+      return probes === 1
+        ? NOT_SIGNED_IN.replace("sudo=ok", "sudo=missing") + "\ngrok=missing\ngrok-auth=missing"
+        : NOT_SIGNED_IN + "\ngrok=ok\ngrok-auth=ok";
+    }
+    if (request.command.includes("login --device-auth")) {
+      assert.equal(request.keepAlive, "none");
+      request.onStdout?.(GROK_DEVICE_AUTH_OUTPUT);
+      return "";
+    }
+    return "";
+  }, { openExternal: (url: string) => { opened = url; } });
+  const report = await service.setup(WORKER, (event) => { progress.push(event); }, { requiredProviderKind: "grok-cli" });
+  const install = commands.find((command) => command.includes("x.ai/cli/install.sh"));
+  assert.ok(install, commands.join("\n"));
+  assert.doesNotMatch(install, /sudo/, "Grok's installer runs as the machine's user, into its profile's ~/.grok/bin");
+  assert.match(install, /curl -fsSL -o "\$tmp" https:\/\/x\.ai\/cli\/install\.sh && bash "\$tmp"/);
+  const login = commands.find((command) => command.includes("login --device-auth"));
+  assert.ok(login);
+  assert.match(login, /grok_bin="\$\(command -v grok/);
+  assert.match(login, /\$HOME\/\.grok\/bin\/grok/);
+  assert.match(login, /exec timeout -k 5 \d+ env ACCORDAGENTS_LOGIN=\S+ GROK_DISABLE_AUTOUPDATER=1 "\$grok_bin" login --device-auth < \/dev\/null 2>&1/);
+  assert.doesNotMatch(commands.join("\n"), /npm install -g/, "Codex and Claude Code are not installed for a Grok member");
+  const challenge = progress.find((event) => event.authUrl);
+  assert.equal(challenge?.stage, "grok-auth");
+  assert.equal(challenge?.authProvider, "grok-cli");
+  assert.equal(challenge?.authUrl, "https://accounts.x.ai/oauth2/device?user_code=TJ2T-424G");
+  assert.equal(challenge?.authCode, "TJ2T-424G");
+  assert.equal(challenge?.message, "Approve the Grok sign-in with the device code.");
+  assert.equal(opened, "https://accounts.x.ai/oauth2/device?user_code=TJ2T-424G");
+  assert.ok(progress.some((event) => event.stage === "grok" && event.message === "Installing the Grok CLI…"));
+  assert.ok(progress.some((event) => event.stage === "grok-auth" && event.message === "Grok sign-in completed."));
+  assert.equal(report.ok, true);
+  assert.equal(report.checks.find((check) => check.id === "grok-auth")?.status, "pass");
+});
+
+test("a Grok sign-in the User skips is ended on the machine and says so", async () => {
+  const seen: string[] = [];
+  const { service, commands } = doctorWith(async (request) => {
+    if (request.command.includes("have rsync")) return NOT_SIGNED_IN + "\ngrok=ok\ngrok-auth=missing";
+    if (request.command.includes("login --device-auth")) return new Promise((_resolve, reject) => {
+      request.onStdout?.(GROK_DEVICE_AUTH_OUTPUT);
+      request.signal?.addEventListener("abort", () => reject(new Error("cancelled")));
+    });
+    return "";
+  });
+  await service.setup(WORKER, (event) => {
+    seen.push(event.message);
+    if (event.authCode) service.cancelAuth(event.authRequestId ?? "");
+  }, { requiredProviderKinds: ["grok-cli"], signIn: "optional", offerSignIn: ["grok-cli"] });
+  assert.ok(seen.includes("Grok sign-in skipped."), seen.join(" | "));
+  assert.ok(commands.some((command) => /pkill -TERM -f '\[A\]CCORDAGENTS_LOGIN=/.test(command)), "the login left on the machine is ended by its marker");
+});
+
+test("Grok is checked only where a Grok member needs it, beside the other checks", async () => {
+  const { service, commands } = doctorWith(async () => FULLY_PROVISIONED);
+  const plain = await service.diagnose(WORKER);
+  assert.equal(plain.ok, true, "a worker for Codex members does not need grok");
+  assert.equal(plain.checks.some((check) => check.id === "grok" || check.id === "grok-auth"), false);
+  assert.doesNotMatch(commands.at(-1) ?? "", /grok/, "nor asks x.ai anything");
+  const offered = await service.diagnose(WORKER, { requiredProviderKinds: ["codex-cli"], signIn: "optional", offerSignIn: ["grok-cli"] });
+  assert.equal(offered.checks.find((check) => check.id === "grok-auth")?.status, "warn");
+  const grok = await service.diagnose(WORKER, { requiredProviderKinds: ["grok-cli"] });
+  const probe = commands.at(-1) ?? "";
+  // grok models runs in the background from the start and is read at the end,
+  // so its wait and the Codex probe's do not add up.
+  assert.ok(probe.startsWith('grok_probe="$(mktemp 2>/dev/null)" && { ( grok_bin='), probe.slice(0, 120));
+  assert.match(probe, /\) > "\$grok_probe" 2>\/dev\/null & grok_probe_pid=\$!; \}; have\(\)/);
+  assert.ok(probe.endsWith('if [ -n "${grok_probe_pid:-}" ]; then wait "$grok_probe_pid" 2>/dev/null; cat "$grok_probe" 2>/dev/null; fi; rm -f "${grok_probe:-}"'));
+  assert.equal(grok.ok, false);
+  assert.equal(grok.checks.find((check) => check.id === "grok")?.status, "fail");
+  assert.equal(grok.checks.find((check) => check.id === "grok-auth")?.status, "fail");
+  assert.equal(grok.checks.find((check) => check.id === "codex")?.status, "pass");
+  const optional = await service.diagnose(WORKER, { requiredProviderKinds: ["grok-cli"], signIn: "optional" });
+  assert.equal(optional.checks.find((check) => check.id === "grok-auth")?.status, "warn");
+  assert.deepEqual(enabledCloudProviders([
+    { kind: "codex-cli", enabled: true, label: "Codex" }, { kind: "gemini-cli", enabled: true, label: "Antigravity" },
+    { kind: "grok-cli", enabled: true, label: "Grok" }, { kind: "claude-code", enabled: false, label: "Claude Code" }
+  ] as any), ["codex-cli", "grok-cli"]);
+});
+
+test("XAI_API_KEY among the members' variables signs Grok in on the machine: no sign-in is asked", async () => {
+  const { service, commands } = doctorWith(async (request) => request.command.includes("have rsync")
+    ? FULLY_PROVISIONED + "\ngrok=ok\ngrok-auth=missing" : "");
+  const report = await service.setup(WORKER, undefined, { requiredProviderKinds: ["grok-cli"], signedInByKey: ["grok-cli"] });
+  assert.equal(report.ok, true);
+  assert.equal(report.checks.find((check) => check.id === "grok-auth")?.status, "pass");
+  assert.match(report.checks.find((check) => check.id === "grok-auth")?.detail ?? "", /XAI_API_KEY/);
+  assert.equal(commands.some((command) => command.includes("login --device-auth")), false);
+  assert.deepEqual(providersSignedInByKey([{ key: "XAI_API_KEY", enabled: true }]), ["grok-cli"]);
+  assert.deepEqual(providersSignedInByKey([{ key: "XAI_API_KEY", enabled: false }, { key: "OPENAI_API_KEY", enabled: true }]), []);
+});
+
+test("the grok probe shell finds grok on PATH or in ~/.grok/bin and reads its sign-in", async (t) => {
+  if (process.platform === "win32" || spawnSync("sh", ["-c", "command -v timeout"], { encoding: "utf8" }).status !== 0) {
+    t.skip("needs a POSIX shell with coreutils timeout, like the Ubuntu worker");
+    return;
+  }
+  const dir = await mkdtemp(path.join(tmpdir(), "accordagents-fake-grok-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const fake = async (folder: string, signedIn: boolean): Promise<void> => {
+    await mkdir(folder, { recursive: true });
+    const said = signedIn ? "You are logged in with grok.com." : "You are not authenticated.";
+    await writeFile(path.join(folder, "grok"), `#!/bin/sh\n[ "$1" = models ] || exit 2\n[ "$GROK_DISABLE_AUTOUPDATER" = 1 ] || exit 3\necho '${said}'\necho\necho 'Default model: grok-4.7'\n`);
+    await chmod(path.join(folder, "grok"), 0o755);
+  };
+  // coreutils timeout, wherever this computer has it (/usr/bin on Ubuntu).
+  const timeoutDir = path.dirname(spawnSync("sh", ["-c", "command -v timeout"], { encoding: "utf8" }).stdout.trim());
+  const bare = [...new Set([timeoutDir, "/usr/bin", "/bin"])].join(":");
+  const run = (home: string, pathValue: string, strict = false): string => spawnSync("bash", ["-c", `${strict ? "set -euo pipefail; " : ""}${grokProbeShell()}`], {
+    encoding: "utf8", env: { HOME: home, PATH: pathValue }
+  }).stdout.trim();
+  // On PATH and signed in.
+  await fake(path.join(dir, "onpath"), true);
+  assert.equal(run(path.join(dir, "nohome"), `${path.join(dir, "onpath")}:${bare}`), "grok=ok\ngrok-auth=ok");
+  assert.equal(run(path.join(dir, "nohome"), `${path.join(dir, "onpath")}:${bare}`, true), "grok=ok\ngrok-auth=ok");
+  // Where the installer puts it, not on PATH, signed out.
+  const home = path.join(dir, "home");
+  await fake(path.join(home, ".grok", "bin"), false);
+  assert.equal(run(home, bare), "grok=ok\ngrok-auth=missing");
+  assert.equal(run(home, bare, true), "grok=ok\ngrok-auth=missing");
+  // Nowhere (unless this computer has a grok beside its timeout).
+  if (spawnSync("sh", ["-c", "command -v grok"], { env: { PATH: bare } }).status !== 0) {
+    assert.equal(run(path.join(dir, "nohome"), bare), "grok=missing\ngrok-auth=missing");
+    assert.equal(run(path.join(dir, "nohome"), bare, true), "grok=missing\ngrok-auth=missing");
+  }
 });
 
 test("setup without sudo skips installs and reports remaining gaps", async () => {

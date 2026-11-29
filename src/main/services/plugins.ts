@@ -800,7 +800,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function providerLabel(providerKind: ChatProviderKind): string {
-  return providerKind === "codex-cli" ? "Codex" : providerKind === "gemini-cli" ? "Gemini" : "Claude";
+  return providerKind === "codex-cli" ? "Codex" : providerKind === "gemini-cli" ? "Gemini" : providerKind === "grok-cli" ? "Grok" : "Claude";
 }
 
 function cacheSourceLabel(cacheRoot: string, pluginPath: string): string {

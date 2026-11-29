@@ -11,7 +11,7 @@ interface Props {
 export function CloudProviderAuth(props: Props): JSX.Element {
   return props.authProvider === "claude-code"
     ? <ClaudeSignIn key={props.authRequestId ?? props.authUrl} {...props} />
-    : <CodexDeviceAuth authUrl={props.authUrl} authCode={props.authCode} />;
+    : <CodexDeviceAuth authUrl={props.authUrl} authCode={props.authCode} name={props.authProvider === "grok-cli" ? "Grok" : "Codex"} />;
 }
 
 function ClaudeSignIn({ authUrl, authRequestId }: Props): JSX.Element {

@@ -530,7 +530,7 @@ test("the side panel has no title and no main session row, says nothing when emp
   // A new chat's Agents are every ready CLI, with no Add step and no scope
   // switch (the User, 2026-11-26); none ready says so and offers Set up.
   const agentsPanel = (ready: string[]): ReturnType<typeof create> => {
-    const agents = ["codex-cli", "claude-code", "gemini-cli"].map((kind) => (ready.includes(kind)
+    const agents = ["codex-cli", "claude-code", "gemini-cli", "grok-cli"].map((kind) => (ready.includes(kind)
       ? { kind, label: kind, installed: true, detection: "detected", runnable: "ready", authentication: "ready" }
       : { kind, label: kind, installed: false, detection: "not-detected" })) as unknown as AgentHealth[];
     let created: ReturnType<typeof create> | undefined;

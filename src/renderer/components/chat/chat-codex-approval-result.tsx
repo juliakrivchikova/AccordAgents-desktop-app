@@ -1,6 +1,7 @@
 import { TerminalWindowIcon } from "@phosphor-icons/react";
 
 import type { ChatAppToolApproval } from "../../../shared/types";
+import { isGrokApprovalMethod } from "../../../shared/codexApproval";
 import { chatCodexApprovalRequest, chatCodexApprovalShowsCancel } from "./chat-codex-approval-presentation";
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 
@@ -26,5 +27,6 @@ function codexApprovalEnding(approval: ChatAppToolApproval): { preview: string; 
 /** A decided Codex approval: one line, the action it was about, then who
  *  asked, how it ended and when (the whole command on hover). */
 export function ChatCodexApprovalResult({ approval }: { approval: ChatAppToolApproval }): JSX.Element {
-  return <ChatUsedApprovalLine approval={approval} kind="Codex approval" icon={TerminalWindowIcon} {...codexApprovalEnding(approval)} />;
+  const kind = isGrokApprovalMethod(chatCodexApprovalRequest(approval)?.method) ? "Grok approval" : "Codex approval";
+  return <ChatUsedApprovalLine approval={approval} kind={kind} icon={TerminalWindowIcon} {...codexApprovalEnding(approval)} />;
 }

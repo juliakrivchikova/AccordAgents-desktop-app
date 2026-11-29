@@ -80,6 +80,12 @@ export function contextWindowForModel(kind: ProviderKind, model: string | undefi
   if (kind === "gemini-cli" || kind === "gemini") {
     return contextWindowFromMap(GEMINI_CLI_MODEL_CONTEXT_WINDOWS, normalized) ?? geminiFamilyContextWindow(normalized);
   }
+  if (kind === "grok-cli") {
+    // Grok Build reports the window itself (its model state's
+    // totalContextTokens); this is for a figure read without it. grok-4.7:
+    // 256,000 (1.0.92).
+    return /^grok[\s-]*4/.test(normalized) ? 256_000 : undefined;
+  }
   return undefined;
 }
 
@@ -208,7 +214,7 @@ export function normalizeAgentContextUsage(value: unknown): AgentContextUsage | 
   }
   const record = value as Partial<AgentContextUsage>;
   const source =
-    record.source === "codex-cli" || record.source === "claude-code" || record.source === "gemini-cli"
+    record.source === "codex-cli" || record.source === "claude-code" || record.source === "gemini-cli" || record.source === "grok-cli"
       ? record.source
       : undefined;
   if (!source || typeof record.updatedAt !== "string") {

@@ -60,6 +60,11 @@ export class SessionLogs {
     if (participant.kind === "gemini-cli") {
       return this.cli.geminiRuns.geminiSessionUsage.get(sessionId);
     }
+    // Grok's figure comes with its turns (its updates' token count); there
+    // is no log here to read it from again.
+    if (participant.kind === "grok-cli") {
+      return options.known?.source === "grok-cli" ? options.known : undefined;
+    }
     return undefined;
   }
 

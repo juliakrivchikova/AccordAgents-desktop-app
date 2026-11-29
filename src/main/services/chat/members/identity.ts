@@ -474,7 +474,7 @@ function isChatParticipant(item: unknown): item is ChatParticipant {
     typeof participant.id === "string" &&
     typeof participant.handle === "string" &&
     typeof participant.roleConfigId === "string" &&
-    (participant.kind === "codex-cli" || participant.kind === "claude-code" || participant.kind === "gemini-cli")
+    (participant.kind === "codex-cli" || participant.kind === "claude-code" || participant.kind === "gemini-cli" || participant.kind === "grok-cli")
   );
 }
 

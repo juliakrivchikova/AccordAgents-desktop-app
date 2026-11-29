@@ -1,4 +1,5 @@
 import type { MachineRecord } from "./machineLink";
+import type { CloudCliKind } from "./types";
 
 /** Saved user intent, independent of enrollment, connectivity and provider login. */
 export interface CloudRunSelection {
@@ -11,9 +12,14 @@ export function cloudRunSelection(value: unknown): CloudRunSelection | undefined
   return typeof instanceId === "string" && instanceId.trim() ? { instanceId: instanceId.trim() } : {};
 }
 
+/** Whether a CLI runs on a cloud machine: installed and signed in there. */
+export function isCloudCliKind(value: unknown): value is CloudCliKind {
+  return value === "codex-cli" || value === "claude-code" || value === "grok-cli";
+}
+
 export interface PrepareCloudRunRequest {
   operationId: string;
-  provider: "codex-cli" | "claude-code";
+  provider: CloudCliKind;
   instanceId?: string;
 }
 
@@ -22,7 +28,7 @@ export interface CloudRunPreparationProgress {
   message: string;
   authUrl?: string;
   authCode?: string;
-  authProvider?: "codex-cli" | "claude-code";
+  authProvider?: CloudCliKind;
   authRequestId?: string;
 }
 

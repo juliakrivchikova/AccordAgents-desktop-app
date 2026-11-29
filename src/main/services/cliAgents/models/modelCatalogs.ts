@@ -24,6 +24,8 @@ import { agyModelsInvocation, cliConfigStamp, parseAgyModelList, textField, with
 import { asRecord, stringField } from "../runs/records";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
+import { grokModelCatalog, readGrokModelDetails, readGrokStartAccess } from "../grok/grokModels";
+import { grokCommandEnv } from "../grok/grokExecutable";
 
 const MODEL_CATALOG_CACHE_MS = 5 * 60_000;
 const MODEL_CATALOG_TIMEOUT_MS = 12_000;
@@ -62,7 +64,7 @@ export class ModelCatalogs {
     const agents = await this.cli.agentReadiness.detectAgents().catch(() => [] as AgentHealth[]);
     const result: CliStartDefaultsByKind = {};
     for (const agent of agents) {
-      if (!agent.installed || (agent.kind !== "claude-code" && agent.kind !== "codex-cli" && agent.kind !== "gemini-cli")) continue;
+      if (!agent.installed || (agent.kind !== "claude-code" && agent.kind !== "codex-cli" && agent.kind !== "gemini-cli" && agent.kind !== "grok-cli")) continue;
       const catalog = await this.listModelCatalog(agent.kind).catch(() => undefined);
       if (catalog?.startDefaults) result[agent.kind] = catalog.startDefaults;
     }
@@ -87,7 +89,9 @@ export class ModelCatalogs {
         ? await this.listCodexModelCatalog(fetchedAt)
         : kind === "gemini-cli"
           ? await this.listGeminiModelCatalog(fetchedAt)
-          : await this.listClaudeModelCatalog(fetchedAt, probeCwd);
+          : kind === "grok-cli"
+            ? await this.listGrokModelCatalog(fetchedAt)
+            : await this.listClaudeModelCatalog(fetchedAt, probeCwd);
       const normalized = {
         ...catalog,
         models: dedupeModels(catalog.models)
@@ -384,6 +388,17 @@ export class ModelCatalogs {
     const first = models[0];
     const startDefaults: CliStartDefaults = { ...(access ? { access } : {}), ...(first && !apiKey ? { model: first.id, modelLabel: first.label } : {}) };
     return { kind: "gemini-cli", models, authoritative: true, fetchedAt, ...(Object.keys(startDefaults).length > 0 ? { startDefaults } : {}) };
+  }
+
+  /** `grok models` (its sign-in, default model and list), the names and
+   *  efforts Grok's own picker shows for them, and the mode her
+   *  ~/.grok/config.toml starts Grok in. */
+  private async listGrokModelCatalog(fetchedAt: string): Promise<ProviderModelCatalog> {
+    await ensureLoginShellEnvPrimed();
+    const env = commandEnvironment({ GROK_DISABLE_AUTOUPDATER: "1" });
+    const grokExecutable = await resolveCommandPath("grok", grokCommandEnv(env));
+    const result = await runCommand(grokExecutable, ["models"], { timeoutMs: MODEL_CATALOG_TIMEOUT_MS, env });
+    return grokModelCatalog(`${result.stdout}\n${result.stderr}`, fetchedAt, await readGrokStartAccess(env), await readGrokModelDetails(env));
   }
 
   /** The effort the User's own config.toml sets, as Codex said it with its

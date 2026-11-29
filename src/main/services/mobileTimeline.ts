@@ -75,7 +75,7 @@ export interface MobileChatMember {
   mentionHandle: string;
   displayName: string;
   roleLabel: string;
-  kind: "claude-code" | "codex-cli" | "gemini-cli";
+  kind: "claude-code" | "codex-cli" | "gemini-cli" | "grok-cli";
   avatarId?: string;
   /** The chat assistant, which shows the app mark rather than a member avatar. */
   isAssistant?: boolean;

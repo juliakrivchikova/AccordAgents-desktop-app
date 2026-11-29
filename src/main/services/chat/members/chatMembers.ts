@@ -1,4 +1,4 @@
-import { cloudRunSelection } from "../../../../shared/cloudRunPreparation";
+import { cloudRunSelection, isCloudCliKind } from "../../../../shared/cloudRunPreparation";
 import { randomUUID } from "node:crypto";
 import { memberSessionMoves, type ChatSessionHandoff } from "../../../../shared/memberSessionMove";
 import type {
@@ -175,7 +175,7 @@ export class ChatMembers {
       }
       const nextCloudRun = Object.prototype.hasOwnProperty.call(request, "cloudRun")
         ? cloudRunSelection(request.cloudRun) : target.cloudRun;
-      if (nextCloudRun && target.kind !== "codex-cli" && target.kind !== "claude-code") {
+      if (nextCloudRun && !isCloudCliKind(target.kind)) {
         throw new Error("This provider does not support Cloud run.");
       }
       if (!moved && JSON.stringify(nextCloudRun) !== JSON.stringify(target.cloudRun) && chatParticipantHasRun(conversation, target.id)) {

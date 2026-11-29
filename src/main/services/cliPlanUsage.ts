@@ -41,6 +41,8 @@ export const CLAUDE_GET_USAGE_CAPABILITY = "get_usage_detached_v1";
 export function runsOnOwnSignIn(participant: Pick<ParticipantConfig, "kind" | "codexConfigOverrides" | "geminiSettings">, env: NodeJS.ProcessEnv | undefined): boolean {
   if (participant.kind === "codex-cli") return !participant.codexConfigOverrides?.length;
   if (participant.kind === "gemini-cli") return Object.keys(participant.geminiSettings ?? {}).length === 0;
+  // Grok on an xAI API key (its own XAI_API_KEY) is not its account's plan.
+  if (participant.kind === "grok-cli") return !env?.XAI_API_KEY?.trim();
   return !env?.ANTHROPIC_BASE_URL?.trim();
 }
 

@@ -222,7 +222,7 @@ export function sessionsCompactionLineOf(message: Pick<ChatMessage, "role" | "me
   return { participantId: compaction.participantId, ...(cli ? { cli } : {}) };
 }
 
-const COMPACTING_CLIS: readonly ChatProviderKind[] = ["claude-code", "codex-cli", "gemini-cli"];
+const COMPACTING_CLIS: readonly ChatProviderKind[] = ["claude-code", "codex-cli", "gemini-cli", "grok-cli"];
 
 /** That line's words, as the CLI that compacted writes them: Claude Code
  *  2.1.332 and Antigravity 1.5.18 "Conversation compacted", Codex 0.171.0
@@ -230,7 +230,9 @@ const COMPACTING_CLIS: readonly ChatProviderKind[] = ["claude-code", "codex-cli"
  *  own; a line of neither (an older machine's, of a member no longer in the
  *  chat) reads as Claude Code's. */
 export function sessionsCompactionLineText(kind: ChatProviderKind | undefined): string {
-  return kind === "codex-cli" ? "Context compacted" : "Conversation compacted";
+  // Grok Build 1.0.92 says "Context compacted: <before> → <after> tokens"
+  // after its `/compact`.
+  return kind === "codex-cli" || kind === "grok-cli" ? "Context compacted" : "Conversation compacted";
 }
 
 /** The words of a message's compaction line, or undefined when it is not
@@ -415,7 +417,7 @@ export function sessionsFormerMembers(
 }
 
 function isProviderKind(value: unknown): value is ChatProviderKind {
-  return value === "codex-cli" || value === "claude-code" || value === "gemini-cli";
+  return value === "codex-cli" || value === "claude-code" || value === "gemini-cli" || value === "grok-cli";
 }
 
 /** A User's message to the main session as the sessions view shows it: the

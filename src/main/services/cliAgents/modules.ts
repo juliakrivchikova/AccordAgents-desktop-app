@@ -9,6 +9,7 @@ import { CodexAppServer } from "./codex/codexAppServer";
 import { CodexAppServerNotifications } from "./codex/codexAppServerNotifications";
 import { CodexRuns } from "./codex/codexRuns";
 import { GeminiRuns } from "./gemini/geminiRuns";
+import { GrokRuns } from "./grok/grokRuns";
 import { ModelCatalogs } from "./models/modelCatalogs";
 import { SessionLogs } from "./runs/sessionLogs";
 import { PlanUsage } from "./usage/planUsage";
@@ -24,6 +25,7 @@ export interface CliModules {
   readonly warmAgents: WarmAgents;
   readonly warmAgentClose: WarmAgentClose;
   readonly geminiRuns: GeminiRuns;
+  readonly grokRuns: GrokRuns;
   readonly codexRuns: CodexRuns;
   readonly codexAppServer: CodexAppServer;
   readonly codexAppServerNotifications: CodexAppServerNotifications;
@@ -44,6 +46,7 @@ export function createCliModules(deps: CliDependencies): CliModules {
   modules.warmAgents = new WarmAgents(modules, deps);
   modules.warmAgentClose = new WarmAgentClose(modules);
   modules.geminiRuns = new GeminiRuns(modules, deps);
+  modules.grokRuns = new GrokRuns(modules, deps);
   modules.codexRuns = new CodexRuns(modules);
   modules.codexAppServer = new CodexAppServer(modules, deps);
   modules.codexAppServerNotifications = new CodexAppServerNotifications(deps);

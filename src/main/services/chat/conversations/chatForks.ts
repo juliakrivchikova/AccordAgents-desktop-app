@@ -242,6 +242,9 @@ export class ChatForks {
     if (caller.kind === "gemini-cli") {
       return "Antigravity has no session fork. Start a clean member and put what it needs from this conversation into the task.";
     }
+    if (caller.kind === "grok-cli") {
+      return "A Grok session cannot be forked from the app yet. Start a clean member and put what it needs from this conversation into the task.";
+    }
     if (kind !== caller.kind) {
       return `A fork copies your own ${ownLabel} session, so it cannot run on ${cliProviderMetadata(kind).label}. Start a clean member and put what it needs from this conversation into the task.`;
     }

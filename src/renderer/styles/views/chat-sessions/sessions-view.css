@@ -163,7 +163,8 @@
 
 .chat-provider-icon svg,
 .chat-provider-icon .provider-mark-claude,
-.chat-provider-icon .provider-mark-antigravity {
+.chat-provider-icon .provider-mark-antigravity,
+.chat-provider-icon .provider-mark-grok {
   display: block;
   width: 14px;
   height: 14px;

@@ -14,7 +14,7 @@ import type {
   ProviderModelCatalog
 } from "../../../../shared/types";
 import { normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
-import { cliProviderHostDefaultModelLabel, cliProviderHostModelCatalog } from "../../../../shared/cliProviderHosts";
+import { cliProviderHostDefaultModelLabel, cliProviderHostModelCatalog, isCliProviderHostCli } from "../../../../shared/cliProviderHosts";
 import { newChatMemberPermissions, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { assistantSubstituteNote, resolveAssistantProviderKind } from "../../../../shared/cliReadiness";
 import { CHAT_ADMINISTRATOR_ROLE_ID } from "../constants";
@@ -285,7 +285,7 @@ export class NewChatOffers {
    *  ever read in the background, cachedMainSessionModelCatalog). */
   private async mainSessionModelCatalog(option: MainSessionProviderOption, settings: AppSettings): Promise<ProviderModelCatalog | undefined> {
     const read = async (): Promise<ProviderModelCatalog | undefined> => {
-      if (option.hostVendor) {
+      if (option.hostVendor && isCliProviderHostCli(option.kind)) {
         const fixed = cliProviderHostModelCatalog({ vendor: option.hostVendor, cli: option.kind });
         if (fixed) return fixed;
         if (option.kind === "gemini-cli" && option.hostId) {

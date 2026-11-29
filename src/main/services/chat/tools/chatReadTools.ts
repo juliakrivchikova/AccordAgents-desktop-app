@@ -100,13 +100,13 @@ export class ChatReadTools {
 
     const settings = await this.deps.settings.getPublicSettings();
     const agents = await this.deps.cliRunner.detectAgents().catch((): AgentHealth[] => []);
-    const providers = (["codex-cli", "claude-code", "gemini-cli"] as ChatProviderKind[]).map((kind) => {
+    const providers = (["codex-cli", "claude-code", "gemini-cli", "grok-cli"] as ChatProviderKind[]).map((kind) => {
       const provider = settings.providers.find((item) => item.kind === kind);
       const health = agents.find((item) => item.kind === kind);
       const readiness = readinessForProvider(kind, agents, settings.providers);
       return {
         kind,
-        label: provider?.label ?? health?.label ?? (kind === "codex-cli" ? "Codex CLI" : kind === "gemini-cli" ? "Gemini CLI (Antigravity)" : "Claude Code"),
+        label: provider?.label ?? health?.label ?? (kind === "codex-cli" ? "Codex CLI" : kind === "gemini-cli" ? "Gemini CLI (Antigravity)" : kind === "grok-cli" ? "Grok Build" : "Claude Code"),
         enabled: Boolean(provider?.enabled),
         installed: Boolean(health?.installed),
         configuredModel: provider?.model?.trim() || undefined,

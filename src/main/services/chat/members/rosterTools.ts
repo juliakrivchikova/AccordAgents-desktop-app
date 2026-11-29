@@ -187,14 +187,14 @@ export class RosterTools {
       providers: settings.providers,
       explicitKind: settings.assistantProviderKind
     }) ?? requester.kind;
-    const providers: ChatRosterAvailableProvider[] = await Promise.all((["codex-cli", "claude-code", "gemini-cli"] as ChatProviderKind[]).map(async (kind) => {
+    const providers: ChatRosterAvailableProvider[] = await Promise.all((["codex-cli", "claude-code", "gemini-cli", "grok-cli"] as ChatProviderKind[]).map(async (kind) => {
       const provider = settings.providers.find((item) => item.kind === kind);
       const health = agents.find((item) => item.kind === kind);
       const readiness = readinessForProvider(kind, agents, settings.providers);
       const configuredModel = provider?.model?.trim() || undefined;
       return {
         kind,
-        label: provider?.label ?? health?.label ?? (kind === "codex-cli" ? "Codex CLI" : kind === "gemini-cli" ? "Gemini CLI (Antigravity)" : "Claude Code"),
+        label: provider?.label ?? health?.label ?? (kind === "codex-cli" ? "Codex CLI" : kind === "gemini-cli" ? "Gemini CLI (Antigravity)" : kind === "grok-cli" ? "Grok Build" : "Claude Code"),
         enabled: Boolean(provider?.enabled),
         installed: Boolean(health?.installed),
         selectedByDefault: kind === defaultKind,

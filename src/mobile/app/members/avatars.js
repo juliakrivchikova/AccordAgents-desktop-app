@@ -73,7 +73,7 @@ export function avatarForMember(member) {
 function resolveMemberAvatar(shared, member, label) {
   // A member the list only knows by handle (an older chat list) has no
   // provider to pick a default from; its name is all there is to go on.
-  if (member.kind !== "claude-code" && member.kind !== "codex-cli" && member.kind !== "gemini-cli") {
+  if (member.kind !== "claude-code" && member.kind !== "codex-cli" && member.kind !== "gemini-cli" && member.kind !== "grok-cli") {
     return shared.resolveChatAvatarByName(label);
   }
   return shared.resolveChatParticipantAvatar(

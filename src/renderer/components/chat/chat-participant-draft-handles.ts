@@ -17,7 +17,7 @@ export function generatedChatHandle(
   const roleLabel = settings.chatRoleConfigs.find((role) => role.id === roleConfigId)?.label ?? roleConfigId;
   const name = CHAT_NAME_POOL[Math.floor(Math.random() * CHAT_NAME_POOL.length)] ?? "alex";
   const cli = cliProviderHostHandleSlug(host && host.cli === kind ? host : undefined)
-    ?? (kind === "claude-code" ? "claude" : kind === "gemini-cli" ? "gemini" : "codex");
+    ?? (kind === "claude-code" ? "claude" : kind === "gemini-cli" ? "gemini" : kind === "grok-cli" ? "grok" : "codex");
   const role = compactRoleSlug(roleLabel);
   const base = truncateHandle(`${name}-${cli}-${role}`, 32);
   let candidate = base;

@@ -9,6 +9,7 @@ import { runsOnOwnSignIn } from "../../cliPlanUsage";
 import type { CliAgentCompactResult, CliAgentRunOptions } from "../types";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
+import { grokCommandEnv } from "../grok/grokExecutable";
 
 /** What a compaction stopped before it started says; a member on a machine
  *  stopped before its compaction was sent says the same. */
@@ -29,7 +30,7 @@ export class CliRuns {
   constructor(
     private readonly cli: Pick<
       CliModules,
-      | "claudeRuns" | "claudeSettings" | "codexRuns" | "geminiRuns" | "planUsage" | "warmAgentClose" | "warmAgents"
+      | "claudeRuns" | "claudeSettings" | "codexRuns" | "geminiRuns" | "grokRuns" | "planUsage" | "warmAgentClose" | "warmAgents"
     >,
     private readonly deps: Pick<CliDependencies, "codexExecutable" | "debugLogs">
   ) {}
@@ -42,11 +43,12 @@ export class CliRuns {
   }
 
   providerExecutableForRun(
-    executable: "codex" | "claude" | "agy",
+    executable: "codex" | "claude" | "agy" | "grok",
     options: CliAgentRunOptions = {},
     envOptions: CommandEnvironmentOptions = {}
   ): Promise<string> {
-    return resolveCommandPath(executable, commandEnvironment(agentRunEnv(options), envOptions));
+    const env = commandEnvironment(agentRunEnv(options), envOptions);
+    return resolveCommandPath(executable, executable === "grok" ? grokCommandEnv(env) : env);
   }
 
   setRunTimeoutMs(timeoutMs: number): void {
@@ -111,6 +113,9 @@ export class CliRuns {
       if (participant.kind === "gemini-cli") {
         return await this.cli.geminiRuns.runGemini(participant, prompt, effectiveRepoPath, kind, signal, effectiveOptions);
       }
+      if (participant.kind === "grok-cli") {
+        return await this.cli.grokRuns.runGrok(participant, prompt, effectiveRepoPath, kind, signal, effectiveOptions);
+      }
       return { participant, ok: false, content: "", error: `${participant.label} is not a CLI agent.` };
     } finally {
       releaseEnvironmentHold();
@@ -166,6 +171,9 @@ export class CliRuns {
       }
       if (participant.kind === "gemini-cli") {
         return await this.cli.geminiRuns.compactGeminiSession(participant, effectiveRepoPath, kind, signal, options);
+      }
+      if (participant.kind === "grok-cli") {
+        return await this.cli.grokRuns.compactGrokSession(participant, effectiveRepoPath, kind, signal, options);
       }
       return { participant, ok: false, error: `${participant.label} is not a CLI agent.` };
     } finally { releaseEnvironmentHold(); this.nativeOperations--; this.cli.warmAgents.trackConversationOperation(options.warm?.conversationId, -1); }

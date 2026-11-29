@@ -231,5 +231,6 @@ const GuideButton = (props: { look: Look; url: string; onError: OnError }): JSX.
 function postInstallStep(kind: ChatProviderKind): string {
   if (kind === "gemini-cli") return "Then open Antigravity and sign in; it is found by itself.";
   if (kind === "codex-cli") return "Then sign in with codex; it is found by itself.";
+  if (kind === "grok-cli") return "Then sign in with grok login; it is found by itself.";
   return "Then sign in from Terminal.";
 }

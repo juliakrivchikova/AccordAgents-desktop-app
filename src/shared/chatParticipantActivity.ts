@@ -273,7 +273,7 @@ function chatParticipants(conversation: Conversation): ChatParticipant[] {
       Boolean(participant.id.trim()) &&
       typeof participant.handle === "string" &&
       Boolean(participant.handle.trim()) &&
-      (participant.kind === "codex-cli" || participant.kind === "claude-code" || participant.kind === "gemini-cli")
+      (participant.kind === "codex-cli" || participant.kind === "claude-code" || participant.kind === "gemini-cli" || participant.kind === "grok-cli")
     );
   });
 }

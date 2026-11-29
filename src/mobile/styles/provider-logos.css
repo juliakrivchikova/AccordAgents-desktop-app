@@ -18,6 +18,13 @@
   background: url("./assets/providers/antigravity.png") center / contain no-repeat;
 }
 
+/* Grok's mark in the text's color, so it reads on light and dark. */
+.provider-logo-mark.is-grok {
+  background: currentColor;
+  -webkit-mask: url("./assets/providers/grok.png") center / contain no-repeat;
+  mask: url("./assets/providers/grok.png") center / contain no-repeat;
+}
+
 .provider-codex-stop.is-top { stop-color: var(--provider-codex-top); }
 .provider-codex-stop.is-mid { stop-color: var(--provider-codex-mid); }
 .provider-codex-stop.is-bottom { stop-color: var(--provider-codex-bottom); }

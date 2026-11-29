@@ -37,6 +37,7 @@ import { ChatConnectorSignInCard } from "./chat-connector-sign-in-card";
 import { ChatCompactionApprovalCard } from "./chat-compaction-approval-card";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
 import { chatToolPermissionScopeSummary } from "../../../shared/toolPermissionScope";
+import { isGrokApprovalMethod } from "../../../shared/codexApproval";
 import { ChatAppToolMemberRemovalOperation, ChatAppToolMemberRemovalResult, memberRemovalOptions, memberRemovalQuestion } from "./chat-app-tool-member-removal";
 
 /** Scheduled-script proposals, connector sign-ins, compaction requests and Claude Code's plan
@@ -145,7 +146,7 @@ function GenericChatAppToolApprovalCard(props: {
   const approvalPrompt = codexRequest
     ? showCodexCancel
       ? `${chatParticipantReference(props.approval.requesterHandle)} wants to retry an action denied by Codex Auto Review`
-      : `${chatParticipantReference(props.approval.requesterHandle)} needs approval before Codex can continue`
+      : `${chatParticipantReference(props.approval.requesterHandle)} needs approval before ${isGrokApprovalMethod(codexRequest.method) ? "Grok" : "Codex"} can continue`
     : effectiveCombinedRequest
       ? `${chatParticipantReference(props.approval.requesterHandle)} wants to create a role and add a member`
       : memberRemoval ? memberRemovalQuestion(props.approval, memberRemoval) : approvalQuestion(props.approval, permissionRequest, effectiveRoleRequest, effectiveParticipantChange, participantRequest, toolPermissionRequest);

@@ -68,7 +68,7 @@ test("a CLI the chat took out is refused, and a task without a provider goes to 
   const refused = await service.delegateTaskFromTool(mainActor(), { task: "Do it.", kind: "claude-code" });
   assert.equal(refused.ok, false);
   assert.equal(refused.code, "provider_not_in_chat");
-  assert.match(String(refused.reason), /User took Claude Code out of this chat's Agents list\. This chat's agents: Antigravity, Codex\./);
+  assert.match(String(refused.reason), /User took Claude Code out of this chat's Agents list\. This chat's agents: Antigravity, Codex, Grok\./);
 
   const result = await service.delegateTaskFromTool(mainActor(), { task: "Do it." });
   assert.equal(result.ok, true, JSON.stringify(result));
@@ -91,12 +91,12 @@ test("a CLI that is not ready is not among the chat's agents, and a chat with no
   assert.equal(participantsOf(none.storage.current).length, 1, "nobody added");
 });
 
-test("a Cloud run main session's agents leave out Antigravity, which does not run there", async () => {
+test("a Cloud run main session's agents leave out Antigravity, which does not run there, and keep Grok, which does", async () => {
   const main = mainSession("claude-code", { cloudRun: { workerId: "worker-1" } as never });
   const { service } = testService({ conversation: chatWithList([], main) });
   const options = await service.describeRosterOptionsForTool(mainActor());
   // Its tasks are given on its machine, which runs this same code.
-  assert.deepEqual(options.chatSubagents?.map((agent) => agent.kind), ["claude-code", "codex-cli"]);
+  assert.deepEqual(options.chatSubagents?.map((agent) => agent.kind), ["claude-code", "codex-cli", "grok-cli"]);
 });
 
 test("a chat from before the list gives tasks to every ready CLI too", async () => {

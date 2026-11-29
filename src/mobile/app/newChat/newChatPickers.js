@@ -186,7 +186,7 @@ export function newChatMemberName(participant) {
 function newChatProviderName(participant) {
   const host = typeof participant.hostLabel === "string" ? participant.hostLabel.trim() : "";
   if (host) return host;
-  return participant.kind === "gemini-cli" ? "Antigravity" : memberKindLabel(participant.kind) || "CLI";
+  return participant.kind === "gemini-cli" ? "Antigravity" : participant.kind === "grok-cli" ? "Grok" : memberKindLabel(participant.kind) || "CLI";
 }
 
 /** A member row's second line on New chat: its role and its CLI. The main

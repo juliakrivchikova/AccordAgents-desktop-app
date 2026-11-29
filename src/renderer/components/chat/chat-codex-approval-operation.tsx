@@ -1,8 +1,16 @@
 import type { ChatCodexApprovalRequest } from "../../../shared/types";
 import { chatCodexApprovalShowsCancel } from "./chat-codex-approval-presentation";
 
-function actionLabel(request: ChatCodexApprovalRequest): string {
+/** Grok's own name for the action ("Write `a.txt`"), its quoted parts as code. */
+function titleWithCode(title: string): JSX.Element {
+  return <>{title.split("`").map((part, index) => index % 2 === 1 ? <code key={index}>{part}</code> : part)}</>;
+}
+
+function actionLabel(request: ChatCodexApprovalRequest): string | JSX.Element {
   if (chatCodexApprovalShowsCancel(request)) return "Auto Review denied";
+  if (request.action === "plan") return "Plan approval";
+  // Grok names the action itself ("Write `a.txt`", "Execute `ls`").
+  if (request.title) return titleWithCode(request.title);
   if (request.action === "command") return "Protected command";
   if (request.action === "permissions") return "Additional permissions";
   if (request.action === "network") return "Protected network access";
@@ -16,6 +24,7 @@ export function ChatCodexApprovalOperation({ request }: { request: ChatCodexAppr
     <div className="chat-codex-approval-operation" data-testid="codex-approval-details">
       <div className="chat-app-tool-review-chip">{actionLabel(request)}</div>
       {request.command && <pre className="chat-codex-approval-command"><code>{request.command}</code></pre>}
+      {request.plan && <pre className="chat-codex-approval-command"><code>{request.plan}</code></pre>}
       {request.commandActions && request.commandActions.length > 0 && (
         <ul className="chat-codex-approval-actions" aria-label="Parsed command actions">
           {request.commandActions.map((action, index) => (

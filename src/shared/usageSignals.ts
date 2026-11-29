@@ -222,6 +222,7 @@ export const USAGE_PROVIDER_FAMILIES = [
   "claude-code",
   "codex",
   "antigravity",
+  "grok",
   "glm",
   "kimi",
   "minimax",
@@ -321,7 +322,8 @@ const HOST_VENDOR_FAMILIES: Readonly<Record<string, UsageProviderFamily>> = {
 const CLI_FAMILIES: Readonly<Record<string, UsageProviderFamily>> = {
   "claude-code": "claude-code",
   "codex-cli": "codex",
-  "gemini-cli": "antigravity"
+  "gemini-cli": "antigravity",
+  "grok-cli": "grok"
 };
 
 /** A member's provider family: an added provider by its vendor (any endpoint
