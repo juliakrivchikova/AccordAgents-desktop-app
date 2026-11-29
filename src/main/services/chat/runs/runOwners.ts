@@ -142,6 +142,11 @@ export class RunOwners {
     return processAppearsAlive(owner.processId) ? "external-live" : "external-dead";
   }
 
+  /** The run's owner record names this app instance: a run it started. */
+  ownedHere(owner: ChatRunOwner | undefined): boolean {
+    return owner?.processId === process.pid && owner.instanceId === this.appInstanceId;
+  }
+
   currentRunOwner(existing: ChatRunOwner | undefined, now: string): ChatRunOwner {
     return {
       processId: process.pid,

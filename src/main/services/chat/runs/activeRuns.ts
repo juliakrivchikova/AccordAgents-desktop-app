@@ -377,6 +377,50 @@ export class ActiveRuns {
     return baseMetadata;
   }
 
+  /**
+   * The run state of a flow's copy of the chat merged with the saved chat
+   * (ChatStore.refreshStoredChatState), as this process's runs stand now: a
+   * copy held while a run here ended does not bring that run back, and one
+   * taken before a run here began does not drop it. A member's turn holds
+   * its copy from its start; saving its CLI session id half a minute in
+   * brought back the run of a member whose turn had ended meanwhile, which
+   * read "Running" until the next heartbeat (2026-11-29). Runs of other
+   * processes, and runs no owner record names, stay as the merge has them.
+   */
+  liveRunStateOfMerge(conversationId: string, stored: Record<string, unknown>, merged: Record<string, unknown>): Record<string, unknown> {
+    const liveHere = (runId: string): boolean => this.activeRunIds.has(runId) || this.chatRunControllers.has(runId) || this.chatRunMeta.has(runId);
+    const owners = { ...chatRunOwners(stored), ...chatRunOwners(merged) };
+    const endedHere = (runId: string): boolean => !liveHere(runId) && this.chat.runOwners.ownedHere(owners[runId]);
+    const mergedIds = readActiveRunIds(merged);
+    const mergedRunId = typeof merged.runId === "string" ? merged.runId : undefined;
+    const ended = new Set([...mergedIds, ...(mergedRunId ? [mergedRunId] : [])].filter(endedHere));
+    const missing = readActiveRunIds(stored).filter((runId) => liveHere(runId) && !mergedIds.includes(runId));
+    if (ended.size === 0 && missing.length === 0) return merged;
+    const activeRunIds = [...mergedIds.filter((runId) => !ended.has(runId)), ...missing];
+    if (activeRunIds.length === 0) {
+      const cleared = clearedChatRunMetadata(merged);
+      return (this.backgroundRunnerCounts.get(conversationId) ?? 0) > 0 ? { ...cleared, running: true } : cleared;
+    }
+    const mergedParticipants = readActiveRunParticipants(merged);
+    const storedParticipants = readActiveRunParticipants(stored);
+    const runOwners: Record<string, ChatRunOwner> = {};
+    const runParticipants: Record<string, string> = {};
+    for (const runId of activeRunIds) {
+      if (owners[runId]) runOwners[runId] = owners[runId];
+      const participantId = mergedParticipants.get(runId) ?? storedParticipants.get(runId);
+      if (participantId) runParticipants[runId] = participantId;
+    }
+    const next: Record<string, unknown> = {
+      ...clearedChatRunMetadata(merged),
+      running: true,
+      runId: mergedRunId && activeRunIds.includes(mergedRunId) ? mergedRunId : activeRunIds[0],
+      activeRunIds
+    };
+    if (Object.keys(runOwners).length > 0) next[ACTIVE_RUN_OWNERS_KEY] = runOwners;
+    if (Object.keys(runParticipants).length > 0) next[ACTIVE_RUN_PARTICIPANTS_KEY] = runParticipants;
+    return next;
+  }
+
   rememberActiveChatRun(conversationId: string, runId: string): void {
     this.chat.runOwners.ensureRunOwnerHeartbeatTimer();
     this.activeRunRefCounts.set(runId, (this.activeRunRefCounts.get(runId) ?? 0) + 1);

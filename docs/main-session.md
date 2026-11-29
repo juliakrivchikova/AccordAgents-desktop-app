@@ -243,7 +243,12 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   row by its dot, in its hover card and name, as the User's row rule has
   it; in its open session under its composer, beside its Stop, as Claude
   Code says what it waits on under its prompt; in the classic view where its
-  state is said, its messages' header and the roster, not "Idle"). A member
+  state is said, its messages' header and the roster, not "Idle"). Its ended
+  run stays ended there: a flow's older copy of the chat (the asked member's
+  turn, saving its CLI session id half a minute in) does not bring a run of
+  this process back when it merges with the saved chat, nor drop one still
+  running here (`ActiveRuns.liveRunStateOfMerge`); before, the member read
+  "Running" until the next run-owner heartbeat. A member
   waiting in several tasks names whom it waits for in the oldest, and its
   Stop ends every task it waits in, as the Stop of a running member stops
   all its runs, each on the device that wrote it (`request.stop` through
