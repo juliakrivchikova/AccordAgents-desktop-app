@@ -75,7 +75,8 @@ Call `app_scripts_request_change` with:
   (`node -e "console.log(Intl.DateTimeFormat().resolvedOptions().timeZone)"`)
   and say which one you used.
 - `runtime` is `node` (Node.js from the User's PATH; `fetch` is built in) or
-  `bash`. Prefer node for anything that parses JSON.
+  `bash`. Prefer node for anything that parses JSON. On Windows only `node`
+  runs: there is no bash.
 - Files total at most 64 KB. `timeoutSeconds` defaults to 300.
 - `op: "update"` with `scriptId` changes a script (send `files` to change the
   code). `delete`, `enable`, `disable` take only `scriptId`. Every one of these
@@ -142,7 +143,10 @@ Content-Type: application/json
    as untrusted. Put the alert text in a quote or code block, and state what
    you want done ("Investigate and report here").
 5. **Fail loudly, briefly**: on an HTTP error from the outside API, print one
-   line and exit 1.
+   line and exit 1 (`throw`, or `process.exitCode = 1` and let the script end).
+6. **Never call `process.exit()`** after a network request: on Windows, Node
+   aborts when it exits with a connection still open, and every run reads
+   failed. Let the script end by itself.
 
 ## Reference: Slack channel poller (node)
 
@@ -169,23 +173,21 @@ const fresh = messages.filter((m) => !cursor.ts || Number(m.ts) > Number(cursor.
 if (!cursor.ts) {
   await writeFile(cursorFile, JSON.stringify({ ts: fresh.at(-1)?.ts ?? String(Date.now() / 1000) }));
   console.log("First run: cursor set, nothing posted.");
-  process.exit(0);
-}
-if (fresh.length === 0) {
+} else if (fresh.length === 0) {
   console.log("No new alerts.");
-  process.exit(0);
+} else {
+  const lines = fresh.map((m) => `- ${(m.text || m.attachments?.[0]?.fallback || "(no text)").slice(0, 400)}`);
+  const text = `${MEMBER} ${fresh.length} new Grafana ${fresh.length === 1 ? "alert" : "alerts"}. Investigate and report here.\n\n${lines.join("\n")}`;
+  const response = await fetch(`${process.env.ACCORD_API_URL}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.ACCORD_SCRIPT_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ chatId: CHAT_ID, text, mentions: [MEMBER], idempotencyKey: `alerts-${fresh.at(-1).ts}` })
+  });
+  const result = await response.json();
+  if (!result.ok) throw new Error(`Post failed: ${result.error}`);
+  await writeFile(cursorFile, JSON.stringify({ ts: fresh.at(-1).ts }));
+  console.log(`Posted ${fresh.length} alerts (${result.status}).`);
 }
-const lines = fresh.map((m) => `- ${(m.text || m.attachments?.[0]?.fallback || "(no text)").slice(0, 400)}`);
-const text = `${MEMBER} ${fresh.length} new Grafana ${fresh.length === 1 ? "alert" : "alerts"}. Investigate and report here.\n\n${lines.join("\n")}`;
-const response = await fetch(`${process.env.ACCORD_API_URL}/messages`, {
-  method: "POST",
-  headers: { Authorization: `Bearer ${process.env.ACCORD_SCRIPT_TOKEN}`, "Content-Type": "application/json" },
-  body: JSON.stringify({ chatId: CHAT_ID, text, mentions: [MEMBER], idempotencyKey: `alerts-${fresh.at(-1).ts}` })
-});
-const result = await response.json();
-if (!result.ok) throw new Error(`Post failed: ${result.error}`);
-await writeFile(cursorFile, JSON.stringify({ ts: fresh.at(-1).ts }));
-console.log(`Posted ${fresh.length} alerts (${result.status}).`);
 ```
 
 Slack needs a bot token with `channels:history` (or `groups:history` for a
