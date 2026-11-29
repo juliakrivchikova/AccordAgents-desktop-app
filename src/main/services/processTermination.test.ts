@@ -5,6 +5,7 @@ import {
   captureProcessAndParent,
   capturePosixDescendantsFromTable,
   hasLiveCapturedPosixProcesses,
+  readOwnProcessIdentity,
   readProcessTableOutput,
   terminateCapturedPosixProcesses,
   terminateProcess,
@@ -232,4 +233,12 @@ test("a table command still running at its deadline yields no table, never the p
 test("a table command that fails yields no table, even with rows on stdout", { skip: process.platform === "win32" }, async () => {
   assert.equal(await readProcessTableOutput("/bin/sh", ["-c", `${PS_ROW}; exit 1`], 1_000), undefined);
   assert.equal(await readProcessTableOutput("/nonexistent/accord-ps", [], 1_000), undefined);
+});
+
+test("on Windows this process names itself without a process table, the same way every time", async () => {
+  const first = await readOwnProcessIdentity("win32");
+  const again = await readOwnProcessIdentity("win32");
+  assert.equal(first?.pid, process.pid);
+  assert.ok(first && Date.parse(first.startedAt) <= Date.now() && Date.parse(first.startedAt) > Date.now() - 24 * 3600_000);
+  assert.deepEqual(again, first);
 });

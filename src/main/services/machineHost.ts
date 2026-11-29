@@ -42,7 +42,7 @@ import { openChannelPayload, openMachinePayload, sealMachinePayload } from "./ma
 import type { TunnelClient } from "./hubTunnelClient";
 import { signMachineControl, verifyMachineControl, machineControlSender } from "./machineControlAuthentication";
 import { MachineProgressSender } from "./machineProgressSender";
-import { readPosixProcessTableAsync } from "./processTermination";
+import { readOwnProcessIdentity } from "./processTermination";
 import { MachineApprovalExecutor } from "./machineApprovalExecutor";
 import { MachineChoiceExecutor, MachineMentionExecutor } from "./chatActionNativeClaims";
 
@@ -500,7 +500,7 @@ export class MachineHostService {
 
   private getRuntimeIdentity(): Promise<NativeRuntimeIdentity> {
     const identity = this.runtimeIdentity ??= (async () => {
-      const identity = (await readPosixProcessTableAsync())?.get(process.pid);
+      const identity = await readOwnProcessIdentity();
       if (!identity) throw new Error("This runtime's process identity could not be verified.");
       return { runtimeId: this.instanceId, pid: identity.pid, startedAt: identity.startedAt };
     })();

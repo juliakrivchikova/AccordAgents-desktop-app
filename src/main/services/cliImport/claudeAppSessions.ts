@@ -6,7 +6,9 @@ import { parseJsonRecord } from "../cliAgents/runs/records";
 
 // The Claude desktop app keeps a record of each session its sidebar shows as
 // `<appData>/Claude/claude-code-sessions/<account>/<org>/local_<uuid>.json`
-// (163 records of 2 accounts here, 56 MB, 2026-11-26). The other files and
+// (163 records of 2 accounts here, 56 MB, 2026-11-26); its packaged Windows
+// install keeps the same tree in `%LOCALAPPDATA%\Claude-Data\<package>`
+// (28 records on the Windows PC, 2026-11-29). The other files and
 // folders there (`account-plugins-sent.json`, `scheduled-tasks.json`,
 // `deleted_<uuid>`, …) are not sessions.
 
@@ -37,38 +39,59 @@ export function defaultAppDataDir(platform: NodeJS.Platform = process.platform, 
   return env.XDG_CONFIG_HOME?.trim() || path.join(homedir(), ".config");
 }
 
+/** `%LOCALAPPDATA%` on Windows, where the packaged Claude app keeps its data
+ *  (`Claude-Data\claude_pzs8sxrjxfjjc` here, 2026-11-29); none elsewhere. */
+export function defaultLocalAppDataDir(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return platform === "win32" ? env.LOCALAPPDATA?.trim() || path.join(homedir(), "AppData", "Local") : undefined;
+}
+
+/** The folders the Claude app may keep its session records in: under the
+ *  app data folder, and under each `<localAppData>/Claude-Data/<package>`
+ *  of its packaged Windows install. */
+export async function claudeAppSessionFolders(appDataDir: string, localAppDataDir?: string): Promise<string[]> {
+  const folders = [path.join(appDataDir, "Claude", "claude-code-sessions")];
+  if (!localAppDataDir) return folders;
+  const store = path.join(localAppDataDir, "Claude-Data");
+  const packages = await readdir(store, { withFileTypes: true }).catch(() => [] as Dirent[]);
+  return [...folders, ...packages.filter((entry) => entry.isDirectory()).map((entry) => path.join(store, entry.name, "claude-code-sessions"))];
+}
+
 /** The sessions the Claude app lists for every account signed in here,
  *  archived ones left out. */
-export async function claudeAppSessions(appDataDir: string): Promise<ClaudeAppSession[]> {
-  const root = path.join(appDataDir, "Claude", "claude-code-sessions");
-  let accounts: Dirent[];
-  try {
-    accounts = await readdir(root, { withFileTypes: true });
-  } catch (error) {
-    throw new Error((error as NodeJS.ErrnoException).code === "ENOENT"
-      ? "The Claude app keeps no threads on this computer"
-      : "The Claude app's threads could not be read");
-  }
+export async function claudeAppSessions(roots: string[]): Promise<ClaudeAppSession[]> {
   const files: string[] = [];
-  for (const account of accounts) {
-    if (!account.isDirectory()) continue;
-    const organizations = await readdir(path.join(root, account.name), { withFileTypes: true }).catch(() => [] as Dirent[]);
-    for (const organization of organizations) {
-      if (!organization.isDirectory()) continue;
-      const folder = path.join(root, account.name, organization.name);
-      const names = await readdir(folder).catch(() => [] as string[]);
-      files.push(...names.filter((name) => RECORD_FILE.test(name)).map((name) => path.join(folder, name)));
+  let found = false;
+  let unreadable = false;
+  for (const root of roots) {
+    let accounts: Dirent[];
+    try {
+      accounts = await readdir(root, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") unreadable = true;
+      continue;
+    }
+    found = true;
+    for (const account of accounts) {
+      if (!account.isDirectory()) continue;
+      const organizations = await readdir(path.join(root, account.name), { withFileTypes: true }).catch(() => [] as Dirent[]);
+      for (const organization of organizations) {
+        if (!organization.isDirectory()) continue;
+        const folder = path.join(root, account.name, organization.name);
+        const names = await readdir(folder).catch(() => [] as string[]);
+        files.push(...names.filter((name) => RECORD_FILE.test(name)).map((name) => path.join(folder, name)));
+      }
     }
   }
-  const sessions: ClaudeAppSession[] = [];
+  if (!found) throw new Error(unreadable ? "The Claude app's threads could not be read" : "The Claude app keeps no threads on this computer");
+  const sessions = new Map<string, ClaudeAppSession>();
   for (let start = 0; start < files.length; start += RECORDS_AT_ONCE) {
     const read = await Promise.all(files.slice(start, start + RECORDS_AT_ONCE).map(async (file) => {
       const record = parseJsonRecord(await readFile(file, "utf8").catch(() => ""));
       return record ? sessionOf(record, path.basename(file, ".json")) : undefined;
     }));
-    sessions.push(...read.filter((session): session is ClaudeAppSession => Boolean(session)));
+    for (const session of read) if (session && !sessions.has(session.localId)) sessions.set(session.localId, session);
   }
-  return sessions;
+  return [...sessions.values()];
 }
 
 function sessionOf(record: Record<string, unknown>, fileId: string): ClaudeAppSession | undefined {

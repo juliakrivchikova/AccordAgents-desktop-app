@@ -53,4 +53,7 @@ export interface CliImportDependencies {
   /** Electron's `app.getPath("appData")`: the Claude app's session records
    *  are under it. */
   appDataDir?: string;
+  /** `%LOCALAPPDATA%` on Windows: the packaged Claude app keeps its records
+   *  there. Not read when not given. */
+  localAppDataDir?: string;
 }
