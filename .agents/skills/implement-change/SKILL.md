@@ -1,24 +1,23 @@
 ---
 name: implement-change
 description: >
-  Implement requested features and fixes. Choose focused checks for small changes
-  and verify workflows across the affected boundaries for broader changes.
+  Implement requested features and fixes. Every change, small ones included, is
+  verified end to end through the real surface and reviewed with your own CLI's
+  review before you hand it over.
 ---
 
 # Implement Change
 
 Own the change end to end. Do not replace implementation with planning or delegate participant-owned stages unless the user explicitly asks for delegation.
 
-## Small changes
+## Every change, small ones included
 
-For a small, isolated change, implement the fix and run the focused test or
-reproduction and any cheap checks that directly apply. Report the result, and
-say plainly when it was not verified end to end or not reviewed: then its commit
-message carries the trailer line `QA: not verified end to end` and/or `Review: not
-reviewed`, and whoever releases it does that check before it ships. Start a
-server, browser or benchmark for a small change only when the User asks.
-
-For broader changes, use the workflow below.
+Every change goes through the whole workflow below: a one-line fix, a CSS or copy
+tweak, a config value and a rename too. You verify it end to end and review it
+yourself before you hand it over, merge or push it; neither step is left to a
+reviewer, a QA member or whoever releases, and no commit trailer or note hands it
+on (the User, 2026-11-29). A small change may need only a small check, but that
+check runs through the real surface the change touches.
 
 ## Verify the affected lifecycle
 
@@ -48,7 +47,7 @@ not checked; report remaining gaps without claiming the path is fully verified.
 2. Inspect the current data flow, ownership boundaries, working tree, and existing tests. Apply the lifecycle check above and preserve unrelated user changes.
 3. Implement the smallest correct change that satisfies every acceptance criterion. Cover the happy path, empty or missing data, retries, stale state, concurrency, and relevant upstream failures.
 4. Add focused regression tests, then run the relevant targeted suites, `make typecheck`, and `make build`. Fix failures caused by the change.
-   Then review your own diff with your CLI's built-in review: Claude Code `/code-review`, Codex `/review` (a CLI without one: read the diff again against the lifecycle map above). Not the gstack `/review`, and never hand the diff to another provider unless the User asks for it (the User, 2026-11-27). Fix what it finds that is real; a small change gets the same review.
+   Then review your own diff with your CLI's built-in review: Claude Code `/code-review`, Codex `/review` (a CLI without one: read the diff again against the lifecycle map above). Not the gstack `/review`, and never hand the diff to another provider unless the User asks for it (the User, 2026-11-27). Fix what it finds that is real, then check the fix again; a small change gets the same review.
 5. Perform end-to-end QA through the real user-visible path:
    - Use `/electron-desktop-qa` for Electron renderer behavior and follow `docs/inspecting-the-desktop-app.md`.
    - Test PWA behavior in the real PWA against the real Electron app and actual relay/integrations involved; a browser fixture or mocked event is supporting evidence only.
