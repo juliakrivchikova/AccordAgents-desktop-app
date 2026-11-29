@@ -157,12 +157,12 @@ export class ChatStore {
     // message ids. The merge is O(n) and id-keyed, so a no-op when storage matches.
     const title = mergeStoredChatTitle(stored, conversation);
     conversation.messages = mergeStoredChatMessages(stored.messages, conversation.messages, read.shared);
-    conversation.metadata = mergeStoredChatMetadata(
+    conversation.metadata = this.chat.activeRuns.liveRunStateOfMerge(conversation.id, stored.metadata, mergeStoredChatMetadata(
       stored.metadata,
       conversation.metadata,
       this.chat.requestGrants.requestPermissionGrants.get(conversation),
       this.chat.activeRuns.activeConversationRunIds.get(conversation.id)
-    );
+    ));
     conversation.title = title;
     applyRemovedChatMessageTombstones(conversation);
     this.chat.serverPlaceholders.withoutGoneServerPlaceholders(conversation);

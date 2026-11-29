@@ -64,8 +64,11 @@ export function scenario(options: {
   workerPermissions?: Parameters<typeof permissions>[0];
   workerKind?: "claude-code" | "codex-cli";
   others?: ReturnType<typeof member>[];
-  othersRun?: (participant: ParticipantConfig) => Promise<string>;
+  /** `runOptions`: what its CLI run is given (onSessionId, …). */
+  othersRun?: (participant: ParticipantConfig, runOptions?: any) => Promise<string>;
   closeSessions?: (conversationId: string) => Promise<void>;
+  onSnapshot?: Parameters<typeof testService>[0]["onSnapshot"];
+  saveDelayMs?: number;
 }) {
   const main = mainSession("claude-code", { model: "sonnet" });
   const worker = member("worker-id", "worker", { kind: options.workerKind ?? "claude-code", ...(options.workerKind === "codex-cli" ? {} : { model: "sonnet" }),
@@ -76,7 +79,9 @@ export function scenario(options: {
   const service = testService({
     conversation,
     closeSessions: options.closeSessions,
-    run: async (participant, prompt, _options, signal) => {
+    onSnapshot: options.onSnapshot,
+    saveDelayMs: options.saveDelayMs,
+    run: async (participant, prompt, runOptions, signal) => {
       const isOther = options.others?.some((other) => other.id === participant.id) ?? false;
       // The worker, or a member the main session made for a task.
       if (participant.id !== "main-id" && !isOther) {
@@ -96,7 +101,7 @@ export function scenario(options: {
         const answered = options.answer ? await options.answer(prompt, signal) : { ok: true, content: "blue" };
         return { participant, durationMs: 1, ...answered };
       }
-      if (isOther) return ok(participant, options.othersRun ? await options.othersRun(participant) : `Answer from ${participant.id}.`);
+      if (isOther) return ok(participant, options.othersRun ? await options.othersRun(participant, runOptions) : `Answer from ${participant.id}.`);
       return ok(participant, "Noted.");
     }
   });
