@@ -22,9 +22,9 @@ Betas have no Windows build: Windows ships only with stable releases, signed on 
   `git merge-base --is-ancestor origin/main origin/beta` succeeds.
 - The approved commit has already passed the targeted tests its changes require; the workflow runs
   typecheck and the packaging checks, not the test suites.
-- Every change in the release has been verified end to end and reviewed before the run starts, by its
-  author or by you (step 1). A commit marked `QA: not verified end to end` or `Review: not reviewed`,
-  small fixes and direct pushes included, gets what it lacks from you on the commit being released.
+- Every change in the release was verified end to end and reviewed by its own author before it was
+  merged (`CLAUDE.md`, Verifying changes), small fixes included. A change whose report does not show
+  both goes back to its author and stays off `beta`; you do not do its checks for it.
 - Start one run per release and never re-run a run that pushed its version bump (see Recovery).
 - Do not report success from typecheck, signing, notarization, or update-feed checks alone. They do not
   prove the packaged app can resolve runtime modules.
@@ -37,13 +37,10 @@ Merge the approved feature branches into `beta` (`--no-ff`, from a clean checkou
 `beta` to origin. The run releases exactly the commit `beta` pointed to when it was started; if `beta`
 moves before the bump, the run stops without using a version and you start a new one.
 
-Before you push `beta`, find every commit the merged commit ships that was pushed without end-to-end
-QA or without review: `git log <last released tag>..HEAD --grep='^QA: not verified end to end'
---grep='^Review: not reviewed'` (merged branches and direct pushes to `beta` included), plus any change
-whose author's report says the same. Do what each one lacks, as `CLAUDE.md` requires: review its diff,
-and verify it end to end in the app built from that merged commit (and the installed PWA against it
-for phone changes); several small fixes each get their own check. Push `beta` and start the release
-only after they pass; a failure goes back to the change, not onto `beta`.
+Before you push `beta`, check every change the merged commit ships: its author's report names the
+end-to-end check through the real surface and the author's own CLI review, with what each showed. A
+change without either goes back to its author and stays off `beta` until it has both; a failure goes
+back to the change, not onto `beta`.
 
 ## 2. Start the release
 

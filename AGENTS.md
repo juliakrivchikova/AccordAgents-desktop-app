@@ -72,29 +72,29 @@ If live desktop inspection cannot be completed after following that workflow, st
 
 ## Verifying changes
 
-Use the project’s `implement-change` skill to choose checks for the affected behavior.
-For a small, isolated change, run a focused test or reproduction and the cheap
-checks that directly apply. Start a server, browser or benchmark for such a
-change only when the User asks.
+Every change is verified end to end and reviewed by its own author before it is
+handed over, merged or pushed, small ones included: a one-line fix, a CSS or copy
+tweak, a config value, a rename. Neither step is left to a reviewer, a QA member
+or whoever releases, and no commit trailer or note hands it on (the User,
+2026-11-29). The `implement-change` skill lists the steps.
 
-For changes that span processes, devices or services, verify the affected
-workflow in the running Electron app or installed PWA with the relevant services.
-Report which checks ran and any verification gaps. When a change grows a payload,
-check its size on representative data and the limits at its destination.
+- **End to end** means through the real surface the User touches: the running
+  Electron app for desktop behavior, the installed PWA against the real desktop
+  and server for phone behavior, a real machine for a cloud member's behavior.
+  Check the whole affected path, including the cancellation, archive, restart,
+  failure and other-device cases it touches. A unit test, a headless measurement
+  or a mocked event is supporting evidence, never the proof. When the real check
+  is genuinely impossible, say so plainly and name what is missing; never call a
+  weaker check verified.
+- **Review** is the author's own CLI review of the whole diff: Claude Code
+  `/code-review`, Codex `/review`. Not the gstack `/review`, and no other provider
+  unless the User asks. Fix what it finds that is real, then check the fix again.
+- When a change grows a payload, check its size on representative data and the
+  limits at its destination.
 
-Every change is verified end to end and reviewed before it ships. Whoever
-pushes a commit without either says so in its message with these exact trailer
-lines (one or both):
-
-    QA: not verified end to end
-    Review: not reviewed
-
-Whoever releases finds those commits (`git log <last released tag>..HEAD
---grep='^QA: not verified end to end' --grep='^Review: not reviewed'`) and does
-what each one lacks, small ones included: reviews its diff, and checks it in the
-running Electron app (and the installed PWA for phone changes) built from the
-commit being released. Five focused fixes pushed without QA get five end-to-end
-checks from the releaser. The `release-beta` skill lists the steps.
+Report which checks ran, what they showed and any gaps. A change without both is
+not done: it does not go into `beta` or `main`, and whoever releases sends it
+back to its author (the `release-beta` skill).
 
 ## Commit & Pull Request Guidelines
 
