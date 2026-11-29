@@ -7,6 +7,7 @@ import {
   pendingParticipantRequestApprovalTargetIds, rollupParticipantRequestStatus, settleRequestsAnsweredWith, terminalParticipantRequestBatch,
   updateParticipantRequestBatch
 } from "./requestRecords";
+import { itemWaitsOnOwnQuestions } from "./requestAnswers";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -16,6 +17,20 @@ const PARTICIPANT_REQUEST_AUTO_RESUME_PREFIX = "Auto-resumed";
 /** How long after the last of the main session's tasks of a turn ended a
  *  restart may still resume it with them (delegationGroupRecoveryVerdict). */
 const DELEGATION_GROUP_RECOVERY_MAX_AGE_MS = 24 * 60 * 60_000;
+
+/** The requests among `messages` made answering another whose requester a
+ *  restart will not resume: written so (requesterResumeEnded). */
+function resumeNotMade(conversation: Conversation, messages: readonly ChatMessage[]): boolean {
+  let changed = false;
+  const now = new Date().toISOString();
+  for (const message of messages) {
+    const batch = conversation.messages.find((candidate) => candidate.id === message.id)?.metadata?.participantRequest;
+    if (!batch?.servesRequestId || batch.requesterResumeEnded || batch.autoResumeMessageId) continue;
+    updateParticipantRequestBatch(conversation, message.id, (current) => ({ ...current, requesterResumeEnded: { reason: "not-made", at: now }, updatedAt: now }));
+    changed = true;
+  }
+  return changed;
+}
 
 /** Requests whose run ended without an answer: after a restart, a quit or a lost turn. */
 export class RequestRecovery {
@@ -54,6 +69,13 @@ export class RequestRecovery {
   ): boolean {
     const batch = message.metadata?.participantRequest;
     if (!batch) {
+      return false;
+    }
+    // A request runs (startParticipantRequestRunner) and ends on the device
+    // that wrote it. One another device wrote has nothing running here,
+    // whatever its targets do: here it waits for what that device writes (one
+    // waiting in a busy machine member's queue has no reply yet, 2026-11-28).
+    if (this.chat.host.writtenElsewhere(conversation, message)) {
       return false;
     }
     const backedPendingTargetIds = pendingParticipantRequestApprovalTargetIds(conversation, batch);
@@ -95,7 +117,9 @@ export class RequestRecovery {
       reason,
       now,
       (item) =>
-        ((item.status === "running" || item.status === "resuming_requester") && !leadOpen(item)) ||
+        // An item whose member's turn ended waiting on its own requests has
+        // no runner by design: it ends by the member's marks (RequestSettling).
+        ((item.status === "running" || item.status === "resuming_requester") && !leadOpen(item) && !itemWaitsOnOwnQuestions(conversation, item)) ||
         (item.status === "pending_approval" && !backedPendingTargetIds.has(item.targetParticipantId))
     );
     if (nextBatch === batch) {
@@ -126,6 +150,7 @@ export class RequestRecovery {
         if (verdict === "resume") {
           this.scheduleDelegationGroupResume(conversation.id, message.id);
         } else {
+          if (verdict !== "resume-already-made") resumeNotMade(conversation, group.map((entry) => entry.message));
           this.logDelegationGroupSettled(conversation.id, group.map((entry) => entry.message.id), verdict, false);
         }
       }
@@ -182,8 +207,16 @@ export class RequestRecovery {
       // approval (applyPermissionResumeToParticipantRequest), with the answer.
       if (batches.some((batch) => participantRequestHasUnfinishedItems(batch))) continue;
       if (messages.some((message) => participantRequestWaitsOnPermissionCard(conversation, message, message.metadata!.participantRequest!))) continue;
+      // The device that resumes its requester (autoResumeParticipantRequest):
+      // the one that wrote the request, wherever its requester runs now.
       const requester = chatParticipants(conversation).find((participant) => participant.id === batches[0]!.requesterParticipantId);
-      if (!requester || !this.chat.host.ownsParticipant(requester)) continue;
+      if (this.chat.host.writtenElsewhere(conversation, messages[0]!)) continue;
+      // Its requester left the chat: nobody is resumed with it, and a request
+      // one of them serves ends by that.
+      if (!requester) {
+        if (resumeNotMade(conversation, messages)) changed = true;
+        continue;
+      }
       this.delegationGroupsRecovered.add(key);
       const cutShort = batches.some((batch) => batch.status === "resuming_requester");
       if (cutShort) {
@@ -197,6 +230,9 @@ export class RequestRecovery {
       }
       const verdict = this.delegationGroupRecoveryVerdict(conversation, turnId, messages);
       if (verdict !== "resume") {
+        // A request made answering another will not resume its member: the
+        // one it served ends by that (RequestSettling).
+        if (verdict !== "resume-already-made" && resumeNotMade(conversation, messages)) changed = true;
         // Old requests of a long chat are weighed at every start: an old
         // request on its own is settled without a line each time.
         if (verdict !== "too-old" || turnId || cutShort) {
@@ -258,8 +294,23 @@ export class RequestRecovery {
     const askingTurns = new Set(askingTurn ? [askingTurn] : requestTrigger === undefined ? [] : conversation.messages.flatMap((message) =>
       message.role === "participant" && message.participantId === batches[0]?.requesterParticipantId &&
         message.metadata?.sourceMessageId === requestTrigger && message.metadata?.turnSegmentId ? [message.metadata.turnSegmentId] : []));
+    // Nor are its resumes with the answers to the other requests that turn
+    // made (each request resumes it on its own), nor those with the answers
+    // to what those resumes asked in turn: they go on from the same asking
+    // turn, not past it.
+    if (askingTurn) {
+      for (const turn of this.siblingResumeTurns(conversation, requesterId, askingTurn, ownIds)) askingTurns.add(turn);
+    }
+    // A request message carries no turnSegmentId: its batch names the turn
+    // that made it (another request of the asking turn, made after this one
+    // ended, is that turn's too).
+    const requestTurn = (message: ChatMessage): string | undefined => {
+      const batch = message.metadata?.participantRequest;
+      return batch ? batch.delegation?.turnId ?? batch.requesterTurnSegmentId : undefined;
+    };
     const sameTurn = (message: ChatMessage): boolean =>
       (message.metadata?.turnSegmentId !== undefined && askingTurns.has(message.metadata.turnSegmentId)) ||
+      (requestTurn(message) !== undefined && askingTurns.has(requestTurn(message)!)) ||
       (!askingTurn && requestTrigger !== undefined && message.metadata?.sourceMessageId === requestTrigger);
     const movedOn = conversation.messages.some((message) => {
       if (ownIds.has(message.id) || !(Date.parse(message.createdAt) > endedAt)) return false;
@@ -267,6 +318,46 @@ export class RequestRecovery {
         (message.role === "participant" && message.participantId === requesterId && !sameTurn(message));
     });
     return movedOn ? "moved-on" : "resume";
+  }
+
+  /** The turns in which the requester was resumed with the answers to the
+   *  other requests of the turn that asked (its tasks of that turn, or its
+   *  requests made then with app_chat_request_participants), and, from
+   *  there on, to the requests those turns made in turn. */
+  private siblingResumeTurns(conversation: Conversation, requesterId: string | undefined, askingTurn: string, ownIds: ReadonlySet<string>): Set<string> {
+    const requestsByTurn = new Map<string, string[]>();
+    const requestOfResumeLine = new Map<string, string>();
+    const resumeTurnsOfRequest = new Map<string, Set<string>>();
+    for (const message of conversation.messages) {
+      const batch = message.metadata?.participantRequest;
+      if (batch) {
+        const turn = batch.delegation?.turnId ?? batch.requesterTurnSegmentId;
+        if (turn && !ownIds.has(message.id) && batch.requesterParticipantId === requesterId) {
+          requestsByTurn.set(turn, [...(requestsByTurn.get(turn) ?? []), message.id]);
+        }
+        continue;
+      }
+      const source = message.metadata?.sourceMessageId;
+      if (typeof source !== "string") continue;
+      if (message.role === "system" && message.content.startsWith(`${PARTICIPANT_REQUEST_AUTO_RESUME_PREFIX} @`)) {
+        requestOfResumeLine.set(message.id, source);
+      } else if (message.role === "participant" && message.participantId === requesterId && message.metadata?.turnSegmentId) {
+        const request = requestOfResumeLine.get(source);
+        if (request) resumeTurnsOfRequest.set(request, (resumeTurnsOfRequest.get(request) ?? new Set()).add(message.metadata.turnSegmentId));
+      }
+    }
+    const turns = new Set<string>();
+    const pending = [askingTurn];
+    while (pending.length > 0) {
+      for (const request of requestsByTurn.get(pending.pop()!) ?? []) {
+        for (const turn of resumeTurnsOfRequest.get(request) ?? []) {
+          if (turn === askingTurn || turns.has(turn)) continue;
+          turns.add(turn);
+          pending.push(turn);
+        }
+      }
+    }
+    return turns;
   }
 
   private logDelegationGroupSettled(conversationId: string, requestMessageIds: string[], reason: string, cutShort: boolean): void {
@@ -315,6 +406,8 @@ export class RequestRecovery {
     conversation: Conversation,
     batch: ChatParticipantRequestBatch
   ): boolean {
+    // A member waiting on its own requests in it has no run, and goes on.
+    if (batch.items.some((item) => itemWaitsOnOwnQuestions(conversation, item))) return true;
     const working = new Set<string>();
     for (const meta of this.chat.activeRuns.chatRunMeta.values()) {
       if (meta.conversationId === conversation.id) working.add(meta.participantId);

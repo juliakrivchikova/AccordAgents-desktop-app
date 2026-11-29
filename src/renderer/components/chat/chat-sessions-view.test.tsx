@@ -21,6 +21,8 @@ import {
   PARTICIPANTS,
   TAYLOR,
   chatMessage,
+  requestBatch,
+  requestItem,
   sessionsConversation,
   sessionsMessages,
   disclosure
@@ -335,6 +337,44 @@ test("only a current or former member's exact @handle is its chip, in prose and 
   assert.equal(textOf(articles[1]!.find(hasClass("message-content"))), "Reply to me", "the leading mention of the main session is left out");
   assert.doesNotMatch(text.replace("me@gera.dev", "").replace("@gera/pkg", ""), /@gera|@olga/, "no member's handle");
   assert.equal(root.findAll(hasClass("chat-mention")).length, 0, "no highlighted mention");
+});
+
+test("a member whose task title names a handle is named without the \"@\": its chip, its task row and every title the view reads", () => {
+  // DREW keeps the title "First, ask @main…" its delegation gave it, and
+  // its task's first sentence names @gera; GERA's task is titled "Ask @drew
+  // to check @types/node".
+  const participants = PARTICIPANTS.map((participant) => participant.id === DREW.id ? { ...participant, taskTitle: "First, ask @main (with the tool)" } : participant);
+  const messages = sessionsMessages().map((message) => message.id !== "tasks" ? message : {
+    ...message,
+    metadata: { ...message.metadata, participantRequest: requestBatch("b1", MAIN, [requestItem(DREW, "running", 3, { prompt: "Ask @gera before you start. Then fix it." }), requestItem(GERA, "answered", 3, { replyMessageId: "gera-reply", title: "Ask @drew to check @types/node" })]) }
+  });
+  const sessions = sessionsOf(sessionsConversation({ participants }, messages))!;
+  assert.equal(sessions.memberTitle(DREW.id), "First, ask main (with the tool)");
+  assert.equal(sessions.memberTitle(GERA.id), "Ask drew to check types/node");
+  assert.deepEqual((sessions.taskEntriesByMessageId.get("tasks") ?? []).map((entry) => entry.title), ["Ask gera before you start", "Ask drew to check types/node"],
+    "a task's row: its title, else its first sentence");
+  // The chip reads the title the side panel, the Accord card and the
+  // turn-finished note read (useChatSessionsChrome's links).
+  const links: ChatSessionsLinks = {
+    mainSessionId: MAIN.id,
+    mainHandle: "main",
+    byHandle: new Map([DREW, GERA].map((participant) => [participant.handle, { id: participant.id, title: sessions.memberTitle(participant.id), kind: participant.kind }])),
+    openMember: noop
+  };
+  const prose = chatMessage("main-2", "participant", 12, { participantId: MAIN.id, content: "I've asked @drew, who will relay it to @gera." });
+  let renderer: ReturnType<typeof create> | undefined;
+  act(() => {
+    renderer = create(
+      <TooltipProvider>
+        <ChatSessionsLinksContext.Provider value={links}>
+          <ChatSessionsTimelineRow itemProps={itemProps(prose)} context={{ sessions, onOpenMember: noop, onOpenTask: noop }} />
+        </ChatSessionsLinksContext.Provider>
+      </TooltipProvider>
+    );
+  });
+  const chips = renderer!.root.findAll((node) => node.type === "button" && node.props["data-testid"] === "chat-member-chip");
+  assert.deepEqual(chips.map(textOf), ["First, ask main (with the tool)", "Ask drew to check types/node"]);
+  assert.doesNotMatch(textOf(renderer!.root.findAll((node) => node.type === "article")[0]!), /@/, "no handle anywhere in the reply");
 });
 
 test("a member's open mention approval stays on the main timeline as its message, named, with the card", () => {

@@ -2,7 +2,7 @@ import type { DeviceEventBlobReference } from "../deviceEventBlobs";
 import type { UrgentAlertView } from "../urgentAlerts";
 import type { ChatCardRefusal, ChatPendingChoice, ChatPendingMention, ChatServerCardMark } from "./cards";
 import type { ChatImportNotice } from "./cliImport";
-import type { ChatParticipantRequestBatch } from "./memberRequests";
+import type { ChatParticipantRequestBatch, ChatRequestAnswer } from "./memberRequests";
 import type { ChatMessageSessionCut, ChatStaleRunRecovery } from "./members";
 import type { ChatProviderKind } from "./providers";
 import type { RepoFileMention } from "./repositories";
@@ -91,6 +91,15 @@ export interface ChatMessageMetadata {
    *  a turn of its own (SelfCompactionResumes.continueAfterSelfCompaction). Written by
    *  the member's device and read by the one that waits for its answer. */
   selfCompaction?: ChatSelfCompactionMark;
+  /** How this reply stands to the request it answers (ChatRequestAnswer). */
+  requestAnswer?: ChatRequestAnswer;
+  /** The line that wakes a requester with a follow-up to its request
+   *  (RequestSettling): which one; `ran` once its turn ran to its end here
+   *  (written with that turn's replies; a Stop of the User's in it too),
+   *  `notRun` when it ended without running (a Stop before it began). A line
+   *  with neither was cut by a quit or a crash, or its turn did not start:
+   *  the next start wakes it. */
+  followUpWake?: { requestMessageId: string; replyMessageId: string; ran?: true; notRun?: true };
   /** The message's place in the User's server's order (agreement Д1): set
    *  by the server when it accepted the message, the same on every device. */
   serverSeq?: number;

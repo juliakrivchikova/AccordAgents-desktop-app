@@ -32,6 +32,7 @@ import {
   sessionsFormerMemberStatus,
   sessionsMemberDetail,
   sessionsMemberTitle,
+  sessionsTitleWithoutHandles,
   sessionsTaskEntries,
   sessionsTaskStatus,
   sessionsTaskTitle,
@@ -454,6 +455,27 @@ test("a task is named by its short title: the main session's, else its first sen
   assert.ok(sessionsTaskTitle({ prompt: "x", title: "word ".repeat(40) }).length <= 80);
 });
 
+test("a title that names a handle shows the word without its \"@\": the sessions view shows no handles", () => {
+  // The main session's title for the task, kept with the member.
+  assert.equal(sessionsMemberTitle({ handle: "y", taskTitle: "First, ask @main (with the tool)" }), "First, ask main (with the tool)");
+  // A title given with the task, and a task's first line.
+  assert.equal(sessionsMemberTitle({ handle: "z" }, { prompt: "x", targetHandle: "z", title: "Relay @y's answer to @main." }), "Relay y's answer to main.");
+  assert.equal(sessionsMemberTitle({ handle: "z" }, { prompt: "@y run the tests. Then report.", targetHandle: "z" }), "y run the tests");
+  // Every handle as a word, as the view's sentences quote a title; an
+  // e-mail address and a path stay as written.
+  assert.equal(sessionsTitleWithoutHandles("Ask @gera, then @drew/x and @_bot."), "Ask gera, then drew/x and _bot.");
+  assert.equal(sessionsMemberTitle({ taskTitle: "Mail a@b.dev the src/@x folder" }), "Mail a@b.dev the src/@x folder");
+  assert.equal(sessionsTaskTitle({ prompt: "x", title: "Ask @main" }), "Ask main", "a task's row reads it the same way");
+  // The title is cut after the "@"s are gone, so it keeps its full room,
+  // kept with the member or given with its task.
+  const full = `@main ${"word ".repeat(14)}abcde`;
+  assert.equal(full.length, 81);
+  assert.equal(sessionsMemberTitle({ taskTitle: full }), full.slice(1));
+  assert.equal(sessionsMemberTitle({}, { prompt: "x", targetHandle: "z", title: full }), full.slice(1));
+  const line = `@y ${"word ".repeat(7)}abc. More.`;
+  assert.equal(sessionsTaskTitle({ prompt: line }), line.slice(1, 41), "a first line is cut after its \"@\"s are gone too");
+});
+
 test("a member keeps the title its delegation gave it: a later task without one does not rename it", () => {
   const delegated = { ...item("p-drew", "answered", 3), prompt: "Implement new chats in General.", title: "Новые чаты в General" };
   const followUp = { ...item("p-drew", "running", 20), prompt: 'Two additions to your task "Новые чаты в General": also the phone.' };
@@ -576,8 +598,8 @@ test("a task the app made from a reply that mentions a member is named by that s
   // A quote cut inside a word drops that word.
   const cut = `@main appeared to request your input in this chat reply.\nRelevant excerpt: rom the previous run we saw that the config loader fails whenever it starts cold and the cache is empty, so @bob runs it again.`;
   assert.equal(sessionsTaskTitle({ prompt: cut, targetHandle: "bob" }), "the previous run we saw that the…");
-  assert.equal(sessionsTaskTitle({ prompt: "@main appeared to request your input in this chat reply. Then more." }), "@main appeared to request your input…",
-    "only the app's own two lines are read as such a task");
+  assert.equal(sessionsTaskTitle({ prompt: "@main appeared to request your input in this chat reply. Then more." }), "main appeared to request your input in…",
+    "only the app's own two lines are read as such a task (its first sentence, no \"@\")");
 });
 
 test("a task entry carries its title, its state, its time and one line of its result", () => {

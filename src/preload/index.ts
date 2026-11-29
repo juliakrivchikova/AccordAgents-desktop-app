@@ -3,7 +3,7 @@ import type { ScriptsUpdatedEvent } from "../shared/scripts";
 import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/terminal";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
-import type { CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, TranscribeSpeechRequest } from "../shared/types";
+import type { CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
 import type { SpeechHoldKey } from "../shared/speechToText";
 import type {
   CreateMachineRequest,
@@ -292,6 +292,7 @@ const bridge: AppBridge = {
   createChatConversation: (request: CreateChatConversationRequest) => ipcRenderer.invoke("chat:create", request),
   renameChatConversation: (request: RenameChatConversationRequest) => ipcRenderer.invoke("chat:rename", request),
   setChatArchived: (request: SetChatArchivedRequest) => ipcRenderer.invoke("chat:set-archived", request),
+  stopWaitingTask: (request: StopWaitingTaskRequest) => ipcRenderer.invoke("chat:stop-waiting-task", request),
   setChatPinned: (request: SetChatPinnedRequest) => ipcRenderer.invoke("chat:set-pinned", request),
   setChatView: (request: SetChatViewRequest) => ipcRenderer.invoke("chat:set-view", request),
   deleteChatConversation: (request: DeleteChatConversationRequest) => ipcRenderer.invoke("chat:delete", request),

@@ -37,6 +37,7 @@ import type {
   StartChatAccordRequest, StartChatAccordResult, ToggleChatReactionRequest, UpdateChatParticipantRuntimeRequest
 } from "./chatRequests";
 import type { SubagentDefaultUpdate, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult } from "./subagentProviders";
+import type { StopWaitingTaskRequest } from "./memberRequests";
 import type { ChatSearchRequest, ChatSearchResponse } from "./chatSearch";
 import type { CliImportListResult, CliImportRequest, CliImportResult } from "./cliImport";
 import type {
@@ -231,6 +232,10 @@ export interface AppBridge {
   createChatConversation(request: CreateChatConversationRequest): Promise<StartReviewResult>;
   renameChatConversation(request: RenameChatConversationRequest): Promise<ChatTitleState | undefined>;
   setChatArchived(request: SetChatArchivedRequest): Promise<Conversation | undefined>;
+  /** The User's Stop of a member that waits, its turn over, on requests it
+   *  made answering a task; without a member, every such task of the chat
+   *  (Stop all). */
+  stopWaitingTask(request: StopWaitingTaskRequest): Promise<void>;
   setChatPinned(request: SetChatPinnedRequest): Promise<ChatPinState | undefined>;
   setChatView(request: SetChatViewRequest): Promise<ChatViewState | undefined>;
   deleteChatConversation(request: DeleteChatConversationRequest): Promise<boolean>;

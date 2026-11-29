@@ -13,6 +13,10 @@ export interface ChatActiveRunParticipantRow {
   participant: ChatParticipant;
   runIds: string[];
   status: ChatParticipantRosterStatus;
+  /** A member with no run waiting on its own requests: whom it waits for. */
+  statusLabel?: string;
+  /** Its waiting task's Stop is on its way: no Stop again. */
+  stopping?: boolean;
 }
 
 export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
@@ -20,9 +24,15 @@ export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
   participantRoleLabel: (participant: ChatParticipant) => string;
   onSelectParticipant?: (participantId: string) => void;
   onStopParticipantRuns?: (runIds: string[]) => void;
+  /** A member with no run, waiting on its own requests in a task. */
+  onStopWaiting?: (participantId: string) => void;
 }): JSX.Element {
   const participantName = chatParticipantDisplayName(props.participant);
-  const participantRunLabel = `${props.runIds.length} active ${props.runIds.length === 1 ? "run" : "runs"}`;
+  const waits = props.runIds.length === 0;
+  const participantRunLabel = waits ? "waiting task" : `${props.runIds.length} active ${props.runIds.length === 1 ? "run" : "runs"}`;
+  const stop = waits
+    ? props.onStopWaiting && !props.stopping && (() => props.onStopWaiting?.(props.participant.id))
+    : props.onStopParticipantRuns && (() => props.onStopParticipantRuns?.(props.runIds));
   const identity = (
     <>
       <span className="composer-active-run-row-name">{participantName}</span>
@@ -32,6 +42,7 @@ export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
           status={props.status}
           runningRemotely={props.participant.remoteExecution === "remote"}
           participantId={props.participant.id}
+          statusLabel={props.statusLabel}
         />
       </span>
     </>
@@ -50,7 +61,7 @@ export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
       ) : (
         <span className="composer-active-run-row-main">{identity}</span>
       )}
-      {props.onStopParticipantRuns && (
+      {stop && (
         <IconButton
           size="xs"
           tone="danger"
@@ -58,7 +69,7 @@ export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
           label={`Stop ${participantName} ${participantRunLabel}`}
           tooltip={`Stop ${participantName}`}
           data-testid="composer-active-run-row-stop"
-          onClick={() => props.onStopParticipantRuns?.(props.runIds)}
+          onClick={stop}
         />
       )}
     </div>
@@ -67,15 +78,20 @@ export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
 
 export function ChatActiveRunPopover(props: {
   activeRunCount: number;
+  /** Members with no run waiting on their own requests in a task. */
+  waitingTaskCount?: number;
   activeRunParticipantRows: ChatActiveRunParticipantRow[];
   renderParticipantAvatar: (participant: ChatParticipant) => React.ReactNode;
   participantRoleLabel: (participant: ChatParticipant) => string;
   onStopAllRuns: () => void;
   onStopParticipantRuns?: (runIds: string[]) => void;
+  onStopWaiting?: (participantId: string) => void;
   onJumpToParticipantLastMessage?: (participantId: string) => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
-  const activeRunLabel = `${props.activeRunCount} active ${props.activeRunCount === 1 ? "run" : "runs"}`;
+  const runs = `${props.activeRunCount} active ${props.activeRunCount === 1 ? "run" : "runs"}`;
+  const waiting = props.waitingTaskCount ? `${props.waitingTaskCount} waiting` : undefined;
+  const activeRunLabel = props.activeRunCount > 0 && waiting ? `${runs}, ${waiting}` : waiting ?? runs;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <div className="composer-active-run" data-testid="composer-active-run-pill">
@@ -123,6 +139,7 @@ export function ChatActiveRunPopover(props: {
                   setOpen(false);
                 } : undefined}
                 onStopParticipantRuns={props.onStopParticipantRuns}
+                onStopWaiting={props.onStopWaiting}
               />
             ))
           ) : (

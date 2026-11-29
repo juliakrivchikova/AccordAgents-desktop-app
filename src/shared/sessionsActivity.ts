@@ -88,7 +88,7 @@ type PhoneActivityEvent = Pick<ChatAgentActivityEvent, "kind" | "label" | "detai
 
 /** A step's row; a notice about the run itself is marked: the phone keeps it
  *  in view under a running reply's one live step line (the User, 2026-11-27). */
-function phoneActivityRow(event: PhoneActivityEvent): PhoneActivityRow {
+export function phoneActivityRow(event: PhoneActivityEvent): PhoneActivityRow {
   const row = sessionsActivityRow(event);
   return chatActivityStandsAlone(event) ? { ...row, notice: true } : row;
 }

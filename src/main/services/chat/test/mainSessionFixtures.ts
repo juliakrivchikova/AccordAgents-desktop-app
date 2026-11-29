@@ -12,7 +12,7 @@ import { CHAT_AUTO_WATCH_WAKE_LIMIT_DEFAULT } from "../../../../shared/chatAutoW
 import { EMPTY_MOBILE_CONTROL_SETTINGS } from "../../../../shared/mobilePairing";
 import type {
   AgentHealth, AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
-  ChatProviderKind, ChatRoleConfig, Conversation, ParticipantConfig
+  ChatProviderKind, ChatRoleConfig, Conversation, ConversationUpdate, ParticipantConfig
 } from "../../../../shared/types";
 
 // The main session of a chat (docs/main-session.md): it gives new members
@@ -139,6 +139,12 @@ export function testService(options: {
   onDetectAgents?: () => void;
   /** The machines Settings knows. */
   machines?: unknown[];
+  /** Closing the chat's member processes (archive, delete). */
+  closeSessions?: (conversationId: string) => Promise<void>;
+  /** Every update the open chat's window gets (conversations:updated). */
+  onSnapshot?: (conversation: Conversation, update: ConversationUpdate) => void;
+  /** How long a save takes to reach the database (sqlite3 is never instant). */
+  saveDelayMs?: number;
 }) {
   const tempRoot = path.join(tmpdir(), "accordagents-main-session-test");
   const storage = {
@@ -150,7 +156,9 @@ export function testService(options: {
       return this.current.id === id ? clone(this.current) : undefined;
     },
     async saveConversation(conversation: Conversation): Promise<void> {
-      this.current = clone(conversation);
+      const saved = clone(conversation);
+      if (options.saveDelayMs) await new Promise((resolve) => setTimeout(resolve, options.saveDelayMs));
+      this.current = saved;
     },
     async chatRequestBatches(id: string) {
       return this.current.id === id
@@ -209,6 +217,7 @@ export function testService(options: {
   const runs: RunCall[] = [];
   const cliRunner = {
     async detectAgents() { options.onDetectAgents?.(); return clone(options.agents ?? []); },
+    async closeConversationSessions(conversationId: string) { await options.closeSessions?.(conversationId); },
     async run(participant: ParticipantConfig, prompt: string, _repoPath: unknown, _diffMode: unknown, _kind: unknown, signal: AbortSignal | undefined, runOptions: any) {
       runs.push({ participant, prompt, options: runOptions });
       return options.run
@@ -218,7 +227,7 @@ export function testService(options: {
   };
   const debugEvents: Array<{ event: string; payload: Record<string, unknown> }> = [];
   const debugLogs = { async write(event: string, payload: Record<string, unknown>) { debugEvents.push({ event, payload }); } };
-  const service = new ChatService(storage as never, settings as never, cliRunner as never, debugLogs as never, undefined, undefined, options.userSkills as never);
+  const service = new ChatService(storage as never, settings as never, cliRunner as never, debugLogs as never, undefined, options.onSnapshot, options.userSkills as never);
   chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
   return { service, storage, runs, debugEvents };
 }

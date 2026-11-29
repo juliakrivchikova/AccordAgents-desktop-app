@@ -405,3 +405,124 @@ export function codexFileChangeActivity(
   }
   return { label: cliActivityLabel(label), kind: "file-edit", ...(detail ? { detail } : {}) };
 }
+
+// Antigravity CLI 1.5.19 (agy; verified in a real interactive session,
+// 2026-11-29): a read is "Reading file…" while it runs, then "Exploring 1 file
+// (calc.py)"; a shell command "Running command…", its line "Running (<the
+// command>)", then "Ran" (geminiTranscriptStepReader). Print mode writes each call in its transcript
+// (PLANNER_RESPONSE `tool_calls`) as the tool's name and its arguments, each
+// argument JSON text (`"Path": "\"/repo/calc.py\""`); its executed steps only
+// as GENERIC lines, without the name. A row names the step and what it is
+// about: "Reading calc.py", "Running python3 -c …".
+
+/** One argument of an agy call, its JSON text read ("\"a.py\"" is a.py,
+ *  "true" is true); text that is not JSON as it is. */
+function antigravityArgument(args: Record<string, unknown> | undefined, key: string): unknown {
+  const value = args?.[key];
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return value;
+  }
+}
+
+/** The command an agy `run_command` call runs. */
+export function antigravityCommandLine(args: Record<string, unknown> | undefined): string | undefined {
+  const value = antigravityArgument(args, "CommandLine");
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+/** A path as agy's rows show it: relative to the run's folder (given as it
+ *  was opened and as its real path, since agy may write either) when inside. */
+function antigravityDisplayPath(filePath: string, cwd: string | readonly string[] | undefined): string {
+  for (const folder of typeof cwd === "string" ? [cwd] : cwd ?? []) {
+    const shown = cliDisplayPath(filePath, folder);
+    if (shown !== filePath) return shown;
+  }
+  return filePath;
+}
+
+/** An agy call's row, in the CLI's words for it. */
+export function antigravityToolActivity(name: string, args: Record<string, unknown> | undefined, cwd?: string | readonly string[]): CliToolActivity {
+  const text = (...keys: string[]): string | undefined => {
+    for (const key of keys) {
+      const value = antigravityArgument(args, key);
+      if (typeof value === "string" && value.trim()) return value;
+    }
+    return undefined;
+  };
+  const file = (...keys: string[]) => {
+    const value = text(...keys);
+    return value ? antigravityDisplayPath(value, cwd) : undefined;
+  };
+  const cut = (value: string) => cliTruncate(value, CLI_ACTIVITY_SUMMARY_MAX_CHARS);
+  const row = (label: string, kind: ChatAgentActivityKind, detail?: string): CliToolActivity => ({
+    label: cliActivityLabel(label),
+    kind,
+    ...(detail ? { detail } : {})
+  });
+  // What the model said the call is for, for a tool with no words of its own.
+  const summary = text("toolSummary", "toolAction");
+  switch (name) {
+    case "run_command": {
+      const command = antigravityCommandLine(args);
+      return command ? row(`Running ${cliOneLine(command)}`, "command", cliActivityDetail(command)) : row("Running command", "command");
+    }
+    case "read_file":
+    case "view_file":
+    case "view_file_outline":
+    case "view_code_item": {
+      const target = file("Path", "AbsolutePath", "File", "TargetFile");
+      return row(target ? `Reading ${target}` : "Reading file", "tool");
+    }
+    case "list_dir": {
+      const target = file("DirectoryPath", "Path");
+      return row(target ? `Listing ${target}` : "Listing files", "tool");
+    }
+    case "grep_search": {
+      const query = text("Query", "Pattern");
+      return row(query ? `Searching for ${cut(query)}` : "Searching files", "tool");
+    }
+    case "find_by_name": {
+      const pattern = text("Pattern", "Query");
+      return row(pattern ? `Finding ${cut(pattern)}` : "Finding files", "tool");
+    }
+    case "code_search":
+    case "codebase_search": {
+      const query = text("Query");
+      return row(query ? `Searching code for ${cut(query)}` : "Searching code", "tool");
+    }
+    case "write_to_file":
+    case "write_file": {
+      const target = file("TargetFile", "Path");
+      return row(target ? `Writing ${target}` : "Writing file", "file-edit");
+    }
+    case "replace_file_content":
+    case "multi_replace_file_content":
+    case "edit_file": {
+      const target = file("TargetFile", "Path");
+      return row(target ? `Editing ${target}` : "Editing file", "file-edit");
+    }
+    case "search_web": {
+      const query = text("query", "Query");
+      return row(query ? `Searching the web for ${cliOneLine(query)}` : "Searching the web", "web", query ? cliOneLine(query) : undefined);
+    }
+    case "read_url_content": {
+      const url = text("Url", "url");
+      return row(url ? `Fetching ${url}` : "Fetching URL", "web");
+    }
+    case "call_mcp_tool": {
+      const server = text("ServerName");
+      const tool = text("ToolName");
+      const called = [server, tool].filter(Boolean).join(".");
+      return row(called ? `Calling ${called}` : summary ?? "Calling MCP tool", "tool", jsonDetail(antigravityArgument(args, "Arguments"), server));
+    }
+    default: {
+      // An MCP tool agy calls by its own name: mcp_<server>_<tool>.
+      const appTool = name.startsWith(`mcp_${APP_MCP_SERVER}_`) ? name.slice(`mcp_${APP_MCP_SERVER}_`.length) : undefined;
+      if (appTool) return row(`Calling ${APP_MCP_SERVER}.${appTool}`, "tool");
+      return row(summary ?? name, "tool");
+    }
+  }
+}

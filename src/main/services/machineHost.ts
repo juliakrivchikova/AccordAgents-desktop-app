@@ -134,7 +134,7 @@ interface MachineAttachmentWaiter {
 
 type HostChat = Pick<ChatService, "respondToChoice" | "respondToAppToolApproval" | "respondToMentions"> &
   Partial<Pick<ChatService, "activeParticipantRuns" | "liveRunIds" | "onParticipantRunSettled" | "conversationIdForRun" | "setPromptSuggestionForwarder" |
-    "onBackgroundTasksChanged" | "localBackgroundTasks" | "setCardAppliers" | "serverTurnsStarting">>;
+    "onBackgroundTasksChanged" | "localBackgroundTasks" | "setCardAppliers" | "serverTurnsStarting" | "requestSettling">>;
 
 export class MachineHostService {
   private readonly client: TunnelClient;
@@ -403,7 +403,10 @@ export class MachineHostService {
     if (this.closed || this.draining || this.held() || this.declinedWhileFenced || this.approvalExecutor.hasActiveWork() || this.choiceExecutor.hasActiveWork() ||
         this.mentionExecutor.hasActiveWork() || (this.chat.activeParticipantRuns?.().length ?? 0) > 0 || (this.chat.liveRunIds?.().length ?? 0) > 0 ||
         // A turn taken from the server that has not become a run yet.
-        (this.chat.serverTurnsStarting?.() ?? 0) > 0) return true;
+        (this.chat.serverTurnsStarting?.() ?? 0) > 0 ||
+        // A task this machine wrote whose member waits on its own requests:
+        // its answer ends it here (RequestSettling), as a runner would.
+        (this.chat.requestSettling?.waitingTaskCount() ?? 0) > 0) return true;
     const unsent = await this.options.unsentServerWrites?.().catch(() => ({ queued: 1 }));
     return (unsent?.queued ?? 0) > 0;
   }

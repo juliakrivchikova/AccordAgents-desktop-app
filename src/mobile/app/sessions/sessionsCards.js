@@ -103,7 +103,7 @@ function sessionsMemberHeadElement(head) {
   text.textContent = [head.detail, head.location].filter(Boolean).join(" · ");
   const state = document.createElement("span");
   state.className = "member-session-state";
-  if (head.status !== "idle") state.append(sessionsStatusElement(head.status));
+  if (head.status !== "idle") state.append(sessionsStatusElement(head.status, head.statusLabel));
   if (head.since) state.append(sessionsElapsedElement(head.since));
   wrap.append(providerLogoElement(head.kind), text, state);
   if (head.canStop || head.stopping) wrap.append(sessionsStopButton([head.participantId], head.canStop, head.stopping, "Stop this session"));

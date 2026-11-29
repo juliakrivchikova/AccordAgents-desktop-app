@@ -20,6 +20,11 @@ const ROSTER_STATUS_LABELS: Record<ChatParticipantRosterStatus, string> = {
 /** Each member's running background tasks in the open chat. */
 export const ChatBackgroundTasksContext = createContext<ReadonlyMap<string, readonly ChatBackgroundTask[]>>(new Map());
 
+/** Members whose turn is over while their task waits on requests they made,
+ *  by member: whom they wait for in words ("Waiting for @y", "Stopping…"),
+ *  said wherever the member's state is (the User, 2026-11-28). */
+export const ChatMemberWaitLabelsContext = createContext<ReadonlyMap<string, string>>(new Map());
+
 export function backgroundTasksStatusLabel(count: number): string {
   return count <= 1 ? "1 background task" : `${count} background tasks`;
 }
@@ -27,14 +32,21 @@ export function backgroundTasksStatusLabel(count: number): string {
 export function RosterStatusIndicator({
   status,
   runningRemotely = false,
-  participantId
+  participantId,
+  statusLabel
 }: {
   status: ChatParticipantRosterStatus;
   runningRemotely?: boolean;
   participantId?: string;
+  /** The state in words, when its name says too little (whom it waits for). */
+  statusLabel?: string;
 }): JSX.Element {
   const backgroundTasks = useContext(ChatBackgroundTasksContext).get(participantId ?? "") ?? [];
-  const label = status === "running" && runningRemotely
+  // Idle by its runs, waiting by its task: the wait is what it does.
+  const waits = useContext(ChatMemberWaitLabelsContext);
+  const wait = status === "idle" && !statusLabel ? waits.get(participantId ?? "") : undefined;
+  if (wait) status = "pending";
+  const label = statusLabel ? statusLabel : wait ? wait : status === "running" && runningRemotely
     ? "Running remotely"
     : status === "background"
       ? backgroundTasksStatusLabel(backgroundTasks.length)

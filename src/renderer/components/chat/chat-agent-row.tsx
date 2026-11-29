@@ -45,6 +45,9 @@ export interface ChatAgentRowData {
   step?: string;
   /** How its latest task ended in one line: its reply, or why it failed. */
   result?: string;
+  /** Its state in words, when the state's own name says too little: whom a
+   *  member waiting on its own requests waits for. */
+  statusLabel?: string;
   stop?: () => void;
   onOpen: () => void;
 }
@@ -95,7 +98,7 @@ export function ChatAgentCard(props: { row: ChatAgentRowData; detail: string; ba
       <span className="chat-agent-card-title">{row.title}</span>
       {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
       <span className="chat-agent-card-line">
-        {row.status !== "idle" && <span className={`chat-agent-card-status is-${row.status}`}>{SESSIONS_WORK_STATUS_LABELS[row.status]}</span>}
+        {row.status !== "idle" && <span className={`chat-agent-card-status is-${row.status}`}>{row.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[row.status]}</span>}
         {time !== undefined && <>{row.status !== "idle" && " · "}{time}</>}
         {background && <>{(row.status !== "idle" || time !== undefined) && " · "}{background}</>}
       </span>
@@ -143,7 +146,7 @@ function AgentRowView(props: { row: ChatAgentRowData; detail: string }): JSX.Ele
   const { row } = props;
   const backgroundTasks = useContext(ChatBackgroundTasksContext).get(row.id)?.length ?? 0;
   const environmentPending = useContext(ChatEnvironmentPendingContext).has(row.id) && backgroundTasks > 0;
-  const status = row.status === "idle" ? row.title : `${row.title}, ${SESSIONS_WORK_STATUS_LABELS[row.status]}`;
+  const status = row.status === "idle" ? row.title : `${row.title}, ${row.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[row.status]}`;
   return (
     <li
       className={row.stop ? "chat-agent-row has-stop" : "chat-agent-row"}

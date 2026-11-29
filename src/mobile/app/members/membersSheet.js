@@ -10,10 +10,10 @@ import { avatarForMember, mobileSharedRules, paintAvatar } from "./avatars.js";
 import { chatMembers, selectedConversationMembers } from "./mentions.js";
 import { chatTitleMenuState, toggleChatTitleMenu } from "../sessions/chatTitleMenu.js";
 import { forkFromItem, forkOffered, forkStarting, forkToNewChatState, paintForkItem, readForkPlan } from "../sessions/forkToNewChat.js";
-import { stopMembersFromPhone } from "../sessions/sessionsRows.js";
+import { stopMembersFromPhone, stopOwnRequestWaitFromPhone } from "../sessions/sessionsRows.js";
 import {
   chatViewOf, formerMemberKind, openMemberSession, sessionsCanStop, sessionsMemberSince, sessionsMemberTitleOf, sessionsRules,
-  sessionsStateState, sessionsStopping, setOpenMemberSessionId
+  ownRequestWaitStopRequested, ownRequestWaitTasks, sessionsStateState, sessionsStopping, setOpenMemberSessionId
 } from "../sessions/sessionsState.js";
 import { compactDuration, providerLogoElement, sessionsElapsedElement, sessionsStopButton } from "../sessions/sessionsStatus.js";
 import { applyDock } from "../shell/home.js";
@@ -41,6 +41,19 @@ const FORK_ICON_PATHS = ["M9 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", "M3 6a3 3 0 1 0 6
 let membersSheetTargets = { conversationId: undefined, running: new Map(), lastById: new Map(), lastByHandle: new Map() };
 
 let lastMembersSheetSignature = "";
+
+// The classic view's members waiting on their own requests in a task, by
+// member id, as the chat's last drawing read them while the sheet was open
+// (sessionsState ownRequestWaitsOfRows).
+let classicOwnRequestWaits = { conversationId: undefined, waits: new Map() };
+
+export function noteClassicOwnRequestWaits(conversationId, waits) {
+  classicOwnRequestWaits = { conversationId: conversationId, waits: waits };
+}
+
+function classicOwnRequestWait(conversationId, member) {
+  return classicOwnRequestWaits.conversationId === conversationId && member.id ? classicOwnRequestWaits.waits.get(member.id) : undefined;
+}
 
 function memberHandleKey(value) {
   return String(value || "").trim().replace(/^@/, "").toLowerCase();
@@ -198,6 +211,9 @@ function renderSessionsMembersSheet(state, list, title) {
     const id = row.participant.id;
     const since = row.status === "running" ? sessionsMemberSince(state, id) : undefined;
     const worked = row.status === "running" || row.status === "idle" ? undefined : workedMs(row, since);
+    // Its turn is over while its task waits on requests it made: whom it
+    // waits for, with Stop, as on the computer (shared sessionsOwnRequestWaitLabel).
+    const ownWait = row.status === "waiting" && state.ownRequestWaits ? state.ownRequestWaits.get(id) : undefined;
     return {
       id: id,
       kind: row.participant.kind || "",
@@ -206,7 +222,9 @@ function renderSessionsMembersSheet(state, list, title) {
       since: since,
       workedMs: worked,
       canStop: sessionsCanStop(state, [id]),
-      stopping: sessionsStopping(state, [id])
+      stopping: sessionsStopping(state, [id]),
+      ...(ownWait ? { waitsOnOwnRequests: true } : {}),
+      ...(ownWait && typeof shared.sessionsOwnRequestWaitLabel === "function" ? { statusLabel: shared.sessionsOwnRequestWaitLabel(ownWait) } : {})
     };
   };
   const current = rows.current.map(describe);
@@ -264,7 +282,7 @@ function renderSessionsMembersSheet(state, list, title) {
     item.dataset.memberStatus = row.status;
     item.setAttribute("role", "button");
     item.tabIndex = 0;
-    item.setAttribute("aria-label", row.status === "idle" ? row.name : row.name + ", " + statusLabel(row.status));
+    item.setAttribute("aria-label", row.status === "idle" ? row.name : row.name + ", " + (row.statusLabel || statusLabel(row.status)));
     const glyph = document.createElement("span");
     glyph.className = "sessions-agent-glyph";
     glyph.append(providerLogoElement(row.kind));
@@ -286,8 +304,8 @@ function renderSessionsMembersSheet(state, list, title) {
         : undefined;
     if (time) meta.append(time);
     item.append(glyph, name, meta);
-    // Stop only while it runs, as on the computer.
-    if (!row.former && (row.status === "running" || row.stopping) && (row.canStop || row.stopping)) item.append(sessionsStopButton([row.id], row.canStop, row.stopping, "Stop " + row.name, "members-sheet-stop"));
+    // Stop only while it runs or waits on its own requests, as on the computer.
+    if (!row.former && (row.status === "running" || row.waitsOnOwnRequests || row.stopping) && (row.canStop || row.stopping)) item.append(sessionsStopButton([row.id], row.canStop, row.stopping, "Stop " + row.name, "members-sheet-stop"));
     return item;
   };
   const group = function (label, dataName, open, entries) {
@@ -344,9 +362,17 @@ function renderMembersSheet(chat) {
   // Members known only by handle (a chat listed without its members) are
   // not offered: the server finds a member by its id.
   const forkable = forkOffered() && Boolean(chat) && Array.isArray(chat.members) && chat.members.length > 0;
+  // A member whose turn is over while its task waits on requests it made:
+  // whom it waits for, with Stop, as on the computer's classic view.
+  const waitOf = function (member) {
+    const wait = classicOwnRequestWait(conversationId, member);
+    const shared = sessionsRules();
+    if (!wait || !shared || typeof shared.sessionsOwnRequestWaitLabel !== "function") return undefined;
+    return { requestMessageIds: ownRequestWaitTasks(wait), label: shared.sessionsOwnRequestWaitLabel(wait), stopping: ownRequestWaitStopRequested(wait, member.id) };
+  };
   const signature = JSON.stringify([conversationId, forkable, members.map(function (member) {
     return [member.id, member.handle, member.displayName, member.roleLabel, member.kind, memberLocationLabel(member), member.avatarId || "",
-      Boolean(targets && targets.running.has(memberHandleKey(member.handle))), Boolean(memberSheetTarget(member)), membersSheetForkId === member.id];
+      Boolean(targets && targets.running.has(memberHandleKey(member.handle))), Boolean(memberSheetTarget(member)), membersSheetForkId === member.id, waitOf(member) || null];
   })]);
   if (signature === lastMembersSheetSignature && list.childElementCount > 0) {
     renderMembersSheetFork(chat);
@@ -391,6 +417,16 @@ function renderMembersSheet(chat) {
       nameLine.append(status);
       row.dataset.running = "1";
     }
+    const wait = !row.dataset.running ? waitOf(member) : undefined;
+    if (wait) {
+      const status = document.createElement("span");
+      status.className = "members-sheet-status is-waiting";
+      // Its Stop on its way: "Stopping…" and no Stop, as the computer's
+      // members panel says it.
+      status.textContent = wait.stopping ? "Stopping…" : wait.label;
+      nameLine.append(status);
+      row.dataset.waiting = "1";
+    }
     const role = document.createElement("span");
     role.className = "members-sheet-role";
     role.textContent = [member.roleLabel, memberKindLabel(member.kind)].filter(Boolean).join(" · ");
@@ -414,6 +450,13 @@ function renderMembersSheet(chat) {
     // roster card. A tap opens its item under the member (what it makes,
     // or why not, read from the server as the sessions view's title menu
     // reads it); a tap on the item makes the chat.
+    if (wait && !wait.stopping) {
+      const stop = sessionsStopButton([member.id], true, false, "Stop " + member.displayName, "members-sheet-wait-stop");
+      delete stop.dataset.stopMembers;
+      stop.dataset.stopWait = member.id;
+      stop.dataset.requestMessageIds = wait.requestMessageIds.join(" ");
+      row.append(stop);
+    }
     const forkOpen = membersSheetForkId === member.id;
     if (forkable) row.append(membersSheetForkToggle(member, forkOpen));
     list.append(row);
@@ -508,9 +551,13 @@ export function openMembersSheet() {
     updateMembersSheetTargets(conversationId, activeChatRecord(), entries);
     renderMembersSheet(activeChatRecord());
   }).catch(function () { return undefined; });
+  // Who waits on its own requests is read by the chat's drawing.
+  if (activeChatRecord() && chatViewOf(activeChatRecord()) !== "sessions") void render();
 }
 
 export function closeMembersSheet() {
+  // Read again by the chat's drawing when it opens again: none meanwhile.
+  classicOwnRequestWaits = { conversationId: undefined, waits: new Map() };
   membersSheetOpen = false;
   membersSheetForkId = undefined;
   lastMembersSheetSignature = "";
@@ -559,6 +606,12 @@ export function wireMembersSheet() {
     const forkItem = target ? target.closest("#members-sheet-fork") : null;
     if (forkItem) {
       forkFromItem(forkItem);
+      return;
+    }
+    // A member waiting on its own requests: its task is stopped.
+    const waitStop = target ? target.closest("[data-stop-wait]") : null;
+    if (waitStop) {
+      if (!waitStop.disabled) void stopOwnRequestWaitFromPhone(waitStop.dataset.stopWait, (waitStop.dataset.requestMessageIds || "").split(" ").filter(Boolean));
       return;
     }
     // The sessions view's list: Stop a member, show the members that

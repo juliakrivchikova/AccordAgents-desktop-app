@@ -11,7 +11,7 @@ import type { WaitingMessage } from "../../../shared/waitingMessages";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
 import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
-import { useSessionsViewNames } from "./chat-sessions-links";
+import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
 import { followsLatestAfterScroll, isScrollKey, SUBPIXEL_PX } from "./chat-timeline-follow";
@@ -37,7 +37,7 @@ export interface ChatSessionMember {
 /** Its task's title on one line; its CLI, model and effort and a state other
  *  than running, in words, are in the card hovering the title shows, as a
  *  members panel row's card (the User, 2026-11-27). */
-const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus }): JSX.Element => (
+const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus; statusLabel?: string }): JSX.Element => (
   <HoverCard.Root openDelay={500} closeDelay={60}>
     <HoverCard.Trigger asChild>
       {/* Focusable, so the keyboard opens its card too. */}
@@ -51,7 +51,7 @@ const SessionHeadTitle = (props: { title: string; detail: string; status: Sessio
         <span className="chat-agent-card-title">{props.title}</span>
         {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
         {props.status !== "idle" && props.status !== "running" && (
-          <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{SESSIONS_WORK_STATUS_LABELS[props.status]}</span></span>
+          <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}</span></span>
         )}
       </HoverCard.Content>
     </HoverCard.Portal>
@@ -80,6 +80,10 @@ export function ChatMemberSessionPanel(props: {
   focus?: { messageId: string; nonce: number };
   mainSessionId: string;
   status: SessionsWorkStatus;
+  /** Said in place of its state's name, and under its composer: whom its
+   *  waiting task waits for ("Waiting for @y"), "Stopping…" once the User
+   *  stopped it, until the wait is gone. */
+  statusLabel?: string;
   runIds: readonly string[];
   messages: readonly ChatMessage[];
   messageProps: (message: ChatMessage) => ChatMessageItemProps;
@@ -100,6 +104,8 @@ export function ChatMemberSessionPanel(props: {
   onDraftChange: (value: string) => void;
   onSend: (request: ChatMemberSendRequest) => Promise<boolean>;
   onStopRuns?: (runIds: readonly string[]) => void;
+  /** Its task waits on requests it made: Stop ends the task. */
+  onStopWaiting?: () => void;
   /** The User's messages to it that it has not taken yet, by message id. */
   waiting?: ReadonlyMap<string, WaitingMessage>;
   sendNow?: ChatComposerSendNow;
@@ -112,7 +118,11 @@ export function ChatMemberSessionPanel(props: {
   // accessible name too, so it is told apart from the main composer's).
   const stop = props.onStopRuns && props.runIds.length > 0
     ? { label: `Stop ${props.title}`, onStop: () => props.onStopRuns?.(props.runIds) }
+    : props.onStopWaiting ? { label: `Stop ${props.title}`, onStop: props.onStopWaiting }
     : undefined;
+  // Whom it waits for (or "Stopping…"), as the view names members.
+  const appText = useSessionsViewText();
+  const waitLine = props.status === "waiting" && props.statusLabel ? appText(props.statusLabel) : undefined;
   const bodyRef = useRef<HTMLDivElement>(null);
   const stuckRef = useRef(true);
   // The position the User last left, or this panel last wrote: a scroll event
@@ -188,13 +198,13 @@ export function ChatMemberSessionPanel(props: {
         <div>
           <IconButton icon={ArrowLeftIcon} label="Back" tooltip="Back" data-testid="chat-member-session-back" onClick={props.onBack} />
           {member.kind && <ChatProviderMark member={{ kind: member.kind, hostLabel: member.hostLabel }} />}
-          <SessionHeadTitle title={props.title} detail={props.detail} status={props.status} />
+          <SessionHeadTitle title={props.title} detail={props.detail} status={props.status} statusLabel={props.statusLabel} />
           {/* No "Running" or its time here (the User, 2026-11-26): that it works
               shows in the composer's Stop. Any other state by its dot alone, as
               its members panel row shows it; its card and accessible name say
               it in words. */}
           {props.status !== "idle" && props.status !== "running" && (
-            <span className={`chat-work-status is-${props.status}`} data-work-status={props.status} role="img" aria-label={SESSIONS_WORK_STATUS_LABELS[props.status]}>
+            <span className={`chat-work-status is-${props.status}`} data-work-status={props.status} role="img" aria-label={props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}>
               <span className="chat-work-status-dot" aria-hidden="true" />
             </span>
           )}
@@ -278,7 +288,17 @@ export function ChatMemberSessionPanel(props: {
           placeholder={`Message ${props.title}...`}
           sendNow={props.sendNow}
           footerChip={props.chip}
-          below={<ChatBackgroundTasksLine participantId={member.id} />}
+          below={<>
+            {/* Its turn is over and its task waits on requests it made: what
+                its Stop ends, in words, where Claude Code says what it waits
+                on (under its prompt). */}
+            {waitLine && (
+              <div className="chat-background-tasks" data-testid="chat-member-session-wait">
+                <span className="chat-background-tasks-line">{waitLine}</span>
+              </div>
+            )}
+            <ChatBackgroundTasksLine participantId={member.id} />
+          </>}
           testId="chat-member-composer"
           renderParticipantAvatar={renderComposerMemberMark}
           participantRoleLabel={() => ""}

@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
-import { create } from "react-test-renderer";
+import { act, create } from "react-test-renderer";
 
 import { markdownBlocks } from "./markdown-blocks";
 import { MarkdownText } from "./markdown-text";
+import { CopyButton, IconButton } from "../primitives";
 import { styleSource } from "../../lib/style-source-fixtures.test";
 
 test("markdown headings keep their level", () => {
@@ -37,4 +38,27 @@ test("artifact content styles every heading level and fits tables to the panel",
   assert.match(css, /\.artifact-content-markdown \.markdown-heading \{[^}]*font-family: var\(--font-body\)/);
   assert.doesNotMatch(css, /--font-display/);
   assert.match(css, /\.artifact-content-markdown \.markdown-table \{[^}]*min-width: 0;/);
+});
+
+test("a code block's copy button copies exactly its code", async () => {
+  const code = "gstack-config get skill_routing\n  --verbose";
+  const written: string[] = [];
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { clipboard: { writeText: async (value: string) => void written.push(value) } }
+  });
+  try {
+    const renderer = create(<MarkdownText content={["Run:", "", "```bash", code, "```", "", "Done."].join("\n")} />);
+    const buttons = renderer.root.findAllByType(CopyButton);
+    assert.equal(buttons.length, 1);
+    const button = buttons[0]!.findByType(IconButton);
+    await act(async () => {
+      button.props.onClick();
+    });
+    assert.deepEqual(written, [code]);
+    assert.equal(buttons[0]!.findByType(IconButton).props["data-copy-state"], "copied");
+  } finally {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+  }
 });

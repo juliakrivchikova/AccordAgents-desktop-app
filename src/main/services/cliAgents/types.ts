@@ -64,6 +64,11 @@ export interface CliAgentRunOptions {
   /** Claude: start the CLI with `--chrome` (decided once per run from the
    *  CLI's own setting; part of the warm process key). */
   claudeChrome?: boolean;
+  /** Claude: the session's display name (`--name`), which other Claude Code
+   *  sessions on this computer see it under (ListAgents) and write to
+   *  (SendMessage): claudeMemberSessionName. Part of the warm process key,
+   *  so a renamed member's next turn starts under its new name. */
+  claudeSessionName?: string;
   agentEnv?: NodeJS.ProcessEnv;
   /** Only the values from Settings → Environment (no added-provider keys):
    *  Codex gets them through its own shell policy, which is what wins over

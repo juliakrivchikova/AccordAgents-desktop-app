@@ -59,6 +59,14 @@ export interface ChatParticipantRequestItem {
    *  target ends, with its reply (updateParticipantRequestBatch);
    *  `replyMessageId` is the reply of that turn, which it reads as well. */
   answeredWith?: { requestMessageId: string; replyMessageId?: string };
+  /** What its member wrote on this request after it answered it, on its
+   *  own (a background command it left running finished, as Claude Code
+   *  then notifies the parent again): each woke the requester once. */
+  followUpReplyMessageIds?: string[];
+  /** Those of them nobody could be woken with here (the chat archived, its
+   *  requester gone or on another device): not woken now nor after, and no
+   *  line in the chat says so. */
+  unwokenFollowUpIds?: string[];
   createdAt: string;
   updatedAt: string;
   error?: string;
@@ -84,10 +92,46 @@ export interface ChatParticipantRequestBatch {
   autoResumeMessageId?: string;
   /** The main session's task to a member it made for it
    *  (app_chat_delegate_task): how the member started. Such a request is not
-   *  held to the one-request-per-turn limit of app_chat_request_participants.
+   *  counted toward the per-turn count of app_chat_request_participants calls.
    *  `turnId`: the main-session turn that gave it; the tasks of one turn
    *  resume the main session once, when all of them have ended. */
   delegation?: { start: "clean" | "fork"; turnId?: string };
+  /** The request its requester was answering when it asked this one (its
+   *  device writes it when the request is made): the requester's turn with
+   *  these answers answers that request too. */
+  servesRequestId?: string;
+  /** The requester's run that asked. */
+  requesterRunId?: string;
+  /** Its requester is not resumed with these answers (its device writes it):
+   *  the request it served ended, its run was stopped, or the resume could
+   *  not be made. */
+  requesterResumeEnded?: { reason: "stopped" | "archived" | "failed" | "not-made"; at: string };
   items: ChatParticipantRequestItem[];
   error?: string;
+}
+
+/** How a member's reply stands to the request it answers, written by the
+ *  member's device when its turn ends (RequestAnswers): only the device that
+ *  wrote the request ends it, by this mark. A reply without one (an older
+ *  machine runtime) is its answer. */
+export interface ChatRequestAnswer {
+  requestMessageId: string;
+  /** `interim`: its turn ended while requests it made answering this one
+   *  (`waitingOn`) will resume it; `final`: its answer; `ended`: its turn
+   *  ended without one; `follow-up`: written on its own after it answered. */
+  state: "interim" | "final" | "ended" | "follow-up";
+  waitingOn?: string[];
+  /** ended: a Stop, a failure, or cut short (a quit, a restart) with no
+   *  turn to go on in after its own compaction. */
+  reason?: "stopped" | "failed" | "interrupted";
+}
+
+/** The User's Stop of members waiting, their turns over, on requests they
+ *  made in tasks (RequestSettling.stopWaitingTasks): one task of one member
+ *  (`requestMessageId` and `participantId`), every task a member waits in
+ *  (`participantId`), or every such member of the chat (neither). */
+export interface StopWaitingTaskRequest {
+  conversationId: string;
+  requestMessageId?: string;
+  participantId?: string;
 }

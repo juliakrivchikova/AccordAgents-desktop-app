@@ -9,10 +9,11 @@ import { hubTurnRunId } from "../../shared/hubOps";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import type { AgentHealth, AppSettings, ChatMessage, ChatParticipant, ChatParticipantConfig, ParticipantConfig } from "../../shared/types";
 import {
-  ADMIN_ROLE, answeredCard, chatConversation, chatParticipant, fakeServerLink, feedCard, fromServer, installedChatAgents,
+  ADMIN_ROLE, answeredCard, chatConversation, chatParticipant, clone, fakeServerLink, feedCard, fromServer, installedChatAgents,
   machineCard, memberDeviceAnswers, memberRemovalFixture, NOW, participantRequestActor, pendingParticipantMessage,
   permissionApproval, ROLE, testService, waitFor
 } from "./chat/test/permissionFixtures";
+import { participantRequestItem, participantRequestMessageWithItems } from "./chat/test/mentionFixtures";
 
 test("a member whose project folder or cloud project copy is gone is told so, not that its CLI is missing", async () => {
   const participant = chatParticipant("claude-code");
@@ -417,6 +418,54 @@ test("recoverStaleChatRun leaves a pending bubble of a machine-hosted member alo
   const pending = conversation.messages.find((message: any) => message.id === "pending-machine")!;
   assert.equal(pending.status, "pending");
   assert.equal(pending.metadata?.staleRunRecovery, undefined);
+});
+
+test("opening a chat here leaves running a request a machine wrote, waiting in a busy machine member's queue; one this computer wrote is still recovered here", async () => {
+  // Machine QA of beta.5, 2026-11-28: the desktop ended such a request in its
+  // copy (no reply bubble yet to protect it), then swept the member's live
+  // reply as interrupted once it started, with "Previous run was interrupted".
+  // A request this computer wrote ran here, even if its asker has moved since.
+  for (const writer of ["machine-device", "desktop-device"]) {
+    const asker = { ...chatParticipant("claude-code"), id: "asker", handle: "asker", homeMachineId: "machine-1" };
+    const worker = { ...chatParticipant("claude-code"), id: "worker", handle: "worker", homeMachineId: "machine-1" };
+    const conversation = chatConversation([asker, worker]);
+    const request = participantRequestMessageWithItems(asker, [participantRequestItem(worker, "running")]);
+    request.metadata = { ...request.metadata, serverWriter: writer };
+    conversation.messages.push(request);
+    const { service, storage } = testService({ conversation });
+    service.setServerLink(fakeServerLink("desktop-device"));
+
+    await service.hydrateContextUsage(clone(storage.current));
+    await chatParts(service).store.requireChat("conversation-1");
+
+    const batch = (storage.current.messages as ChatMessage[]).find((message) => message.id === "request-message")!.metadata!.participantRequest!;
+    assert.equal(batch.items[0].status, writer === "machine-device" ? "running" : "interrupted", `written by ${writer}`);
+    assert.equal(storage.current.metadata.warnings, undefined);
+  }
+});
+
+test("a machine member's running reply is not swept here when the request it answers reads ended in this copy; one this computer wrote still is", () => {
+  // Whoever asked (a machine member, or a member here whose wait a restart
+  // cut short): the member's turn goes on on its machine, which ends it. A
+  // reply this computer wrote is its own run's, the member since moved.
+  for (const [askerHome, writer] of [["machine-1", "machine-device"], [undefined, "machine-device"], [undefined, "desktop-device"]] as const) {
+    const asker = { ...chatParticipant("codex-cli"), id: "asker", handle: "asker", homeMachineId: askerHome };
+    const worker = { ...chatParticipant("claude-code"), id: "worker", handle: "worker", homeMachineId: "machine-1" };
+    const conversation = chatConversation([asker, worker]);
+    conversation.messages.push(participantRequestMessageWithItems(asker, [participantRequestItem(worker, "interrupted")]));
+    conversation.messages.push(pendingParticipantMessage(worker, "worker-reply", "worker-run",
+      { metadata: { runId: "worker-run", parentMessageId: "request-message", sourceMessageId: "request-message", serverWriter: writer } }));
+    const { service } = testService({ conversation });
+    service.setServerLink(fakeServerLink("desktop-device"));
+
+    chatParts(service).runOwners.recoverStaleChatRun(conversation);
+
+    const reply = conversation.messages.find((message) => message.id === "worker-reply")!;
+    const ownRun = writer === "desktop-device";
+    assert.equal(reply.status, ownRun ? "error" : "pending", `asked from ${askerHome ?? "here"}, written by ${writer}`);
+    assert.equal(Boolean(reply.metadata?.staleRunRecovery), ownRun);
+    if (!ownRun) assert.equal(conversation.metadata.warnings, undefined);
+  }
 });
 
 test("Cloud preparation interrupted by a restart is recovered even after its machine was assigned", () => {

@@ -1,9 +1,11 @@
-// A running reply's steps folded into one live line, in either view, as on
-// the computer (chat-live-steps.tsx; the User, 2026-11-27): the step the
-// member is at, in its row's words, shimmering, the newest replacing it. A
-// tap opens it to every step so far (the newest rows the server sends, the
-// earlier ones counted), which keeps growing while open; a tap folds it. Its
-// notices about the run itself stay in view under it.
+// A running reply's newest run of steps folded into one live line, in either
+// view, as on the computer (chat-live-steps.tsx; the User, 2026-11-27): the
+// step the member is at, in its row's words, shimmering, the newest
+// replacing it. A tap opens it to every step of the run (the newest rows the
+// server sends, the earlier ones counted), which keeps growing while open; a
+// tap folds it. With the pieces of the reply in order (liveOrder.js) it is at
+// the bottom under the latest words; from a server before them it is at the
+// top, its notices about the run itself in view under it.
 import { lineIcon } from "../activity/activityData.js";
 import { openLiveSteps } from "../sessions/sessionsState.js";
 import { SESSIONS_ACTIVITY_ICONS, sessionsActivityElement } from "../sessions/activityRows.js";
@@ -77,14 +79,32 @@ export function liveStepsElement(entry, status) {
   return wrap;
 }
 
+/** The pieces a running reply is drawn in, its words and steps in the order
+ *  they came (the User, 2026-11-28; shared/liveReplyOrder.ts, liveOrder.js),
+ *  by the text the server made them for: `{ text, pieces }`, or nothing for
+ *  a row drawn as before (a server from before them, a row holding other
+ *  text, the Replied row of a main session's answer). */
+export function liveOrderOf(entry) {
+  if (!entry || entry.author !== "agent" || entry.status !== "Running" || entry.scaffolding || entry.replied) return undefined;
+  const order = entry.activityOrder;
+  if (!order || !Array.isArray(order.pieces) || order.pieces.length === 0) return undefined;
+  const text = entry.liveStatus || isPlaceholderTimelineContent(entry.content) ? "" : String(entry.content || "").replace(/\r\n/g, "\n");
+  return text.length === order.len ? { text: text, pieces: order.pieces } : undefined;
+}
+
 /** A classic row's live line kept in step: right under its meta while the
- *  reply runs with a step, redrawn when its steps change, gone otherwise. */
+ *  reply runs with a step, redrawn when its steps change, gone otherwise
+ *  (and while its steps are drawn in order, among its words). */
 export function syncLiveSteps(copy, meta, entry) {
   const existing = Array.from(copy.children).find(function (child) { return child.classList.contains("live-steps"); });
   const running = entry.presentation !== "sessions" && entry.author === "agent" && entry.status === "Running" && !entry.scaffolding;
-  // Done, its line is gone, and so is whether it was open.
-  if (entry.status !== "Running") openLiveSteps.delete(entry.rowKey || entry.id);
-  if (!running || !Array.isArray(entry.activity) || entry.activity.length === 0) {
+  // Done, its line is gone, and so is whether it or any run of it was open.
+  if (entry.status !== "Running") {
+    const key = entry.rowKey || entry.id;
+    openLiveSteps.delete(key);
+    for (const open of Array.from(openLiveSteps)) if (open.indexOf(key + "#") === 0) openLiveSteps.delete(open);
+  }
+  if (!running || !Array.isArray(entry.activity) || entry.activity.length === 0 || liveOrderOf(entry)) {
     existing?.remove();
     return;
   }

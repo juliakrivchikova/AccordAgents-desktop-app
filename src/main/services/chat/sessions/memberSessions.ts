@@ -1,3 +1,4 @@
+import { MAIN_SESSION_ROLE_ID } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { ChatParticipant, ChatParticipantSession, Conversation } from "../../../../shared/types";
@@ -14,7 +15,7 @@ import {
   runtimeConfigVersionFor, shortHash
 } from "../members/roleRuntime";
 import {
-  claudeExecutionModelInstructions, mainSessionMemberRules, messageDeliveryInstructions, selectedSkillInstructions
+  claudeExecutionModelInstructions, claudeMemberSessionsInstructions, mainSessionMemberRules, messageDeliveryInstructions, selectedSkillInstructions
 } from "../turns/promptSections";
 import type { ChatMemberAccess, ResolvedChatParticipantRole } from "../types";
 import type { ChatModules } from "../modules";
@@ -179,7 +180,9 @@ export class MemberSessions {
       ...(this.chat.host.machineRuntime ? ["- You run on a cloud machine, not on User's computer. Files on this machine are not reachable by User: a file path you write will not open for them. To show User a file, publish it as an artifact or attach an image to a message."] : []),
       "",
       ...messageDeliveryInstructions(session),
-      ...(session.participantKind === "claude-code" ? ["", ...claudeExecutionModelInstructions()] : []),
+      ...(session.participantKind === "claude-code"
+        ? ["", ...claudeExecutionModelInstructions(), ...(session.roleConfigId === MAIN_SESSION_ROLE_ID ? claudeMemberSessionsInstructions() : [])]
+        : []),
       "",
       ...selectedSkillInstructions(session),
       "",

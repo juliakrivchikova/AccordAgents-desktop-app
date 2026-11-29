@@ -145,8 +145,13 @@ test("a paired phone reads the chat list and a chat's page from the server, with
     assert.equal(body.events[1].participantId, "p1", "the member that spoke, for the phone's own routing");
     assert.equal(body.page.hasMoreBefore, false);
     assert.deepEqual(body.cards, []);
+    // An archived chat is out of the list, but a phone that has it open
+    // still reads its page, which says it is archived (2026-11-29).
     answer = await phoneGet(hub, phone, "/v1/phone/timeline", { conversationId: "chat-old" });
-    assert.equal(answer.status, 404, "an archived chat stays hidden");
+    assert.equal(answer.status, 200, "an archived chat's page is served");
+    assert.equal((await answer.json()).archived, true, "saying it is archived");
+    answer = await phoneGet(hub, phone, "/v1/phone/timeline", { conversationId: "chat-none" });
+    assert.equal(answer.status, 404, "a chat the server does not have");
     assert.equal((await answer.json()).error, "chat_not_found", "said as one chat missing, not as no server");
 
     // A phone is paired for every chat: a one-chat invite, or a roster that

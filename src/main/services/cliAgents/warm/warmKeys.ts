@@ -49,6 +49,7 @@ export function warmAgentKey(
     // Switching Claude in Chrome starts the member's next turn in a new
     // process, as a changed model does.
     ...(options.claudeChrome ? { claudeChrome: true } : {}),
+    ...(options.claudeSessionName ? { claudeSessionName: options.claudeSessionName } : {}),
     codexConfigOverrides: participant.codexConfigOverrides ?? [],
     contextKey: options.warm?.contextKey ?? ""
   });

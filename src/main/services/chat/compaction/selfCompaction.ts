@@ -21,6 +21,8 @@ import {
 } from "./selfCompactionMarks";
 import { PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
 import { chatParticipants, participantForRun } from "../members/identity";
+import { NOT_GONE_ON_AFTER_COMPACTION } from "../requests/requestAnswers";
+import { markAnswersNotContinued } from "./selfCompactionResumes";
 import { rollupParticipantRequestStatus, updateParticipantRequestBatch } from "../requests/requestRecords";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ParticipantTurnReservation } from "../types";
@@ -233,10 +235,16 @@ export class SelfCompaction {
       const stopped = answer.kind === "went-on" ? reply.metadata?.terminalReason === "user-stopped" : answer.reason === "stopped";
       const interrupted = answer.kind === "went-on" ? stopped && this.chat.appQuit.endsByQuit(reply.metadata?.runId) : answer.reason === "interrupted";
       const failed = answer.kind === "ended" ? answer.reason === "failed" : reply.status === "error";
-      const status: ChatParticipantRequestStatus = onPermissionCard ? "running" : stopped || interrupted ? "interrupted" : failed ? "failed" : "answered";
+      // The turn it went on in (or, nobody going on, the reply that asked)
+      // ended waiting on requests it made answering this one: the item waits
+      // for them (RequestSettling). The mark as saved now: a reply nobody
+      // goes on from is marked as its compaction's end is written.
+      const marked = conversation.messages.find((message) => message.id === reply.id)?.metadata?.requestAnswer ?? reply.metadata?.requestAnswer;
+      const waitsOnOwnQuestions = !stopped && !interrupted && !failed && marked?.state === "interim";
+      const status: ChatParticipantRequestStatus = onPermissionCard || waitsOnOwnQuestions ? "running" : stopped || interrupted ? "interrupted" : failed ? "failed" : "answered";
       const error = status === "interrupted"
         ? interrupted ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : PARTICIPANT_REQUEST_STOPPED_BY_USER
-        : status === "failed" ? (answer.kind === "ended" ? answer.error : reply.content) || "It could not go on after its compaction." : undefined;
+        : status === "failed" ? (answer.kind === "ended" ? answer.error : reply.content) || NOT_GONE_ON_AFTER_COMPACTION : undefined;
       updateParticipantRequestBatch(conversation, requestMessageId, (current) => {
         if (current.id !== batchId) return current;
         const items = current.items.map((candidate) => candidate.targetParticipantId === target.id
@@ -579,6 +587,8 @@ export class SelfCompaction {
       if (mark.state === "resumed" && (this.chat.activeRuns.hasActiveRunForConversation(conversation.id, resumeRunId) || repliesOfRun(conversation, participant.id, resumeRunId).length > 0)) continue;
       // "resumed" with no reply: its turn never began.
       message.metadata = { ...message.metadata, selfCompaction: { state: mark.state === "resumed" ? "resumed" : "ended", reason: "interrupted" } };
+      // The request its turn answered ends by it, not waiting until a Stop.
+      markAnswersNotContinued(conversation, participant.id, runId);
       changed = true;
     }
     return changed;

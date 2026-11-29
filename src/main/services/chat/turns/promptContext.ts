@@ -2,6 +2,7 @@ import type {
   ChatMessage, ChatParticipant, ChatPromptContextPointerAdvance, ChatPromptContextPointerEntry, Conversation
 } from "../../../../shared/types";
 import { cappedTaskReplyRecords } from "../requests/delegationGroups";
+import { participantRequestReplyIdsFor } from "../requests/requestRecords";
 import {
   inFlightPromptContextKey, isParticipantOwnPromptContextMessage, isPromptContextMessage, newestPostsReadThrough,
   normalizedPromptContextPointers, promptContextBlock, promptContextPointerAtOrAfter, promptContextPointerForScope,
@@ -92,20 +93,26 @@ export class PromptContext {
       const extraIds = new Set(extraMessageIds ?? []);
       const outsideExtra = <T extends { message: ChatMessage }>(records: T[]): T[] =>
         extraIds.size > 0 ? records.filter((record) => !extraIds.has(record.message.id)) : records;
-      block = promptContextBlock(scope, policy, outsideExtra(selection.included), selection.omittedCount, undefined, nonce);
+      // The replies to its own requests it reads whole: what their turns
+      // wrote, without the steps.
+      const ownReplyIds = participantRequestReplyIdsFor(promptConversation.messages, participant.id);
+      block = promptContextBlock(scope, policy, outsideExtra(selection.included), selection.omittedCount, undefined, nonce, ownReplyIds);
       resumeFallbackBlock = promptContextBlock(
         scope,
         policy,
         outsideExtra(fallbackSelection.included),
         fallbackSelection.omittedCount,
         undefined,
-        nonce
+        nonce,
+        ownReplyIds
       );
       if (extraIds.size > 0) {
         const records = cappedTaskReplyRecords(promptConversation.messages
           .map((message, sequence) => ({ message, sequence }))
           .filter((record) => extraIds.has(record.message.id) && record.message.id !== triggerMessage.id && isPromptContextMessage(record.message)));
-        const extra = promptContextBlock(scope, { mode: "all_unseen" }, records, 0, "Replies to the tasks you gave in one turn", nonce);
+        // Read as they were measured: each one's whole turn's text.
+        const extra = promptContextBlock(scope, { mode: "all_unseen" }, records, 0, "Replies to the tasks you gave in one turn", nonce,
+          new Set([...ownReplyIds, ...records.map((record) => record.message.id)]));
         block = [block, extra].filter(Boolean).join("\n\n");
         resumeFallbackBlock = [resumeFallbackBlock, extra].filter(Boolean).join("\n\n");
       }

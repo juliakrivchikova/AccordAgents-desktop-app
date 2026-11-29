@@ -69,6 +69,66 @@ export function sessionsTaskStatus(
   }
 }
 
+/** A task whose member's turn ended while requests it made answering it will
+ *  resume it (its reply's mark says interim): whom it waits for, members
+ *  working on them or the User's decision on their card. */
+export interface SessionsOwnRequestWait {
+  /** The oldest task it waits in: its line says whom it waits for there. */
+  requestMessageId: string;
+  /** Every task it waits in, oldest first: its Stop stops them all. */
+  requestMessageIds: string[];
+  handles: string[];
+  decision: boolean;
+}
+
+export function sessionsTaskWaitsOn(
+  item: Pick<ChatParticipantRequestItem, "status" | "replyMessageId">,
+  messagesById: ReadonlyMap<string, Pick<ChatMessage, "metadata">>
+): Omit<SessionsOwnRequestWait, "requestMessageId" | "requestMessageIds"> | undefined {
+  if (item.status !== "running" || !item.replyMessageId) return undefined;
+  const answer = messagesById.get(item.replyMessageId)?.metadata?.requestAnswer;
+  if (answer?.state !== "interim") return undefined;
+  const handles: string[] = [];
+  let decision = false;
+  for (const id of answer.waitingOn ?? []) {
+    const batch = messagesById.get(id)?.metadata?.participantRequest;
+    if (!batch || batch.requesterResumeEnded) continue;
+    for (const asked of batch.items) {
+      if (asked.status === "pending_approval") decision = true;
+      else if (asked.status === "running" && !handles.includes(asked.targetHandle)) handles.push(asked.targetHandle);
+    }
+  }
+  return { handles, decision };
+}
+
+/** The members whose tasks wait on requests they made (sessionsTaskWaitsOn):
+ *  whom each waits for in the oldest of them, and all of them. */
+export function sessionsMembersWaitingOnOwnRequests(messages: readonly ChatMessage[]): Map<string, SessionsOwnRequestWait> {
+  const byId = new Map(messages.map((message) => [message.id, message] as const));
+  const waits = new Map<string, SessionsOwnRequestWait>();
+  for (const message of messages) {
+    for (const item of message.metadata?.participantRequest?.items ?? []) {
+      const wait = sessionsTaskWaitsOn(item, byId);
+      if (!wait) continue;
+      const known = waits.get(item.targetParticipantId);
+      if (known) {
+        if (!known.requestMessageIds.includes(message.id)) known.requestMessageIds.push(message.id);
+      } else {
+        waits.set(item.targetParticipantId, { requestMessageId: message.id, requestMessageIds: [message.id], ...wait });
+      }
+    }
+  }
+  return waits;
+}
+
+/** What a member waiting on its own requests waits for, in its line (the
+ *  User, 2026-11-28): "Waiting for @y", "Waiting for your decision". */
+export function sessionsOwnRequestWaitLabel(wait: Pick<SessionsOwnRequestWait, "handles" | "decision">): string {
+  const members = wait.handles.map((handle) => `@${handle}`).join(", ");
+  if (wait.decision) return members ? `Waiting for ${members} and your decision` : "Waiting for your decision";
+  return members ? `Waiting for ${members}` : "Waiting";
+}
+
 /** A member's state in the members panel: what it does now, else how its
  *  latest task ended. A stopped or failed turn from before its latest task
  *  was given does not hide that task. */
@@ -78,10 +138,14 @@ export function sessionsMemberStatus(
   memberFinishedAt?: string,
   /** A card of its waits for the User (sessionsMembersWaitingForUser): it
    *  waits for her even while its run is live, blocked on her answer. */
-  waitsForUser = false
+  waitsForUser = false,
+  /** Its turn is over and its task waits on requests it made
+   *  (sessionsMembersWaitingOnOwnRequests). */
+  waitsOnOwnRequests = false
 ): SessionsWorkStatus {
   if (waitsForUser || memberStatus === "pending") return "waiting";
   if (isMemberWorking(memberStatus)) return "running";
+  if (waitsOnOwnRequests) return "waiting";
   const stale = task !== undefined && !endedSinceTask(task, memberFinishedAt);
   if (memberStatus === "stopped" && !stale) return "stopped";
   if (memberStatus === "error" && !stale) return "failed";
@@ -210,9 +274,10 @@ export function shortenAtWord(text: string, max: number): string {
 /** A task's short title, as T3 Code titles a thread ("Спросить у Claude, как
  *  дела"): the one the main session gave it (app_chat_delegate_task), else
  *  the task's first sentence without its full stop, cut at a word to
- *  SESSIONS_TASK_TITLE_MAX_CHARS. Empty for a task without text. */
+ *  SESSIONS_TASK_TITLE_MAX_CHARS; a handle in it without its "@"
+ *  (sessionsTitleWithoutHandles). Empty for a task without text. */
 export function sessionsTaskTitle(item: Pick<ChatParticipantRequestItem, "prompt"> & { title?: unknown; targetHandle?: string }): string {
-  const given = typeof item.title === "string" ? item.title.replace(/\s+/g, " ").trim() : "";
+  const given = typeof item.title === "string" ? sessionsTitleWithoutHandles(item.title.replace(/\s+/g, " ").trim()) : "";
   if (given) return shortenAtWord(given, SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS);
   // A task the app made from a reply that mentioned the member, before such
   // tasks were titled when made: titled from the reply's words it quotes.
@@ -221,7 +286,7 @@ export function sessionsTaskTitle(item: Pick<ChatParticipantRequestItem, "prompt
   const line = firstTextLine(typeof item.prompt === "string" ? item.prompt : "", Number.MAX_SAFE_INTEGER);
   const sentence = /^.+?[.!?…](?=\s|$)/u.exec(line)?.[0] ?? line;
   const plain = sentence.replace(/[\s.,;:]+$/u, "") || sentence;
-  return shortenAtWord(plain, SESSIONS_TASK_TITLE_MAX_CHARS);
+  return shortenAtWord(sessionsTitleWithoutHandles(plain), SESSIONS_TASK_TITLE_MAX_CHARS);
 }
 
 /** The title of a task with no words of its own left once its @-names are
@@ -348,6 +413,19 @@ export function sessionsMentionSentenceTitle(
 /** What the sessions view calls a member with no task to be named by. */
 export const SESSIONS_UNTITLED_MEMBER = "Agent";
 
+/** An `@` before a word in a title (a handle: letters, digits, "_" and
+ *  "-"), not inside an e-mail address or after a path's "/" ("src/@x"). */
+const TITLE_HANDLE_PATTERN = /(^|[^A-Za-z0-9_@./\\-])@([A-Za-z0-9_-]+)/g;
+
+/** A title as the sessions view shows it: a handle it names (a title the
+ *  main session gave, "First, ask @main to confirm", or a task's first line,
+ *  "@y run the tests") loses its "@", since the view shows no handles (the
+ *  User, 2026-11-21); the word stays, as the view's sentences have always
+ *  quoted a title (sessionsViewText). */
+export function sessionsTitleWithoutHandles(title: string): string {
+  return typeof title === "string" && title.includes("@") ? title.replace(TITLE_HANDLE_PATTERN, "$1$2") : title;
+}
+
 /** A member's title in the sessions view (as in T3 Code): the title its
  *  delegation gave it, kept with the member (ChatParticipant.taskTitle),
  *  else the title of the task it is named by among the loaded messages
@@ -358,9 +436,9 @@ export function sessionsMemberTitle(
   task?: Pick<ChatParticipantRequestItem, "prompt" | "targetHandle"> & { title?: unknown }
 ): string {
   const kept = typeof member?.taskTitle === "string" ? member.taskTitle.replace(/\s+/g, " ").trim() : "";
-  if (kept) return shortenAtWord(kept, SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS);
+  if (kept) return shortenAtWord(sessionsTitleWithoutHandles(kept), SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS);
   // Never a handle (the User: the sessions view shows none): a member with
-  // no task to be named by is "Agent".
+  // no task to be named by is "Agent", and a handle in its title is a word.
   return (task ? sessionsTaskTitle(task) : "") || SESSIONS_UNTITLED_MEMBER;
 }
 
@@ -393,7 +471,13 @@ export interface SessionsTaskEntry {
   line?: string;
   /** The line is a state, not words of the member (shown muted). */
   lineMuted?: true;
+  /** What its member wrote on it on its own after it answered (a background
+   *  command finished), under its first answer (the User, 2026-11-28). */
+  followUpLine?: string;
 }
+
+/** How a follow-up's line starts, under the task's first answer. */
+export const SESSIONS_FOLLOW_UP_PREFIX = "Follow-up: ";
 
 /** The sessions view's words for a member no longer in the chat. */
 export const SESSIONS_REMOVED_MEMBER_DETAIL = "Removed from the chat";
@@ -417,13 +501,17 @@ export function sessionsTaskEntries(
   return batch.items.map((item) => {
     const memberId = item.targetParticipantId;
     const taskStatus = sessionsTaskStatus(item, statusById.get(memberId), activity.finishedAt.get(memberId));
-    const status = taskStatus === "running" && waitingForUser?.has(memberId) ? "waiting" : taskStatus;
+    const ownWait = taskStatus === "running" ? sessionsTaskWaitsOn(item, messagesById) : undefined;
+    const status = taskStatus === "running" && (waitingForUser?.has(memberId) || ownWait) ? "waiting" : taskStatus;
     const running = activity.runningSince.get(memberId);
     const durationMs = sessionsTaskDurationMs(item, messagesById);
     const replyLine = status === "done" ? sessionsTaskReplyLine(item, messagesById) : undefined;
+    const followUpId = status === "done" ? item.followUpReplyMessageIds?.at(-1) : undefined;
+    const followUpText = followUpId ? sessionsTaskReplyLine({ replyMessageId: followUpId }, messagesById) : undefined;
     const line = status === "done" ? (replyLine ? wordsText(replyLine) : replyLine)
       : status === "failed" ? appText(firstTextLine(item.error)) || undefined
-        : status === "stopped" ? SESSIONS_WORK_STATUS_LABELS.stopped : undefined;
+        : status === "stopped" ? SESSIONS_WORK_STATUS_LABELS.stopped
+          : ownWait ? sessionsOwnRequestWaitLabel(ownWait) : undefined;
     return {
       messageId: message.id,
       item,
@@ -432,7 +520,8 @@ export function sessionsTaskEntries(
       ...(status === "running" ? { since: running && running >= item.createdAt ? running : item.createdAt } : {}),
       ...(status !== "running" && status !== "waiting" && durationMs !== undefined ? { durationMs } : {}),
       ...(line ? { line } : {}),
-      ...(status === "stopped" ? { lineMuted: true as const } : {})
+      ...(status === "stopped" ? { lineMuted: true as const } : {}),
+      ...(followUpText ? { followUpLine: `${SESSIONS_FOLLOW_UP_PREFIX}${wordsText(followUpText)}` } : {})
     };
   });
 }
@@ -685,12 +774,16 @@ export function sessionsMemberRows(
   tasks: ReadonlyMap<string, SessionsMemberTask>,
   finishedAt?: ReadonlyMap<string, string>,
   /** Members a card waits on the User for (sessionsMembersWaitingForUser). */
-  waitingForUser?: ReadonlySet<string>
+  waitingForUser?: ReadonlySet<string>,
+  /** Members whose task waits on requests they made
+   *  (sessionsMembersWaitingOnOwnRequests). */
+  ownRequestWaits?: ReadonlyMap<string, unknown>
 ): { current: SessionsMemberRow[]; previous: SessionsMemberRow[] } {
   const rows: SessionsMemberRow[] = participants.flatMap((participant) => {
     if (participant.id === mainSessionId) return [];
     const task = tasks.get(participant.id);
-    const status = sessionsMemberStatus(statusById.get(participant.id), task?.item, finishedAt?.get(participant.id), waitingForUser?.has(participant.id) === true);
+    const status = sessionsMemberStatus(statusById.get(participant.id), task?.item, finishedAt?.get(participant.id), waitingForUser?.has(participant.id) === true,
+      ownRequestWaits?.has(participant.id) === true);
     return [{ participant, status, ...(task ? { task } : {}) }];
   });
   if (!rows.some((row) => row.status === "running" || row.status === "waiting")) {

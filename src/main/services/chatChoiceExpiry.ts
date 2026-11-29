@@ -18,6 +18,15 @@ export interface ChoiceExpiryPlan {
   /** Messages of members no longer in the chat whose mention approvals still
    *  wait (not choices: rejected, not expired). */
   goneMentions?: string[];
+  /** Of `due`, the ones closed because the chat was archived. */
+  archived?: string[];
+}
+
+/** A waiting choice closed because its chat was archived (the User's QA,
+ *  2026-11-29), as the archive closes a member's request cards: nothing
+ *  starts in an archived chat. */
+export function choiceClosedForArchive(choice: ChatPendingChoice, now: string): ChatPendingChoice {
+  return { ...choice, status: "cancelled", cancelledAt: now, expiredAt: now, archivedAt: now };
 }
 
 /** A waiting choice closed because its member left the chat (removed, or

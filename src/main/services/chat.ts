@@ -61,6 +61,8 @@ export type { ChatParticipantRun } from "./chat/runs/activeRuns";
 /** The chats of the app, as the rest of it sees them. The work is done by the parts in ./chat. */
 export class ChatService {
   private readonly modules: ChatModules;
+  /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
+  readonly requestSettling: ChatModules["requestSettling"];
 
   constructor(
     storage: StorageService,
@@ -77,6 +79,7 @@ export class ChatService {
     ) => void
   ) {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
+    this.requestSettling = this.modules.requestSettling;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {

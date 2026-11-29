@@ -87,6 +87,7 @@ export type HubOpKind =
   | "turn.claim"
   | "turn.stop"
   | "turn.finish"
+  | "request.stop"
   | "chat.import"
   | "card.raise"
   | "card.answer"
@@ -106,6 +107,7 @@ export const HUB_OP_KINDS: readonly HubOpKind[] = [
   "turn.claim",
   "turn.stop",
   "turn.finish",
+  "request.stop",
   "chat.import",
   "card.raise",
   "card.answer",
@@ -154,6 +156,10 @@ export type HubOpBody =
   /** `contextUsage`: the member's context use as its CLI reported it after
    *  the turn, which every device shows as it shows a local member's. */
   | { kind: "turn.finish"; runId: string; outcome: HubTurnOutcome; contextUsage?: Record<string, unknown> }
+  /** The User's Stop of a member that waits, its turn over, on requests it
+   *  made answering a task (no turn to stop): the device that wrote the task
+   *  ends it. */
+  | { kind: "request.stop"; requestMessageId: string; participantId: string }
   /** Moving to the server (one time, by the computer that held the chats):
    *  the chat's fields and a page of its messages, oldest pages first; the
    *  last page names the order of every message the computer held. */
@@ -261,6 +267,7 @@ export type HubOpEffect =
   | { kind: "turn.claim"; turn: HubTurn }
   | { kind: "turn.stop"; turn: HubTurn }
   | { kind: "turn.finish"; turn: HubTurn }
+  | { kind: "request.stop"; requestMessageId: string; participantId: string }
   /** The chat changed as a whole (moved to the server): read it again. */
   | { kind: "chat.import"; last: boolean }
   | { kind: "card.raise"; card: HubCard }
@@ -641,6 +648,8 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
       if (value.kind === "turn.stop" && ((value.sendNow !== undefined && value.sendNow !== true) ||
         (value.waitingRunId !== undefined && (value.sendNow !== true || !isHubTurnRunId(value.waitingRunId))))) return "Invalid turn.";
       return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";
+    case "request.stop":
+      return isHubOpId(value.requestMessageId) && isName(value.participantId) ? undefined : "Invalid request stop.";
     case "card.raise":
       if (!isHubOpId(value.cardId) || !["permission", "choice", "mention", "roster"].includes(value.cardKind as string) || !isRecord(value.card) ||
           (value.messageId !== undefined && !isHubOpId(value.messageId))) {

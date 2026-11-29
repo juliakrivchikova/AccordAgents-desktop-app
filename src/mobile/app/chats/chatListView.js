@@ -140,7 +140,8 @@ export function renderChatList() {
   if (!container) {
     return;
   }
-  const allChats = loadChats().map(chatWithPinOverride);
+  // The open chat's row kept after it left the list (archived) is not listed.
+  const allChats = loadChats().filter(function (chat) { return chat.unlisted !== true; }).map(chatWithPinOverride);
   const chats = filterChatsByQuery(allChats, chatGroupsState.chatSearchQuery);
   const activeId = selectedConversationId();
   const unreadIds = loadUnreadConversationIds();

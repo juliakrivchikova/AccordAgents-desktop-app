@@ -1,4 +1,6 @@
+import { claudeMemberSessionName } from "./promptSections";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
+import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import path from "node:path";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
@@ -66,7 +68,7 @@ export class ParticipantTurn {
       ChatModules,
       | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "appQuit" | "approvalDecisions" | "attachments" | "backgroundTasks"
       | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "executorLeases" | "forks" | "host"
-      | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "scheduledTasks"
+      | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "requestSettling" | "scheduledTasks"
       | "selfCompactionResumes" | "selfResumedTurns" | "store" | "turnPrompt"
     >,
     private readonly deps: Pick<ChatDependencies, "appMcp" | "cliRunner" | "debugLogs">
@@ -580,6 +582,7 @@ export class ParticipantTurn {
         ...(importNotTold ? { resumeOnly: true } : {}),
         ...(turnImages.images ? { images: turnImages.images } : {}),
         role,
+        ...(participant.kind === "claude-code" ? { claudeSessionName: claudeMemberSessionName(participant.handle, conversation.id) } : {}),
         appMcp: appMcp
           ? {
               ...appMcp,
@@ -808,7 +811,8 @@ export class ParticipantTurn {
         // A Stop that lands as the reply finishes keeps the reply the member
         // already delivered, as the CLI does.
         markParticipantMessageStoppedByUser(pendingMessage, participant, {
-          preserveContent: result.ok && result.content.trim().length > 0
+          preserveContent: result.ok && result.content.trim().length > 0,
+          archived: signal.reason === ARCHIVE_STOP
         });
       } else if (!result.ok && this.chat.appQuit.endsByQuit(runId) && closedByQuit(result.error)) {
         // Its process closed because the User quits: what the quit says of
@@ -940,7 +944,7 @@ export class ParticipantTurn {
         if (sentNow) {
           markParticipantMessageSentNow(pendingMessage);
         } else if (signal?.aborted) {
-          markParticipantMessageStoppedByUser(pendingMessage, participant);
+          markParticipantMessageStoppedByUser(pendingMessage, participant, { archived: signal.reason === ARCHIVE_STOP });
         } else {
           pendingMessage.status = "error";
         }
@@ -954,6 +958,7 @@ export class ParticipantTurn {
       const selfCompaction = this.chat.selfCompactionResumes.selfCompactionMarkFor(conversation.id, participant.id, runId,
         Boolean(signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId));
       if (selfCompaction) pendingMessage.metadata = { ...pendingMessage.metadata, selfCompaction };
+      await this.chat.requestSettling.turnEnded(conversation, participant, triggerMessage, pendingMessage, runId, signal);
       // Skip the snapshot push for two cases:
       //   1. The run was cancelled — caller (`discardStoppedTargetRun`) will
       //      preserve a finalized stopped bubble (including captured output),

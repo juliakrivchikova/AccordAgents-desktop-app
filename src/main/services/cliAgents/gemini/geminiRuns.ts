@@ -230,7 +230,8 @@ export class GeminiRuns {
         (response) => {
           candidateResponse = response;
           maybeFinishGoal();
-        }
+        },
+        repoPath
       );
       if (options.sessionId) {
         reportSessionId(options.onSessionId, options.sessionId);
@@ -371,7 +372,7 @@ export class GeminiRuns {
       // Tail the glog file for an early conversation id (so Stop/crash cannot
       // lose the session) and the brain transcript for live activity events.
       const tail = options.onSessionId || options.onOutput
-        ? startGeminiRunTail(logFilePath, options.sessionId, options)
+        ? startGeminiRunTail(logFilePath, options.sessionId, options, repoPath)
         : undefined;
       let result: Awaited<ReturnType<typeof runCommand>>;
       try {
@@ -381,6 +382,9 @@ export class GeminiRuns {
           timeoutMs: options.timeoutMs ?? this.cli.cliRuns.runTimeoutMs,
           env: invocation.env,
           killProcessGroup: true,
+          // agy runs each shell command in a process group of its own: Stop
+          // (and the run's time limit) ends those too, as for the other CLIs.
+          stopDescendantGroups: true,
           signal
         });
       } finally {

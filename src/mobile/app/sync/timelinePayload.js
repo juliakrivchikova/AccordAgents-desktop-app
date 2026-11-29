@@ -2,7 +2,7 @@ import { refreshChatListSoon } from "../activity/activityData.js";
 import { createEventId, nowIso, recordRelayDebug } from "../base/bytes.js";
 import { storeControlCards } from "../cards/controlCardStore.js";
 import { render } from "../chat/render.js";
-import { markConversationsUnread, markConversationViewed } from "../chats/chatStore.js";
+import { markConversationsUnread, markConversationViewed, noteChatArchived } from "../chats/chatStore.js";
 import { openChatState, selectedConversationId } from "../chats/openChat.js";
 import { timelineAttachmentsFromEvent } from "../media/attachments.js";
 import { isSupersededPendingEvent, rememberTerminalRun } from "../store/terminalRuns.js";
@@ -74,6 +74,46 @@ function activityOfEvent(event) {
   return more > 0 ? { activity: activity, activityMore: more, ...steps } : { activity: activity, ...steps };
 }
 
+// A running reply's words, steps, notices and posts in the order they came
+// (shared/liveReplyOrder.ts), as the server made them for the text it sent:
+// only what is well formed, and no more than the server sends.
+function liveRowOf(row) {
+  return row && SESSIONS_ACTIVITY_KINDS.has(row.kind) && typeof row.text === "string"
+    ? { kind: row.kind, text: row.text.slice(0, 200), ...(row.folded === true ? { folded: true } : {}), ...(row.notice === true ? { notice: true } : {}) }
+    : undefined;
+}
+
+function livePieceOf(piece, len) {
+  if (!piece || typeof piece !== "object") return undefined;
+  if (Array.isArray(piece.text)) {
+    const from = piece.text[0];
+    const to = piece.text[1];
+    return Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from < to && to <= len ? { text: [from, to] } : undefined;
+  }
+  if (Number.isInteger(piece.steps) && piece.steps > 0 && Number.isFinite(piece.key)) {
+    const rows = (Array.isArray(piece.rows) ? piece.rows : []).slice(-12).map(liveRowOf).filter(Boolean);
+    return {
+      steps: piece.steps, key: piece.key, rows: rows,
+      ...(Number.isInteger(piece.more) && piece.more > 0 ? { more: piece.more } : {}),
+      ...(piece.live === true ? { live: true } : {}),
+      ...(typeof piece.summary === "string" && piece.summary.trim() ? { summary: piece.summary.slice(0, 200) } : {})
+    };
+  }
+  if (piece.notice) {
+    const row = liveRowOf(piece.notice);
+    return row ? { notice: row, ...(Number.isFinite(piece.key) ? { key: piece.key } : {}) } : undefined;
+  }
+  return typeof piece.post === "string" && piece.post ? { post: piece.post } : undefined;
+}
+
+function activityOrderOfEvent(event) {
+  const order = event && event.status === "pending" ? event.activityOrder : undefined;
+  if (!order || typeof order !== "object" || !Number.isInteger(order.len) || order.len < 0 || !Array.isArray(order.pieces)) return {};
+  // The server sends 100 pieces and up to 25 kept from before them.
+  const pieces = order.pieces.slice(-128).map(function (piece) { return livePieceOf(piece, order.len); }).filter(Boolean);
+  return pieces.length > 0 ? { activityOrder: { len: order.len, pieces: pieces } } : {};
+}
+
 export function activitySignature(entry) {
   return entry && Array.isArray(entry.activity) && entry.activity.length
     ? JSON.stringify([entry.activity, entry.activityMore || 0, entry.activitySteps || 0, entry.activityLiveSummary || ""])
@@ -142,7 +182,9 @@ function taskBatchOfEvent(event) {
       ...(typeof item.error === "string" && item.error ? { error: item.error } : {}),
       // The member's provider when the task was given: its logo once it
       // has left the chat.
-      ...(isProviderKind(item.targetKind) ? { targetKind: item.targetKind } : {})
+      ...(isProviderKind(item.targetKind) ? { targetKind: item.targetKind } : {}),
+      // What the member added after it answered: the task's follow-up line.
+      ...(Array.isArray(item.followUpReplyMessageIds) ? { followUpReplyMessageIds: item.followUpReplyMessageIds.filter(function (id) { return typeof id === "string" && id; }).slice(-24) } : {})
     };
   });
   if (items.length === 0) return {};
@@ -152,7 +194,23 @@ function taskBatchOfEvent(event) {
     requesterHandle: text(batch.requesterHandle),
     resumeRequester: batch.resumeRequester !== false,
     ...(typeof batch.autoResumeMessageId === "string" && batch.autoResumeMessageId ? { autoResumeMessageId: batch.autoResumeMessageId } : {}),
+    // Its requester is not resumed any more: a task waiting on it has ended.
+    ...(batch.requesterResumeEnded && typeof batch.requesterResumeEnded.reason === "string" ? { requesterResumeEnded: { reason: batch.requesterResumeEnded.reason, at: text(batch.requesterResumeEnded.at) } } : {}),
     items: items
+  } };
+}
+
+/** A reply's mark (mobileTimeline.ts requestAnswer), only what is well formed:
+ *  how it stands to the request its turn answered. */
+function requestAnswerOfEvent(event) {
+  const answer = event && event.requestAnswer;
+  const states = ["interim", "final", "ended", "follow-up"];
+  if (!answer || typeof answer.requestMessageId !== "string" || !states.includes(answer.state)) return {};
+  return { requestAnswer: {
+    requestMessageId: answer.requestMessageId,
+    state: answer.state,
+    ...(Array.isArray(answer.waitingOn) ? { waitingOn: answer.waitingOn.filter(function (id) { return typeof id === "string" && id; }).slice(0, 24) } : {}),
+    ...(answer.reason === "stopped" || answer.reason === "failed" || answer.reason === "interrupted" ? { reason: answer.reason } : {})
   } };
 }
 
@@ -187,6 +245,11 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
   if (Array.isArray(payload.cards) && storeControlCards(conversationId, payload.cards)) {
     stored += 1;
   }
+  // A page says whether its chat is archived (it left the list; the open
+  // chat keeps its row and says "Archived").
+  if (payload.page && typeof payload.page === "object" && noteChatArchived(conversationId, payload.archived === true)) {
+    stored += 1;
+  }
   for (const event of payload.events) {
     if (!event || typeof event !== "object") {
       continue;
@@ -195,7 +258,7 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
     const content = typeof event.content === "string" ? event.content.trim() : "";
     const attachments = timelineAttachmentsFromEvent(event);
     const interimPosts = event.role === "participant" ? interimPostsOfEvent(event) : {};
-    const activity = event.role === "participant" ? activityOfEvent(event) : {};
+    const activity = event.role === "participant" ? { ...activityOfEvent(event), ...activityOrderOfEvent(event) } : {};
     const compaction = compactionOfEvent(event);
     // A picture with no caption is still a message. Requiring text dropped it.
     if (!content && attachments.length === 0) {
@@ -334,6 +397,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
         ? { workedMs: event.workedMs } : {}),
       // A part of a turn her next message joined: no Worked for, its steps open.
       ...(role === "participant" && event.turnContinues === true ? { turnContinues: true } : {}),
+      // How it stands to the request its turn answered: "Waiting for @y".
+      ...(role === "participant" ? requestAnswerOfEvent(event) : {}),
       // A reply stopped before its member finished (a Stop, a quit).
       ...(role === "participant" && status === "error" && event.stopped === true ? { stopped: true } : {}),
       ...(settledAt ? { settledAt: settledAt } : {})

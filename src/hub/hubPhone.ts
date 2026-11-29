@@ -356,13 +356,15 @@ export class HubPhoneApi {
    *  phone learns that a turn it showed running has ended (its answer is
    *  written where the turn started, which can be far above the newest
    *  page). Not a page: it moves no cursor and states no cards. */
-  private async timelineMessage(scope: HubPhoneScope, conversationId: string, messageId: string): Promise<Answer> {
+  private async timelineMessage(conversationId: string, messageId: string): Promise<Answer> {
     if (messageId.length > 200 || /[\u0000-\u001f\u007f]/.test(messageId)) {
       return { status: 400, body: { ok: false, error: "messageId invalid" } };
     }
     const opened = await this.openedRecent(conversationId, 1);
     const conversation = opened?.conversation;
-    if (!conversation || conversation.kind !== "chat" || (scope.scope === "device" && conversation.metadata.archived === true)) {
+    // An archived chat too: a turn the phone showed running there ended
+    // with the archive (its page says so, timeline).
+    if (!conversation || conversation.kind !== "chat") {
       return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
     }
     const message = await this.options.store.conversationMessageById(conversationId, messageId);
@@ -389,24 +391,27 @@ export class HubPhoneApi {
     const conversationId = this.conversationParam(scope, query);
     if (typeof conversationId !== "string") return conversationId;
     const messageRaw = query.get("messageId")?.trim() ?? "";
-    if (messageRaw) return this.timelineMessage(scope, conversationId, messageRaw);
+    if (messageRaw) return this.timelineMessage(conversationId, messageRaw);
     const beforeRaw = query.get("beforeMessageId")?.trim() ?? "";
     const before = beforeRaw && beforeRaw.length <= 200 && !/[\u0000-\u001f\u007f]/.test(beforeRaw) ? beforeRaw : undefined;
     const presence = await this.options.store.conversationPresence(conversationId);
     if (!presence || presence.kind !== "chat") return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
     const page = await buildMobileTimelinePage(this.options.store, conversationId, before ? { beforeMessageId: before } : {});
     const conversation = page.conversation;
-    // Every chat the desktop would show: an archived one only to the pairing
-    // made for it.
-    if (!conversation || (scope.scope === "device" && conversation.metadata.archived === true)) {
+    if (!conversation) {
       return { status: 404, body: { ok: false, error: PHONE_ERROR_CHAT_NOT_FOUND } };
     }
+    // An archived chat leaves the phone's list, as the desktop's Recents, but
+    // its page is still served: a phone that has it open shows the archive
+    // and what it stopped, as the desktop does (the User's QA, 2026-11-29).
+    const archived = conversation.metadata.archived === true;
     return {
       status: 200,
       body: {
         ok: true,
         type: "mobile.timeline.events",
         conversationId,
+        ...(archived ? { archived: true } : {}),
         // The User's messages say where each turn they asked for stands.
         events: await this.withTurns(conversationId, page.events, conversation.messages),
         // The newest page states the chat's cards, as the desktop's did.

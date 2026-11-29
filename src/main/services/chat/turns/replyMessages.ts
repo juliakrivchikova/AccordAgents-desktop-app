@@ -64,7 +64,7 @@ export function failedPrecreatedPendingMessageContent(participant: ChatParticipa
 export function markParticipantMessageStoppedByUser(
   message: ChatMessage,
   participant: ChatParticipant,
-  options: { preserveContent?: boolean } = {}
+  options: { preserveContent?: boolean; archived?: boolean } = {}
 ): void {
   markStoppedByUser(message, participant.handle, options);
 }

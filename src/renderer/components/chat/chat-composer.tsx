@@ -73,6 +73,10 @@ export interface ChatComposerProps {
   activeRunParticipantRows?: ChatActiveRunParticipantRow[];
   onStopAllRuns?: () => void;
   onStopParticipantRuns?: (runIds: string[]) => void;
+  /** Members with no run waiting on their own requests in a task: Stop all
+   *  ends those tasks too, and each one has its own Stop. */
+  waitingTaskCount?: number;
+  onStopWaiting?: (participantId: string) => void;
   onJumpToParticipantLastMessage?: (participantId: string) => void;
   status?: React.ReactNode;
   className?: string;
@@ -419,9 +423,11 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
                 <TooltipContent side="top">{accordTooltip}</TooltipContent>
               </Tooltip>
             )}
-            {activeRunCount > 0 && props.onStopAllRuns && (
+            {(activeRunCount > 0 || (props.waitingTaskCount ?? 0) > 0) && props.onStopAllRuns && (
               <ChatActiveRunPopover
                 activeRunCount={activeRunCount}
+                waitingTaskCount={props.waitingTaskCount}
+                onStopWaiting={props.onStopWaiting}
                 activeRunParticipantRows={activeRunParticipantRows}
                 renderParticipantAvatar={props.renderParticipantAvatar}
                 participantRoleLabel={props.participantRoleLabel}

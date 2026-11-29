@@ -2,11 +2,11 @@ import { render } from "../chat/render.js";
 import { isWaitingReplyRow, waitingMessagesOf } from "../chat/waitingMessage.js";
 import { selectedConversationId } from "../chats/openChat.js";
 import { memberLocationLabel } from "../members/membersSheet.js";
-import { enqueueTurnStop, sendNow, stopRequestedRunIds, turnOfRun } from "../outbox/sending.js";
+import { enqueueRequestStop, enqueueTurnStop, sendNow, stopRequestedRunIds, turnOfRun } from "../outbox/sending.js";
 import { recordSendFailure } from "../outbox/sendLog.js";
 import {
   openTaskFolds, openWorkedFolds, sessionsCanStop, sessionsDelegationsOf, sessionsMemberDetailOf, sessionsMemberName,
-  sessionsMemberSince, sessionsMemberTitleOf, sessionsRules, sessionsStateState, sessionsStopping
+  ownRequestWaitTasks, sessionsMemberSince, sessionsMemberTitleOf, sessionsRules, sessionsStateState, sessionsStopping, stopRequestedWaits
 } from "./sessionsState.js";
 import { sessionsRunningText } from "./sessionsStatus.js";
 
@@ -122,7 +122,8 @@ export function sessionsMemberSessionRows(state, member) {
   const task = state.tasksByMember.get(participantId);
   const status = member.former ? shared.sessionsFormerMemberStatus(task ? task.item : undefined)
     : shared.sessionsMemberStatus(state.statusById.get(participantId), task ? task.item : undefined, state.activity.finishedAt.get(participantId),
-      Boolean(state.waitingForUser && state.waitingForUser.has(participantId)));
+      Boolean(state.waitingForUser && state.waitingForUser.has(participantId)), Boolean(state.ownRequestWaits && state.ownRequestWaits.has(participantId)));
+  const ownWait = !member.former && status === "waiting" && state.ownRequestWaits ? state.ownRequestWaits.get(participantId) : undefined;
   const rows = [{
     rowKey: "member-session-head\u0000" + participantId, id: "member-session-head", conversationId: state.conversationId, author: "system",
     status: "Done", content: "", createdAt: "", presentation: "sessions",
@@ -132,6 +133,7 @@ export function sessionsMemberSessionRows(state, member) {
       detail: sessionsMemberDetailOf(member),
       location: member.former ? "" : memberLocationLabel(member),
       status: status,
+      ...(ownWait && typeof shared.sessionsOwnRequestWaitLabel === "function" ? { statusLabel: shared.sessionsOwnRequestWaitLabel(ownWait) } : {}),
       since: status === "running" ? sessionsMemberSince(state, participantId) : undefined,
       canStop: !member.former && sessionsCanStop(state, [participantId]),
       stopping: !member.former && sessionsStopping(state, [participantId])
@@ -190,6 +192,37 @@ function sessionsCompactionWordsOf(state, message) {
     ? shared.sessionsCompactionLineWords(message, state.members) : undefined;
 }
 
+/** Asks the server to stop each of these members waiting on their own
+ *  requests in a task (`{ participantId, requestMessageId }`), once each;
+ *  returns how many it asked. */
+async function enqueueOwnRequestWaitStops(conversationId, waits) {
+  const fresh = waits.filter(function (wait) { return !stopRequestedWaits.has(wait.requestMessageId + "\u0000" + wait.participantId); });
+  for (const wait of fresh) {
+    const key = wait.requestMessageId + "\u0000" + wait.participantId;
+    stopRequestedWaits.add(key);
+    try {
+      await enqueueRequestStop({ conversationId: conversationId, requestMessageId: wait.requestMessageId, participantId: wait.participantId });
+    } catch (error) {
+      // Nothing was queued: its Stop comes back.
+      stopRequestedWaits.delete(key);
+      throw error;
+    }
+  }
+  return fresh.length;
+}
+
+/** The classic view's Stop of a member waiting on its own requests (its
+ *  members sheet): the same request.stop the sessions view sends, for every
+ *  task it waits in. */
+export async function stopOwnRequestWaitFromPhone(participantId, requestMessageIds) {
+  const conversationId = selectedConversationId();
+  if (!conversationId || !participantId || !requestMessageIds || requestMessageIds.length === 0) return;
+  const waits = requestMessageIds.map(function (requestMessageId) { return { participantId: participantId, requestMessageId: requestMessageId }; });
+  if (await enqueueOwnRequestWaitStops(conversationId, waits) === 0) return;
+  await render();
+  await sendNow();
+}
+
 /** Stops every running turn of these members, each named to the server as
  *  a Stop from a row names it; one send for all of them. */
 export async function stopMembersFromPhone(participantIds) {
@@ -199,7 +232,19 @@ export async function stopMembersFromPhone(participantIds) {
   const runs = participantIds.flatMap(function (id) { return state.runsByMember.get(id) || []; }).filter(function (run) {
     return !run.stopRequested && !stopRequestedRunIds.has(run.runId);
   });
-  if (runs.length === 0) return;
+  // Members waiting on their own requests in tasks have no turn to stop:
+  // every task each waits in is stopped (the device that wrote it ends it).
+  const waits = await enqueueOwnRequestWaitStops(conversationId, participantIds.flatMap(function (id) {
+    const wait = state.ownRequestWaits && state.ownRequestWaits.get(id);
+    return ownRequestWaitTasks(wait).map(function (requestMessageId) { return { participantId: id, requestMessageId: requestMessageId }; });
+  }));
+  if (runs.length === 0) {
+    if (waits > 0) {
+      await render();
+      await sendNow();
+    }
+    return;
+  }
   for (const run of runs) stopRequestedRunIds.add(run.runId);
   await render();
   for (const run of runs) {

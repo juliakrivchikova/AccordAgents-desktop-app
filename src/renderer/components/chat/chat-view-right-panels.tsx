@@ -39,6 +39,10 @@ export function ChatViewRightPanels(props: {
     onLoadOlderMessages: () => void;
     onSendToMember: (request: ChatMemberSendRequest) => Promise<boolean>;
     onStopRuns?: (runIds: readonly string[]) => void;
+    /** The User's Stop of a member waiting on its own requests in a task,
+     *  and the members whose Stop is on its way (useWaitingTaskStops). */
+    onStopWaitingTask?: (participantId: string) => void;
+    stoppingWaits?: ReadonlySet<string>;
     latestAccord?: DockedAccord;
     onOpenAccord: (launchId: string) => void;
     accordNeedsAgent?: boolean;
@@ -99,6 +103,8 @@ export function ChatViewRightPanels(props: {
           onLoadOlderMessages={sessions.onLoadOlderMessages}
           onSendToMember={sessions.onSendToMember}
           onStopRuns={sessions.onStopRuns}
+          onStopWaitingTask={sessions.onStopWaitingTask}
+          stoppingWaits={sessions.stoppingWaits}
           latestAccord={sessions.latestAccord}
           onOpenAccord={sessions.onOpenAccord}
           accordNeedsAgent={sessions.accordNeedsAgent}

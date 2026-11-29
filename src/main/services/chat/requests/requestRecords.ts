@@ -3,7 +3,8 @@ import type {
   ChatAppToolApproval, ChatAppToolApprovalScope, ChatMessage, ChatParticipant, ChatParticipantRequestApprovalRequest,
   ChatParticipantRequestBatch, ChatParticipantRequestInput, ChatParticipantRequestItem, ChatParticipantRequestStatus, Conversation
 } from "../../../../shared/types";
-import { chatMessageMemberText } from "../../../../shared/interimPosts";
+import { chatMessageMemberText, chatMessageTurnText } from "../../../../shared/interimPosts";
+import { requesterReplyText } from "./delegationGroups";
 import { CHAT_PARTICIPANT_REQUEST_MAX_CHAIN_BATCHES } from "../../../../shared/chatParticipantRequests";
 import { APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_PERMISSIONS_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import {
@@ -163,6 +164,10 @@ export function participantRequestLimitError(
   // The main session's tasks to members it made (app_chat_delegate_task)
   // are not member requests in this sense: it may give any number of them
   // in one turn and still ask a member something.
+  // A turn may make several requests while the earlier ones are still
+  // waiting, as Claude Code's main agent starts several agents in one turn:
+  // each request is its own (its own runner, approval card and resume of the
+  // requester with its replies). Only the count below and the rate limit hold.
   const sameTurnMcpBatches = actor.triggerMessageId
     ? participantRequestBatches(conversation).filter((batch) =>
         batch.requesterParticipantId === requester.id &&
@@ -171,9 +176,6 @@ export function participantRequestLimitError(
         !batch.delegation
       )
     : [];
-  if (sameTurnMcpBatches.some((batch) => participantRequestHasUnfinishedItems(batch))) {
-    return "one active request batch is already attached to this requester turn";
-  }
   if (sameTurnMcpBatches.length >= CHAT_PARTICIPANT_REQUEST_MAX_BATCHES_PER_TURN) {
     return `member request turn limit (${CHAT_PARTICIPANT_REQUEST_MAX_BATCHES_PER_TURN}) reached`;
   }
@@ -491,9 +493,10 @@ export function participantRequestFailedToolResult(error: string): Record<string
 export function participantRequestBatchForTool(
   conversation: Conversation,
   batch: ChatParticipantRequestBatch,
-  options: { includeReplies?: boolean } = {}
+  options: { includeReplies?: boolean; replyText?: "turn" | "final" } = {}
 ): Record<string, unknown> {
   const includeReplies = options.includeReplies ?? true;
+  const replyText = options.replyText ?? "turn";
   return {
     id: batch.id,
     status: batch.status,
@@ -501,18 +504,41 @@ export function participantRequestBatchForTool(
     resumeRequester: batch.resumeRequester,
     requester: `@${batch.requesterHandle}`,
     items: batch.items.map((item) => {
-      const reply = item.replyMessageId ? conversation.messages.find((message) => message.id === item.replyMessageId) : undefined;
+      const reply = includeReplies && item.replyMessageId ? conversation.messages.find((message) => message.id === item.replyMessageId) : undefined;
+      // The whole turn's text, without its steps (chatMessageTurnText); a
+      // list of requests gives each reply's final text and how long the
+      // whole one is, read with its requestId.
+      const finalText = reply && replyText === "final" ? chatMessageMemberText(reply) : undefined;
+      const turnChars = finalText !== undefined && reply ? chatMessageTurnText(reply).trim().length : undefined;
       return {
         target: `@${item.targetHandle}`,
         prompt: item.prompt,
         reason: item.reason,
         status: item.status,
         replyMessageId: includeReplies ? item.replyMessageId : undefined,
-        reply: includeReplies && reply ? chatMessageMemberText(reply) : undefined,
+        reply: finalText ?? (reply ? requesterReplyText(reply) : undefined),
+        ...(turnChars !== undefined && turnChars > finalText!.trim().length ? { replyTurnChars: turnChars } : {}),
         error: item.error
       };
     })
   };
+}
+
+/** The replies to the requests a member made (each request's reply, and
+ *  what it wrote before compactions of its own): that member reads them
+ *  as their whole turn's text (chatMessageTurnText). */
+export function participantRequestReplyIdsFor(messages: readonly ChatMessage[], requesterParticipantId: string): Set<string> {
+  const ids = new Set<string>();
+  for (const message of messages) {
+    const batch = message.metadata?.participantRequest;
+    if (!batch || batch.requesterParticipantId !== requesterParticipantId) continue;
+    for (const item of batch.items) {
+      if (item.replyMessageId) ids.add(item.replyMessageId);
+      if (item.answeredWith?.replyMessageId) ids.add(item.answeredWith.replyMessageId);
+      for (const id of item.earlierReplyMessageIds ?? []) ids.add(id);
+    }
+  }
+  return ids;
 }
 
 export function resolveParticipantRequestApprovalItems(
@@ -671,9 +697,13 @@ export function pendingParticipantRequestApprovalTargetIds(
 
 export function markParticipantRequestAutoResumeFailed(conversation: Conversation, requestMessageId: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
+  const now = new Date().toISOString();
   updateParticipantRequestBatch(conversation, requestMessageId, (batch) => ({
     ...batch,
     status: "failed",
+    // Its requester was not resumed with these answers: a request it served
+    // ends by that (RequestSettling).
+    requesterResumeEnded: batch.requesterResumeEnded ?? { reason: "failed", at: now },
     updatedAt: new Date().toISOString(),
     error: message || "Requester auto-resume failed before completion."
   }));

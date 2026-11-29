@@ -43,7 +43,7 @@ export function sendFailureRecord(entry, failure, attempt) {
     text = String(payload.content || "").replace(/\s+/g, " ").trim() || (Array.isArray(payload.attachments) && payload.attachments.length ? "A picture" : "");
   } else if (entry.kind === "message.system") {
     text = String(payload.message && payload.message.content || "");
-  } else if (entry.kind === "turn.stop") {
+  } else if (entry.kind === "turn.stop" || entry.kind === "request.stop") {
     const chat = loadChats().find(function (item) { return item.id === entry.conversationId; });
     const member = chat && Array.isArray(chat.members) ? chat.members.find(function (item) { return item.id === payload.participantId; }) : undefined;
     text = (payload.sendNow ? "Send now" : "Stop") + (member ? " @" + member.handle : "");
@@ -169,7 +169,7 @@ export function renderSendLogButton() {
 }
 
 function sendLogKindLabel(record) {
-  if (record.kind === "turn.stop") return "";
+  if (record.kind === "turn.stop" || record.kind === "request.stop") return "";
   if (record.kind === "card.answer") return "Answer: ";
   if (record.kind === "message.system") return "Note ";
   if (record.kind === "conversation.create") return "New chat: ";

@@ -65,7 +65,8 @@ export class ChatReadTools {
         triggerChatThreadRootId: actor.triggerChatThreadRootId,
         snapshotMaxSequence: actor.snapshotMaxSequence,
         continuation: Boolean(actor.continuation),
-        triggerMessage: triggerMessage ? chatMessageForTool(triggerMessage, triggerSequence) : undefined
+        // As stored, as before: app_chat_read_messages is what reads lightly.
+        triggerMessage: triggerMessage ? chatMessageForTool(triggerMessage, triggerSequence, "full") : undefined
       },
       contextSources: {
         preferredMessageTool: APP_CHAT_READ_MESSAGES_TOOL,
@@ -223,9 +224,10 @@ export class ChatReadTools {
         threadId: request.threadId,
         beforeSequence: request.beforeSequence,
         afterSequence: request.afterSequence,
-        limit: request.limit
+        limit: request.limit,
+        detail: request.detail
       },
-      messages: selectedMessages.map(({ message, sequence }) => chatMessageForTool(message, sequence)),
+      messages: selectedMessages.map(({ message, sequence }) => chatMessageForTool(message, sequence, request.detail)),
       page: {
         oldestSequence,
         newestSequence,

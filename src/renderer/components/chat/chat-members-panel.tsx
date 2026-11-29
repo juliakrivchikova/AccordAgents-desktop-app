@@ -2,7 +2,9 @@ import { useState, type ReactNode } from "react";
 import { ClockCounterClockwiseIcon, CaretDownIcon, XIcon } from "@phosphor-icons/react";
 
 import type { DockedAccord } from "../../../shared/accordProgress";
-import { SESSIONS_REMOVED_MEMBER_DETAIL, type SessionsMemberActivity, type SessionsMemberRow, type SessionsMemberTask } from "../../../shared/mainSessionView";
+import {
+  SESSIONS_REMOVED_MEMBER_DETAIL, sessionsOwnRequestWaitLabel, type SessionsMemberActivity, type SessionsMemberRow, type SessionsMemberTask, type SessionsOwnRequestWait
+} from "../../../shared/mainSessionView";
 import { addableSubagentProviders } from "../../../shared/subagentProviders";
 import type { ChatParticipant, ChatSubagentProviders, SubagentProviderEntry } from "../../../shared/types";
 import { IconButton } from "../primitives";
@@ -13,6 +15,7 @@ import { ChatSubagentsSection, type SubagentAddRequest, type SubagentMainSession
 import { subagentPanelProviders, subagentReadiness } from "./subagent-panel";
 import { useSubagentProvidersActions } from "./subagent-providers-context";
 import { useMachineList } from "./use-cli-start-defaults";
+import { WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 import type { SessionsFormerRow } from "./use-chat-sessions-view";
 
 export interface ChatMembersPanelProps {
@@ -43,6 +46,11 @@ export interface ChatMembersPanelProps {
   taskResult?: (participantId: string) => string | undefined;
   onOpenMember: (participantId: string) => void;
   onStopRuns?: (runIds: readonly string[]) => void;
+  /** Members whose task waits on requests they made, and its Stop. */
+  ownRequestWaits?: ReadonlyMap<string, SessionsOwnRequestWait>;
+  onStopWaitingTask?: (participantId: string) => void;
+  /** Members whose Stop of such a task is on its way: "Stopping…", no Stop. */
+  stoppingWaits?: ReadonlySet<string>;
   onClose: () => void;
 }
 
@@ -76,6 +84,10 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
         : props.taskDurationMs?.(row);
     const step = status === "running" ? props.currentStep?.(participant.id) : undefined;
     const result = status === "done" || status === "failed" ? props.taskResult?.(participant.id) : undefined;
+    // Its turn is over, its task waits on requests it made (the User,
+    // 2026-11-28): its line says whom for, and Stop ends the task.
+    const ownWait = status === "waiting" && runIds.length === 0 ? props.ownRequestWaits?.get(participant.id) : undefined;
+    const stoppingWait = Boolean(ownWait) && props.stoppingWaits?.has(participant.id) === true;
     return (
       <ChatAgentRow
         key={participant.id}
@@ -91,9 +103,11 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
           ...(durationMs !== undefined ? { durationMs } : {}),
           ...(step ? { step } : {}),
           ...(result ? { result } : {}),
+          ...(ownWait ? { statusLabel: stoppingWait ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : {}),
           // Stop only while it runs (the User, 2026-11-22): one waiting for
           // her answer is stopped from its session, or by her answer.
           ...(props.onStopRuns && status === "running" && runIds.length > 0 ? { stop: () => props.onStopRuns?.(runIds) } : {}),
+          ...(ownWait && props.onStopWaitingTask && !stoppingWait ? { stop: () => props.onStopWaitingTask?.(participant.id) } : {}),
           onOpen: () => props.onOpenMember(participant.id)
         }}
       />

@@ -14,6 +14,7 @@ import { artifactSummaryStatusLabel } from "../../../shared/artifacts";
 import { sessionsMentionPieces } from "../../../shared/mainSessionView";
 import { useChatSessionsLinks, type ChatSessionsLinks } from "../chat/chat-sessions-links";
 import { ProviderIcon } from "../chat/provider-icon";
+import { CopyButton } from "../primitives";
 
 // A clickable reference to another chat message. Authors write `[label](#msg:<id>)` (or a bare
 // `#msg:<id>`); we render a link that scrolls the referenced message into view and flashes it.
@@ -283,6 +284,17 @@ type InlineOptions = { recognizedCommand?: "goal"; sessionsLinks?: ChatSessionsL
 export const MarkdownText = memo(MarkdownTextView);
 MarkdownText.displayName = "MarkdownText";
 
+/** A code block with its own copy button at its top right, shown while the
+ *  block is hovered, as Claude shows it (the User, 2026-11-28). */
+const MarkdownCodeBlock = ({ content }: { content: string }): JSX.Element => (
+  <div className="markdown-code-block">
+    <pre className="markdown-code">
+      <code>{content}</code>
+    </pre>
+    <CopyButton text={content} label="Copy code" size="xs" floating className="markdown-code-copy" data-testid="markdown-code-copy" />
+  </div>
+);
+
 function renderMarkdownBlock(block: MarkdownBlock, index: number, inline: InlineOptions): ReactNode {
   if (block.type === "heading") {
     return (
@@ -294,11 +306,7 @@ function renderMarkdownBlock(block: MarkdownBlock, index: number, inline: Inline
     );
   }
   if (block.type === "code") {
-    return (
-      <pre className="markdown-code" key={index}>
-        <code>{block.content}</code>
-      </pre>
-    );
+    return <MarkdownCodeBlock content={block.content} key={index} />;
   }
   if (block.type === "ol") {
     return (

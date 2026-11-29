@@ -1,6 +1,6 @@
 import { lineIcon } from "../activity/activityData.js";
 import { nowIso } from "../base/bytes.js";
-import { liveStepsElement, liveStepsSignature } from "../chat/liveSteps.js";
+import { liveOrderOf, liveStepsElement, liveStepsSignature } from "../chat/liveSteps.js";
 import { sessionsActivityElement } from "./activityRows.js";
 import { isThinkingEntry } from "../chat/messageRows.js";
 import { memberKindLabel } from "../members/membersSheet.js";
@@ -44,7 +44,9 @@ export function compactElapsed(startedAt) {
   return compactDuration(Number.isFinite(started) ? Date.now() - started : 0);
 }
 
-export function sessionsStatusElement(status) {
+/** `label`: the state in words when its name says too little (whom a
+ *  member waiting on its own requests waits for). */
+export function sessionsStatusElement(status, label) {
   const shared = sessionsRules();
   const node = document.createElement("span");
   node.className = "sessions-status is-" + status;
@@ -52,7 +54,7 @@ export function sessionsStatusElement(status) {
   const dot = document.createElement("span");
   dot.className = "sessions-status-dot";
   dot.setAttribute("aria-hidden", "true");
-  node.append(dot, document.createTextNode(shared ? shared.SESSIONS_WORK_STATUS_LABELS[status] || status : status));
+  node.append(dot, document.createTextNode(label || (shared ? shared.SESSIONS_WORK_STATUS_LABELS[status] || status : status)));
   return node;
 }
 
@@ -160,6 +162,13 @@ export function sessionsDelegationRowElement(view) {
     result.textContent = view.line;
     main.append(result);
   }
+  // What its member wrote on it on its own after answering, under its answer.
+  if (view.followUpLine) {
+    const followUp = document.createElement("span");
+    followUp.className = "sessions-delegation-result";
+    followUp.textContent = view.followUpLine;
+    main.append(followUp);
+  }
   row.append(providerLogoWithStatus(view.kind, view.status), main);
   if (view.since) row.append(sessionsElapsedElement(view.since, "sessions-delegation-time"));
   else if (typeof view.durationMs === "number") {
@@ -187,10 +196,12 @@ export function sessionsWorkedSignature(entry) {
 
 // --- a running reply's work (T3 Code's turn in progress) --------------------
 // The sessions view's running reply (the User, 2026-11-21), as on the
-// desktop: a quiet "Working for 4s" over a hairline, then its steps folded
-// into one live line naming the step in progress, shimmering, which opens to
-// one row per step, an outline icon by its kind and what it is about in
-// muted text (liveSteps.js; the User, 2026-11-27). No status label, no
+// desktop: a quiet "Working for 4s" over a hairline, then its words and steps
+// in the order they came, each run folded where it was made, the newest the
+// live line at the bottom naming the step in progress, shimmering, which
+// opens to one row per step, an outline icon by its kind and what it is
+// about in muted text (liveOrder.js, liveSteps.js; the User, 2026-11-27 and
+// 2026-11-28). No status label, no
 // "Thinking" word, no Stop on the reply (the composer's button stops it).
 // Once done, its "Worked for …" opens to the same rows.
 
@@ -227,9 +238,16 @@ function sessionsWorkingElement(entry) {
   // when the reply was queued, as on the desktop.
   head.append(document.createTextNode("Working for "), sessionsElapsedElement(entry.startedAt || entry.createdAt || nowIso()));
   wrap.append(head);
-  const steps = liveStepsElement(entry, sessionsRunningStatus(entry));
+  const steps = liveStepsElement(headSteps(entry), sessionsRunningStatus(entry));
   if (steps) wrap.append(steps);
   return wrap;
+}
+
+/** What the head shows of a reply's steps: all of them in its live line,
+ *  or none where they are drawn in order among its words (liveOrder.js),
+ *  only where the run stands until its first step. */
+function headSteps(entry) {
+  return liveOrderOf(entry) ? { ...entry, activity: [] } : entry;
 }
 
 /** A row updated in place keeps its "Working for …" in step: right under
@@ -241,7 +259,7 @@ export function syncSessionsWorking(copy, meta, entry) {
     existing?.remove();
     return;
   }
-  const signature = (entry.startedAt || entry.createdAt || "") + "|" + liveStepsSignature(entry, sessionsRunningStatus(entry));
+  const signature = (entry.startedAt || entry.createdAt || "") + "|" + liveStepsSignature(headSteps(entry), sessionsRunningStatus(entry));
   let node = existing;
   if (!node || node.dataset.workingSignature !== signature) {
     node = sessionsWorkingElement(entry);

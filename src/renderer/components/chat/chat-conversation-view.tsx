@@ -14,12 +14,14 @@ import type {
 import type { ChatThreadSummary } from "./chat-thread-data";
 import { ACCORD_NEEDS_AGENT_TOOLTIP } from "../../../shared/accordCandidates";
 import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
+import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { LocalFileLinkContext, LocalFileOpenChooser } from "../content/local-file-link";
 import { MessageLinkContext } from "../content/markdown-text";
 import { MentionDirectoryContext } from "../content/participant-hover-card";
 import { RunStatusLine } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
+import { ChatMemberWaitLabelsContext } from "./chat-roster-status";
 import { ChatComposer } from "./chat-composer";
 import { ChatSessionsPresentationContext, renderComposerMemberMark } from "./chat-member-mark";
 import {
@@ -53,6 +55,7 @@ import { useChatConversationViewport } from "./use-chat-conversation-viewport";
 import { useChatActivityDisclosure } from "./use-chat-activity-disclosure";
 import { useChatLocalFileOpen } from "./use-chat-local-file-open";
 import { useSubmittingIdSet } from "./use-submitting-id-set";
+import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 import { useStableChatMessageActions } from "./use-stable-chat-message-actions";
 import { useChatPromptSuggestions } from "./use-chat-prompt-suggestions";
 import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
@@ -113,6 +116,19 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     participantsById,
     participantStatusById
   ]);
+  // Members whose turn is over, waiting on their own requests in a task: no
+  // run, yet Stop all ends their tasks and each has its own Stop.
+  const ownRequestWaits = useMemo(() => sessionsMembersWaitingOnOwnRequests(props.conversation.messages), [props.conversation.messages]);
+  const waitingStops = useWaitingTaskStops(props.conversation.id, ownRequestWaits, props.onChatViewError);
+  const waitingTaskRows = useMemo(() => [...ownRequestWaits].flatMap(([participantId, wait]) => {
+    const participant = participantsById.get(participantId);
+    const stopping = waitingStops.stopping.has(participantId);
+    return participant && !activeRunSummary.runIdsByParticipantId.get(participantId)?.length
+      ? [{ participant, runIds: [] as string[], status: "pending" as const, statusLabel: stopping ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(wait), stopping }] : [];
+  }), [activeRunSummary, participantsById, ownRequestWaits, waitingStops.stopping]);
+  // Their state in words wherever it is said (its messages' and the roster's
+  // status): the wait, not "Idle".
+  const memberWaitLabels = useMemo(() => new Map(waitingTaskRows.map((row) => [row.participant.id, row.statusLabel] as const)), [waitingTaskRows]);
   const viewMode = useChatViewMode({
     conversation: props.conversation,
     onSaved: props.onChatViewSaved,
@@ -434,6 +450,8 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
           renderMemberSettings: props.renderMemberSettings,
           renderMemberChip: props.renderMemberChip,
           onStopRuns: props.onStopRun ? stopRuns : undefined,
+          onStopWaitingTask: props.onStopRun ? (participantId) => waitingStops.stop({ participantId }) : undefined,
+          stoppingWaits: waitingStops.stopping,
           latestAccord,
           onOpenAccord: sessionsChrome.openAccord ?? rightPanel.openAccord,
           accordNeedsAgent: props.accordNeedsAgent
@@ -453,6 +471,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
 
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
+    <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
     <MentionDirectoryContext.Provider value={mentionDirectory}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}>
       <ArtifactsContext.Provider value={artifacts.context}>
@@ -544,11 +563,15 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               {...(props.accordNeedsAgent && sessions ? { accordHint: ACCORD_NEEDS_AGENT_TOOLTIP, onOpenAccord: openAgentsToAdd } : { onOpenAccord: props.onOpenAccord })}
               isRunning={props.isRunning}
               activeRunCount={activeRunSummary.runIds.length}
-              activeRunParticipantRows={activeRunParticipantRows}
+              activeRunParticipantRows={[...activeRunParticipantRows, ...waitingTaskRows]}
+              waitingTaskCount={waitingTaskRows.length}
+              onStopWaiting={(participantId) => waitingStops.stop({ participantId })}
               onStopAllRuns={props.onStopRun ? () => {
                 for (const runId of activeRunSummary.runIds) {
                   props.onStopRun?.(runId);
                 }
+                // And the tasks whose members wait on their own requests (no run).
+                waitingStops.stop({});
               } : undefined}
               onStopParticipantRuns={props.onStopRun ? (runIds) => {
                 for (const runId of runIds) {
@@ -585,6 +608,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </ArtifactsContext.Provider>
     </MessageLinkContext.Provider>
     </MentionDirectoryContext.Provider>
+    </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>
   );
 }

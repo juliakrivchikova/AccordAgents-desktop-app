@@ -1,3 +1,4 @@
+import { claudeMemberSessionName } from "../turns/promptSections";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { newOpId } from "../../chatServerOps";
@@ -356,6 +357,7 @@ export class Compaction {
       // renders its system prompt again from them once it has compacted. The
       // prompt fallback is never sent for a resumed session.
       role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions }, workspacePath, ""),
+      ...(participant.kind === "claude-code" ? { claudeSessionName: claudeMemberSessionName(participant.handle, conversation.id) } : {}),
       appMcp: appMcp
         ? {
             ...appMcp,

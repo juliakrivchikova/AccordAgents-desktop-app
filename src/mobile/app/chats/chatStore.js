@@ -76,6 +76,26 @@ export function forgetStartedChat(conversationId) {
   renderChatList();
 }
 
+/** What the open chat's page says of its archive (the server's timeline):
+ *  its row says "Archived" while it is, and nothing once it is taken back. */
+export function noteChatArchived(conversationId, archived) {
+  // The list as stored (not the chats started here it is shown with).
+  loadChats();
+  const chats = cachedChatList || [];
+  const index = chats.findIndex(function (chat) { return chat.id === conversationId; });
+  if (index < 0 || (chats[index].archived === true) === archived) return false;
+  const { archived: _was, ...rest } = chats[index];
+  const next = chats.slice();
+  next[index] = archived ? { ...rest, archived: true } : rest;
+  try {
+    localStorage.setItem(CHAT_LIST_KEY, JSON.stringify(next));
+    forgetCachedChatList();
+  } catch {
+    cachedChatList = next;
+  }
+  return true;
+}
+
 export function saveChats(chats) {
   if (Array.isArray(chats) && chats.length > 0) {
     sessionStorage.removeItem(SYNC_WAIT_KEY);
@@ -114,6 +134,18 @@ export function saveChats(chats) {
       ...listActivityOf(chat)
     };
   }) : [];
+  // The chat open on the screen keeps its row when it leaves the list (it was
+  // archived, or deleted; its page says which): its title, members and view
+  // stay while it is open, as the desktop keeps showing a chat it archived.
+  // Not shown in the list; gone once another chat is open.
+  const openId = selectedConversationId();
+  const openBefore = openId ? previousById.get(openId) : undefined;
+  if (openBefore && !normalized.some(function (chat) { return chat.id === openId; })) {
+    // Nothing of it runs or waits on her as far as any list says now; its
+    // page says the rest.
+    const { activity: _activity, waitingChoice: _waiting, pendingCards: _cards, ...kept } = openBefore;
+    normalized.push({ ...kept, running: false, unlisted: true });
+  }
   // A full storage must not stop the list: without the members' recent
   // messages it is a fraction of the size, and failing that it is kept for
   // this session only. A list write that threw left the phone on the list

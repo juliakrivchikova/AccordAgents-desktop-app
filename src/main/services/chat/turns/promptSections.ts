@@ -122,6 +122,22 @@ export function appNotesBlock(nonce: string, notes: readonly string[]): string {
   return kept.length > 0 ? [`<<<APP ${nonce}>>>`, kept.join("\n\n"), `<<<END APP ${nonce}>>>`].join("\n") : "";
 }
 
+/** A Claude Code member's session name (`--name`): its handle and the
+ *  first 8 characters of its chat's id, the same on every turn. */
+export function claudeMemberSessionName(handle: string, conversationId: string): string {
+  return `${handle}-${conversationId.slice(0, 8)}`;
+}
+
+/** For the main session on Claude Code: how to reach a Claude Code member of
+ *  this computer the app's tools cannot reach in time (the User,
+ *  2026-11-29). Its chat's id is not written in: a fork keeps its source's
+ *  instructions. */
+export function claudeMemberSessionsInstructions(): string[] {
+  return [
+    "- Every Claude Code member of this chat on this computer runs as a Claude Code session named `<handle>-<first 8 characters of this chat's id>` (the chat's id is `conversationId` in `app_chat_get_context`). When the app's tools cannot reach a member in time (it must stop or change course now, and a request would only queue behind its current work or cannot be sent), and that member is Claude Code on this computer, write to its live session directly: find it with `ListAgents` and send with `SendMessage`; it reads your message at its next tool result. Then say in the chat what you sent. A member on Codex, Antigravity or a cloud machine has no such session: ask User to press Stop on it instead."
+  ];
+}
+
 /** Claude Code in AccordAgents Chat runs exactly as its CLI: said once, in
  *  the session's instructions. */
 export function claudeExecutionModelInstructions(): string[] {
