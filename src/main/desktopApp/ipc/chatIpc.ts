@@ -1,10 +1,9 @@
-import { chatViewFor } from "../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
 import { ipcMain } from "electron";
 import type {
   AddChatParticipantRequest, CompactChatParticipantRequest, RestartChatParticipantRequest, CreateChatConversationRequest,
   DeleteChatConversationRequest, DismissConversationWarningsRequest, RenameChatConversationRequest, SetChatArchivedRequest,
-  SetChatPinnedRequest, SetChatViewRequest, ChatViewState, ChatPinState, ChatTitleState, SendChatMessageRequest, StartChatAccordRequest,
+  SetChatPinnedRequest, ChatPinState, ChatTitleState, SendChatMessageRequest, StartChatAccordRequest,
   UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest, StopWaitingTaskRequest
 } from "../../../shared/types";
 import { isUnknownMemoryAction, type MemoryNote, type MemoryNoteIdRequest, type MemorySettingsListRequest, type SemanticSettingsResult, type SemanticSettingsView } from "../../../shared/memory";
@@ -65,10 +64,6 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
     return { conversationId: saved.id, pinned, ...(pinned && pinnedAt ? { pinnedAt } : {}) };
   });
 
-  ipcMain.handle("chat:set-view", async (_event, request: SetChatViewRequest): Promise<ChatViewState | undefined> => {
-    const saved = await desktopApp.chatService.setChatView(request);
-    return saved ? { conversationId: saved.id, view: chatViewFor(saved.metadata) } : undefined;
-  });
 
   ipcMain.handle("chat:delete", async (_event, request: DeleteChatConversationRequest) => {
     return desktopApp.chatService.deleteConversation(request);

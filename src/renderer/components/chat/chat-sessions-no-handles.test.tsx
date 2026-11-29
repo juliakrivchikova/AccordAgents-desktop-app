@@ -160,9 +160,11 @@ const WARNINGS = [
   "Could not compact @drew context: the machine ended the compaction without saying how it went."
 ];
 
+/** The same chat in the sessions view, or as a chat made before the main
+ *  session (the classic view, the only one such a chat has). */
 function sessionsChat(view: "sessions" | "classic"): Conversation {
   const conversation = sessionsConversation();
-  return { ...conversation, metadata: { ...conversation.metadata, chatView: view } };
+  return view === "sessions" ? conversation : { ...conversation, metadata: { ...conversation.metadata, mainSessionParticipantId: undefined } };
 }
 
 test("a sessions-view chat's notices name no handle: the main session by nothing, a member by its task; a classic chat's stay as written", () => {
@@ -324,9 +326,9 @@ test("the controls under its composers and in its menus name nobody: a member's 
   assert.match(memberMenu.text, /A new chat that starts from a copy of this session/);
   shown.push(memberMenu.text);
   memberMenu.unmount();
-  // The chat title's menu: the view switch, then the main session's Restart
-  // and Fork with no label over them.
-  const state: ChatViewHeaderState = { view: "sessions", canSwitch: true, onChangeView: noop,
+  // The chat title's menu: the main session's Restart and Fork with no
+  // label over them.
+  const state: ChatViewHeaderState = { view: "sessions",
     mainSession: { id: MAIN.id, actions: (_id, close, tasks) => actions(MAIN, tasks).map((action) => ({ ...action, onSelect: close })) } };
   const titleMenu = render(true, <ChatTitleMenuContent state={state} onPicked={noop} mainSessionBackgroundTasks={2} />);
   assert.match(titleMenu.text, /Restart \(stops 2 background tasks\)/);

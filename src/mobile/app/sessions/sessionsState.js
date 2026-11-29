@@ -1,18 +1,13 @@
-import { recordRelayDebug } from "../base/bytes.js";
-import { outboxStatusById } from "../base/storageKeys.js";
 import { pendingCardsForMessage } from "../cards/cardRows.js";
 import { sessionsTitledNames } from "../cards/cardText.js";
 import { controlCardsFor } from "../cards/controlCardStore.js";
 import { setOpenThreadRootId } from "../chat/chatScroll.js";
 import { isCancellableMobileRow } from "../chat/messageRows.js";
 import { render } from "../chat/render.js";
-import { loadChats } from "../chats/chatStore.js";
 import { openChatState } from "../chats/openChat.js";
 import { mobileSharedRules } from "../members/avatars.js";
 import { activeChatRecord, closeMembersSheet, memberKindLabel } from "../members/membersSheet.js";
 import { chatMembers } from "../members/mentions.js";
-import { OUTBOX_REFUSED, OUTBOX_SENT, OUTBOX_SUPERSEDED } from "../outbox/hubOutbox.js";
-import { createOutboxEvent, persistOutboundEvent, sendNow } from "../outbox/sending.js";
 import { isProviderKind } from "../sync/timelinePayload.js";
 
 export const sessionsStateState = {
@@ -33,9 +28,9 @@ export const sessionsStateState = {
 };
 
 // --- the main session and the sessions view --------------------------------
-// A chat with a main session (docs/main-session.md) is shown in one of two
-// views, switched in the chat's header as on the desktop and shared through
-// her server like the pin. In the sessions view the main timeline holds the
+// A chat with a main session (docs/main-session.md) is shown in the sessions
+// view, a chat made before it in the classic one; nothing switches them
+// (as on the desktop). In the sessions view the main timeline holds the
 // User and the main session (its tasks as cards), every other member's
 // whole session opens on its own screen, and the members sheet says who
 // does what. Where each message goes is the desktop's own rule
@@ -45,15 +40,6 @@ export const sessionsStateState = {
 // The member whose session is open, for this visit of the chat (like the
 // open thread).
 const OPEN_MEMBER_SESSION_KEY = "accordagents.mobile.openMemberSessionId.v1";
-
-export const CHAT_VIEW_SWITCH_DISABLED_REASON = "This chat was made before the Sessions view, so it has the Classic view only.";
-
-/** A view this phone asked for, shown until the server's list says so (as a
- *  pin is): kept while it waits to be sent, dropped when refused, and once
- *  taken, kept this long at most for the list to catch up. */
-const VIEW_OVERRIDE_TAKEN_MS = 60_000;
-
-const viewOverrides = new Map();
 
 // Tasks opened to their whole text in a member's session, by row.
 export const openTaskFolds = new Set();
@@ -71,47 +57,19 @@ export function sessionsRules() {
 }
 
 /** The chat as the shared rules read it: its main session while that is
- *  still a member, and its own view. */
+ *  still a member. */
 export function chatViewMetadata(chat) {
   return {
     mainSessionParticipantId: chat ? chat.mainSessionParticipantId : undefined,
-    chatView: chat ? chat.chatView : undefined,
     participants: chat ? chatMembers(chat).map(function (member) { return { id: member.id }; }) : []
   };
 }
 
-export function chatCanSwitchView(chat) {
-  const shared = sessionsRules();
-  return Boolean(chat && shared && shared.canSwitchChatView(chatViewMetadata(chat)));
-}
-
-function chatViewOverride(chat) {
-  const override = viewOverrides.get(chat.id);
-  if (!override) return undefined;
-  const sent = override.eventId ? outboxStatusById.get(override.eventId) : undefined;
-  const status = sent && sent.status;
-  if (status === OUTBOX_SENT && !override.takenAt) override.takenAt = Date.now();
-  // Only once her server has taken this pick: before that, a list saying
-  // the same view is an older one (from before a pick made just ahead of
-  // it), and the next list, with that earlier pick, would show it again.
-  const settled = override.takenAt !== undefined && chat.chatView === override.view;
-  const refused = status === OUTBOX_REFUSED || status === OUTBOX_SUPERSEDED;
-  const stale = override.takenAt !== undefined && Date.now() - override.takenAt > VIEW_OVERRIDE_TAKEN_MS;
-  if (settled || refused || stale) {
-    viewOverrides.delete(chat.id);
-    return undefined;
-  }
-  return override;
-}
-
-/** The view the chat is shown in: the one just picked here while her
- *  server takes it, else the chat's own. A chat without a main session is
- *  always classic. */
+/** The view the chat is shown in, its only one: sessions for a chat with
+ *  a main session, classic for a chat made before it. */
 export function chatViewOf(chat) {
   const shared = sessionsRules();
-  if (!chat || !shared || !shared.canSwitchChatView(chatViewMetadata(chat))) return "classic";
-  const override = chatViewOverride(chat);
-  return override ? override.view : shared.chatViewFor(chatViewMetadata(chat));
+  return chat && shared ? shared.chatViewFor(chatViewMetadata(chat)) : "classic";
 }
 
 export function openMemberSessionId() {
@@ -196,30 +154,6 @@ export function openMemberSession(participantId, focusMessageId) {
   // the next drawing would open that member's session instead.
   openChatState.pendingMessageFocus = focusMessageId ? { conversationId: chat.id, messageId: focusMessageId } : undefined;
   void render();
-}
-
-/** The User's switch of the chat's view: shown at once, written for every
- *  device through her server, back to what it was if the server refuses. */
-export async function setChatViewFromPhone(conversationId, view) {
-  const chat = loadChats().find(function (item) { return item.id === conversationId; });
-  if (!chat || (view !== "sessions" && view !== "classic") || !chatCanSwitchView(chat) || chatViewOf(chat) === view) return;
-  const override = { view: view };
-  viewOverrides.set(conversationId, override);
-  setOpenThreadRootId(undefined);
-  setOpenMemberSessionId(undefined);
-  closeMembersSheet();
-  void render();
-  try {
-    const entry = await createOutboxEvent({ conversationId: conversationId, kind: "conversation.view", payload: { view: view } })
-      .then(persistOutboundEvent);
-    override.eventId = entry.eventId;
-  } catch (error) {
-    viewOverrides.delete(conversationId);
-    void render();
-    recordRelayDebug({ event: "chat-view-not-queued", message: error instanceof Error ? error.message : String(error) });
-    return;
-  }
-  await sendNow();
 }
 
 /** A drawn row as the shared rules read a message: who wrote it, whom the

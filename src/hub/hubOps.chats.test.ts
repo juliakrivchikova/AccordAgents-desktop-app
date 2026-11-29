@@ -427,7 +427,7 @@ test("any device asks a turn of a member elsewhere, naming the bubble it will ta
   assert.equal((late.body.results[0] as { claim?: string }).claim, "stopped");
 });
 
-test("in the sessions view no device starts a turn for a request inferred from a member's reply; the classic view and real requests as before", async (t) => {
+test("in a chat with a main session no device starts a turn for a request inferred from a member's reply, whatever view it once saved; real requests as before", async (t) => {
   const h = await hub(t);
   const main = { id: "p-main", handle: "main", label: "Main", roleConfigId: "main-session" };
   const carrier = (messageId: string, source: "inferred" | "mcp"): ChatMessage => ({
@@ -446,7 +446,7 @@ test("in the sessions view no device starts a turn for a request inferred from a
   };
   const turn = (chat: string, kind: "turn.request" | "turn.claim", messageId: string) =>
     ({ opId: id("op"), kind, conversationId: chat, runId: `turn-${id("x")}`, messageId, participantId: "p-box" }) as HubOp;
-  for (const view of [undefined, "sessions"]) {
+  for (const view of [undefined, "sessions", "classic"]) {
     const chat = await chatIn(view);
     const asked = await h.write(h.owner, turn(chat, "turn.request", "inferred-1"));
     assert.equal(asked.body.results[0].status, "rejected", `${view ?? "default"}: asked for`);
@@ -455,8 +455,6 @@ test("in the sessions view no device starts a turn for a request inferred from a
     const real = await h.write(h.owner, turn(chat, "turn.request", "asked-1"));
     assert.equal(real.body.results[0].status, "accepted", "a request made with the app tool runs");
   }
-  const classic = await chatIn("classic");
-  assert.equal((await h.write(h.owner, turn(classic, "turn.request", "inferred-1"))).body.results[0].status, "accepted", "the classic view as before");
 });
 
 test("the computer moves its chats to the server once: its order wins, and messages only the server had keep their place", async (t) => {

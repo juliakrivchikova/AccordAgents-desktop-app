@@ -288,23 +288,6 @@ test("a change of the member's access is said once, in a short note; then her wo
   assert.equal((await send(service, storage, runs, "Thanks.")).prompt, "Thanks.", "said once");
 });
 
-test("what an @handle does follows the chat's view: told once in the instructions, and once more in a short note when the view changes", async () => {
-  const main = mainSession();
-  const { service, storage, runs } = testService(chat([main], { participantSessions: [currentSession(main, "main-cli")] }));
-  markTold(service, storage);
-  const first = await send(service, storage, runs, "Start.");
-  assert.equal(first.prompt, "Start.");
-  assert.match(String(first.options.role?.instructions), /an @handle in your message starts nobody/, "the sessions view: a handle starts nobody");
-
-  // She switches the chat to the classic view, where a handle asks the member to run.
-  storage.current = { ...storage.current, metadata: { ...storage.current.metadata, chatView: "classic" } };
-  const changed = await send(service, storage, runs, "Carry on.");
-  assert.match(changed.prompt, /^<<<APP [0-9a-f]{8}>>>\nYour access changed: /);
-  assert.match(changed.prompt, /An @handle in your message is a request for that participant to run/);
-  assert.ok(changed.prompt.endsWith("\n\nCarry on."));
-  assert.equal((await send(service, storage, runs, "Thanks.")).prompt, "Thanks.", "said once");
-});
-
 async function taskRoundTrip(chatView?: "classic" | "sessions"): Promise<void> {
   const main = mainSession();
   const worker = member("worker-id", "worker");
@@ -358,10 +341,6 @@ async function taskRoundTrip(chatView?: "classic" | "sessions"): Promise<void> {
 
 test("a task reaches its member as a request from the main session, with only what was asked of it", async () => {
   await taskRoundTrip();
-});
-
-test("in the classic view the main session, resumed with its members' replies, is told an @handle would ask them again", async () => {
-  await taskRoundTrip("classic");
 });
 
 test("a scheduled task's message stays marked as data from the task; another member's message says who wrote it", () => {

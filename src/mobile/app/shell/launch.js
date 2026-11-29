@@ -31,7 +31,7 @@ import { listSendFailures, wireSendLog } from "../outbox/sendLog.js";
 import { canStartChats, HUB_PHONE_PROTOCOL, hubClient, isHubPairing, serverPairing } from "../pairing/hubPairing.js";
 import { clearOldPairing, loadPairing, readBootstrapFromLocation } from "../pairing/pairing.js";
 import { ensurePushSubscription } from "../push/messageAlerts.js";
-import { wireChatViewSwitch } from "../sessions/chatTitleMenu.js";
+import { wireChatTitleMenu } from "../sessions/chatTitleMenu.js";
 import { stopMembersFromPhone } from "../sessions/sessionsRows.js";
 import {
   chatViewOf, openMemberSessionMember, sessionsMainSessionIdOf, sessionsStateState, setOpenMemberSessionId
@@ -121,7 +121,7 @@ export async function init() {
   wireChatSearch();
   wireHomeDock();
   wireMembersSheet();
-  wireChatViewSwitch();
+  wireChatTitleMenu();
   wireChatActionsSheet();
   wireSendLog();
   wireNewChat();

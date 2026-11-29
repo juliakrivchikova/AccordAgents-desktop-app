@@ -1,8 +1,7 @@
 import { membersInCliOwnMode } from "../../../../shared/chatAccessModes";
-import { canSwitchChatView, chatViewFor, isChatViewMode } from "../../../../shared/mainSession";
+import { chatViewFor } from "../../../../shared/mainSession";
 import type {
-  Conversation, DismissConversationWarningsRequest, RenameChatConversationRequest, SetChatArchivedRequest, SetChatPinnedRequest,
-  SetChatViewRequest
+  Conversation, DismissConversationWarningsRequest, RenameChatConversationRequest, SetChatArchivedRequest, SetChatPinnedRequest
 } from "../../../../shared/types";
 import { sanitizeWarningList } from "../../../../shared/warnings";
 import { chatParticipants, cliModesConverted } from "../members/identity";
@@ -136,38 +135,10 @@ export class ChatList {
     });
   }
 
-  /** The User's switch of the chat's view (shared/mainSession.ts): shared
-   *  through her server like the pin. A chat without a main session has one
-   *  view only. */
-  async setChatView(request: SetChatViewRequest): Promise<Conversation | undefined> {
-    if (!isChatViewMode(request.view)) {
-      throw new Error("Unknown chat view.");
-    }
-    await this.chat.store.waitForQueuedSave(request.conversationId);
-    const conversation = await this.deps.storage.getConversation(request.conversationId);
-    if (!conversation) {
-      return undefined;
-    }
-    if (conversation.kind !== "chat" || !canSwitchChatView(conversation.metadata)) {
-      throw new Error("This chat has one view only.");
-    }
-    return this.chat.store.withChatMutation(conversation, async () => {
-      if (conversation.metadata.chatView === request.view) {
-        return conversation;
-      }
-      // Shown in the sessions view, members with rights from the classic
-      // view run in their CLI's own mode from now on (the User, 2026-11-22).
-      const converted = request.view === "sessions" ? membersInCliOwnMode(chatParticipants(conversation)) : undefined;
-      conversation.metadata = { ...conversation.metadata, chatView: request.view, ...(converted ? { participants: converted } : {}) };
-      await this.chat.store.saveConversation(conversation);
-      return conversation;
-    });
-  }
-
   /** A chat switched to the sessions view on another device (the phone), or
    *  (`once`) a chat in the sessions view this computer opens: this computer
    *  moves its members with rights from the classic view into their CLI's
-   *  own mode, as a switch made here does (setChatView). Only the computer
+   *  own mode. Only the computer
    *  writes it, so devices never race on the same change; it goes to her
    *  server, the cloud machines and the phone as any change of the members.
    *  On opening it is done once: the chat is marked (cliModesConvertedAt),

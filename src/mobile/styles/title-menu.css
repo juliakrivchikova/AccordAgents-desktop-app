@@ -55,12 +55,6 @@
   max-width: min(300px, calc(100vw - 72px));
 }
 
-.chat-title-menu-item[data-title-view]:not([hidden]) ~ .chat-title-menu-fork:not([hidden]) {
-  margin-top: 4px;
-  border-top: 1px solid var(--bd);
-  border-radius: 0 0 8px 8px;
-}
-
 .chat-title-menu-copy {
   display: flex;
   flex-direction: column;

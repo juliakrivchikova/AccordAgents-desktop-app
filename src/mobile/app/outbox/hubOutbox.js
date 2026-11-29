@@ -265,8 +265,8 @@ async function operationOf(entry, client) {
       ? { ...base, kind: "conversation.update", metadata: { pinned: true, pinnedAt: payload.pinnedAt } }
       : { ...base, kind: "conversation.update", removedMetadataKeys: ["pinned", "pinnedAt"] };
   }
-  // The chat's view, switched here: every device shows it so (shared
-  // through her server like the pin).
+  // A view switch an earlier version of this app left queued: still sent
+  // so the queue empties; no device reads a chat's saved view any more.
   if (entry.kind === "conversation.view") {
     return { ...base, kind: "conversation.update", metadata: { chatView: payload.view } };
   }

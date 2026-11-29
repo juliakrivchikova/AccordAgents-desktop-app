@@ -115,15 +115,13 @@
             <button id="chat-members-toggle" class="mobile-title" type="button" aria-haspopup="dialog" aria-controls="members-sheet" aria-expanded="false">
               <span id="chat-title" class="mobile-title-name" role="heading" aria-level="1">AccordAgents</span>
               <span id="connection-state" class="mobile-title-state"></span>
-              <!-- The sessions view keeps its header quiet: the chat's view is
-                   chosen in a menu under the title (docs/main-session.md). -->
+              <!-- The sessions view keeps its header quiet: the main session's
+                   actions are in a menu under the title (docs/main-session.md). -->
               <span id="chat-title-chevron" class="mobile-title-chevron" aria-hidden="true" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="m6 9 6 6 6-6"></path>
               </svg></span>
             </button>
-            <div id="chat-title-menu" class="chat-title-menu" role="menu" aria-label="Chat view" hidden>
-              <button type="button" class="chat-title-menu-item" role="menuitemradio" data-title-view="sessions" aria-checked="false">View: Sessions</button>
-              <button type="button" class="chat-title-menu-item" role="menuitemradio" data-title-view="classic" aria-checked="false">View: Classic</button>
+            <div id="chat-title-menu" class="chat-title-menu" role="menu" aria-label="Chat" hidden>
               <!-- Fork to new chat (src/shared/forkToNewChat.ts): the main
                    session on the main timeline, the member on its own
                    screen, as the computer's member menus offer it; disabled
@@ -134,12 +132,6 @@
                   <span id="chat-title-fork-detail" class="chat-title-menu-detail"></span>
                 </span>
               </button>
-            </div>
-            <!-- The chat's two views (docs/main-session.md): only a chat with a
-                 main session has both; any other shows the switch unavailable. -->
-            <div id="chat-view-switch" class="chat-view-switch" role="group" aria-label="Chat view" hidden>
-              <button type="button" class="chat-view-switch-option" data-view="sessions" aria-pressed="false">Sessions</button>
-              <button type="button" class="chat-view-switch-option" data-view="classic" aria-pressed="false">Classic</button>
             </div>
             <span id="send-log-spacer" class="mobile-header-spacer" aria-hidden="true"></span>
             <!-- The way to the send log, beside where the header says whether
@@ -167,8 +159,6 @@
               </span>
             </button>
           </header>
-          <!-- Why the view switch is unavailable, said where it was tapped. -->
-          <div id="chat-view-note" class="chat-view-note" role="status" hidden></div>
           <div id="timeline-refresh" class="pull-refresh" aria-hidden="true"><span class="pull-refresh-spinner"></span></div>
           <section class="thread-surface mscroll" aria-live="polite">
             <button id="load-earlier" class="load-earlier" type="button" hidden>Show earlier messages</button>
