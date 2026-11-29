@@ -132,7 +132,6 @@ export function NewChatScreen(props: {
   onSelectRepo: () => void;
   onSelectedParticipantIdsChange: Dispatch<SetStateAction<Set<string>>>;
   onSelectedParticipantRuntimeOverridesChange: Dispatch<SetStateAction<Record<string, ChatParticipantRuntimeOverride>>>;
-  onOpenParticipantsSettings: () => void;
   /** What a branch switch returns: the folder as it is now. */
   onRepoInfoChange?: (info: GitRepoInfo) => void;
   /** Stops a chat being made (its CLI check or its creation). */
@@ -548,7 +547,6 @@ export function NewChatScreen(props: {
             participantRoleLabel={props.participantRoleLabel}
             onSelectedParticipantIdsChange={props.onSelectedParticipantIdsChange}
             onSelectedParticipantRuntimeOverridesChange={props.onSelectedParticipantRuntimeOverridesChange}
-            onOpenParticipantsSettings={props.onOpenParticipantsSettings}
           />}
         </ComposerContextStrip>
         <div className={["chat-input-wrap", "new-chat-input-wrap", mentions.showSkillHighlights ? "has-skill-highlights" : ""].filter(Boolean).join(" ")} {...{ [DICTATION_SESSION_ATTRIBUTE]: "new-chat" }}>
@@ -835,7 +833,6 @@ function ParticipantPicker(props: {
   participantRoleLabel: (participant: Pick<ChatParticipant, "roleConfigId">) => string;
   onSelectedParticipantIdsChange: Dispatch<SetStateAction<Set<string>>>;
   onSelectedParticipantRuntimeOverridesChange: Dispatch<SetStateAction<Record<string, ChatParticipantRuntimeOverride>>>;
-  onOpenParticipantsSettings: () => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const rootRef = useCloseOnOutside<HTMLDivElement>(open, () => setOpen(false));
@@ -947,19 +944,6 @@ function ParticipantPicker(props: {
               />
             );
           })}
-          <div className="chat-participant-footer">
-            <button
-              type="button"
-              className="chat-manage-link"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                props.onOpenParticipantsSettings();
-              }}
-            >
-              Manage in settings
-            </button>
-          </div>
         </div>
       )}
     </div>

@@ -672,7 +672,6 @@ function baseProps(agents: AgentHealth[], patch: Record<string, unknown> = {}) {
     onSelectedParticipantIdsChange: () => undefined,
     onSelectedParticipantRunLocationsChange: () => undefined,
     onSelectedParticipantRuntimeOverridesChange: () => undefined,
-    onOpenParticipantsSettings: () => undefined,
     onOpenProviderSettings: () => undefined,
     onRefreshAgents: async () => agents,
     onStart: async () => true,

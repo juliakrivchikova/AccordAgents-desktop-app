@@ -1,13 +1,10 @@
 import type {
   AgentEnvironmentSnapshot,
-  ChatBehaviorRuleConfigUpdate,
-  ChatParticipantConfigUpdate,
   CliProviderHostUpdate,
   ChatProviderKind,
   NewChatDefaultsUpdate,
   SubagentDefaultUpdate,
   ChatPromptContextSettings,
-  ChatRoleConfigUpdate,
   ChatSavedPromptConfigUpdate,
   CloudRunsSettingsUpdate,
   DeleteAgentEnvironmentVariableRequest,
@@ -39,14 +36,8 @@ export interface SettingsActions {
   saveAgentEnvironmentVariable: (request: SaveAgentEnvironmentVariableRequest) => Promise<AgentEnvironmentSnapshot>;
   deleteAgentEnvironmentVariable: (request: DeleteAgentEnvironmentVariableRequest) => Promise<AgentEnvironmentSnapshot>;
   refreshAgentEnvironment: () => Promise<AgentEnvironmentSnapshot>;
-  saveChatRoleConfig: (update: ChatRoleConfigUpdate) => Promise<void>;
-  archiveChatRoleConfig: (id: string) => Promise<void>;
-  saveChatBehaviorRuleConfig: (update: ChatBehaviorRuleConfigUpdate) => Promise<void>;
-  deleteChatBehaviorRuleConfig: (id: string) => Promise<void>;
   saveChatSavedPromptConfig: (update: ChatSavedPromptConfigUpdate) => Promise<void>;
   deleteChatSavedPromptConfig: (id: string) => Promise<void>;
-  saveChatParticipantConfig: (update: ChatParticipantConfigUpdate) => Promise<void>;
-  deleteChatParticipantConfig: (id: string) => Promise<void>;
   saveCliProviderHost: (update: CliProviderHostUpdate) => Promise<void>;
   deleteCliProviderHost: (id: string) => Promise<void>;
 }
@@ -173,63 +164,12 @@ export function useSettingsActions(state: AppState): SettingsActions {
     }
   }
 
-  async function saveChatRoleConfig(update: ChatRoleConfigUpdate): Promise<void> {
-    await updateSettings(() => window.consensus.saveChatRoleConfig(update));
-  }
-
-  async function archiveChatRoleConfig(id: string): Promise<void> {
-    await updateSettings(() => window.consensus.archiveChatRoleConfig(id), { rethrow: true });
-  }
-
-  async function saveChatBehaviorRuleConfig(update: ChatBehaviorRuleConfigUpdate): Promise<void> {
-    await updateSettings(() => window.consensus.saveChatBehaviorRuleConfig(update));
-  }
-
-  async function deleteChatBehaviorRuleConfig(id: string): Promise<void> {
-    await updateSettings(() => window.consensus.deleteChatBehaviorRuleConfig(id));
-  }
-
   async function saveChatSavedPromptConfig(update: ChatSavedPromptConfigUpdate): Promise<void> {
     await updateSettings(() => window.consensus.saveChatSavedPromptConfig(update));
   }
 
   async function deleteChatSavedPromptConfig(id: string): Promise<void> {
     await updateSettings(() => window.consensus.deleteChatSavedPromptConfig(id));
-  }
-
-  async function saveChatParticipantConfig(update: ChatParticipantConfigUpdate): Promise<void> {
-    state.setError(undefined);
-    try {
-      const next = await window.consensus.saveChatParticipantConfig(update);
-      state.setSettings(next);
-      if (!update.id) {
-        const created = next.chatParticipantConfigs.find((participant) =>
-          participant.handle.toLowerCase() === update.handle.trim().replace(/^@/, "").toLowerCase()
-        );
-        if (created) {
-          state.setSelectedChatParticipantConfigIds((current) => new Set([...current, created.id]));
-        }
-      }
-    } catch (caught) {
-      state.setError(errorText(caught));
-    }
-  }
-
-  async function deleteChatParticipantConfig(id: string): Promise<void> {
-    state.setError(undefined);
-    try {
-      const next = await window.consensus.deleteChatParticipantConfig(id);
-      state.setSettings(next);
-      state.setSelectedChatParticipantConfigIds((current) => {
-        const nextIds = new Set(current);
-        nextIds.delete(id);
-        return nextIds;
-      });
-    } catch (caught) {
-      const message = errorText(caught);
-      state.setError(message);
-      throw new Error(message);
-    }
   }
 
   // Errors surface inside the provider dialog, so they are rethrown for it.
@@ -285,14 +225,8 @@ export function useSettingsActions(state: AppState): SettingsActions {
     saveAgentEnvironmentVariable,
     deleteAgentEnvironmentVariable,
     refreshAgentEnvironment,
-    saveChatRoleConfig,
-    archiveChatRoleConfig,
-    saveChatBehaviorRuleConfig,
-    deleteChatBehaviorRuleConfig,
     saveChatSavedPromptConfig,
     deleteChatSavedPromptConfig,
-    saveChatParticipantConfig,
-    deleteChatParticipantConfig,
     saveCliProviderHost,
     deleteCliProviderHost
   };
