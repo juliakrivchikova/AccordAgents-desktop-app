@@ -247,10 +247,11 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
 
 /**
  * The follow-ups recorded on requests this device wrote whose requester was
- * not woken with them: no line woke it yet, or its line's turn never began
- * and the line does not say why (a quit or a crash cut it). Each is woken
- * once (RequestSettling); a line whose turn a Stop ended before it began, or
- * that had nobody to wake (an archived chat), says so (`notRun`).
+ * not woken with them: no line woke it yet, or its line's turn did not run to
+ * its end (a quit or a crash cut it, or it did not start). Each is woken once
+ * (RequestSettling). Not one whose line says its turn ran (`ran`, written
+ * with that turn's replies) or that a Stop ended it before it began
+ * (`notRun`), nor one nobody could be woken with (unwokenFollowUpIds).
  */
 export function followUpsNotWoken(conversation: Conversation, writtenHere: (message: ChatMessage) => boolean): FollowUp[] {
   const recorded: FollowUp[] = [];
@@ -258,21 +259,38 @@ export function followUpsNotWoken(conversation: Conversation, writtenHere: (mess
     const batch = message.metadata?.participantRequest;
     if (!batch || !batch.items.some((item) => item.followUpReplyMessageIds?.length) || !writtenHere(message)) continue;
     for (const item of batch.items) {
-      for (const replyMessageId of item.followUpReplyMessageIds ?? []) recorded.push({ requestMessageId: message.id, participantId: item.targetParticipantId, replyMessageId });
+      const unwoken = new Set(item.unwokenFollowUpIds ?? []);
+      for (const replyMessageId of item.followUpReplyMessageIds ?? []) {
+        if (!unwoken.has(replyMessageId)) recorded.push({ requestMessageId: message.id, participantId: item.targetParticipantId, replyMessageId });
+      }
     }
   }
   if (recorded.length === 0) return recorded;
-  const lines = new Map<string, ChatMessage>();
-  const answeredLines = new Set<string>();
+  const wakes = new Map<string, NonNullable<NonNullable<ChatMessage["metadata"]>["followUpWake"]>>();
   for (const message of conversation.messages) {
     const wake = message.metadata?.followUpWake;
-    if (wake && message.role === "system") lines.set(wake.replyMessageId, message);
-    if (message.role === "participant" && message.metadata?.sourceMessageId) answeredLines.add(message.metadata.sourceMessageId);
+    if (wake && message.role === "system") wakes.set(wake.replyMessageId, wake);
   }
   return recorded.filter((followUp) => {
-    const line = lines.get(followUp.replyMessageId);
-    return !line || (!line.metadata!.followUpWake!.notRun && !answeredLines.has(line.id));
+    const wake = wakes.get(followUp.replyMessageId);
+    return !wake || (!wake.ran && !wake.notRun);
   });
+}
+
+/** Records on its request a follow-up nobody can be woken with here: no
+ *  later start (after an unarchive) wakes it. True when it changed. */
+export function markFollowUpUnwoken(conversation: Conversation, followUp: FollowUp): boolean {
+  let changed = false;
+  const now = new Date().toISOString();
+  updateParticipantRequestBatch(conversation, followUp.requestMessageId, (current) => {
+    const items = current.items.map((item) => {
+      if (item.targetParticipantId !== followUp.participantId || item.unwokenFollowUpIds?.includes(followUp.replyMessageId)) return item;
+      changed = true;
+      return { ...item, unwokenFollowUpIds: [...(item.unwokenFollowUpIds ?? []), followUp.replyMessageId], updatedAt: now };
+    });
+    return changed ? { ...current, items, updatedAt: now } : current;
+  });
+  return changed;
 }
 
 export type QuestionCloseReason = "stopped" | "archived";

@@ -228,8 +228,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   @y" or "Waiting for your decision" meanwhile, and its Stop ends that task
   only, on the device that wrote it (`request.stop` through her server from
   another device); Stop all ends every such task. After her Stop the line
-  says "Stopping…" until the wait is gone (on the desktop and the phone
-  alike: a Stop sent to another device ends once that device takes it); a
+  says "Stopping…" with no Stop until the wait is gone (on the desktop and
+  the phone alike, the phone's classic members list too: a Stop sent to
+  another device ends once that device takes it; a Stop of the member, from
+  its row in the running list or Stop all, ends every task it waits in, so
+  its next task says "Stopping…" too until it waits in none); a
   Stop that cannot reach the device that wrote the task says why, and Stop
   all stops every one it can, then names those it could not
   (`useWaitingTaskStops`, `RequestSettling.stopWaitingTasks`). The
@@ -245,11 +248,20 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   request (`SelfResumedTurns`) is marked `follow-up`; the device that wrote
   the request records it on the item (`followUpReplyMessageIds`) and wakes
   the requester once with it, whether it had waited in its tool call or not.
-  The line that wakes it carries `followUpWake`: a follow-up recorded with
-  no line, or whose line has neither the requester's reply nor `notRun` (a
-  quit or a crash cut it, even while it waited behind the requester's turn),
-  wakes the requester at the next start (`followUpsNotWoken`); a Stop before
-  that turn began writes `notRun`, and nobody is woken again. The turn a
+  The line that wakes it carries `followUpWake`, and says `ran` once that
+  turn ran to its end here, written together with its replies (a turn the
+  User stopped or that failed ran too; one whose replies could not be
+  written is marked alone, so its member is not woken with it twice). A
+  follow-up recorded with no line, or whose line says neither `ran` nor
+  `notRun`, wakes the requester at the next start (`followUpsNotWoken`): a
+  quit or a crash cut it (even while it waited behind the requester's turn,
+  whatever stopped or half-written reply it left), or its CLI did not start,
+  which fails as any run does. A Stop before that turn began, or the chat
+  archived or the requester removed meanwhile, writes `notRun`, and nobody
+  is woken again. A follow-up nobody can be woken with here (the chat
+  archived, its requester gone or on another device) gets no line at all:
+  its request item keeps it (`unwokenFollowUpIds`), the chat keeps its time,
+  and no later start wakes it. The turn a
   follow-up wakes answers no request: its requester answered its own task
   already, so what it writes then (and the requests it makes in that turn)
   serves nothing, and the follow-up does not climb to the requester above

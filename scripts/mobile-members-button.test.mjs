@@ -120,7 +120,8 @@ test("the classic view's members sheet says whom a member waits for, and its Sto
   }
   assert.equal(stops.length, 1, "one Stop reached the server");
   assert.deepEqual({ requestMessageId: stops[0].effect.requestMessageId, participantId: stops[0].effect.participantId }, { requestMessageId: "task", participantId: "p-worker" });
-  await app.waitFor(`${workerRow}.querySelector("[data-stop-wait]")?.disabled === true && ${workerRow}.querySelector("[data-stop-wait]").textContent === "Stopping…"`, "Stopping until the task ends");
+  await app.waitFor(`${workerRow}.querySelector(".members-sheet-status")?.textContent === "Stopping…" && ${workerRow}.querySelector("[data-stop-wait]") === null`,
+    "Stopping… and no Stop until the task ends, as on the computer");
   // The device that wrote the task ends it: the line and its Stop go.
   await hub.updateMessages("conv-wait", [{ id: "task", role: "participant", participantId: "p-lead", participantLabel: "@lead", content: "@worker Pick a colour.", status: "done", createdAt: at(5),
     metadata: { sourceMessageId: "u1", participantRequest: batch("task-batch", "p-lead", "lead", [item("p-worker", "worker", "interrupted", { replyMessageId: "interim", error: "Stopped by User." })], { status: "completed" }) } }]);

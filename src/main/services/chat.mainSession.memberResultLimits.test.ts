@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
-import type { ChatMessage, ChatParticipantRequestBatch, Conversation } from "../../shared/types";
+import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Conversation } from "../../shared/types";
 import { PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION } from "./chat/constants";
 import { mainActor, resumesOf, waitFor } from "./chat/test/mainSessionFixtures";
 import { markAnswersNotContinued } from "./chat/compaction/selfCompactionResumes";
@@ -117,7 +117,8 @@ function followedUpChat(line?: { notRun?: true; answered?: true }): Conversation
     metadata: { sourceMessageId: "interim", requestAnswer: { requestMessageId: "task", state: "follow-up" } } } as ChatMessage);
   if (line) {
     conversation.messages.push({ id: "wake-line", role: "system", content: "@remote added to its answer to your request.", createdAt: at, status: "done",
-      metadata: { sourceMessageId: "task", followUpWake: { requestMessageId: "task", replyMessageId: "follow-up", ...(line.notRun ? { notRun: true as const } : {}) } } } as ChatMessage);
+      metadata: { sourceMessageId: "task", followUpWake: { requestMessageId: "task", replyMessageId: "follow-up", ...(line.notRun ? { notRun: true as const } : {}),
+        ...(line.answered ? { ran: true as const } : {}) } } } as ChatMessage);
     if (line.answered) {
       conversation.messages.push({ id: "main-woken", role: "participant", participantId: "main-id", content: "Noted.", createdAt: at, status: "done",
         metadata: { sourceMessageId: "wake-line" } } as ChatMessage);
@@ -143,6 +144,7 @@ test("a follow-up whose wake a quit cut, before its line or while its turn waite
     const lines = storage.current.messages.filter((message: ChatMessage) => message.metadata?.followUpWake?.replyMessageId === "follow-up");
     assert.equal(lines.length, 1, "one line, taken again when it was written");
     assert.ok(storage.current.messages.some((message: ChatMessage) => message.participantId === "main-id" && message.metadata?.sourceMessageId === lines[0]!.id), "the main session answered it");
+    assert.equal(lines[0]!.metadata?.followUpWake?.ran, true, "its line says its turn ran");
   }
 });
 
@@ -158,15 +160,114 @@ test("a follow-up's wake its line says a Stop ended, or that its requester answe
   assert.equal(followUpsNotWoken(followedUpChat(), () => false).length, 0, "only the device that wrote the task wakes");
 });
 
-test("a follow-up found in an archived chat wakes nobody, and its line says so: taken back out of the archive, it still wakes nobody", async () => {
-  const { service, storage, runs } = scenario({ worker: asksMainThenAnswers });
-  storage.current = followedUpChat();
-  storage.current.metadata.archived = true;
-  const parts = chatParts(service);
-  await parts.store.requireChat(storage.current.id);
-  await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.metadata?.followUpWake?.notRun === true));
-  assert.equal(followUpWakes(runs).length, 0);
-  assert.deepEqual(followUpsNotWoken({ ...storage.current, metadata: { ...storage.current.metadata, archived: false } }, () => true), [], "nothing left to wake after an unarchive");
+test("a follow-up nobody can be woken with here (an archived chat, a requester gone) is kept on its request: no line in the chat, the chat keeps its time, and no later start wakes it", async () => {
+  for (const nobody of ["archived", "gone"] as const) {
+    const { service, storage, runs } = scenario({ worker: asksMainThenAnswers });
+    storage.current = followedUpChat();
+    if (nobody === "archived") storage.current.metadata.archived = true;
+    else storage.current.metadata.participants = (storage.current.metadata.participants as ChatParticipant[]).filter((participant) => participant.id !== "main-id");
+    const updatedAt = storage.current.updatedAt;
+    const parts = chatParts(service);
+    await parts.store.requireChat(storage.current.id);
+    await waitFor(() => itemOf(storage.current, "main-id")?.unwokenFollowUpIds?.includes("follow-up") === true);
+    await settle();
+    assert.equal(followUpWakes(runs).length, 0, nobody);
+    assert.equal(storage.current.messages.some((message: ChatMessage) => message.metadata?.followUpWake), false, `${nobody}: no line in the chat`);
+    assert.equal(storage.current.updatedAt, updatedAt, `${nobody}: the chat keeps its time`);
+    assert.deepEqual(followUpsNotWoken({ ...storage.current, metadata: { ...storage.current.metadata, archived: false } }, () => true), [], `${nobody}: nothing left to wake later`);
+  }
+});
+
+test("a follow-up's wake cut by a quit after its turn began, or by a crash that left its reply half written, is woken again at the next start", async () => {
+  let quitNow!: () => void;
+  const quit = new Promise<void>((resolve) => { quitNow = resolve; });
+  const first = scenario({
+    worker: asksMainThenAnswers,
+    answer: async (prompt) => {
+      if (!prompt.includes("added to its answer")) return { ok: true, content: "blue" };
+      await quit;
+      return { ok: false, error: "Claude Code process exited with code 143" };
+    }
+  });
+  first.storage.current = followedUpChat();
+  await chatParts(first.service).store.requireChat(first.storage.current.id);
+  await waitFor(() => first.storage.current.messages.some((message: ChatMessage) => message.participantId === "main-id" && message.status === "pending" &&
+    first.storage.current.messages.find((line: ChatMessage) => line.id === message.metadata?.sourceMessageId)?.metadata?.followUpWake));
+  first.service.beginQuit();
+  quitNow();
+  await waitFor(() => first.storage.current.messages.some((message: ChatMessage) => message.participantId === "main-id" && message.status === "error" &&
+    message.metadata?.terminalReason === "user-stopped"));
+  await settle();
+  endProcess(first.service);
+  const cut = structuredClone(first.storage.current);
+  assert.deepEqual(followUpsNotWoken(cut, () => true).map((followUp) => followUp.replyMessageId), ["follow-up"], "the stopped reply the quit left is no end of it");
+
+  // A crash: the reply it was writing saved half written.
+  const crashed = followedUpChat({});
+  crashed.messages.push({ id: "half", role: "participant", participantId: "main-id", content: "Looking at the fail", createdAt: new Date().toISOString(), status: "pending",
+    metadata: { sourceMessageId: "wake-line", runId: "crashed-run" } } as ChatMessage);
+  assert.equal(followUpsNotWoken(crashed, () => true).length, 1, "a half-written reply is no end of it");
+
+  const next = scenario({ worker: asksMainThenAnswers });
+  next.storage.current = cut;
+  await chatParts(next.service).store.requireChat(next.storage.current.id);
+  await waitFor(() => followUpWakes(next.runs).length > 0);
+  await settle();
+  assert.equal(followUpWakes(next.runs).length, 1, "woken again, once");
+  const line = next.storage.current.messages.find((message: ChatMessage) => message.metadata?.followUpWake?.replyMessageId === "follow-up")!;
+  assert.equal(line.metadata?.followUpWake?.ran, true);
+});
+
+test("a woken turn that could not start fails visibly and comes again at the next start; one a Stop ended before it began does not; one whose replies could not be written is not run again", async () => {
+  for (const how of ["no CLI", "stopped first", "not written"] as const) {
+    const { service, storage, runs } = scenario({ worker: asksMainThenAnswers });
+    storage.current = followedUpChat();
+    const parts = chatParts(service);
+    const errors: string[] = [];
+    const deps = (service.requestSettling as unknown as { deps: { onReviewProgress?: (event: { phase: string; message: string }) => void } }).deps;
+    const progress = deps.onReviewProgress;
+    deps.onReviewProgress = (event) => { if (event.phase === "error") errors.push(event.message); progress?.(event); };
+    const turns = parts.turnQueue as unknown as { runParticipantTurnSerialized: (...args: unknown[]) => Promise<ChatMessage[]> };
+    const run = turns.runParticipantTurnSerialized.bind(turns);
+    turns.runParticipantTurnSerialized = async (...args: unknown[]) => {
+      const [, participant, , runId] = args as [Conversation, { id: string }, ChatMessage, string];
+      if (participant.id !== "main-id") return run(...args);
+      if (how === "no CLI") throw new Error("spawn claude ENOENT");
+      if (how === "stopped first") {
+        service.cancelRun(runId);
+        throw new Error("Chat run cancelled.");
+      }
+      return run(...args);
+    };
+    if (how === "not written") {
+      const replies = parts.pendingReplies as unknown as { appendParticipantTurnMessages: (...args: unknown[]) => Promise<unknown> };
+      const append = replies.appendParticipantTurnMessages.bind(replies);
+      replies.appendParticipantTurnMessages = async (...args: unknown[]) => {
+        if ((args[1] as { id: string }).id === "main-id") throw new Error("disk I/O error");
+        return append(...args);
+      };
+    }
+    await parts.store.requireChat(storage.current.id);
+    const lineOf = () => storage.current.messages.find((message: ChatMessage) => message.metadata?.followUpWake?.replyMessageId === "follow-up");
+    await waitFor(() => Boolean(lineOf()));
+    await settle();
+    await settle();
+    const wake = lineOf()!.metadata!.followUpWake!;
+    if (how === "no CLI") {
+      assert.equal(wake.notRun, undefined, "not given up");
+      assert.deepEqual(errors, ["spawn claude ENOENT"], "the run's failure is shown");
+      assert.equal(followUpsNotWoken(storage.current, () => true).length, 1, "the next start wakes it again");
+    } else if (how === "stopped first") {
+      assert.equal(wake.notRun, true);
+      assert.deepEqual(errors, [], "a Stop is no failure");
+      assert.deepEqual(followUpsNotWoken(storage.current, () => true), []);
+    } else {
+      assert.equal(followUpWakes(runs).length, 1, "its turn ran");
+      assert.equal(wake.ran, true, "its line says so although its replies were lost");
+      assert.deepEqual(followUpsNotWoken(storage.current, () => true), [], "not run again");
+    }
+    endProcess(service);
+  }
 });
 
 test("an older copy of a message does not take back its answer mark or a wake that did not run", () => {
@@ -348,4 +449,22 @@ test("settling a long chat after a save reads its messages once, not once per an
   } });
   assert.equal(settleWaitingItems({ ...conversation, messages: counting }, () => true).changed, false);
   assert.ok(reads < 50, `searched the messages ${reads} times`);
+});
+
+test("a compaction's last mark is let go once the chat holds it on every reply that asked, not while one still lacks it", () => {
+  const { service } = scenario({ worker: asksMainThenAnswers });
+  const resumes = chatParts(service).selfCompactionResumes;
+  const conversation = compactingAfterResumeChat();
+  const compacting = () => conversation.messages.find((message) => message.id === "compacting")!;
+  const { selfCompaction: _waiting, ...bare } = compacting().metadata!;
+  compacting().metadata = bare;
+  (resumes as unknown as { noteSelfCompactionMark: (...args: unknown[]) => void }).noteSelfCompactionMark(conversation.id, "remote-id", COMPACTING_RUN, { state: "ended", reason: "failed" });
+  resumes.withSelfCompactionMarks(conversation);
+  assert.ok(resumes.selfCompactionMarks.has(conversation.id), "kept while its reply has no mark yet");
+  compacting().metadata = { ...bare, selfCompaction: { state: "waiting" } };
+  assert.equal(resumes.withSelfCompactionMarks(conversation), true);
+  assert.equal(compacting().metadata?.selfCompaction?.state, "ended");
+  assert.ok(resumes.selfCompactionMarks.has(conversation.id), "kept by the save that wrote it");
+  assert.equal(resumes.withSelfCompactionMarks(conversation), false);
+  assert.equal(resumes.selfCompactionMarks.has(conversation.id), false, "let go once the chat holds it");
 });

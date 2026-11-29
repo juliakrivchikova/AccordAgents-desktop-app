@@ -4,9 +4,10 @@ import { participantRequestVisibleRootId } from "../../../../shared/chatParticip
 import { newOpId } from "../../chatServerOps";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
+import { emitChatRunFailure } from "../turns/replyMessages";
 import { participantRequestBatchRequesterDepth } from "./requestRecords";
 import {
-  ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, followUpsNotWoken, type QuestionCloseReason, requestAnswerFor, servedRequestId,
+  ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, followUpsNotWoken, markFollowUpUnwoken, type QuestionCloseReason, requestAnswerFor, servedRequestId,
   settleWaitingItems, stopWaitingItem, waitingItems
 } from "./requestAnswers";
 import type { ChatModules } from "../modules";
@@ -311,35 +312,45 @@ export class RequestSettling {
     const requester = members.find((member) => member.id === batch.requesterParticipantId);
     const target = members.find((member) => member.id === followUp.participantId);
     // Nobody to wake here (the chat archived, its requester gone or moved):
-    // its line says so, so no later start (after an unarchive) wakes it.
-    const notRun = conversation.metadata.archived === true || !requester || !this.chat.host.ownsParticipant(requester);
-    const runId = randomUUID();
+    // its request keeps it, so no later start (after an unarchive) wakes it.
+    // Nothing in the chat says so, and the chat keeps its time.
+    if (conversation.metadata.archived === true || !requester || !this.chat.host.ownsParticipant(requester)) {
+      await this.chat.store.withChatMutation(conversation, async () => {
+        if (markFollowUpUnwoken(conversation, followUp)) await this.chat.store.saveConversation(conversation);
+      });
+      return;
+    }
     // Its line, written once and marked with the follow-up it wakes for: a
-    // line a quit or a crash left without its turn is taken again.
+    // line whose turn did not run to its end is taken again.
     const trigger = await this.chat.store.withChatMutation(conversation, async () => {
       const written = conversation.messages.find((message) => message.role === "system" && message.metadata?.followUpWake?.replyMessageId === followUp.replyMessageId);
       if (written) return written;
       const added = `@${target?.handle ?? batch.items.find((item) => item.targetParticipantId === followUp.participantId)?.targetHandle ?? "member"} added to its answer to your request.`;
-      const line = createChatMessage("system", notRun ? added : [added, "Its follow-up is in the transcript above. Continue from it if it changes anything."].join("\n"), undefined, {
+      const line = createChatMessage("system", [added, "Its follow-up is in the transcript above. Continue from it if it changes anything."].join("\n"), undefined, {
         threadId: request.metadata?.threadId ?? request.id,
         parentMessageId: request.id,
         chatThreadRootId: participantRequestVisibleRootId(conversation.messages, request),
         sourceMessageId: request.id,
-        followUpWake: { requestMessageId: followUp.requestMessageId, replyMessageId: followUp.replyMessageId, ...(notRun ? { notRun: true as const } : {}) }
+        followUpWake: { requestMessageId: followUp.requestMessageId, replyMessageId: followUp.replyMessageId }
       });
       conversation.messages.push(line);
       conversation.updatedAt = new Date().toISOString();
       await this.chat.store.saveConversation(conversation);
       return line;
     });
-    if (notRun || !requester) {
-      if (trigger.metadata?.followUpWake && !trigger.metadata.followUpWake.notRun) await this.markWakeNotRun(conversationId, trigger.id);
-      return;
-    }
-    let messages: ChatMessage[] = [];
-    await this.chat.activeRuns.beginChatRun(conversation, runId, [requester.id]);
+    const runId = randomUUID();
+    // Its Stop control exists before the run is announced, as a request's
+    // target run has (participantRequests): a Stop before the turn began is
+    // told apart from a turn that could not start.
+    const controller = new AbortController();
+    this.chat.activeRuns.registerTargetRun(runId, controller, { conversationId, participantId: requester.id, participantHandle: requester.handle });
+    const cutByQuit = (): boolean => this.chat.appQuit.quitting || this.chat.appQuit.endsByQuit(runId);
+    let begun = false;
+    let messages: ChatMessage[] | undefined;
     try {
-      messages = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, requester, trigger, runId, undefined, this.deps.onReviewProgress, {
+      await this.chat.activeRuns.beginChatRun(conversation, runId, [requester.id]);
+      begun = true;
+      messages = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, requester, trigger, runId, controller.signal, this.deps.onReviewProgress, {
         continuation: true,
         warnings: [],
         participantRequestDepth: participantRequestBatchRequesterDepth(batch),
@@ -347,31 +358,53 @@ export class RequestSettling {
         chainRootId: batch.chainRootId,
         extraPromptContextMessageIds: [followUp.replyMessageId]
       });
+      const replies = messages;
+      // Stopped on the User's server before it began (or taken by another
+      // device): no later start wakes it. A quit leaves it to the next start.
+      if (replies.length === 0) {
+        if (!cutByQuit()) await this.markWake(conversationId, trigger.id, "notRun").catch(() => undefined);
+        return;
+      }
+      // Its replies and its line's `ran` are written together: a turn a quit
+      // cut is woken again at the next start, whatever it wrote.
       const toRun = await this.chat.store.withChatMutation(conversation, async () => {
-        const deferred = await this.chat.pendingReplies.appendParticipantTurnMessages(conversation, requester, messages);
+        const deferred = await this.chat.pendingReplies.appendParticipantTurnMessages(conversation, requester, replies);
+        if (!cutByQuit()) markWakeLine(conversation, trigger.id, "ran");
         conversation.updatedAt = new Date().toISOString();
         this.chat.store.queueSnapshot(conversation);
         return deferred;
       });
       this.chat.participantRequests.startDeferredParticipantRequestRunners(conversation.id, toRun);
       await this.chat.chatHistory.ensureHistoryFiles(conversation);
-    } finally {
-      await this.chat.activeRuns.endChatRun(conversation, runId);
-      // Ended here without running (a Stop before it began, the requester
-      // gone): its line says so, and no later start wakes it. A quit leaves
-      // it to the next start.
-      if (messages.length === 0 && !this.chat.appQuit.quitting && !this.chat.appQuit.endsByQuit(runId)) {
-        await this.markWakeNotRun(conversationId, trigger.id).catch(() => undefined);
+    } catch (error) {
+      if (!cutByQuit()) {
+        // It ran, and only writing what it wrote failed: its member has the
+        // follow-up already, so it is not woken with it again. Stopped before
+        // it began (the chat archived or the requester removed meanwhile): no
+        // later start wakes it. Otherwise (its CLI did not start) the run
+        // fails as any does, and the next start wakes it again.
+        const latest = messages ? undefined : await this.chat.store.requireChat(conversationId).catch(() => undefined);
+        const notRun = !messages && (controller.signal.aborted || latest?.metadata.archived === true ||
+          (latest !== undefined && !chatParticipants(latest).some((member) => member.id === requester.id)));
+        if (messages || notRun) await this.markWake(conversationId, trigger.id, messages ? "ran" : "notRun").catch(() => undefined);
+        if (!notRun) emitChatRunFailure(runId, this.deps.onReviewProgress, error);
       }
+      throw error;
+    } finally {
+      if (begun) await this.chat.activeRuns.endChatRun(conversation, runId);
+      this.chat.activeRuns.unregisterTargetRun(runId, controller);
     }
   }
 
-  private async markWakeNotRun(conversationId: string, lineId: string): Promise<void> {
+  private async markWake(conversationId: string, lineId: string, how: "ran" | "notRun"): Promise<void> {
     const latest = await this.chat.store.requireChat(conversationId);
-    await this.chat.store.saveChatChange(latest, () => {
-      const line = latest.messages.find((message) => message.id === lineId);
-      const wake = line?.metadata?.followUpWake;
-      if (line && wake) line.metadata = { ...line.metadata, followUpWake: { ...wake, notRun: true } };
-    });
+    await this.chat.store.saveChatChange(latest, () => markWakeLine(latest, lineId, how));
   }
+}
+
+/** Says on a follow-up's wake line how its turn ended (followUpsNotWoken). */
+function markWakeLine(conversation: Conversation, lineId: string, how: "ran" | "notRun"): void {
+  const line = conversation.messages.find((message) => message.id === lineId);
+  const wake = line?.metadata?.followUpWake;
+  if (line && wake && !wake[how]) line.metadata = { ...line.metadata, followUpWake: { ...wake, [how]: true } };
 }

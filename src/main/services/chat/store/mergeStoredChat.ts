@@ -163,12 +163,14 @@ function mergeStoredChatMessageMetadata(
   if (!merged.serverRejected && storedMetadata?.serverRejected) merged.serverRejected = storedMetadata.serverRejected;
   const selfCompaction = furthestSelfCompactionMark(storedMetadata?.selfCompaction, currentMetadata?.selfCompaction);
   if (selfCompaction) merged.selfCompaction = { ...selfCompaction };
-  // A reply's mark for the request it answers, and a follow-up's wake that
-  // did not run, are written once and never taken back (requestAnswers): an
-  // older copy without them keeps them.
+  // A reply's mark for the request it answers, and how a follow-up's wake
+  // ended (it ran, or did not), are written once and never taken back
+  // (requestAnswers): an older copy without them keeps them.
   if (!merged.requestAnswer && storedMetadata?.requestAnswer) merged.requestAnswer = cloneJsonValue(storedMetadata.requestAnswer);
-  if (storedMetadata?.followUpWake && (!merged.followUpWake || (storedMetadata.followUpWake.notRun && !merged.followUpWake.notRun))) {
-    merged.followUpWake = { ...storedMetadata.followUpWake };
+  if (storedMetadata?.followUpWake) {
+    const stored = storedMetadata.followUpWake;
+    const current = merged.followUpWake;
+    merged.followUpWake = { ...stored, ...current, ...(stored.ran || current?.ran ? { ran: true as const } : {}), ...(stored.notRun || current?.notRun ? { notRun: true as const } : {}) };
   }
   const serverTurns = furthestTurnMarks(storedMetadata?.serverTurns, currentMetadata?.serverTurns);
   if (serverTurns) merged.serverTurns = cloneJsonValue(serverTurns);

@@ -63,6 +63,10 @@ export interface ChatParticipantRequestItem {
    *  own (a background command it left running finished, as Claude Code
    *  then notifies the parent again): each woke the requester once. */
   followUpReplyMessageIds?: string[];
+  /** Those of them nobody could be woken with here (the chat archived, its
+   *  requester gone or on another device): not woken now nor after, and no
+   *  line in the chat says so. */
+  unwokenFollowUpIds?: string[];
   createdAt: string;
   updatedAt: string;
   error?: string;
