@@ -258,7 +258,6 @@ function App(): JSX.Element {
       onForkToNewChat={forkToNewChat}
       forkToNewChatReason={forkToNewChatReason}
       onJumpToParticipantLastMessage={conversationActions.jumpToParticipantLastMessage}
-      onManageInSettings={() => openSettingsSection("participants")}
       memberId={memberId}
       trigger={trigger}
     />
@@ -432,14 +431,8 @@ function App(): JSX.Element {
           setAssistantProviderKind={settingsActions.setAssistantProviderKind}
           setNewChatDefaults={settingsActions.setNewChatDefaults}
           setSubagentDefault={settingsActions.setSubagentDefault}
-          saveChatRoleConfig={settingsActions.saveChatRoleConfig}
-          archiveChatRoleConfig={settingsActions.archiveChatRoleConfig}
-          saveChatBehaviorRuleConfig={settingsActions.saveChatBehaviorRuleConfig}
-          deleteChatBehaviorRuleConfig={settingsActions.deleteChatBehaviorRuleConfig}
           saveChatSavedPromptConfig={settingsActions.saveChatSavedPromptConfig}
           deleteChatSavedPromptConfig={settingsActions.deleteChatSavedPromptConfig}
-          saveChatParticipantConfig={settingsActions.saveChatParticipantConfig}
-          deleteChatParticipantConfig={settingsActions.deleteChatParticipantConfig}
           saveCliProviderHost={settingsActions.saveCliProviderHost}
           deleteCliProviderHost={settingsActions.deleteCliProviderHost}
           setRepoFileOpenPreference={settingsActions.setRepoFileOpenPreference}
@@ -510,7 +503,6 @@ function App(): JSX.Element {
                 onSelectRepo={() => void conversationActions.selectRepo()}
                 onSelectedParticipantIdsChange={conversationActions.updateSelectedChatParticipantConfigIds}
                 onSelectedParticipantRuntimeOverridesChange={state.setSelectedChatParticipantRuntimeOverrides}
-                onOpenParticipantsSettings={() => openSettingsSection("participants")}
                 onOpenProviderSettings={() => openSettingsSection("general")}
                 onRefreshAgents={() => conversationActions.refreshAgents({ force: true, trigger: "manual" })}
                 onStart={(repoFileMentions, imageAttachments, skillMentions) => chatActions.startChat({ repoFileMentions, imageAttachments, skillMentions })}

@@ -270,6 +270,16 @@ export class MemberSessions {
         "Roster management app tools are not available to this participant."
       ].join("\n");
     }
+    // A chat with a main session uses no roles and no saved members (the
+    // User, 2026-11-29): its main session gives tasks to the chat's agents.
+    if (session.roleConfigId === MAIN_SESSION_ROLE_ID || mainSessionHandle) {
+      return [
+        ...lines,
+        "App tools: `app_participants_describe_options` lists this chat's agents (`chatSubagents`: the CLI, model and effort a task given with `app_chat_delegate_task` runs on), the providers and their models, and the current members.",
+        "Roles and saved members are not used in this chat; they are kept for chats made before the main session. Give a task with `app_chat_delegate_task` rather than adding a member.",
+        "To take a member out of this chat when User asks, call `app_participants_request_change` with `remove_participant_from_chat` and that member's `participantId` or `handle`. It takes effect only after your turn ends and no member is running; the outcome is posted to the chat. The main session and the last member cannot be removed."
+      ].join("\n");
+    }
     const roleParticipantWorkflowLines = manageRolesParticipantsPermission === "allow"
       ? [
           "For a new member whose role does not exist, call `app_roles_request_change` first. When it returns `status: \"auto_applied\"`, use the returned `createdRoleRefs[].roleConfigId` as the member `roleConfigId` in the following `app_participants_request_change` call.",

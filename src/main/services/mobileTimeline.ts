@@ -60,13 +60,11 @@ export interface MobileChatListItem {
   /** A member's choice card in it waits for the User's answer. */
   waitingChoice?: boolean;
   /** The chat's main session (docs/main-session.md), while it is a member:
-   *  only such a chat has two views. */
+   *  only such a chat is shown in the sessions view. */
   mainSessionParticipantId?: string;
   /** The view the chat is shown in (shared/mainSession.ts chatViewFor), for
    *  a chat with a main session; every other chat is classic. */
   chatView?: ChatViewMode;
-  /** The chat's view switch works (a chat with a main session). */
-  canSwitchView?: true;
 }
 
 export interface MobileChatMember {

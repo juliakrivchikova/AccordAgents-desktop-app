@@ -100,9 +100,6 @@ export function ConversationPanel({
           onSend={(repoFileMentions, imageAttachments, skillMentions, content, targetParticipantIds) =>
             chatActions.sendChatMessage({ content, repoFileMentions, imageAttachments, skillMentions, targetParticipantIds, fromMainComposer: true })}
           onSendToMember={(request) => chatActions.sendChatMessage(request)}
-          onChatViewSaved={(saved) => state.setConversation((current) => current?.id === saved.conversationId
-            ? { ...current, metadata: { ...current.metadata, chatView: saved.view } }
-            : current)}
           onChatViewError={state.setError}
           accordDisabledReason={accordDisabledReason}
           accordNeedsAgent={accordNeedsAgent}

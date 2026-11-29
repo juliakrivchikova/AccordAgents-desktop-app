@@ -148,8 +148,7 @@ export function syncHeaderSpacer() {
   if (!spacer) return;
   const sendLog = document.getElementById("send-log-button");
   const members = document.getElementById("chat-members-button");
-  const viewSwitch = document.getElementById("chat-view-switch");
-  spacer.hidden = Boolean(sendLog && !sendLog.hidden) || Boolean(members && !members.hidden) || Boolean(viewSwitch && !viewSwitch.hidden);
+  spacer.hidden = Boolean(sendLog && !sendLog.hidden) || Boolean(members && !members.hidden);
 }
 
 /** The header's way to the members, with how many there are, whenever a

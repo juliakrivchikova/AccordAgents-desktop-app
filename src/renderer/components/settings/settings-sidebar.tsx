@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, BellRingingIcon, BrainIcon, CalendarDotsIcon, CircleIcon, CloudIcon, FileTextIcon, KeyIcon, ListChecksIcon, PlugIcon, SlidersHorizontalIcon, UsersIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, BellRingingIcon, BrainIcon, CalendarDotsIcon, CloudIcon, FileTextIcon, KeyIcon, PlugIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import type { ReactNode } from "react";
@@ -21,12 +21,9 @@ const SETTINGS_NAV: Array<{ section: SettingsSection; label: string; icon: Phosp
   { section: "environment", label: "Environment", icon: KeyIcon },
   { section: "scripts", label: "Scheduled Tasks", icon: CalendarDotsIcon },
   { section: "alerts", label: "Alerts", icon: BellRingingIcon },
-  { section: "roles", label: "Roles", icon: CircleIcon },
-  { section: "behavior-rules", label: "Rules", icon: ListChecksIcon },
   { section: "saved-prompts", label: "Prompts", icon: FileTextIcon },
   { section: "plugins", label: "Plugins & Skills", icon: PlugIcon },
-  { section: "memory", label: "Memory", icon: BrainIcon },
-  { section: "participants", label: "Members", icon: UsersIcon }
+  { section: "memory", label: "Memory", icon: BrainIcon }
 ];
 
 export function SettingsSidebar(props: {

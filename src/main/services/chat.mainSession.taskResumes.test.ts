@@ -5,7 +5,7 @@ import { chatParticipantRequestReplyRootMap } from "../../shared/chatParticipant
 import type { ChatMessage, Conversation, ParticipantConfig } from "../../shared/types";
 import {
   clone, delegationBatches, GENERIC_ROLE, leftAlone, mainActor, mainSession, mainSessionChat, member, NOW, participantsOf,
-  quitRequestChat, requestBatch, resumesOf, REVIEWER_ROLE, sessionRecord, testService, waitFor
+  quitRequestChat, requestBatch, resumesOf, sessionRecord, testService, waitFor
 } from "./chat/test/mainSessionFixtures";
 
 // --- one resume for the tasks of one turn ---------------------------------------
@@ -51,11 +51,11 @@ test("the tasks of one main-session turn resume it once, after the turn and the 
   const actor = mainActor(undefined, { turnSegmentId: "turn-1" });
 
   const first = await service.delegateTaskFromTool(actor, { title: "Write tests", task: "Write the tests." });
-  const second = await service.delegateTaskFromTool(actor, { title: "Update docs", task: "Update the docs.", roleConfigId: REVIEWER_ROLE.id });
+  const second = await service.delegateTaskFromTool(actor, { title: "Update docs", task: "Update the docs." });
   assert.equal(first.ok, true, JSON.stringify(first));
   assert.equal(second.ok, true, JSON.stringify(second));
   assert.equal(first.handle, "@codex");
-  assert.equal(second.handle, "@code-reviewer");
+  assert.equal(second.handle, "@codex-2");
   assert.deepEqual(delegationBatches(storage.current).map((batch) => batch.delegation), [{ start: "clean", turnId: "turn-1" }, { start: "clean", turnId: "turn-1" }]);
   // An ordinary request in the same turn is not held by the tasks: it resumes the main session on its own.
   const asked = await service.requestParticipantsFromTool(actor, { requests: [{ target: "worker", prompt: "Check the build." }] });
@@ -77,7 +77,7 @@ test("the tasks of one main-session turn resume it once, after the turn and the 
   assert.equal(resumes.length, 1, "one resume for both tasks");
   assert.match(resumes[0]!.prompt, /All 2 tasks you gave in one turn have ended:/);
   assert.match(resumes[0]!.prompt, /- @codex \(task "Write tests"\): answered/);
-  assert.match(resumes[0]!.prompt, /- @code-reviewer \(task "Update docs"\): answered/);
+  assert.match(resumes[0]!.prompt, /- @codex-2 \(task "Update docs"\): answered/);
   assert.match(resumes[0]!.prompt, /Tests written\./, "the first task's reply");
   assert.match(resumes[0]!.prompt, /Docs updated\./, "and the second's");
   assert.equal((resumes[0]!.prompt.match(/Tests written\./g) ?? []).length, 1, "each reply once");

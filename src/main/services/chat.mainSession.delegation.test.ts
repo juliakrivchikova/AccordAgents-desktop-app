@@ -26,21 +26,6 @@ test("only the main session delegates; a role is not enough", async () => {
   assert.equal(participantsOf(storage.current).length, before, "nobody added");
 });
 
-test("the main session adding a member broader than itself through the member tool gets a card instead", async () => {
-  const main = mainSession();
-  const { service, storage } = testService({ conversation: mainSessionChat([main]) });
-  const actor = mainActor(["participants.manage"]);
-  const broader = await service.requestParticipantChangeFromTool(actor, {
-    operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { handle: "web", roleConfigId: GENERIC_ROLE.id, kind: "codex-cli", permissions: permissions({ webAccess: true }) } }]
-  });
-  assert.equal(broader.status, "pending_user_approval");
-  const within = await service.requestParticipantChangeFromTool(actor, {
-    operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { handle: "reader", roleConfigId: GENERIC_ROLE.id, kind: "codex-cli", permissions: permissions() } }]
-  });
-  assert.equal(within.status, "auto_applied");
-  assert.deepEqual(participantsOf(storage.current).map((participant) => participant.handle), ["main", "reader"]);
-});
-
 test("the main session's task gives its member who added it, and that member runs no broader than the main session as it is now", async () => {
   const main = mainSession("claude-code", { agentMode: "auto", permissions: permissions({ workspaceWrite: true, webAccess: true, requestParticipants: "allow" }) });
   const conversation = mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] });
@@ -80,16 +65,6 @@ test("the main session's task gives its member who added it, and that member run
   assert.equal(normalizeChatAgentPermissions(participantForRun(chatNow, stored).permissions).requestParticipants, "ask");
   assert.equal(participantForRun(chatNow, stored).agentMode, "plan");
   assert.equal(participantForRun(chatNow, own), own);
-});
-
-test("a member the main session made manages members no more freely than the main session can now", async () => {
-  const main = mainSession("claude-code", { permissions: permissions({ workspaceWrite: true, requestParticipants: "allow", manageRolesParticipants: "ask" }) });
-  const child = delegatedManager();
-  const { service } = testService({ conversation: mainSessionChat([main, child]) });
-  const result = await service.requestParticipantChangeFromTool(childActor(), {
-    operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { handle: "reader", roleConfigId: GENERIC_ROLE.id, kind: "claude-code", permissions: permissions() } }]
-  });
-  assert.equal(result.status, "pending_user_approval");
 });
 
 test("the main session's tasks and members' questions to it are not held to the chain limit; other requests still are", async () => {

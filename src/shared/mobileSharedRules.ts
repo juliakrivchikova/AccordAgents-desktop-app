@@ -61,7 +61,7 @@ export {
 // view a chat opens in, where each message lives in the sessions view, the
 // task cards and the members list, by the desktop's own rules.
 export {
-  MAIN_SESSION_ROLE_ID, buildSessionsViewIndex, canSwitchChatView, chatViewFor, isChatViewMode, isMainSessionTaskMessage, isSessionsHiddenTurnFinishedNote,
+  MAIN_SESSION_ROLE_ID, buildSessionsViewIndex, chatViewFor, isChatViewMode, isMainSessionTaskMessage, isSessionsHiddenTurnFinishedNote,
   mainSessionMemberOf, mainSessionParticipantId, mainTimelineMessages, memberSessionMessages, sessionsAnsweredMemberOf, sessionsCompactionLineWords, sessionsFormerMembers,
   sessionsTaskPlacement, sessionsViewLane, withoutLeadingMention
 } from "./mainSession";

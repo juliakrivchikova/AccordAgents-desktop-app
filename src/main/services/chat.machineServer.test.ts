@@ -219,25 +219,6 @@ test("a chat pinned on the computer is pinned on every device through the server
   assert.equal(unpinned!.updatedAt, machineBefore);
 });
 
-test("a chat's view switched on the computer reaches the server and every device as a change of the chat, and keeps its time everywhere", async (t) => {
-  const base = localChat("chat-view");
-  // The server names as a chat's main session only a member with its role.
-  const main = { ...desk, roleConfigId: "main-session" };
-  const h = await linked(t, { ...base, metadata: { ...base.metadata, participants: [main, remote], mainSessionParticipantId: desk.id, chatView: "sessions" } });
-  const server0 = await until(() => h.page("chat-view"), (page) => page.conversation?.metadata?.chatView === "sessions");
-  assert.equal(server0.conversation.metadata.mainSessionParticipantId, desk.id, "the main session is the chat's own, shared");
-  const before = (await h.desktopStorage.getConversation("chat-view"))!.updatedAt;
-  const machineBefore = (await until(() => h.machineStorage.getConversation("chat-view"), (chat) => chat?.metadata.chatView === "sessions"))!.updatedAt;
-  await h.desktopChat.setChatView({ conversationId: "chat-view", view: "classic" });
-  const server = await until(() => h.page("chat-view"), (page) => page.conversation?.metadata?.chatView === "classic");
-  assert.equal(server.conversation.updatedAt, before, "the server keeps the chat's time");
-  const machine = await until(() => h.machineStorage.getConversation("chat-view"), (chat) => chat?.metadata.chatView === "classic");
-  assert.equal(machine!.updatedAt, machineBefore, "a device that receives the view keeps the chat's time");
-  assert.equal(machine!.metadata.mainSessionParticipantId, desk.id);
-  const listed = (await h.desktopStorage.listConversations()).find((summary) => summary.id === "chat-view");
-  assert.equal(listed?.updatedAt, before, "the computer's own list keeps its time too");
-});
-
 test("a sessions-view chat opened on the computer moves its classic-rights members into their CLI's own mode once: the server and the machine's copy have it, marked", async (t) => {
   const base = localChat("chat-own-modes");
   const main = { ...desk, roleConfigId: "main-session", permissions: { ...normalizeChatAgentPermissions(desk.permissions), cliApprovals: true as const } };

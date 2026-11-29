@@ -28,7 +28,7 @@ import { canStartChats, isHubPairing, loadHubPairing, serverPairing } from "../p
 import { loadPairing, oldPairingCleared } from "../pairing/pairing.js";
 import { renderPairingPrompt, renderUnpairedNotice } from "../pairing/pairingScreens.js";
 import { enableMessageAlerts, pushEndpointRejected } from "../push/messageAlerts.js";
-import { renderChatViewSwitch } from "../sessions/chatTitleMenu.js";
+import { renderChatHeaderMenu } from "../sessions/chatTitleMenu.js";
 import { sessionsMainRows, sessionsMemberSessionRows } from "../sessions/sessionsRows.js";
 import {
   chatViewOf, openMemberSessionId, openMemberSessionMember, openSessionsTarget, ownRequestWaitsOfRows, sessionsMemberName, sessionsStateFor,
@@ -190,7 +190,7 @@ export async function render(connectionStatus) {
   // The back arrows and the composer's placeholder go with the heading,
   // not after the reads.
   renderThreadHeader(openThreadRootId(), memberSession, Boolean(accordEarly));
-  renderChatViewSwitch(activeId, activeChat, Boolean(openThreadRootId() || memberSession || accordEarly));
+  renderChatHeaderMenu(activeId, activeChat);
   renderMembersButton(activeId, activeChat);
   // Looking at the chat is what reads it. A chat opened behind a locked
   // screen is not being looked at.
@@ -435,7 +435,7 @@ export async function render(connectionStatus) {
   if (title && title.textContent !== finalHeading) title.textContent = finalHeading;
   renderThreadHeader(openThread, sessionMember, Boolean(accordScreen));
   syncComposerStop(sessions && !accordScreen && !readOnlyScreen ? sessions : undefined, sessionMember ? sessionMember.id : undefined);
-  renderChatViewSwitch(activeId, activeChat, Boolean(openThread || sessionMember || accordScreen));
+  renderChatHeaderMenu(activeId, activeChat);
   renderMembersButton(activeId, activeChat);
   renderMembersSheetIfOpen(activeChat);
   renderThreadReplyAction(openThread, rows.length);

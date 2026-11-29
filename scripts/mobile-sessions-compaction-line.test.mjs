@@ -78,6 +78,11 @@ test("a compaction's line on the phone: the main session's on the main timeline,
     title: "Compact", participants: [MAIN, TAYLOR], createdAt: at(31),
     metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" }, messages: messages()
   });
+  // The same chat made before the main session (its first member had another role): the classic view.
+  await hub.createChat("conv-compact-classic", {
+    title: "Compact classic", participants: [{ ...MAIN, roleConfigId: "administrator" }, TAYLOR], createdAt: at(30),
+    metadata: {}, messages: messages().map((message) => ({ ...message, id: `c-${message.id}` }))
+  });
   app = await attachApp({ port: 9565 });
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
   await openChat(app, "conv-compact");
@@ -112,14 +117,11 @@ test("a compaction's line on the phone: the main session's on the main timeline,
   await app.waitFor(`document.getElementById("chat-title").textContent === "Compact" && Boolean(${row("u2")})`, "back on the main timeline");
   assert.deepEqual((await app.evaluate(lines)).map((entry) => entry[0]), ["main-done"], "a member's new line stays in its session");
 
-  // --- the classic view shows none --------------------------------------------
-  await app.evaluate(`document.getElementById("chat-members-toggle").click()`);
-  await app.waitFor(`Boolean(document.querySelector('#chat-title-menu [data-title-view="classic"]'))`, "the title's menu");
-  await app.evaluate(`document.querySelector('#chat-title-menu [data-title-view="classic"]').click()`);
-  await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length === 0 && Boolean(${row("u2")})`, "the classic timeline");
+  // --- a chat in the classic view shows none ----------------------------------
+  await app.evaluate(`document.getElementById("back-to-chats").click()`);
+  await openChat(app, "conv-compact-classic");
+  await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length === 0 && Boolean(${row("c-u2")})`, "the classic timeline");
   assert.equal(await app.evaluate(compactionRows), 0, "no compaction line in the classic view");
   assert.equal(await app.evaluate(`[...document.querySelectorAll("#message-list .message-row")].filter((node) => node.dataset.author === "system").length`), 0,
     "and no empty system row in its place");
-  await app.evaluate(`document.querySelector('#chat-view-switch [data-view="sessions"]').click()`);
-  await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length > 0 && ${compactionRows} === 1`, "the sessions view again, with its line");
 });

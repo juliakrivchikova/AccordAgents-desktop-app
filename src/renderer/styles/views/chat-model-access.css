@@ -279,12 +279,6 @@
 
 /* The chat title's menu: the main session's … actions under the view
    switch. */
-.chat-title-menu-group {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--app-hairline);
-}
-
 /* In the sessions view a composer may be narrower than its controls'
    natural width (the main column and the side panel at the smallest
    window): it shrinks, so its controls shorten instead of pushing Send

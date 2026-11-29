@@ -3,14 +3,11 @@ import type {
   AgentEnvironmentSnapshot,
   AgentHealth,
   AppSettings,
-  ChatBehaviorRuleConfigUpdate,
-  ChatParticipantConfigUpdate,
   CliProviderHostUpdate,
   ChatProviderKind,
   NewChatDefaultsUpdate,
   SubagentDefaultUpdate,
   ChatPromptContextSettings,
-  ChatRoleConfigUpdate,
   ChatSavedPromptConfigUpdate,
   CloudRunsSettingsUpdate,
   DeleteAgentEnvironmentVariableRequest,
@@ -22,10 +19,7 @@ import type {
 } from "../../../shared/types";
 import { IconButton } from "../primitives";
 import { SidebarToggleButton } from "../shell/sidebar-toggle-button";
-import { ParticipantsSettingsScreen } from "./participants-settings-screen";
-import { RolesSettingsSection } from "./roles-settings-section";
 import { GeneralSettingsSection } from "./general-settings-section";
-import { BehaviorRuleSettingsSection } from "./behavior-rules-settings-section";
 import { SavedPromptsSettingsSection } from "./saved-prompts-settings-section";
 import { EnvironmentSettingsSection } from "./environment-settings-section";
 import { PluginsSettingsSection } from "./plugins/plugins-settings-section";
@@ -35,7 +29,7 @@ import { ScriptsSettingsSection } from "./scripts-settings-section";
 import { AlertsSettingsSection } from "./alerts-settings-section";
 import { MemorySettingsSection } from "./memory-settings-section";
 
-export type SettingsSection = "general" | "aws" | "environment" | "scripts" | "alerts" | "roles" | "behavior-rules" | "saved-prompts" | "participants" | "plugins" | "memory";
+export type SettingsSection = "general" | "aws" | "environment" | "scripts" | "alerts" | "saved-prompts" | "plugins" | "memory";
 
 export function SettingsView(props: {
   section: SettingsSection;
@@ -45,14 +39,8 @@ export function SettingsView(props: {
   setAssistantProviderKind: (kind: ChatProviderKind) => Promise<void>;
   setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void>;
   setSubagentDefault: (update: SubagentDefaultUpdate) => Promise<void>;
-  saveChatRoleConfig: (update: ChatRoleConfigUpdate) => Promise<void>;
-  archiveChatRoleConfig: (id: string) => Promise<void>;
-  saveChatBehaviorRuleConfig: (update: ChatBehaviorRuleConfigUpdate) => Promise<void>;
-  deleteChatBehaviorRuleConfig: (id: string) => Promise<void>;
   saveChatSavedPromptConfig: (update: ChatSavedPromptConfigUpdate) => Promise<void>;
   deleteChatSavedPromptConfig: (id: string) => Promise<void>;
-  saveChatParticipantConfig: (update: ChatParticipantConfigUpdate) => Promise<void>;
-  deleteChatParticipantConfig: (id: string) => Promise<void>;
   saveCliProviderHost: (update: CliProviderHostUpdate) => Promise<void>;
   deleteCliProviderHost: (id: string) => Promise<void>;
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
@@ -85,21 +73,13 @@ export function SettingsView(props: {
       ? "Scheduled Tasks"
     : props.section === "alerts"
       ? "Alerts"
-      : props.section === "roles"
-        ? "Roles"
-        : props.section === "behavior-rules"
-          ? "Rules"
-          : props.section === "saved-prompts"
-            ? "Prompts"
-            : props.section === "plugins" ? "Plugins & Skills" : props.section === "memory" ? "Memory" : "Members";
-  const sectionClass = props.section === "participants"
-    ? "settings-view-participants"
-    : props.section === "roles" || props.section === "memory"
-      ? "settings-view-roles"
-      : "";
+      : props.section === "saved-prompts"
+        ? "Prompts"
+        : props.section === "plugins" ? "Plugins & Skills" : "Memory";
+  const sectionClass = props.section === "memory" ? "settings-view-roles" : "";
   return (
     <section className={`settings-view ${sectionClass}`}>
-      <div className={`settings-view-inner ${props.section === "participants" ? "settings-view-inner-participants" : ""}`}>
+      <div className="settings-view-inner">
         <div className="settings-view-head" data-titlebar>
           <div className="settings-view-head-lead">
             {props.sidebarCollapsed && <span className="settings-view-sidebar-toggle"><SidebarToggleButton expanded={false} onToggle={props.onExpandSidebar} /></span>}
@@ -116,28 +96,6 @@ export function SettingsView(props: {
             />
           </div>
         </div>
-        {props.section === "roles" && (
-          <RolesSettingsSection
-            settings={props.settings}
-            onSave={props.saveChatRoleConfig}
-            onArchive={props.archiveChatRoleConfig}
-          />
-        )}
-        {props.section === "participants" && (
-          <ParticipantsSettingsScreen
-            settings={props.settings}
-            agents={props.agents}
-            onSave={props.saveChatParticipantConfig}
-            onDelete={props.deleteChatParticipantConfig}
-          />
-        )}
-        {props.section === "behavior-rules" && (
-          <BehaviorRuleSettingsSection
-            settings={props.settings}
-            onSave={props.saveChatBehaviorRuleConfig}
-            onDelete={props.deleteChatBehaviorRuleConfig}
-          />
-        )}
         {props.section === "saved-prompts" && (
           <SavedPromptsSettingsSection
             settings={props.settings}

@@ -358,17 +358,26 @@ full).
   read automatically; the reader saw only the posts, and reads the reply
   with `app_chat_read_messages`.
 
-## The two views (a view only, but for one rule)
+## The two views (one per chat)
 
-Switched per chat by the User any number of times (the chat header), shared
-through her server like the pin (`metadata.chatView`). The chat works the
-same in both views but for one rule: in `sessions` an @handle in a member's
-reply starts nobody (see the rule above), in `classic` it asks that member
-as before. Every new chat opens
-in `sessions`, on the computer and from the phone (the User, 2026-11-22:
-Settings no longer names a view for new chats; a `defaultChatView` stored
-before is dropped). A chat without a main session is always `classic`; its
-switch is disabled.
+A chat has one view, never switched (the User, 2026-11-29: the switch is
+gone from the computer and the phone): a chat with a main session is shown
+as `sessions`, a chat made before the main session as `classic`
+(`chatViewFor`). A `metadata.chatView` saved by an earlier switch is not
+read: such a chat opens as `sessions`, its members with rights from the
+classic view moved into their CLI's own mode once. The chat works the same in
+both views but for one rule: in `sessions` an @handle in a member's reply
+starts nobody (see the rule above), in `classic` it asks that member as
+before.
+
+A chat with a main session uses no roles and no saved members (the User,
+2026-11-29): the main session gives tasks with `app_chat_delegate_task`,
+which takes no role (every such member is a generic member, its task says
+the rest); `app_roles_*`, `app_roster_request_change` and additions through
+`app_participants_request_change` are refused there, and
+`app_participants_describe_options` lists the chat's agents, providers,
+models and members only. Roles, rules and saved members are kept for the
+chats made before; Settings no longer shows them.
 
 - `classic`: today's timeline: avatars, every member's reply on it.
 - `sessions` (like T3 Code / Claude desktop):

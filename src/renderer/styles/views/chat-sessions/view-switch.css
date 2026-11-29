@@ -1,8 +1,8 @@
 /* The sessions view of a chat with a main session (docs/main-session.md):
-   the header's view switch and members button, the main timeline without
+   the header's members button, the main timeline without
    avatars, task cards, and the members and member-session panels. */
 
-/* Header: view switch and members button */
+/* Header: members button */
 
 .chat-view-header-controls {
   display: inline-flex;
@@ -11,49 +11,6 @@
   margin-right: 4px;
 }
 
-.chat-view-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 28px;
-  padding: 2px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-control);
-  background: var(--app-surface-subtle);
-}
-
-.chat-view-switch.is-disabled {
-  opacity: 0.55;
-}
-
-.chat-view-switch-option {
-  height: 22px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  background: transparent;
-  color: var(--app-muted);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 22px;
-  cursor: pointer;
-}
-
-.chat-view-switch-option:hover:not(:disabled) {
-  color: var(--app-text-strong);
-}
-
-.chat-view-switch-option[aria-pressed="true"] {
-  background: var(--app-surface);
-  color: var(--app-text-strong);
-  box-shadow: var(--shadow-sm);
-}
-
-.chat-view-switch-option:disabled {
-  cursor: not-allowed;
-}
-
-.chat-view-switch-option:focus-visible,
 .chat-members-button:focus-visible,
 .chat-delegation-row:focus-visible,
 .chat-worked-fold-toggle:focus-visible,
@@ -87,20 +44,13 @@
   color: var(--app-text-strong);
 }
 
-.chat-view-switch-option {
-  display: inline-flex;
-  align-items: center;
-}
-
-.chat-view-switch-icon,
 .chat-members-button-count {
   display: none;
 }
 
 /* The chat's header keeps its title when a right panel narrows it: the
    title side keeps a readable width and truncates with an ellipsis, and
-   the view controls compact first: Members to its icon and how many run,
-   then the view switch to its icons. */
+   the members button compacts first, to its icon and how many run. */
 .chat-view > [data-shell="topbar"] {
   container: chat-topbar / inline-size;
 }
@@ -127,19 +77,6 @@
   }
 }
 
-@container chat-topbar (max-width: 540px) {
-  .chat-view-switch-option {
-    padding: 0 6px;
-  }
-
-  .chat-view-switch-label {
-    display: none;
-  }
-
-  .chat-view-switch-icon {
-    display: block;
-  }
-}
 
 /* Main timeline: no avatars; the User's messages are bubbles on the right */
 

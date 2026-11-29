@@ -73,8 +73,9 @@ test("a sessions-view chat names nobody by handle on the phone (failed replies, 
   });
   await hub.createChat("conv-sessions", { title: "Login page", participants: [MAIN, DREW], createdAt: at(31),
     metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" }, messages: chatMessages() });
-  await hub.createChat("conv-classic", { title: "Login page classic", participants: [MAIN, DREW], createdAt: at(31),
-    metadata: { mainSessionParticipantId: MAIN.id, chatView: "classic" }, messages: chatMessages().map((message) => ({ ...message, id: `c-${message.id}` })) });
+  // A chat made before the main session (its first member had another role): the classic view.
+  await hub.createChat("conv-classic", { title: "Login page classic", participants: [{ ...MAIN, roleConfigId: "administrator" }, DREW], createdAt: at(31),
+    metadata: {}, messages: chatMessages().map((message) => ({ ...message, id: `c-${message.id}` })) });
   // A chat whose newest line is a document's note: its row in the chat list.
   await hub.createChat("conv-noted", { title: "Noted chat", participants: [MAIN, DREW], createdAt: at(40),
     metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" }, messages: [

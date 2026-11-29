@@ -262,7 +262,7 @@ async function startNewChat() {
     saveStartedChats([{
       id: conversationId, title: title, group: shared.mobileChatGroupLabel(repoPath), snippet: shared.mobileSnippet(text), who: "you:", updatedAt: createdAt,
       running: false, startedHere: true, deviceId: (loadPairing() || {}).deviceId,
-      ...(mainSession ? { ...sessionsFields, canSwitchView: true } : {}),
+      ...(mainSession ? sessionsFields : {}),
       participants: participants.map(function (participant) { return "@" + participant.handle; }).slice(0, 4),
       members: participants.map(function (participant) {
         const assistant = participant.roleConfigId === "administrator";

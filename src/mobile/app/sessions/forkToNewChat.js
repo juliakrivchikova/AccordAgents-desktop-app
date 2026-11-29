@@ -182,7 +182,7 @@ async function forkMemberToNewChat(plan) {
     noteOwnChat(conversationId);
     saveStartedChats([{
       id: conversationId, title: title, group: shared.mobileChatGroupLabel(repoPath), snippet: shared.mobileSnippet(""), who: "", updatedAt: createdAt,
-      running: false, startedHere: true, deviceId: (loadPairing() || {}).deviceId, ...sessionsFields, canSwitchView: true,
+      running: false, startedHere: true, deviceId: (loadPairing() || {}).deviceId, ...sessionsFields,
       participants: ["@" + mainSession.handle],
       members: [normalizeMobileMember({ id: mainSession.id, handle: mainSession.handle, mentionHandle: mainSession.handle, displayName: "@" + mainSession.handle,
         roleLabel: "", roleConfigId: mainSession.roleConfigId, kind: mainSession.kind, homeMachineId: mainSession.homeMachineId,

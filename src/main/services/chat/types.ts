@@ -114,7 +114,6 @@ export interface ChatTaskDelegationInput {
   title?: string;
   start?: "clean" | "fork";
   handle?: string;
-  roleConfigId?: string;
   kind?: ChatProviderKind;
   model?: string;
   reasoningEffort?: ChatReasoningEffort;

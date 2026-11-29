@@ -15,7 +15,7 @@ import type {
   ChatProviderKind, ChatRosterAvailableOptions, CompactChatParticipantRequest, RestartChatParticipantRequest, Conversation,
   ConversationSummary, ConversationUpdate, ChatPromptSuggestion, ChatPromptSuggestionsUpdate, CreateChatConversationRequest,
   DeleteChatConversationRequest, DismissConversationWarningsRequest, ReadChatAttachmentRequest, RenameChatConversationRequest,
-  SetChatArchivedRequest, SetChatPinnedRequest, SetChatViewRequest, RespondToChatAppToolApprovalRequest,
+  SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
   StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest,
   UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest
@@ -313,10 +313,6 @@ export class ChatService {
    */
   backfillSessionsTaskTitles(opened: Pick<Conversation, "id" | "kind" | "metadata">): Promise<void> {
     return this.modules.titles.backfillSessionsTaskTitles(opened);
-  }
-
-  setChatView(request: SetChatViewRequest): Promise<Conversation | undefined> {
-    return this.modules.list.setChatView(request);
   }
 
   deleteConversation(request: DeleteChatConversationRequest): Promise<boolean> {

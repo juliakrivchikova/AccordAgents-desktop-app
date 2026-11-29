@@ -101,25 +101,20 @@ export function isMainSessionParticipant(metadata: ChatMetadataLike | undefined,
   return Boolean(participantId) && mainSessionParticipantId(metadata) === participantId;
 }
 
-/** Whether the chat's own view switch works: only a chat with a main session
- *  has two views (the User: "у старого чата задизейблен свитч"). */
-export function canSwitchChatView(metadata: ChatMetadataLike | undefined): boolean {
-  return isMainSessionChat(metadata);
-}
-
 /** The view a new chat opens in: always the sessions view (the User,
- *  2026-11-22: Settings no longer names one; each chat's header switches
- *  it). The New chat screen follows it (its controls choose the main
+ *  2026-11-22). The New chat screen follows it (its controls choose the main
  *  session's provider, model, effort, mode and machine); its classic
  *  branches (the members picker) are no longer reached. */
 export function newChatViewFor(): ChatViewMode {
   return DEFAULT_CHAT_VIEW;
 }
 
-/** The view the chat is shown in: its own, else the sessions view. */
+/** The view the chat is shown in, the only one it has: a chat with a main
+ *  session is shown as sessions; the classic view is kept for the chats made
+ *  before the main session, which have none (the User, 2026-11-29: no switch
+ *  between them). A `chatView` saved by an earlier switch is not read. */
 export function chatViewFor(metadata: ChatMetadataLike | undefined): ChatViewMode {
-  if (!isMainSessionChat(metadata)) return "classic";
-  return isChatViewMode(metadata?.chatView) ? metadata.chatView : DEFAULT_CHAT_VIEW;
+  return isMainSessionChat(metadata) ? "sessions" : "classic";
 }
 
 /** The members a User's message was addressed to, as resolved where it was

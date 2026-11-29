@@ -836,7 +836,7 @@ test("the main session's `/accord` gives its facilitator no more leave to ask th
   assert.equal((members(scoped).get("p-desk")?.permissions as Record<string, unknown>).requestParticipants, "allow");
 });
 
-test("in the sessions view the main session's reply naming a facilitator with `/accord` gives no leave; its Accord launch does; the classic view as before", () => {
+test("in a chat with a main session its reply naming a facilitator with `/accord` gives no leave, whatever view the chat once saved; its Accord launch does", () => {
   const denied = { ...deskR, permissions: { requestParticipants: "deny" } };
   const raised = { metadata: { participants: [{ ...denied, permissions: { requestParticipants: "allow" } }, mainOnMachine] } };
   const leaveOf = (chat: Conversation) =>
@@ -850,7 +850,7 @@ test("in the sessions view the main session's reply naming a facilitator with `/
   assert.equal(leaveOf(mainSessionChatWith([denied, mainOnMachine], [launch])), "allow", "its app_chat_start_accord launch gives the leave");
   const classic = mainSessionChatWith([denied, mainOnMachine], [replyText]);
   classic.metadata.chatView = "classic";
-  assert.equal(leaveOf(classic), "allow", "the classic view reads the reply as before");
+  assert.equal(leaveOf(classic), "deny", "a classic view an earlier switch saved is not read");
 });
 
 test("a member the main session made asks others no more freely than the main session can now", () => {

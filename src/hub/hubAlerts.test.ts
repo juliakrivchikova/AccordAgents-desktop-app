@@ -914,7 +914,7 @@ test("settings refuse what cannot work: wait bounds, a plain-http address, malfo
   assert.equal((await h.alerts(h.owner, { action: "nonsense" })).error?.code, "invalid_request");
 });
 
-test("in a chat shown in the sessions view Telegram and the call name a member by its task and the main session by nothing; a classic chat keeps the handle", async (t) => {
+test("in a chat with a main session Telegram and the call name a member by its task and the main session by nothing, whatever view it once saved", async (t) => {
   const h = await hub(t, { publicUrl: true });
   const main: ChatParticipant = { id: "p-main", handle: "main", roleConfigId: "main-session", kind: "claude-code" };
   const create: HubOp = { opId: `op-${randomBytes(4).toString("hex")}`, kind: "conversation.create", conversationId: "chat-1",
@@ -955,12 +955,12 @@ test("in a chat shown in the sessions view Telegram and the call name a member b
   assert.equal(spokenAlert("", "Deploy monitoring", "Disk almost full."), "Urgent alert in the chat Deploy monitoring. Disk almost full.");
   assert.equal(spokenAlert("Watch the deploy", "Deploy monitoring", "Down."), "Urgent alert from Watch the deploy in the chat Deploy monitoring. Down.");
 
-  // Switched to the classic view: a new alert names the handle as before.
+  // A classic view an older phone still sends changes nothing: no handle.
   const classic: HubOp = { opId: `op-${randomBytes(4).toString("hex")}`, kind: "conversation.update", conversationId: "chat-1", metadata: { chatView: "classic" } } as unknown as HubOp;
   assert.equal((await h.call(h.owner, "POST", "/v3/ops", { ops: [classic] })).status, 200);
   const later = await raise(h, h.owner, "Deploy failed again.");
-  const laterText = await until(() => h.world.sent.find((item) => item.buttons.includes(`ack:${later.value!.alertId}`)), "the classic chat's alert in Telegram");
-  assert.match(laterText.text, /^🔴 Urgent alert · @taylor · Deploy monitoring/);
+  const laterText = await until(() => h.world.sent.find((item) => item.buttons.includes(`ack:${later.value!.alertId}`)), "the later alert in Telegram");
+  assert.doesNotMatch(laterText.text, /@taylor/);
 });
 
 test("a paired phone reads only the number calls come from; a machine or a stranger reads nothing", async (t) => {

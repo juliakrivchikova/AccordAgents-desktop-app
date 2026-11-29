@@ -64,7 +64,6 @@ export function ChatParticipantMenu(props: {
   /** Why a member cannot be forked to a new chat now. */
   forkToNewChatReason?: (participant: ChatParticipant) => string | undefined;
   onJumpToParticipantLastMessage: (participantId: string) => void;
-  onManageInSettings: () => void;
   /** One member's settings only, opened by this trigger (a gear by default). */
   memberId?: string;
   trigger?: React.ReactNode;
@@ -131,7 +130,6 @@ export function ChatParticipantMenu(props: {
       onForkToNewChat={props.onForkToNewChat}
       forkToNewChatReason={props.forkToNewChatReason}
       onJumpToParticipantLastMessage={props.onJumpToParticipantLastMessage}
-      onManageInSettings={props.onManageInSettings}
       memberId={props.memberId}
       trigger={props.trigger}
     />

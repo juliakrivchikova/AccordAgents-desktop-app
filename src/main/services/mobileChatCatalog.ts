@@ -107,7 +107,7 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
       ...((pendingCards ? pendingCards.some((card) => card.kind === "choice") : summary.waitingChoice === true) ? { waitingChoice: true } : {}),
       ...(activity.length ? { activity } : {}),
       ...(mainId && conversation
-        ? { mainSessionParticipantId: mainId, chatView: chatViewFor(conversation.metadata), canSwitchView: true as const }
+        ? { mainSessionParticipantId: mainId, chatView: chatViewFor(conversation.metadata) }
         : {}),
       members: members.map((participant) => ({
         id: participant.id,
