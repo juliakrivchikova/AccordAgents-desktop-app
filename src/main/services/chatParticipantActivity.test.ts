@@ -3,18 +3,9 @@ import test from "node:test";
 import { buildChatParticipantActivitySnapshot } from "../../shared/chatParticipantActivity";
 import { remoteAppMcpToolContracts } from "../../shared/appMcpToolContracts";
 import type {
-  ChatAppToolApproval,
-  ChatMessage,
-  ChatParticipant,
-  ChatParticipantRequestBatch,
-  ChatParticipantRequestStatus,
-  ChatParticipantSession,
-  Conversation
+  ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestStatus, ChatParticipantSession, Conversation
 } from "../../shared/types";
-import {
-  APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL,
-  AppMcpService
-} from "./appMcp";
+import { APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL, AppMcpService } from "./appMcp";
 import { appMcpParts } from "./appMcp/test/appMcpParts";
 import { toolsForActor } from "./appMcp/protocol";
 import { ChatService } from "./chat";
