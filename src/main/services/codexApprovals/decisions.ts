@@ -59,13 +59,20 @@ export function commandDecisionDetail(value: unknown): string | undefined {
   const exec = record(candidate?.acceptWithExecpolicyAmendment);
   if (exec) {
     const amendment = requiredStringArray(exec.execpolicy_amendment, "execpolicy amendment");
-    return displayString(`Command policy: ${amendment.map((item) => JSON.stringify(redactApprovalText(item))).join(" ")}`, MAX_DISPLAY_TEXT);
+    return displayString(`Command policy: ${amendment.map((item) => shellWord(redactApprovalText(item))).join(" ")}`, MAX_DISPLAY_TEXT);
   }
   const network = record(record(candidate?.applyNetworkPolicyAmendment)?.network_policy_amendment);
   if (network) {
     return displayString(`Network policy: ${String(network.action)} ${String(network.host)}`, MAX_DISPLAY_TEXT);
   }
   return undefined;
+}
+
+/** One argument the way Codex's CLI prints a command prefix (shell words):
+ *  bare when it needs no quoting, else in single quotes, so a Windows path
+ *  keeps single backslashes. Exported for tests. */
+export function shellWord(value: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 export function commandDecisionOutcome(value: unknown): ChatCodexApprovalOption["outcome"] {

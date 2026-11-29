@@ -45,6 +45,20 @@ test("command approval exposes only the v2 decisions advertised by Codex", () =>
   assert.deepEqual(prepared.responseByOptionId.get("acceptWithExecpolicyAmendment-1"), { decision: amendment });
 });
 
+test("a Windows command policy reads as shell words with single backslashes, as Codex prints it", () => {
+  const amendment = { acceptWithExecpolicyAmendment: { execpolicy_amendment: ["Set-Content", "-LiteralPath", "C:\\Users\\qa\\out.txt", "-Value", "it's"] } };
+  const prepared = prepareCodexApproval({
+    id: 42,
+    method: "item/commandExecution/requestApproval",
+    params: {
+      threadId: "thread-1", turnId: "turn-1", itemId: "item-1", startedAtMs: 1, approvalId: "callback-1", environmentId: null,
+      command: "Set-Content -LiteralPath C:\\Users\\qa\\out.txt -Value hello", cwd: "C:\\Users\\qa\\project",
+      availableDecisions: ["accept", amendment, "cancel"]
+    }
+  });
+  assert.equal(prepared.request.options[1].detail, "Command policy: Set-Content -LiteralPath 'C:\\Users\\qa\\out.txt' -Value 'it'\\''s'");
+});
+
 test("command approval uses the installed string union when availableDecisions is absent", () => {
   const prepared = prepareCodexApproval({
     id: 42,
