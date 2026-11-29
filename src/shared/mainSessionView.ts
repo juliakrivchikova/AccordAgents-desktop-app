@@ -264,9 +264,10 @@ export function shortenAtWord(text: string, max: number): string {
 /** A task's short title, as T3 Code titles a thread ("Спросить у Claude, как
  *  дела"): the one the main session gave it (app_chat_delegate_task), else
  *  the task's first sentence without its full stop, cut at a word to
- *  SESSIONS_TASK_TITLE_MAX_CHARS. Empty for a task without text. */
+ *  SESSIONS_TASK_TITLE_MAX_CHARS; a handle in it without its "@"
+ *  (sessionsTitleWithoutHandles). Empty for a task without text. */
 export function sessionsTaskTitle(item: Pick<ChatParticipantRequestItem, "prompt"> & { title?: unknown; targetHandle?: string }): string {
-  const given = typeof item.title === "string" ? item.title.replace(/\s+/g, " ").trim() : "";
+  const given = typeof item.title === "string" ? sessionsTitleWithoutHandles(item.title.replace(/\s+/g, " ").trim()) : "";
   if (given) return shortenAtWord(given, SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS);
   // A task the app made from a reply that mentioned the member, before such
   // tasks were titled when made: titled from the reply's words it quotes.
@@ -275,7 +276,7 @@ export function sessionsTaskTitle(item: Pick<ChatParticipantRequestItem, "prompt
   const line = firstTextLine(typeof item.prompt === "string" ? item.prompt : "", Number.MAX_SAFE_INTEGER);
   const sentence = /^.+?[.!?…](?=\s|$)/u.exec(line)?.[0] ?? line;
   const plain = sentence.replace(/[\s.,;:]+$/u, "") || sentence;
-  return shortenAtWord(plain, SESSIONS_TASK_TITLE_MAX_CHARS);
+  return shortenAtWord(sessionsTitleWithoutHandles(plain), SESSIONS_TASK_TITLE_MAX_CHARS);
 }
 
 /** The title of a task with no words of its own left once its @-names are
@@ -402,6 +403,19 @@ export function sessionsMentionSentenceTitle(
 /** What the sessions view calls a member with no task to be named by. */
 export const SESSIONS_UNTITLED_MEMBER = "Agent";
 
+/** An `@` before a word in a title (a handle: letters, digits, "_" and
+ *  "-"), not inside an e-mail address or after a path's "/" ("src/@x"). */
+const TITLE_HANDLE_PATTERN = /(^|[^A-Za-z0-9_@./\\-])@([A-Za-z0-9_-]+)/g;
+
+/** A title as the sessions view shows it: a handle it names (a title the
+ *  main session gave, "First, ask @main to confirm", or a task's first line,
+ *  "@y run the tests") loses its "@", since the view shows no handles (the
+ *  User, 2026-11-21); the word stays, as the view's sentences have always
+ *  quoted a title (sessionsViewText). */
+export function sessionsTitleWithoutHandles(title: string): string {
+  return typeof title === "string" && title.includes("@") ? title.replace(TITLE_HANDLE_PATTERN, "$1$2") : title;
+}
+
 /** A member's title in the sessions view (as in T3 Code): the title its
  *  delegation gave it, kept with the member (ChatParticipant.taskTitle),
  *  else the title of the task it is named by among the loaded messages
@@ -412,9 +426,9 @@ export function sessionsMemberTitle(
   task?: Pick<ChatParticipantRequestItem, "prompt" | "targetHandle"> & { title?: unknown }
 ): string {
   const kept = typeof member?.taskTitle === "string" ? member.taskTitle.replace(/\s+/g, " ").trim() : "";
-  if (kept) return shortenAtWord(kept, SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS);
+  if (kept) return shortenAtWord(sessionsTitleWithoutHandles(kept), SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS);
   // Never a handle (the User: the sessions view shows none): a member with
-  // no task to be named by is "Agent".
+  // no task to be named by is "Agent", and a handle in its title is a word.
   return (task ? sessionsTaskTitle(task) : "") || SESSIONS_UNTITLED_MEMBER;
 }
 
