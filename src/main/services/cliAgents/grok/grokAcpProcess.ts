@@ -450,19 +450,27 @@ export class GrokAcpProcess {
   }
 
   /** The member's model and effort, as Grok's own config options (its
-   *  `/model` and `/effort`); none set, the session keeps Grok's own. */
+   *  `/model` and `/effort`); none set, the session keeps Grok's own. An
+   *  effort the model does not take (Extra High on grok-4.5) Grok refuses
+   *  ("unknown reasoning_effort value"): it is not sent, and the model keeps
+   *  its own effort, as when the model is switched in Grok's terminal. */
   private async applyModelChoice(sessionId: string, setup: Record<string, unknown> | undefined): Promise<void> {
-    const options = Array.isArray(setup?.configOptions) ? setup.configOptions.map(asRecord) : [];
-    const current = (id: string): string | undefined => stringField(options.find((option) => option && stringField(option, "id") === id) ?? {}, "currentValue");
+    let options = grokConfigOptions(setup);
     const model = this.launch.participant.model?.trim();
-    if (model && model !== current("model")) {
-      await this.request("session/set_config_option", { sessionId, configId: "model", value: model }, GROK_SESSION_TIMEOUT_MS);
+    if (model && model !== grokConfigValue(options, "model")) {
+      const changed = await this.request("session/set_config_option", { sessionId, configId: "model", value: model }, GROK_SESSION_TIMEOUT_MS);
       this.model = model;
+      const after = grokConfigOptions(asRecord(changed));
+      if (after.length > 0) options = after;
     }
     const effort = this.launch.participant.reasoningEffort;
-    if (effort && effort !== current("reasoning_effort")) {
-      await this.request("session/set_config_option", { sessionId, configId: "reasoning_effort", value: effort }, GROK_SESSION_TIMEOUT_MS);
+    if (!effort || effort === grokConfigValue(options, "reasoning_effort")) return;
+    const offered = grokConfigChoices(options, "reasoning_effort");
+    if (offered.length > 0 && !offered.includes(effort)) {
+      void this.launch.debugLogs?.write("cli.grok.effort-not-offered", { model: model ?? grokConfigValue(options, "model"), effort, offered });
+      return;
     }
+    await this.request("session/set_config_option", { sessionId, configId: "reasoning_effort", value: effort }, GROK_SESSION_TIMEOUT_MS);
   }
 
   // ---- turns -------------------------------------------------------------
@@ -681,4 +689,25 @@ export function grokErrorText(error: Record<string, unknown>): string | undefine
   const detail = (typeof data === "string" ? data : stringField(asRecord(data) ?? {}, "message"))?.trim();
   if (!detail || message?.includes(detail)) return message || undefined;
   return message ? `${message}: ${detail}` : detail;
+}
+
+/** Grok's session config options (`configOptions` of session/new, load and
+ *  set_config_option). */
+function grokConfigOptions(result: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  return Array.isArray(result?.configOptions) ? result.configOptions.map(asRecord).filter((option): option is Record<string, unknown> => Boolean(option)) : [];
+}
+
+function grokConfigValue(options: Record<string, unknown>[], id: string): string | undefined {
+  const option = options.find((item) => stringField(item, "id") === id);
+  return option ? stringField(option, "currentValue") : undefined;
+}
+
+/** The values a config option offers now (`options: [{ value, name }]`). */
+function grokConfigChoices(options: Record<string, unknown>[], id: string): string[] {
+  const option = options.find((item) => stringField(item, "id") === id);
+  const choices = Array.isArray(option?.options) ? option.options : [];
+  return choices.map((choice) => {
+    const record = asRecord(choice);
+    return record ? stringField(record, "value") ?? stringField(record, "id") : undefined;
+  }).filter((value): value is string => Boolean(value));
 }

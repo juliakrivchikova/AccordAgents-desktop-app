@@ -10,7 +10,7 @@ import { applyChatAccessOptionById, chatAccessOptions, selectedChatAccessOption 
 import { classifyGrokAuth } from "./cliReadiness";
 import { prepareCodexApproval, codexApprovalCancellationResult } from "./codexApprovals";
 import { grokAutoAnswer, grokLaunchArgs, grokLaunchKey, grokMcpServers, grokPermissionPolicy, grokSessionMeta, grokSessionMode } from "./cliAgents/grok/grokLaunch";
-import { grokModelCatalog, grokStartAccess, parseGrokModelList } from "./cliAgents/grok/grokModels";
+import { grokModelCatalog, grokStartAccess, parseGrokModelDetails, parseGrokModelList } from "./cliAgents/grok/grokModels";
 import { grokCommandEnv } from "./cliAgents/grok/grokExecutable";
 import { GrokAcpProcess, grokErrorText } from "./cliAgents/grok/grokAcpProcess";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
@@ -156,6 +156,44 @@ test("grok models gives the sign-in, the default model and the list", () => {
   assert.throws(() => grokModelCatalog("You are not authenticated.\n", "x", undefined), /no models/);
 });
 
+test("Grok's own picker names each model and offers only the efforts it takes", () => {
+  const effort = (id: string, label: string, isDefault = false) => ({ id, value: id, label, description: `${label} effort`, default: isDefault });
+  const cache = JSON.stringify({
+    grok_version: "1.0.92",
+    models: {
+      "grok-4.7": { info: { id: "grok-4.7", name: "Grok 4.7", description: "SpaceXAI's latest frontier model", hidden: false, reasoning_effort: "high",
+        reasoning_efforts: [effort("xhigh", "Extra High"), effort("high", "High", true), effort("medium", "Medium"), effort("low", "Low")] } },
+      "grok-4.7-build-fast": { info: { name: "Grok 4.7 Fast", description: "Fast variant. 2x the price.", reasoning_effort: "high",
+        reasoning_efforts: [effort("xhigh", "Extra High"), effort("high", "High", true), effort("medium", "Medium"), effort("low", "Low")] } },
+      "grok-4.5": { info: { name: "Grok 4.5", description: null, reasoning_effort: "high",
+        reasoning_efforts: [effort("high", "High", true), effort("medium", "Medium"), effort("low", "Low"), effort("turbo", "Turbo")] } },
+      "grok-secret": { info: { name: "Grok Secret", hidden: true, reasoning_efforts: [{ id: "xhigh" }, { id: "extra-high", default: true }] } }
+    }
+  });
+  const out = "You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.7-build-fast\n  - grok-4.5\n  - grok-4.4\n  - grok-secret\n";
+  const catalog = grokModelCatalog(out, "2026-11-29T00:00:00.000Z", undefined, parseGrokModelDetails(cache));
+  const byId = new Map(catalog.models.map((model) => [model.id, model]));
+  assert.deepEqual(catalog.models.map((model) => model.id), ["grok-4.7", "grok-4.7-build-fast", "grok-4.5", "grok-4.4", "grok-secret"], "the list is still what grok models says");
+  assert.equal(byId.get("grok-4.7-build-fast")?.label, "Grok 4.7 Fast");
+  assert.equal(byId.get("grok-4.7-build-fast")?.description, "Fast variant. 2x the price.");
+  assert.deepEqual(byId.get("grok-4.7")?.supportedReasoningEfforts?.map((option) => [option.id, option.label, option.recommended === true]),
+    [["xhigh", "Extra High", false], ["high", "High", true], ["medium", "Medium", false], ["low", "Low", false]]);
+  assert.deepEqual(byId.get("grok-4.5")?.supportedReasoningEfforts?.map((option) => option.id), ["high", "medium", "low"], "no Extra High, unknown efforts dropped");
+  assert.equal(byId.get("grok-4.5")?.defaultReasoningEffort, "high");
+  assert.equal(byId.get("grok-4.5")?.description, undefined);
+  assert.deepEqual(byId.get("grok-4.4")?.supportedReasoningEfforts?.map((option) => option.id), ["low", "medium", "high", "xhigh"], "a model Grok's list does not name keeps the usual efforts");
+  assert.equal(byId.get("grok-4.4")?.label, "Grok 4.4");
+  assert.equal(byId.get("grok-secret")?.hidden, undefined, "a model grok models lists is offered");
+  assert.deepEqual(byId.get("grok-secret")?.supportedReasoningEfforts?.map((option) => [option.id, option.label, option.recommended === true]), [["xhigh", "Extra High", true]],
+    "unnamed effort reads as the app names it; a later duplicate's default still counts");
+  assert.deepEqual(catalog.startDefaults, { model: "grok-4.7", modelLabel: "Grok 4.7" });
+  // Unreadable or foreign: nothing changes.
+  assert.equal(parseGrokModelDetails("not json").size, 0);
+  assert.equal(parseGrokModelDetails(JSON.stringify({ models: [1, 2] })).size, 0);
+  const plain = grokModelCatalog(out, "x", undefined, parseGrokModelDetails("{}"));
+  assert.equal(plain.models.find((model) => model.id === "grok-4.7-build-fast")?.label, "Grok 4.7 build fast");
+});
+
 test("Grok's start mode comes from [ui] permission_mode in its config", () => {
   assert.equal(grokStartAccess("[ui]\npermission_mode = \"always-approve\"\n"), "always-approve");
   assert.equal(grokStartAccess("[ui]\npermission_mode = \"auto\""), "auto-review");
@@ -246,7 +284,13 @@ process.stdin.on("data", (chunk) => {
       if (knownSessions.has(message.params.sessionId)) send({ id: message.id, result: { configOptions: [{ id: "model", currentValue: "grok-4.7" }, { id: "reasoning_effort", currentValue: "high" }] } });
       else send({ id: message.id, error: { code: -32002, message: "Session not found: " + message.params.sessionId } });
     }
-    else if (message.method === "session/set_config_option") send({ id: message.id, result: { configOptions: [] } });
+    else if (message.method === "session/set_config_option") {
+      const { configId, value } = message.params;
+      // grok-4.5 takes no Extra High: Grok refuses it, as grok 1.0.92 does.
+      if (configId === "model" && value === "grok-4.5") send({ id: message.id, result: { configOptions: [{ id: "model", currentValue: "grok-4.5" }, { id: "reasoning_effort", currentValue: "high", options: [{ value: "high", name: "High" }, { value: "medium", name: "Medium" }, { value: "low", name: "Low" }] }] } });
+      else if (configId === "reasoning_effort" && value === "xhigh") send({ id: message.id, error: { code: -32602, message: "Invalid params", data: "unknown reasoning_effort value" } });
+      else send({ id: message.id, result: { configOptions: [] } });
+    }
     else if (message.method === "session/set_mode") send({ id: message.id, result: {} });
     else if (message.method === "session/prompt") {
       const sid = message.params.sessionId;
@@ -297,13 +341,13 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-async function withFakeGrok<T>(work: (start: (options: CliAgentRunOptions, env?: NodeJS.ProcessEnv) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
+async function withFakeGrok<T>(work: (start: (options: CliAgentRunOptions, env?: NodeJS.ProcessEnv, member?: ParticipantConfig) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(path.join(tmpdir(), "grok-acp-test-"));
   const script = path.join(dir, "agent.js");
   await writeFile(script, FAKE_AGENT, "utf8");
   const entries: WarmAgentEntry[] = [];
   try {
-    return await work((options, env) => {
+    return await work((options, env, member = participant) => {
       const logFile = path.join(dir, `log-${entries.length}.jsonl`);
       const child = spawn(process.execPath, [script, logFile], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
       const entry = new GrokAcpProcess({
@@ -312,7 +356,7 @@ async function withFakeGrok<T>(work: (start: (options: CliAgentRunOptions, env?:
         child,
         key: "k",
         scopeKey: "s",
-        participant,
+        participant: member,
         repoPath: dir,
         kind: "chat",
         options
@@ -355,6 +399,22 @@ test("a Grok turn streams its text, asks for a write through the approval callba
     const created = sent.find((message) => message.method === "session/new");
     assert.deepEqual(created?.params.mcpServers, [{ type: "http", name: "accord_agents", url: "http://127.0.0.1:9/mcp", headers: [{ name: "Authorization", value: "Bearer tok" }] }]);
     assert.deepEqual(sent.find((message) => message.id === 900)?.result, { outcome: { outcome: "selected", optionId: "allow-once" } });
+  });
+});
+
+test("an effort the chosen model does not take is not sent: the model keeps its own, the turn runs", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry, log } = start(access("default"), undefined, { ...participant, model: "grok-4.5", reasoningEffort: "xhigh" } as ParticipantConfig);
+    const result = await entry.run("hi", undefined, undefined, undefined, undefined, undefined, undefined);
+    assert.equal(result.ok, true);
+    const set = (await log()).filter((message) => message.method === "session/set_config_option").map((message) => [message.params.configId, message.params.value]);
+    assert.deepEqual(set, [["model", "grok-4.5"]]);
+  });
+  await withFakeGrok(async (start) => {
+    const { entry, log } = start(access("default"), undefined, { ...participant, model: "grok-4.5", reasoningEffort: "low" } as ParticipantConfig);
+    assert.equal((await entry.run("hi", undefined, undefined, undefined, undefined, undefined, undefined)).ok, true);
+    const set = (await log()).filter((message) => message.method === "session/set_config_option").map((message) => [message.params.configId, message.params.value]);
+    assert.deepEqual(set, [["model", "grok-4.5"], ["reasoning_effort", "low"]]);
   });
 });
 
