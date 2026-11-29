@@ -12,7 +12,7 @@
 // is never passed through here.
 
 import { chatViewFor, mainSessionParticipantId, sessionsFormerMembers } from "./mainSession";
-import { sessionsMemberTitle, sessionsMentionPieces, titleTaskByMember } from "./mainSessionView";
+import { sessionsMemberTitle, sessionsMentionPieces, sessionsTitleWithoutHandles, titleTaskByMember } from "./mainSessionView";
 import type { ChatMessage, ChatParticipant, ConversationMetadata } from "./types";
 
 /** How the sessions view names a chat's members. */
@@ -31,7 +31,7 @@ function cleanHandle(handle: unknown): string {
 /** A title as the sessions view's sentences quote it: a handle in it (a task's
  *  first sentence may name one, "Ask @gera to check") loses its "@". */
 function titleWithoutHandles(title: string): string {
-  return title.replace(/(^|[^A-Za-z0-9_@./\\-])@([A-Za-z0-9][A-Za-z0-9_-]*)/g, "$1$2").replace(/[\uE000-\uE002]/g, "");
+  return sessionsTitleWithoutHandles(title).replace(/[\uE000-\uE002]/g, "");
 }
 
 export function sessionsViewNames(mainHandle: string | undefined, titles: Iterable<readonly [string, string]>): SessionsViewNames {

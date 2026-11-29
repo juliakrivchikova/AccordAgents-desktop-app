@@ -171,22 +171,38 @@ test("a sessions-view chat the phone has not opened names its members by their k
   });
   const titled = member("drew", { id: "p-drew", kind: "codex-cli", taskTitle: "Fix the footer" });
   const untitled = member("ana", { id: "p-ana" });
-  await hub.createChat("conv-closed", { title: "Footer", participants: [MAIN, titled, untitled], createdAt: at(31),
+  // A title the main session gave that names a handle: the word, no "@".
+  const named = member("lee", { id: "p-lee", taskTitle: "First, ask @main (with the tool)" });
+  await hub.createChat("conv-closed", { title: "Footer", participants: [MAIN, titled, untitled, named], createdAt: at(31),
     metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" }, messages: [
-      { id: "c-u", role: "user", content: "Fix the footer", status: "done", createdAt: at(30), metadata: { deliveryTargets: [MAIN.id] } }
+      { id: "c-u", role: "user", content: "Fix the footer", status: "done", createdAt: at(30), metadata: { deliveryTargets: [MAIN.id] } },
+      { id: "c-r", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "I've asked @lee, who will relay it to @drew.", status: "done",
+        createdAt: at(29), metadata: { sourceMessageId: "c-u", workedMs: 3_000 } }
     ] });
   await hub.raiseApproval("conv-closed", permission("conv-closed", titled, "card-titled"), { participantId: titled.id });
   await hub.raiseApproval("conv-closed", permission("conv-closed", untitled, "card-untitled"), { participantId: untitled.id });
+  await hub.raiseApproval("conv-closed", permission("conv-closed", named, "card-named"), { participantId: named.id });
   app = await attachApp({ port: 9553 });
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
   // Activity, with the chat never opened on this phone.
   await app.waitFor(`(() => { const dock = document.getElementById("home-dock"); return Boolean(dock && !dock.hidden); })()`, "the bottom bar");
   await app.evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
   await app.evaluate(`document.querySelector('[data-activity-tab="pending"]')?.click()`);
-  await app.waitFor(`document.querySelectorAll("#activity-list .act-row[data-card-id]").length >= 2`, "the Pending list");
+  await app.waitFor(`document.querySelectorAll("#activity-list .act-row[data-card-id]").length >= 3`, "the Pending list");
   const rows = await app.evaluate(`Object.fromEntries([...document.querySelectorAll("#activity-list .act-row[data-card-id]")].map((row) => [row.dataset.cardId, row.innerText.replace(/\\s+/g, " ").trim()]))`);
   t.diagnostic(`pending rows: ${JSON.stringify(rows)}`);
   assert.match(rows["card-titled"], /Fix the footer/, rows["card-titled"]);
   assert.match(rows["card-untitled"], /\bAgent\b/, rows["card-untitled"]);
+  assert.match(rows["card-named"], /First, ask main \(with the tool\)/, rows["card-named"]);
+  assert.doesNotMatch(rows["card-named"], /@/, rows["card-named"]);
   for (const text of Object.values(rows)) assert.doesNotMatch(text, /(^|[^A-Za-z0-9_@./-])@?(drew|ana)\b/i, text);
+  // Opened: a member's chip in the main session's reply is its title, and a
+  // handle the title names is a word, no "@".
+  await app.evaluate(`document.querySelector('[data-home-tab="chats"]').click()`);
+  await openChat(app, "conv-closed");
+  await app.waitFor(`document.querySelectorAll('#message-list .sessions-member-chip').length >= 2`, "the members' chips");
+  const chips = await app.evaluate(`[...document.querySelectorAll('#message-list .sessions-member-chip')].map((chip) => [chip.dataset.openMember, chip.textContent.trim()])`);
+  assert.deepEqual(chips, [["p-lee", "First, ask main (with the tool)"], ["p-drew", "Fix the footer"]]);
+  const reply = await app.evaluate(`document.querySelector('#message-list .message-row[data-thread-root="c-r"] .message-content').textContent`);
+  assert.doesNotMatch(reply, /@/, reply);
 });
