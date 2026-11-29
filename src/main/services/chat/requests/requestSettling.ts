@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
+import type { ChatMessage, ChatParticipant, Conversation, StopWaitingTaskRequest } from "../../../../shared/types";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
 import { newOpId } from "../../chatServerOps";
 import { chatParticipants } from "../members/identity";
@@ -7,8 +7,8 @@ import { createChatMessage } from "../store/messages";
 import { emitChatRunFailure } from "../turns/replyMessages";
 import { participantRequestBatchRequesterDepth } from "./requestRecords";
 import {
-  ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, followUpsNotWoken, markFollowUpUnwoken, type QuestionCloseReason, requestAnswerFor, servedRequestId,
-  settleWaitingItems, stopWaitingItem, waitingItems
+  ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, followUpsNotWoken, markFollowUpUnwoken, type QuestionCloseReason, requestAnswerFor, requestView,
+  servedRequestId, settleWaitingItems, stopWaitingItem, waitingItems
 } from "./requestAnswers";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -60,11 +60,20 @@ export class RequestSettling {
   chatSaved(conversation: Conversation): void {
     if (this.chat.appQuit.quitting || conversation.kind !== "chat") return;
     const probe: Conversation = { ...conversation };
+    // One pass over its messages for all the looks below; a chat without a
+    // request has nothing to end, close or wake.
+    const view = requestView(probe);
+    if (view.requests.length === 0) {
+      this.waitingCounts.delete(conversation.id);
+      return;
+    }
     const writtenHere = this.writtenHere(probe);
-    const waiting = waitingItems(probe).filter((item) => writtenHere(probe.messages.find((message) => message.id === item.requestMessageId)!)).length;
+    const waiting = waitingItems(probe, view).filter((item) => writtenHere(view.message(item.requestMessageId)!)).length;
     if (waiting > 0) this.waitingCounts.set(conversation.id, waiting); else this.waitingCounts.delete(conversation.id);
-    const toWake = followUpsNotWoken(probe, writtenHere).some((followUp) => !this.wakingFollowUps.has(followUp.replyMessageId));
-    if (toWake || settleWaitingItems(probe, writtenHere).changed || closeEndedQuestions(probe, writtenHere).length > 0) this.schedule(conversation.id);
+    const toWake = followUpsNotWoken(probe, writtenHere, view).some((followUp) => !this.wakingFollowUps.has(followUp.replyMessageId));
+    // A settle that changed the probe leaves the view behind: nothing reads
+    // it after (the chat is settled for real by settle()).
+    if (toWake || settleWaitingItems(probe, writtenHere, view).changed || closeEndedQuestions(probe, writtenHere, view).length > 0) this.schedule(conversation.id);
   }
 
   /** A chat deleted (here or on another device): nothing of it waits. */
@@ -241,7 +250,7 @@ export class RequestSettling {
   /** The User's Stop of a member that waits on its own requests: in one
    *  task, every such task of the member, or (Stop all) of the chat. Every
    *  one is tried; those that could not be stopped are named after. */
-  async stopWaitingTasks(request: { conversationId: string; requestMessageId?: string; participantId?: string }): Promise<void> {
+  async stopWaitingTasks(request: StopWaitingTaskRequest): Promise<void> {
     if (request.requestMessageId && request.participantId) return this.stopWaitingTask(request.conversationId, request.requestMessageId, request.participantId);
     const conversation = await this.chat.store.requireChat(request.conversationId);
     const items = waitingItems(conversation).filter((item) => !request.participantId || item.participantId === request.participantId);

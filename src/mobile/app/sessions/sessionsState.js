@@ -482,12 +482,24 @@ export function sessionsMemberSince(state, participantId) {
 export function sessionsCanStop(state, participantIds) {
   return participantIds.some(function (id) {
     return (state.runsByMember.get(id) || []).some(function (run) { return !run.stopRequested; }) ||
-      Boolean(state.ownRequestWaits && state.ownRequestWaits.has(id) && !stopRequestedWaits.has(state.ownRequestWaits.get(id).requestMessageId + "\u0000" + id));
+      Boolean(state.ownRequestWaits && state.ownRequestWaits.has(id) && !ownRequestWaitStopRequested(state.ownRequestWaits.get(id), id));
   });
 }
 
 /** Waiting tasks the User asked to stop from this phone, by request and member. */
 export const stopRequestedWaits = new Set();
+
+/** Every task a member waits in, oldest first (shared
+ *  sessionsMembersWaitingOnOwnRequests): its Stop stops them all. */
+export function ownRequestWaitTasks(wait) {
+  if (!wait) return [];
+  return Array.isArray(wait.requestMessageIds) && wait.requestMessageIds.length > 0 ? wait.requestMessageIds : [wait.requestMessageId];
+}
+
+/** Whether this phone asked to stop every task the member waits in. */
+export function ownRequestWaitStopRequested(wait, participantId) {
+  return ownRequestWaitTasks(wait).every(function (requestMessageId) { return stopRequestedWaits.has(requestMessageId + "\u0000" + participantId); });
+}
 
 export function sessionsStopping(state, participantIds) {
   const runs = participantIds.flatMap(function (id) { return state.runsByMember.get(id) || []; });

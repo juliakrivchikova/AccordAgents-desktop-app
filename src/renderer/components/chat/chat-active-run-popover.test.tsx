@@ -125,12 +125,12 @@ test("the pill names the waiting members beside the active runs", () => {
   assert.equal(label(1, 0), "1 active run. Show running members.");
 });
 
-test("a Stop of a waiting task that failed says why and brings back that member's Stop only; one taken says Stopping… until its wait is gone", async () => {
+test("a Stop of a waiting member that failed says why and brings back that member's Stop only; one taken says Stopping… until it waits in no task", async () => {
   const errors: string[] = [];
-  const calls: Array<{ participantId?: string; requestMessageId?: string }> = [];
+  const calls: Array<{ participantId?: string }> = [];
   const failing = new Set(["participant-1"]);
   (globalThis.window as unknown as { consensus: unknown }).consensus = {
-    stopWaitingTask: async (request: { participantId?: string; requestMessageId?: string }) => {
+    stopWaitingTask: async (request: { participantId?: string }) => {
       calls.push(request);
       if (request.participantId && failing.has(request.participantId)) {
         throw new Error("Error invoking remote method 'chat:stop-waiting-task': Error: This task was given on another device, and the server cannot be reached to stop it.");
@@ -145,9 +145,9 @@ test("a Stop of a waiting task that failed says why and brings back that member'
   let renderer: ReactTestRenderer | undefined;
   await act(async () => { renderer = create(<Probe waits={[["participant-1", "task-a"], ["participant-2", "task-b"]]} />); });
 
-  // A member's line: its task alone.
-  await act(async () => { hook!.stop({ participantId: "participant-1", requestMessageId: "task-a" }); });
-  assert.deepEqual(calls.at(-1), { conversationId: "conversation-1", participantId: "participant-1", requestMessageId: "task-a" });
+  // A member's Stop: every task it waits in, on the devices that wrote them.
+  await act(async () => { hook!.stop({ participantId: "participant-1" }); });
+  assert.deepEqual(calls.at(-1), { conversationId: "conversation-1", participantId: "participant-1" });
   assert.deepEqual(errors, ["This task was given on another device, and the server cannot be reached to stop it."]);
   assert.equal(hook!.stopping.has("participant-1"), false, "its Stop is back");
 
@@ -165,13 +165,15 @@ test("a Stop of a waiting task that failed says why and brings back that member'
   await act(async () => { renderer!.update(<Probe waits={[["participant-1", "task-a"]]} />); });
   assert.deepEqual([...hook!.stopping], [], "a member waiting in nothing forgets its Stop");
 
-  // Its line's Stop marks that task only: once it ends, another task it
-  // waits in has its own Stop.
+  // Its line's Stop is the member's too: while it still waits in another
+  // task it says Stopping…, and once it waits in none its Stop is forgotten.
   failing.clear();
   await act(async () => { renderer!.update(<Probe waits={[["participant-1", "task-a"], ["participant-2", "task-d"]]} />); });
-  await act(async () => { hook!.stop({ participantId: "participant-2", requestMessageId: "task-d" }); });
+  await act(async () => { hook!.stop({ participantId: "participant-2" }); });
   assert.deepEqual([...hook!.stopping], ["participant-2"]);
   await act(async () => { renderer!.update(<Probe waits={[["participant-1", "task-a"], ["participant-2", "task-e"]]} />); });
+  assert.deepEqual([...hook!.stopping], ["participant-2"], "still Stopping… while it waits in another task");
+  await act(async () => { renderer!.update(<Probe waits={[["participant-1", "task-a"]]} />); });
   assert.deepEqual([...hook!.stopping], [], "not stuck on Stopping…");
   assert.equal(errors.length, 2);
   renderer!.unmount();

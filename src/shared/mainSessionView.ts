@@ -73,7 +73,10 @@ export function sessionsTaskStatus(
  *  resume it (its reply's mark says interim): whom it waits for, members
  *  working on them or the User's decision on their card. */
 export interface SessionsOwnRequestWait {
+  /** The oldest task it waits in: its line says whom it waits for there. */
   requestMessageId: string;
+  /** Every task it waits in, oldest first: its Stop stops them all. */
+  requestMessageIds: string[];
   handles: string[];
   decision: boolean;
 }
@@ -81,7 +84,7 @@ export interface SessionsOwnRequestWait {
 export function sessionsTaskWaitsOn(
   item: Pick<ChatParticipantRequestItem, "status" | "replyMessageId">,
   messagesById: ReadonlyMap<string, Pick<ChatMessage, "metadata">>
-): Omit<SessionsOwnRequestWait, "requestMessageId"> | undefined {
+): Omit<SessionsOwnRequestWait, "requestMessageId" | "requestMessageIds"> | undefined {
   if (item.status !== "running" || !item.replyMessageId) return undefined;
   const answer = messagesById.get(item.replyMessageId)?.metadata?.requestAnswer;
   if (answer?.state !== "interim") return undefined;
@@ -98,14 +101,21 @@ export function sessionsTaskWaitsOn(
   return { handles, decision };
 }
 
-/** The members whose task waits on requests they made (sessionsTaskWaitsOn). */
+/** The members whose tasks wait on requests they made (sessionsTaskWaitsOn):
+ *  whom each waits for in the oldest of them, and all of them. */
 export function sessionsMembersWaitingOnOwnRequests(messages: readonly ChatMessage[]): Map<string, SessionsOwnRequestWait> {
   const byId = new Map(messages.map((message) => [message.id, message] as const));
   const waits = new Map<string, SessionsOwnRequestWait>();
   for (const message of messages) {
     for (const item of message.metadata?.participantRequest?.items ?? []) {
       const wait = sessionsTaskWaitsOn(item, byId);
-      if (wait) waits.set(item.targetParticipantId, { requestMessageId: message.id, ...wait });
+      if (!wait) continue;
+      const known = waits.get(item.targetParticipantId);
+      if (known) {
+        if (!known.requestMessageIds.includes(message.id)) known.requestMessageIds.push(message.id);
+      } else {
+        waits.set(item.targetParticipantId, { requestMessageId: message.id, requestMessageIds: [message.id], ...wait });
+      }
     }
   }
   return waits;

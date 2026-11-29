@@ -13,7 +13,7 @@ import { forkFromItem, forkOffered, forkStarting, forkToNewChatState, paintForkI
 import { stopMembersFromPhone, stopOwnRequestWaitFromPhone } from "../sessions/sessionsRows.js";
 import {
   chatViewOf, formerMemberKind, openMemberSession, sessionsCanStop, sessionsMemberSince, sessionsMemberTitleOf, sessionsRules,
-  sessionsStateState, sessionsStopping, setOpenMemberSessionId, stopRequestedWaits
+  ownRequestWaitStopRequested, ownRequestWaitTasks, sessionsStateState, sessionsStopping, setOpenMemberSessionId
 } from "../sessions/sessionsState.js";
 import { compactDuration, providerLogoElement, sessionsElapsedElement, sessionsStopButton } from "../sessions/sessionsStatus.js";
 import { applyDock } from "../shell/home.js";
@@ -365,7 +365,7 @@ function renderMembersSheet(chat) {
     const wait = classicOwnRequestWait(conversationId, member);
     const shared = sessionsRules();
     if (!wait || !shared || typeof shared.sessionsOwnRequestWaitLabel !== "function") return undefined;
-    return { requestMessageId: wait.requestMessageId, label: shared.sessionsOwnRequestWaitLabel(wait), stopping: stopRequestedWaits.has(wait.requestMessageId + "\u0000" + member.id) };
+    return { requestMessageIds: ownRequestWaitTasks(wait), label: shared.sessionsOwnRequestWaitLabel(wait), stopping: ownRequestWaitStopRequested(wait, member.id) };
   };
   const signature = JSON.stringify([conversationId, forkable, members.map(function (member) {
     return [member.id, member.handle, member.displayName, member.roleLabel, member.kind, memberLocationLabel(member), member.avatarId || "",
@@ -451,7 +451,7 @@ function renderMembersSheet(chat) {
       const stop = sessionsStopButton([member.id], true, false, "Stop " + member.displayName, "members-sheet-wait-stop");
       delete stop.dataset.stopMembers;
       stop.dataset.stopWait = member.id;
-      stop.dataset.requestMessageId = wait.requestMessageId;
+      stop.dataset.requestMessageIds = wait.requestMessageIds.join(" ");
       row.append(stop);
     }
     const forkOpen = membersSheetForkId === member.id;
@@ -608,7 +608,7 @@ export function wireMembersSheet() {
     // A member waiting on its own requests: its task is stopped.
     const waitStop = target ? target.closest("[data-stop-wait]") : null;
     if (waitStop) {
-      if (!waitStop.disabled) void stopOwnRequestWaitFromPhone(waitStop.dataset.stopWait, waitStop.dataset.requestMessageId);
+      if (!waitStop.disabled) void stopOwnRequestWaitFromPhone(waitStop.dataset.stopWait, (waitStop.dataset.requestMessageIds || "").split(" ").filter(Boolean));
       return;
     }
     // The sessions view's list: Stop a member, show the members that

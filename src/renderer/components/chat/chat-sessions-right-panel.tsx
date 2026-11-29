@@ -115,7 +115,7 @@ export function ChatSessionsRightPanel(props: {
   onStopRuns?: (runIds: readonly string[]) => void;
   /** The User's Stop of a member waiting on its own requests in a task: the
    *  task ends as she stopped it, on the device that wrote it. */
-  onStopWaitingTask?: (participantId: string, requestMessageId: string) => void;
+  onStopWaitingTask?: (participantId: string) => void;
   /** Members whose Stop of such a task is on its way. */
   stoppingWaits?: ReadonlySet<string>;
   /** A member's … actions (Restart, Fork to new chat, Remove from chat) in
@@ -246,7 +246,7 @@ export function ChatSessionsRightPanel(props: {
       onSend={props.onSendToMember}
       onStopRuns={props.onStopRuns}
       {...(ownWait && props.onStopWaitingTask && !props.stoppingWaits?.has(memberId)
-        ? { onStopWaiting: () => props.onStopWaitingTask?.(memberId, ownWait.requestMessageId) } : {})}
+        ? { onStopWaiting: () => props.onStopWaitingTask?.(memberId) } : {})}
       {...(ownWait && (props.stoppingWaits?.has(memberId) || !waitsForUser)
         ? { statusLabel: props.stoppingWaits?.has(memberId) ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : {})}
       waiting={waiting}

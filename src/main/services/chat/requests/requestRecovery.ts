@@ -210,7 +210,13 @@ export class RequestRecovery {
       // The device that resumes its requester (autoResumeParticipantRequest):
       // the one that wrote the request, wherever its requester runs now.
       const requester = chatParticipants(conversation).find((participant) => participant.id === batches[0]!.requesterParticipantId);
-      if (!requester || this.chat.host.writtenElsewhere(conversation, messages[0]!)) continue;
+      if (this.chat.host.writtenElsewhere(conversation, messages[0]!)) continue;
+      // Its requester left the chat: nobody is resumed with it, and a request
+      // one of them serves ends by that.
+      if (!requester) {
+        if (resumeNotMade(conversation, messages)) changed = true;
+        continue;
+      }
       this.delegationGroupsRecovered.add(key);
       const cutShort = batches.some((batch) => batch.status === "resuming_requester");
       if (cutShort) {

@@ -226,7 +226,10 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     for it; the member's later `final` reply ends it, its interim lines kept
     (`earlierReplyMessageIds`) and read too, and the requester is woken once
     with it. Its own requests all ending without resuming it
-    (`requesterResumeEnded`) end the task with that reason. That device
+    (`requesterResumeEnded`) end the task with that reason: a resume that
+    is never made (the chat archived, the requester gone, a restart that
+    will not make it) is written so by the device that wrote the request,
+    so the task it serves never waits for ever. That device
     resumes the requester wherever it runs now: one that moved to another
     device after it asked (a cloud machine, say) has that turn asked of its
     device through her server (`runParticipantTurnSerialized`), as every turn
@@ -237,23 +240,29 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     User, or the chat was archived, their open cards close (denied, with the
     stop's or the archive's text), targets not started end, running targets
     stop (as Esc stops subagents), and nobody is resumed with them; a
-    request whose items had all ended keeps its status.
-  Settling after a save reads where messages are once per pass: on a chat
-  of 10,000 messages and 2,000 answered requests it takes about 2 ms.
+    request whose items had all ended keeps its status. The archive closes
+    only requests still open (an item not ended, with the main session's
+    other tasks of that turn): settled history is left as it is, and a
+    resume still to come sees the archive and writes itself not made.
+  Settling after a save reads the chat once (`requestView`: its requests,
+  their marked replies and wake lines, looked up by id): on a chat of 3,500
+  messages and 300 requests a save's look takes about 0.26 ms (0.71 ms
+  before), on 7,000 and 600 about 0.5 ms; a chat without requests stops at
+  that pass.
   The member's line in the side panel (desktop and phone; the classic view's
   members list on the phone, the composer's waiting list on the desktop) says "Waiting for
   @y" or "Waiting for your decision" meanwhile (on the desktop's side-panel
   row by its dot, in its hover card and name, as the User's row rule has
   it; in its open session under its composer, beside its Stop, as Claude
   Code says what it waits on under its prompt; in the classic view where its
-  state is said, its messages' header and the roster, not "Idle"), and its Stop ends that task
-  only, on the device that wrote it (`request.stop` through her server from
-  another device); Stop all ends every such task. After her Stop the line
-  says "Stopping…" with no Stop until the wait is gone (on the desktop and
-  the phone alike, the phone's classic members list too: a Stop sent to
-  another device ends once that device takes it; a Stop of the member, from
-  its row in the running list or Stop all, ends every task it waits in, so
-  its next task says "Stopping…" too until it waits in none); a
+  state is said, its messages' header and the roster, not "Idle"). A member
+  waiting in several tasks names whom it waits for in the oldest, and its
+  Stop ends every task it waits in, as the Stop of a running member stops
+  all its runs, each on the device that wrote it (`request.stop` through
+  her server from another device); Stop all ends every such task. After her
+  Stop the member says "Stopping…" with no Stop until it waits in none (on
+  the desktop and the phone alike, the phone's classic members list too: a
+  Stop sent to another device ends once that device takes it); a
   Stop that cannot reach the device that wrote the task says why, and Stop
   all stops every one it can, then names those it could not
   (`useWaitingTaskStops`, `RequestSettling.stopWaitingTasks`). The
@@ -311,6 +320,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   title and members kept, and its replies show what the archive stopped
   ("Interrupted: the chat was archived."): the server still serves an
   archived chat's page (with `archived: true`), only its list leaves it out.
+  That is her own phone (paired for all her chats) reading by id the pages
+  of a chat that is hers, as a pairing made for that one chat always could;
+  nothing else is opened to it.
 - **The Chat Assistant and the Workflow Manager role are not in new chats.**
   Chats made before stay exactly as they are (with their Assistant).
 
@@ -1462,7 +1474,9 @@ the phone alike, and that the member's mode then follows the CLI.
   `autoResumeMessageId`. A task a restart ended
   (`markOrphanedParticipantRequestInterrupted`) makes the app look at its
   turn's tasks again; when the restart ended all of them the main session is
-  not woken, as a lone task never was. A turn that a restart ended while
+  not woken, as a lone task never was, unless it gave them answering a
+  request asked of it: it owes that one an answer, and is woken with the
+  interruption. A turn that a restart ended while
   its tasks were held, or whose resume a restart cut short, is looked at
   once on the first read of the chat (`recoverDelegationGroupsOfEndedTurns`):
   the main session is resumed with every answer; a resume that was made and

@@ -94,8 +94,12 @@ export class RequesterResumes {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "requester-resume-ended", batch);
           return;
         }
+        // Never resumed with these answers, now or after an unarchive: written
+        // so, and a request one of them serves ends by that (settleWaitingItems)
+        // instead of waiting for ever.
         if (conversation.metadata.archived === true) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "chat-archived", batch);
+          await this.endResumes(conversation, delegationTurnGroup(conversation, requestMessage, batch), "archived");
           return;
         }
         if (!ownsEntry && !batch.delegation?.turnId) {
@@ -135,7 +139,9 @@ export class RequesterResumes {
         // (markOrphanedParticipantRequestInterrupted) do not wake it. A request
         // made with app_chat_request_participants does, with the interruption:
         // its requester waits for that answer and has no other way back to it.
-        if (batch.delegation && items.length > 0 &&
+        // So do tasks it gave answering a request asked of it: it owes that
+        // one an answer, and is told why its tasks will not give it one.
+        if (batch.delegation && !group.some((entry) => entry.batch.servesRequestId) && items.length > 0 &&
           items.every((item) => item.status === "interrupted" && item.error === PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION)) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "all-items-interrupted-before-completion", batch);
           return;
@@ -150,6 +156,9 @@ export class RequesterResumes {
         if (!requester || this.chat.host.writtenElsewhere(conversation, requestMessage)) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId,
             requester ? "requester-owned-elsewhere" : "requester-missing", batch);
+          // Its requester left the chat: nobody is ever resumed with it. One
+          // written on another device is that device's to resume or end.
+          if (!requester) await this.endResumes(conversation, group, "not-made");
           return;
         }
         if (groupKey) {
@@ -258,6 +267,30 @@ export class RequesterResumes {
         void this.autoResumeParticipantRequest(conversationId, linked, resumeProgress).catch(() => undefined);
       }
     }
+  }
+
+  /** Requests whose requester will never be resumed with their answers
+   *  (the chat archived, the requester gone): written so on the ones this
+   *  device wrote (requesterResumeEnded), so that what waits on them ends:
+   *  the request one of them serves (settleWaitingItems), a member's
+   *  "Waiting for …", a machine kept awake for it. The chat keeps its time. */
+  private async endResumes(
+    conversation: Conversation,
+    entries: ReadonlyArray<{ message: ChatMessage }>,
+    reason: "archived" | "not-made"
+  ): Promise<void> {
+    const ids = new Set(entries.map((entry) => entry.message.id));
+    await this.chat.store.withChatMutation(conversation, async () => {
+      const now = new Date().toISOString();
+      let changed = false;
+      for (const message of conversation.messages) {
+        const batch = message.metadata?.participantRequest;
+        if (!batch || !ids.has(message.id) || batch.requesterResumeEnded || batch.autoResumeMessageId || this.chat.host.writtenElsewhere(conversation, message)) continue;
+        updateParticipantRequestBatch(conversation, message.id, (current) => ({ ...current, requesterResumeEnded: { reason, at: now }, updatedAt: now }));
+        changed = true;
+      }
+      if (changed) this.chat.store.queueSnapshot(conversation);
+    });
   }
 
   private async logParticipantRequestAutoResumeSkipped(

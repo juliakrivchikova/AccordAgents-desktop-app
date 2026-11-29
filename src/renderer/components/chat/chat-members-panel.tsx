@@ -48,7 +48,7 @@ export interface ChatMembersPanelProps {
   onStopRuns?: (runIds: readonly string[]) => void;
   /** Members whose task waits on requests they made, and its Stop. */
   ownRequestWaits?: ReadonlyMap<string, SessionsOwnRequestWait>;
-  onStopWaitingTask?: (participantId: string, requestMessageId: string) => void;
+  onStopWaitingTask?: (participantId: string) => void;
   /** Members whose Stop of such a task is on its way: "Stopping…", no Stop. */
   stoppingWaits?: ReadonlySet<string>;
   onClose: () => void;
@@ -107,7 +107,7 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
           // Stop only while it runs (the User, 2026-11-22): one waiting for
           // her answer is stopped from its session, or by her answer.
           ...(props.onStopRuns && status === "running" && runIds.length > 0 ? { stop: () => props.onStopRuns?.(runIds) } : {}),
-          ...(ownWait && props.onStopWaitingTask && !stoppingWait ? { stop: () => props.onStopWaitingTask?.(participant.id, ownWait.requestMessageId) } : {}),
+          ...(ownWait && props.onStopWaitingTask && !stoppingWait ? { stop: () => props.onStopWaitingTask?.(participant.id) } : {}),
           onOpen: () => props.onOpenMember(participant.id)
         }}
       />
