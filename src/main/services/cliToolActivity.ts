@@ -270,9 +270,14 @@ function codexDeclined(status: CodexItemStatus): boolean {
   return status === "declined";
 }
 
-/** The command as Codex's TUI shows it: a `bash -lc '…'` wrapper taken off. */
+const POSIX_SHELL_WRAPPER = /^(?:\S*\/)?(?:bash|zsh|sh)\s+-l?c\s+(['"])([\s\S]*)\1\s*$/;
+// Codex on Windows runs `"C:\\…\\powershell.exe" -Command '…'`.
+const POWERSHELL_WRAPPER = /^(?:"[^"]*?(?:powershell|pwsh)(?:\.exe)?"|\S*?(?:powershell|pwsh)(?:\.exe)?)(?:\s+-(?:NoProfile|NoLogo|NonInteractive))*\s+-Command\s+(['"])([\s\S]*)\1\s*$/i;
+
+/** The command as Codex's TUI shows it: a `bash -lc '…'` (on Windows a
+ *  `powershell.exe -Command '…'`) wrapper taken off. */
 export function codexDisplayCommand(command: string): string {
-  const match = /^(?:\S*\/)?(?:bash|zsh|sh)\s+-l?c\s+(['"])([\s\S]*)\1\s*$/.exec(command.trim());
+  const match = POSIX_SHELL_WRAPPER.exec(command.trim()) ?? POWERSHELL_WRAPPER.exec(command.trim());
   if (!match) return command.trim();
   return match[1] === "'" ? match[2].replace(/'\\''/g, "'") : match[2].replace(/\\(["\\$`])/g, "$1");
 }
