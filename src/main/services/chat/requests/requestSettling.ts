@@ -46,7 +46,7 @@ export class RequestSettling {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      "activeRuns" | "appQuit" | "chatHistory" | "host" | "participantRequests" | "pendingReplies" | "runCancel" | "serverLink" | "store" | "turnQueue"
+      "activeRuns" | "appQuit" | "chatHistory" | "choiceExpiry" | "host" | "participantRequests" | "pendingReplies" | "runCancel" | "serverLink" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "onReviewProgress">
   ) {}
@@ -265,6 +265,8 @@ export class RequestSettling {
       if (this.chat.activeRuns.chatRunControllers.has(runId)) this.chat.runCancel.cancelRun(runId, ARCHIVE_STOP);
     }
     void this.deps.debugLogs.write("chat.archive.stopped-runs", { conversationId, runIds: [...runIds] });
+    // Its members' waiting cards close too, as their request cards do.
+    this.chat.choiceExpiry.chatArchived(conversationId);
     void this.closeSessionsOnceStopped(conversationId).catch(() => undefined);
   }
 
@@ -311,10 +313,12 @@ export class RequestSettling {
     const members = chatParticipants(conversation);
     const requester = members.find((member) => member.id === batch.requesterParticipantId);
     const target = members.find((member) => member.id === followUp.participantId);
-    // Nobody to wake here (the chat archived, its requester gone or moved):
-    // its request keeps it, so no later start (after an unarchive) wakes it.
-    // Nothing in the chat says so, and the chat keeps its time.
-    if (conversation.metadata.archived === true || !requester || !this.chat.host.ownsParticipant(requester)) {
+    // Nobody to wake (the chat archived, its requester gone): its request
+    // keeps it, so no later start (after an unarchive) wakes it. Nothing in
+    // the chat says so, and the chat keeps its time. A requester on another
+    // device is woken there: its turn is asked of that device through the
+    // User's server (runParticipantTurnSerialized), as every turn of it is.
+    if (conversation.metadata.archived === true || !requester) {
       await this.chat.store.withChatMutation(conversation, async () => {
         if (markFollowUpUnwoken(conversation, followUp)) await this.chat.store.saveConversation(conversation);
       });

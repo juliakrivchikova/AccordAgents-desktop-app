@@ -226,7 +226,12 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     for it; the member's later `final` reply ends it, its interim lines kept
     (`earlierReplyMessageIds`) and read too, and the requester is woken once
     with it. Its own requests all ending without resuming it
-    (`requesterResumeEnded`) end the task with that reason.
+    (`requesterResumeEnded`) end the task with that reason. That device
+    resumes the requester wherever it runs now: one that moved to another
+    device after it asked (a cloud machine, say) has that turn asked of its
+    device through her server (`runParticipantTurnSerialized`), as every turn
+    of it is (local/cloud parity, @main 2026-11-29); a request another device
+    wrote is that device's to resume, unless its requester runs here.
   - Only the member's device closes its own requests: once the task they
     serve ended without an answer, the run that asked was stopped by the
     User, or the chat was archived, their open cards close (denied, with the
@@ -237,7 +242,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   of 10,000 messages and 2,000 answered requests it takes about 2 ms.
   The member's line in the side panel (desktop and phone; the classic view's
   members list on the phone, the composer's waiting list on the desktop) says "Waiting for
-  @y" or "Waiting for your decision" meanwhile, and its Stop ends that task
+  @y" or "Waiting for your decision" meanwhile (on the desktop's side-panel
+  row by its dot, in its hover card and name, as the User's row rule has
+  it; in its open session under its composer, beside its Stop, as Claude
+  Code says what it waits on under its prompt; in the classic view where its
+  state is said, its messages' header and the roster, not "Idle"), and its Stop ends that task
   only, on the device that wrote it (`request.stop` through her server from
   another device); Stop all ends every such task. After her Stop the line
   says "Stopping…" with no Stop until the wait is gone (on the desktop and
@@ -270,10 +279,13 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   whatever stopped or half-written reply it left), or its CLI did not start,
   which fails as any run does. A Stop before that turn began, or the chat
   archived or the requester removed meanwhile, writes `notRun`, and nobody
-  is woken again. A follow-up nobody can be woken with here (the chat
-  archived, its requester gone or on another device) gets no line at all:
-  its request item keeps it (`unwokenFollowUpIds`), the chat keeps its time,
-  and no later start wakes it. The turn a
+  is woken again. A requester on another device (moved there after it
+  asked) is woken there: its turn is asked of that device through her
+  server, as its first answer is; its line says `ran` once that device
+  answered. A follow-up nobody can be woken with (the chat archived, its
+  requester gone) gets no line at all: its request item keeps it
+  (`unwokenFollowUpIds`), the chat keeps its time, and no later start wakes
+  it. The turn a
   follow-up wakes answers no request: its requester answered its own task
   already, so what it writes then (and the requests it makes in that turn)
   serves nothing, and the follow-up does not climb to the requester above
@@ -289,8 +301,16 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   reply says it ("@member was interrupted: the chat was archived.", or that
   line after a reply it had delivered; Claude Code has no such line, she
   wants it); nothing starts in the archived chat (`beginChatRun`, a member's
-  request). Delete and member removal still wait for running members. The
-  phone has no Archive of its own.
+  request). Each device closes its own idle members' waiting cards too (a
+  choice, closed as expired with `archivedAt` whatever the server holds,
+  and their mention approvals, rejected), as the archive closes their
+  request cards (`ChoiceExpiry.chatArchived`); they stay closed once the
+  chat is taken back. Delete and member removal still wait for running
+  members. The phone has no Archive of its own; a chat archived while the
+  phone has it open stays open there, its header saying "Archived", its
+  title and members kept, and its replies show what the archive stopped
+  ("Interrupted: the chat was archived."): the server still serves an
+  archived chat's page (with `archived: true`), only its list leaves it out.
 - **The Chat Assistant and the Workflow Manager role are not in new chats.**
   Chats made before stay exactly as they are (with their Assistant).
 

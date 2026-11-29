@@ -3,7 +3,7 @@ import { chatSubagentProvidersOf } from "../../../shared/subagentProviders";
 
 import type { DockedAccord } from "../../../shared/accordProgress";
 import { memberSessionMessages } from "../../../shared/mainSession";
-import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
+import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsOwnRequestWaitLabel, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
 import { sessionsActivityRow } from "../../../shared/sessionsActivity";
 import type {
   AgentContextUsage,
@@ -214,6 +214,9 @@ export function ChatSessionsRightPanel(props: {
     : sessionsMemberStatus(props.participantStatusById.get(memberId), task, sessions.activity.finishedAt.get(memberId), sessions.waitingForUser.has(memberId),
       sessions.ownRequestWaits.has(memberId));
   const ownWait = participant && status === "waiting" ? sessions.ownRequestWaits.get(memberId) : undefined;
+  // Whom its task waits for is said when that is why it waits: a card of its
+  // for the User (or its roster's pending) says "Waiting for you" first.
+  const waitsForUser = sessions.waitingForUser.has(memberId) || props.participantStatusById.get(memberId) === "pending";
   const sessionPanel = (detail: string): JSX.Element => (
     <ChatMemberSessionPanel
       key={memberId}
@@ -244,7 +247,8 @@ export function ChatSessionsRightPanel(props: {
       onStopRuns={props.onStopRuns}
       {...(ownWait && props.onStopWaitingTask && !props.stoppingWaits?.has(memberId)
         ? { onStopWaiting: () => props.onStopWaitingTask?.(memberId, ownWait.requestMessageId) } : {})}
-      {...(ownWait && props.stoppingWaits?.has(memberId) ? { statusLabel: WAITING_TASK_STOPPING_LABEL } : {})}
+      {...(ownWait && (props.stoppingWaits?.has(memberId) || !waitsForUser)
+        ? { statusLabel: props.stoppingWaits?.has(memberId) ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : {})}
       waiting={waiting}
       sendNow={composerSendNow(conversation.messages, memberId, messageContext.onSendNow)}
       onBack={rightPanel.openMembers}

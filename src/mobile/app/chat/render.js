@@ -233,7 +233,9 @@ export async function render(connectionStatus) {
   const visibleTimelineEntries = dedupeTimelineEntries(timelineEntries.filter(function (entry) {
     return !(entry.role === "you" && serverCopies.has(entry.messageId || entry.sourceId));
   }));
-  state.textContent = connectionStatusText(connectionStatus);
+  // An archived chat says so where its state is, as the desktop lists it
+  // under Archived; what the archive stopped is in its timeline.
+  state.textContent = activeChat && activeChat.archived === true ? "Archived" : connectionStatusText(connectionStatus);
   renderSendLogButton();
   let rows = messageEntries.map(function (entry) {
     const serverCopy = serverCopies.get(entry.eventId);

@@ -50,6 +50,11 @@ export interface ChatPendingChoice {
    *  answer. Shown as expired; never refused by the server for an answer
    *  given before (the answer has nobody to go to either). */
   memberGoneAt?: string;
+  /** Closed by the app because its chat was archived, as its member's
+   *  request cards are. Shown as expired; an answer she gave first is kept
+   *  on the server and applied as for any expiry (refused, with why, while
+   *  the chat is archived). */
+  archivedAt?: string;
   /** The durable answer which saved this selection, before native admission. */
   decisionEventId?: string;
   responseMessageId?: string;

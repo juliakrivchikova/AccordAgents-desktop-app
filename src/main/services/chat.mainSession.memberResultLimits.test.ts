@@ -9,6 +9,8 @@ import { selfCompactionResumeRunId } from "./chat/compaction/selfCompactionMarks
 import { closeEndedQuestions, followUpsNotWoken, requestAnswerFor, servedRequestId, settleWaitingItems } from "./chat/requests/requestAnswers";
 import { mergeStoredChatMessages } from "./chat/store/mergeStoredChat";
 import { asksMainThenAnswers, endProcess, itemOf, machineMemberChat, requestBy, scenario, settle } from "./chat/test/ownRequestFixtures";
+import { fakeServerLink, fromServer, memberDeviceAnswers } from "./chat/test/permissionFixtures";
+import type { HubOp } from "../../shared/hubOps";
 
 // What a member's final result did not cover at first (the User, 2026-11-29):
 // a member that compacts its own context in the turn its question's answers
@@ -176,6 +178,93 @@ test("a follow-up nobody can be woken with here (an archived chat, a requester g
     assert.equal(storage.current.updatedAt, updatedAt, `${nobody}: the chat keeps its time`);
     assert.deepEqual(followUpsNotWoken({ ...storage.current, metadata: { ...storage.current.metadata, archived: false } }, () => true), [], `${nobody}: nothing left to wake later`);
   }
+});
+
+test("a follow-up whose requester runs on another device wakes it there through the server, as any turn of it is asked; its line says it ran once that device answered", async () => {
+  const { service, storage, runs } = scenario({ worker: asksMainThenAnswers });
+  storage.current = followedUpChat();
+  // The main session moved to a cloud machine after it gave the task here:
+  // this computer wrote the task (the server says so) and settles it.
+  storage.current.metadata.participants = (storage.current.metadata.participants as ChatParticipant[])
+    .map((participant) => participant.id === "main-id" ? { ...participant, homeMachineId: "machine-1" } : participant);
+  const task = storage.current.messages.find((message: ChatMessage) => message.id === "task")!;
+  task.metadata = { ...task.metadata, serverWriter: "desktop-device" };
+  const link = fakeServerLink("desktop-device");
+  service.setServerLink(link);
+  const parts = chatParts(service);
+  await parts.store.requireChat(storage.current.id);
+  const asked = () => link.ops.filter((op): op is Extract<HubOp, { kind: "turn.request" }> => op.kind === "turn.request" && op.participantId === "main-id");
+  await waitFor(() => asked().length === 1, 3000);
+  const line = storage.current.messages.find((message: ChatMessage) => message.metadata?.followUpWake?.replyMessageId === "follow-up");
+  assert.ok(line, "its line, the turn's trigger");
+  assert.equal(asked()[0]!.messageId, line!.id, "the main session's own device is asked for that turn");
+  assert.equal(itemOf(storage.current, "main-id")?.unwokenFollowUpIds, undefined, "not given up as nobody to wake");
+  assert.equal(followUpWakes(runs).length, 0, "never run on this computer");
+  const main = (storage.current.metadata.participants as ChatParticipant[]).find((participant) => participant.id === "main-id")!;
+  await memberDeviceAnswers(service, asked()[0]!, { participant: main, content: "Noted: 3 tests failed.", deviceId: "machine-1-device" });
+  await waitFor(() => storage.current.messages.find((message: ChatMessage) => message.id === line!.id)?.metadata?.followUpWake?.ran === true, 3000);
+  await settle();
+  assert.equal(asked().length, 1, "asked once");
+  assert.deepEqual(followUpsNotWoken(storage.current, () => true), [], "nothing left to wake at a later start");
+});
+
+test("a task's first answer resumes a requester that moved to another device there, through the server (the device that wrote the task resumes it)", async () => {
+  const { service, storage, runs } = scenario({ worker: asksMainThenAnswers });
+  storage.current = followedUpChat();
+  storage.current.messages = storage.current.messages.filter((message: ChatMessage) => message.id !== "follow-up");
+  const task = storage.current.messages.find((message: ChatMessage) => message.id === "task")!;
+  const batch = task.metadata!.participantRequest!;
+  const { autoResumeMessageId: _resumed, ...waiting } = batch;
+  task.metadata = { ...task.metadata, serverWriter: "desktop-device", participantRequest: { ...waiting, status: "answered",
+    items: batch.items.map(({ followUpReplyMessageIds: _followUps, ...item }) => ({ ...item, status: "answered" as const, replyMessageId: "interim" })) } };
+  storage.current.metadata.participants = (storage.current.metadata.participants as ChatParticipant[])
+    .map((participant) => participant.id === "main-id" ? { ...participant, homeMachineId: "machine-1" } : participant);
+  const link = fakeServerLink("desktop-device");
+  service.setServerLink(link);
+  const parts = chatParts(service);
+  await parts.store.requireChat(storage.current.id);
+  await parts.requesterResumes.autoResumeParticipantRequest(storage.current.id, "task");
+  const asked = () => link.ops.filter((op): op is Extract<HubOp, { kind: "turn.request" }> => op.kind === "turn.request" && op.participantId === "main-id");
+  await waitFor(() => asked().length === 1, 3000);
+  const trigger = storage.current.messages.find((message: ChatMessage) => message.id === asked()[0]!.messageId);
+  assert.match(trigger?.content ?? "", /^Auto-resumed @main after member request\./, "asked of its device with its answers");
+  assert.equal(runs.some((run) => run.participant.id === "main-id"), false, "never run on this computer");
+  const main = (storage.current.metadata.participants as ChatParticipant[]).find((participant) => participant.id === "main-id")!;
+  const reply = await memberDeviceAnswers(service, asked()[0]!, { participant: main, content: "Thanks, noted.", deviceId: "machine-1-device" });
+  await waitFor(() => storage.current.messages.find((message: ChatMessage) => message.id === "task")?.metadata?.participantRequest?.status === "completed", 3000);
+  assert.equal(storage.current.messages.find((message: ChatMessage) => message.id === "task")?.metadata?.participantRequest?.autoResumeMessageId, reply.id);
+  await settle();
+  assert.equal(asked().length, 1, "resumed once");
+});
+
+test("the main session on the computer is woken here by a follow-up its cloud member's machine writes after it answered (@main's scenario)", async () => {
+  const { service, storage, runs } = scenario({ worker: asksMainThenAnswers });
+  storage.current = followedUpChat();
+  storage.current.messages = storage.current.messages.filter((message: ChatMessage) => message.id !== "follow-up");
+  storage.current.metadata.participants = (storage.current.metadata.participants as ChatParticipant[])
+    .map((participant) => participant.id === "remote-id" ? { ...participant, homeMachineId: "machine-1" } : participant);
+  const task = storage.current.messages.find((message: ChatMessage) => message.id === "task")!;
+  const batch = task.metadata!.participantRequest!;
+  task.metadata = { ...task.metadata, serverWriter: "desktop-device", participantRequest: { ...batch,
+    items: batch.items.map(({ followUpReplyMessageIds: _followUps, ...item }) => item) } };
+  const interim = storage.current.messages.find((message: ChatMessage) => message.id === "interim")!;
+  interim.metadata = { ...interim.metadata, serverWriter: "machine-1-device" };
+  const link = fakeServerLink("desktop-device");
+  service.setServerLink(link);
+  const parts = chatParts(service);
+  await parts.store.requireChat(storage.current.id);
+  await settle();
+  assert.equal(followUpWakes(runs).length, 0, "nothing to wake yet");
+  // The member's background command finished on its machine: its CLI wrote
+  // on its own, and the server brings that here.
+  await service.applyServerEntries([fromServer(storage.current.id, "machine-1-device", { kind: "message.create", message: {
+    id: "follow-up", role: "participant", participantId: "remote-id", content: "Build finished: 3 tests failed.", createdAt: new Date().toISOString(), status: "done",
+    metadata: { sourceMessageId: "interim", runId: "remote-self-run", serverWriter: "machine-1-device", serverSeq: 30_001, requestAnswer: { requestMessageId: "task", state: "follow-up" } } } as ChatMessage }) ]);
+  await waitFor(() => followUpWakes(runs).length === 1, 3000);
+  await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.metadata?.followUpWake?.replyMessageId === "follow-up" && message.metadata.followUpWake.ran === true), 3000);
+  await settle();
+  assert.equal(followUpWakes(runs).length, 1, "woken once, here");
+  assert.equal(link.ops.some((op) => op.kind === "turn.request" && op.participantId === "main-id"), false, "the main session runs here, not asked elsewhere");
 });
 
 test("a follow-up's wake cut by a quit after its turn began, or by a crash that left its reply half written, is woken again at the next start", async () => {

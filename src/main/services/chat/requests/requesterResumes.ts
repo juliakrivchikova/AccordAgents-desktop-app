@@ -141,7 +141,13 @@ export class RequesterResumes {
           return;
         }
         const requester = chatParticipants(conversation).find((participant) => participant.id === batch.requesterParticipantId);
-        if (!requester || !this.chat.host.ownsParticipant(requester)) {
+        // One device resumes it: the one that wrote the request (as it ends
+        // its items), wherever its requester runs now (moved to a cloud
+        // machine after it asked, say), whose turn is then asked of that
+        // device through the User's server (runParticipantTurnSerialized), as
+        // every turn of it is. Without the server's word on who wrote it, the
+        // device its requester runs on (requestRecovery takes the same rule).
+        if (!requester || this.chat.host.writtenElsewhere(conversation, requestMessage)) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId,
             requester ? "requester-owned-elsewhere" : "requester-missing", batch);
           return;

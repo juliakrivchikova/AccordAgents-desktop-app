@@ -89,6 +89,35 @@ test("a phone's message is an operation the server takes once, asking a turn of 
   assert.equal(reused.results[0].status, "rejected");
 });
 
+test("a chat archived while a phone has it open leaves the list, and its page still comes, saying it is archived, with what the archive stopped", async (t) => {
+  const h = await hub(t);
+  const machine = createDeviceIdentity(new Date().toISOString());
+  const { opId, write } = await seedChat(h, machine);
+  const { client } = await pairPhone(h);
+  const at = new Date().toISOString();
+  await write(h.owner, { opId: opId(), kind: "message.create", conversationId: "chat-1",
+    message: { id: "running-1", role: "participant", participantId: localMember.id, content: "", createdAt: at, status: "pending" } as ChatMessage });
+  type Page = { archived?: boolean; events: Array<{ messageId: string; status?: string; content?: string }> };
+  const open = await client.getJson<Page>("/v1/phone/timeline", { conversationId: "chat-1" });
+  assert.equal(open.archived, undefined);
+  // The computer archives it: the archive stops its member and says so.
+  await write(h.owner, { opId: opId(), kind: "conversation.update", conversationId: "chat-1", metadata: { archived: true } });
+  await write(h.owner,
+    { opId: opId(), kind: "message.update", conversationId: "chat-1",
+      message: { id: "running-1", role: "participant", participantId: localMember.id, content: "Interrupted: the chat was archived.", createdAt: at, status: "error" } as ChatMessage },
+    { opId: opId(), kind: "message.create", conversationId: "chat-1",
+      message: { id: "note-1", role: "system", content: "@mac was interrupted: the chat was archived.", createdAt: new Date().toISOString(), status: "done" } as ChatMessage });
+  const chats = await client.getJson<{ chats: Array<{ id: string }> }>("/v1/phone/chats");
+  assert.equal(chats.chats.some((chat) => chat.id === "chat-1"), false, "out of the list, as the desktop's Recents");
+  const page = await client.getJson<Page>("/v1/phone/timeline", { conversationId: "chat-1" });
+  assert.equal(page.archived, true);
+  const stopped = page.events.find((event) => event.messageId === "running-1");
+  assert.deepEqual([stopped?.status, stopped?.content], ["error", "Interrupted: the chat was archived."], "the turn it showed running ended, saying the archive stopped it");
+  // A turn it showed running is read by itself too (how a phone learns it ended).
+  const one = await client.getJson<Page>("/v1/phone/timeline", { conversationId: "chat-1", messageId: "running-1" });
+  assert.equal(one.events[0]?.status, "error");
+});
+
 test("a machine's card on the server is the phone's card: it rings once, an answer from the phone waits, and settled it leaves", async (t) => {
   const h = await hub(t);
   const machine = createDeviceIdentity(new Date().toISOString());

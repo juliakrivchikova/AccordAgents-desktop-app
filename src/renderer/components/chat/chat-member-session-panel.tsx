@@ -11,7 +11,7 @@ import type { WaitingMessage } from "../../../shared/waitingMessages";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatComposer, type ChatComposerSendNow } from "./chat-composer";
 import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
-import { useSessionsViewNames } from "./chat-sessions-links";
+import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
 import { followsLatestAfterScroll, isScrollKey, SUBPIXEL_PX } from "./chat-timeline-follow";
@@ -80,8 +80,9 @@ export function ChatMemberSessionPanel(props: {
   focus?: { messageId: string; nonce: number };
   mainSessionId: string;
   status: SessionsWorkStatus;
-  /** Said in place of its state's name: "Stopping…" once the User stopped
-   *  its waiting task, until the wait is gone. */
+  /** Said in place of its state's name, and under its composer: whom its
+   *  waiting task waits for ("Waiting for @y"), "Stopping…" once the User
+   *  stopped it, until the wait is gone. */
   statusLabel?: string;
   runIds: readonly string[];
   messages: readonly ChatMessage[];
@@ -119,6 +120,9 @@ export function ChatMemberSessionPanel(props: {
     ? { label: `Stop ${props.title}`, onStop: () => props.onStopRuns?.(props.runIds) }
     : props.onStopWaiting ? { label: `Stop ${props.title}`, onStop: props.onStopWaiting }
     : undefined;
+  // Whom it waits for (or "Stopping…"), as the view names members.
+  const appText = useSessionsViewText();
+  const waitLine = props.status === "waiting" && props.statusLabel ? appText(props.statusLabel) : undefined;
   const bodyRef = useRef<HTMLDivElement>(null);
   const stuckRef = useRef(true);
   // The position the User last left, or this panel last wrote: a scroll event
@@ -284,7 +288,17 @@ export function ChatMemberSessionPanel(props: {
           placeholder={`Message ${props.title}...`}
           sendNow={props.sendNow}
           footerChip={props.chip}
-          below={<ChatBackgroundTasksLine participantId={member.id} />}
+          below={<>
+            {/* Its turn is over and its task waits on requests it made: what
+                its Stop ends, in words, where Claude Code says what it waits
+                on (under its prompt). */}
+            {waitLine && (
+              <div className="chat-background-tasks" data-testid="chat-member-session-wait">
+                <span className="chat-background-tasks-line">{waitLine}</span>
+              </div>
+            )}
+            <ChatBackgroundTasksLine participantId={member.id} />
+          </>}
           testId="chat-member-composer"
           renderParticipantAvatar={renderComposerMemberMark}
           participantRoleLabel={() => ""}
