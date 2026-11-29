@@ -207,8 +207,10 @@ export class RequestRecovery {
       // approval (applyPermissionResumeToParticipantRequest), with the answer.
       if (batches.some((batch) => participantRequestHasUnfinishedItems(batch))) continue;
       if (messages.some((message) => participantRequestWaitsOnPermissionCard(conversation, message, message.metadata!.participantRequest!))) continue;
+      // The device that resumes its requester (autoResumeParticipantRequest):
+      // the one that wrote the request, wherever its requester runs now.
       const requester = chatParticipants(conversation).find((participant) => participant.id === batches[0]!.requesterParticipantId);
-      if (!requester || !this.chat.host.ownsParticipant(requester)) continue;
+      if (!requester || this.chat.host.writtenElsewhere(conversation, messages[0]!)) continue;
       this.delegationGroupsRecovered.add(key);
       const cutShort = batches.some((batch) => batch.status === "resuming_requester");
       if (cutShort) {

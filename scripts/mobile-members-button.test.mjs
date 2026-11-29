@@ -127,3 +127,47 @@ test("the classic view's members sheet says whom a member waits for, and its Sto
     metadata: { sourceMessageId: "u1", participantRequest: batch("task-batch", "p-lead", "lead", [item("p-worker", "worker", "interrupted", { replyMessageId: "interim", error: "Stopped by User." })], { status: "completed" }) } }]);
   await app.waitFor(`${workerRow} && !${workerRow}.dataset.waiting && ${workerRow}.querySelector("[data-stop-wait]") === null`, "no wait once the task ended");
 });
+
+// A chat archived on the computer while the phone has it open (the User's QA,
+// 2026-11-29): the page says it is archived and shows what the archive
+// stopped, as the desktop does; its title and members stay; the list drops it.
+test("a chat archived while it is open says Archived, keeps its members, and shows the turn the archive stopped", { timeout: 120_000 }, async (t) => {
+  const hub = await startMobileHub();
+  const site = await serveMobileShell({ port: 8367, hubOrigins: [hub.base] });
+  const profile = await tempProfile("aa-mobile-members-archive-");
+  const chrome = launchChrome({ port: 9507, profile, url: `${site.origin}/` });
+  let app;
+  t.after(async () => {
+    app?.close();
+    chrome.kill("SIGKILL");
+    await site.close();
+    await hub.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+  const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  const running = { id: "y-run", role: "participant", participantId: "p-y", participantLabel: "@y", content: "", status: "pending", createdAt: at(1),
+    metadata: { sourceMessageId: "u1", runId: "run-y" } };
+  await hub.createChat("conv-archive", {
+    title: "Sleep test", participants: [member("y")],
+    messages: [{ id: "u1", role: "user", content: "@y sleep then say ok", status: "done", createdAt: at(2) }, running]
+  });
+  await hub.createChat("conv-other", { title: "Other", participants: [member("z")] });
+  app = await attachApp({ port: 9507 });
+  await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
+  await openChat(app, "conv-archive");
+  await app.waitFor(`document.getElementById("chat-members-count").textContent === "1" && document.getElementById("connection-state").textContent !== "Archived"`, "the open chat");
+
+  // The computer archives it: it stops @y and says so.
+  await hub.changeChat("conv-archive", [{ type: "conversation.updated", metadata: { archived: true } }]);
+  await hub.updateMessages("conv-archive", [{ ...running, content: "Interrupted: the chat was archived.", status: "error" }]);
+  await hub.addMessages("conv-archive", [{ id: "archive-note", role: "system", content: "@y was interrupted: the chat was archived.", status: "done", createdAt: at(0) }]);
+  await app.waitFor(`document.getElementById("connection-state").textContent === "Archived"`, "the page says it is archived");
+  await app.waitFor(`document.getElementById("timeline-screen").innerText.includes("Interrupted: the chat was archived.")`, "the reply the archive stopped says so");
+  assert.deepEqual(await app.evaluate(`({ title: document.getElementById("chat-title").textContent,
+    members: document.getElementById("chat-members-count").textContent, running: /Thinking|Running/.test(document.getElementById("timeline-screen").innerText) })`),
+  { title: "Sleep test", members: "1", running: false });
+  // Out of the list, as from the desktop's Recents.
+  await app.evaluate(`document.getElementById("back-to-chats").click()`);
+  await app.waitFor(`document.getElementById("chats-screen").classList.contains("is-active") && document.getElementById("chat-list").innerText.includes("Other")`, "the chat list");
+  assert.equal(await app.evaluate(`document.getElementById("chat-list").innerText.includes("Sleep test")`), false, "the archived chat is not listed");
+});

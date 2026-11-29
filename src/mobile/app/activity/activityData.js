@@ -178,10 +178,13 @@ export async function loadActivity(options) {
     activityDataState.activityMemo.inputs.every(function (value, index) { return value === inputs[index]; })) {
     return activityDataState.activityMemo.activity;
   }
+  // Only the chats the list holds: the open chat's row kept after it left
+  // the list (archived) is not one.
+  const listed = loadChats().filter(function (chat) { return chat.unlisted !== true; });
   const activity = activityApi.buildActivity({
-    entries: withListActivity(source.entries, loadChats(), loadListActivitySeen()),
+    entries: withListActivity(source.entries, listed, loadListActivitySeen()),
     cardsByConversation: loadControlCards(),
-    chats: loadChats(),
+    chats: listed,
     unreadConversationIds: loadUnreadConversationIds(),
     viewedAt: loadViewedAt(),
     isStopRequested: function (runId) { return stops.has(runId); },

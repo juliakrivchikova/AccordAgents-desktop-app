@@ -1,6 +1,6 @@
 import type { HubCardState } from "../../../../shared/hubOps";
 import { choiceCardId } from "../../../../shared/hubCards";
-import { choiceClosedForGoneMember, choiceExpiryPlan, choicesOfGoneMembers, type ChoiceExpiryPlan } from "../../chatChoiceExpiry";
+import { choiceClosedForArchive, choiceClosedForGoneMember, choiceExpiryPlan, choicesOfGoneMembers, type ChoiceExpiryPlan } from "../../chatChoiceExpiry";
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { StorageService } from "../../storage";
 import { chatMemberIds, chatParticipants } from "../members/identity";
@@ -44,19 +44,28 @@ export class ChoiceExpiry {
   /** The waiting choices of this device's members that the User went on
    *  past (choiceExpiryPlan): those due now. */
   private choiceExpiryPlanFor(conversation: Conversation): ChoiceExpiryPlan {
-    const plan = choiceExpiryPlan(conversation.messages, this.choiceClosedHere(conversation));
+    const closesHere = this.choiceClosedHere(conversation);
+    const plan = choiceExpiryPlan(conversation.messages, closesHere);
     const memberIds = chatMemberIds(conversation);
     // A chat always keeps a member: a copy read without its members says
     // nothing about who left, and closes nothing.
     if (memberIds.size === 0) return plan;
     const mayClose = (message: ChatMessage) => this.mayCloseGoneMemberCard(message);
     const memberGone = choicesOfGoneMembers(conversation.messages, memberIds, mayClose);
+    const archivedChat = conversation.metadata.archived === true;
     const goneMentions = conversation.messages
-      .filter((message) => message.role === "participant" && (!message.participantId || !memberIds.has(message.participantId)) &&
-        message.metadata?.pendingMentions?.some((mention) => mention.status === "pending") && mayClose(message))
+      .filter((message) => message.role === "participant" && message.metadata?.pendingMentions?.some((mention) => mention.status === "pending") &&
+        ((!message.participantId || !memberIds.has(message.participantId)) ? mayClose(message) : archivedChat && closesHere(message)))
       .map((message) => message.id);
-    return memberGone.length || goneMentions.length
-      ? { due: [...plan.due, ...memberGone], memberGone, ...(goneMentions.length ? { goneMentions } : {}) }
+    // An archived chat: every waiting card of this device's members closes
+    // (the User's QA, 2026-11-29), as the archive closes their request cards.
+    const taken = new Set([...plan.due, ...memberGone]);
+    const archived = archivedChat
+      ? conversation.messages.filter((message) => message.role === "participant" && message.metadata?.pendingChoice?.status === "pending" &&
+        !taken.has(message.id) && closesHere(message)).map((message) => message.id)
+      : [];
+    return memberGone.length || goneMentions.length || archived.length
+      ? { due: [...plan.due, ...memberGone, ...archived], memberGone, ...(goneMentions.length ? { goneMentions } : {}), ...(archived.length ? { archived } : {}) }
       : plan;
   }
 
@@ -80,6 +89,12 @@ export class ChoiceExpiry {
     // again later, not at every turn meanwhile.
     const free = plan.due.some((messageId) => !this.choiceAnsweredHere(messageId));
     this.scheduleChoiceExpiry(conversation.id, free ? nowMs : nowMs + CHOICE_EXPIRY_RETRY_MS, { replace: free });
+  }
+
+  /** Its chat was archived (here or on another device): this device's
+   *  members' waiting cards close now. */
+  chatArchived(conversationId: string): void {
+    this.scheduleChoiceExpiry(conversationId, this.choiceExpiryNow(), { replace: true });
   }
 
   /** This device heard of an answer to this card (or applies one now). */
@@ -156,8 +171,9 @@ export class ChoiceExpiry {
   }
 
   /** Rejects, in place, the mention approvals members no longer in the chat
-   *  wait on (inside the chat's mutation; the caller saves): nobody is left
-   *  to continue with them. */
+   *  wait on, and this device's members' in an archived chat (inside the
+   *  chat's mutation; the caller saves): nobody is left to continue with
+   *  them, or nothing starts in the chat. */
   private rejectGoneMemberMentions(conversation: Conversation): boolean {
     const gone = new Set(this.choiceExpiryPlanFor(conversation).goneMentions ?? []);
     if (gone.size === 0) return false;
@@ -166,7 +182,7 @@ export class ChoiceExpiry {
       message.metadata = { ...message.metadata, pendingMentions: message.metadata.pendingMentions.map((mention) =>
         mention.status === "pending" ? { ...mention, status: "rejected" as const } : mention) };
     }
-    void this.deps.debugLogs.write("chat.mentions.member-gone", { conversationId: conversation.id, count: gone.size });
+    void this.deps.debugLogs.write(conversation.metadata.archived === true ? "chat.mentions.archived" : "chat.mentions.member-gone", { conversationId: conversation.id, count: gone.size });
     return true;
   }
 
@@ -179,10 +195,13 @@ export class ChoiceExpiry {
     let nextAtMs: number | undefined;
     const due = new Set<string>();
     const memberGone = new Set(plan.memberGone ?? []);
+    const archived = new Set(plan.archived ?? []);
     for (const messageId of plan.due) {
       const message = conversation.messages.find((item) => item.id === messageId);
       if (!message) continue;
-      // Its member left the chat: an answer has nobody to go to either.
+      // Its member left the chat: an answer has nobody to go to either. (One
+      // the archive closes is left to an answer she gave, as any expiry:
+      // applied, it is refused with why while the chat is archived.)
       if (memberGone.has(messageId)) {
         due.add(messageId);
         continue;
@@ -202,10 +221,11 @@ export class ChoiceExpiry {
       if (!due.has(message.id) || choice?.status !== "pending") continue;
       message.metadata = { ...message.metadata, pendingChoice: memberGone.has(message.id)
         ? choiceClosedForGoneMember(choice, now)
-        : { ...choice, status: "cancelled", cancelledAt: now, expiredAt: now } };
+        : archived.has(message.id) ? choiceClosedForArchive(choice, now)
+          : { ...choice, status: "cancelled", cancelledAt: now, expiredAt: now } };
     }
     void this.deps.debugLogs.write("chat.choice.expired", { conversationId: conversation.id, messageIds: [...due].slice(0, 20), count: due.size,
-      memberGone: [...due].filter((messageId) => memberGone.has(messageId)).length });
+      memberGone: [...due].filter((messageId) => memberGone.has(messageId)).length, archived: [...due].filter((messageId) => archived.has(messageId)).length });
     return true;
   }
 
@@ -231,7 +251,7 @@ export class ChoiceExpiry {
         void this.deps.debugLogs.write("chat.choice.reopen-member-gone", { conversationId, messageId });
         return;
       }
-      const { expiredAt: _expiredAt, cancelledAt: _cancelledAt, ...waiting } = choice;
+      const { expiredAt: _expiredAt, cancelledAt: _cancelledAt, archivedAt: _archivedAt, ...waiting } = choice;
       message.metadata = { ...message.metadata, pendingChoice: { ...waiting, status: "pending" } };
       // Raised as it was; the server holds her answer to it.
       this.chat.serverCards.book.noteState(cardId, conversationId, "pending", undefined, { reopen: true });

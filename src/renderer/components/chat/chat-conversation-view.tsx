@@ -21,6 +21,7 @@ import { MentionDirectoryContext } from "../content/participant-hover-card";
 import { RunStatusLine } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
+import { ChatMemberWaitLabelsContext } from "./chat-roster-status";
 import { ChatComposer } from "./chat-composer";
 import { ChatSessionsPresentationContext, renderComposerMemberMark } from "./chat-member-mark";
 import {
@@ -125,6 +126,9 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     return participant && !activeRunSummary.runIdsByParticipantId.get(participantId)?.length
       ? [{ participant, runIds: [] as string[], status: "pending" as const, statusLabel: stopping ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(wait), stopping }] : [];
   }), [activeRunSummary, participantsById, ownRequestWaits, waitingStops.stopping]);
+  // Their state in words wherever it is said (its messages' and the roster's
+  // status): the wait, not "Idle".
+  const memberWaitLabels = useMemo(() => new Map(waitingTaskRows.map((row) => [row.participant.id, row.statusLabel] as const)), [waitingTaskRows]);
   const viewMode = useChatViewMode({
     conversation: props.conversation,
     onSaved: props.onChatViewSaved,
@@ -467,6 +471,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
 
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
+    <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
     <MentionDirectoryContext.Provider value={mentionDirectory}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}>
       <ArtifactsContext.Provider value={artifacts.context}>
@@ -603,6 +608,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </ArtifactsContext.Provider>
     </MessageLinkContext.Provider>
     </MentionDirectoryContext.Provider>
+    </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>
   );
 }

@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ChatParticipant } from "../../../shared/types";
 import { ChatActiveRunPopover, ChatActiveRunRow } from "./chat-active-run-popover";
 import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
+import { ChatMemberWaitLabelsContext, RosterStatusIndicator } from "./chat-roster-status";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -179,3 +180,25 @@ test("a Stop of a waiting task that failed says why and brings back that member'
 function renderRows(rows: React.ReactNode): ReactTestRenderer {
   return create(<TooltipProvider>{rows}</TooltipProvider>);
 }
+
+// The classic view's header of a member's message, and its roster row, said
+// "Idle" while its task waited on a request it made (the User's QA,
+// 2026-11-29): they say whom it waits for, as the composer's list does.
+test("a member idle by its runs but waiting in its task reads the wait wherever its state is said", () => {
+  const status = (labels: ReadonlyMap<string, string>, roster: "idle" | "running") => {
+    const renderer = create(
+      <ChatMemberWaitLabelsContext.Provider value={labels}>
+        <RosterStatusIndicator status={roster} participantId="participant-1" />
+      </ChatMemberWaitLabelsContext.Provider>
+    );
+    const text = JSON.stringify(renderer.toJSON());
+    renderer.unmount();
+    return text;
+  };
+  const waiting = new Map([["participant-1", "Waiting for @beta"]]);
+  assert.match(status(waiting, "idle"), /Waiting for @beta/);
+  assert.match(status(waiting, "idle"), /is-pending/);
+  assert.doesNotMatch(status(waiting, "idle"), /Idle/);
+  assert.match(status(new Map(), "idle"), /Idle/, "no wait: idle");
+  assert.match(status(waiting, "running"), /Running/, "a turn it runs meanwhile is what it does");
+});

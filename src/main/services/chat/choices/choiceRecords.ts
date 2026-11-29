@@ -215,7 +215,7 @@ export function updatePendingChoiceSelection(
     return;
   }
   // Answered after it expired (the answer crossed the expiry): answered.
-  const { expiredAt: _expiredAt, cancelledAt: _cancelledAt, ...waiting } = choice;
+  const { expiredAt: _expiredAt, cancelledAt: _cancelledAt, archivedAt: _archivedAt, ...waiting } = choice;
   sourceMessage.metadata = {
     ...sourceMessage.metadata,
     pendingChoice: {

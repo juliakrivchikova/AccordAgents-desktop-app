@@ -2,7 +2,7 @@ import { refreshChatListSoon } from "../activity/activityData.js";
 import { createEventId, nowIso, recordRelayDebug } from "../base/bytes.js";
 import { storeControlCards } from "../cards/controlCardStore.js";
 import { render } from "../chat/render.js";
-import { markConversationsUnread, markConversationViewed } from "../chats/chatStore.js";
+import { markConversationsUnread, markConversationViewed, noteChatArchived } from "../chats/chatStore.js";
 import { openChatState, selectedConversationId } from "../chats/openChat.js";
 import { timelineAttachmentsFromEvent } from "../media/attachments.js";
 import { isSupersededPendingEvent, rememberTerminalRun } from "../store/terminalRuns.js";
@@ -203,6 +203,11 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
   // phone's own answer, and a card it closes, put an unread dot and a
   // number on the icon for a chat nothing was said in.
   if (Array.isArray(payload.cards) && storeControlCards(conversationId, payload.cards)) {
+    stored += 1;
+  }
+  // A page says whether its chat is archived (it left the list; the open
+  // chat keeps its row and says "Archived").
+  if (payload.page && typeof payload.page === "object" && noteChatArchived(conversationId, payload.archived === true)) {
     stored += 1;
   }
   for (const event of payload.events) {
