@@ -19,7 +19,7 @@ export class CliImportService {
   constructor(deps: CliImportDependencies) {
     const env = deps.env ?? (() => commandEnvironment());
     this.readers = {
-      "claude-code": new ClaudeThreads(env, deps.appDataDir ?? defaultAppDataDir()),
+      "claude-code": new ClaudeThreads(env, deps.appDataDir ?? defaultAppDataDir(), deps.localAppDataDir),
       "codex-cli": new CodexThreads({ codexExecutable: deps.codexExecutable, env }),
       "gemini-cli": new AgyThreads({ sqliteExecutable: deps.sqliteExecutable, homeDir: deps.homeDir ?? homedir() }),
       // Grok Build's own threads are not offered for import yet.

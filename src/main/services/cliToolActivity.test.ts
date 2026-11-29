@@ -130,6 +130,12 @@ test("Codex commands read as its TUI: Running, then Ran; reading and searching a
   assert.equal(codexCommandActivity("sleep 5; echo one", undefined, true).label, "Ran sleep 5; echo one");
   assert.equal(codexCommandActivity("/bin/zsh -lc 'git status --short'", undefined, true).label, "Ran git status --short");
   assert.equal(codexDisplayCommand("bash -lc 'echo '\\''hi'\\'''"), "echo 'hi'");
+  // Codex 0.147 on Windows (2026-11-29) sends its commands this way; its own
+  // commandActions name the script inside the wrapper.
+  assert.equal(codexCommandActivity("\"C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe\" -Command 'git ls-remote https://github.com/octocat/Hello-World HEAD'", undefined, true).label,
+    "Ran git ls-remote https://github.com/octocat/Hello-World HEAD");
+  assert.equal(codexDisplayCommand("\"C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe\" -Command \"Set-Content -LiteralPath 'C:\\\\Users\\\\qa\\\\out.txt' -Value 'hello'\""),
+    "Set-Content -LiteralPath 'C:\\Users\\qa\\out.txt' -Value 'hello'");
   assert.equal(codexCommandActivity("cat a.ts", [{ type: "read", command: "cat a.ts", name: "a.ts", path: "/x/a.ts" }], true).label, "Read a.ts");
   assert.equal(codexCommandActivity("rg TODO", [{ type: "search", command: "rg TODO", query: "TODO", path: null }], false).label, "Search TODO");
   assert.equal(codexCommandActivity("rg --files -g '*.md'", [{ type: "listFiles", command: "rg --files -g '*.md'", path: null }], true).label, "List rg --files -g '*.md'");

@@ -23,6 +23,7 @@ import { SettingsService } from "../services/settings";
 import { StorageService } from "../services/storage";
 import { ChatSearchService } from "../services/chatSearch";
 import { CliImportService } from "../services/cliImport";
+import { defaultLocalAppDataDir } from "../services/cliImport/claudeAppSessions";
 import { resolveSqliteExecutable } from "../services/sqliteCli";
 import { PluginService } from "../services/plugins";
 import { UserSkillsService } from "../services/userSkills";
@@ -74,7 +75,8 @@ export function createCoreServices(desktopApp: DesktopApp): void {
     },
     sqliteExecutable: desktopApp.sqliteExecutable,
     env: () => commandEnvironment(),
-    appDataDir: app.getPath("appData")
+    appDataDir: app.getPath("appData"),
+    localAppDataDir: defaultLocalAppDataDir()
   });
 
   // The terminal panel: shells run in their own utility process, so heavy output

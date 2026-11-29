@@ -74,12 +74,14 @@ async function writeTranscript(configDir: string, id: string, cwd: string): Prom
   return file;
 }
 
-test("Claude Code: the sessions the Claude app lists, mapped from its records", async (t) => {
+for (const packaged of [false, true]) test(`Claude Code: the sessions the Claude app lists, mapped from its records${packaged ? " (packaged Windows app)" : ""}`, async (t) => {
   const scratch = await mkdtemp(path.join(tmpdir(), "aa-claude-app-list-"));
   t.after(() => rm(scratch, { recursive: true, force: true }));
   const configDir = path.join(scratch, "claude");
   const appDataDir = path.join(scratch, "app-data");
-  const records = path.join(appDataDir, "Claude", "claude-code-sessions", randomUUID(), randomUUID());
+  const localAppDataDir = path.join(scratch, "local-app-data");
+  const records = path.join(packaged ? path.join(localAppDataDir, "Claude-Data", "claude_pzs8sxrjxfjjc") : path.join(appDataDir, "Claude"),
+    "claude-code-sessions", randomUUID(), randomUUID());
   await mkdir(records, { recursive: true });
   await writeFile(path.join(records, "account-plugins-sent.json"), "{}");
   for (const row of rows) {
@@ -91,7 +93,7 @@ test("Claude Code: the sessions the Claude app lists, mapped from its records", 
       await utimes(older, new Date(at(0)), new Date(at(0)));
     }
   }
-  const threads = await new ClaudeThreads(() => ({ CLAUDE_CONFIG_DIR: configDir }), appDataDir).list();
+  const threads = await new ClaudeThreads(() => ({ CLAUDE_CONFIG_DIR: configDir }), appDataDir, localAppDataDir).list();
   const byId = new Map(threads.map((thread) => [thread.sessionId, thread]));
   for (const row of rows) {
     const expected = row.listed ? { kind: "claude-code", sessionId: row.record.cliSessionId, ...row.listed } : undefined;

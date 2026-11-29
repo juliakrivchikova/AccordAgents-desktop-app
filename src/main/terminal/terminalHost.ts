@@ -15,7 +15,7 @@ import {
   type TerminalHostToMainMessage
 } from "./terminalHostCore";
 import { ensureSpawnHelperExecutable } from "./spawnHelper";
-import { readForegroundGroup } from "./foregroundGroup";
+import { readForegroundGroup, readWindowsForegroundChild } from "./foregroundGroup";
 
 ensureSpawnHelperExecutable();
 
@@ -31,7 +31,7 @@ const core = new TerminalHostCore(
     encoding: "utf8"
   }),
   (message: TerminalHostToMainMessage) => parentPort.postMessage(message),
-  process.platform === "win32" ? undefined : readForegroundGroup
+  process.platform === "win32" ? readWindowsForegroundChild : readForegroundGroup
 );
 
 function windowPort(windowKey: string, port: MessagePortMain): HostWindowPort {

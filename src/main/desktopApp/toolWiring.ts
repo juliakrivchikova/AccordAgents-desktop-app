@@ -6,7 +6,7 @@ import { quitStep } from "../terminal/quitConfirmation";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
 import type { MemoryOwnerListValue, MemorySettingsListRequest, MemorySettingsListResult } from "../../shared/memory";
 import { MachineApprovalExecutor } from "../services/machineApprovalExecutor";
-import { readPosixProcessTableAsync } from "../services/processTermination";
+import { readOwnProcessIdentity } from "../services/processTermination";
 import { MachineChoiceExecutor, MachineMentionExecutor } from "../services/chatActionNativeClaims";
 import type { ChatCardAppliers } from "../services/chatCards";
 import { AvatarStudioService } from "../services/avatarStudio";
@@ -89,7 +89,7 @@ export async function listMemoryNotesForSettings(desktopApp: DesktopApp, request
  *  for every native admission this runtime takes. */
 function localRuntimeIdentity(desktopApp: DesktopApp): Promise<{ runtimeId: string; pid: number; startedAt: string }> {
   const pending = desktopApp.runtimeIdentity ??= (async () => {
-    const processIdentity = (await readPosixProcessTableAsync())?.get(process.pid);
+    const processIdentity = await readOwnProcessIdentity();
     if (!processIdentity) throw new Error("This runtime's process identity could not be verified.");
     return { runtimeId: randomUUID(), pid: processIdentity.pid, startedAt: processIdentity.startedAt };
   })();

@@ -3,7 +3,7 @@ import { open, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseJsonRecord } from "../cliAgents/runs/records";
 import { claudeProjectsDir, findClaudeTranscript } from "../memberSessionFiles";
-import { claudeAppSessions, type ClaudeAppSession } from "./claudeAppSessions";
+import { claudeAppSessionFolders, claudeAppSessions, type ClaudeAppSession } from "./claudeAppSessions";
 import { afterLeadingBlocks, fileLines, isoTime, leadingBlockName, oneLine } from "./text";
 import type { CliImportHistory, CliImportHistoryEntry, CliThreadFound, CliThreadReader } from "./types";
 
@@ -28,10 +28,10 @@ export class ClaudeThreads implements CliThreadReader {
    *  folder there, and her title is the app's). */
   private readonly appPlaces = new Map<string, { folder: string; title: string }>();
 
-  constructor(private readonly env: () => NodeJS.ProcessEnv, private readonly appDataDir: string) {}
+  constructor(private readonly env: () => NodeJS.ProcessEnv, private readonly appDataDir: string, private readonly localAppDataDir?: string) {}
 
   async list(): Promise<CliThreadFound[]> {
-    const sessions = await claudeAppSessions(this.appDataDir);
+    const sessions = await claudeAppSessions(await claudeAppSessionFolders(this.appDataDir, this.localAppDataDir));
     const wanted = new Set(sessions.map((session) => session.cliSessionId));
     const transcripts = new Map<string, string[]>();
     for (const file of await sessionFiles(claudeProjectsDir(this.env()))) {
