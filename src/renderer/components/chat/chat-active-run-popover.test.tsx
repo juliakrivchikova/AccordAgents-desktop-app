@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { create, type ReactTestRenderer } from "react-test-renderer";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ChatParticipant } from "../../../shared/types";
-import { ChatActiveRunRow } from "./chat-active-run-popover";
+import { ChatActiveRunPopover, ChatActiveRunRow } from "./chat-active-run-popover";
+import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -81,6 +82,91 @@ test("active-run stop is isolated from participant navigation", () => {
   assert.deepEqual(selectedParticipantIds, []);
   assert.equal(identity.findAll((node) => node.props["data-testid"] === "composer-active-run-row-stop").length, 0);
   renderer.unmount();
+});
+
+test("a waiting member whose Stop is on its way says so and has no Stop again", () => {
+  const stopped: string[] = [];
+  const row = (stopping: boolean) => (
+    <ChatActiveRunRow
+      participant={PARTICIPANTS[0]}
+      runIds={[]}
+      status="pending"
+      statusLabel={stopping ? WAITING_TASK_STOPPING_LABEL : "Waiting for @beta"}
+      stopping={stopping}
+      renderParticipantAvatar={() => <span>avatar</span>}
+      participantRoleLabel={() => "Software Engineer"}
+      onStopWaiting={(participantId) => stopped.push(participantId)}
+    />
+  );
+  const stops = (renderer: ReactTestRenderer) => renderer.root.findAll((node) => node.type === "button" && node.props["data-testid"] === "composer-active-run-row-stop");
+  const waiting = renderRows(row(false));
+  stops(waiting)[0]!.props.onClick({ defaultPrevented: false });
+  assert.deepEqual(stopped, ["participant-1"]);
+  waiting.unmount();
+  const stopping = renderRows(row(true));
+  assert.equal(stops(stopping).length, 0);
+  assert.match(JSON.stringify(stopping.toJSON()), /Stopping…/);
+  stopping.unmount();
+});
+
+test("the pill names the waiting members beside the active runs", () => {
+  const label = (activeRunCount: number, waitingTaskCount: number) => {
+    const renderer = renderRows(
+      <ChatActiveRunPopover activeRunCount={activeRunCount} waitingTaskCount={waitingTaskCount} activeRunParticipantRows={[]}
+        renderParticipantAvatar={() => null} participantRoleLabel={() => ""} onStopAllRuns={() => undefined} />
+    );
+    const text = renderer.root.find((node) => node.type === "button" && node.props.className === "composer-active-run-info").props["aria-label"] as string;
+    renderer.unmount();
+    return text;
+  };
+  assert.equal(label(2, 1), "2 active runs, 1 waiting. Show running members.");
+  assert.equal(label(0, 2), "2 waiting. Show running members.");
+  assert.equal(label(1, 0), "1 active run. Show running members.");
+});
+
+test("a Stop of a waiting task that failed says why and brings back that member's Stop only; one taken says Stopping… until its wait is gone", async () => {
+  const errors: string[] = [];
+  const calls: Array<{ participantId?: string; requestMessageId?: string }> = [];
+  const failing = new Set(["participant-1"]);
+  (globalThis.window as unknown as { consensus: unknown }).consensus = {
+    stopWaitingTask: async (request: { participantId?: string; requestMessageId?: string }) => {
+      calls.push(request);
+      if (request.participantId && failing.has(request.participantId)) {
+        throw new Error("Error invoking remote method 'chat:stop-waiting-task': Error: This task was given on another device, and the server cannot be reached to stop it.");
+      }
+    }
+  };
+  let hook: ReturnType<typeof useWaitingTaskStops> | undefined;
+  const Probe = (props: { waits: Array<[string, string]> }) => {
+    hook = useWaitingTaskStops("conversation-1", new Map(props.waits.map(([participantId, requestMessageId]) => [participantId, { requestMessageId }])), (message) => errors.push(message));
+    return null;
+  };
+  let renderer: ReactTestRenderer | undefined;
+  await act(async () => { renderer = create(<Probe waits={[["participant-1", "task-a"], ["participant-2", "task-b"]]} />); });
+
+  // A member's line: its task alone.
+  await act(async () => { hook!.stop({ participantId: "participant-1", requestMessageId: "task-a" }); });
+  assert.deepEqual(calls.at(-1), { conversationId: "conversation-1", participantId: "participant-1", requestMessageId: "task-a" });
+  assert.deepEqual(errors, ["This task was given on another device, and the server cannot be reached to stop it."]);
+  assert.equal(hook!.stopping.has("participant-1"), false, "its Stop is back");
+
+  // Stop all: member by member; the one that failed gets its Stop back, the other keeps Stopping….
+  calls.length = 0;
+  await act(async () => { hook!.stop({}); });
+  assert.deepEqual(calls, [{ conversationId: "conversation-1", participantId: "participant-1" }, { conversationId: "conversation-1", participantId: "participant-2" }]);
+  assert.deepEqual([...hook!.stopping], ["participant-2"]);
+  assert.equal(errors.at(-1), "1 of 2 waiting members could not be stopped: This task was given on another device, and the server cannot be reached to stop it.");
+
+  // Its task ended, but it still waits in another: that one has its own Stop.
+  await act(async () => { renderer!.update(<Probe waits={[["participant-1", "task-a"], ["participant-2", "task-c"]]} />); });
+  assert.equal(hook!.stopping.has("participant-2"), false, "not stuck on Stopping…");
+  failing.clear();
+  await act(async () => { hook!.stop({ participantId: "participant-2" }); });
+  assert.deepEqual([...hook!.stopping], ["participant-2"]);
+  await act(async () => { renderer!.update(<Probe waits={[["participant-1", "task-a"]]} />); });
+  assert.deepEqual([...hook!.stopping], [], "a wait gone forgets its Stop");
+  assert.equal(errors.length, 2);
+  renderer!.unmount();
 });
 
 function renderRows(rows: React.ReactNode): ReactTestRenderer {

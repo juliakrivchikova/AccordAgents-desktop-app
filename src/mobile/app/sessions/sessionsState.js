@@ -311,6 +311,19 @@ function refreshTaskStates(messages, rows, statusById) {
   return replies;
 }
 
+/** The members whose turn is over while their task waits on requests they
+ *  made, read from the rows a chat draws the classic way (its members
+ *  sheet: "Waiting for @y", with Stop, as on the computer); the sessions
+ *  view keeps its own (sessionsStateFor). Tasks read as sessionsStateFor
+ *  reads them. */
+export function ownRequestWaitsOfRows(rows) {
+  const shared = sessionsRules();
+  if (!shared || typeof shared.sessionsMembersWaitingOnOwnRequests !== "function") return new Map();
+  const messages = rows.map(sessionsMessageOf);
+  refreshTaskStates(messages, rows, new Map());
+  return shared.sessionsMembersWaitingOnOwnRequests(messages);
+}
+
 /** The open chat's sessions view, worked out once per drawing from the
  *  rows it draws; undefined when the chat is shown the classic way. */
 export function sessionsStateFor(conversationId, chat, rows) {

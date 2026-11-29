@@ -144,7 +144,9 @@ function mergeStoredChatMessageMetadata(
     !storedMetadata?.serverRejected &&
     !storedMetadata?.serverCard &&
     !storedMetadata?.urgentAlert &&
-    !storedMetadata?.selfCompaction
+    !storedMetadata?.selfCompaction &&
+    !storedMetadata?.requestAnswer &&
+    !storedMetadata?.followUpWake
   ) {
     return undefined;
   }
@@ -161,6 +163,13 @@ function mergeStoredChatMessageMetadata(
   if (!merged.serverRejected && storedMetadata?.serverRejected) merged.serverRejected = storedMetadata.serverRejected;
   const selfCompaction = furthestSelfCompactionMark(storedMetadata?.selfCompaction, currentMetadata?.selfCompaction);
   if (selfCompaction) merged.selfCompaction = { ...selfCompaction };
+  // A reply's mark for the request it answers, and a follow-up's wake that
+  // did not run, are written once and never taken back (requestAnswers): an
+  // older copy without them keeps them.
+  if (!merged.requestAnswer && storedMetadata?.requestAnswer) merged.requestAnswer = cloneJsonValue(storedMetadata.requestAnswer);
+  if (storedMetadata?.followUpWake && (!merged.followUpWake || (storedMetadata.followUpWake.notRun && !merged.followUpWake.notRun))) {
+    merged.followUpWake = { ...storedMetadata.followUpWake };
+  }
   const serverTurns = furthestTurnMarks(storedMetadata?.serverTurns, currentMetadata?.serverTurns);
   if (serverTurns) merged.serverTurns = cloneJsonValue(serverTurns);
   // An answer elsewhere to a machine member's card, as the feed last said

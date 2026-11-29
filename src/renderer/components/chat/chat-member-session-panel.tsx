@@ -37,7 +37,7 @@ export interface ChatSessionMember {
 /** Its task's title on one line; its CLI, model and effort and a state other
  *  than running, in words, are in the card hovering the title shows, as a
  *  members panel row's card (the User, 2026-11-27). */
-const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus }): JSX.Element => (
+const SessionHeadTitle = (props: { title: string; detail: string; status: SessionsWorkStatus; statusLabel?: string }): JSX.Element => (
   <HoverCard.Root openDelay={500} closeDelay={60}>
     <HoverCard.Trigger asChild>
       {/* Focusable, so the keyboard opens its card too. */}
@@ -51,7 +51,7 @@ const SessionHeadTitle = (props: { title: string; detail: string; status: Sessio
         <span className="chat-agent-card-title">{props.title}</span>
         {props.detail && <span className="chat-agent-card-line">{props.detail}</span>}
         {props.status !== "idle" && props.status !== "running" && (
-          <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{SESSIONS_WORK_STATUS_LABELS[props.status]}</span></span>
+          <span className="chat-agent-card-line"><span className={`chat-agent-card-status is-${props.status}`}>{props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}</span></span>
         )}
       </HoverCard.Content>
     </HoverCard.Portal>
@@ -80,6 +80,9 @@ export function ChatMemberSessionPanel(props: {
   focus?: { messageId: string; nonce: number };
   mainSessionId: string;
   status: SessionsWorkStatus;
+  /** Said in place of its state's name: "Stopping…" once the User stopped
+   *  its waiting task, until the wait is gone. */
+  statusLabel?: string;
   runIds: readonly string[];
   messages: readonly ChatMessage[];
   messageProps: (message: ChatMessage) => ChatMessageItemProps;
@@ -191,13 +194,13 @@ export function ChatMemberSessionPanel(props: {
         <div>
           <IconButton icon={ArrowLeftIcon} label="Back" tooltip="Back" data-testid="chat-member-session-back" onClick={props.onBack} />
           {member.kind && <ChatProviderMark member={{ kind: member.kind, hostLabel: member.hostLabel }} />}
-          <SessionHeadTitle title={props.title} detail={props.detail} status={props.status} />
+          <SessionHeadTitle title={props.title} detail={props.detail} status={props.status} statusLabel={props.statusLabel} />
           {/* No "Running" or its time here (the User, 2026-11-26): that it works
               shows in the composer's Stop. Any other state by its dot alone, as
               its members panel row shows it; its card and accessible name say
               it in words. */}
           {props.status !== "idle" && props.status !== "running" && (
-            <span className={`chat-work-status is-${props.status}`} data-work-status={props.status} role="img" aria-label={SESSIONS_WORK_STATUS_LABELS[props.status]}>
+            <span className={`chat-work-status is-${props.status}`} data-work-status={props.status} role="img" aria-label={props.statusLabel ?? SESSIONS_WORK_STATUS_LABELS[props.status]}>
               <span className="chat-work-status-dot" aria-hidden="true" />
             </span>
           )}

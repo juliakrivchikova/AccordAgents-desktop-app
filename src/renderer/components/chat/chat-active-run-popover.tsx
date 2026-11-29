@@ -15,6 +15,8 @@ export interface ChatActiveRunParticipantRow {
   status: ChatParticipantRosterStatus;
   /** A member with no run waiting on its own requests: whom it waits for. */
   statusLabel?: string;
+  /** Its waiting task's Stop is on its way: no Stop again. */
+  stopping?: boolean;
 }
 
 export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
@@ -29,7 +31,7 @@ export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
   const waits = props.runIds.length === 0;
   const participantRunLabel = waits ? "waiting task" : `${props.runIds.length} active ${props.runIds.length === 1 ? "run" : "runs"}`;
   const stop = waits
-    ? props.onStopWaiting && (() => props.onStopWaiting?.(props.participant.id))
+    ? props.onStopWaiting && !props.stopping && (() => props.onStopWaiting?.(props.participant.id))
     : props.onStopParticipantRuns && (() => props.onStopParticipantRuns?.(props.runIds));
   const identity = (
     <>
@@ -87,9 +89,9 @@ export function ChatActiveRunPopover(props: {
   onJumpToParticipantLastMessage?: (participantId: string) => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
-  const activeRunLabel = props.activeRunCount > 0 || !props.waitingTaskCount
-    ? `${props.activeRunCount} active ${props.activeRunCount === 1 ? "run" : "runs"}`
-    : `${props.waitingTaskCount} waiting`;
+  const runs = `${props.activeRunCount} active ${props.activeRunCount === 1 ? "run" : "runs"}`;
+  const waiting = props.waitingTaskCount ? `${props.waitingTaskCount} waiting` : undefined;
+  const activeRunLabel = props.activeRunCount > 0 && waiting ? `${runs}, ${waiting}` : waiting ?? runs;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <div className="composer-active-run" data-testid="composer-active-run-pill">

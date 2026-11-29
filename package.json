@@ -17,7 +17,7 @@
     "build:machine": "npm run build:main && node scripts/build-machine-bundle.mjs",
     "build:renderer-tests": "tsc --noEmit -p tsconfig.renderer-tests.json && node scripts/build-renderer-component-tests.mjs",
     "assets:windows-icon": "node scripts/build-windows-icon.mjs",
-    "test:active-run-popover": "node scripts/build-new-chat-screen-test.mjs && node --test dist/renderer-tests-new-chat/chat-active-run-popover.test.mjs",
+    "test:active-run-popover": "node scripts/build-new-chat-screen-test.mjs && node --test --test-force-exit dist/renderer-tests-new-chat/chat-active-run-popover.test.mjs",
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on tcp:5173 && npm run build:main && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
     "package": "npm run build && electron-forge package",
     "make": "npm run build && electron-forge make",

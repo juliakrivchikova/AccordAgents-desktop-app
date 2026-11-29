@@ -6,8 +6,8 @@ import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import { participantRequestBatchRequesterDepth } from "./requestRecords";
 import {
-  ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, type QuestionCloseReason, requestAnswerFor, servedRequestId, settleWaitingItems,
-  stopWaitingItem, waitingItems
+  ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, followUpsNotWoken, type QuestionCloseReason, requestAnswerFor, servedRequestId,
+  settleWaitingItems, stopWaitingItem, waitingItems
 } from "./requestAnswers";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -36,6 +36,11 @@ export class RequestSettling {
   /** Runs here that made a request with a resume of their own (a Stop of
    *  one closes those requests, stopQuestionsOfRun). */
   private readonly askingRuns = new Set<string>();
+  /** Follow-ups whose requester this run of the app woke, or tried to: once
+   *  each (a later start wakes one a quit or a crash cut, followUpsNotWoken).
+   *  Not trimmed: follow-ups are few, and one forgotten while its line's turn
+   *  waits would be woken twice. */
+  private readonly wakingFollowUps = new Set<string>();
 
   constructor(
     private readonly chat: Pick<
@@ -57,7 +62,8 @@ export class RequestSettling {
     const writtenHere = this.writtenHere(probe);
     const waiting = waitingItems(probe).filter((item) => writtenHere(probe.messages.find((message) => message.id === item.requestMessageId)!)).length;
     if (waiting > 0) this.waitingCounts.set(conversation.id, waiting); else this.waitingCounts.delete(conversation.id);
-    if (settleWaitingItems(probe, writtenHere).changed || closeEndedQuestions(probe, writtenHere).length > 0) this.schedule(conversation.id);
+    const toWake = followUpsNotWoken(probe, writtenHere).some((followUp) => !this.wakingFollowUps.has(followUp.replyMessageId));
+    if (toWake || settleWaitingItems(probe, writtenHere).changed || closeEndedQuestions(probe, writtenHere).length > 0) this.schedule(conversation.id);
   }
 
   /** A chat deleted (here or on another device): nothing of it waits. */
@@ -93,24 +99,36 @@ export class RequestSettling {
   private async settle(conversationId: string): Promise<void> {
     let ended: string[] = [];
     let followUps: FollowUp[] = [];
+    let wakes: FollowUp[] = [];
     let closed: Array<{ requestMessageId: string; reason: QuestionCloseReason }> = [];
-    await this.chat.store.withSavedConversation(conversationId, async (conversation) => {
-      if (!conversation || conversation.kind !== "chat") return;
-      const writtenHere = this.writtenHere(conversation);
-      const outcome = settleWaitingItems(conversation, writtenHere);
-      closed = closeEndedQuestions(conversation, writtenHere);
-      if (!outcome.changed && closed.length === 0) return;
-      ended = outcome.ended;
-      followUps = outcome.followUps;
-      conversation.updatedAt = new Date().toISOString();
-      await this.chat.store.saveConversation(conversation);
-    });
-    if (ended.length > 0 || closed.length > 0 || followUps.length > 0) {
-      void this.deps.debugLogs.write("chat.request-settling.settled", { conversationId, ended, closed, followUps: followUps.map((item) => item.replyMessageId) });
+    try {
+      await this.chat.store.withSavedConversation(conversationId, async (conversation) => {
+        if (!conversation || conversation.kind !== "chat") return;
+        const writtenHere = this.writtenHere(conversation);
+        const outcome = settleWaitingItems(conversation, writtenHere);
+        closed = closeEndedQuestions(conversation, writtenHere);
+        // The follow-ups recorded now, and any recorded before whose wake a
+        // quit or a crash cut: each wakes its requester once in this run.
+        wakes = followUpsNotWoken(conversation, writtenHere).filter((followUp) => !this.wakingFollowUps.has(followUp.replyMessageId));
+        for (const followUp of wakes) this.wakingFollowUps.add(followUp.replyMessageId);
+        if (!outcome.changed && closed.length === 0) return;
+        ended = outcome.ended;
+        followUps = outcome.followUps;
+        conversation.updatedAt = new Date().toISOString();
+        await this.chat.store.saveConversation(conversation);
+      });
+    } catch (error) {
+      // Not saved: the next save of the chat tries them again.
+      for (const followUp of wakes) this.wakingFollowUps.delete(followUp.replyMessageId);
+      throw error;
+    }
+    if (ended.length > 0 || closed.length > 0 || followUps.length > 0 || wakes.length > 0) {
+      void this.deps.debugLogs.write("chat.request-settling.settled", { conversationId, ended, closed, followUps: followUps.map((item) => item.replyMessageId),
+        wakes: wakes.map((item) => item.replyMessageId) });
     }
     if (ended.length > 0) this.chat.participantRequests.queueParticipantRequestAutoResumes(conversationId, ended);
     for (const question of closed) this.stopQuestionTargets(question.requestMessageId, question.reason);
-    for (const followUp of followUps) {
+    for (const followUp of wakes) {
       void this.resumeWithFollowUp(conversationId, followUp).catch((error) => {
         void this.deps.debugLogs.write("chat.request-settling.follow-up.error", { conversationId, ...followUp, message: error instanceof Error ? error.message : String(error) });
       });
@@ -138,7 +156,7 @@ export class RequestSettling {
    * in this run do not resume it and their targets stop.
    */
   async turnEnded(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage, runId: string, signal?: AbortSignal): Promise<void> {
-    await this.markRequestAnswer(conversation, participant, trigger, reply);
+    await this.markRequestAnswer(conversation, participant, trigger, reply, this.chat.appQuit.endsByQuit(runId));
     if (signal?.aborted && !this.chat.activeRuns.sentNowRunIds.has(runId) && !this.chat.appQuit.endsByQuit(runId)) {
       void this.stopQuestionsOfRun(conversation.id, runId, signal.reason === ARCHIVE_STOP).catch(() => undefined);
     } else {
@@ -149,12 +167,15 @@ export class RequestSettling {
   /** How the reply stands to the request its turn answers (requestAnswers),
    *  read on the chat as saved now: the requests the member made in this
    *  turn were saved on another copy. */
-  private async markRequestAnswer(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage): Promise<void> {
+  private async markRequestAnswer(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage, endedByQuit: boolean): Promise<void> {
     if (!servedRequestId(conversation, trigger, participant.id)) return;
     try {
       const stored = (await this.chat.store.readStoredChatStateForRefresh(conversation.id)).stored;
       const view = stored?.kind === "chat" ? stored : conversation;
-      const requestAnswer = requestAnswerFor(view, participant.id, trigger, reply);
+      const marked = requestAnswerFor(view, participant.id, trigger, reply);
+      // A turn the User's quit cut (markStoppedByQuit says "user-stopped"
+      // too) was interrupted, not stopped by her: its task says so.
+      const requestAnswer = marked?.state === "ended" && marked.reason === "stopped" && endedByQuit ? { ...marked, reason: "interrupted" as const } : marked;
       if (requestAnswer) reply.metadata = { ...reply.metadata, requestAnswer };
     } catch (error) {
       void this.deps.debugLogs.write("chat.request-answer.mark-failed", { conversationId: conversation.id, messageId: reply.id, message: error instanceof Error ? error.message : String(error) });
@@ -217,12 +238,18 @@ export class RequestSettling {
   }
 
   /** The User's Stop of a member that waits on its own requests: in one
-   *  task, every such task of the member, or (Stop all) of the chat. */
+   *  task, every such task of the member, or (Stop all) of the chat. Every
+   *  one is tried; those that could not be stopped are named after. */
   async stopWaitingTasks(request: { conversationId: string; requestMessageId?: string; participantId?: string }): Promise<void> {
     if (request.requestMessageId && request.participantId) return this.stopWaitingTask(request.conversationId, request.requestMessageId, request.participantId);
     const conversation = await this.chat.store.requireChat(request.conversationId);
-    await Promise.all(waitingItems(conversation).filter((item) => !request.participantId || item.participantId === request.participantId)
-      .map((item) => this.stopWaitingTask(request.conversationId, item.requestMessageId, item.participantId)));
+    const items = waitingItems(conversation).filter((item) => !request.participantId || item.participantId === request.participantId);
+    const results = await Promise.allSettled(items.map((item) => this.stopWaitingTask(request.conversationId, item.requestMessageId, item.participantId)));
+    const failed = results.flatMap((result) => result.status === "rejected" ? [result.reason instanceof Error ? result.reason.message : String(result.reason)] : []);
+    if (failed.length === 0) return;
+    if (items.length === 1) throw new Error(failed[0]);
+    const reasons = [...new Set(failed)].join(" ");
+    throw new Error(`${failed.length} of ${items.length} waiting tasks could not be stopped: ${reasons}`);
   }
 
   /** The chat was archived, here or on another device: this device's runs in
@@ -274,33 +301,45 @@ export class RequestSettling {
    * again (the User, 2026-11-28), whether it had waited in its call or not.
    */
   private async resumeWithFollowUp(conversationId: string, followUp: FollowUp): Promise<void> {
+    // Quitting: no line is written, so the next start wakes it.
     if (this.chat.appQuit.quitting) return;
     const conversation = await this.chat.store.requireChat(conversationId);
-    if (conversation.metadata.archived === true) return;
     const request = conversation.messages.find((message) => message.id === followUp.requestMessageId);
     const batch = request?.metadata?.participantRequest;
+    if (!request || !batch) return;
     const members = chatParticipants(conversation);
-    const requester = members.find((member) => member.id === batch?.requesterParticipantId);
+    const requester = members.find((member) => member.id === batch.requesterParticipantId);
     const target = members.find((member) => member.id === followUp.participantId);
-    if (!request || !batch || !requester || !this.chat.host.ownsParticipant(requester)) return;
+    // Nobody to wake here (the chat archived, its requester gone or moved):
+    // its line says so, so no later start (after an unarchive) wakes it.
+    const notRun = conversation.metadata.archived === true || !requester || !this.chat.host.ownsParticipant(requester);
     const runId = randomUUID();
-    const trigger = createChatMessage("system", [
-      `@${target?.handle ?? batch.items.find((item) => item.targetParticipantId === followUp.participantId)?.targetHandle ?? "member"} added to its answer to your request.`,
-      "Its follow-up is in the transcript above. Continue from it if it changes anything."
-    ].join("\n"), undefined, {
-      threadId: request.metadata?.threadId ?? request.id,
-      parentMessageId: request.id,
-      chatThreadRootId: participantRequestVisibleRootId(conversation.messages, request),
-      sourceMessageId: request.id
-    });
-    await this.chat.store.withChatMutation(conversation, async () => {
-      conversation.messages.push(trigger);
+    // Its line, written once and marked with the follow-up it wakes for: a
+    // line a quit or a crash left without its turn is taken again.
+    const trigger = await this.chat.store.withChatMutation(conversation, async () => {
+      const written = conversation.messages.find((message) => message.role === "system" && message.metadata?.followUpWake?.replyMessageId === followUp.replyMessageId);
+      if (written) return written;
+      const added = `@${target?.handle ?? batch.items.find((item) => item.targetParticipantId === followUp.participantId)?.targetHandle ?? "member"} added to its answer to your request.`;
+      const line = createChatMessage("system", notRun ? added : [added, "Its follow-up is in the transcript above. Continue from it if it changes anything."].join("\n"), undefined, {
+        threadId: request.metadata?.threadId ?? request.id,
+        parentMessageId: request.id,
+        chatThreadRootId: participantRequestVisibleRootId(conversation.messages, request),
+        sourceMessageId: request.id,
+        followUpWake: { requestMessageId: followUp.requestMessageId, replyMessageId: followUp.replyMessageId, ...(notRun ? { notRun: true as const } : {}) }
+      });
+      conversation.messages.push(line);
       conversation.updatedAt = new Date().toISOString();
       await this.chat.store.saveConversation(conversation);
+      return line;
     });
+    if (notRun || !requester) {
+      if (trigger.metadata?.followUpWake && !trigger.metadata.followUpWake.notRun) await this.markWakeNotRun(conversationId, trigger.id);
+      return;
+    }
+    let messages: ChatMessage[] = [];
     await this.chat.activeRuns.beginChatRun(conversation, runId, [requester.id]);
     try {
-      const messages = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, requester, trigger, runId, undefined, this.deps.onReviewProgress, {
+      messages = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, requester, trigger, runId, undefined, this.deps.onReviewProgress, {
         continuation: true,
         warnings: [],
         participantRequestDepth: participantRequestBatchRequesterDepth(batch),
@@ -318,6 +357,21 @@ export class RequestSettling {
       await this.chat.chatHistory.ensureHistoryFiles(conversation);
     } finally {
       await this.chat.activeRuns.endChatRun(conversation, runId);
+      // Ended here without running (a Stop before it began, the requester
+      // gone): its line says so, and no later start wakes it. A quit leaves
+      // it to the next start.
+      if (messages.length === 0 && !this.chat.appQuit.quitting && !this.chat.appQuit.endsByQuit(runId)) {
+        await this.markWakeNotRun(conversationId, trigger.id).catch(() => undefined);
+      }
     }
+  }
+
+  private async markWakeNotRun(conversationId: string, lineId: string): Promise<void> {
+    const latest = await this.chat.store.requireChat(conversationId);
+    await this.chat.store.saveChatChange(latest, () => {
+      const line = latest.messages.find((message) => message.id === lineId);
+      const wake = line?.metadata?.followUpWake;
+      if (line && wake) line.metadata = { ...line.metadata, followUpWake: { ...wake, notRun: true } };
+    });
   }
 }

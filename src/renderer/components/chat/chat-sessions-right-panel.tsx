@@ -31,6 +31,7 @@ import type { ChatRightPanelState } from "./use-chat-right-panel";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
 import { useMachineList } from "./use-cli-start-defaults";
 import { useMemberModelSummary, type MemberModelSummary } from "./use-member-model-summary";
+import { WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 
 type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
 
@@ -112,6 +113,11 @@ export function ChatSessionsRightPanel(props: {
   onLoadOlderMessages: () => void;
   onSendToMember: (request: ChatMemberSendRequest) => Promise<boolean>;
   onStopRuns?: (runIds: readonly string[]) => void;
+  /** The User's Stop of a member waiting on its own requests in a task: the
+   *  task ends as she stopped it, on the device that wrote it. */
+  onStopWaitingTask?: (participantId: string, requestMessageId: string) => void;
+  /** Members whose Stop of such a task is on its way. */
+  stoppingWaits?: ReadonlySet<string>;
   /** A member's … actions (Restart, Fork to new chat, Remove from chat) in
    *  its session's header. */
   renderMemberSettings?: (participantId: string) => ReactNode;
@@ -154,11 +160,6 @@ export function ChatSessionsRightPanel(props: {
     const task = sessions.tasksByMember.get(participantId);
     return task ? sessions.taskEntriesByMessageId.get(task.messageId)?.find((entry) => entry.item.targetParticipantId === participantId)?.line : undefined;
   };
-  // The User's Stop of a member waiting on its own requests in a task: the
-  // task ends as she stopped it, on the device that wrote it.
-  const stopWaitingTask = (participantId: string, requestMessageId: string): void => {
-    void window.consensus.stopWaitingTask({ conversationId: conversation.id, requestMessageId, participantId });
-  };
   const taskDurationMs = (row: { task?: SessionsMemberRow["task"] }): number | undefined =>
     row.task ? sessionsTaskDurationMs(row.task.item, sessions.messagesById) : undefined;
   if (panel?.kind === "accord") {
@@ -198,7 +199,8 @@ export function ChatSessionsRightPanel(props: {
         onOpenMember={rightPanel.openMember}
         onStopRuns={props.onStopRuns}
         ownRequestWaits={sessions.ownRequestWaits}
-        onStopWaitingTask={props.onStopRuns ? stopWaitingTask : undefined}
+        onStopWaitingTask={props.onStopWaitingTask}
+        stoppingWaits={props.stoppingWaits}
         onClose={rightPanel.close}
       />
     );
@@ -240,7 +242,9 @@ export function ChatSessionsRightPanel(props: {
       onDraftChange={(value) => rightPanel.setMemberDraft(memberId, value)}
       onSend={props.onSendToMember}
       onStopRuns={props.onStopRuns}
-      {...(ownWait && props.onStopRuns ? { onStopWaiting: () => stopWaitingTask(memberId, ownWait.requestMessageId) } : {})}
+      {...(ownWait && props.onStopWaitingTask && !props.stoppingWaits?.has(memberId)
+        ? { onStopWaiting: () => props.onStopWaitingTask?.(memberId, ownWait.requestMessageId) } : {})}
+      {...(ownWait && props.stoppingWaits?.has(memberId) ? { statusLabel: WAITING_TASK_STOPPING_LABEL } : {})}
       waiting={waiting}
       sendNow={composerSendNow(conversation.messages, memberId, messageContext.onSendNow)}
       onBack={rightPanel.openMembers}

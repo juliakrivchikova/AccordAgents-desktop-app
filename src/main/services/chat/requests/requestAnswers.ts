@@ -4,7 +4,7 @@ import type {
 import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
 import { chatParticipants } from "../members/identity";
 import { chatAppToolApprovals, isParticipantRequestApprovalRequest, upsertAppToolApproval } from "../approvals/approvalRecords";
-import { isOpenParticipantRequestStatus, rollupParticipantRequestStatus, updateParticipantRequestBatch } from "./requestRecords";
+import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, rollupParticipantRequestStatus, updateParticipantRequestBatch } from "./requestRecords";
 
 /**
  * A member's result for the request it answers (docs/main-session.md, "A
@@ -36,12 +36,16 @@ function messageById(conversation: Conversation, id: string | undefined): ChatMe
 }
 
 /** The request a turn's start leads back to: the request itself, or, through
- *  the lines that resumed or continued the member, the request it made. */
+ *  the lines that resumed or continued the member, the request it made.
+ *  None through a line that woke the member with a follow-up to a request it
+ *  made (followUpWake): its own task was answered already, and what it does
+ *  with the follow-up answers nothing (it does not climb to its requester,
+ *  and on to every requester above it). */
 function requestBehind(conversation: Conversation, trigger: ChatMessage | undefined): ChatMessage | undefined {
   let message = trigger;
   for (let hops = 0; message && hops < 8; hops += 1) {
     if (message.metadata?.participantRequest) return message;
-    if (message.role !== "system") return undefined;
+    if (message.role !== "system" || message.metadata?.followUpWake) return undefined;
     message = messageById(conversation, message.metadata?.sourceMessageId);
   }
   return undefined;
@@ -63,15 +67,18 @@ function resumesItsRequester(batch: ChatParticipantRequestBatch): boolean {
 }
 
 /** The requests a member made answering `servedId` that will resume it, but
- *  not the ones whose answers started this turn (the first of them, and the
- *  others of its turn that resume the member with it, delegationTurnGroup). */
+ *  not the ones whose answers started this turn: the first of them, and the
+ *  others of its turn that ended with it (they resume the member together,
+ *  delegationTurnGroup); one of that turn still open is still waited on. */
 export function openOwnQuestions(conversation: Conversation, participantId: string, servedId: string, trigger: ChatMessage | undefined): string[] {
   const resumed = requestBehind(conversation, trigger);
   const resumedBatch = resumed?.metadata?.participantRequest?.requesterParticipantId === participantId ? resumed.metadata.participantRequest : undefined;
   const resumedTurn = resumedBatch?.delegation?.turnId;
+  const resumedWith = (batch: ChatParticipantRequestBatch): boolean => batch.id === resumedBatch?.id ||
+    (Boolean(resumedTurn) && batch.delegation?.turnId === resumedTurn && !participantRequestHasUnfinishedItems(batch));
   return conversation.messages.filter((message) => {
     const batch = message.metadata?.participantRequest;
-    return Boolean(batch) && batch!.id !== resumedBatch?.id && !(resumedTurn && batch!.delegation?.turnId === resumedTurn) &&
+    return Boolean(batch) && !resumedWith(batch!) &&
       batch!.requesterParticipantId === participantId && batch!.servesRequestId === servedId && resumesItsRequester(batch!);
   }).map((message) => message.id);
 }
@@ -88,10 +95,35 @@ export function requestAnswerFor(conversation: Conversation, participantId: stri
   if (metadata?.selfCompaction && metadata.selfCompaction.state !== "ended") return undefined;
   if (reply.status === "error") return { requestMessageId, state: "ended", reason: "failed" };
   // A request answered inside its call (resumeRequester false) does not wait:
-  // its call returns this reply, and a later answer comes as a follow-up.
-  if (messageById(conversation, requestMessageId)?.metadata?.participantRequest?.resumeRequester !== true) return { requestMessageId, state: "final" };
+  // its call returns this reply, and a later answer comes as a follow-up. A
+  // record without the field waits, as the timeline and the phone read it.
+  if (messageById(conversation, requestMessageId)?.metadata?.participantRequest?.resumeRequester === false) return { requestMessageId, state: "final" };
   const waitingOn = openOwnQuestions(conversation, participantId, requestMessageId, trigger);
   return waitingOn.length > 0 ? { requestMessageId, state: "interim", waitingOn } : { requestMessageId, state: "final" };
+}
+
+/** What a request's item ends with when its member failed to go on after a
+ *  compaction of its own (SelfCompaction.settleSelfCompactedItem says the same). */
+export const NOT_GONE_ON_AFTER_COMPACTION = "It could not go on after its compaction.";
+
+/**
+ * The mark of a reply that ended for its member's own compaction, once
+ * nobody goes on from it (its compaction mark ended, or the turn it was to
+ * go on in never began): that reply is the member's answer, as a first
+ * turn's is (SelfCompaction.settleSelfCompactedItem). Written by the
+ * member's device, which writes those marks. None while it may still go on,
+ * nor for a reply already marked.
+ */
+export function requestAnswerNotContinued(conversation: Conversation, reply: ChatMessage): ChatRequestAnswer | undefined {
+  const mark = reply.metadata?.selfCompaction;
+  if (!mark || reply.metadata?.requestAnswer || reply.role !== "participant" || !reply.participantId || reply.status === "pending") return undefined;
+  if (mark.state !== "ended" && !(mark.state === "resumed" && mark.reason)) return undefined;
+  const trigger = messageById(conversation, reply.metadata?.sourceMessageId);
+  const requestMessageId = servedRequestId(conversation, trigger, reply.participantId);
+  if (!requestMessageId) return undefined;
+  if (mark.reason === "stopped" || mark.reason === "failed" || mark.reason === "interrupted") return { requestMessageId, state: "ended", reason: mark.reason };
+  const { selfCompaction: _ended, ...metadata } = reply.metadata!;
+  return requestAnswerFor(conversation, reply.participantId, trigger, { ...reply, metadata });
 }
 
 /** A reply its member wrote on its own after this one (a background command
@@ -135,6 +167,14 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
     answers.set(answer.requestMessageId, list);
   }
   if (answers.size === 0) return outcome;
+  // Where each message is, read once and only when an answer may be new: a
+  // chat with thousands of messages and answered requests is settled after
+  // every save (RequestSettling.chatSaved).
+  let positions: Map<string, number> | undefined;
+  const position = (id: string | undefined): number => {
+    positions ??= new Map(conversation.messages.map((message, index) => [message.id, index]));
+    return id === undefined ? -1 : positions.get(id) ?? -1;
+  };
   const members = new Set(chatParticipants(conversation).map((member) => member.id));
   const now = new Date().toISOString();
   for (const requestMessage of [...conversation.messages]) {
@@ -149,10 +189,12 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
       if (item.status === "answered" || item.status === "completed") {
         // Its follow-ups, and an answer it gave after the one the item holds
         // (to a request answered inside its call, or resumed once more).
-        const known = new Set([...(item.followUpReplyMessageIds ?? []), ...(item.earlierReplyMessageIds ?? [])]);
-        const answeredAt = conversation.messages.findIndex((message) => message.id === item.replyMessageId);
-        const fresh = own.filter((reply) => !known.has(reply.id) && (reply.metadata!.requestAnswer!.state === "follow-up" ||
-          (reply.metadata!.requestAnswer!.state === "final" && answeredAt >= 0 && conversation.messages.indexOf(reply) > answeredAt)));
+        const known = new Set([item.replyMessageId, ...(item.followUpReplyMessageIds ?? []), ...(item.earlierReplyMessageIds ?? [])]);
+        const unseen = own.filter((reply) => !known.has(reply.id));
+        if (unseen.length === 0) return item;
+        const answeredAt = position(item.replyMessageId);
+        const fresh = unseen.filter((reply) => reply.metadata!.requestAnswer!.state === "follow-up" ||
+          (reply.metadata!.requestAnswer!.state === "final" && answeredAt >= 0 && position(reply.id) > answeredAt));
         if (fresh.length === 0) return item;
         touched = true;
         for (const reply of fresh) outcome.followUps.push({ requestMessageId: requestMessage.id, participantId: item.targetParticipantId, replyMessageId: reply.id });
@@ -170,7 +212,12 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
         return { ...withReply, status, error };
       };
       if (answer.state === "final") return end("answered");
-      if (answer.state === "ended") return answer.reason === "failed" ? end("failed", latest.content) : end("interrupted", requestStopText(conversation));
+      if (answer.state === "ended") {
+        // A reply that ended for its own compaction says why it went no further.
+        const compacted = latest.metadata?.selfCompaction;
+        if (answer.reason === "failed") return end("failed", compacted?.reason === "failed" ? compacted.error || NOT_GONE_ON_AFTER_COMPACTION : latest.content);
+        return end("interrupted", answer.reason === "interrupted" ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : requestStopText(conversation));
+      }
       if (conversation.metadata.archived === true) return end("interrupted", CHAT_ARCHIVED_INTERRUPTION);
       if (!members.has(item.targetParticipantId)) return end("failed", "Target member is no longer in this chat.");
       const waits = (answer.waitingOn ?? []).map((id) => messageById(conversation, id)?.metadata?.participantRequest);
@@ -196,6 +243,36 @@ export function settleWaitingItems(conversation: Conversation, writtenHere: (mes
     });
   }
   return outcome;
+}
+
+/**
+ * The follow-ups recorded on requests this device wrote whose requester was
+ * not woken with them: no line woke it yet, or its line's turn never began
+ * and the line does not say why (a quit or a crash cut it). Each is woken
+ * once (RequestSettling); a line whose turn a Stop ended before it began, or
+ * that had nobody to wake (an archived chat), says so (`notRun`).
+ */
+export function followUpsNotWoken(conversation: Conversation, writtenHere: (message: ChatMessage) => boolean): FollowUp[] {
+  const recorded: FollowUp[] = [];
+  for (const message of conversation.messages) {
+    const batch = message.metadata?.participantRequest;
+    if (!batch || !batch.items.some((item) => item.followUpReplyMessageIds?.length) || !writtenHere(message)) continue;
+    for (const item of batch.items) {
+      for (const replyMessageId of item.followUpReplyMessageIds ?? []) recorded.push({ requestMessageId: message.id, participantId: item.targetParticipantId, replyMessageId });
+    }
+  }
+  if (recorded.length === 0) return recorded;
+  const lines = new Map<string, ChatMessage>();
+  const answeredLines = new Set<string>();
+  for (const message of conversation.messages) {
+    const wake = message.metadata?.followUpWake;
+    if (wake && message.role === "system") lines.set(wake.replyMessageId, message);
+    if (message.role === "participant" && message.metadata?.sourceMessageId) answeredLines.add(message.metadata.sourceMessageId);
+  }
+  return recorded.filter((followUp) => {
+    const line = lines.get(followUp.replyMessageId);
+    return !line || (!line.metadata!.followUpWake!.notRun && !answeredLines.has(line.id));
+  });
 }
 
 export type QuestionCloseReason = "stopped" | "archived";
@@ -224,11 +301,12 @@ export function closeQuestion(conversation: Conversation, requestMessageId: stri
   if (!batch || !resumesItsRequester(batch) || batch.status === "resuming_requester") return false;
   const now = new Date().toISOString();
   const text = reason === "archived" ? CHAT_ARCHIVED_INTERRUPTION : PARTICIPANT_REQUEST_STOPPED_BY_USER;
+  const open = batch.items.some((item) => item.status === "pending_approval");
   const items = batch.items.map((item) => item.status === "pending_approval" ? { ...item, status: "interrupted" as const, error: text, updatedAt: now } : item);
+  // Its status changes only with its items: one its resume set (failed) stays.
   updateParticipantRequestBatch(conversation, requestMessageId, (current) => ({
     ...current,
-    items,
-    status: rollupParticipantRequestStatus(items),
+    ...(open ? { items, status: rollupParticipantRequestStatus(items) } : {}),
     requesterResumeEnded: { reason, at: now },
     updatedAt: now
   }));

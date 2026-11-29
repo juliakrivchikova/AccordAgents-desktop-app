@@ -93,6 +93,11 @@ export interface ChatMessageMetadata {
   selfCompaction?: ChatSelfCompactionMark;
   /** How this reply stands to the request it answers (ChatRequestAnswer). */
   requestAnswer?: ChatRequestAnswer;
+  /** The line that wakes a requester with a follow-up to its request
+   *  (RequestSettling): which one, and `notRun` when its turn ended here
+   *  without running (a Stop before it began). A line with neither a reply
+   *  nor `notRun` was cut by a quit or a crash: the next start wakes it. */
+  followUpWake?: { requestMessageId: string; replyMessageId: string; notRun?: true };
   /** The message's place in the User's server's order (agreement Д1): set
    *  by the server when it accepted the message, the same on every device. */
   serverSeq?: number;
