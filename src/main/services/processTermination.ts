@@ -89,6 +89,16 @@ export function readPosixProcessTableAsync(): Promise<Map<number, PosixProcessRo
   return readProcessTableOutput(POSIX_PS_PATH, POSIX_PS_ARGS, POSIX_PS_ASYNC_TIMEOUT_MS);
 }
 
+/** This process, named the way a durable claim names its owner. Windows has
+ *  no process table here and nothing compares a claim against one (no native
+ *  process registry), so there it is the pid and the moment this process
+ *  started. */
+export async function readOwnProcessIdentity(platform: NodeJS.Platform = process.platform): Promise<CapturedPosixProcess | undefined> {
+  if (platform === "win32") return { pid: process.pid, startedAt: new Date(Math.floor(performance.timeOrigin)).toISOString() };
+  const row = (await readPosixProcessTableAsync())?.get(process.pid);
+  return row ? { pid: row.pid, startedAt: row.startedAt } : undefined;
+}
+
 /** Runs a `ps`-shaped command and parses its table, or returns undefined.
  *  A table is accepted only when the command exited cleanly and its whole
  *  output was read: a partial table would report live processes as gone.
