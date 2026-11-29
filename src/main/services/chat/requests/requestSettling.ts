@@ -156,7 +156,7 @@ export class RequestSettling {
    * in this run do not resume it and their targets stop.
    */
   async turnEnded(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage, runId: string, signal?: AbortSignal): Promise<void> {
-    await this.markRequestAnswer(conversation, participant, trigger, reply);
+    await this.markRequestAnswer(conversation, participant, trigger, reply, this.chat.appQuit.endsByQuit(runId));
     if (signal?.aborted && !this.chat.activeRuns.sentNowRunIds.has(runId) && !this.chat.appQuit.endsByQuit(runId)) {
       void this.stopQuestionsOfRun(conversation.id, runId, signal.reason === ARCHIVE_STOP).catch(() => undefined);
     } else {
@@ -167,12 +167,15 @@ export class RequestSettling {
   /** How the reply stands to the request its turn answers (requestAnswers),
    *  read on the chat as saved now: the requests the member made in this
    *  turn were saved on another copy. */
-  private async markRequestAnswer(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage): Promise<void> {
+  private async markRequestAnswer(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage, endedByQuit: boolean): Promise<void> {
     if (!servedRequestId(conversation, trigger, participant.id)) return;
     try {
       const stored = (await this.chat.store.readStoredChatStateForRefresh(conversation.id)).stored;
       const view = stored?.kind === "chat" ? stored : conversation;
-      const requestAnswer = requestAnswerFor(view, participant.id, trigger, reply);
+      const marked = requestAnswerFor(view, participant.id, trigger, reply);
+      // A turn the User's quit cut (markStoppedByQuit says "user-stopped"
+      // too) was interrupted, not stopped by her: its task says so.
+      const requestAnswer = marked?.state === "ended" && marked.reason === "stopped" && endedByQuit ? { ...marked, reason: "interrupted" as const } : marked;
       if (requestAnswer) reply.metadata = { ...reply.metadata, requestAnswer };
     } catch (error) {
       void this.deps.debugLogs.write("chat.request-answer.mark-failed", { conversationId: conversation.id, messageId: reply.id, message: error instanceof Error ? error.message : String(error) });
@@ -235,12 +238,18 @@ export class RequestSettling {
   }
 
   /** The User's Stop of a member that waits on its own requests: in one
-   *  task, every such task of the member, or (Stop all) of the chat. */
+   *  task, every such task of the member, or (Stop all) of the chat. Every
+   *  one is tried; those that could not be stopped are named after. */
   async stopWaitingTasks(request: { conversationId: string; requestMessageId?: string; participantId?: string }): Promise<void> {
     if (request.requestMessageId && request.participantId) return this.stopWaitingTask(request.conversationId, request.requestMessageId, request.participantId);
     const conversation = await this.chat.store.requireChat(request.conversationId);
-    await Promise.all(waitingItems(conversation).filter((item) => !request.participantId || item.participantId === request.participantId)
-      .map((item) => this.stopWaitingTask(request.conversationId, item.requestMessageId, item.participantId)));
+    const items = waitingItems(conversation).filter((item) => !request.participantId || item.participantId === request.participantId);
+    const results = await Promise.allSettled(items.map((item) => this.stopWaitingTask(request.conversationId, item.requestMessageId, item.participantId)));
+    const failed = results.flatMap((result) => result.status === "rejected" ? [result.reason instanceof Error ? result.reason.message : String(result.reason)] : []);
+    if (failed.length === 0) return;
+    if (items.length === 1) throw new Error(failed[0]);
+    const reasons = [...new Set(failed)].join(" ");
+    throw new Error(`${failed.length} of ${items.length} waiting tasks could not be stopped: ${reasons}`);
   }
 
   /** The chat was archived, here or on another device: this device's runs in

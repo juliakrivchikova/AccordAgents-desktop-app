@@ -205,7 +205,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     by `settleSelfCompactedItem`); the turn it goes on in is marked as any.
     A request it makes notes the request it serves (`servesRequestId`) and
     the run that asked (`requesterRunId`). A reply with no mark (an older
-    machine runtime) is its answer, as before.
+    machine runtime) is its answer, as before. A turn the User's quit cut
+    is marked `ended` with reason `interrupted`, never as her Stop. A
+    record without `resumeRequester` waits, as the timeline reads it.
   - Only the device that wrote the request ends its item, by those marks,
     after every save of the chat there and at its first read since the app
     started: an item whose reply is `interim` stays running with no run held
@@ -217,12 +219,21 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     serve ended without an answer, the run that asked was stopped by the
     User, or the chat was archived, their open cards close (denied, with the
     stop's or the archive's text), targets not started end, running targets
-    stop (as Esc stops subagents), and nobody is resumed with them.
+    stop (as Esc stops subagents), and nobody is resumed with them; a
+    request whose items had all ended keeps its status.
+  Settling after a save reads where messages are once per pass: on a chat
+  of 10,000 messages and 2,000 answered requests it takes about 2 ms.
   The member's line in the side panel (desktop and phone; the classic view's
   members list on the phone, the composer's waiting list on the desktop) says "Waiting for
   @y" or "Waiting for your decision" meanwhile, and its Stop ends that task
   only, on the device that wrote it (`request.stop` through her server from
-  another device); Stop all ends every such task. A request denied in full
+  another device); Stop all ends every such task. After her Stop the line
+  says "Stopping…" until the wait is gone (on the desktop and the phone
+  alike: a Stop sent to another device ends once that device takes it); a
+  Stop that cannot reach the device that wrote the task says why, and Stop
+  all stops every one it can, then names those it could not
+  (`useWaitingTaskStops`, `RequestSettling.stopWaitingTasks`). The
+  composer's pill counts both: "2 active runs, 1 waiting". A request denied in full
   still resumes a member that made it answering a task, which then answers
   it. No time limit: it waits until answered, stopped or its member removed.
   A cloud machine that wrote a waiting task stays awake for it, as for a
@@ -238,7 +249,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   no line, or whose line has neither the requester's reply nor `notRun` (a
   quit or a crash cut it, even while it waited behind the requester's turn),
   wakes the requester at the next start (`followUpsNotWoken`); a Stop before
-  that turn began writes `notRun`, and nobody is woken again.
+  that turn began writes `notRun`, and nobody is woken again. The turn a
+  follow-up wakes answers no request: its requester answered its own task
+  already, so what it writes then (and the requests it makes in that turn)
+  serves nothing, and the follow-up does not climb to the requester above
+  it and on up the chain (`requestBehind` stops at a `followUpWake` line).
   The task's row keeps its first answer and shows "Follow-up: …" under it.
 - **Nothing blocks archiving a chat** (the User, 2026-11-28, after Claude
   Code desktop, whose archive stops the session at once). The archived state

@@ -54,6 +54,7 @@ import { useChatConversationViewport } from "./use-chat-conversation-viewport";
 import { useChatActivityDisclosure } from "./use-chat-activity-disclosure";
 import { useChatLocalFileOpen } from "./use-chat-local-file-open";
 import { useSubmittingIdSet } from "./use-submitting-id-set";
+import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 import { useStableChatMessageActions } from "./use-stable-chat-message-actions";
 import { useChatPromptSuggestions } from "./use-chat-prompt-suggestions";
 import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
@@ -116,11 +117,14 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   ]);
   // Members whose turn is over, waiting on their own requests in a task: no
   // run, yet Stop all ends their tasks and each has its own Stop.
-  const waitingTaskRows = useMemo(() => [...sessionsMembersWaitingOnOwnRequests(props.conversation.messages)].flatMap(([participantId, wait]) => {
+  const ownRequestWaits = useMemo(() => sessionsMembersWaitingOnOwnRequests(props.conversation.messages), [props.conversation.messages]);
+  const waitingStops = useWaitingTaskStops(props.conversation.id, ownRequestWaits, props.onChatViewError);
+  const waitingTaskRows = useMemo(() => [...ownRequestWaits].flatMap(([participantId, wait]) => {
     const participant = participantsById.get(participantId);
+    const stopping = waitingStops.stopping.has(participantId);
     return participant && !activeRunSummary.runIdsByParticipantId.get(participantId)?.length
-      ? [{ participant, runIds: [] as string[], status: "pending" as const, statusLabel: sessionsOwnRequestWaitLabel(wait) }] : [];
-  }), [activeRunSummary, participantsById, props.conversation.messages]);
+      ? [{ participant, runIds: [] as string[], status: "pending" as const, statusLabel: stopping ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(wait), stopping }] : [];
+  }), [activeRunSummary, participantsById, ownRequestWaits, waitingStops.stopping]);
   const viewMode = useChatViewMode({
     conversation: props.conversation,
     onSaved: props.onChatViewSaved,
@@ -442,6 +446,8 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
           renderMemberSettings: props.renderMemberSettings,
           renderMemberChip: props.renderMemberChip,
           onStopRuns: props.onStopRun ? stopRuns : undefined,
+          onStopWaitingTask: props.onStopRun ? (participantId, requestMessageId) => waitingStops.stop({ participantId, requestMessageId }) : undefined,
+          stoppingWaits: waitingStops.stopping,
           latestAccord,
           onOpenAccord: sessionsChrome.openAccord ?? rightPanel.openAccord,
           accordNeedsAgent: props.accordNeedsAgent
@@ -554,13 +560,13 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               activeRunCount={activeRunSummary.runIds.length}
               activeRunParticipantRows={[...activeRunParticipantRows, ...waitingTaskRows]}
               waitingTaskCount={waitingTaskRows.length}
-              onStopWaiting={(participantId) => void window.consensus.stopWaitingTask({ conversationId: props.conversation.id, participantId })}
+              onStopWaiting={(participantId) => waitingStops.stop({ participantId })}
               onStopAllRuns={props.onStopRun ? () => {
                 for (const runId of activeRunSummary.runIds) {
                   props.onStopRun?.(runId);
                 }
                 // And the tasks whose members wait on their own requests (no run).
-                void window.consensus.stopWaitingTask({ conversationId: props.conversation.id });
+                waitingStops.stop({});
               } : undefined}
               onStopParticipantRuns={props.onStopRun ? (runIds) => {
                 for (const runId of runIds) {

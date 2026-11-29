@@ -198,8 +198,15 @@ function sessionsCompactionWordsOf(state, message) {
 async function enqueueOwnRequestWaitStops(conversationId, waits) {
   const fresh = waits.filter(function (wait) { return !stopRequestedWaits.has(wait.requestMessageId + "\u0000" + wait.participantId); });
   for (const wait of fresh) {
-    stopRequestedWaits.add(wait.requestMessageId + "\u0000" + wait.participantId);
-    await enqueueRequestStop({ conversationId: conversationId, requestMessageId: wait.requestMessageId, participantId: wait.participantId });
+    const key = wait.requestMessageId + "\u0000" + wait.participantId;
+    stopRequestedWaits.add(key);
+    try {
+      await enqueueRequestStop({ conversationId: conversationId, requestMessageId: wait.requestMessageId, participantId: wait.participantId });
+    } catch (error) {
+      // Nothing was queued: its Stop comes back.
+      stopRequestedWaits.delete(key);
+      throw error;
+    }
   }
   return fresh.length;
 }

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
-import type { ChatMessage, Conversation } from "../../shared/types";
+import type { ChatMessage, ChatParticipantRequestBatch, Conversation } from "../../shared/types";
 import { PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION } from "./chat/constants";
-import { resumesOf, waitFor } from "./chat/test/mainSessionFixtures";
+import { mainActor, resumesOf, waitFor } from "./chat/test/mainSessionFixtures";
 import { markAnswersNotContinued } from "./chat/compaction/selfCompactionResumes";
 import { selfCompactionResumeRunId } from "./chat/compaction/selfCompactionMarks";
-import { followUpsNotWoken, settleWaitingItems } from "./chat/requests/requestAnswers";
+import { closeEndedQuestions, followUpsNotWoken, requestAnswerFor, servedRequestId, settleWaitingItems } from "./chat/requests/requestAnswers";
 import { mergeStoredChatMessages } from "./chat/store/mergeStoredChat";
-import { asksMainThenAnswers, itemOf, machineMemberChat, scenario, settle } from "./chat/test/ownRequestFixtures";
+import { asksMainThenAnswers, endProcess, itemOf, machineMemberChat, requestBy, scenario, settle } from "./chat/test/ownRequestFixtures";
 
 // What a member's final result did not cover at first (the User, 2026-11-29):
 // a member that compacts its own context in the turn its question's answers
@@ -180,4 +180,172 @@ test("an older copy of a message does not take back its answer mark or a wake th
   const merged = mergeStoredChatMessages(stored, older);
   assert.equal(merged.find((message) => message.id === "wake-line")!.metadata?.followUpWake?.notRun, true);
   assert.deepEqual(merged.find((message) => message.id === "interim")!.metadata?.requestAnswer, { requestMessageId: "task", state: "final" });
+});
+
+// What the releaser's review of the member's final result found (2026-11-29):
+// a follow-up climbed every requester above, a request record without
+// resumeRequester did not wait, and a request of the turn the answers
+// resumed counted as answered while still open.
+
+/** The main session's task, answered by a local member after the main
+ *  session answered the member's own request; then the main session's own
+ *  background work followed up on that request (its device records it). */
+function followUpToOwnRequestChat(): Conversation {
+  const conversation = machineMemberChat({ items: "answered", status: "completed", local: true });
+  const at = new Date().toISOString();
+  const task = conversation.messages.find((message) => message.id === "task")!;
+  const taskBatch = task.metadata!.participantRequest!;
+  task.metadata!.participantRequest = { ...taskBatch, status: "completed", autoResumeMessageId: "task-resume",
+    items: taskBatch.items.map((item) => ({ ...item, status: "answered" as const, replyMessageId: "remote-final", earlierReplyMessageIds: ["interim"] })) };
+  const interim = conversation.messages.find((message) => message.id === "interim")!;
+  interim.metadata = { ...interim.metadata, requestAnswer: { requestMessageId: "task", state: "interim", waitingOn: ["own"] } };
+  const own = conversation.messages.find((message) => message.id === "own")!;
+  own.metadata!.participantRequest = { ...own.metadata!.participantRequest!, servesRequestId: "task", autoResumeMessageId: "own-resume" };
+  const answer = conversation.messages.find((message) => message.id === "main-answer")!;
+  answer.metadata = { ...answer.metadata, requestAnswer: { requestMessageId: "own", state: "final" } };
+  conversation.messages.push(
+    { id: "own-resume", role: "system", content: "Auto-resumed @remote after member request.", createdAt: at, status: "done", metadata: { sourceMessageId: "own" } } as ChatMessage,
+    { id: "remote-final", role: "participant", participantId: "remote-id", content: "FINAL: blue", createdAt: at, status: "done",
+      metadata: { sourceMessageId: "own-resume", runId: "remote-run-2", requestAnswer: { requestMessageId: "task", state: "final" } } } as ChatMessage,
+    { id: "main-follow-up", role: "participant", participantId: "main-id", content: "Checked again: navy is closer.", createdAt: at, status: "done",
+      metadata: { sourceMessageId: "main-answer", requestAnswer: { requestMessageId: "own", state: "follow-up" } } } as ChatMessage
+  );
+  return conversation;
+}
+
+test("a member woken by a follow-up to its own request answers nothing with that turn: its task's requester (and every one above) is not woken again", async () => {
+  const { service, storage, runs } = scenario({ worker: async () => ({ ok: true, content: "FINAL: navy, after the follow-up." }) });
+  storage.current = followUpToOwnRequestChat();
+  await chatParts(service).store.requireChat(storage.current.id);
+  let woken: ChatMessage | undefined;
+  await waitFor(() => Boolean(woken = storage.current.messages.find((message: ChatMessage) => message.participantId === "remote-id" && message.status === "done" &&
+    storage.current.messages.find((line: ChatMessage) => line.id === message.metadata?.sourceMessageId)?.metadata?.followUpWake)));
+  await settle();
+  assert.equal(woken!.metadata?.requestAnswer, undefined, "the woken turn's reply is no answer to the task");
+  assert.equal(itemOf(storage.current, "main-id")!.followUpReplyMessageIds, undefined, "nothing recorded on the main session's task");
+  assert.equal(followUpWakes(runs).length, 0, "the main session is not woken");
+
+  // A request it makes in that turn serves nothing either.
+  const line = storage.current.messages.find((message: ChatMessage) => message.id === woken!.metadata?.sourceMessageId)!;
+  assert.equal(servedRequestId(storage.current, line, "remote-id"), undefined);
+  assert.equal(requestAnswerFor(storage.current, "remote-id", line, woken!), undefined);
+});
+
+test("a task whose record has no resumeRequester waits on the member's own open request, as every other reader takes it", () => {
+  const conversation = machineMemberChat({ items: "pending_approval", status: "pending_approval", local: true });
+  const task = conversation.messages.find((message) => message.id === "task")!;
+  const { resumeRequester: _field, ...batch } = task.metadata!.participantRequest!;
+  task.metadata!.participantRequest = batch as ChatParticipantRequestBatch;
+  const own = conversation.messages.find((message) => message.id === "own")!;
+  own.metadata!.participantRequest = { ...own.metadata!.participantRequest!, servesRequestId: "task" };
+  const interim = conversation.messages.find((message) => message.id === "interim")!;
+  assert.deepEqual(requestAnswerFor(conversation, "remote-id", task, interim), { requestMessageId: "task", state: "interim", waitingOn: ["own"] });
+  task.metadata!.participantRequest = { ...batch, resumeRequester: false } as ChatParticipantRequestBatch;
+  assert.deepEqual(requestAnswerFor(conversation, "remote-id", task, interim), { requestMessageId: "task", state: "final" }, "answered inside its call: final");
+});
+
+test("a member resumed with the answers to one request of its turn still waits on another of that turn that is open", () => {
+  const conversation = machineMemberChat({ items: "answered", status: "completed", local: true });
+  const own = conversation.messages.find((message) => message.id === "own")!;
+  const first = { ...own.metadata!.participantRequest!, servesRequestId: "task", autoResumeMessageId: "resume-line", delegation: { start: "clean" as const, turnId: "remote-turn-1" } };
+  own.metadata!.participantRequest = first;
+  const at = new Date().toISOString();
+  const second = { ...first, id: "own-2-batch", status: "running" as const, autoResumeMessageId: undefined,
+    items: first.items.map((item) => ({ ...item, status: "running" as const, replyMessageId: undefined })) };
+  conversation.messages.push(
+    { id: "own-2", role: "participant", participantId: "remote-id", content: "@main And which shade?", createdAt: at, status: "done",
+      metadata: { sourceMessageId: "task", participantRequest: second } } as ChatMessage,
+    { id: "resume-line", role: "system", content: "Auto-resumed @remote after member request.", createdAt: at, status: "done", metadata: { sourceMessageId: "own" } } as ChatMessage
+  );
+  const line = conversation.messages.find((message) => message.id === "resume-line")!;
+  const reply = { id: "after-first", role: "participant", participantId: "remote-id", content: "Blue; the shade is still to come.", createdAt: at, status: "done",
+    metadata: { sourceMessageId: "resume-line" } } as ChatMessage;
+  assert.deepEqual(requestAnswerFor(conversation, "remote-id", line, reply), { requestMessageId: "task", state: "interim", waitingOn: ["own-2"] });
+
+  // Ended with the first (they resumed it together): no longer waited on.
+  const ended = conversation.messages.find((message) => message.id === "own-2")!;
+  ended.metadata!.participantRequest = { ...second, status: "completed", items: second.items.map((item) => ({ ...item, status: "answered" as const, replyMessageId: "main-answer" })) };
+  assert.deepEqual(requestAnswerFor(conversation, "remote-id", line, reply), { requestMessageId: "task", state: "final" });
+});
+
+test("Stop all stops every waiting task it can and names those it could not: a task given on another device with no server to reach it", async () => {
+  const { service, storage } = scenario({ worker: asksMainThenAnswers });
+  // The main session's task waits on the machine member's own request, whose
+  // item (the main session's answer) waits on the main session's own request.
+  const conversation = machineMemberChat({ items: "pending_approval", status: "running" });
+  const at = new Date().toISOString();
+  const interim = conversation.messages.find((message) => message.id === "interim")!;
+  interim.metadata = { ...interim.metadata, requestAnswer: { requestMessageId: "task", state: "interim", waitingOn: ["own"] } };
+  const own = conversation.messages.find((message) => message.id === "own")!;
+  const ownBatch = own.metadata!.participantRequest!;
+  own.metadata!.participantRequest = { ...ownBatch, servesRequestId: "task", items: ownBatch.items.map((item) => ({ ...item, status: "running" as const, replyMessageId: "main-interim" })) };
+  conversation.messages.push({ id: "main-interim", role: "participant", participantId: "main-id", content: "I asked someone myself.", createdAt: at, status: "done",
+    metadata: { sourceMessageId: "own", requestAnswer: { requestMessageId: "own", state: "interim", waitingOn: ["elsewhere"] } } } as ChatMessage);
+  storage.current = conversation;
+  await chatParts(service).store.requireChat(storage.current.id);
+
+  await assert.rejects(service.requestSettling.stopWaitingTasks({ conversationId: storage.current.id }),
+    /^Error: 1 of 2 waiting tasks could not be stopped: This task was given on another device, and the server cannot be reached to stop it\.$/);
+  assert.equal(itemOf(storage.current, "main-id")!.status, "interrupted", "the one given here is stopped all the same");
+  assert.equal(itemOf(storage.current, "remote-id")!.status, "running", "the other waits for its device");
+});
+
+test("a turn the User's quit cut while a member went on with its own question's answers ends its task as interrupted, not as stopped by her", async () => {
+  let quitNow!: () => void;
+  const quit = new Promise<void>((resolve) => { quitNow = resolve; });
+  const { service, storage } = scenario({
+    worker: async (turn, prompt, ask) => {
+      if (turn === 1) return asksMainThenAnswers(turn, prompt, ask);
+      await quit;
+      return { ok: false, error: "Claude Code process exited with code 143" };
+    }
+  });
+  await service.requestParticipantsFromTool(mainActor(undefined, { turnSegmentId: "turn-main", runId: "run-main" }), { requests: [{ target: "worker", prompt: "Pick a color: ask me first." }] });
+  await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.participantId === "worker-id" && message.status === "pending" &&
+    storage.current.messages.find((line: ChatMessage) => line.id === message.metadata?.sourceMessageId)?.content.startsWith("Auto-resumed")));
+  service.beginQuit();
+  quitNow();
+  let cut: ChatMessage | undefined;
+  await waitFor(() => Boolean(cut = storage.current.messages.find((message: ChatMessage) => message.participantId === "worker-id" && message.metadata?.requestAnswer?.state === "ended")));
+  const task = requestBy(storage.current, "main-id")!.message.id;
+  assert.deepEqual(cut!.metadata?.requestAnswer, { requestMessageId: task, state: "ended", reason: "interrupted" });
+  const next = structuredClone(storage.current);
+  settleWaitingItems(next, () => true);
+  assert.equal(itemOf(next, "main-id")!.error, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION);
+  endProcess(service);
+});
+
+test("archiving closes a member's own requests without rewriting how an ended one stands", () => {
+  const conversation = machineMemberChat({ items: "answered", status: "completed", local: true });
+  const own = conversation.messages.find((message) => message.id === "own")!;
+  own.metadata!.participantRequest = { ...own.metadata!.participantRequest!, status: "failed" };
+  conversation.metadata.archived = true;
+  assert.ok(closeEndedQuestions(conversation, () => true).some((closed) => closed.requestMessageId === "own"));
+  const closed = conversation.messages.find((message) => message.id === "own")!.metadata!.participantRequest!;
+  assert.equal(closed.status, "failed", "its resume's failure stays");
+  assert.equal(closed.requesterResumeEnded?.reason, "archived");
+});
+
+test("settling a long chat after a save reads its messages once, not once per answered request", () => {
+  const conversation = machineMemberChat({ items: "answered", status: "completed", local: true });
+  const at = new Date().toISOString();
+  for (let index = 0; index < 2_000; index += 1) {
+    conversation.messages.push(
+      { id: `request-${index}`, role: "participant", participantId: "main-id", content: "@remote go", createdAt: at, status: "done",
+        metadata: { participantRequest: { id: `batch-${index}`, requesterParticipantId: "main-id", requesterHandle: "main", source: "mcp", resumeRequester: true, status: "completed",
+          autoResumeMessageId: `resumed-${index}`, depth: 1, requesterDepth: 0, createdAt: at, updatedAt: at,
+          items: [{ targetParticipantId: "remote-id", targetHandle: "remote", prompt: "…", status: "answered", replyMessageId: `answer-${index}`, createdAt: at, updatedAt: at }] } } } as ChatMessage,
+      { id: `answer-${index}`, role: "participant", participantId: "remote-id", content: "done", createdAt: at, status: "done",
+        metadata: { sourceMessageId: `request-${index}`, requestAnswer: { requestMessageId: `request-${index}`, state: "final" } } } as ChatMessage
+    );
+    for (let filler = 0; filler < 3; filler += 1) conversation.messages.push({ id: `filler-${index}-${filler}`, role: "user", content: "…", createdAt: at, status: "done" } as ChatMessage);
+  }
+  let reads = 0;
+  const messages = conversation.messages;
+  const counting = new Proxy(messages, { get(target, key, receiver) {
+    if (key === "findIndex" || key === "indexOf" || key === "find") reads += 1;
+    return Reflect.get(target, key, receiver);
+  } });
+  assert.equal(settleWaitingItems({ ...conversation, messages: counting }, () => true).changed, false);
+  assert.ok(reads < 50, `searched the messages ${reads} times`);
 });

@@ -215,8 +215,10 @@ test("the marks of a turn resumed with its tasks of one turn, of a task answered
   const conversation = machineMemberChat({ items: "pending_approval", status: "pending_approval", local: true });
   const own = conversation.messages.find((message) => message.id === "own")!;
   own.metadata!.participantRequest = { ...own.metadata!.participantRequest!, servesRequestId: "task", delegation: { turnId: "turn-1" } } as ChatParticipantRequestBatch;
-  // The member gave two tasks in one turn; both resume it together.
-  conversation.messages.push({ ...own, id: "own-2", metadata: { ...own.metadata, participantRequest: { ...own.metadata!.participantRequest!, id: "batch-own-2", status: "resuming_requester" } } } as ChatMessage);
+  // The member gave two tasks in one turn; both ended and resume it together.
+  const ownBatch = own.metadata!.participantRequest!;
+  conversation.messages.push({ ...own, id: "own-2", metadata: { ...own.metadata, participantRequest: { ...ownBatch, id: "batch-own-2", status: "resuming_requester",
+    items: ownBatch.items.map((item) => ({ ...item, status: "answered" as const, replyMessageId: "answer-2" })) } } } as ChatMessage);
   const resume = { id: "resume", role: "system", content: "Auto-resumed", createdAt: "", status: "done", metadata: { sourceMessageId: "own" } } as ChatMessage;
   conversation.messages.push(resume);
   const reply = { id: "r1", role: "participant", participantId: "remote-id", content: "done", createdAt: "", status: "done", metadata: { sourceMessageId: "resume" } } as ChatMessage;
