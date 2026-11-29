@@ -86,6 +86,12 @@ test("sessions rows on the phone stay in step: Worked for, view switch, streamin
     title: "Rows", participants: [MAIN, DREW], createdAt: at(41),
     metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" }, messages: messages()
   });
+  // The same chat made before the main session (its first member had another role): the classic view.
+  await hub.createChat("conv-rows-classic", {
+    title: "Rows classic", participants: [{ ...MAIN, roleConfigId: "administrator" }, DREW], createdAt: at(40),
+    metadata: {}, messages: messages().map((message) => ({ ...message, id: `c-${message.id}`,
+      ...(message.metadata?.sourceMessageId ? { metadata: { ...message.metadata, sourceMessageId: `c-${message.metadata.sourceMessageId}` } } : {}) }))
+  });
   app = await attachApp({ port: 9549 });
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
   await openChat(app, "conv-rows");
@@ -150,15 +156,11 @@ test("sessions rows on the phone stay in step: Worked for, view switch, streamin
   await app.evaluate(`document.getElementById("back-to-timeline").click()`);
   await app.waitFor(`document.getElementById("chat-title").textContent === "Rows" && Boolean(${row("r2")})`, "back again");
 
-  // --- a view switch draws the rows of the other view ------------------------
-  await app.evaluate(`document.getElementById("chat-members-toggle").click()`);
-  await app.waitFor(`Boolean(document.querySelector('#chat-title-menu [data-title-view="classic"]'))`, "the title's menu");
-  await app.evaluate(`document.querySelector('#chat-title-menu [data-title-view="classic"]').click()`);
-  await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length === 0 && Boolean(document.querySelector('#message-list .message-row[data-thread-root="req"]'))`, "the classic timeline");
+  // --- a chat in the classic view draws classic rows -------------------------
+  assert.equal(await app.evaluate(`document.querySelector("#chat-view-switch")`), null, "no view switch");
+  await app.evaluate(`document.getElementById("back-to-chats").click()`);
+  await openChat(app, "conv-rows-classic");
+  await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length === 0 && Boolean(document.querySelector('#message-list .message-row[data-thread-root="c-req"]'))`, "the classic timeline");
   assert.equal(await app.evaluate(`document.querySelectorAll("#message-list .sessions-worked, #message-list .sessions-delegations").length`), 0,
-    "no sessions folds left in classic rows");
-  await app.evaluate(`document.querySelector('#chat-view-switch [data-view="sessions"]').click()`);
-  await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length > 0 && Boolean(${row("r2")})`, "the sessions view again");
-  assert.equal(await app.evaluate(`${row("r2")}.querySelector(".sessions-worked")?.textContent || ""`), "Worked for 9s", "Worked for is back");
-  assert.equal(await app.evaluate(`${row("r0")}.querySelector(".sessions-worked")?.textContent || ""`), "Worked for 4s");
+    "no sessions folds in classic rows");
 });

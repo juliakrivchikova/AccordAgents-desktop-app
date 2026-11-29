@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import type { SessionsTaskEntry } from "../../../shared/mainSessionView";
-import type { ChatParticipant } from "../../../shared/types";
+import type { ChatParticipant, ChatViewMode } from "../../../shared/types";
 import type { ChatSessionsLinks, ChatSessionsMemberLink } from "./chat-sessions-links";
 import type { ChatSessionsTimelineContext } from "./chat-sessions-timeline-row";
 import type { ChatViewHeaderState } from "./chat-view-switch";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
-import type { ChatViewModeState } from "./use-chat-view-mode";
 
 /** The message a task row or a member's chip opens its session at: the
  *  member's reply to that task, else the task itself. */
@@ -16,12 +15,12 @@ export function taskFocusMessageId(entry: Pick<SessionsTaskEntry, "messageId" | 
 }
 
 /** What the sessions view gives the timeline's rows and the header (the
- *  task rows' context, the view switch, the members button), how a member's
+ *  task rows' context, the view, the members button), how a member's
  *  mention in a message reaches its session, and the way a member's message
  *  reached from elsewhere opens its session. */
 export function useChatSessionsChrome(input: {
   sessions: ChatSessionsView | undefined;
-  viewMode: ChatViewModeState;
+  view: ChatViewMode;
   rightPanel: ChatRightPanelState;
   participantsById: ReadonlyMap<string, ChatParticipant>;
   closeArtifacts: () => void;
@@ -38,7 +37,7 @@ export function useChatSessionsChrome(input: {
   /** The sessions view: an Accord opens in the right panel (again: closes). */
   openAccord?: (launchId: string) => void;
 } {
-  const { sessions, viewMode, rightPanel } = input;
+  const { sessions, view, rightPanel } = input;
   const latest = useRef(input);
   latest.current = input;
   const openMember = useCallback((participantId: string, focusMessageId?: string) => {
@@ -110,9 +109,7 @@ export function useChatSessionsChrome(input: {
   const runningCount = sessions?.runningMemberCount;
   const accordOpen = input.accordOpen === true;
   const header = useMemo<ChatViewHeaderState>(() => ({
-    view: viewMode.view,
-    canSwitch: viewMode.canSwitch,
-    onChangeView: viewMode.setView,
+    view,
     members: runningCount === undefined ? undefined : {
       runningCount,
       accordOpen,
@@ -126,7 +123,7 @@ export function useChatSessionsChrome(input: {
         rightPanel.openMembers();
       }
     }
-  }), [viewMode.view, viewMode.canSwitch, viewMode.setView, runningCount, accordOpen, membersOpen, rightPanel.close, rightPanel.openMembers]);
+  }), [view, runningCount, accordOpen, membersOpen, rightPanel.close, rightPanel.openMembers]);
   return {
     timeline,
     header,

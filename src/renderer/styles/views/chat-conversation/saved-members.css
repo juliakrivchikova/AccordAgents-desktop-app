@@ -99,33 +99,6 @@
   transform: rotate(90deg);
 }
 
-.chat-participant-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 8px;
-  padding: 8px 6px 4px;
-  border-top: 1px solid var(--app-border);
-}
-
-.chat-manage-link {
-  padding: 7px 6px;
-  border: 0;
-  background: transparent;
-  color: var(--app-muted);
-  cursor: pointer;
-  font-family: var(--font-body);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.chat-manage-link:hover,
-.chat-manage-link:focus-visible {
-  color: var(--app-text-strong);
-}
-
 .chat-participant-create {
   display: grid;
   gap: 12px;

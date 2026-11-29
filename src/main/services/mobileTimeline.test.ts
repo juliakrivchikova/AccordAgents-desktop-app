@@ -320,7 +320,7 @@ test("a part of a turn her next message joined travels with its steps even with 
   assert.equal(events["steps-only"]?.turnContinues, true);
   assert.ok(events["steps-only"]?.activity?.length);
   assert.equal(events.nothing?.hidden, true);
-  const classic = Object.fromEntries(timelineEventsFromSnapshot({ ...conversation, metadata: { ...conversation.metadata, chatView: "classic" } }).map((event) => [event.id, event]));
+  const classic = Object.fromEntries(timelineEventsFromSnapshot({ ...conversation, metadata: { ...conversation.metadata, mainSessionParticipantId: undefined } }).map((event) => [event.id, event]));
   assert.equal(classic["steps-only"]?.hidden, true, "a classic chat's phone draws no steps: the part ends its run unseen");
 });
 
@@ -467,7 +467,7 @@ test("a finished compaction's line travels to the phone with its member and CLI 
     ["main-done", "system", "", { participantId: "p-main" }],
     ["drew-done", "system", "", { participantId: "p-drew", cli: "codex-cli" }]
   ], "the phone words the line itself; a shell from before drops an event with no words");
-  const classic = timelineEventsFromSnapshot({ ...conversation, metadata: { ...conversation.metadata, chatView: "classic" } });
+  const classic = timelineEventsFromSnapshot({ ...conversation, metadata: { ...conversation.metadata, mainSessionParticipantId: undefined } });
   assert.deepEqual(classic.map((event) => event.id), ["main-done", "drew-done"], "a classic chat's lines travel too: the phone's view can switch, and its classic view draws none");
 });
 
@@ -645,11 +645,11 @@ test("the phone's chat list says which chats have a main session and the view ea
   } as unknown as Parameters<typeof buildMobileChatList>[0];
   const options = { roleLabels: new Map<string, string>(), machineNames: new Map<string, string>() };
   const byId = new Map((await buildMobileChatList(store, options)).map((row) => [row.id, row]));
-  assert.deepEqual([byId.get("sessions")?.mainSessionParticipantId, byId.get("sessions")?.chatView, byId.get("sessions")?.canSwitchView], ["main", "sessions", true]);
-  assert.equal(byId.get("classic")?.chatView, "classic", "the chat's own view");
+  assert.deepEqual([byId.get("sessions")?.mainSessionParticipantId, byId.get("sessions")?.chatView], ["main", "sessions"]);
+  assert.equal(byId.get("classic")?.chatView, "sessions", "a classic view saved by an earlier switch is not kept");
   for (const id of ["old", "gone"]) {
     const row = byId.get(id);
-    assert.deepEqual([row?.mainSessionParticipantId, row?.chatView, row?.canSwitchView], [undefined, undefined, undefined],
+    assert.deepEqual([row?.mainSessionParticipantId, row?.chatView], [undefined, undefined],
       `${id}: one view only, and nothing travels for it`);
   }
 });
@@ -674,12 +674,12 @@ test("a reply's step rows travel to the phone for a chat in the sessions view, a
   const rowEach = rowsOf(withReply({ chatView: "sessions", participants: codex }));
   assert.deepEqual(rowEach?.activity, [{ kind: "shell", text: "npm test" }, { kind: "read", text: "src/a.ts" }]);
   assert.equal(rowEach?.activitySteps, undefined, "a row each: the rows are the count");
-  const classic = rowsOf(withReply({ chatView: "classic" }));
+  const classic = rowsOf(withReply({ mainSessionParticipantId: undefined }));
   assert.equal(classic?.activity, undefined, "the classic view shows no step rows");
   assert.equal(classic?.activityMore, undefined);
   // Running, its one live line opens to its steps in the classic view too
   // (the User, 2026-11-27): the step it is at, with that step's kind.
-  const runningClassic = withReply({ chatView: "classic" });
+  const runningClassic = withReply({ mainSessionParticipantId: undefined });
   const reply = runningClassic.messages.at(-1)!;
   reply.status = "pending";
   assert.deepEqual(rowsOf(runningClassic)?.activity, [{ kind: "read", folded: true, text: "src/a.ts" }], "the live fold names the step it is at");

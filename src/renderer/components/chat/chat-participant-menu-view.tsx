@@ -58,7 +58,6 @@ export interface ChatParticipantMenuViewProps {
   /** Why a member cannot be forked to a new chat now. */
   forkToNewChatReason?: (participant: ChatParticipant) => string | undefined;
   onJumpToParticipantLastMessage: (participantId: string) => void;
-  onManageInSettings: () => void;
   /** One member's settings only (the sessions view, from its session or its
    *  model chip), opened by this trigger (a gear by default). */
   memberId?: string;
@@ -242,11 +241,6 @@ export function ChatParticipantMenuView(props: ChatParticipantMenuViewProps): JS
                 </div>
               )
             )}
-            <div className="chat-participant-footer">
-              <button type="button" className="chat-manage-link" onClick={props.onManageInSettings}>
-                Manage in settings
-              </button>
-            </div>
           </>
         )}
       </PopoverContent>

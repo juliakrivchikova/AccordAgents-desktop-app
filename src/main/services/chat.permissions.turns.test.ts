@@ -284,18 +284,17 @@ test("verbose affirmative confirmations are delivered without retry or warning",
   assert.equal(storedWarnings.some((warning) => /verbose affirmative|confirmation-brevity/i.test(warning)), false);
 });
 
-test("switched to the sessions view, members with rights from the classic view run in their CLI's own mode from then on, here and when the phone switched it", async () => {
+test("a chat an earlier switch left in the classic view opens in the sessions view, its members with rights from the classic view moved into their CLI's own mode once; a phone's switch too", async () => {
   const classicRights = { ...defaultChatAgentPermissions(), workspaceWrite: true, webAccess: true };
   const main = { ...chatParticipant("claude-code"), id: "main-participant", handle: "main", roleConfigId: MAIN_SESSION_ROLE_ID, agentMode: "auto" as const, permissions: classicRights };
   const helper = { ...chatParticipant("codex-cli"), id: "helper", handle: "helper", agentMode: "default" as const, permissions: { ...classicRights, workspaceWrite: false } };
   const mainChat = chatConversation([main, helper], { mainSessionParticipantId: main.id, chatView: "classic" });
   const { service, storage } = testService({ conversation: mainChat });
-  await service.setChatView({ conversationId: mainChat.id, view: "sessions" });
+  await service.hydrateContextUsage(storage.current);
+  await waitFor(() => typeof storage.current.metadata.cliModesConvertedAt === "string");
   const modes = () => (storage.current.metadata.participants as ChatParticipant[]).map((member) =>
     [member.handle, member.agentMode, selectedChatAccessOption(member.kind, member.agentMode, member.permissions)?.id, normalizeChatAgentPermissions(member.permissions).webAccess]);
   assert.deepEqual(modes(), [["main", "auto", "auto", true], ["helper", "default", "read-only", true]], "the CLI mode each ran in, its other rights kept");
-  await service.setChatView({ conversationId: mainChat.id, view: "classic" });
-  assert.deepEqual(modes(), [["main", "auto", "auto", true], ["helper", "default", "read-only", true]], "for good: back in the classic view they stay in it");
 
   // Switched on the phone: the computer moves them when the switch reaches it.
   const phoneChat = chatConversation([main, helper], { mainSessionParticipantId: main.id, chatView: "sessions" });

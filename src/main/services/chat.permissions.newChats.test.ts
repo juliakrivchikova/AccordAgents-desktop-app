@@ -3,7 +3,7 @@ import test from "node:test";
 import { chatDependencies, chatParts } from "./chat/test/chatParts";
 import { hubTurnRunId } from "../../shared/hubOps";
 import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
-import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
+import { MAIN_SESSION_ROLE_ID, chatViewFor } from "../../shared/mainSession";
 import type {
   AgentHealth, ChatMessage, ChatParticipant, ChatParticipantConfig, ChatRoleConfig, ParticipantConfig
 } from "../../shared/types";
@@ -228,36 +228,38 @@ test("the main session cannot be removed from its chat", async () => {
   assert.deepEqual((storage.current.metadata.participants as ChatParticipant[]).map((item) => item.id), [main.id], "another member can be");
 });
 
-test("members' tools are not offered the main session's or the Workflow Manager's role for a new member", async () => {
-  const main = { ...chatParticipant("claude-code"), id: "main-participant", handle: "main", roleConfigId: MAIN_SESSION_ROLE_ID };
+test("members' tools are not offered the main session's or the Workflow Manager's role for a new member; a chat with a main session offers no roles at all", async () => {
+  const assistant = { ...chatParticipant("claude-code"), id: "assistant-participant", handle: "assistant", roleConfigId: ADMIN_ROLE.id };
   const workflowManager: ChatRoleConfig = { ...ROLE, id: "workflow-manager", label: "Workflow Manager", builtIn: true };
-  const conversation = chatConversation([main], { mainSessionParticipantId: main.id });
-  const { service } = testService({ conversation, agents: installedChatAgents(), settings: { chatRoleConfigs: [ROLE, workflowManager] } });
-  const actor = participantManagerActor(conversation.id, main);
+  const mainRole: ChatRoleConfig = { ...ROLE, id: MAIN_SESSION_ROLE_ID, label: "Main session", builtIn: true };
+  const old = chatConversation([assistant]);
+  const { service } = testService({ conversation: old, agents: installedChatAgents(), settings: { chatRoleConfigs: [ADMIN_ROLE, ROLE, workflowManager, mainRole] } });
+  const actor = participantManagerActor(old.id, assistant);
   const roles = await service.describeRoleOptionsForTool(actor) as { roles: Array<{ id: string }> };
-  const participants = await service.describeParticipantOptionsForTool(actor) as { roles: Array<{ id: string }>; currentParticipants: Array<{ id: string; roleConfigId: string }> };
+  const participants = await service.describeParticipantOptionsForTool(actor) as { roles: Array<{ id: string }> };
   for (const offered of [roles.roles, participants.roles]) {
-    assert.deepEqual(offered.map((role) => role.id), [ROLE.id]);
+    assert.deepEqual(offered.map((role) => role.id).sort(), [ADMIN_ROLE.id, ROLE.id].sort());
   }
-  assert.equal(participants.currentParticipants[0].roleConfigId, MAIN_SESSION_ROLE_ID, "the main session itself is still described");
+
+  const main = { ...chatParticipant("claude-code"), id: "main-participant", handle: "main", roleConfigId: MAIN_SESSION_ROLE_ID };
+  const sessionsChat = chatConversation([main], { mainSessionParticipantId: main.id });
+  const sessions = testService({ conversation: sessionsChat, agents: installedChatAgents(), settings: { chatRoleConfigs: [ROLE, workflowManager] } });
+  const mainActor = participantManagerActor(sessionsChat.id, main);
+  await assert.rejects(() => sessions.service.describeRoleOptionsForTool(mainActor), /Roles and saved members are not used/);
+  const described = await sessions.service.describeParticipantOptionsForTool(mainActor) as { roles: unknown[]; savedParticipants?: unknown; currentParticipants: Array<{ roleConfigId: string }> };
+  assert.deepEqual(described.roles, []);
+  assert.equal(described.savedParticipants, undefined, "no saved members");
+  assert.equal(described.currentParticipants[0].roleConfigId, MAIN_SESSION_ROLE_ID, "the main session itself is still described");
 });
 
-test("the chat's view switches only in a chat with a main session", async () => {
+test("a chat with a main session is shown in the sessions view, whatever view it saved; a chat without one in the classic view", () => {
   const main = { ...chatParticipant("claude-code"), id: "main-participant", handle: "main", roleConfigId: MAIN_SESSION_ROLE_ID };
-  const mainChat = chatConversation([main], { mainSessionParticipantId: main.id, chatView: "sessions" });
-  const { service, storage } = testService({ conversation: mainChat });
-  const before = storage.current.updatedAt;
-  const saved = await service.setChatView({ conversationId: mainChat.id, view: "classic" });
-  assert.equal(saved?.metadata.chatView, "classic");
-  assert.equal(storage.current.metadata.chatView, "classic");
-  assert.equal(storage.current.updatedAt, before, "a view is not activity in the chat");
-  await assert.rejects(() => service.setChatView({ conversationId: mainChat.id, view: "grid" as never }), /Unknown chat view/);
-
+  for (const chatView of ["sessions", "classic", undefined] as const) {
+    assert.equal(chatViewFor(chatConversation([main], { mainSessionParticipantId: main.id, chatView }).metadata), "sessions", String(chatView));
+  }
   const assistant = { ...chatParticipant("codex-cli"), id: "assistant-participant", handle: "assistant", roleConfigId: ADMIN_ROLE.id };
-  const oldChat = chatConversation([assistant]);
-  const old = testService({ conversation: oldChat });
-  await assert.rejects(() => old.service.setChatView({ conversationId: oldChat.id, view: "sessions" }), /one view only/);
-  assert.equal(old.storage.current.metadata.chatView, undefined);
+  assert.equal(chatViewFor(chatConversation([assistant]).metadata), "classic");
+  assert.equal(chatViewFor(chatConversation([assistant], { mainSessionParticipantId: "gone", chatView: "sessions" }).metadata), "classic", "its main session is no longer a member");
 });
 
 test("chat creation is blocked when no local CLI is installed", async () => {

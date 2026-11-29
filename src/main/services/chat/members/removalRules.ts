@@ -70,7 +70,6 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
     ...(title ? { title: shortenAtWord(title, SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS) } : {}),
     ...(record.start === "fork" || record.start === "clean" ? { start: record.start } : {}),
     ...(handle ? { handle } : {}),
-    ...(text(record.roleConfigId) ? { roleConfigId: text(record.roleConfigId) } : {}),
     ...(kind ? { kind: kind as ChatProviderKind } : {}),
     ...(text(record.model) ? { model: text(record.model) } : {}),
     ...(text(record.reasoningEffort) ? { reasoningEffort: text(record.reasoningEffort) as ChatReasoningEffort } : {}),

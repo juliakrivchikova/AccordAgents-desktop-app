@@ -170,7 +170,6 @@ test("a chat's names: only in the sessions view, members by their latest task, f
   assert.equal(names.mainHandle, "main");
   assert.equal(names.titleOf("drew"), "Fix the logout");
   assert.equal(names.titleOf("@GONE"), "Docs check");
-  assert.equal(sessionsViewNamesOf({ ...chat, metadata: { ...chat.metadata, chatView: "classic" } }), undefined);
   assert.equal(sessionsViewNamesOf({ ...chat, metadata: { participants: [main, drew] } } as never), undefined, "a chat without a main session is classic");
 });
 

@@ -62,7 +62,7 @@ import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
 import { useChatRightPanel, useChatRightPanelWidth } from "./use-chat-right-panel";
 import { useSidePanelMotion } from "./use-side-panel-motion";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
-import { useChatViewMode } from "./use-chat-view-mode";
+import { chatViewFor } from "../../../shared/mainSession";
 import { ChatViewHeaderContext } from "./chat-view-switch";
 import type { ChatPanelMessageContext } from "./chat-sessions-right-panel";
 import { ChatSessionsLinksContext, ChatSessionsNamesContext, useStableMap, useStableSessionsViewNames } from "./chat-sessions-links";
@@ -129,16 +129,12 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   // Their state in words wherever it is said (its messages' and the roster's
   // status): the wait, not "Idle".
   const memberWaitLabels = useMemo(() => new Map(waitingTaskRows.map((row) => [row.participant.id, row.statusLabel] as const)), [waitingTaskRows]);
-  const viewMode = useChatViewMode({
-    conversation: props.conversation,
-    onSaved: props.onChatViewSaved,
-    onError: props.onChatViewError
-  });
+  const view = chatViewFor(props.conversation.metadata);
   // The sessions view (docs/main-session.md): the main timeline holds the User
   // and the main session; each other member's session is in the right panel.
   const sessions = useChatSessionsView({
     conversation: props.conversation,
-    view: viewMode.view,
+    view,
     participants,
     participantStatusById: participantStatusById,
     liveRunIds: activeRunSummary.runIds
@@ -258,7 +254,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     thinkingRows
   }), [props.conversation.messages, props.hasOlderMessages, props.isRunning, props.olderMessagesLoading, resolvedTimelineApprovals, sessions, thinkingRows, topLevelMessages]);
   const sessionsChrome = useChatSessionsChrome({
-    sessions, viewMode, rightPanel, participantsById, closeArtifacts: artifacts.closePanel, accordOpen: Boolean(dockedAccord)
+    sessions, view, rightPanel, participantsById, closeArtifacts: artifacts.closePanel, accordOpen: Boolean(dockedAccord)
   });
   // Accord needs one more agent (accordLaunch): the side panel opens on its
   // Agents list with Add open, in the place of any file or artifact there.
@@ -482,7 +478,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
         <div
           className={`chat-view ${hasInlineTopBar ? "with-inline-topbar" : ""} ${hasThread ? "thread-open" : ""} ${showArtifactsPanel ? "artifacts-open" : ""} ${panelWidth.isResizing ? "resizing-thread" : ""} ${sessions ? "is-sessions-view" : ""}`}
           data-testid="chat-view"
-          data-chat-view={viewMode.view}
+          data-chat-view={view}
           data-right-panel={panel?.kind}
           data-side-panel-motion={rightSide.motion}
           ref={viewport.viewRef}

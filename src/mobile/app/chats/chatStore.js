@@ -121,7 +121,6 @@ export function saveChats(chats) {
       ...(typeof chat.mainSessionParticipantId === "string" && chat.mainSessionParticipantId
         ? { mainSessionParticipantId: chat.mainSessionParticipantId } : {}),
       ...(chat.chatView === "sessions" || chat.chatView === "classic" ? { chatView: chat.chatView } : {}),
-      ...(chat.canSwitchView === true ? { canSwitchView: true } : {}),
       // The Accords folded into the chat, as her server records them over
       // the whole chat: their cards are not pinned here.
       ...(Array.isArray(chat.accordClosed) ? { accordClosed: chat.accordClosed.filter(function (id) {

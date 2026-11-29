@@ -6,7 +6,6 @@ import type {
   ChatAppToolApprovalScope,
   ChatImageInput,
   ChatSkillMention,
-  ChatViewState,
   Conversation,
   RepoFileMention,
   RepoFileExternalOpenAction,
@@ -79,7 +78,6 @@ export interface ChatConversationViewProps {
    *  chat title's menu in the sessions view. */
   mainSessionActions?: import("./chat-view-switch").MainSessionActions;
   /** The chat's view as her server saved it, and a switch that failed. */
-  onChatViewSaved?: (saved: ChatViewState) => void;
   onChatViewError?: (message: string) => void;
   onApproveMentions: (sourceMessageId: string, targetParticipantIds: string[], continueRequester: boolean) => void;
   onRejectMentions: (sourceMessageId: string, targetParticipantIds: string[]) => void;

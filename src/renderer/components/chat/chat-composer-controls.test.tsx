@@ -237,11 +237,11 @@ test("a member's … menu: Restart, Fork to new chat and Remove from chat, each 
   assert.deepEqual(forked, []);
 });
 
-test("the chat title's menu lists the main session's Restart and Fork to new chat under the view switch, closing when one is chosen", () => {
+test("the chat title's menu lists the main session's Restart and Fork to new chat, closing when one is chosen", () => {
   const calls: Array<[string, number]> = [];
   let picked = 0;
   const state: ChatViewHeaderState = {
-    view: "sessions", canSwitch: true, onChangeView: noop,
+    view: "sessions",
     mainSession: {
       id: "p-main",
       actions: (id, close, tasks) => {
@@ -260,7 +260,7 @@ test("the chat title's menu lists the main session's Restart and Fork to new cha
   assert.equal(picked, 1, "the menu closes");
   act(() => renderer!.unmount());
   act(() => { renderer = create(<ChatTitleMenuContent state={{ ...state, mainSession: undefined }} onPicked={noop} mainSessionBackgroundTasks={0} />); });
-  assert.equal(renderer!.root.findAll(byTestId("chat-title-menu-main-session")).length, 0, "a chat without one: the view switch only");
+  assert.equal(renderer!.root.findAll(byTestId("chat-title-menu-main-session")).length, 0, "a chat without one: nothing");
   act(() => renderer!.unmount());
 });
 

@@ -34,10 +34,6 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
             "type": "string",
             "description": "Optional member name without @ (letters, numbers, _ and -). When taken, a free name close to it is used."
           },
-          "roleConfigId": {
-            "type": "string",
-            "description": "Optional role id (app_participants_describe_options); defaults to the generic member role. Not the main session or Chat Assistant role."
-          },
           "kind": {
             "type": "string",
             "enum": ["claude-code", "codex-cli", "gemini-cli", "grok-cli"],

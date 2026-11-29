@@ -150,10 +150,10 @@ test("the sessions view (T3 Code's way): tasks inside the turn's Worked fold, ch
       order: [...row.querySelector(".message-copy").children].map((node) => node.className.split(" ")[0]).slice(0, 3),
       border: worked ? getComputedStyle(worked.querySelector(".sessions-worked-label")).borderTopWidth : "" }; })()`),
   { worked: "Worked for 7s", plain: true, toggle: 0, order: ["message-meta", "sessions-worked", "message-content"], border: "0px" });
-  // The header: no text buttons; the view is in the title's menu, the
+  // The header: no text buttons and no view switch; the title's menu, the
   // members icon counts who works and has a dot for the open Accord.
   const header = await app.evaluate(`(() => ({
-    switch: ${visible("#chat-view-switch")}, chevron: ${visible("#chat-title-chevron")},
+    switch: document.querySelector("#chat-view-switch") !== null, chevron: ${visible("#chat-title-chevron")},
     label: document.getElementById("chat-members-button").getAttribute("aria-label"), count: document.getElementById("chat-members-count").textContent,
     dot: ${visible("#chat-members-dot")}
   }))()`);
@@ -456,53 +456,25 @@ test("the sessions view (T3 Code's way): tasks inside the turn's Worked fold, ch
   await app.evaluate(`document.getElementById("back-to-timeline").click()`);
   await app.waitFor(mainShown, "back");
 
-  // --- the title's menu switches the view -----------------------------------
+  // --- the title's menu holds no view: the chat has one ----------------------
   await app.evaluate(`document.getElementById("chat-members-toggle").click()`);
   await app.waitFor(visible("#chat-title-menu"), "the title's menu");
-  assert.deepEqual(await app.evaluate(`[...document.querySelectorAll("#chat-title-menu [data-title-view]")].map((node) => node.textContent + ":" + node.getAttribute("aria-checked"))`),
-    ["View: Sessions:true", "View: Classic:false"]);
-  await app.evaluate(`document.querySelector('#chat-title-menu [data-title-view="classic"]').click()`);
-  await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length === 0 && document.querySelector('#message-list .message-row[data-thread-root="req"]') !== null`,
-    "the classic timeline");
-  const update = await waitForOp(hub, (op) => op.kind === "conversation.update" && op.metadata && op.metadata.chatView === "classic");
-  assert.deepEqual(update.metadata, { chatView: "classic" }, "the view, written through her server");
-  const classic = await app.evaluate(`(() => ({
-    switch: ${visible("#chat-view-switch")}, pressed: document.querySelector('#chat-view-switch [data-view="classic"]').getAttribute("aria-pressed"),
-    avatars: [...document.querySelectorAll('#message-list .message-row[data-author="agent"] .message-avatar')].filter((node) => getComputedStyle(node).display !== "none").length,
-    handles: [...document.querySelectorAll('#message-list .message-row[data-author="agent"] .message-handle')].map((node) => node.textContent),
-    note: document.querySelector('#message-list .message-row[data-finished-note="1"]') !== null,
-    button: document.getElementById("chat-members-button").getAttribute("aria-label")
-  }))()`);
-  assert.equal(classic.switch, true, "the classic view keeps its switch");
-  assert.equal(classic.pressed, "true");
-  assert.ok(classic.avatars >= 2, `avatars are back: ${JSON.stringify(classic)}`);
-  assert.ok(classic.handles.includes("@main") && classic.handles.includes("@drew"), `authors are back: ${JSON.stringify(classic.handles)}`);
-  assert.equal(classic.note, true, "the turn-finished note is back");
-  assert.equal(classic.button, "Members: 4 members", "the classic members button");
-  // A message without an addressee goes to the main session here too.
-  await app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = "Classic question"; input.dispatchEvent(new Event("input", { bubbles: true }));
-    document.getElementById("composer-form").requestSubmit(); })()`);
-  const classicSent = await waitForOp(hub, (op) => op.kind === "message.create" && op.message && op.message.content === "Classic question");
-  assert.deepEqual(classicSent.message.metadata.deliveryTargets, [MAIN.id], "the main session takes a message that names nobody");
-  // The classic main composer keeps today's routing: an @handle is for that member.
-  await app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = "@drew classic task"; input.dispatchEvent(new Event("input", { bubbles: true }));
-    document.getElementById("composer-form").requestSubmit(); })()`);
-  const classicMention = await waitForOp(hub, (op) => op.kind === "message.create" && op.message && op.message.content === "@drew classic task");
-  assert.deepEqual(classicMention.message.metadata.deliveryTargets, [DREW.id], "a message to @drew in the classic view goes to drew, not the main session");
+  assert.equal(await app.evaluate(`document.getElementById("chat-title-menu").getAttribute("aria-label")`), "Chat");
+  assert.equal(await app.evaluate(`document.querySelectorAll("#chat-title-menu [role=menuitemradio]").length`), 0, "no view to pick");
+  await app.evaluate(`document.getElementById("chat-members-toggle").click()`);
+  await app.waitFor(`!(${visible("#chat-title-menu")})`, "the menu closed");
 
   // --- a chat made before main sessions ------------------------------------
   await app.evaluate(`document.getElementById("back-to-chats").click()`);
   await openChat(app, "conv-old");
   await app.waitFor(`document.querySelector('#message-list .message-row[data-thread-root="o2"]') !== null`, "the old chat");
   const old = await app.evaluate(`(() => ({
-    group: document.getElementById("chat-view-switch").classList.contains("is-disabled"),
+    switch: document.querySelector("#chat-view-switch") !== null,
     chevron: ${visible("#chat-title-chevron")},
     sessionsRows: document.querySelectorAll("#message-list .message-row.is-sessions").length,
-    avatar: getComputedStyle(document.querySelector('#message-list .message-row[data-thread-root="o2"] .message-avatar')).display,
-    why: document.getElementById("chat-view-switch").title
+    avatar: getComputedStyle(document.querySelector('#message-list .message-row[data-thread-root="o2"] .message-avatar')).display
   }))()`);
-  assert.deepEqual(old, { group: true, chevron: false, sessionsRows: 0, avatar: "flex",
-    why: "This chat was made before the Sessions view, so it has the Classic view only." }, "why, in the switch's own words: no main session named");
+  assert.deepEqual(old, { switch: false, chevron: false, sessionsRows: 0, avatar: "flex" }, "the classic view, with nothing to switch");
 });
 
 test("classic New chat on the phone names the main session by its provider, never as a main session", { timeout: 120_000 }, async (t) => {
@@ -555,57 +527,6 @@ test("classic New chat on the phone names the main session by its provider, neve
     await app.waitFor(`document.querySelector('#new-chat-members .new-chat-member[data-handle="main"] strong')?.textContent === ${JSON.stringify(name)}`, name);
     assert.equal(await app.evaluate(`document.getElementById("new-chat-members-button").getAttribute("aria-label")`), `Members: ${name}`);
   }
-});
-
-test("a view picked on the phone stays while her server catches up with the one picked before it", { timeout: 120_000 }, async (t) => {
-  const hub = await startMobileHub();
-  const site = await serveMobileShell({ port: 8397, hubOrigins: [hub.base] });
-  const profile = await tempProfile("aa-mobile-view-pick-");
-  const chrome = launchChrome({ port: 9547, profile, url: `${site.origin}/` });
-  let app;
-  t.after(async () => {
-    app?.close();
-    chrome.kill("SIGKILL");
-    await site.close();
-    await hub.close();
-    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  });
-  await hub.createChat("conv-pick", {
-    title: "Pick", participants: [MAIN], createdAt: at(10),
-    metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" },
-    messages: [
-      { id: "u1", role: "user", content: "Hello", status: "done", createdAt: at(9), metadata: { deliveryTargets: [MAIN.id] } },
-      { id: "r1", role: "participant", participantId: MAIN.id, participantLabel: "@main", content: "Hi.", status: "done", createdAt: at(8), metadata: { sourceMessageId: "u1" } }
-    ]
-  });
-  app = await attachApp({ port: 9547 });
-  await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
-  await openChat(app, "conv-pick");
-  const sessionsDrawn = `document.querySelectorAll("#message-list .message-row.is-sessions").length > 0`;
-  await app.waitFor(sessionsDrawn, "the sessions view");
-  // Her server is slow to take a view: each change waits a while on the way.
-  hub.setGate((seen) => (seen.ops || []).some((op) => op.kind === "conversation.update" && op.metadata && op.metadata.chatView) ? { delayMs: 1500 } : undefined);
-  const pick = async (view) => {
-    await app.evaluate(`document.getElementById("chat-members-toggle").click()`);
-    await app.waitFor(`Boolean(document.querySelector('#chat-title-menu [data-title-view="${view}"]'))`, "the title's menu");
-    await app.evaluate(`document.querySelector('#chat-title-menu [data-title-view="${view}"]').click()`);
-  };
-  await pick("classic");
-  await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length === 0 && document.querySelector('#message-list .message-row[data-thread-root="r1"]') !== null`, "the classic view, at once");
-  // Back to the sessions view before her server has taken the classic one:
-  // the phone keeps showing what she picked while the server catches up.
-  await pick("sessions");
-  await app.waitFor(sessionsDrawn, "the sessions view, at once");
-  await app.evaluate(`(() => { window.__drawnViews = []; const t0 = performance.now();
-    const tick = () => { const drawn = document.querySelectorAll("#message-list .message-row.is-sessions").length > 0 ? "sessions" : "classic";
-      if (window.__drawnViews[window.__drawnViews.length - 1] !== drawn) window.__drawnViews.push(drawn);
-      if (performance.now() - t0 < 6000) setTimeout(tick, 20); };
-    tick(); })()`);
-  const taken = await waitForOp(hub, (op) => op.kind === "conversation.update" && op.metadata && op.metadata.chatView === "sessions");
-  assert.deepEqual(taken.metadata, { chatView: "sessions" });
-  await sleep(6500);
-  assert.deepEqual(await app.evaluate(`window.__drawnViews`), ["sessions"], "never the classic view again while the server caught up");
-  assert.equal((await hub.storage.getConversation("conv-pick")).metadata.chatView, "sessions", "her server holds the view she picked last");
 });
 
 test("New chat on the phone leads with the main session, and the chat it makes has it", { timeout: 120_000 }, async (t) => {
@@ -664,7 +585,7 @@ test("New chat on the phone leads with the main session, and the chat it makes h
   assert.deepEqual(first.message.metadata.deliveryTargets, [made.id], "the first message goes to the main session");
   // The chat opens in the sessions view at once.
   await app.waitFor(`document.getElementById("timeline-screen").classList.contains("is-active") &&
-    document.querySelector('#chat-title-menu [data-title-view="sessions"]').getAttribute("aria-checked") === "true"`, "the new chat in the sessions view");
+    !document.getElementById("chat-title-chevron").hidden`, "the new chat in the sessions view (its title's menu)");
 });
 
 /** The phone's operation the hub was sent that matches, once it is there. */

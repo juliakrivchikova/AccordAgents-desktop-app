@@ -1,4 +1,4 @@
-import { isMainSessionParticipant, isRoleOfferedForNewMembers } from "../../../../shared/mainSession";
+import { isMainSessionParticipant } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
 import type {
   AgentHealth, AppSettings, ChatAgentPermissions, ChatMessage, ChatParticipant, ChatParticipantInput, ChatParticipantChangeRequest,
@@ -283,15 +283,11 @@ export class Delegation {
     known?: { agents: AgentHealth[]; ready: readonly ChatProviderKind[] }
   ): Promise<PreparedMember | { refusal: Record<string, unknown> }> {
     const refuse = (code: string, reason: string): { refusal: Record<string, unknown> } => ({ refusal: delegationRefusal(code, reason) });
-    const roleConfigId = input.roleConfigId ?? GENERIC_PARTICIPANT_ROLE_ID;
-    // Only the roles offered for new members (not the Workflow Manager's,
-    // which manages members by default: the main session took its place).
-    if (roleConfigId === CHAT_ADMINISTRATOR_ROLE_ID || !isRoleOfferedForNewMembers(roleConfigId)) {
-      return refuse("invalid_role", "A member you give a task to cannot have the main session, Chat Assistant or Workflow Manager role.");
-    }
-    const role = settings.chatRoleConfigs.find((item) => item.id === roleConfigId && !item.archivedAt);
+    // A chat with a main session uses no roles (the User, 2026-11-29): every
+    // member it gives a task to is a generic member, its task says the rest.
+    const role = settings.chatRoleConfigs.find((item) => item.id === GENERIC_PARTICIPANT_ROLE_ID && !item.archivedAt);
     if (!role) {
-      return refuse("invalid_role", `No role ${roleConfigId}. Call app_participants_describe_options for the roles.`);
+      return refuse("invalid_role", "The generic member's role is missing from the app's settings. Restart the app and try again.");
     }
 
     // What the main session really has now is the ceiling (its mode's

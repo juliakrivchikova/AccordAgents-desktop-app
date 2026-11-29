@@ -81,8 +81,7 @@ const visible = (selector) => `(() => { const node = document.querySelector(${JS
 const title = `document.getElementById("chat-title").textContent`;
 const forkItem = `(() => { const node = document.getElementById("chat-title-fork"); return { shown: !node.hidden && node.offsetParent !== null,
   disabled: node.getAttribute("aria-disabled"), label: node.querySelector(".chat-title-menu-label").textContent,
-  detail: document.getElementById("chat-title-fork-detail").textContent,
-  views: [...document.querySelectorAll("#chat-title-menu [data-title-view]")].filter((view) => !view.hidden).length }; })()`;
+  detail: document.getElementById("chat-title-fork-detail").textContent }; })()`;
 
 /** Opens the title's menu and waits until it says whether the fork can be made. */
 async function openForkMenu(app) {
@@ -175,8 +174,8 @@ test("the phone forks a member to a new chat from the title's menu as the comput
 
   // --- the main session, on the main timeline ------------------------------
   const mainItem = await openForkMenu(app);
-  assert.deepEqual(mainItem, { shown: true, disabled: "false", label: "Fork to new chat", detail: "A new chat that starts from a copy of this session", views: 2 },
-    "beside the chat's view, offered for the main session");
+  assert.deepEqual(mainItem, { shown: true, disabled: "false", label: "Fork to new chat", detail: "A new chat that starts from a copy of this session" },
+    "offered for the main session");
   await closeMenu(app);
 
   // --- members on their own screens, each with the computer's reason ------
@@ -185,7 +184,6 @@ test("the phone forks a member to a new chat from the title's menu as the comput
     await openMemberFromTimeline(app, id, name);
     assert.equal(await app.evaluate(visible("#chat-title-chevron")), true, `${id}: its screen has the menu`);
     const shown = await openForkMenu(app);
-    assert.equal(shown.views, 0, `${id}: no view choice off the main timeline`);
     assert.equal(shown.disabled, "true", id);
     reasons[id] = shown.detail;
     // A tap on it does nothing: its line says why.
@@ -565,7 +563,7 @@ test("a fork made after she opened another chat or went back to her chats leaves
   }
   // Its Fork item is hers again, not left "Starting the new chat…".
   await app.waitFor(`document.getElementById("chat-title-fork-detail").textContent !== "Checking…"`, "its fork's answer");
-  assert.deepEqual(await app.evaluate(forkItem), { shown: true, disabled: "false", label: "Fork to new chat", detail: "A new chat that starts from a copy of this session", views: 2 });
+  assert.deepEqual(await app.evaluate(forkItem), { shown: true, disabled: "false", label: "Fork to new chat", detail: "A new chat that starts from a copy of this session" });
   await closeMenu(app);
 
   // She went back to her chats and stays there.

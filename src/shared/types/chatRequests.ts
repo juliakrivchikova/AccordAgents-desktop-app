@@ -4,7 +4,6 @@ import type { ChatAgentMode, ChatAgentPermissions, ChatParticipantInput, ChatRea
 import type { ChatImageAttachment, ChatImageInput } from "./messages";
 import type { ChatProviderKind } from "./providers";
 import type { RepoFileMention } from "./repositories";
-import type { ChatViewMode } from "./settings";
 import type { ChatSkillMention } from "./skills";
 
 export interface CreateChatConversationRequest {
@@ -91,17 +90,6 @@ export interface SetChatArchivedRequest {
   conversationId: string;
   archived: boolean;
   onlyIfEmpty?: boolean;
-}
-
-export interface SetChatViewRequest {
-  conversationId: string;
-  view: ChatViewMode;
-}
-
-/** A chat's view as saved (shared/mainSession.ts). */
-export interface ChatViewState {
-  conversationId: string;
-  view: ChatViewMode;
 }
 
 export interface SetChatPinnedRequest {
