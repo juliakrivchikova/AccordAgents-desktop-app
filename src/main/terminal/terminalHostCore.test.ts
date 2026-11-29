@@ -7,7 +7,7 @@ import {
   type TerminalHostToWindowMessage,
   type TerminalWindowToHostMessage
 } from "../../shared/terminal";
-import { readForegroundGroup } from "./foregroundGroup";
+import { readForegroundGroup, readWindowsForegroundChild } from "./foregroundGroup";
 import { ensureSpawnHelperExecutable } from "./spawnHelper";
 import { TerminalHostCore, type ForegroundGroup, type HostPty, type HostSpawnOptions, type TerminalHostToMainMessage } from "./terminalHostCore";
 
@@ -204,7 +204,7 @@ test("a shell ending while its snapshot is taken sends the exit and nothing afte
   assert.deepEqual(h.posted, [{ type: "exit", terminalId: "t1", exitCode: 0, signal: undefined }]);
 });
 
-test("a command is running when something other than the shell leads its terminal", async () => {
+test("a command is running when something other than the shell leads its terminal", { skip: process.platform === "win32" && "node-pty names no foreground process on Windows" }, async () => {
   let group: number | undefined;
   const h = harness(async () => group);
   h.create();
@@ -223,7 +223,7 @@ test("a command is running when something other than the shell leads its termina
   assert.deepEqual(await h.core.runningCommands(), [null], "running, but under the shell's own name");
 });
 
-test("without a process group the foreground name decides", async () => {
+test("without a process group the foreground name decides", { skip: process.platform === "win32" && "node-pty names no foreground process on Windows" }, async () => {
   const h = harness();
   h.create();
   const shell = h.ptys[0]!;
@@ -318,3 +318,31 @@ for (const [shell, args] of [["/bin/sh", []], ["/bin/zsh", ["-l"]]] as const) {
     assert.equal(toMain.at(-1)?.type, "exit");
   });
 }
+
+test("a real PowerShell on Windows: idle at its prompt is not running; a command is, named by nothing rather than the terminal's type", { skip: process.platform !== "win32" }, async () => {
+  const toMain: TerminalHostToMainMessage[] = [];
+  const core = new TerminalHostCore((options) => spawnPty(options.shell, options.args, {
+    name: "xterm-256color",
+    cwd: options.cwd,
+    env: options.env as { [key: string]: string },
+    cols: options.cols,
+    rows: options.rows
+  }), (message) => toMain.push(message), readWindowsForegroundChild);
+  const posted: TerminalHostToWindowMessage[] = [];
+  core.handleMain({ type: "create", terminalId: "real", shell: "powershell.exe", args: ["-NoLogo", "-NoProfile"], cwd: process.cwd(), env: { ...process.env }, cols: 80, rows: 24 });
+  core.handleMain({ type: "connect", windowKey: "w" }, { post: (message) => posted.push(message), close: () => undefined });
+  core.handleWindow("w", { type: "attach", terminalId: "real", cols: 90, rows: 20 });
+  const text = () => posted.map((message) => message.type === "data" ? message.data : "").join("");
+  core.handleWindow("w", { type: "input", terminalId: "real", data: "echo marker-$(40+2)\r" });
+  await waitFor(() => /marker-42/.test(text()), "marker", 20_000);
+  assert.deepEqual(await core.runningCommands(), [], "a shell at its prompt is not running a command");
+  core.handleWindow("w", { type: "input", terminalId: "real", data: "ping -n 8 127.0.0.1\r" });
+  let running: Array<string | null> = [];
+  for (let attempt = 0; attempt < 40 && running.length === 0; attempt += 1) {
+    await wait(100);
+    running = await core.runningCommands();
+  }
+  assert.deepEqual(running, [null]);
+  core.handleMain({ type: "kill", terminalId: "real" });
+  await waitFor(() => core.sessionCount() === 0, "hangup", 10_000);
+});

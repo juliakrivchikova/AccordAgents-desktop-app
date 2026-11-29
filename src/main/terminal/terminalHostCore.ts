@@ -414,8 +414,10 @@ export class TerminalHostCore {
 }
 
 /** The name of the process in front of a terminal, as a login shell shows
- *  it without its leading dash; undefined when it cannot be read. */
+ *  it without its leading dash; undefined when it cannot be read (on
+ *  Windows node-pty reports the terminal's name there, not a process). */
 function foregroundProcessName(session: Session): string | undefined {
+  if (process.platform === "win32") return undefined;
   try {
     return path.basename(session.pty.process ?? "").replace(/^-/, "") || undefined;
   } catch {
