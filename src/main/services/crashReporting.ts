@@ -73,11 +73,15 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
         if (!active || !Sentry) return;
         const context = windowCrashWatch.recordCrash(contents, details);
         if (!isReportedWindowExit(details.reason)) return;
-        Sentry.captureMessage(windowExitMessage(details.reason), {
-          level: windowExitLevel(details.reason),
-          contexts: { window_crash: { ...context } },
-          tags: { window_screen: context.screen }
-        });
+        try {
+          Sentry.captureMessage(windowExitMessage(details.reason), {
+            level: windowExitLevel(details.reason),
+            contexts: { window_crash: { ...context } },
+            tags: { window_screen: context.screen }
+          });
+        } catch {
+          // Reporting must never break the main process.
+        }
       });
     }
     sdk.init({

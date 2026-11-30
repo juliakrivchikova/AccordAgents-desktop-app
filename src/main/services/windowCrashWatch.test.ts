@@ -1,24 +1,30 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import type { BrowserWindow, ProcessMetric, WebContents } from "electron";
+import { WINDOW_STATE_CHANNEL, WINDOW_STATE_STOP_CHANNEL } from "../../shared/windowCrashDetails";
 import { WindowCrashWatch } from "./windowCrashWatch";
 
 interface FakeWindow {
   window: BrowserWindow;
   contents: WebContents;
   emit: (name: string) => void;
-  navigate: (details: { isMainFrame: boolean; isSameDocument: boolean }) => void;
+  navigate: () => void;
   destroy: () => void;
   setPid: (pid: number) => void;
+  sent: string[];
 }
 
 function fakeWindow(id: number, pid: number): FakeWindow {
   let currentPid = pid;
+  const sent: string[] = [];
   const contents = Object.assign(new EventEmitter(), {
     id,
     isDestroyed: () => false,
-    getOSProcessId: () => currentPid
+    getOSProcessId: () => currentPid,
+    send: (channel: string) => { sent.push(channel); }
   });
   const window = Object.assign(new EventEmitter(), {
     webContents: contents,
@@ -30,9 +36,10 @@ function fakeWindow(id: number, pid: number): FakeWindow {
     window: window as unknown as BrowserWindow,
     contents: contents as unknown as WebContents,
     emit: (name) => window.emit(name),
-    navigate: (details) => contents.emit("did-start-navigation", details),
+    navigate: () => contents.emit("did-navigate"),
     destroy: () => contents.emit("destroyed"),
-    setPid: (next) => { currentPid = next; }
+    setPid: (next) => { currentPid = next; },
+    sent
   };
 }
 
@@ -107,12 +114,7 @@ test("a reload that is not a crash forgets the old page's screen and heap", () =
   const fake = fakeWindow(1, 10);
   watch.watch(fake.window);
   watch.report(1, { screen: "settings/aws", heapUsedKb: 900_000, heapLimitKb: 4_194_304 });
-  fake.navigate({ isMainFrame: false, isSameDocument: false });
-  fake.navigate({ isMainFrame: true, isSameDocument: true });
-  assert.equal(watch.recordCrash(fake.contents, { exitCode: 5 }).screen, "settings/aws");
-
-  watch.report(1, { screen: "settings/aws", heapUsedKb: 900_000, heapLimitKb: 4_194_304 });
-  fake.navigate({ isMainFrame: true, isSameDocument: false });
+  fake.navigate();
   assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 5 }), { screen: "unknown", exit_code: 5, window_visible: true });
 });
 
@@ -149,7 +151,21 @@ test("with reports off nothing is read or kept, and turning them off forgets wha
   watch.sample();
   assert.equal(reads, 1);
   watch.stop();
+  // The window is told to stop sending.
+  assert.deepEqual(fake.sent, [WINDOW_STATE_STOP_CHANNEL]);
   assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 5 }), { screen: "unknown", exit_code: 5, window_visible: true });
+});
+
+test("a crash of a window already torn down is still reported with its exit code", () => {
+  const watch = startedWatch(() => 0, () => []);
+  const torn = { get id(): number { throw new Error("Object has been destroyed"); } } as unknown as WebContents;
+  assert.deepEqual(watch.recordCrash(torn, { exitCode: 11 }), { screen: "unknown", exit_code: 11 });
+});
+
+test("the preload uses the channels the main process listens and writes on", async () => {
+  const preload = await readFile(path.join(process.cwd(), "src/preload/index.ts"), "utf8");
+  assert.ok(preload.includes(`WINDOW_STATE_CHANNEL = "${WINDOW_STATE_CHANNEL}"`));
+  assert.ok(preload.includes(`WINDOW_STATE_STOP_CHANNEL = "${WINDOW_STATE_STOP_CHANNEL}"`));
 });
 
 test("a closed window is forgotten; a crashed window the app does not watch still gives its exit code", () => {

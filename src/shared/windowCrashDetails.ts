@@ -3,6 +3,14 @@
 // answering. Nothing from a chat: the User chose this over crash dumps,
 // 2026-11-30, because a dump carries raw memory, chat text included.
 
+import type { WindowCrashContext, WindowStateReport } from "./types/windowCrash";
+
+/** The window's preload sends its state on the first channel; the main
+ *  process says on the second that reports stopped. The sandboxed preload
+ *  cannot import this file and writes both out (a test compares them). */
+export const WINDOW_STATE_CHANNEL = "app:window-state";
+export const WINDOW_STATE_STOP_CHANNEL = "app:window-state-stop";
+
 /** Settings sections a screen name may carry. The renderer's SettingsSection
  *  must fit in this list (window-screen.ts does not compile otherwise). */
 export const WINDOW_SCREEN_SETTINGS_SECTIONS = [
@@ -63,14 +71,6 @@ export function isWindowScreenName(value: unknown): value is string {
   return panels.every((panel, index) => WINDOW_SCREEN_PANEL_SET.has(panel) && panels.indexOf(panel) === index);
 }
 
-/** What the window's preload sends every few seconds while reports are on.
- *  Sizes are in kilobytes, as V8 gives them. */
-export interface WindowStateReport {
-  screen?: string;
-  heapUsedKb?: number;
-  heapLimitKb?: number;
-}
-
 /** The window's report as the main process keeps it: unknown fields and
  *  values that are not what they claim to be are dropped. */
 export function parseWindowStateReport(value: unknown): WindowStateReport {
@@ -81,25 +81,6 @@ export function parseWindowStateReport(value: unknown): WindowStateReport {
     ...(isSize(raw.heapUsedKb) ? { heapUsedKb: raw.heapUsedKb } : {}),
     ...(isSize(raw.heapLimitKb) ? { heapLimitKb: raw.heapLimitKb } : {})
   };
-}
-
-/** The report's `window_crash` context. Every field but the screen may be
- *  missing: a window that never reported, a memory sample not yet taken. */
-export interface WindowCrashContext {
-  screen: string;
-  /** The renderer's exit code: a signal number for a crash on macOS and Linux. */
-  exit_code?: number;
-  /** The window process's memory at the last sample, as the system counts it. */
-  memory_mb?: number;
-  peak_memory_mb?: number;
-  /** The window's JavaScript heap at its last report, and the most V8 lets it use. */
-  js_heap_mb?: number;
-  js_heap_limit_mb?: number;
-  /** Since the system marked the window as not responding. */
-  unresponsive_seconds?: number;
-  /** Since the window last reported; a hidden window reports less often. */
-  silent_seconds?: number;
-  window_visible?: boolean;
 }
 
 const WINDOW_CRASH_NUMBER_FIELDS = [

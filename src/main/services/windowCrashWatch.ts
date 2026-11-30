@@ -1,5 +1,6 @@
 import { app, type BrowserWindow, type ProcessMetric, type RenderProcessGoneDetails, type WebContents } from "electron";
-import { WINDOW_SCREEN_UNKNOWN, parseWindowStateReport, type WindowCrashContext } from "../../shared/windowCrashDetails";
+import type { WindowCrashContext } from "../../shared/types";
+import { WINDOW_SCREEN_UNKNOWN, WINDOW_STATE_STOP_CHANNEL, parseWindowStateReport } from "../../shared/windowCrashDetails";
 
 /** How often the window process's memory is read while reports are on. The
  *  main process reads it, so the samples go on while the window hangs. */
@@ -62,9 +63,10 @@ export class WindowCrashWatch {
     window.on("responsive", () => {
       watched.page.unresponsiveSince = undefined;
     });
-    // A reload or another page: what the old page said is not this one's.
-    contents.on("did-start-navigation", (details) => {
-      if (details.isMainFrame && !details.isSameDocument) watched.page = {};
+    // A reload or another page, once it has replaced the old one (a blocked
+    // navigation never gets here): what the old page said is not this one's.
+    contents.on("did-navigate", () => {
+      watched.page = {};
     });
     contents.once("destroyed", () => {
       if (this.windows.get(id) === watched) this.windows.delete(id);
@@ -90,12 +92,20 @@ export class WindowCrashWatch {
     this.sampler.unref?.();
   }
 
-  /** Reports turned off: nothing more is read or kept. */
+  /** Reports turned off: nothing more is read or kept, and the windows stop
+   *  sending their state. */
   stop(): void {
     this.running = false;
     if (this.sampler) clearInterval(this.sampler);
     this.sampler = undefined;
-    for (const watched of this.windows.values()) watched.page = {};
+    for (const watched of this.windows.values()) {
+      watched.page = {};
+      try {
+        if (!watched.contents.isDestroyed()) watched.contents.send(WINDOW_STATE_STOP_CHANNEL);
+      } catch {
+        // A window going away sends nothing more anyway.
+      }
+    }
   }
 
   sample(): void {
@@ -117,10 +127,11 @@ export class WindowCrashWatch {
   }
 
   /** What is known about a window whose renderer just went; the window then
-   *  starts afresh, since a reload is a new page in a new process. */
+   *  starts afresh, since a reload is a new page in a new process. Never
+   *  throws: the crash is reported with whatever can be read. */
   recordCrash(contents: WebContents, details: Pick<RenderProcessGoneDetails, "exitCode">): WindowCrashContext {
     const at = this.now();
-    const watched = this.windows.get(contents.id);
+    const watched = watchedFor(this.windows, contents);
     const page = watched?.page ?? {};
     const context: WindowCrashContext = {
       screen: page.screen ?? WINDOW_SCREEN_UNKNOWN,
@@ -131,10 +142,18 @@ export class WindowCrashWatch {
       ...megabytes("js_heap_limit_mb", page.heapLimitKb),
       ...secondsSince("unresponsive_seconds", page.unresponsiveSince, at),
       ...secondsSince("silent_seconds", page.reportedAt, at),
-      ...(watched ? { window_visible: watched.isVisible() } : {})
+      ...visibility(watched)
     };
     if (watched) watched.page = {};
     return context;
+  }
+}
+
+function watchedFor(windows: ReadonlyMap<number, WatchedWindow>, contents: WebContents): WatchedWindow | undefined {
+  try {
+    return windows.get(contents.id);
+  } catch {
+    return undefined;
   }
 }
 
@@ -143,6 +162,15 @@ function processIdOf(contents: WebContents): number | undefined {
     return contents.isDestroyed() ? undefined : contents.getOSProcessId();
   } catch {
     return undefined;
+  }
+}
+
+function visibility(watched: WatchedWindow | undefined): Pick<WindowCrashContext, "window_visible"> {
+  if (!watched) return {};
+  try {
+    return { window_visible: watched.isVisible() };
+  } catch {
+    return {};
   }
 }
 
