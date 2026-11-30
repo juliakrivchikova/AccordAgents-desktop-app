@@ -209,6 +209,27 @@ test("a slow download is not taken for a lost check: no second check is started 
   }
 });
 
+test("a check whose events were lost ends a wait by its stage's limit", async () => {
+  const keeper = createLatestUpdateKeeper({
+    check: () => undefined,
+    newerThan: async () => undefined,
+    intervalMs: 60_000,
+    checkStaleMs: 30,
+    downloadStaleMs: 60_000,
+    stalePollMs: 10,
+    log: () => undefined
+  });
+  try {
+    const started = Date.now();
+    let switched = false;
+    await keeper.startOver(() => { switched = true; return true; });
+    assert.ok(switched);
+    assert.ok(Date.now() - started < 1_000, "not the download limit: the check never started downloading");
+  } finally {
+    keeper.dispose();
+  }
+});
+
 test("a channel change waits for the running check, then forgets the download and checks the new feed at once", async () => {
   const harness = makeKeeper(async () => undefined);
   try {

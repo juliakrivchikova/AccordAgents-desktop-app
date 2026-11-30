@@ -166,6 +166,8 @@ export interface LatestUpdateKeeperOptions {
    *  would read as the end of the download. */
   checkStaleMs?: number;
   downloadStaleMs?: number;
+  /** How often a wait for a check looks whether it went stale. */
+  stalePollMs?: number;
   onStatus?: (status: LatestUpdateStatus) => void;
 }
 
@@ -192,6 +194,7 @@ export interface LatestUpdateKeeper {
 export const LATEST_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const NATIVE_CHECK_STALE_MS = 30 * 60_000;
 export const NATIVE_DOWNLOAD_STALE_MS = 2 * 60 * 60_000;
+const STALE_POLL_MS = 30_000;
 
 export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): LatestUpdateKeeper {
   let downloadedVersion: string | undefined;
@@ -252,12 +255,17 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
     return new Promise((resolve) => {
       const done = (ended: boolean): void => {
         clearTimeout(timer);
+        clearInterval(stalePoll);
         settleWaiters.delete(onSettled);
         resolve(ended);
       };
       const onSettled = (): void => done(true);
       const timer = setTimeout(() => done(false), timeoutMs);
       timer.unref?.();
+      // A check gone stale (an event lost) ends the wait too, by the limit
+      // of its stage: checking or downloading.
+      const stalePoll = setInterval(() => { if (!nativeCheckRunning()) done(true); }, options.stalePollMs ?? STALE_POLL_MS);
+      stalePoll.unref?.();
       settleWaiters.add(onSettled);
     });
   };

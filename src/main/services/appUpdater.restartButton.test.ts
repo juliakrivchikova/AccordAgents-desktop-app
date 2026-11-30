@@ -146,7 +146,7 @@ test("a channel change during the restart's check drops the restart", async () =
   assert.equal(harness.gate.downloaded(), undefined);
 });
 
-test("Restart now during a machine install never quits under the install: it restarts, unasked, once nothing runs", async () => {
+test("a click while a machine is being installed never quits under the install: it restarts, unasked, once nothing runs", async () => {
   let installing = true;
   let working = true;
   const listeners = new Set<() => void>();
@@ -170,12 +170,12 @@ test("Restart now during a machine install never quits under the install: it res
   installing = false;
   for (const listener of [...listeners]) listener();
   await tick();
-  assert.equal(quits, 0, "a member still works: her answer was about the turns before the install ended");
+  assert.equal(quits, 0, "a member still works");
   working = false;
   for (const listener of [...listeners]) listener();
   await tick();
   assert.equal(quits, 1);
-  assert.equal(questions, 1, "asked once");
+  assert.equal(questions, 0, "Restart now could not stop the install, so it is not offered");
 });
 
 test("with only a machine install running the button asks nothing about members and waits for it", async () => {
@@ -230,14 +230,41 @@ test("a newer release downloaded during an unanswered button question is asked a
   gate.dispose();
 });
 
-test("a channel switch undone before it took effect offers the download again without prompting", async () => {
-  const harness = makeGate({ promptChoice: "later" });
+test("while a Beta updates switch waits, nothing is offered, asked or installed; undone, all is as it was", async () => {
+  let working = true;
+  let release!: (answer: MembersWorkingAnswer) => void;
+  const harness = makeGate({ busy: () => working, answer: () => new Promise<MembersWorkingAnswer>((resolve) => { release = resolve; }) });
   harness.gate.onDownloaded(v1);
   await tick();
-  harness.gate.forget();
-  assert.equal(harness.gate.downloaded(), undefined);
-  harness.gate.restore(v1);
+  const asked = harness.gate.requestRestart();
+  await tick();
+  harness.gate.suspend();
+  assert.equal(harness.gate.downloaded(), undefined, "the button hides");
+  release("when-finished");
+  assert.equal(await asked, "nothing-downloaded", "an answer given meanwhile arms nothing");
+  assert.equal(await harness.gate.requestRestart(), "nothing-downloaded");
+  working = false;
+  await harness.settle();
+  assert.equal(harness.quits(), 0);
+  assert.equal(harness.prompts(), 0);
+  harness.gate.resume();
   await tick();
   assert.deepEqual(harness.gate.downloaded(), v1);
-  assert.equal(harness.prompts(), 1, "no new prompt");
+  assert.equal(harness.prompts(), 1, "the pending update is asked about again");
+});
+
+test("a switch that takes effect drops the old download and any When they finish", async () => {
+  let working = true;
+  const harness = makeGate({ busy: () => working, answer: async () => "when-finished" });
+  harness.gate.onDownloaded(v1);
+  await tick();
+  assert.equal(await harness.gate.requestRestart(), "waiting-for-members");
+  harness.gate.suspend();
+  harness.gate.forget();
+  working = false;
+  await harness.settle();
+  harness.gate.onDownloaded(v2);
+  await tick();
+  assert.equal(harness.quits(), 1, "the new channel's release goes through the prompt");
+  assert.equal(harness.prompts(), 1);
 });

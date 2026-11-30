@@ -29,6 +29,9 @@ export function supportsAutoUpdates(isPackaged: boolean, platform: NodeJS.Platfo
  *  seconds; the events cover the common case. */
 export const ACTIVITY_RECHECK_MS = 5 * 60_000;
 
+/** How often a restart held only by a machine install looks at it. */
+export const INSTALL_WATCH_MS = 5_000;
+
 export interface UpdateRestartInfo {
   releaseName?: string;
   releaseNotes?: string;
@@ -105,11 +108,12 @@ export interface UpdateRestartGate {
   /** The Update button: restarts into the update, asking first when members
    *  are working. */
   requestRestart: () => Promise<UpdateRestartRequestOutcome>;
+  /** A Beta updates switch waits to take effect: nothing is offered, asked
+   *  or installed until it does (forget) or is undone (resume). */
+  suspend: () => void;
+  resume: () => void;
   /** The update channel changed: what is downloaded is no longer wanted. */
   forget: () => void;
-  /** A channel switch was undone before it took effect: the download is
-   *  offered by the button again, without prompting. */
-  restore: (info: UpdateRestartInfo) => void;
   dispose: () => void;
 }
 
@@ -139,14 +143,22 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
   let checking = false;
   /** "When they finish": restart, unasked, once nothing runs. */
   let restartWhenIdle = false;
+  /** A Beta updates switch is waiting to take effect: the download may be
+   *  the other channel's, so nothing is offered, asked or installed. */
+  let suspended = false;
   let disposed = false;
   let deferredLogged = false;
   let unansweredLogged = false;
   let unsubscribe: (() => void) | undefined;
   let unsubscribeWindow: (() => void) | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
+  /** While a restart waits only for a machine install, which ends without
+   *  an event; checking it greets no machine, so it is looked at often. */
+  let installWatch: ReturnType<typeof setInterval> | undefined;
 
   const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+  /** Whether what a flow is about to do still applies. */
+  const live = (): boolean => !suspended && !disposed && downloaded !== undefined;
 
   const stopWatching = (): void => {
     unsubscribe?.();
@@ -155,6 +167,8 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     unsubscribeWindow = undefined;
     if (timer) clearInterval(timer);
     timer = undefined;
+    if (installWatch) clearInterval(installWatch);
+    installWatch = undefined;
   };
 
   const watch = (): void => {
@@ -219,20 +233,26 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     }
   };
 
-  /** Restart, unasked, once nothing runs anywhere. "Restart now" while a
-   *  machine is being installed comes here too: a quit would leave the
-   *  install half done, and by the time it ends other turns may have
-   *  started, which her answer was not about. */
-  const waitForMembers = (reason: "asked" | "machine-install" = "asked"): UpdateRestartRequestOutcome => {
+  /** Restart, unasked, once nothing runs anywhere. */
+  const waitForIdle = (reason: "asked" | "machine-install" | "busy"): UpdateRestartRequestOutcome => {
+    if (!live()) return "nothing-downloaded";
     restartWhenIdle = true;
     options.log("app-update-restart-when-idle", { releaseName: downloaded?.releaseName ?? "", reason });
     watch();
+    if (reason === "machine-install" && !installWatch) {
+      installWatch = setInterval(() => {
+        if (nonMemberWorkNow()) return;
+        if (installWatch) clearInterval(installWatch);
+        installWatch = undefined;
+        void attempt();
+      }, INSTALL_WATCH_MS);
+      installWatch.unref?.();
+    }
     return "waiting-for-members";
   };
 
   /** From the User's Restart (or her "When they finish") to the restart. */
   const restart = async (source: RestartSource, stopMembers: boolean): Promise<UpdateRestartRequestOutcome> => {
-    if (stopMembers && nonMemberWorkNow()) return waitForMembers("machine-install");
     if (options.ensureLatest) {
       try {
         await options.ensureLatest();
@@ -240,6 +260,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
         options.log("app-update-latest-error", { error: errorText(error) });
       }
     }
+    if (!live()) return "nothing-downloaded";
     if (options.confirmRestart) {
       let confirmed: boolean | undefined = true;
       try {
@@ -248,6 +269,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
         // A question that cannot be asked does not hold the User's Restart.
         options.log("app-update-confirm-error", { error: errorText(error) });
       }
+      if (!live()) return "nothing-downloaded";
       if (confirmed === undefined) {
         if (source === "prompt" && pending) waitForWindow(pending);
         else if (source === "when-finished") watch();
@@ -262,26 +284,28 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     }
     // A member may have started while the questions were open or the newer
     // release downloaded. "Restart now" stops members, never a machine
-    // being installed: that is waited for.
+    // being installed (a quit would leave it half done): that one is waited
+    // for, and so is everything else by then.
     if (stopMembers) {
-      if (nonMemberWorkNow()) return waitForMembers("machine-install");
+      if (nonMemberWorkNow()) return waitForIdle("machine-install");
     } else if (await busyNow()) {
-      if (source === "button") {
-        if (!(await membersNow())) return waitForMembers("machine-install");
-        const answer = await askMembers();
-        if (answer === "unanswered") return "unanswered";
-        if (answer === "when-finished") return waitForMembers();
-        if (nonMemberWorkNow()) return waitForMembers("machine-install");
-      } else {
+      if (!live()) return "nothing-downloaded";
+      if (source !== "button") {
         options.log("app-update-restart-deferred", { releaseName: downloaded?.releaseName ?? "" });
         deferredLogged = false;
         watch();
         return "waiting-for-members";
       }
+      if (nonMemberWorkNow()) return waitForIdle("machine-install");
+      if (!(await membersNow())) return waitForIdle("busy");
+      const answer = await askMembers();
+      if (!live()) return "nothing-downloaded";
+      if (answer === "unanswered") return "unanswered";
+      if (answer === "when-finished") return waitForIdle("asked");
+      if (nonMemberWorkNow()) return waitForIdle("machine-install");
     }
-    // The channel changed meanwhile: nothing of it is wanted any more.
-    if (!downloaded) return "nothing-downloaded";
-    options.log("app-update-restarting", { releaseName: downloaded.releaseName ?? "", source });
+    if (!live()) return "nothing-downloaded";
+    options.log("app-update-restarting", { releaseName: downloaded?.releaseName ?? "", source });
     pending = undefined;
     restartWhenIdle = false;
     stopWatching();
@@ -301,7 +325,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
       busyFlow = false;
       // A newer release that downloaded while the flow ran, and was not
       // asked about, is asked about now, or at the next quiet moment.
-      if (pending && outcome !== "restarting") {
+      if (pending && live() && outcome !== "restarting") {
         watch();
         if (pending !== pendingAtStart) setImmediate(() => { void attempt(); });
       }
@@ -310,8 +334,8 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
   };
 
   const attempt = async (): Promise<void> => {
-    if (busyFlow || checking || disposed) return;
-    const whenIdle = restartWhenIdle && downloaded !== undefined;
+    if (busyFlow || checking || !live()) return;
+    const whenIdle = restartWhenIdle;
     if (!whenIdle && !pending) return;
     // "When they finish" asks nothing, so it needs no window.
     if (!whenIdle && options.canPrompt && !options.canPrompt()) {
@@ -325,8 +349,8 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     } finally {
       checking = false;
     }
-    if (busyFlow) return;
-    if (!(restartWhenIdle && downloaded) && !pending) return;
+    if (busyFlow || !live()) return;
+    if (!restartWhenIdle && !pending) return;
     if (busy) {
       if (!deferredLogged) {
         deferredLogged = true;
@@ -336,7 +360,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
       return;
     }
     stopWatching();
-    if (restartWhenIdle && downloaded) {
+    if (restartWhenIdle) {
       await runFlow(() => restart("when-finished", false));
       return;
     }
@@ -348,6 +372,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
       } catch (error) {
         options.log("app-update-prompt-error", { error: errorText(error) });
       }
+      if (!live()) return "nothing-downloaded";
       if (choice === "unanswered") {
         // The dialog could not be shown (no window yet): the update is still
         // pending, and the next quiet moment (or the window coming back) asks
@@ -376,32 +401,49 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
       options.onStateChanged?.();
       void attempt();
     },
-    pending: () => pending,
-    downloaded: () => downloaded,
+    pending: () => (suspended ? undefined : pending),
+    downloaded: () => (suspended ? undefined : downloaded),
     requestRestart: async () => {
-      if (!downloaded) return "nothing-downloaded";
+      if (!live()) return "nothing-downloaded";
       if (busyFlow) return "in-progress";
-      options.log("app-update-button", { releaseName: downloaded.releaseName ?? "" });
+      options.log("app-update-button", { releaseName: downloaded?.releaseName ?? "" });
       return runFlow(async () => {
+        // A machine being installed is waited for before anything is asked:
+        // "Restart now" could not stop it anyway.
+        if (nonMemberWorkNow()) return waitForIdle("machine-install");
         let stopMembers = false;
         if (await membersNow()) {
+          if (!live()) return "nothing-downloaded";
           const answer = await askMembers();
+          if (!live()) return "nothing-downloaded";
           if (answer === "unanswered") return "unanswered";
-          if (answer === "when-finished") return waitForMembers();
+          if (answer === "when-finished") return waitForIdle("asked");
           stopMembers = true;
         }
         return restart("button", stopMembers);
       });
     },
+    suspend: () => {
+      if (suspended) return;
+      suspended = true;
+      stopWatching();
+      options.log("app-update-suspended", {});
+      options.onStateChanged?.();
+    },
+    resume: () => {
+      if (!suspended) return;
+      suspended = false;
+      options.log("app-update-resumed", {});
+      options.onStateChanged?.();
+      if (pending || restartWhenIdle) watch();
+      void attempt();
+    },
     forget: () => {
+      suspended = false;
       pending = undefined;
       downloaded = undefined;
       restartWhenIdle = false;
       stopWatching();
-      options.onStateChanged?.();
-    },
-    restore: (info) => {
-      downloaded = info;
       options.onStateChanged?.();
     },
     dispose: () => {
@@ -492,9 +534,6 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
     });
   };
   const sameFeed = (a: ReturnType<typeof updateFeedFor>, b: ReturnType<typeof updateFeedFor>): boolean => a.repo === b.repo && a.feedVersion === b.feedVersion;
-  /** What the current feed downloaded, offered again if a switch is undone
-   *  before it took effect. */
-  let lastDownload: UpdateRestartInfo | undefined;
   const applyFeed = (): void => {
     const current = feed();
     nativeUpdater.setFeedURL({ url: updateFeedUrl(current.repo, current.feedVersion, process.platform, process.arch, windowsStore, host), headers, serverType: "default" });
@@ -549,14 +588,16 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
       // that check is over, and what it brought is not offered. The new
       // feed's first check removes it from disk on macOS.
       const from = releaseRepo(updateURL);
-      if (from && from.toLowerCase() !== wantedFeed().repo.toLowerCase()) {
-        log("app-update-downloaded-other-channel", { releaseName: releaseName ?? null, repo: from });
+      const switching = !sameFeed(feed(), wantedFeed());
+      // Its channel unknown while a switch waits: not offered either.
+      if (from ? from.toLowerCase() !== wantedFeed().repo.toLowerCase() : switching) {
+        log("app-update-downloaded-other-channel", { releaseName: releaseName ?? null, repo: from ?? null });
         keeper?.failed("other channel");
         return;
       }
-      lastDownload = { releaseName, releaseNotes, updateURL };
-      keeper?.downloaded(lastDownload);
-      gate.onDownloaded(lastDownload);
+      const release = { releaseName, releaseNotes, updateURL };
+      keeper?.downloaded(release);
+      gate.onDownloaded(release);
     });
     applyFeed();
     const fetchFeed: FeedFetch = testFeedHost ? (url, init) => fetch(url, init) : (url, init) => net.fetch(url, init);
@@ -586,23 +627,22 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
         log("app-update-channel-changed", { betaUpdates: enabled, repo: wantedNow.repo, feedVersion: wantedNow.feedVersion });
         // Windows follows the stable feed either way.
         if (sameFeed(wantedBefore, wantedNow)) return;
-        // What the other feed downloaded is not wanted any more: the button
-        // and the prompt let it go at once, though the switch itself waits
-        // for a running download to end (its answer belongs to the old
-        // feed). The new feed's release is offered once it is downloaded; on
-        // macOS that feed's first check also removes the old download from
-        // disk, before it asks the network, so it does not install on quit.
-        gate.forget();
+        // The download may be the other feed's now: nothing is offered,
+        // asked or installed while the switch waits for a running download
+        // to end (its answer belongs to the old feed). The new feed's release
+        // is offered once it is downloaded; on macOS that feed's first check
+        // also removes the old download from disk, before it asks the
+        // network, so it does not install on quit.
+        gate.suspend();
         await started.startOver(() => {
           const before = feed();
           betaUpdates = requestedBetaUpdates ?? betaUpdates;
           returnToStable = !betaUpdates && isPrerelease(app.getVersion());
           if (sameFeed(before, feed())) {
-            // Switched back before the switch took effect.
-            if (lastDownload && !gate.downloaded()) gate.restore(lastDownload);
+            // Switched back before the switch took effect: all as it was.
+            gate.resume();
             return false;
           }
-          lastDownload = undefined;
           applyFeed();
           gate.forget();
           return true;
