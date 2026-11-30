@@ -196,7 +196,7 @@ export class ParticipantTurn {
       appliedOneTimePermissionApprovalIds
     );
     // Told only while the User's switch is on (createsScheduledTasksWithoutCard).
-    const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(granted);
+    const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(granted, participant.kind, agentMode);
     for (const approvalId of appliedOneTimePermissionApprovalIds) {
       this.chat.permissionRequests.oneTimeApprovalClaims.set(approvalId, runId);
     }

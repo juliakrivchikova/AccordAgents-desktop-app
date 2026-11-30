@@ -1056,17 +1056,22 @@ name no main session.
   It is the User's `@x /compact <instructions>`, wherever the member runs;
   the line says "@main compacted @x context. Focus: …".
 - **Create scheduled tasks without asking**, a switch, off by default (the
-  User, 2026-11-25): the main session's right to create scheduled tasks
-  without a card (`scheduleWithoutAsking`). Its `app_scripts_request_change`
+  User, 2026-11-25): while it is on, in every chat, old and new, the main
+  session and every member that runs commands itself (shell on in its mode)
+  create scheduled tasks without a card (`createsScheduledTasksItself`; the
+  User, 2026-11-30, after the switch did nothing in chats made before it and
+  for members). Its `app_scripts_request_change`
   with op create is installed and switched on at once; the chat shows the
   used card's line ("Created"), from a machine too (its card is raised and
   answered by the machine itself, `taskCreatedAt`, so nobody is asked). A
   task that needs keys still waits on its card for them; changing, deleting
-  or switching a task still asks; Plan mode (Codex's too) asks. The right is
-  given when a chat is made, and works only while the switch is on: turned
-  off, every chat asks again, on every device. Members it makes have it as
-  they have its other rights, never beyond it; no member, machine, card or
-  saved member gives it (`chatAgentPermissionsFromAgent`, `hubMachineScope`).
+  or switching a task still asks; Plan mode (Codex's too) and a member that
+  only reads ask. Turned off, every chat asks again, on every device. A
+  member another member asked runs with rights capped by the asker's, so it
+  creates one without a card only when it runs commands then. The stored
+  right (`scheduleWithoutAsking`, given to a new chat's main session) is no
+  longer what decides; no member, machine, card or saved member gives it
+  (`chatAgentPermissionsFromAgent`, `hubMachineScope`).
 
 Changing the provider takes model, effort and mode back to that CLI's own
 (`newChatDefaultsForProvider`); where it runs, compaction and scheduled

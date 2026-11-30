@@ -89,8 +89,8 @@ export function chatAgentModeFromAgent(value: unknown): ChatAgentMode {
 
 /** Rights as a member names them for another member (a tool's input, an
  *  addition it asks for), and a saved member's: never leave to create
- *  scheduled tasks without a card, which only the User's switch for new chats
- *  gives and no card or editor of hers shows. */
+ *  scheduled tasks without a card, which only the User's switch gives
+ *  (createsScheduledTasksItself) and no card or editor of hers shows. */
 export function chatAgentPermissionsFromAgent(value: unknown): ChatAgentPermissions {
   const { scheduleWithoutAsking: _hers, ...rest } = normalizeChatAgentPermissions(value);
   return rest;
@@ -139,6 +139,21 @@ export function effectiveChatAgentPermissions(mode: ChatAgentMode, permissions: 
       enabled: false
     }
   };
+}
+
+/**
+ * Whether an agent creates scheduled tasks without a card while the User's
+ * switch (Settings → General → Create scheduled tasks without asking) is on:
+ * in every chat, old and new, the main session and members alike, when it
+ * runs commands itself (the User, 2026-11-30, after the switch did nothing
+ * in her chats made before it and for members). One that only reads, or
+ * plans (Codex's Plan too), asks on a card: a task runs code with her
+ * permissions.
+ */
+export function createsScheduledTasksItself(providerKind: ChatProviderKind | undefined, mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
+  const given = normalizeChatAgentPermissions(permissions);
+  if (mode === "plan" || given.codexPlanMode) return false;
+  return effectiveChatAgentPermissionsForProvider(providerKind, mode, given).shell.enabled;
 }
 
 export function effectiveChatAgentPermissionsForProvider(

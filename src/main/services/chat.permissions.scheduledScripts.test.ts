@@ -94,8 +94,12 @@ test("a script approval stays pending until its keys exist, approves once, and a
   assert.equal(storage.current.metadata.pendingAppToolApprovals.find((item: any) => item.id === second.approvalId).status, "denied");
 });
 
-test("a member the User lets create scheduled tasks without a card creates one at once; keys, other changes, Plan and other members still ask", async () => {
-  const may = { ...defaultChatAgentPermissions(), scheduleWithoutAsking: true as const };
+test("while the User's switch is on, any member that runs commands creates a scheduled task at once, in any chat; keys, other changes, Plan and a member that only reads still ask", async () => {
+  // Runs commands itself; no right stored for it (a chat made before the
+  // switch was turned on, or a member: the User, 2026-11-30).
+  const may = { ...defaultChatAgentPermissions(), shell: { enabled: true, rules: [] } };
+  // Only reads, whatever was stored for it.
+  const readsOnly = { ...defaultChatAgentPermissions(), scheduleWithoutAsking: true as const };
   const requestFor = (conversationId: string, op: string, secretNames: string[]) => ({
     kind: "script-change", op, scriptId: "script-0000-test", revisionId: "rev-00000001", contentHash: "h",
     name: "Watcher", description: "d", hostId: "desktop", hostLabel: "This Mac", runtime: "node", entry: "w.mjs",
@@ -135,8 +139,12 @@ test("a member the User lets create scheduled tasks without a card creates one a
   assert.equal(created.approvals()[0].status, "auto-applied", "the chat shows the task it made");
   assert.equal(created.approvals()[0].taskCreatedAt, undefined, "on this computer no card stands on the server for it");
 
+  // Auto runs commands whatever its stored rights say.
+  const auto = await propose({ agentMode: "auto" });
+  assert.equal((await auto.run).status, "created", "Auto");
+
   for (const [label, patch, op, keys] of [
-    ["no such right", {}, "create", []],
+    ["only reads", { permissions: readsOnly }, "create", []],
     ["needs a key", { permissions: may }, "create", ["SLACK_BOT_TOKEN"]],
     ["a change of a task", { permissions: may }, "update", []],
     ["deleting one", { permissions: may }, "delete", []],
