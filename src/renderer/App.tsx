@@ -47,6 +47,7 @@ import { useReviewDecisionActions } from "./app/use-review-decision-actions";
 import { useReviewPlanActions } from "./app/use-review-plan-actions";
 import { useSettingsActions } from "./app/use-settings-actions";
 import { useAppViewModel } from "./app/use-app-view-model";
+import { useChatsWithBackgroundWork } from "./app/use-chats-with-background-work";
 import { useCustomAvatarLibrary } from "./components/avatar/custom-avatars";
 import { useChatSearch } from "./app/use-chat-search";
 import { useChatSearchShortcut } from "./app/chat-search-shortcut";
@@ -83,6 +84,7 @@ function App(): JSX.Element {
   const settingsActions = useSettingsActions(state);
   useAppEffects(state, conversationActions.refreshAll, conversationActions.refreshAgents);
   const view = useAppViewModel(state);
+  const backgroundWorkIds = useChatsWithBackgroundWork();
   const machineForkSupport = useMachineForkSupport();
   const artifacts = useArtifacts(state.conversation?.id);
   // A new terminal opens in the project of the chat in view, or of the new
@@ -355,6 +357,7 @@ function App(): JSX.Element {
             busy={state.busy}
             loading={state.historyLoading}
             unreadIds={state.unreadConversationIds}
+            backgroundWorkIds={backgroundWorkIds}
             onOpenSearch={() => setSearchOpen(true)}
             onOpenSettings={() => {
               navigation.showView("settings");

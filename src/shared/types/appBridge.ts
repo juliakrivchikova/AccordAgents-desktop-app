@@ -379,6 +379,9 @@ export interface AppBridge {
   onChatPromptSuggestions(callback: (update: ChatPromptSuggestionsUpdate) => void): () => void;
   /** Live background work of the chat's members, by member id. */
   getChatBackgroundTasks(conversationId: string): Promise<Record<string, ChatBackgroundTask[]>>;
+  /** Every chat with live background work: its members that run it, by chat
+   *  id. `onChatBackgroundTasks` reports each change after it. */
+  getBackgroundTaskMembersByChat(): Promise<Record<string, string[]>>;
   /** Members of the chat whose background tasks keep them on the environment
    *  variables their process started with (ChatBackgroundTasksEvent). */
   getChatEnvironmentPending(conversationId: string): Promise<string[]>;

@@ -37,6 +37,9 @@ export interface SidebarProps {
   busy?: boolean;
   loading?: boolean;
   unreadIds?: ReadonlySet<string>;
+  /** Chats with a member's background work live: marked working, as a run,
+   *  unless a question or something new waits there. */
+  backgroundWorkIds?: ReadonlySet<string>;
   macShortcuts?: boolean;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
@@ -64,6 +67,7 @@ export const Sidebar = ({
   busy,
   loading,
   unreadIds,
+  backgroundWorkIds,
   macShortcuts = isMacPlatform(),
   onOpenSearch,
   onOpenSettings,
@@ -108,6 +112,7 @@ export const Sidebar = ({
         pending={pending}
         running={running}
         working={working}
+        backgroundWork={backgroundWorkIds?.has(summary.id) === true}
         unread={unread}
         section={section}
         onSelect={onSelect}

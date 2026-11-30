@@ -769,7 +769,11 @@ chats made before; Settings no longer shows them.
     the task from a machine; a machine on an older runtime sends names only,
     and its tasks say only "running". A member's session in the side panel
     has the same line under its own composer, for that member's background
-    tasks (the User, 2026-11-26: as each session in Claude Code has it);
+    tasks (the User, 2026-11-26: as each session in Claude Code has it).
+    In the chat list a chat where any member's background tasks run shows
+    the spinner of a running turn, whichever chat is open; a waiting
+    question or something new shows first, since such a task can run for
+    hours (the User, 2026-11-30; `sidebarSessionMark`);
   - the main timeline holds the User's messages to the main session, the
     main session's messages, system lines and the cards the User must
     answer; the member-added cards of its delegations are not shown

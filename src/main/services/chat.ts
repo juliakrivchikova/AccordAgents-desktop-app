@@ -723,14 +723,17 @@ export class ChatService {
     return this.modules.backgroundTasks.backgroundTasksForConversation(conversationId);
   }
 
-  /** Members of a chat whose background tasks keep them on the environment
-   *  variables their process started with. */
+  /** Members of a chat whose background tasks keep them on their process's first environment. */
   environmentPendingForConversation(conversationId: string): string[] {
     return this.modules.backgroundTasks.environmentPendingForConversation(conversationId);
   }
 
-  /** Every member with live background work here (a machine reports these to
-   *  the desktop on reconnect). */
+  /** Every chat with live background work: its members that run it, by chat id. */
+  backgroundTaskMembersByConversation(): Record<string, string[]> {
+    return this.modules.backgroundTasks.backgroundTaskMembersByConversation();
+  }
+
+  /** Every member with live background work here (a machine reports these on reconnect). */
   localBackgroundTasks(): ChatBackgroundTasksEvent[] {
     return this.modules.backgroundTasks.localBackgroundTasks();
   }
