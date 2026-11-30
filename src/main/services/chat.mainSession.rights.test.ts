@@ -509,25 +509,26 @@ test("an Antigravity member in agy's own Accept edits or Auto, under a main sess
 });
 
 test("scheduled tasks without a card: a member the main session makes creates one while it runs commands, never beyond the main session, and no member gives the right", async () => {
-  // Runs commands; no right stored for it (the User's switch decides, 2026-11-30).
-  const main = { ...mainSession(), permissions: { ...mainSession().permissions!, shell: { enabled: true, rules: [] } } };
+  // Auto, no right stored for it (the User's switch decides, 2026-11-30).
+  // No deny rule for commands: a task would get around one.
+  const main = { ...mainSession(), agentMode: "auto" as const, permissions: { ...mainSession().permissions!, shell: { enabled: true, rules: [] } } };
   const conversation = mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] });
   const { service, storage } = testService({ conversation });
   chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
-  const delegated = await service.delegateTaskFromTool(mainActor(), { task: "Watch the build every minute.", permissions: { shell: { enabled: true, rules: [] } } });
+  const delegated = await service.delegateTaskFromTool(mainActor(), { task: "Watch the build every minute.", agentMode: "auto" });
+  // Its saves are done before the chat is changed under it here.
+  await chatParts(service).store.waitForQueuedSave(conversation.id);
   const stored = (): ChatParticipant[] => storage.current.metadata.participants as ChatParticipant[];
   const child = () => stored().find((participant) => participant.id === delegated.participantId)!;
   chatDependencies(service).settings.getPublicSettings = ((read) => async () => ({ ...await read(), newChatDefaults: { compactWithoutAsking: true, scheduleWithoutAsking: true } }))(
     chatDependencies(service).settings.getPublicSettings.bind(chatDependencies(service).settings));
   const creates = () => chatParts(service).scheduledTasks.createsScheduledTasksWithoutCard(storage.current, child()) as Promise<boolean>;
-  assert.equal(await creates(), true, "it runs commands, as the main session does");
-  storage.current.metadata.participants = stored().map((participant) => participant.id === main.id
-    ? { ...participant, permissions: { ...participant.permissions!, shell: { enabled: false, rules: [] } } } : participant);
-  assert.equal(await creates(), false, "never beyond the main session: it runs no commands now");
-  // What it is told is decided the same way, even in Auto of its own.
-  storage.current.metadata.participants = stored().map((participant) => participant.id === delegated.participantId ? { ...participant, agentMode: "auto" } : participant);
-  const told = await chatParts(service).scheduledTasks.withSchedulingWhileOn(storage.current, child(), normalizeChatAgentPermissions(child().permissions));
-  assert.equal([await creates(), told.scheduleWithoutAsking === true].join(), [await creates(), await creates()].join(), "told exactly what the tool does");
+  // What it is told is decided the same way, both ways.
+  const told = async () => (await chatParts(service).scheduledTasks.withSchedulingWhileOn(
+    storage.current, child(), normalizeChatAgentPermissions(child().permissions))).scheduleWithoutAsking === true;
+  assert.deepEqual([await creates(), await told()], [true, true], "in Auto, as the main session is");
+  storage.current.metadata.participants = stored().map((participant) => participant.id === main.id ? { ...participant, agentMode: "default" } : participant);
+  assert.deepEqual([await creates(), await told()], [false, false], "never beyond the main session: it asks before commands now, though Auto of its own");
 
   const plain = mainSession();
   const without = testService({ conversation: mainSessionChat([plain], { participantSessions: [sessionRecord(plain, "s")] }) });

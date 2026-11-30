@@ -224,8 +224,8 @@ test("a machine member's choice answered while its machine was stopped is applie
 });
 
 test("a task a machine's member creates without a card asks nobody, and every device shows it", async (t) => {
-  // Runs commands itself, while the User's switch is on.
-  const maker: ChatParticipant = { ...remote, permissions: { ...normalizeChatAgentPermissions(remote.permissions), shell: { enabled: true, rules: [] } } };
+  // In Auto, while the User's switch is on.
+  const maker: ChatParticipant = { ...remote, agentMode: "auto" };
   const h = await linkedDesktop(t, chat("cards-made", { participants: [desk, maker] } as never));
   let applied = 0;
   const { request } = scriptApproval("x", "cards-made");

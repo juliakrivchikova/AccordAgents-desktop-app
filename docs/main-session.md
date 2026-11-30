@@ -1061,18 +1061,20 @@ name no main session.
   the line says "@main compacted @x context. Focus: …".
 - **Create scheduled tasks without asking**, a switch, off by default (the
   User, 2026-11-25): while it is on, in every chat, old and new, the main
-  session and every member that runs commands itself (any mode of its CLI's
-  own but Plan and Codex's Read Only; in an app mode, the shell on) create
-  scheduled tasks without a card (`createsScheduledTasksItself`; the
-  User, 2026-11-30, after the switch did nothing in chats made before it and
-  for members). Its `app_scripts_request_change`
+  session and every member in a mode that runs commands without asking her
+  (Auto, Claude Code's Auto, Codex's Approve for me and Full Access, Grok's
+  Auto-review and Always-approve, Antigravity's Auto mode) create scheduled
+  tasks without a card (`createsScheduledTasksItself`; the User,
+  2026-11-30, after the switch did nothing in chats made before it and for
+  members: «Только если в auto, approve for me и тп»). Its `app_scripts_request_change`
   with op create is installed and switched on at once; the chat shows the
   used card's line ("Created"), from a machine too (its card is raised and
   answered by the machine itself, `taskCreatedAt`, so nobody is asked). A
   task that needs keys still waits on its card for them; changing, deleting
-  or switching a task still asks; Plan mode (Codex's too), a member that
-  only reads and one with a deny rule for commands (which the task would get
-  around) ask. Turned off, every chat asks again, on every device. A member
+  or switching a task still asks; every mode that asks before a command
+  (Manual, Accept edits, Ask for approval, Default, Normal), Plan (Codex's
+  too), Read Only and a member with a deny rule for commands (which the task
+  would get around) ask. Turned off, every chat asks again, on every device. A member
   the main session made runs with rights capped by the main session's, so it
   creates one without a card only when it runs commands then; what the
   member is told is decided the same way (`withSchedulingWhileOn`). The stored

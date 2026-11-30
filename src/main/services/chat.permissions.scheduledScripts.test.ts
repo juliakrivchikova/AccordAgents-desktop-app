@@ -94,12 +94,13 @@ test("a script approval stays pending until its keys exist, approves once, and a
   assert.equal(storage.current.metadata.pendingAppToolApprovals.find((item: any) => item.id === second.approvalId).status, "denied");
 });
 
-test("while the User's switch is on, any member that runs commands creates a scheduled task at once, in any chat; keys, other changes, Plan and a member that only reads still ask", async () => {
-  // Runs commands itself; no right stored for it (a chat made before the
-  // switch was turned on, or a member: the User, 2026-11-30).
-  const may = { ...defaultChatAgentPermissions(), shell: { enabled: true, rules: [] } };
-  // Only reads, whatever was stored for it.
-  const readsOnly = { ...defaultChatAgentPermissions(), scheduleWithoutAsking: true as const };
+test("while the User's switch is on, a member whose mode runs commands without asking creates a scheduled task at once, in any chat; keys, other changes and every mode that asks still ask", async () => {
+  // Auto: runs commands without asking her; no right stored for it (a chat
+  // made before the switch was turned on, or a member: the User, 2026-11-30,
+  // «Только если в auto, approve for me и тп»).
+  const auto: Partial<ChatParticipant> = { agentMode: "auto" };
+  const own = { ...defaultChatAgentPermissions(), cliApprovals: true as const };
+  const shell = { ...defaultChatAgentPermissions(), shell: { enabled: true, rules: [] } };
   const requestFor = (conversationId: string, op: string, secretNames: string[]) => ({
     kind: "script-change", op, scriptId: "script-0000-test", revisionId: "rev-00000001", contentHash: "h",
     name: "Watcher", description: "d", hostId: "desktop", hostLabel: "This Mac", runtime: "node", entry: "w.mjs",
@@ -131,7 +132,7 @@ test("while the User's switch is on, any member that runs commands creates a sch
     return { run, calls, approvals: () => (storage.current.metadata.pendingAppToolApprovals ?? []) as any[], storage };
   };
 
-  const created = await propose({ permissions: may });
+  const created = await propose(auto);
   const result = await created.run;
   assert.equal(result.status, "created");
   assert.deepEqual(created.calls, ["apply"]);
@@ -139,40 +140,41 @@ test("while the User's switch is on, any member that runs commands creates a sch
   assert.equal(created.approvals()[0].status, "auto-applied", "the chat shows the task it made");
   assert.equal(created.approvals()[0].taskCreatedAt, undefined, "on this computer no card stands on the server for it");
 
-  // Auto runs commands whatever its stored rights say; so does every mode of
-  // a CLI's own but Plan and Codex's Read Only (a new chat's main session).
-  const own = { ...defaultChatAgentPermissions(), cliApprovals: true as const };
   for (const [label, patch] of [
-    ["Auto", { agentMode: "auto" }],
-    ["Claude Code's Manual", { permissions: own }],
-    ["Codex's Ask for approval", { kind: "codex-cli", permissions: { ...own, workspaceWrite: true } }]
+    ["Claude Code's Auto", { agentMode: "auto", permissions: own }],
+    ["Codex's Approve for me", { kind: "codex-cli", agentMode: "auto", permissions: { ...own, workspaceWrite: true } }],
+    ["Codex's Full Access", { kind: "codex-cli", agentMode: "full-access", permissions: { ...own, workspaceWrite: true } }]
   ] as Array<[string, Partial<ChatParticipant>]>) {
     assert.equal((await (await propose(patch)).run).status, "created", label);
   }
 
   for (const [label, patch, op, keys] of [
-    ["only reads", { permissions: readsOnly }, "create", []],
+    ["asks before each command (shell on)", { permissions: shell }, "create", []],
+    ["Claude Code's Manual", { permissions: own }, "create", []],
+    ["Claude Code's Accept edits", { permissions: { ...own, workspaceWrite: true } }, "create", []],
+    ["Codex's Ask for approval", { kind: "codex-cli", permissions: { ...own, workspaceWrite: true } }, "create", []],
     ["Codex's Read Only", { kind: "codex-cli", permissions: own }, "create", []],
-    ["a command it may not run", { permissions: { ...may, shell: { enabled: true, rules: [{ action: "deny", match: "prefix", pattern: "rm" }] } } }, "create", []],
-    ["needs a key", { permissions: may }, "create", ["SLACK_BOT_TOKEN"]],
-    ["a change of a task", { permissions: may }, "update", []],
-    ["deleting one", { permissions: may }, "delete", []],
-    ["Plan", { permissions: may, agentMode: "plan" }, "create", []],
-    ["Codex's Plan", { permissions: { ...may, cliApprovals: true as const, codexPlanMode: true as const } }, "create", []]
+    ["only reads, whatever was stored", { permissions: { ...defaultChatAgentPermissions(), scheduleWithoutAsking: true as const } }, "create", []],
+    ["a command it may not run", { agentMode: "auto", permissions: { ...shell, shell: { enabled: true, rules: [{ action: "deny", match: "prefix", pattern: "rm" }] } } }, "create", []],
+    ["needs a key", auto, "create", ["SLACK_BOT_TOKEN"]],
+    ["a change of a task", auto, "update", []],
+    ["deleting one", auto, "delete", []],
+    ["Plan", { agentMode: "plan" }, "create", []],
+    ["Codex's Plan", { kind: "codex-cli", agentMode: "auto", permissions: { ...own, workspaceWrite: true, codexPlanMode: true as const } }, "create", []]
   ] as Array<[string, Partial<ChatParticipant>, string, string[]]>) {
     const asked = await propose(patch, op, keys);
     assert.equal((await asked.run).status, "pending_user_approval", label);
     assert.deepEqual(asked.calls, ["attach"], label);
   }
 
-  const off = await propose({ permissions: may }, "create", [], undefined, false);
+  const off = await propose(auto, "create", [], undefined, false);
   assert.equal((await off.run).status, "pending_user_approval", "her switch is off now: a chat made while it was on asks too");
 
   // Never a task that runs with nothing in the chat about it.
-  const unsaved = await propose({ permissions: may }, "create", [], "save");
+  const unsaved = await propose(auto, "create", [], "save");
   await assert.rejects(unsaved.run, /Could not save/);
   assert.deepEqual(unsaved.calls, ["apply", "reject"]);
-  const failed = await propose({ permissions: may }, "create", [], "apply");
+  const failed = await propose(auto, "create", [], "apply");
   await assert.rejects(failed.run, /The disk is full/);
   assert.deepEqual(failed.calls, ["apply", "reject"]);
   assert.equal(failed.approvals().length, 0);
