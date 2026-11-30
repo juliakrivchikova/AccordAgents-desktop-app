@@ -573,7 +573,8 @@ test("a failed sqlite3 command says the kind of failure, and nothing of the stat
     return true;
   });
   await assert.rejects(runCommand("sqlite3", ["-bail", db, "insert into t values(1, 'a'); insert into t values(1, 'Julia secret');"], { timeoutMs: 10_000 }), (error: unknown) => {
-    assert.equal((error as Error).message, "sqlite3 exited with code 19: UNIQUE constraint failed: t.id (19)");
+    // Older shells give no result code and exit with 1.
+    assert.match((error as Error).message, /^sqlite3 exited with code \d+: UNIQUE constraint failed: t\.id(?: \(19\))?$/);
     return true;
   });
   // Another command keeps its message as it was.

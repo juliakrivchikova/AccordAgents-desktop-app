@@ -5,7 +5,7 @@
 // Electron: the machine runtime runs the same loops without reports.
 
 /** The background loops that report a repeated failure. */
-export type BackgroundFailureArea = "server-ops-prepare" | "server-ops-send" | "server-feed-read";
+export type BackgroundFailureArea = "server-ops-prepare" | "server-ops-send" | "server-feed";
 
 export interface BackgroundFailures {
   /** One attempt failed; network trouble is not counted. */
@@ -20,8 +20,9 @@ export const BACKGROUND_FAILURE_THRESHOLD = 3;
 export const BACKGROUND_FAILURE_QUIET_MS = 60 * 60 * 1000;
 
 // What a computer without a connection, or a server that is down, gives:
-// nothing about the app or the server is learnt from it.
-const NETWORK_ERROR_NAMES = new Set(["HubTransientError", "HubIdentityError", "AbortError", "TimeoutError"]);
+// nothing about the app or the server is learnt from it. A server that does
+// not prove it is the User's (HubIdentityError) did answer, and is counted.
+const NETWORK_ERROR_NAMES = new Set(["HubTransientError", "AbortError", "TimeoutError"]);
 const NETWORK_ERROR_CODE = /^(?:ECONNREFUSED|ECONNRESET|ECONNABORTED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN|EPIPE|UND_ERR_\w+)$/;
 const NETWORK_ERROR_MESSAGE = /\b(?:fetch failed|socket hang up|getaddrinfo|other side closed|ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH)\b|^terminated$/i;
 

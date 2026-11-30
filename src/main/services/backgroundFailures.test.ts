@@ -26,12 +26,12 @@ const sqliteFailure = () => new CommandError("sqlite3 exited with code 1: databa
 
 test("a failure that keeps coming back is reported once, on its third time in a row", () => {
   const { failures, reports } = series();
-  failures.failed("server-feed-read", sqliteFailure());
-  failures.failed("server-feed-read", sqliteFailure());
+  failures.failed("server-feed", sqliteFailure());
+  failures.failed("server-feed", sqliteFailure());
   assert.equal(reports.length, 0, "two in a row are not a series yet");
-  failures.failed("server-feed-read", sqliteFailure());
-  assert.deepEqual(reports, [{ area: "server-feed-read", message: "sqlite3 exited with code 1: database is locked (5)", failures: 3 }]);
-  for (let index = 0; index < 50; index += 1) failures.failed("server-feed-read", sqliteFailure());
+  failures.failed("server-feed", sqliteFailure());
+  assert.deepEqual(reports, [{ area: "server-feed", message: "sqlite3 exited with code 1: database is locked (5)", failures: 3 }]);
+  for (let index = 0; index < 50; index += 1) failures.failed("server-feed", sqliteFailure());
   assert.equal(reports.length, 1, "one report for the whole series");
 });
 
@@ -52,18 +52,17 @@ test("a success ends the series; a new series within the hour is not reported ag
   failures.failed("server-ops-send", sqliteFailure());
   assert.equal(reports.length, 2, "the same series, once the hour is over");
   // Another loop has its own count and its own hour.
-  failures.failed("server-feed-read", sqliteFailure());
-  failures.failed("server-feed-read", sqliteFailure());
-  failures.failed("server-feed-read", sqliteFailure());
-  assert.deepEqual(reports.map((report) => report.area), ["server-ops-send", "server-ops-send", "server-feed-read"]);
+  failures.failed("server-feed", sqliteFailure());
+  failures.failed("server-feed", sqliteFailure());
+  failures.failed("server-feed", sqliteFailure());
+  assert.deepEqual(reports.map((report) => report.area), ["server-ops-send", "server-ops-send", "server-feed"]);
 });
 
-test("network trouble is never counted: no connection, no answer, a server that is not there or not hers", () => {
+test("network trouble is never counted: no connection, no answer, a server that is not there", () => {
   const { failures, reports } = series();
   const fetchFailed = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), { code: "ECONNREFUSED" }) });
   const network: unknown[] = [
     new HubTransientError("The hub could not be reached: fetch failed", { cause: fetchFailed }),
-    new HubIdentityError("The server at x is not your server any more."),
     fetchFailed,
     Object.assign(new Error("getaddrinfo ENOTFOUND example.invalid"), { code: "ENOTFOUND" }),
     new DOMException("The operation was aborted due to timeout", "TimeoutError"),
@@ -74,6 +73,9 @@ test("network trouble is never counted: no connection, no answer, a server that 
   assert.equal(reports.length, 0);
   // A server's answer and a failure on this computer are counted.
   assert.equal(isNetworkFailure(new HubHttpError(500, "The hub answered 500.")), false);
+  // A server that answered but is not hers (or no longer proves it is) is a
+  // lasting fault, not a lost connection.
+  assert.equal(isNetworkFailure(new HubIdentityError("The server at x is not your server any more.")), false);
   assert.equal(isNetworkFailure(sqliteFailure()), false);
   assert.equal(isNetworkFailure("database is locked"), false);
   failures.failed("server-ops-send", new HubHttpError(500, "The hub answered 500."));
@@ -85,7 +87,7 @@ test("network trouble is never counted: no connection, no answer, a server that 
 
 test("a report that fails never breaks the loop it watches", () => {
   const failures = new BackgroundFailureSeries({ report: () => { throw new Error("no client"); } });
-  for (let index = 0; index < 4; index += 1) failures.failed("server-feed-read", sqliteFailure());
+  for (let index = 0; index < 4; index += 1) failures.failed("server-feed", sqliteFailure());
 });
 
 test("the server link's loops tell of every attempt: sending and reading the feed", async (t) => {
@@ -132,7 +134,7 @@ test("the server link's loops tell of every attempt: sending and reading the fee
     }
   };
   await until(() => told.includes("server-ops-send failed: The hub answered 500.")
-    && told.includes("server-feed-read failed: sqlite3 exited with code 1: no such table: hub_client_state"));
+    && told.includes("server-feed failed: sqlite3 exited with code 1: no such table: hub_client_state"));
   sendAnswer = "offline";
   client.nudge();
   await until(() => told.includes("server-ops-send failed: The hub could not be reached: fetch failed"));
@@ -140,5 +142,5 @@ test("the server link's loops tell of every attempt: sending and reading the fee
   feedFails = false;
   client.nudge();
   client.wakeReader();
-  await until(() => told.includes("server-ops-send ok") && told.includes("server-feed-read ok"));
+  await until(() => told.includes("server-ops-send ok") && told.includes("server-feed ok"));
 });

@@ -797,10 +797,11 @@ export class HubOpsClient {
           this.noteApplied(page.entries[page.entries.length - 1].seq);
         }
         failures = 0;
-        this.options.failures?.succeeded("server-feed-read");
+        this.options.failures?.succeeded("server-feed");
       } catch (error) {
         failures += 1;
-        this.options.failures?.failed("server-feed-read", error);
+        // Reading the feed, applying it here or moving the place in it.
+        if (!this.stopped) this.options.failures?.failed("server-feed", error);
         this.options.log("hub.feed.read-failed", { message: error instanceof Error ? error.message : String(error), failures });
         await this.sleep(Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.min(4, failures - 1)));
       }

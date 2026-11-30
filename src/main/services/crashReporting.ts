@@ -1,5 +1,5 @@
 import os from "node:os";
-import { app } from "electron";
+import { app, powerMonitor } from "electron";
 import type * as SentryMain from "@sentry/electron/main";
 import { CRASH_REPORT_EXCLUDED_INTEGRATIONS, scrubCrashReportBreadcrumb, scrubCrashReportEvent, scrubUsageLog } from "../../shared/crashReportPrivacy";
 import { crashReportReleaseName, type UsageSignalAttributes } from "../../shared/usageSignals";
@@ -33,6 +33,10 @@ let active = false;
 let Sentry: typeof SentryMain | undefined;
 let rolloverTimer: ReturnType<typeof setInterval> | undefined;
 let windowCrashListening = false;
+/** The computer shuts down, restarts or logs out: the system ends the
+ *  windows. On Windows the app hears of it only from its windows
+ *  ("session-end"), not through before-quit. */
+let systemEnding = false;
 
 export function crashReportEnvironment(isPackaged: boolean, version: string): string {
   if (!isPackaged) return "development";
@@ -77,7 +81,7 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
         if (!active || !Sentry) return;
         const context = windowCrashWatch.recordCrash(contents, details);
         if (!isReportedWindowExit(details.reason)) return;
-        if (details.reason === "killed" && options.quitting?.()) return;
+        if (details.reason === "killed" && (systemEnding || options.quitting?.())) return;
         try {
           Sentry.captureMessage(windowExitMessage(details.reason), {
             level: windowExitLevel(details.reason),
@@ -88,6 +92,12 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
           // Reporting must never break the main process.
         }
       });
+      app.on("browser-window-created", (_event, window) => {
+        window.on("session-end", () => { systemEnding = true; });
+      });
+      void app.whenReady().then(() => {
+        powerMonitor.on("shutdown", () => { systemEnding = true; });
+      }).catch(() => undefined);
     }
     sdk.init({
       dsn: CRASH_REPORT_DSN,
