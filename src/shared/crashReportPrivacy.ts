@@ -18,6 +18,7 @@ import {
   isUsageReadyAttribute
 } from "./usageSignals";
 import { SECRET_KEY_WORDS, SECRET_TOKEN_PATTERNS } from "./secretPatterns";
+import { sanitizeWindowCrashContext } from "./windowCrashDetails";
 
 /** Longest piece of free text kept in a report; error messages can quote a
  *  prompt, a command line or a file, and the start is enough to group them. */
@@ -196,6 +197,10 @@ export function scrubCrashReportEvent<T extends CrashReportEvent>(event: T, home
       const kept = Object.fromEntries(Object.entries(context).filter(([key]) => fields.includes(key)));
       if (Object.keys(kept).length > 0) contexts[name] = name === "trace" ? kept : scrubStringValues(kept, homeDir);
     }
+    // A crashed window's sizes, exit code, screen and hang time
+    // (windowCrashDetails.ts): numbers and a known screen name only.
+    const windowCrash = sanitizeWindowCrashContext(scrubbed.contexts.window_crash);
+    if (windowCrash) contexts.window_crash = { ...windowCrash };
     scrubbed.contexts = contexts;
   }
   if (scrubbed.logentry) {

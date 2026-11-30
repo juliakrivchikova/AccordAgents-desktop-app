@@ -123,6 +123,27 @@ import type {
 
 // Must match the argument main.ts passes to the window.
 const CRASH_REPORTS_ACTIVE_ARG = "--accordagents-crash-reports=on";
+const crashReportsActive = process.argv.includes(CRASH_REPORTS_ACTIVE_ARG);
+
+// What a crash report says about this window (windowCrashWatch.ts): the
+// screen it shows and its JavaScript heap, sent every few seconds while
+// reports are on. A sandboxed preload cannot import shared code, so the
+// channel and the period are written out here.
+const WINDOW_STATE_CHANNEL = "app:window-state";
+const WINDOW_STATE_REPORT_MS = 5_000;
+let windowScreen: string | undefined;
+function sendWindowState(): void {
+  try {
+    const heap = process.getHeapStatistics();
+    ipcRenderer.send(WINDOW_STATE_CHANNEL, { screen: windowScreen, heapUsedKb: heap.usedHeapSize, heapLimitKb: heap.heapSizeLimit });
+  } catch {
+    // A report that cannot be made is skipped; the next one may work.
+  }
+}
+if (crashReportsActive) {
+  sendWindowState();
+  setInterval(sendWindowState, WINDOW_STATE_REPORT_MS);
+}
 
 const bridge: AppBridge = {
   getAppVersion: () => ipcRenderer.invoke("app:get-version"),
@@ -178,7 +199,12 @@ const bridge: AppBridge = {
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
   dismissCrashReportsNotice: () => ipcRenderer.invoke("settings:dismiss-crash-reports-notice"),
-  crashReportsActive: process.argv.includes(CRASH_REPORTS_ACTIVE_ARG),
+  crashReportsActive,
+  reportWindowScreen: (screen: string) => {
+    if (!crashReportsActive || screen === windowScreen) return;
+    windowScreen = screen;
+    sendWindowState();
+  },
   setCliAgentRunTimeoutMs: (timeoutMs: number) => ipcRenderer.invoke("settings:set-cli-agent-run-timeout", timeoutMs),
   setChatParticipantRequestMaxDepth: (maxDepth: number) =>
     ipcRenderer.invoke("settings:set-chat-participant-request-max-depth", maxDepth),

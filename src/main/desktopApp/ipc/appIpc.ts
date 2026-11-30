@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import type { InspectLocalFileRequest, OpenLocalFileRequest } from "../../../shared/types";
 import { openExternalUrl, openTerminal } from "../windows";
+import { windowCrashWatch } from "../../services/windowCrashWatch";
 import type { DesktopApp } from "../desktopApp";
 
 export function registerAppIpc(desktopApp: DesktopApp): void {
@@ -10,6 +11,8 @@ export function registerAppIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("app:open-terminal", () => openTerminal());
   ipcMain.handle("app:inspect-local-file", (_event, request: InspectLocalFileRequest) => desktopApp.localFileOpenerService.inspectLocalFile(request));
   ipcMain.handle("app:open-local-file", (_event, request: OpenLocalFileRequest) => desktopApp.localFileOpenerService.openLocalFile(request));
+  // Sent only while reports are on: what a crash report says about the window.
+  ipcMain.on("app:window-state", (event, report: unknown) => windowCrashWatch.report(event.sender.id, report));
 
   ipcMain.handle("dialog:select-repo", async () => {
     const options: Electron.OpenDialogOptions = {
