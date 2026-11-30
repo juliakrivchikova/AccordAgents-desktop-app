@@ -1,13 +1,14 @@
 import os from "node:os";
-import { app } from "electron";
+import { app, powerMonitor } from "electron";
 import type * as SentryMain from "@sentry/electron/main";
 import { CRASH_REPORT_EXCLUDED_INTEGRATIONS, scrubCrashReportBreadcrumb, scrubCrashReportEvent, scrubUsageLog } from "../../shared/crashReportPrivacy";
 import { crashReportReleaseName, type UsageSignalAttributes } from "../../shared/usageSignals";
 import { discardCrashReportData } from "./crashReportPreferences";
 import { outgoingEnvelopeIntegration } from "./crashReportEnvelope";
 import { windowCrashWatch } from "./windowCrashWatch";
+import { BackgroundFailureSeries, type BackgroundFailureArea } from "./backgroundFailures";
 import {
-  REPORTED_WINDOW_EXITS,
+  SDK_REPORTED_PROCESS_EXITS,
   isReportedWindowExit,
   isSdkWindowExitReport,
   windowExitLevel,
@@ -32,6 +33,10 @@ let active = false;
 let Sentry: typeof SentryMain | undefined;
 let rolloverTimer: ReturnType<typeof setInterval> | undefined;
 let windowCrashListening = false;
+/** The computer shuts down, restarts or logs out: the system ends the
+ *  windows. On Windows the app hears of it only from its windows
+ *  ("session-end"), not through before-quit. */
+let systemEnding = false;
 
 export function crashReportEnvironment(isPackaged: boolean, version: string): string {
   if (!isPackaged) return "development";
@@ -48,6 +53,9 @@ export interface CrashReportingOptions {
   /** One of the team's own installations (teamDevice.ts): its error reports
    *  are tagged and its sessions go to their own environment. */
   teamDevice: boolean;
+  /** True while the app quits (or restarts for an update): a window the
+   *  system ends then is part of quitting, not reported. */
+  quitting?: () => boolean;
 }
 
 /**
@@ -73,6 +81,7 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
         if (!active || !Sentry) return;
         const context = windowCrashWatch.recordCrash(contents, details);
         if (!isReportedWindowExit(details.reason)) return;
+        if (details.reason === "killed" && (systemEnding || options.quitting?.())) return;
         try {
           Sentry.captureMessage(windowExitMessage(details.reason), {
             level: windowExitLevel(details.reason),
@@ -83,6 +92,12 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
           // Reporting must never break the main process.
         }
       });
+      app.on("browser-window-created", (_event, window) => {
+        window.on("session-end", () => { systemEnding = true; });
+      });
+      void app.whenReady().then(() => {
+        powerMonitor.on("shutdown", () => { systemEnding = true; });
+      }).catch(() => undefined);
     }
     sdk.init({
       dsn: CRASH_REPORT_DSN,
@@ -118,7 +133,7 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
         // Without crash dumps, a crashed helper is reported by its exit
         // reason alone; a crashed window also by its sizes, exit code, screen
         // and hang time, in the app's own report.
-        sdk.childProcessIntegration({ events: [...REPORTED_WINDOW_EXITS] })
+        sdk.childProcessIntegration({ events: [...SDK_REPORTED_PROCESS_EXITS] })
       ],
       beforeSend: (event) => isSdkWindowExitReport(event) ? null : scrubCrashReportEvent(event, homeDir),
       // Usage signals are logs, so they never show among the errors; no
@@ -164,6 +179,21 @@ export function sendUsageSignal(name: string, attributes: UsageSignalAttributes)
     return false;
   }
 }
+
+/** A background loop's failure that keeps coming back (backgroundFailures.ts):
+ *  the error as it is, tagged with its loop and grouped per loop. */
+function reportBackgroundFailure(area: BackgroundFailureArea, error: unknown, failures: number): void {
+  if (!active || !Sentry) return;
+  Sentry.captureException(error, {
+    level: "error",
+    tags: { background_area: area, background_failures: String(failures) },
+    fingerprint: ["{{ default }}", "background-failure", area]
+  });
+}
+
+/** Told of every attempt of the app's background loops; reports a series of
+ *  failures once (nothing while reports are off). */
+export const backgroundFailures = new BackgroundFailureSeries({ report: reportBackgroundFailure });
 
 /** Turning reports off takes effect at once: nothing more is sent from this
  *  launch, including what the window reports, and nothing kept for later. */

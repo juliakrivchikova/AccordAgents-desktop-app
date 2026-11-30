@@ -117,9 +117,14 @@ export function sanitizeWindowCrashContext(value: unknown): WindowCrashContext |
   return context;
 }
 
-/** The window exits that are reported, as the SDK reports a helper
- *  process's (its child-process integration gets the same list). */
-export const REPORTED_WINDOW_EXITS = ["abnormal-exit", "launch-failed", "integrity-failure", "crashed", "oom"] as const;
+/** The exits the SDK reports, of a helper process and a window alike (its
+ *  child-process integration gets this list). A helper the system ends
+ *  ("killed") is not among them: helpers come and go with the app's work. */
+export const SDK_REPORTED_PROCESS_EXITS = ["abnormal-exit", "launch-failed", "integrity-failure", "crashed", "oom"] as const;
+
+/** The window exits the app reports itself: the SDK's, and a window the
+ *  system ended while the app was not quitting (crashReporting.ts). */
+export const REPORTED_WINDOW_EXITS = [...SDK_REPORTED_PROCESS_EXITS, "killed"] as const;
 export type ReportedWindowExit = typeof REPORTED_WINDOW_EXITS[number];
 
 export function isReportedWindowExit(reason: string): reason is ReportedWindowExit {
@@ -133,7 +138,7 @@ export function windowExitMessage(reason: ReportedWindowExit): string {
 }
 
 export function windowExitLevel(reason: ReportedWindowExit): "fatal" | "warning" {
-  return reason === "abnormal-exit" ? "warning" : "fatal";
+  return reason === "abnormal-exit" || reason === "killed" ? "warning" : "fatal";
 }
 
 const WINDOW_EXIT_MESSAGE = /^'renderer' process exited with '([a-z-]+)'$/;

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { app } from "electron";
 import { ServerChatLink } from "../services/serverChatLink";
+import { backgroundFailures } from "../services/crashReporting";
 import { MemoryMirror } from "../services/memoryMirror";
 import { CliMemorySync } from "../services/cliMemorySync";
 import { projectsOfChats } from "../services/cliMemorySync/projects";
@@ -41,6 +42,7 @@ export function createServerChat(desktopApp: DesktopApp): void {
     machineNames: async () => (await desktopApp.settingsService.listMachines().catch(() => [])).map((machine) => ({ id: machine.id, name: machine.name })),
     movesChats: true,
     artifacts: desktopApp.artifactService,
+    failures: backgroundFailures,
     log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
   });
 

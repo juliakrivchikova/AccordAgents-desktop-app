@@ -561,3 +561,25 @@ test("a NUL-separated reading keeps a value that spans lines whole", () => {
   assert.equal(env.AA_NEXT, "two");
   assert.equal(env.region, undefined);
 });
+
+test("a failed sqlite3 command says the kind of failure, and nothing of the statement", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-sqlite-kind-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const db = path.join(dir, "kind.sqlite3");
+  await runCommand("sqlite3", ["-bail", db, "create table t(id integer primary key, s text not null);"], { timeoutMs: 10_000 });
+  await assert.rejects(runCommand("sqlite3", ["-bail", db, "select 'Julia secret' from nope;"], { timeoutMs: 10_000 }), (error: unknown) => {
+    assert.ok(error instanceof CommandError);
+    assert.equal(error.message, "sqlite3 exited with code 1: no such table: nope");
+    return true;
+  });
+  await assert.rejects(runCommand("sqlite3", ["-bail", db, "insert into t values(1, 'a'); insert into t values(1, 'Julia secret');"], { timeoutMs: 10_000 }), (error: unknown) => {
+    // Older shells give no result code and exit with 1.
+    assert.match((error as Error).message, /^sqlite3 exited with code \d+: UNIQUE constraint failed: t\.id(?: \(19\))?$/);
+    return true;
+  });
+  // Another command keeps its message as it was.
+  await assert.rejects(runCommand("sh", ["-c", "echo 'database is locked' >&2; exit 3"], { timeoutMs: 10_000 }), (error: unknown) => {
+    assert.equal((error as Error).message, "sh exited with code 3");
+    return true;
+  });
+});
