@@ -34,19 +34,22 @@ export function prepareProfile(desktopApp: DesktopApp): void {
   // registers the scheme the window reports through and starts the native
   // crash handler, and neither can happen later.
   desktopApp.crashReportingStart = readCrashReportsEnabled(app.getPath("userData"))
-    ? startCrashReportingUnderCurrentRules(desktopApp.teamDevice)
+    ? startCrashReportingUnderCurrentRules(desktopApp)
     : discardCrashReportDataAtLaunch();
 }
 
 /** What an older build kept for later goes first: the SDK resends its queue
  *  as stored, past the rules that would remove fields from it. */
-function startCrashReportingUnderCurrentRules(teamDevice: boolean): ReturnType<typeof startCrashReporting> {
+function startCrashReportingUnderCurrentRules(desktopApp: DesktopApp): ReturnType<typeof startCrashReporting> {
   try {
     discardCrashReportDataOfOlderRules(app.getPath("userData"));
   } catch (error) {
     return { active: false, error: error instanceof Error ? error.message : String(error) };
   }
-  return startCrashReporting(loadOrCreateCrashReportInstallId(app.getPath("userData")), { teamDevice });
+  return startCrashReporting(loadOrCreateCrashReportInstallId(app.getPath("userData")), {
+    teamDevice: desktopApp.teamDevice,
+    quitting: () => desktopApp.quittingForUpdate || desktopApp.quitCleanupStarted
+  });
 }
 
 function discardCrashReportDataAtLaunch(): { active: false; error?: string } {

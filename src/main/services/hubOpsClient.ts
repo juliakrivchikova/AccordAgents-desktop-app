@@ -1,4 +1,5 @@
 import { HubHttpError, type HubClient } from "./hubClient";
+import type { BackgroundFailures } from "./backgroundFailures";
 import { HUB_FEED_WAIT_MAX_MS, HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, type HubArtifactAnswer, type HubCard, type HubClaimOutcome, type HubFeedEntry, type HubOp, type HubTurn } from "../../shared/hubOps";
 
 /**
@@ -377,6 +378,9 @@ export class HubOpsClient {
      *  away, and this device's place in the feed does not move past it. */
     readPaused?(): boolean;
     log(event: string, payload: Record<string, unknown>): void;
+    /** Told of every attempt of the sending and reading loops, so a failure
+     *  that keeps coming back is reported (desktop only). */
+    failures?: BackgroundFailures;
     now?: () => number;
   }) {}
 
@@ -618,6 +622,7 @@ export class HubOpsClient {
         try {
           putSomething = await this.options.beforeSend(batch.map((row) => row.op), client);
         } catch (error) {
+          this.options.failures?.failed("server-ops-prepare", error);
           const reason = error instanceof Error ? error.message : String(error);
           await this.options.store.failed(batch, reason, at, { attempted: false }).catch(() => undefined);
           this.options.log("hub.ops.prepare-failed", { ops: batch.length, reason, retryMs: this.retryMs });
@@ -625,6 +630,7 @@ export class HubOpsClient {
           this.scheduleRetry();
           return;
         }
+        this.options.failures?.succeeded("server-ops-prepare");
         if (putSomething) continue;
         // Taken back while the pictures were looked at: read again.
         if (batch.some((row) => this.withdrawn.has(row.opId))) continue;
@@ -634,6 +640,7 @@ export class HubOpsClient {
       try {
         response = await client.writeOps(batch.map((row) => row.op));
       } catch (error) {
+        this.options.failures?.failed("server-ops-send", error);
         const reason = error instanceof HubHttpError ? `The server answered ${error.status}: ${error.message}` : error instanceof Error ? error.message : String(error);
         await this.options.store.failed(batch, reason, at).catch(() => undefined);
         for (const row of batch) {
@@ -651,6 +658,7 @@ export class HubOpsClient {
         this.scheduleRetry();
         return;
       }
+      this.options.failures?.succeeded("server-ops-send");
       this.retryMs = RETRY_MIN_MS;
       this.setReachable(true);
       const byId = new Map(response.results.map((result) => [result.opId, result]));
@@ -789,8 +797,10 @@ export class HubOpsClient {
           this.noteApplied(page.entries[page.entries.length - 1].seq);
         }
         failures = 0;
+        this.options.failures?.succeeded("server-feed-read");
       } catch (error) {
         failures += 1;
+        this.options.failures?.failed("server-feed-read", error);
         this.options.log("hub.feed.read-failed", { message: error instanceof Error ? error.message : String(error), failures });
         await this.sleep(Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.min(4, failures - 1)));
       }

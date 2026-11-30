@@ -7,6 +7,7 @@ import crossSpawn from "cross-spawn";
 import {
   capturePosixDescendantsFromTable, readPosixProcessTableSync, terminateProcess, terminateCapturedPosixProcesses, type CapturedPosixProcess
 } from "./processTermination";
+import { isSqliteShellCommand, sqliteErrorKind } from "../../shared/sqliteErrorKind";
 
 const LOGIN_SHELL_ENV_TIMEOUT_MS = 8000;
 const LOGIN_SHELL_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -392,7 +393,10 @@ export async function runCommand(command: string, args: string[], options: Comma
       }
 
       if (exitCode !== 0) {
-        reject(new CommandError(`${command} exited with code ${exitCode}`, result));
+        // The sqlite3 shell says which kind of failure it was; only that is
+        // added, never its output, which repeats the failing statement.
+        const kind = isSqliteShellCommand(command) ? sqliteErrorKind(stderr) : undefined;
+        reject(new CommandError(`${command} exited with code ${exitCode}${kind ? `: ${kind}` : ""}`, result));
         return;
       }
 
