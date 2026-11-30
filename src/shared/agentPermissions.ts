@@ -89,8 +89,8 @@ export function chatAgentModeFromAgent(value: unknown): ChatAgentMode {
 
 /** Rights as a member names them for another member (a tool's input, an
  *  addition it asks for), and a saved member's: never leave to create
- *  scheduled tasks without a card, which only the User's switch for new chats
- *  gives and no card or editor of hers shows. */
+ *  scheduled tasks without a card, which only the User's switch gives
+ *  (createsScheduledTasksItself) and no card or editor of hers shows. */
 export function chatAgentPermissionsFromAgent(value: unknown): ChatAgentPermissions {
   const { scheduleWithoutAsking: _hers, ...rest } = normalizeChatAgentPermissions(value);
   return rest;
@@ -139,6 +139,25 @@ export function effectiveChatAgentPermissions(mode: ChatAgentMode, permissions: 
       enabled: false
     }
   };
+}
+
+/**
+ * Whether an agent creates scheduled tasks without a card while the User's
+ * switch (Settings → General → Create scheduled tasks without asking) is on:
+ * in every chat, old and new, the main session and members alike, when it
+ * runs commands itself (the User, 2026-11-30, after the switch did nothing
+ * in her chats made before it and for members). A task runs code with her
+ * permissions, so one that only reads asks on a card: Plan (Codex's too),
+ * Codex's Read Only, an app mode without the shell, and one with commands
+ * it may not run (a deny rule the task would get around). In a CLI's own
+ * mode the CLI runs commands, asking where its mode asks.
+ */
+export function createsScheduledTasksItself(providerKind: ChatProviderKind | undefined, mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
+  const given = normalizeChatAgentPermissions(permissions);
+  if (mode === "plan" || given.codexPlanMode) return false;
+  if (given.shell.rules.some((rule) => rule.action === "deny")) return false;
+  if (given.cliApprovals) return !(providerKind === "codex-cli" && mode === "default" && !given.workspaceWrite);
+  return effectiveChatAgentPermissionsForProvider(providerKind, mode, given).shell.enabled;
 }
 
 export function effectiveChatAgentPermissionsForProvider(
