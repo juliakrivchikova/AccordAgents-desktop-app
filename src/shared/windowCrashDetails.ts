@@ -78,6 +78,7 @@ export function parseWindowStateReport(value: unknown): WindowStateReport {
   const raw = value as Record<string, unknown>;
   return {
     ...(isWindowScreenName(raw.screen) ? { screen: raw.screen } : {}),
+    ...(isSize(raw.memoryKb) ? { memoryKb: raw.memoryKb } : {}),
     ...(isSize(raw.heapUsedKb) ? { heapUsedKb: raw.heapUsedKb } : {}),
     ...(isSize(raw.heapLimitKb) ? { heapLimitKb: raw.heapLimitKb } : {})
   };
@@ -86,7 +87,9 @@ export function parseWindowStateReport(value: unknown): WindowStateReport {
 const WINDOW_CRASH_NUMBER_FIELDS = [
   "exit_code",
   "memory_mb",
-  "peak_memory_mb",
+  "resident_mb",
+  "peak_resident_mb",
+  "hung_memory_mb",
   "js_heap_mb",
   "js_heap_limit_mb",
   "unresponsive_seconds",

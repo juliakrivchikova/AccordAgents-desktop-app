@@ -4,6 +4,9 @@
  *  Sizes are in kilobytes, as V8 gives them. */
 export interface WindowStateReport {
   screen?: string;
+  /** The window process's memory as Activity Monitor counts it (its
+   *  footprint, compressed memory included). */
+  memoryKb?: number;
   heapUsedKb?: number;
   heapLimitKb?: number;
 }
@@ -14,9 +17,16 @@ export interface WindowCrashContext {
   screen: string;
   /** The renderer's exit code: a signal number for a crash on macOS and Linux. */
   exit_code?: number;
-  /** The window process's memory at the last sample, as the system counts it. */
+  /** The window's memory at its last report, as Activity Monitor counts it. */
   memory_mb?: number;
-  peak_memory_mb?: number;
+  /** The window process's memory in RAM at the main process's last sample,
+   *  taken every few seconds, also while the window hangs; macOS keeps much
+   *  of a growing window compressed, outside this count. */
+  resident_mb?: number;
+  peak_resident_mb?: number;
+  /** The most memory the window took while marked as not responding, as
+   *  Activity Monitor counts it (macOS only), read every few seconds then. */
+  hung_memory_mb?: number;
   /** The window's JavaScript heap at its last report, and the most V8 lets it use. */
   js_heap_mb?: number;
   js_heap_limit_mb?: number;

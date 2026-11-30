@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import type { BrowserWindow, ProcessMetric, WebContents } from "electron";
 import { WINDOW_STATE_CHANNEL, WINDOW_STATE_STOP_CHANNEL } from "../../shared/windowCrashDetails";
-import { WindowCrashWatch } from "./windowCrashWatch";
+import { WindowCrashWatch, parseFootprintKb } from "./windowCrashWatch";
 
 interface FakeWindow {
   window: BrowserWindow;
@@ -56,13 +56,15 @@ function startedWatch(now: () => number, metrics: () => ProcessMetric[]): Window
 }
 
 test("a crashed window's details: its memory, heap, exit code, screen and how long it hung", () => {
+  // The window reports its footprint; the main process samples its resident
+  // memory, also while it hangs.
   let now = 1_000_000;
   let metrics = [metric(41, 3_000_000, 3_100_000)];
   const watch = startedWatch(() => now, () => metrics);
   const fake = fakeWindow(7, 41);
   watch.watch(fake.window);
 
-  watch.report(7, { screen: "chat+terminal", heapUsedKb: 3_993_600, heapLimitKb: 4_194_304 });
+  watch.report(7, { screen: "chat+terminal", memoryKb: 4_100_000, heapUsedKb: 3_993_600, heapLimitKb: 4_194_304 });
   watch.sample();
   now += 5_000;
   // The window hangs: it stops reporting, the main process keeps sampling.
@@ -74,8 +76,9 @@ test("a crashed window's details: its memory, heap, exit code, screen and how lo
   assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 5 }), {
     screen: "chat+terminal",
     exit_code: 5,
-    memory_mb: 4199,
-    peak_memory_mb: 4297,
+    memory_mb: 4004,
+    resident_mb: 4199,
+    peak_resident_mb: 4297,
     js_heap_mb: 3900,
     js_heap_limit_mb: 4096,
     unresponsive_seconds: 10,
@@ -181,4 +184,78 @@ test("a closed window is forgotten; a crashed window the app does not watch stil
   fake.destroy();
   watch.report(1, { screen: "chat" });
   assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 11 }), { screen: "unknown", exit_code: 11 });
+});
+
+test("while a window hangs its full memory is read, and the most it took goes with the crash", async () => {
+  let now = 0;
+  const readings = [700_000, 760_000, 740_000];
+  const asked: number[] = [];
+  const watch = new WindowCrashWatch({
+    now: () => now,
+    appMetrics: () => [],
+    footprintKb: async (pid) => { asked.push(pid); return readings.shift(); },
+    hungMemorySampleMs: 10
+  });
+  watch.start();
+  const fake = fakeWindow(1, 42);
+  watch.watch(fake.window);
+  // Nothing is read while the window answers.
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(asked.length, 0);
+
+  fake.emit("unresponsive");
+  await new Promise((r) => setTimeout(r, 45));
+  now += 12_000;
+  const context = watch.recordCrash(fake.contents, { exitCode: 5 });
+  assert.equal(context.hung_memory_mb, Math.round(760_000 / 1024));
+  assert.equal(context.unresponsive_seconds, 12);
+  assert.ok(asked.every((pid) => pid === 42));
+  // The crash ends the readings.
+  const asksAtCrash = asked.length;
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(asked.length, asksAtCrash);
+  watch.stop();
+});
+
+test("a window that answers again stops the readings, and a late reading never lands on a new page", async () => {
+  let release: ((kb: number) => void) | undefined;
+  let asks = 0;
+  const watch = new WindowCrashWatch({
+    now: () => 0,
+    appMetrics: () => [],
+    footprintKb: () => { asks += 1; return new Promise<number>((resolve) => { release = resolve; }); },
+    hungMemorySampleMs: 10
+  });
+  watch.start();
+  const fake = fakeWindow(1, 42);
+  watch.watch(fake.window);
+  fake.emit("unresponsive");
+  // One reading at a time.
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(asks, 1);
+  fake.navigate();
+  release?.(900_000);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(watch.recordCrash(fake.contents, { exitCode: 5 }).hung_memory_mb, undefined);
+
+  fake.emit("unresponsive");
+  fake.emit("responsive");
+  const asksAfterAnswer = asks;
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(asks, asksAfterAnswer);
+  watch.stop();
+});
+
+test("macOS's footprint tool's total is read in kilobytes", () => {
+  const output = [
+    "======================================================================",
+    "Electron Helper (Renderer) [60955]: 64-bit    Footprint: 37110744 B (16384 bytes per page)",
+    "======================================================================",
+    "",
+    "Auxiliary data:",
+    "    phys_footprint: 37143512 B",
+    "    phys_footprint_peak: 167379928 B"
+  ].join("\n");
+  assert.equal(parseFootprintKb(output), 36273);
+  assert.equal(parseFootprintKb("footprint: Must specify at least one process"), undefined);
 });

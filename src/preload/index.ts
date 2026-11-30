@@ -136,18 +136,26 @@ const WINDOW_STATE_STOP_CHANNEL = "app:window-state-stop";
 const WINDOW_STATE_REPORT_MS = 5_000;
 let windowScreen: string | undefined;
 let windowStateTimer: ReturnType<typeof setInterval> | undefined;
-function sendWindowState(): void {
+async function sendWindowState(): Promise<void> {
   try {
     const heap = process.getHeapStatistics();
-    const report: WindowStateReport = { screen: windowScreen, heapUsedKb: heap.usedHeapSize, heapLimitKb: heap.heapSizeLimit };
+    // The footprint, as Activity Monitor counts it (macOS keeps much of a
+    // growing window compressed, outside its resident size).
+    const memory = await process.getProcessMemoryInfo().catch(() => undefined);
+    const report: WindowStateReport = {
+      screen: windowScreen,
+      ...(memory ? { memoryKb: memory.private } : {}),
+      heapUsedKb: heap.usedHeapSize,
+      heapLimitKb: heap.heapSizeLimit
+    };
     ipcRenderer.send(WINDOW_STATE_CHANNEL, report);
   } catch {
     // A report that cannot be made is skipped; the next one may work.
   }
 }
 if (crashReportsActive) {
-  sendWindowState();
-  windowStateTimer = setInterval(sendWindowState, WINDOW_STATE_REPORT_MS);
+  void sendWindowState();
+  windowStateTimer = setInterval(() => void sendWindowState(), WINDOW_STATE_REPORT_MS);
   ipcRenderer.once(WINDOW_STATE_STOP_CHANNEL, () => {
     clearInterval(windowStateTimer);
     windowStateTimer = undefined;
@@ -212,7 +220,7 @@ const bridge: AppBridge = {
   reportWindowScreen: (screen: string) => {
     if (!windowStateTimer || screen === windowScreen) return;
     windowScreen = screen;
-    sendWindowState();
+    void sendWindowState();
   },
   setCliAgentRunTimeoutMs: (timeoutMs: number) => ipcRenderer.invoke("settings:set-cli-agent-run-timeout", timeoutMs),
   setChatParticipantRequestMaxDepth: (maxDepth: number) =>

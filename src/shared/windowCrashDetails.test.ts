@@ -39,8 +39,9 @@ test("a chat's side panel is part of the screen only while that chat is the view
 });
 
 test("a window's report keeps a known screen and sizes, nothing else", () => {
-  assert.deepEqual(parseWindowStateReport({ screen: "chat", heapUsedKb: 1024, heapLimitKb: 4_194_304, title: "My chat" }), {
+  assert.deepEqual(parseWindowStateReport({ screen: "chat", memoryKb: 2048, heapUsedKb: 1024, heapLimitKb: 4_194_304, title: "My chat" }), {
     screen: "chat",
+    memoryKb: 2048,
     heapUsedKb: 1024,
     heapLimitKb: 4_194_304
   });
@@ -53,7 +54,8 @@ test("the crash context keeps whole numbers within bounds, a known screen and a 
     screen: "chat+terminal",
     exit_code: 5,
     memory_mb: 4012.6,
-    peak_memory_mb: 9e12,
+    resident_mb: 230,
+    peak_resident_mb: 9e12,
     js_heap_mb: 3990,
     js_heap_limit_mb: 4096,
     unresponsive_seconds: 10.4,
@@ -65,7 +67,8 @@ test("the crash context keeps whole numbers within bounds, a known screen and a 
     screen: "chat+terminal",
     exit_code: 5,
     memory_mb: 4013,
-    peak_memory_mb: 1_048_576,
+    resident_mb: 230,
+    peak_resident_mb: 1_048_576,
     js_heap_mb: 3990,
     js_heap_limit_mb: 4096,
     unresponsive_seconds: 10,
