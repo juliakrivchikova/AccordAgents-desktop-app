@@ -66,7 +66,7 @@ test("turning Beta updates off on a beta asks the stable feed from below every r
     { repo: STABLE_UPDATE_REPO, feedVersion: "1.11.14", downgradeAllowed: false });
 });
 
-function makeKeeper(newerThan: (version: string) => Promise<NewerRelease | undefined>, overrides: { downloadTimeoutMs?: number } = {}) {
+function makeKeeper(newerThan: (version: string) => Promise<NewerRelease | undefined>, overrides: { downloadTimeoutMs?: number; intervalMs?: number } = {}) {
   const log: string[] = [];
   let checks = 0;
   const keeper = createLatestUpdateKeeper({
@@ -231,7 +231,9 @@ test("a check whose events were lost ends a wait by its stage's limit", async ()
 });
 
 test("a channel change waits for the running check, then forgets the download and checks the new feed at once", async () => {
-  const harness = makeKeeper(async () => undefined);
+  // No hourly check in between: this stand-in's checks end only when told,
+  // and a switch waits for any check that started meanwhile.
+  const harness = makeKeeper(async () => undefined, { intervalMs: 60_000 });
   try {
     harness.keeper.downloaded(beta2);
     const order: string[] = [];
