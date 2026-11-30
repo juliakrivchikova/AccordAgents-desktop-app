@@ -28,6 +28,7 @@ export * from "./types/speechToText";
 export * from "./types/subagentProviders";
 export * from "./types/cliImport";
 export * from "./types/planUsage";
+export * from "./types/appUpdate";
 export type {
   MachineInstallRecord,
   MachineInstallRequest,

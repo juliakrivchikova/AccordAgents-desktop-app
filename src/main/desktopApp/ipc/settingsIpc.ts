@@ -13,8 +13,12 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("settings:set-repo-file-open-preference", (_event, action: unknown) => desktopApp.localFileOpenerService.setOpenPreference(action));
   ipcMain.handle("settings:set-repo-file-external-open-preference", (_event, action: unknown) => desktopApp.settingsService.setRepoFileExternalOpenAction(action));
 
-  ipcMain.handle("settings:set-beta-updates", (_event, enabled: boolean) => {
-    return desktopApp.settingsService.setBetaUpdates(enabled);
+  ipcMain.handle("settings:set-beta-updates", async (_event, enabled: boolean) => {
+    const settings = await desktopApp.settingsService.setBetaUpdates(enabled);
+    // Saved first: the switch takes effect at once, and a later start reads
+    // the same choice.
+    desktopApp.appUpdates?.setBetaUpdates(settings.betaUpdates);
+    return settings;
   });
 
   ipcMain.handle("settings:set-crash-reports", async (_event, enabled: unknown) => {

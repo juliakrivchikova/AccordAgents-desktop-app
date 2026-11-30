@@ -12,7 +12,7 @@ import { FilesIcon, IconContext, TerminalWindowIcon, XCircleIcon } from "@phosph
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
-import { ModeToggle } from "./components/mode-toggle";
+import { WindowActions } from "./components/shell/window-actions";
 import { ThemeProvider } from "./components/theme-provider";
 import { AppLoadingState } from "./components/loading-states";
 import { AppShell, Sidebar, SidebarToggleButton, TopBar } from "./components/shell";
@@ -214,7 +214,7 @@ function App(): JSX.Element {
   const topBarLeading = state.railView === "chats" && state.sidebarCollapsed ? (
     <SidebarToggleButton expanded={false} onToggle={expandSidebar} />
   ) : undefined;
-  const windowActions = <ModeToggle />;
+  const windowActions = <WindowActions />;
   const accordEligibleParticipants = React.useMemo(
     () => view.activeChatParticipants.filter((participant) => !isChatAssistantParticipant(participant)),
     [view.activeChatParticipants]

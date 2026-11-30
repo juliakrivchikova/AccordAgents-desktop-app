@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 // header and panel size (28px). Both names stay so existing call sites keep
 // their meaning of "small" versus "regular".
 export type IconButtonSize = "xs" | "sm" | "md";
-export type IconButtonTone = "default" | "danger";
+export type IconButtonTone = "default" | "danger" | "primary";
 
 export type IconButtonIcon = React.ComponentType<{
   className?: string;
@@ -24,7 +24,9 @@ export interface IconButtonProps
   // Fill for glyphs that read as solid, such as Stop.
   iconWeight?: IconWeight;
   size?: IconButtonSize;
-  // Danger turns the icon red on hover; the shape never changes.
+  // Danger turns the icon red on hover; the shape never changes. Primary is
+  // the one action a place offers (the sidebar's Update): a filled circle in
+  // the primary color.
   tone?: IconButtonTone;
   // Floating buttons sit on top of content (a document, the timeline) and keep
   // a surface so they stay readable; everything else is a bare icon.
@@ -58,7 +60,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
       type={type}
       data-slot="icon-button"
       data-size={size === "xs" ? "xs" : "md"}
-      data-tone={tone === "danger" ? "danger" : undefined}
+      data-tone={tone === "default" ? undefined : tone}
       data-floating={floating ? "true" : undefined}
       aria-label={label}
       aria-pressed={pressed}

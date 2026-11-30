@@ -18,7 +18,7 @@ export const BetaUpdatesRow = ({ enabled, onChange }: BetaUpdatesRowProps) => {
       <div className="gen-row">
         <div className="gen-row-text">
           <div className="gen-row-title">Beta updates</div>
-          <div className="gen-row-desc">Receive beta releases. Applies on next restart.</div>
+          <div className="gen-row-desc">Receive beta releases.</div>
         </div>
         <Switch
           data-testid="beta-updates-toggle"
