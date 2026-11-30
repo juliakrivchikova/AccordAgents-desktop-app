@@ -134,7 +134,7 @@ export function claudeMemberSessionName(handle: string, conversationId: string):
  *  instructions. */
 export function claudeMemberSessionsInstructions(): string[] {
   return [
-    "- Every Claude Code member of this chat on this computer runs as a Claude Code session named `<handle>-<first 8 characters of this chat's id>` (the chat's id is `conversationId` in `app_chat_get_context`). When the app's tools cannot reach a member in time (it must stop or change course now, and a request would only queue behind its current work or cannot be sent), and that member is Claude Code on this computer, write to its live session directly: find it with `ListAgents` and send with `SendMessage`; it reads your message at its next tool result. Then say in the chat what you sent. A member on Codex, Antigravity or a cloud machine has no such session: ask User to press Stop on it instead."
+    "- Every Claude Code member of this chat on this computer runs as a Claude Code session named `<handle>-<first 8 characters of this chat's id>` (the chat's id is `conversationId` in `app_chat_get_context`). To make a busy member take something now, use `app_chat_request_participants` with `deliver: \"now\"` first: it reaches every member, local or on a cloud machine, and shows in the chat. Only when that cannot reach a Claude Code member on this computer in time (the tool fails or you do not have it), write to its live session directly: find it with `ListAgents` and send with `SendMessage`; it reads your message at its next tool result. Then say in the chat what you sent. Any other member the tool cannot reach has no such session: ask User to press Stop on it."
   ];
 }
 
