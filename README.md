@@ -119,8 +119,12 @@ To run from source you also need Node.js 20+ and npm.
 Download the latest DMG from the
 [releases repository](https://github.com/juliakrivchikova/AccordAgents-Releases/releases/latest).
 The app checks for updates through `update.electronjs.org` and asks before
-restarting once no member is running; turn on Settings → General → **Beta
-updates** to follow the beta channel instead.
+restarting once no member is running. While an update is ready, the Update
+button next to Settings restarts into it, asking first when members are
+working. Every restart for an update installs the newest release, including one
+that came out after the download. Turn on Settings → General → **Beta updates**
+to follow the beta channel instead; the switch applies at once, and turning it
+off on a beta installs the latest stable release, even an older one.
 
 On Windows, download `AccordAgents-<version>-win32-x64-Setup.exe` from the same
 release and run it; it installs for the current user and updates the same way.
