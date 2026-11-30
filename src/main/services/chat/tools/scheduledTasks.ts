@@ -128,11 +128,12 @@ export class ScheduledTasks {
 
   /** Whether a member creates scheduled tasks without a card: while the
    *  User's switch is on, in every chat, any member (the main session too)
-   *  that runs commands itself as it runs now (a member the main session
-   *  made: never beyond it). Turned off, every chat asks again. */
+   *  whose mode runs commands without asking her, as it runs now (a member
+   *  the main session made: never beyond it). Turned off, every chat asks
+   *  again. */
   async createsScheduledTasksWithoutCard(conversation: Conversation, member: ChatParticipant): Promise<boolean> {
     const running = participantForRun(conversation, member);
-    return createsScheduledTasksItself(running.kind, normalizeChatAgentMode(running.agentMode), normalizeChatAgentPermissions(running.permissions)) &&
+    return createsScheduledTasksItself(normalizeChatAgentMode(running.agentMode), normalizeChatAgentPermissions(running.permissions)) &&
       await this.scheduledTasksWithoutAskingOn();
   }
 

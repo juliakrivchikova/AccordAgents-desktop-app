@@ -144,20 +144,20 @@ export function effectiveChatAgentPermissions(mode: ChatAgentMode, permissions: 
 /**
  * Whether an agent creates scheduled tasks without a card while the User's
  * switch (Settings → General → Create scheduled tasks without asking) is on:
- * in every chat, old and new, the main session and members alike, when it
- * runs commands itself (the User, 2026-11-30, after the switch did nothing
- * in her chats made before it and for members). A task runs code with her
- * permissions, so one that only reads asks on a card: Plan (Codex's too),
- * Codex's Read Only, an app mode without the shell, and one with commands
- * it may not run (a deny rule the task would get around). In a CLI's own
- * mode the CLI runs commands, asking where its mode asks.
+ * in every chat, old and new, the main session and members alike, only in a
+ * mode that runs commands without asking her (the User, 2026-11-30: «Только
+ * если в auto, approve for me и тп»): Auto, Claude Code's Auto, Codex's
+ * Approve for me and Full Access, Grok's Auto-review and Always-approve,
+ * Antigravity's Auto mode. A task runs code with her permissions, so every
+ * mode that asks before a command (Manual, Accept edits, Ask for approval,
+ * Default, Normal), Plan (Codex's too), Read Only, and one with commands it
+ * may not run (a deny rule the task would get around) asks on a card.
  */
-export function createsScheduledTasksItself(providerKind: ChatProviderKind | undefined, mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
+export function createsScheduledTasksItself(mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
   const given = normalizeChatAgentPermissions(permissions);
-  if (mode === "plan" || given.codexPlanMode) return false;
-  if (given.shell.rules.some((rule) => rule.action === "deny")) return false;
-  if (given.cliApprovals) return !(providerKind === "codex-cli" && mode === "default" && !given.workspaceWrite);
-  return effectiveChatAgentPermissionsForProvider(providerKind, mode, given).shell.enabled;
+  if (mode !== "auto" && mode !== "full-access") return false;
+  if (given.codexPlanMode) return false;
+  return !given.shell.rules.some((rule) => rule.action === "deny");
 }
 
 export function effectiveChatAgentPermissionsForProvider(
