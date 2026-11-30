@@ -35,6 +35,12 @@ export class BackgroundTasks {
       .map(([participantId, entry]) => [participantId, entry.tasks.map((task) => ({ ...task }))]));
   }
 
+  /** Every chat with live background work, here or on a machine: the members
+   *  that run it, by chat id (the chat list marks these chats as working). */
+  backgroundTaskMembersByConversation(): Record<string, string[]> {
+    return Object.fromEntries(Array.from(this.memberBackgroundTasks, ([conversationId, members]) => [conversationId, Array.from(members.keys())]));
+  }
+
   /** Every member with live background work here (a machine reports these to
    *  the desktop on reconnect). */
   localBackgroundTasks(): ChatBackgroundTasksEvent[] {

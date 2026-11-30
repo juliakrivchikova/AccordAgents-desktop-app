@@ -1,54 +1,6 @@
-import { useCallback, useState, type SetStateAction } from "react";
+import { useCallback, type SetStateAction } from "react";
 
-/**
- * One value per chat, such as the composer's unsent text. A chat with no entry
- * has the empty value. Kept in renderer memory only: it lives as long as the
- * app window.
- */
-export type PerChat<T> = Readonly<Record<string, T>>;
-
-export function perChatValue<T>(values: PerChat<T>, conversationId: string | undefined, empty: T): T {
-  return conversationId !== undefined && Object.prototype.hasOwnProperty.call(values, conversationId)
-    ? values[conversationId]
-    : empty;
-}
-
-export function applyPerChatValue<T>(
-  values: PerChat<T>,
-  conversationId: string,
-  value: SetStateAction<T>,
-  empty: T,
-  isEmpty: (value: T) => boolean
-): PerChat<T> {
-  const previous = perChatValue(values, conversationId, empty);
-  const next = typeof value === "function" ? (value as (current: T) => T)(previous) : value;
-  if (sameValue(next, previous)) {
-    // Keep the map, so an update that changes nothing (a pick list filtered
-    // on every keystroke) does not re-render the whole app.
-    return values;
-  }
-  if (isEmpty(next)) {
-    return withoutPerChatValue(values, conversationId);
-  }
-  return { ...values, [conversationId]: next };
-}
-
-function sameValue(next: unknown, previous: unknown): boolean {
-  if (Object.is(next, previous)) {
-    return true;
-  }
-  return Array.isArray(next) && Array.isArray(previous) &&
-    next.length === previous.length &&
-    next.every((item, index) => Object.is(item, previous[index]));
-}
-
-export function withoutPerChatValue<T>(values: PerChat<T>, conversationId: string): PerChat<T> {
-  if (!Object.prototype.hasOwnProperty.call(values, conversationId)) {
-    return values;
-  }
-  const { [conversationId]: _removed, ...rest } = values;
-  return rest;
-}
+import { chatDraftKey, draftKey, setStoredDraft, useStoredDraft, type DraftPart } from "./composer-draft-store";
 
 export interface PerChatState<T> {
   /** The open chat's value; the empty value when no chat is open. */
@@ -62,26 +14,25 @@ export interface PerChatState<T> {
 }
 
 /**
- * `empty` and `isEmpty` must be stable (module constants): an emptied value
- * leaves no entry behind, and the open chat's value keeps its identity
- * between renders.
+ * One value per chat for its own composer, such as its unsent text, kept
+ * across chat switches and app restarts (composer-draft-store.ts). A chat
+ * with no entry has the empty value. `empty` and `isEmpty` must be stable
+ * (module constants): an emptied value leaves no entry behind, and the open
+ * chat's value keeps its identity between renders.
  */
 export function usePerChatState<T>(
+  part: DraftPart,
   openConversationId: string | undefined,
   empty: T,
   isEmpty: (value: T) => boolean
 ): PerChatState<T> {
-  const [values, setValues] = useState<PerChat<T>>({});
-  const setForChat = useCallback((conversationId: string, value: SetStateAction<T>) => {
-    setValues((current) => applyPerChatValue(current, conversationId, value, empty, isEmpty));
-  }, [empty, isEmpty]);
-  const setForOpenChat = useCallback<React.Dispatch<SetStateAction<T>>>((value) => {
-    if (openConversationId !== undefined) {
-      setForChat(openConversationId, value);
-    }
-  }, [openConversationId, setForChat]);
+  const keyOf = (conversationId: string): string => draftKey(part, chatDraftKey(conversationId));
+  const [value, setForOpenChat] = useStoredDraft(openConversationId === undefined ? undefined : keyOf(openConversationId), empty, isEmpty);
+  const setForChat = useCallback((conversationId: string, next: SetStateAction<T>) => {
+    setStoredDraft(draftKey(part, chatDraftKey(conversationId)), next, empty, isEmpty);
+  }, [part, empty, isEmpty]);
   const clear = useCallback((conversationId: string) => {
-    setValues((current) => withoutPerChatValue(current, conversationId));
-  }, []);
-  return { value: perChatValue(values, openConversationId, empty), setForOpenChat, setForChat, clear };
+    setStoredDraft(draftKey(part, chatDraftKey(conversationId)), empty, empty, isEmpty);
+  }, [part, empty, isEmpty]);
+  return { value, setForOpenChat, setForChat, clear };
 }

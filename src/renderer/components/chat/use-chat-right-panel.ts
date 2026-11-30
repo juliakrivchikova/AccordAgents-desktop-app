@@ -33,15 +33,11 @@ export interface ChatRightPanelState {
   openMember: (participantId: string, focusMessageId?: string) => void;
   openAccord: (launchId: string) => void;
   close: () => void;
-  /** A member panel's composer draft, per member. */
-  memberDrafts: Readonly<Record<string, string>>;
-  setMemberDraft: (participantId: string, value: string) => void;
   reset: () => void;
 }
 
 export function useChatRightPanel(): ChatRightPanelState {
   const [panel, setPanel] = useState<ChatRightPanel | undefined>();
-  const [memberDrafts, setMemberDrafts] = useState<Record<string, string>>({});
   const selectThread = useCallback((rootId: string | undefined) => {
     setPanel(rootId ? { kind: "thread", rootId } : undefined);
   }, []);
@@ -57,12 +53,8 @@ export function useChatRightPanel(): ChatRightPanelState {
   }, []);
   const openAccord = useCallback((launchId: string) => setPanel({ kind: "accord", launchId }), []);
   const close = useCallback(() => setPanel(undefined), []);
-  const setMemberDraft = useCallback((participantId: string, value: string) => {
-    setMemberDrafts((current) => ({ ...current, [participantId]: value }));
-  }, []);
   const reset = useCallback(() => {
     setPanel(undefined);
-    setMemberDrafts({});
   }, []);
   return {
     panel,
@@ -73,8 +65,6 @@ export function useChatRightPanel(): ChatRightPanelState {
     openMember,
     openAccord,
     close,
-    memberDrafts,
-    setMemberDraft,
     reset
   };
 }

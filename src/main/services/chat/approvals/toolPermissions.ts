@@ -1,5 +1,5 @@
 import {
-  CLAUDE_EXIT_PLAN_MODE_TOOL, CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_KEEP_PLANNING_ID, claudePlanApprovalFromToolInput,
+  CLAUDE_EXIT_PLAN_MODE_TOOL, CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_KEEP_PLANNING_ID, CLAUDE_REJECT_STOP, claudePlanApprovalFromToolInput,
   claudePlanApprovalOption, claudePlanRejectionMessage, isClaudePlanApprovalRequest
 } from "../../../../shared/claudePlanApproval";
 import { randomUUID } from "node:crypto";
@@ -265,6 +265,9 @@ export class ToolPermissions {
       }
 
       const now = new Date().toISOString();
+      // The chat's main session answered (app_chat_answer_approval).
+      const by = request.answeredBy;
+      const byPrefix = by ? `@${by.handle} (the chat's main session): ` : "";
       if (!this.toolPermissionWaiters.has(approval.id)) {
         // No call waits on it any more (its CLI stopped waiting, or the app
         // restarted): the card says so instead of taking an answer that
@@ -300,23 +303,28 @@ export class ToolPermissions {
           status: option.mode ? "approved" : "denied",
           ...(option.mode ? { approvalScope: "once" as const } : {}),
           planDecision: { optionId: option.id, ...(feedback ? { feedback } : {}) },
+          ...(by ? { answeredBy: by } : {}),
           updatedAt: now
         };
         decision = option.mode
           ? { approve: true, scope: "once", source: "user", planMode: option.mode }
           : { approve: false, source: "user", reason: claudePlanRejectionMessage(feedback) };
-        conversation.messages.push(createChatMessage("system", `@${approval.requesterHandle}: ${option.label}.`, undefined, { threadId: "system" }));
+        conversation.messages.push(createChatMessage("system", `${byPrefix}@${approval.requesterHandle}: ${option.label}.`, undefined, { threadId: "system" }));
       } else if (!request.approve) {
         await execution?.beforeApply(approval);
         decidedApproval = {
           ...approval,
           status: "denied",
+          ...(by ? { answeredBy: by } : {}),
           updatedAt: now
         };
         decision = {
           approve: false,
           source: "user",
-          reason: "User denied this tool request."
+          // Declined for a request of the main session delivered now: Claude
+          // Code's own rejection that stops and waits for what to do instead,
+          // which is the request, already in its queue.
+          reason: by?.forRequestMessageId ? CLAUDE_REJECT_STOP : by ? `@${by.handle} (the chat's main session) denied this tool request.` : "User denied this tool request."
         };
       } else {
         const requester = chatParticipants(conversation)
@@ -338,6 +346,7 @@ export class ToolPermissions {
           ...approval,
           status: "approved",
           approvalScope: scope,
+          ...(by ? { answeredBy: by } : {}),
           updatedAt: now
         };
         decision = { approve: true, scope, source: "user" };
@@ -358,8 +367,8 @@ export class ToolPermissions {
         conversation.messages.push(createChatMessage(
           "system",
           scope === "chat"
-            ? `Allowed @${approval.requesterHandle} to ${scopedTool && chatScope ? chatToolPermissionScopeSummary(chatScope) : `use ${approval.request.toolName}`} for this chat.`
-            : `Allowed @${approval.requesterHandle} to use ${approval.request.toolName} once.`,
+            ? `${byPrefix}Allowed @${approval.requesterHandle} to ${scopedTool && chatScope ? chatToolPermissionScopeSummary(chatScope) : `use ${approval.request.toolName}`} for this chat.`
+            : `${byPrefix}Allowed @${approval.requesterHandle} to use ${approval.request.toolName} once.`,
           undefined,
           { threadId: "system" }
         ));

@@ -3,7 +3,7 @@ import type { ScriptsUpdatedEvent } from "../shared/scripts";
 import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/terminal";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
-import type { CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
+import type { AppUpdateState, CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
 import type { SpeechHoldKey } from "../shared/speechToText";
 import type {
   CreateMachineRequest,
@@ -118,11 +118,49 @@ import type {
   RemoveChatParticipantRequest,
   UserSkillDiagnosticsRequest,
   UserSkillListRequest,
-  UserSkillSearchRequest
+  UserSkillSearchRequest,
+  WindowStateReport
 } from "../shared/types";
 
 // Must match the argument main.ts passes to the window.
 const CRASH_REPORTS_ACTIVE_ARG = "--accordagents-crash-reports=on";
+const crashReportsActive = process.argv.includes(CRASH_REPORTS_ACTIVE_ARG);
+
+// What a crash report says about this window (windowCrashWatch.ts): the
+// screen it shows and its JavaScript heap, sent every few seconds while
+// reports are on, until the main process says they stopped. A sandboxed
+// preload cannot import shared code, so the channels and the period are
+// written out here (windowCrashDetails.ts has the same channels).
+const WINDOW_STATE_CHANNEL = "app:window-state";
+const WINDOW_STATE_STOP_CHANNEL = "app:window-state-stop";
+const WINDOW_STATE_REPORT_MS = 5_000;
+let windowScreen: string | undefined;
+let windowStateTimer: ReturnType<typeof setInterval> | undefined;
+async function sendWindowState(): Promise<void> {
+  try {
+    const heap = process.getHeapStatistics();
+    // The footprint, as Activity Monitor counts it (macOS keeps much of a
+    // growing window compressed, outside its resident size).
+    const memory = await process.getProcessMemoryInfo().catch(() => undefined);
+    const report: WindowStateReport = {
+      screen: windowScreen,
+      ...(memory ? { memoryKb: memory.private } : {}),
+      heapUsedKb: heap.usedHeapSize,
+      heapLimitKb: heap.heapSizeLimit
+    };
+    ipcRenderer.send(WINDOW_STATE_CHANNEL, report);
+  } catch {
+    // A report that cannot be made is skipped; the next one may work.
+  }
+}
+if (crashReportsActive) {
+  void sendWindowState();
+  windowStateTimer = setInterval(() => void sendWindowState(), WINDOW_STATE_REPORT_MS);
+  ipcRenderer.once(WINDOW_STATE_STOP_CHANNEL, () => {
+    clearInterval(windowStateTimer);
+    windowStateTimer = undefined;
+  });
+}
 
 const bridge: AppBridge = {
   getAppVersion: () => ipcRenderer.invoke("app:get-version"),
@@ -132,6 +170,13 @@ const bridge: AppBridge = {
     ipcRenderer.on("app:full-screen-changed", listener);
     return () => ipcRenderer.removeListener("app:full-screen-changed", listener);
   },
+  getAppUpdateState: () => ipcRenderer.invoke("app-update:state"),
+  onAppUpdateState: (callback: (state: AppUpdateState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: AppUpdateState) => callback(state);
+    ipcRenderer.on("app-update:state", listener);
+    return () => ipcRenderer.removeListener("app-update:state", listener);
+  },
+  restartToUpdate: () => ipcRenderer.invoke("app-update:restart"),
   openExternal: (url: string) => ipcRenderer.invoke("app:open-external", url),
   openTerminal: () => ipcRenderer.invoke("app:open-terminal"),
   listTerminals: () => ipcRenderer.invoke("terminal:list"),
@@ -178,7 +223,12 @@ const bridge: AppBridge = {
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
   dismissCrashReportsNotice: () => ipcRenderer.invoke("settings:dismiss-crash-reports-notice"),
-  crashReportsActive: process.argv.includes(CRASH_REPORTS_ACTIVE_ARG),
+  crashReportsActive,
+  reportWindowScreen: (screen: string) => {
+    if (!windowStateTimer || screen === windowScreen) return;
+    windowScreen = screen;
+    void sendWindowState();
+  },
   setCliAgentRunTimeoutMs: (timeoutMs: number) => ipcRenderer.invoke("settings:set-cli-agent-run-timeout", timeoutMs),
   setChatParticipantRequestMaxDepth: (maxDepth: number) =>
     ipcRenderer.invoke("settings:set-chat-participant-request-max-depth", maxDepth),
@@ -464,6 +514,7 @@ const bridge: AppBridge = {
     return () => ipcRenderer.removeListener("chat:prompt-suggestions", listener);
   },
   getChatBackgroundTasks: (conversationId: string) => ipcRenderer.invoke("chat:get-background-tasks", conversationId),
+  getBackgroundTaskMembersByChat: () => ipcRenderer.invoke("chat:get-background-task-members"),
   getChatEnvironmentPending: (conversationId: string) => ipcRenderer.invoke("chat:get-environment-pending", conversationId),
   onChatBackgroundTasks: (callback: (event: ChatBackgroundTasksEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, update: ChatBackgroundTasksEvent) => callback(update);

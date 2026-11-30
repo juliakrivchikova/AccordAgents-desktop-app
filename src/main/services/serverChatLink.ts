@@ -12,6 +12,7 @@ import type { ChatMessage, Conversation } from "../../shared/types";
 import { isMemoryChangeAction, type HubMemoryRequest, type MemoryResult } from "../../shared/memory";
 import type { MemoryMirror } from "./memoryMirror";
 import type { MemoryServerAccess } from "./memoryTools";
+import type { BackgroundFailures } from "./backgroundFailures";
 
 /** Messages in one page of a chat moving to the server (well under the
  *  server's limit for one operation). */
@@ -95,6 +96,9 @@ export class ServerChatLink {
     /** The computer's copy of members' notes, moved with the chats to a
      *  server this computer links to for the first time. */
     memoryMirror?: MemoryMirror;
+    /** Told of the sending and reading loops' attempts (error reports, on
+     *  the desktop only). */
+    failures?: BackgroundFailures;
     log: (event: string, payload: Record<string, unknown>) => void;
   }) {}
 
@@ -382,6 +386,7 @@ export class ServerChatLink {
         }
         this.options.chat.noteServerOpAnswered(row.op, outcome);
       },
+      ...(this.options.failures ? { failures: this.options.failures } : {}),
       log: this.options.log
     });
     // A document action left queued by a run of this device that ended has

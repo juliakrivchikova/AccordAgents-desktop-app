@@ -30,3 +30,15 @@ export function ChatCodexApprovalResult({ approval }: { approval: ChatAppToolApp
   const kind = isGrokApprovalMethod(chatCodexApprovalRequest(approval)?.method) ? "Grok approval" : "Codex approval";
   return <ChatUsedApprovalLine approval={approval} kind={kind} icon={TerminalWindowIcon} {...codexApprovalEnding(approval)} />;
 }
+
+/** A Claude Code permission the chat's main session answered
+ *  (app_chat_answer_approval): one line, so the User sees what it allowed or
+ *  denied in her member's name. One she answered herself leaves no line, as
+ *  before. */
+export function ChatToolPermissionResult({ approval }: { approval: ChatAppToolApproval }): JSX.Element {
+  const ended = approval.status === "approved"
+    ? approval.approvalScope === "chat" ? "Allowed for this chat" : "Allowed once"
+    : approval.status === "denied" ? "Denied" : approval.status === "expired" ? "Expired" : "Cancelled";
+  return <ChatUsedApprovalLine approval={approval} kind="Tool permission" icon={TerminalWindowIcon} preview={approval.summary} ended={ended}
+    {...(approval.error ? { detail: approval.error } : {})} />;
+}

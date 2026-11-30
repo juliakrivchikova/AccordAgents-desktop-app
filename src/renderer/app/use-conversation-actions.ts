@@ -16,7 +16,6 @@ import {
 } from "../components/review/review-conversation-data";
 import { defaultChatParticipantDraft } from "../components/chat/chat-participant-drafts";
 import type { AppState } from "./app-state";
-import { revokePendingImageUrls } from "../components/chat/use-chat-composer-images";
 import { compareConversationSummaries, conversationTimeValue, normalizeProjectPath } from "./conversation-summaries";
 import { persistLastViewedAt } from "./storage";
 import { focusConversationMessage } from "./focus-conversation-message";
@@ -448,17 +447,10 @@ export function useConversationActions(state: AppState): ConversationActions {
     state.setPendingClarifications({});
     state.setPlanItemReviewDrafts({});
     state.setPlanCorrectionDraft("");
-    // Unsent text stays with its chat: leaving for a new chat must not erase it.
+    // Unsent text stays with its chat, and the New chat screen's own unsent
+    // draft stays for the next New chat (composer-draft-store.ts).
     state.setChatAddParticipantDraft(defaultChatParticipantDraft(state.settings));
     state.setSelectedChatParticipantConfigIds(defaultSelectedChatParticipantConfigIds());
-    state.setQuestion("");
-    state.setNewChatPendingImages((current) => {
-      revokePendingImageUrls(current);
-      return [];
-    });
-    state.setNewChatRepoFileMentions([]);
-    state.setNewChatSkillMentions([]);
-    state.setNewChatPluginMentions([]);
     state.setRepoPath("");
     state.setRepoInfo(undefined);
     state.setError(undefined);

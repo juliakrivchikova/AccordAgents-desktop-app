@@ -18,6 +18,8 @@ import {
   isUsageReadyAttribute
 } from "./usageSignals";
 import { SECRET_KEY_WORDS, SECRET_TOKEN_PATTERNS } from "./secretPatterns";
+import { sanitizeWindowCrashContext } from "./windowCrashDetails";
+import { SQLITE_SHELL_ERROR_START, sqliteErrorKind } from "./sqliteErrorKind";
 
 /** Longest piece of free text kept in a report; error messages can quote a
  *  prompt, a command line or a file, and the start is enough to group them. */
@@ -76,6 +78,13 @@ export function scrubCrashReportText(text: string, homeDir = ""): string {
   // A cut can split a path or a secret; the partial run at the cut is dropped
   // rather than sent.
   let out = text.length > CRASH_REPORT_SCRUB_WINDOW ? text.slice(0, CRASH_REPORT_SCRUB_WINDOW).replace(/\S*$/, "") : text;
+  // The sqlite3 shell's error output repeats the failing statement, and a
+  // statement holds what the User wrote: from where it starts, only the kind
+  // of failure is kept (sqliteErrorKind.ts).
+  const sqliteOutput = SQLITE_SHELL_ERROR_START.exec(out);
+  if (sqliteOutput) {
+    out = `${out.slice(0, sqliteOutput.index)}${sqliteErrorKind(out.slice(sqliteOutput.index)) ?? "[sqlite error]"}`;
+  }
   if (homeDir.length > 1) {
     out = out.split(homeDir).join("~");
   }
@@ -196,6 +205,10 @@ export function scrubCrashReportEvent<T extends CrashReportEvent>(event: T, home
       const kept = Object.fromEntries(Object.entries(context).filter(([key]) => fields.includes(key)));
       if (Object.keys(kept).length > 0) contexts[name] = name === "trace" ? kept : scrubStringValues(kept, homeDir);
     }
+    // A crashed window's sizes, exit code, screen and hang time
+    // (windowCrashDetails.ts): numbers and a known screen name only.
+    const windowCrash = sanitizeWindowCrashContext(scrubbed.contexts.window_crash);
+    if (windowCrash) contexts.window_crash = { ...windowCrash };
     scrubbed.contexts = contexts;
   }
   if (scrubbed.logentry) {

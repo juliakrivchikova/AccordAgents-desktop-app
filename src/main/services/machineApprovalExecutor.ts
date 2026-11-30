@@ -107,7 +107,8 @@ export class MachineApprovalExecutor {
         ...(answer.scope ? { scope: answer.scope } : {}),
         ...(answer.draftOverride ? { draftOverride: answer.draftOverride } : {}),
         ...(answer.codexDecisionId ? { codexDecisionId: answer.codexDecisionId } : {}),
-        ...(answer.planDecision ? { planDecision: answer.planDecision } : {})
+        ...(answer.planDecision ? { planDecision: answer.planDecision } : {}),
+        ...(answer.answeredBy ? { answeredBy: answer.answeredBy } : {})
       }, (progress) => this.options.progress?.(progress, conversationId), {
         awaitNativeDelivery: true,
         beforeApply: async (approval) => {

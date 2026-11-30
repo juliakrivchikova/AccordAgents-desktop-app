@@ -9,8 +9,10 @@ import type { MobilePairingPackage } from "../../shared/mobilePairing";
 import { openServerUpdateLoader, updateServerBeforeOpening } from "../services/serverUpdateLoader";
 import {
   ACTIVITY_RECHECK_MS, appHiddenForUpdate, bootstrapAppUpdater, createUpdateRestart, createUpdateRestartGate,
-  currentUpdateWindows, quitAndInstallUpdate, showUpdateRestartPrompt, updatePromptWindowShown
+  currentUpdateWindows, quitAndInstallUpdate, showMembersWorkingQuestion, showUpdateRestartPrompt, updatePromptWindowShown,
+  type AppUpdateController
 } from "../services/appUpdater";
+import { releaseVersion } from "../services/appUpdateLatest";
 import { MachineAutoUpgradeService } from "../services/machineAutoUpgrade";
 import { machineUpgradeTarget } from "../services/machineUpgradeTarget";
 import { MachineRecoveryService } from "../services/machineRecovery";
@@ -36,6 +38,7 @@ import { sendToMainWindow } from "./windowState";
 import { createWindow, updatePromptWindow } from "./windows";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
+import type { AppUpdateState } from "../../shared/types";
 
 /** Starts everything once Electron is ready, then opens the window. */
 export function startWhenReady(desktopApp: DesktopApp): void {
@@ -65,10 +68,19 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     // A downloaded update is applied only when no member is working anywhere:
     // restarting kills the local members' CLI processes, and the new desktop
     // then upgrades every machine's runtime, which kills the members there.
+    let updater: AppUpdateController | undefined;
+    const updateState = (): AppUpdateState => {
+      const downloaded = updateRestartGate.downloaded();
+      const version = downloaded ? (releaseVersion(downloaded) ?? downloaded.releaseName) : undefined;
+      return { ...(version ? { version } : {}), preparing: updater?.keeper.status().preparing ?? false };
+    };
+    const sendUpdateState = (): void => { sendToMainWindow(desktopApp, "app-update:state", updateState()); };
+    const membersWorking = async (): Promise<boolean> => desktopApp.chatService.liveRunIds().length > 0
+      || (await desktopApp.machineLinkService?.anyMachineBusy().catch(() => true)) === true;
     const updateRestartGate = createUpdateRestartGate({
-      isBusy: async () => desktopApp.chatService.liveRunIds().length > 0
-        || desktopApp.machineInstallerService.hasActiveOperations()
-        || (await desktopApp.machineLinkService?.anyMachineBusy().catch(() => true)) === true,
+      isBusy: async () => desktopApp.machineInstallerService.hasActiveOperations() || await membersWorking(),
+      membersWorking,
+      nonMemberWork: () => desktopApp.machineInstallerService.hasActiveOperations(),
       onActivitySettled: (listener) => {
         const offRun = desktopApp.chatService.onParticipantRunSettled(() => listener());
         const offHello = desktopApp.machineLinkService?.onHello(() => listener());
@@ -83,6 +95,11 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       },
       canPrompt: () => updatePromptWindowShown(updatePromptWindow(desktopApp)),
       prompt: (info) => showUpdateRestartPrompt(info, updatePromptWindow(desktopApp), () => desktopApp.quitConfirmation.holding()),
+      // Every restart for an update installs the newest release: one that
+      // came out after the download is downloaded first.
+      ensureLatest: () => updater?.keeper.ensureLatest() ?? Promise.resolve(),
+      askMembersWorking: () => showMembersWorkingQuestion(updatePromptWindow(desktopApp), () => desktopApp.quitConfirmation.holding()),
+      onStateChanged: sendUpdateState,
       // A command running in the terminal does not hold the update back; the
       // User's Restart asks about it the way her own quit does.
       confirmRestart: async () => {
@@ -122,7 +139,16 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       })(),
       log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
     });
-    bootstrapAppUpdater(desktopApp.debugLogService, betaUpdates, updateRestartGate);
+    updater = bootstrapAppUpdater({ debugLogs: desktopApp.debugLogService, betaUpdates, gate: updateRestartGate, onStatus: sendUpdateState });
+    desktopApp.appUpdates = {
+      state: updateState,
+      restart: () => updateRestartGate.requestRestart(),
+      setBetaUpdates: (enabled) => {
+        void updater?.setBetaUpdates(enabled).catch((error: unknown) => {
+          void desktopApp.debugLogService.write("app-update-channel-error", { error: error instanceof Error ? error.message : String(error) });
+        });
+      }
+    };
     // The first start after this desktop updated, while the User's server still
     // runs the older program: the server is updated before the app opens (the
     // User, 2026-10-29), and until then only a loader is shown and no member
@@ -197,7 +223,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         }
       });
       desktopApp.chatService.setMachineWaitReason((machineId) => machineLink.turnWaitReason(machineId));
-      desktopApp.chatService.setMachineMemberRestartSupport((machineId) => machineLink.memberRestartSupport(machineId));
+      desktopApp.chatService.setMachineMemberRestartSupport((machineId, feature) => machineLink.memberRestartSupport(machineId, feature));
       desktopApp.chatService.setMachineSessionMove((target) => machineLink.sessionMoveTarget(target));
       desktopApp.chatService.setMachineForkToNewChatSupport((machineId) => machineLink.forkToNewChatSupport(machineId));
       desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId));

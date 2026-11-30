@@ -3,7 +3,7 @@ import type { ChatProviderKind, CliProviderHostVendor, ProviderKind } from "./pr
 import type { ChatParticipantImportOrigin } from "./cliImport";
 import type { ChatBehaviorRuleSnapshot, ChatRoleParticipantDefaults, ChatRoleRuntime } from "./roles";
 
-export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact";
+export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control";
 
 export interface ChatStaleRunRecovery {
   runId?: string;

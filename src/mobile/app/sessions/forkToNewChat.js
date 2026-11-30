@@ -130,7 +130,7 @@ function forkPlanFrom(answer, failure) {
   if (!offer) return { reason: answer.unavailable || FORK_COMPUTER_OUTDATED };
   if (!offer.fork || !(offer.mainSession || offer.assistant)) return { reason: FORK_COMPUTER_OUTDATED };
   // As it runs now: a member the main session made never above it.
-  const running = shared.memberAsItRunsNow(source.member, source.mainSession);
+  const running = shared.memberAsItRunsNow(source.member, source.mainSession, source.herCompactionAnswer === true);
   const reason = shared.forkToNewChatReasonFromOffer({ running: running, answered: source.answered === true, offer: offer.fork });
   return reason ? { reason: reason } : { plan: { source: source, running: running, offer: offer, machines: answer.machines || {} } };
 }

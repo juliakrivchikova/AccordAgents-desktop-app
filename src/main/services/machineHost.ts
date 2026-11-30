@@ -647,6 +647,7 @@ export class MachineHostService {
       ...(this.options.idleStopWarning?.() ? { idleStopWarning: this.options.idleStopWarning() } : {}),
       ...(typeof this.options.autoStopEnabled?.() === "boolean" ? { autoStopEnabled: this.options.autoStopEnabled() } : {}),
       memberRestartSupported: true,
+      memberStopSupported: true,
       sessionMoveSupported: true,
       forkToNewChatSupported: true,
       cliModesSupported: true,

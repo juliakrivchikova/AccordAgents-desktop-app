@@ -154,7 +154,10 @@ export function ChatCompactionApprovalCard(props: {
               onChange={(event) => setDontAskAgain(event.target.checked)} />
             <span>{COMPACTION_CARD_CHAT_SCOPE}</span>
           </label>
-          <button type="button" className="chat-compaction-card-not-now" disabled={props.submitting}
+          {/* The box goes with Compact only: while it is ticked, Not now
+              cannot be given (the User, 2026-11-30: ticked with Not now,
+              the card came back). */}
+          <button type="button" className="chat-compaction-card-not-now" disabled={props.submitting || dontAskAgain}
             onClick={() => void props.onRespond(approval.id, false)}>
             {COMPACTION_CARD_NOT_NOW}
           </button>

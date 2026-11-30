@@ -185,7 +185,8 @@ export class ParticipantRequests {
 
   /** What a request asked with `deliver: "now"` does with each target it
    *  runs now: the requester is told which way it went. A target whose turn
-   *  waits for the User's approval is delivered once she approves it. */
+   *  waits on its CLI's approval card has it answered "No, and tell it what
+   *  to do differently" for the request first (MainApprovals). */
   private deliveryOf(conversation: Conversation, batch: ChatParticipantRequestBatch): Array<{ target: string; way: string; note: string }> {
     const participants = chatParticipants(conversation);
     return batch.items.filter((item) => item.status === "running" && item.deliver === "now").flatMap((item) => {
@@ -212,15 +213,15 @@ export class ParticipantRequests {
           target: handle,
           way: "into-running-turn",
           note: target.kind === "codex-cli"
-            ? `${handle} is working: the request goes into its running turn now, as a message typed into Codex mid-turn (Codex steers the turn with it). While that turn waits on the User's approval, it takes the request right after the turn. If Codex cannot take it there, the running turn is interrupted (what it wrote stays) and it goes on at once in the same session with this request.`
-            : `${handle} is working: the request goes into its running turn now, as a message typed into Claude Code mid-turn (it takes it at its next tool result, or its step is cut for it).`
+            ? `${handle} is working: the request goes into its running turn now, as a message typed into Codex mid-turn (Codex steers the turn with it). If that turn waits on an approval card, the card is answered Cancel ("No, and tell Codex what to do differently") for your request and it takes the request at once. If Codex cannot take it there, the running turn is interrupted (what it wrote stays) and it goes on at once in the same session with this request.`
+            : `${handle} is working: the request goes into its running turn now, as a message typed into Claude Code mid-turn (it takes it at its next tool result, or its step is cut for it). If it waits on an approval card, the card is answered No for your request and it takes the request at once.`
         }];
       }
       const cli = target.kind === "gemini-cli" ? "Antigravity" : target.kind === "grok-cli" ? "Grok" : target.kind === "codex-cli" ? "Codex" : "its CLI";
       return [{
         target: handle,
         way: "interrupted-and-restarted",
-        note: `${handle} is working, and ${cli} cannot take a message in the middle of a turn: its running turn is interrupted (what it wrote stays, as after a Stop) and it goes on at once in the same session with this request. Work that was waiting for it runs after.`
+        note: `${handle} is working, and ${cli} cannot take a message in the middle of a turn: its running turn is interrupted (what it wrote stays, as after a Stop${target.kind === "grok-cli" ? "; an approval card it waits on is answered No for your request" : ""}) and it goes on at once in the same session with this request. Work that was waiting for it runs after.`
       }];
     });
   }

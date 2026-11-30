@@ -1,5 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { loadComposerDrafts } from "./app/composer-draft-store";
+import { revokePendingImageUrls } from "./components/chat/use-chat-composer-images";
 import { startRendererCrashReporting } from "./app/crash-reporting";
 import type {
   ChatParticipant,
@@ -10,7 +12,7 @@ import { FilesIcon, IconContext, TerminalWindowIcon, XCircleIcon } from "@phosph
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
-import { ModeToggle } from "./components/mode-toggle";
+import { WindowActions } from "./components/shell/window-actions";
 import { ThemeProvider } from "./components/theme-provider";
 import { AppLoadingState } from "./components/loading-states";
 import { AppShell, Sidebar, SidebarToggleButton, TopBar } from "./components/shell";
@@ -45,6 +47,7 @@ import { useReviewDecisionActions } from "./app/use-review-decision-actions";
 import { useReviewPlanActions } from "./app/use-review-plan-actions";
 import { useSettingsActions } from "./app/use-settings-actions";
 import { useAppViewModel } from "./app/use-app-view-model";
+import { useChatsWithBackgroundWork } from "./app/use-chats-with-background-work";
 import { useCustomAvatarLibrary } from "./components/avatar/custom-avatars";
 import { useChatSearch } from "./app/use-chat-search";
 import { useChatSearchShortcut } from "./app/chat-search-shortcut";
@@ -62,6 +65,7 @@ import { useMachineList } from "./components/chat/use-cli-start-defaults";
 import { restartingMembers } from "../shared/memberRestart";
 import { TerminalPanel } from "./components/terminal/terminal-panel";
 import { useTerminalPanel } from "./components/terminal/use-terminal-panel";
+import { useWindowScreenReport, windowScreenView } from "./app/window-screen";
 import "./styles/app.css";
 function App(): JSX.Element {
   const state = useAppState();
@@ -81,6 +85,7 @@ function App(): JSX.Element {
   const settingsActions = useSettingsActions(state);
   useAppEffects(state, conversationActions.refreshAll, conversationActions.refreshAgents);
   const view = useAppViewModel(state);
+  const backgroundWorkIds = useChatsWithBackgroundWork();
   const machineForkSupport = useMachineForkSupport();
   const artifacts = useArtifacts(state.conversation?.id);
   // A new terminal opens in the project of the chat in view, or of the new
@@ -168,7 +173,13 @@ function App(): JSX.Element {
       if (!started) {
         return;
       }
+      // The plugin's own draft: its text and picks replace what New chat
+      // kept (picks without their token in the text drop by themselves).
       state.setQuestion(draft);
+      state.setNewChatPendingImages((current) => {
+        revokePendingImageUrls(current);
+        return [];
+      });
       const mentions = pluginNewChatMentions(plugin, draft);
       state.setNewChatPluginMentions(mentions.pluginMentions);
       state.setNewChatSkillMentions(mentions.skillMentions);
@@ -183,6 +194,13 @@ function App(): JSX.Element {
   };
 
   const isNewChatScreen = !state.initializing && !view.hasResultContext;
+  useWindowScreenReport(windowScreenView({
+    initializing: state.initializing,
+    railView: state.railView,
+    settingsSection: state.activeSettingsSection,
+    hasResultContext: view.hasResultContext,
+    hasChat: Boolean(view.activeChatConversation)
+  }), terminal.open);
   const topBarTitle = view.activeChatConversation
     ? (
       <ChatTopBarTitle
@@ -196,7 +214,7 @@ function App(): JSX.Element {
   const topBarLeading = state.railView === "chats" && state.sidebarCollapsed ? (
     <SidebarToggleButton expanded={false} onToggle={expandSidebar} />
   ) : undefined;
-  const windowActions = <ModeToggle />;
+  const windowActions = <WindowActions />;
   const accordEligibleParticipants = React.useMemo(
     () => view.activeChatParticipants.filter((participant) => !isChatAssistantParticipant(participant)),
     [view.activeChatParticipants]
@@ -347,6 +365,7 @@ function App(): JSX.Element {
             busy={state.busy}
             loading={state.historyLoading}
             unreadIds={state.unreadConversationIds}
+            backgroundWorkIds={backgroundWorkIds}
             onOpenSearch={() => setSearchOpen(true)}
             onOpenSettings={() => {
               navigation.showView("settings");
@@ -533,7 +552,10 @@ startRendererCrashReporting();
 // Every icon in the app: Phosphor regular at 16px unless its owner sizes it.
 const ICON_DEFAULTS = { size: 16, weight: "regular" } as const;
 
-createRoot(document.getElementById("root") as HTMLElement).render(
+// Unsent drafts are read before the app is drawn, so every composer starts
+// with its own (composer-draft-store.ts); drafts that cannot be read never
+// keep the app from opening.
+void loadComposerDrafts().catch(() => undefined).then(() => createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ThemeProvider>
       <IconContext.Provider value={ICON_DEFAULTS}>
@@ -544,4 +566,4 @@ createRoot(document.getElementById("root") as HTMLElement).render(
       </IconContext.Provider>
     </ThemeProvider>
   </React.StrictMode>
-);
+));

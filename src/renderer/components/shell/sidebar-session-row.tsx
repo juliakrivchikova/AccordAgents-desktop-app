@@ -21,6 +21,8 @@ interface SidebarSessionRowProps {
   running: boolean;
   /** Work is shown: a run here, or a member's reply not ended anywhere. */
   working: boolean;
+  /** A member's background tasks run (Claude Code `run_in_background`). */
+  backgroundWork: boolean;
   unread: boolean;
   /** Where the row is listed, for tests and styles (one chat can be listed
    *  under Pinned, Recents and its project at once). */
@@ -33,13 +35,17 @@ interface SidebarSessionRowProps {
 }
 
 /** The one mark a chat row shows (the User, 2026-11-15): work in progress,
- *  else a member's question waiting for her, else something new, else none. */
+ *  else a member's question waiting for her, else something new, else none.
+ *  A member's background tasks show as work too (the User, 2026-11-30), but
+ *  after a question or something new: a dev server or a watcher runs for
+ *  hours and must not hide them. */
 export type SidebarSessionMark = "working" | "waiting" | "unread" | "none";
 
-export function sidebarSessionMark(state: { working: boolean; waitingChoice: boolean; unread: boolean }): SidebarSessionMark {
+export function sidebarSessionMark(state: { working: boolean; waitingChoice: boolean; unread: boolean; backgroundWork?: boolean }): SidebarSessionMark {
   if (state.working) return "working";
   if (state.waitingChoice) return "waiting";
   if (state.unread) return "unread";
+  if (state.backgroundWork) return "working";
   return "none";
 }
 
@@ -49,6 +55,7 @@ export const SidebarSessionRow = ({
   pending,
   running,
   working,
+  backgroundWork,
   unread,
   section,
   onSelect,
@@ -63,7 +70,7 @@ export const SidebarSessionRow = ({
   // A chat being opened shows as selected at once and gets no spinner: one
   // for half a second pushed the title aside on every click (the User,
   // 2026-11-22). The spinner is for work only.
-  const mark = sidebarSessionMark({ working, waitingChoice: summary.waitingChoice === true, unread });
+  const mark = sidebarSessionMark({ working, waitingChoice: summary.waitingChoice === true, unread, backgroundWork });
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -71,7 +78,7 @@ export const SidebarSessionRow = ({
           type="button"
           onClick={() => onSelect(summary.id)}
           data-selected={selected ? "true" : undefined}
-          data-running={working ? "true" : undefined}
+          data-running={mark === "working" ? "true" : undefined}
           data-unread={mark === "unread" ? "true" : undefined}
           data-waiting={mark === "waiting" ? "true" : undefined}
           data-archived={archived ? "true" : undefined}
@@ -79,7 +86,7 @@ export const SidebarSessionRow = ({
           data-section={section}
           data-conversation-id={summary.id}
           data-testid="project-session"
-          aria-busy={pending || working ? "true" : undefined}
+          aria-busy={pending || mark === "working" ? "true" : undefined}
           aria-current={selected ? "page" : undefined}
           className={cn(
             "group flex h-7 w-full min-w-0 items-center gap-1.5 rounded-ui-8 px-2 text-left text-ui-13 text-ui-text",

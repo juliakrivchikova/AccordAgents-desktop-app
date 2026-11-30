@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib";
 import type { ChatMessage, ChatParticipant, ChatSavedPromptConfig, Conversation, ConversationOpenResult, ConversationSummary } from "../shared/types";
 import { CHAT_DELIVERY_POLICY_OPTIONS, resolveChatDeliveryTargets } from "../shared/chatDeliveryPolicy";
 import { matchingChatSavedPrompts } from "../shared/chatSavedPrompts";
+import { compactsByHerAnswer } from "../shared/forkToNewChat";
 import { COMPACT_COMMAND_DESCRIPTION, GOAL_COMMAND_DESCRIPTION } from "../shared/slashSuggestions";
 import { isDeviceEventBlobReference, type DeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import type { HubComposerCatalog, HubDevice, HubPhoneDisplay, HubPhoneForkSource, HubPhoneScope } from "../shared/hubProtocol";
@@ -583,6 +584,7 @@ export class HubPhoneApi {
       ...(conversation.repoPath ? { repoPath: conversation.repoPath } : {}),
       ...(member ? { member } : {}),
       ...(mainSession ? { mainSession } : {}),
+      ...(member && compactsByHerAnswer(conversation.metadata.pendingAppToolApprovals, member) ? { herCompactionAnswer: true as const } : {}),
       // A read that fails is the server's error, not a member that never ran.
       answered: member ? await this.options.store.conversationParticipantAnswered(forkOf, participantId) : false,
       // What the User sees of it now: the copy ends with that turn.

@@ -89,8 +89,8 @@ export function chatAgentModeFromAgent(value: unknown): ChatAgentMode {
 
 /** Rights as a member names them for another member (a tool's input, an
  *  addition it asks for), and a saved member's: never leave to create
- *  scheduled tasks without a card, which only the User's switch for new chats
- *  gives and no card or editor of hers shows. */
+ *  scheduled tasks without a card, which only the User's switch gives
+ *  (createsScheduledTasksItself) and no card or editor of hers shows. */
 export function chatAgentPermissionsFromAgent(value: unknown): ChatAgentPermissions {
   const { scheduleWithoutAsking: _hers, ...rest } = normalizeChatAgentPermissions(value);
   return rest;
@@ -139,6 +139,25 @@ export function effectiveChatAgentPermissions(mode: ChatAgentMode, permissions: 
       enabled: false
     }
   };
+}
+
+/**
+ * Whether an agent creates scheduled tasks without a card while the User's
+ * switch (Settings → General → Create scheduled tasks without asking) is on:
+ * in every chat, old and new, the main session and members alike, only in a
+ * mode that runs commands without asking her (the User, 2026-11-30: «Только
+ * если в auto, approve for me и тп»): Auto, Claude Code's Auto, Codex's
+ * Approve for me and Full Access, Grok's Auto-review and Always-approve,
+ * Antigravity's Auto mode. A task runs code with her permissions, so every
+ * mode that asks before a command (Manual, Accept edits, Ask for approval,
+ * Default, Normal), Plan (Codex's too), Read Only, and one with commands it
+ * may not run (a deny rule the task would get around) asks on a card.
+ */
+export function createsScheduledTasksItself(mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
+  const given = normalizeChatAgentPermissions(permissions);
+  if (mode !== "auto" && mode !== "full-access") return false;
+  if (given.codexPlanMode) return false;
+  return !given.shell.rules.some((rule) => rule.action === "deny");
 }
 
 export function effectiveChatAgentPermissionsForProvider(

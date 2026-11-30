@@ -177,7 +177,9 @@ export class Compaction {
       }
       const workspacePath = await this.chat.chatHistory.ensureHistoryFiles(conversation);
       const agentMode = agentModeForSession(session, participant);
-      const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(normalizeChatAgentPermissions(participantForRun(conversation, participant).permissions));
+      const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(
+        conversation, participant, normalizeChatAgentPermissions(participantForRun(conversation, participant).permissions)
+      );
       session.participantPermissions = permissions;
       // The member's tools as its turns have them (the User's Accord switch too).
       const accordFromAnySession = await this.chat.accord.accordFromAnySession();

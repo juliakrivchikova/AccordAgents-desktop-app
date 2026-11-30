@@ -57,6 +57,24 @@ button.aa-icon-button[data-tone="danger"]:hover:not(:disabled) {
   color: var(--ui-danger);
 }
 
+/* The one primary action of a place, as Claude's desktop app shows its update:
+   a filled circle in the primary color. Busy, it keeps its color. */
+button.aa-icon-button[data-tone="primary"] {
+  border-radius: 999px;
+  color: var(--ui-primary-fg);
+  background: var(--ui-primary);
+}
+
+button.aa-icon-button[data-tone="primary"]:hover:not(:disabled) {
+  color: var(--ui-primary-fg);
+  background: var(--ui-primary-hover);
+}
+
+button.aa-icon-button[data-tone="primary"]:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
 button.aa-icon-button[data-floating="true"] {
   background: var(--ui-bg-elevated);
   box-shadow: var(--ui-shadow-sm);

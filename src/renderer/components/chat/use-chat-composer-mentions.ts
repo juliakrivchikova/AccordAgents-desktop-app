@@ -64,6 +64,9 @@ export type ChatComposerSearchSource =
       assistantProviderKind?: ChatParticipant["kind"];
     };
 
+/** Prefills whose picks were applied (their keys are unique: Date.now()). */
+const appliedMentionSeeds = new Set<number>();
+
 export function useChatComposerMentions(props: {
   draft: string;
   initialPluginMentions?: DraftPluginMention[];
@@ -238,9 +241,11 @@ export function useChatComposerMentions(props: {
   }, [props.draft]);
 
   useEffect(() => {
-    if (props.mentionSeedKey === undefined) {
+    // Seeded once: a New chat screen drawn again keeps the picks made since.
+    if (props.mentionSeedKey === undefined || appliedMentionSeeds.has(props.mentionSeedKey)) {
       return;
     }
+    appliedMentionSeeds.add(props.mentionSeedKey);
     setSelectedSkillMentions((props.initialSkillMentions ?? []).filter((mention) => draftHasSkillMention(props.draft, mention.frontmatterName)));
     setSelectedPluginMentions((props.initialPluginMentions ?? []).filter((mention) => draftHasSkillMention(props.draft, mention.name)));
   }, [props.mentionSeedKey]);

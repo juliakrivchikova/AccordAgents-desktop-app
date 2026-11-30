@@ -6,7 +6,7 @@ import type { MachineSessionMoveTarget } from "../../../../shared/memberSessionM
 import type {
   ChatParticipant, ChatProviderKind, Conversation, CloudRunWorkerDoctorReport, CloudRunWorkerSettings
 } from "../../../../shared/types";
-import type { MachineMemberRestartSupport } from "../../../../shared/memberRestart";
+import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../../../shared/memberRestart";
 import { participantForRun } from "../members/identity";
 import type { ChatModules } from "../modules";
 
@@ -27,7 +27,7 @@ export interface CloudRunDoctorProbe {
 
 /** What each machine's runtime can do for its members, as the desktop last heard from it. */
 export class MachineSupport {
-  machineMemberRestartSupport?: (machineId: string) => MachineMemberRestartSupport;
+  machineMemberRestartSupport?: (machineId: string, feature?: MemberProcessFeature) => MachineMemberRestartSupport;
   /** Desktop side: whether a machine takes and hands over members' sessions
    *  (its last hello), and its name; by machine id or AWS instance id. */
   machineSessionMove?: (target: { machineId?: string; instanceId?: string }) => MachineSessionMoveTarget;
@@ -42,7 +42,7 @@ export class MachineSupport {
   constructor(private readonly chat: Pick<ChatModules, "serverLink">) {}
 
   /** Desktop side: whether a machine's runtime restarts its members (its hello). */
-  setMachineMemberRestartSupport(support: ((machineId: string) => MachineMemberRestartSupport) | undefined): void {
+  setMachineMemberRestartSupport(support: ((machineId: string, feature?: MemberProcessFeature) => MachineMemberRestartSupport) | undefined): void {
     this.machineMemberRestartSupport = support;
   }
 

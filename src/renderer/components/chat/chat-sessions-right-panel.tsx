@@ -237,12 +237,10 @@ export function ChatSessionsRightPanel(props: {
       appSettings={settings}
       conversationId={conversation.id}
       repoPath={conversation.repoPath}
-      draft={rightPanel.memberDrafts[memberId] ?? ""}
       busy={messageContext.busy}
       hasOlderMessages={props.hasOlderMessages}
       olderMessagesLoading={props.olderMessagesLoading}
       onLoadOlderMessages={loadOlder}
-      onDraftChange={(value) => rightPanel.setMemberDraft(memberId, value)}
       onSend={props.onSendToMember}
       onStopRuns={props.onStopRuns}
       {...(ownWait && props.onStopWaitingTask && !props.stoppingWaits?.has(memberId)

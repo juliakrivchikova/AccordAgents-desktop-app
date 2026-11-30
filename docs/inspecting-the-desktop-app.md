@@ -403,6 +403,35 @@ curl -s http://127.0.0.1:9222/json | jq -r '.[] | select(.type=="page") | .title
 
 If it prints `AccordAgents`, you're attached. Otherwise relaunch per Option A.
 
+## Testing the updater
+
+A real install needs a signed release build, but everything up to the install
+runs in an unpackaged build against a local feed:
+
+- `node scripts/update-feed-qa.cjs 18765` answers like `update.electronjs.org`;
+  publish a release with `curl "http://127.0.0.1:18765/__control?repo=juliakrivchikova/AccordAgents-Beta-Releases&latest=1.11.15-beta.9"`,
+  and use `down`, `downloadMs` and `failDownload` for the failure paths.
+- Launch the isolated instance with `ACCORDAGENTS_TEST_UPDATE_FEED=http://127.0.0.1:18765`
+  (honored only when unpackaged) and `ACCORDAGENTS_UPDATE_CHECK_INTERVAL_MS=10000`
+  (the hourly check every 10 s). The app then uses a stand-in native updater
+  (`src/main/services/appUpdateTestFeed.ts`) that keeps Squirrel.Mac's rules: a
+  check that finds nothing clears the ready update, and a check while Squirrel
+  is idle deletes the staged download. A restart logs `app-update-test-install`
+  with the release it would install (or `app-update-test-install-failed`) and
+  quits the instance.
+- Native sheets (the update prompt, "Members are working") cannot be clicked
+  through CDP. Add `NODE_OPTIONS="--require <repo>/scripts/qa-dialog-stub.cjs"`
+  and `--inspect=<port>` to the launch; then, in the main process inspector,
+  `globalThis.__qaList()` shows each sheet (text, buttons, parent window) and
+  `globalThis.__qaAnswer(i, buttonIndex)` answers it.
+- Read the outcome in `<profile>/debug-logs/<date>.jsonl`: every step is an
+  `app-update-*` event. Reach main-process state the IPC handlers close over
+  (`desktopApp`, the restart gate) by reading the `[[Scopes]]` of
+  `require("electron").ipcMain._invokeHandlers.get("app-update:restart")` with
+  `Runtime.getProperties`.
+- A real Haiku turn makes members "working" for the members question; check
+  that no CLI process outlives "Restart now".
+
 ## What NOT to do
 
 - **Don't** `screencapture`, `osascript`, AppleScript, CGWindowList, or any other macOS UI capture API. They require permissions the terminal usually lacks and they target the wrong window.

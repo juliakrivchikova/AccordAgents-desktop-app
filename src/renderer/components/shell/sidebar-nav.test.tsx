@@ -17,6 +17,7 @@ import { DEFAULT_SIDEBAR_SECTIONS, parseSidebarSections } from "../../lib/sideba
 import { Sidebar, type ProjectSessionGroup, type SidebarProps } from "./sidebar";
 import { sidebarSessionMark } from "./sidebar-session-row";
 import { reloadSidebarSections } from "./sidebar-sections";
+import { chatsWithBackgroundWork } from "../../app/use-chats-with-background-work";
 
 // The folds outlive a sidebar and are saved, so each case starts as a first launch.
 beforeEach(() => {
@@ -229,19 +230,41 @@ test("a chat row shows one mark: work, else a waiting question, else something n
   assert.equal(sidebarSessionMark({ working: false, waitingChoice: true, unread: true }), "waiting");
   assert.equal(sidebarSessionMark({ working: false, waitingChoice: false, unread: true }), "unread");
   assert.equal(sidebarSessionMark({ working: false, waitingChoice: false, unread: false }), "none");
+  // Background tasks are work, after a question and something new.
+  assert.equal(sidebarSessionMark({ working: false, waitingChoice: false, unread: false, backgroundWork: true }), "working");
+  assert.equal(sidebarSessionMark({ working: false, waitingChoice: true, unread: false, backgroundWork: true }), "waiting");
+  assert.equal(sidebarSessionMark({ working: false, waitingChoice: false, unread: true, backgroundWork: true }), "unread");
 
   const rows = [
     { ...summary("busy", "Busy"), running: true, waitingChoice: true },
     { ...summary("asks", "Asks"), waitingChoice: true },
-    { ...summary("news", "News") }
+    { ...summary("news", "News") },
+    { ...summary("tasks", "Tasks") },
+    { ...summary("tasks-news", "Tasks and news") }
   ];
-  const renderer = renderSidebar({ recentSessions: rows, unreadIds: new Set(["asks", "news", "busy"]) });
+  const renderer = renderSidebar({ recentSessions: rows, unreadIds: new Set(["asks", "news", "busy", "tasks-news"]), backgroundWorkIds: new Set(["tasks", "tasks-news"]) });
   const row = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props["data-section"] === "recent" && node.props["data-conversation-id"] === id);
   const marks = (id: string) => [row(id).props["data-running"], row(id).props["data-waiting"], row(id).props["data-unread"]];
   assert.deepEqual(marks("busy"), ["true", undefined, undefined]);
   assert.deepEqual(marks("asks"), [undefined, "true", undefined]);
   assert.deepEqual(marks("news"), [undefined, undefined, "true"]);
+  assert.deepEqual(marks("tasks"), ["true", undefined, undefined], "a member's background tasks are work too, with no turn running");
+  assert.deepEqual(marks("tasks-news"), [undefined, undefined, "true"], "a new reply is not hidden behind hours of background work");
   assert.equal(row("asks").findAll((node) => node.props["data-testid"] === "session-waiting-mark").length, 1);
+});
+
+test("a chat stays working while any member's background tasks run, by the first read and every change after it", () => {
+  const changes = (...items: Array<[string, string, boolean]>) => {
+    const byChat = new Map<string, Map<string, boolean>>();
+    for (const [chat, member, working] of items) byChat.set(chat, new Map(byChat.get(chat)).set(member, working));
+    return byChat;
+  };
+  const read = { a: ["main", "codex"], b: ["main"] };
+  assert.deepEqual([...chatsWithBackgroundWork(read, changes())], ["a", "b"]);
+  assert.deepEqual([...chatsWithBackgroundWork(read, changes(["a", "main", false]))], ["a", "b"], "one member ended, another still runs");
+  assert.deepEqual([...chatsWithBackgroundWork(read, changes(["a", "main", false], ["a", "codex", false]))], ["b"]);
+  // A change pushed before the read came back is not undone by it.
+  assert.deepEqual([...chatsWithBackgroundWork(read, changes(["b", "main", false], ["c", "main", true]))], ["a", "c"]);
 });
 
 function sidebarElement(overrides: Partial<SidebarProps>): JSX.Element {

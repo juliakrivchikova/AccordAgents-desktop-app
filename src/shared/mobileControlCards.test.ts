@@ -170,6 +170,10 @@ test("a card on the User's server is the phone's card: answerable while it waits
   const answered = controlCardFromHubCard(hubCard({ cardId: "approval-1", card: { approval }, state: "answered", answer: { approve: false } }));
   assert.deepEqual([answered?.status, answered?.waiting, answered?.outcome, answered?.options], ["answered", true, "Denied. Waiting for it to be applied.", []]);
   assert.equal(answered?.codexDecisionId, undefined, "nothing left to answer");
+  // Answered by the chat's main session, not her (app_chat_answer_approval).
+  const byMain = controlCardFromHubCard(hubCard({ cardId: "approval-1", card: { approval }, state: "answered",
+    answer: { approve: true, answeredBy: { participantId: "main-id", handle: "main" } } }));
+  assert.equal(byMain?.outcome, "Allowed by the main session. Waiting for it to be applied.");
   assert.equal(controlCardFromHubCard(hubCard({ card: { approval }, state: "settled" })), undefined, "a settled card is not shown");
 
   const removal = removalApproval();

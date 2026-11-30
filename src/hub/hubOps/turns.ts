@@ -1,7 +1,7 @@
 import { isMemberRestartTurnRequest } from "../../shared/memberRestart";
 import { isMemberSessionExportTurnRequest } from "../../shared/memberSessionMove";
 import { claimOutcomeFor } from "../../main/services/hubOpsStore";
-import { askNeedsApproval, launchesFacilitator, machineMayAsk, machineMayCompact, runsOnMachine } from "../hubMachineScope";
+import { askNeedsApproval, launchesFacilitator, machineMayAsk, machineMayCompact, machineMayStop, runsOnMachine } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
 import { chatViewFor } from "../../shared/mainSession";
 import type { HubFeedEntry, HubOp, HubOpEffect, HubOpResult, HubTurn } from "../../shared/hubOps";
@@ -118,7 +118,13 @@ export class Turns {
         if (namesMain && !machineMayCompact(conversation, device.machineId, op.participantId, op.request)) {
           return reject(opId, "Only the chat's main session on this machine compacts other members, and only while it compacts without asking.");
         }
-        if (elsewhere && !namesMain) {
+        // The chat's main session on this machine stops any member, one that
+        // runs elsewhere too, as the computer may (the User, 2026-11-30).
+        const stopsForMain = isMemberRestartTurnRequest(op.request) && op.request?.stop !== undefined;
+        if (stopsForMain && !machineMayStop(conversation, device.machineId, op.participantId, op.request)) {
+          return reject(opId, "Only the chat's main session on this machine stops other members.");
+        }
+        if (elsewhere && !namesMain && !stopsForMain) {
           const message = conversation.messages.find((item) => item.id === op.messageId);
           const ownMembers = message?.role === "participant" && runsOnMachine(member(message.participantId), device.machineId);
           if (!ownMembers || op.request?.kind === "compaction" || isMemberRestartTurnRequest(op.request)) {

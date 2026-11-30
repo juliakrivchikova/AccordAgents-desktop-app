@@ -50,7 +50,7 @@ export const COMPACT_WITHOUT_ASKING_DESCRIPTION =
   "The agent summarizes the older part of the conversation when the work ahead no longer needs it, for example before a new task or the next stage of a big one, like /compact in Claude Code, and goes on by itself. Off: it asks you first.";
 
 export const SCHEDULE_WITHOUT_ASKING_DESCRIPTION =
-  "The agent creates scheduled tasks on its own; their code runs with your permissions. Off: it asks you first. A task that needs keys and any change to a task still ask.";
+  "In every chat, an agent in a mode that runs commands without asking (Auto, Approve for me, Full Access and the like) creates scheduled tasks on its own; their code runs with your permissions. Off, or in a mode that asks: it asks you first. A task that needs keys and any change to a task still ask.";
 
 export const ACCORD_FROM_ANY_SESSION_DESCRIPTION =
   "In every chat, any agent starts an Accord itself, with the same card as your Accord button. Off: only the agent you talk to does; the others ask it.";

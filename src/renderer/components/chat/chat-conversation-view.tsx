@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  chatDraftKey, draftKey, isEmptyDraftText, setStoredDraft, storedDraft, threadDraftKey, useStoredDraft
+} from "../../app/composer-draft-store";
 import type { CSSProperties } from "react";
 import { ArrowDownIcon } from "@phosphor-icons/react";
 
@@ -71,6 +74,7 @@ import { composerSendNow } from "./chat-waiting-message";
 import { ChatViewRightPanels } from "./chat-view-right-panels";
 import { ComposerRepoLead, useRepoInfo } from "./composer-context";
 import { FOLDER_BUSY_REASON } from "../../../shared/newChat";
+import { useWindowChatPanelReport } from "../../app/window-screen";
 
 export type { ChatMessageFocusRequest } from "./chat-conversation-types";
 
@@ -96,7 +100,10 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             approval.toolName === "app_scripts_request_change" ||
             approval.toolName === "app_connector_sign_in" ||
             approval.toolName === "app_chat_request_compaction" ||
-            approval.toolName === "codex_auto_review_approval"
+            approval.toolName === "codex_auto_review_approval" ||
+            // A Claude Code permission the main session answered: the User
+            // sees what it decided for her member.
+            (approval.toolName === "app_tool_permission" && Boolean(approval.answeredBy))
           )
       ),
     [props.conversation.metadata]
@@ -182,7 +189,11 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     props.conversation.metadata.accordClosedLaunchIds ?? NO_CLOSED_ACCORDS);
   const rightPanel = useChatRightPanel();
   const { selectedThreadRootId, selectThread: setSelectedThreadRootId } = rightPanel;
-  const [threadDrafts, setThreadDrafts] = useState<Record<string, string>>({});
+  // A thread's unsent draft, kept across chat switches and app restarts.
+  const threadTextKey = (rootId: string): string => draftKey("text", threadDraftKey(props.conversation.id, rootId));
+  const [selectedThreadDraft, setSelectedThreadDraft] = useStoredDraft<string>(
+    selectedThreadRootId ? threadTextKey(selectedThreadRootId) : undefined, "", isEmptyDraftText
+  );
   const approvalSubmission = useSubmittingIdSet();
   const choiceSubmission = useSubmittingIdSet();
   const activityDisclosure = useChatActivityDisclosure(props.conversation.id);
@@ -318,14 +329,17 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     skillMentions: ChatSkillMention[] = [],
     contentOverride?: string
   ): Promise<boolean> {
-    const content = (contentOverride ?? threadDrafts[rootMessage.id] ?? "").trim();
+    const key = threadTextKey(rootMessage.id);
+    const typed = storedDraft(key, "");
+    const content = (contentOverride ?? typed).trim();
     if (!content && imageAttachments.length === 0 && skillMentions.length === 0) {
       return false;
     }
+    // Cleared as it goes: what is typed while it is being sent stays, and a
+    // failed send gives the text back.
+    setStoredDraft(key, "", "", isEmptyDraftText);
     const sent = await props.onSendThread(rootMessage, content, repoFileMentions, imageAttachments, skillMentions);
-    if (sent) {
-      setThreadDrafts((current) => ({ ...current, [rootMessage.id]: "" }));
-    }
+    if (!sent) setStoredDraft<string>(key, (current) => current || typed, "", isEmptyDraftText);
     return sent;
   }
 
@@ -348,7 +362,6 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   useLayoutEffect(() => {
     // Reset before descendant focus effects consume a target for the newly mounted conversation.
     rightPanel.reset();
-    setThreadDrafts({});
     approvalSubmission.resetSubmittingIds();
     choiceSubmission.resetSubmittingIds();
     localFileOpen.resetLocalFileChooser();
@@ -374,6 +387,9 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
 
   const hasInlineTopBar = Boolean(props.topBar);
   const showArtifactsPanel = artifacts.panelOpen && !hasThread;
+  useWindowChatPanelReport(selectedThreadRoot ? "thread"
+    : sessionsPanelOpen && panel ? panel.kind
+    : showArtifactsPanel ? (artifacts.fileTarget?.kind ?? "documents") : undefined);
 
   function openThread(messageId: string): void {
     artifacts.closePanel();
@@ -428,9 +444,9 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
         thread={selectedThreadRoot ? {
           root: selectedThreadRoot,
           summary: selectedThreadSummary,
-          draft: threadDrafts[selectedThreadRoot.id] ?? "",
+          draft: selectedThreadDraft,
           approvalsByMessageId: approvalPlacement.byMessageId,
-          onDraftChange: (value) => setThreadDrafts((current) => ({ ...current, [selectedThreadRoot.id]: value })),
+          onDraftChange: setSelectedThreadDraft,
           onSend: (repoFileMentions, imageAttachments, skillMentions, content) =>
             sendThreadDraft(selectedThreadRoot, repoFileMentions, imageAttachments, skillMentions, content),
           onClose: rightPanel.close
@@ -550,6 +566,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               savedPrompts={props.settings.chatSavedPrompts}
               conversationId={props.conversation.id}
               repoPath={props.conversation.repoPath}
+              draftKey={chatDraftKey(props.conversation.id)}
               draft={props.draft}
               picks={props.composerPicks}
               suggestions={sessionsComposerSuggestions(promptSuggestions.suggestions, sessions?.mainSessionId)}

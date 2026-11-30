@@ -24,7 +24,7 @@ import { formatChatTime } from "./chat-format";
 import { APP_ROSTER_REQUEST_CHANGE_TOOL, CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, chatApprovalKeyboardAction, chatApprovalShowsGenericSkip, chatCodexApprovalRequest, chatCodexApprovalShowsCancel, chatParticipantChangeRequest, chatParticipantRequestApprovalRequest, chatPermissionChangeRequest, chatRoleChangeRequest, chatRoleParticipantChangeRequest, chatSelfCompactionRequest, chatToolPermissionRequest, participantProviderLabel } from "./chat-conversation-data";
 import { chatCodexApprovalShowsCompactResult } from "./chat-codex-approval-presentation";
 import { approvalOptions, approvalQuestion, approvalReason, ChatAppToolReviewFooter, ChatAppToolReviewResult, ChatAppToolReviewStatus, participantReviewChipLabel, reviewPrimaryLabel, roleReviewChipLabel, temporaryRolesForReview } from "./chat-app-tool-approval-review";
-import { ChatCodexApprovalResult } from "./chat-codex-approval-result";
+import { ChatCodexApprovalResult, ChatToolPermissionResult } from "./chat-codex-approval-result";
 import { ChatAppToolPermissionOperation, ChatAppToolParticipantRequestOperation, ChatAppToolPermissionPromptOperation } from "./chat-app-tool-permission-operations";
 import { ChatAppToolRosterOperation, ChatAppToolRosterPermissionEnvelope, RosterApprovalTitle, rosterApprovalQuestion } from "./chat-app-tool-roster";
 import { ChatAppToolRoleChangeOperation } from "./chat-app-tool-role-operation";
@@ -188,6 +188,7 @@ function GenericChatAppToolApprovalCard(props: {
   if (chatCodexApprovalShowsCompactResult(props.approval)) {
     return <ChatCodexApprovalResult approval={props.approval} />;
   }
+  if (toolPermissionRequest && readOnly) return <ChatToolPermissionResult approval={props.approval} />;
 
   function submit(): void {
     if (readOnly) {

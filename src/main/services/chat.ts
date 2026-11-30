@@ -31,7 +31,7 @@ import { StorageService } from "./storage";
 import { UserSkillsService } from "./userSkills";
 import type { MemoryServerAccess } from "./memoryTools";
 import type { UserSkillRunContext } from "./userSkills";
-import type { MachineMemberRestartSupport } from "../../shared/memberRestart";
+import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../shared/memberRestart";
 import type { ChatAppToolApprovalDecisionEvent } from "./chat/approvals/approvalDecisions";
 import type { ChatChoiceExecutionGuard } from "./chat/choices/choiceAnswers";
 import { userSkillRunContext } from "./chat/choices/mentions";
@@ -181,7 +181,7 @@ export class ChatService {
   }
 
   /** Desktop side: whether a machine's runtime restarts its members (its hello). */
-  setMachineMemberRestartSupport(support: ((machineId: string) => MachineMemberRestartSupport) | undefined): void {
+  setMachineMemberRestartSupport(support: ((machineId: string, feature?: MemberProcessFeature) => MachineMemberRestartSupport) | undefined): void {
     this.modules.machineSupport.setMachineMemberRestartSupport(support);
   }
 
@@ -452,12 +452,8 @@ export class ChatService {
     return this.modules.delegation.delegateTaskFromTool(actor, rawRequest);
   }
 
-  /**
-   * A member starts an Accord (app_chat_start_accord, docs/main-session.md):
-   * the main session, or any member while the User's switch is on. The same
-   * launch as the User's, written as that member's message. The facilitator
-   * defaults to that member.
-   */
+  /** A member starts an Accord (app_chat_start_accord, docs/main-session.md): the main session, or any member while
+   *  the User's switch is on. The same launch as the User's, written as that member's message; it facilitates. */
   startAccordFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     return this.modules.accord.startAccordFromTool(actor, rawRequest);
   }
@@ -465,6 +461,11 @@ export class ChatService {
   /** The main session compacts another member (app_chat_compact_participant). */
   compactParticipantFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     return this.modules.memberCompaction.compactParticipantFromTool(actor, rawRequest);
+  }
+
+  /** The main session answers a member's approval card (app_chat_answer_approval) or stops a member (app_chat_stop_participant). */
+  memberControlFromTool(tool: "answer" | "stop", actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    return tool === "answer" ? this.modules.mainApprovals.answerMemberApprovalFromTool(actor, rawRequest) : this.modules.memberStop.stopParticipantFromTool(actor, rawRequest);
   }
 
   requestSelfCompactionFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -722,14 +723,17 @@ export class ChatService {
     return this.modules.backgroundTasks.backgroundTasksForConversation(conversationId);
   }
 
-  /** Members of a chat whose background tasks keep them on the environment
-   *  variables their process started with. */
+  /** Members of a chat whose background tasks keep them on their process's first environment. */
   environmentPendingForConversation(conversationId: string): string[] {
     return this.modules.backgroundTasks.environmentPendingForConversation(conversationId);
   }
 
-  /** Every member with live background work here (a machine reports these to
-   *  the desktop on reconnect). */
+  /** Every chat with live background work: its members that run it, by chat id. */
+  backgroundTaskMembersByConversation(): Record<string, string[]> {
+    return this.modules.backgroundTasks.backgroundTaskMembersByConversation();
+  }
+
+  /** Every member with live background work here (a machine reports these on reconnect). */
   localBackgroundTasks(): ChatBackgroundTasksEvent[] {
     return this.modules.backgroundTasks.localBackgroundTasks();
   }

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { fileBasename as basename } from "../../shared/filePreview";
 import type { ArtifactsState } from "../components/artifacts/use-artifacts";
 import { fileEditBuffers, type FileEditBuffer } from "../components/files/file-edit-buffers";
+import { flushComposerDrafts } from "./composer-draft-store";
 
 /**
  * The file panel's edits across the app's life:
@@ -21,8 +22,10 @@ export function useFileEditLifecycle(props: {
   const latest = useRef(props);
   latest.current = props;
 
+  // Before the window closes, the app quits or an update restarts it: open
+  // files and unsent composer drafts are written.
   useEffect(() => window.consensus.onFlushFileEdits((requestId) => {
-    void fileEditBuffers.flushAll().finally(() => window.consensus.fileEditsFlushed(requestId));
+    void Promise.all([fileEditBuffers.flushAll(), flushComposerDrafts()]).finally(() => window.consensus.fileEditsFlushed(requestId));
   }), []);
 
   useEffect(() => {

@@ -407,6 +407,9 @@ export interface HubPhoneForkSource {
   /** The chat's main session, whose rights a member it made never goes
    *  above (memberAsItRunsNow). */
   mainSession?: ChatParticipant;
+  /** The User let the member compact without asking on its own card
+   *  (compactsByHerAnswer): above the main session's right. */
+  herCompactionAnswer?: true;
   /** The member has a finished reply in the chat: it ran, so it has a
    *  session to copy (on its device). */
   answered: boolean;

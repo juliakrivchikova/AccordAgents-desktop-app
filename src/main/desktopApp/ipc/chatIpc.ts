@@ -169,6 +169,8 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("chat:get-background-tasks", (_event, conversationId: unknown) =>
     typeof conversationId === "string" ? desktopApp.chatService.backgroundTasksForConversation(conversationId) : {});
 
+  ipcMain.handle("chat:get-background-task-members", () => desktopApp.chatService.backgroundTaskMembersByConversation());
+
   ipcMain.handle("chat:get-environment-pending", (_event, conversationId: unknown) =>
     typeof conversationId === "string" ? desktopApp.chatService.environmentPendingForConversation(conversationId) : []);
 

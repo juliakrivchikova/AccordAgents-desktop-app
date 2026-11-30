@@ -70,6 +70,7 @@ import type {
   PluginListRequest, PluginListResult, UserSkillDiagnostics, UserSkillDiagnosticsRequest, UserSkillListRequest,
   UserSkillListResult, UserSkillSearchRequest, UserSkillSearchResult
 } from "./skills";
+import type { AppUpdateState } from "./appUpdate";
 import type { DisableSpeechToTextRequest, SpeechToTextState, TranscribeSpeechRequest, TranscribeSpeechResult } from "./speechToText";
 
 export interface AppBridge {
@@ -77,6 +78,13 @@ export interface AppBridge {
   /** Whether the window is in full screen, where macOS hides its traffic lights. */
   isFullScreen(): Promise<boolean>;
   onFullScreenChanged(callback: (fullScreen: boolean) => void): () => void;
+  /** The downloaded update the sidebar's Update button offers. */
+  getAppUpdateState(): Promise<AppUpdateState>;
+  onAppUpdateState(callback: (state: AppUpdateState) => void): () => void;
+  /** The Update button: restarts into the newest release, asking first when
+   *  members are working. Resolves once the restart is under way or set to
+   *  wait, or the question went unanswered. */
+  restartToUpdate(): Promise<void>;
   openExternal(url: string): Promise<void>;
   inspectLocalFile(request: InspectLocalFileRequest): Promise<InspectLocalFileResult>;
   openLocalFile(request: OpenLocalFileRequest): Promise<OpenLocalFileResult>;
@@ -103,6 +111,9 @@ export interface AppBridge {
   /** Whether this window was opened with reports running, so the renderer
    *  starts its half of the SDK only then. */
   readonly crashReportsActive: boolean;
+  /** Which screen the window shows (windowScreenName), for a crash report;
+   *  sent only while reports are on. */
+  reportWindowScreen(screen: string): void;
   setCliAgentRunTimeoutMs(timeoutMs: number): Promise<AppSettings>;
   setChatParticipantRequestMaxDepth(maxDepth: number): Promise<AppSettings>;
   setChatParticipantRequestPromptMaxChars(maxChars: number): Promise<AppSettings>;
@@ -379,6 +390,9 @@ export interface AppBridge {
   onChatPromptSuggestions(callback: (update: ChatPromptSuggestionsUpdate) => void): () => void;
   /** Live background work of the chat's members, by member id. */
   getChatBackgroundTasks(conversationId: string): Promise<Record<string, ChatBackgroundTask[]>>;
+  /** Every chat with live background work: its members that run it, by chat
+   *  id. `onChatBackgroundTasks` reports each change after it. */
+  getBackgroundTaskMembersByChat(): Promise<Record<string, string[]>>;
   /** Members of the chat whose background tasks keep them on the environment
    *  variables their process started with (ChatBackgroundTasksEvent). */
   getChatEnvironmentPending(conversationId: string): Promise<string[]>;

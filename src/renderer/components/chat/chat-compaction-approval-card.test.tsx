@@ -99,7 +99,7 @@ test("no figure, no meter; no instructions, no keeps line", () => {
   act(() => renderer.unmount());
 });
 
-test("Compact allows once, Compact with the box allows for this chat, Not now declines, Enter compacts", () => {
+test("Compact allows once, Compact with the box allows for this chat, Not now declines (not with the box), Enter compacts", () => {
   const once = render(approval());
   act(() => { button(once.root, "Compact").props.onClick(); });
   assert.deepEqual(once.answers, [["approval-compact", true, "once"]]);
@@ -120,6 +120,14 @@ test("Compact allows once, Compact with the box allows for this chat, Not now de
   act(() => { button(notNow.root, "Not now").props.onClick(); });
   assert.deepEqual(notNow.answers, [["approval-not-now", false, undefined]]);
   act(() => notNow.renderer.unmount());
+
+  // The User, 2026-11-30: the box ticked with Not now was dropped, and the
+  // card came back. The box goes with Compact only.
+  const ticked = render(approval({ id: "approval-ticked" }));
+  assert.equal(button(ticked.root, "Not now").props.disabled, false);
+  act(() => { ticked.root.find((node) => node.type === "input" && node.props.type === "checkbox").props.onChange({ target: { checked: true } }); });
+  assert.equal(button(ticked.root, "Not now").props.disabled, true, "Not now cannot go with the box");
+  act(() => ticked.renderer.unmount());
 
   const enter = render(approval());
   const section = byClass(enter.root, "chat-compaction-card")[0];

@@ -1,6 +1,6 @@
 import type {
   AppArtifactToolHandler, AppChatAttachmentExportHandler, AppChatAttachmentListHandler, AppChatAttachmentReadHandler,
-  AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
+  AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
   AppMemoryToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
@@ -35,6 +35,8 @@ export class ToolHandlers {
   chatDelegateTaskHandler?: AppChatDelegateTaskHandler;
   chatStartAccordHandler?: AppChatStartAccordHandler;
   chatCompactParticipantHandler?: AppChatCompactParticipantHandler;
+  chatAnswerApprovalHandler?: AppChatMemberControlHandler;
+  chatStopParticipantHandler?: AppChatMemberControlHandler;
   artifactToolHandler?: AppArtifactToolHandler;
   scriptToolHandler?: AppScriptToolHandler;
   memoryToolHandler?: AppMemoryToolHandler;
@@ -140,6 +142,14 @@ export class ToolHandlers {
 
   setChatCompactParticipantHandler(handler: AppChatCompactParticipantHandler): void {
     this.chatCompactParticipantHandler = handler;
+  }
+
+  setChatAnswerApprovalHandler(handler: AppChatMemberControlHandler): void {
+    this.chatAnswerApprovalHandler = handler;
+  }
+
+  setChatStopParticipantHandler(handler: AppChatMemberControlHandler): void {
+    this.chatStopParticipantHandler = handler;
   }
 
   setArtifactToolHandler(handler: AppArtifactToolHandler): void {
