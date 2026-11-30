@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog, shell, type WebContents } from "electron";
 import { createQuitQuestion, quitConfirmationDetail } from "../terminal/quitConfirmation";
 import { normalizeExternalUrlForOpen } from "../../shared/externalLinks";
 import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
+import { windowCrashWatch } from "../services/windowCrashWatch";
 import { isServerUpdateLoaderWindow } from "../services/serverUpdateLoader";
 import { commandEnvironment, refreshLoginShellEnv, windowsPowerShellPath } from "../services/command";
 import { filePreviewNavigationDecision, shouldFlushBeforeClose } from "../services/filePanelWindow";
@@ -199,6 +200,7 @@ export function createWindow(desktopApp: DesktopApp): void {
     }
   });
   desktopApp.mainWindow = window;
+  windowCrashWatch.watch(window);
   // A restart for an update waits for every window to close; these say which
   // window closed, which did not, and why a renderer could not answer.
   const windowId = window.id;
