@@ -1,4 +1,6 @@
 import type { HubInstaller } from "../services/hubInstaller";
+import type { UpdateRestartRequestOutcome } from "../services/appUpdater";
+import type { AppUpdateState } from "../../shared/types";
 import type { SpeechToTextService } from "../services/speechToText";
 import type { CloudRunPreparationService } from "../services/cloudRunPreparation";
 import type { BrowserWindow, Tray } from "electron";
@@ -53,6 +55,12 @@ import type { UserSkillsService } from "../services/userSkills";
 import type { ArtifactToolDispatcher } from "../appToolWiring";
 import type { CrashReportingStartResult } from "../services/crashReporting";
 import type { QuitConfirmation, QuitQuestion } from "../terminal/quitConfirmation";
+
+export interface DesktopAppUpdates {
+  state: () => AppUpdateState;
+  restart: () => Promise<UpdateRestartRequestOutcome>;
+  setBetaUpdates: (enabled: boolean) => void;
+}
 
 /** The running desktop app: its services, its window and what it is doing. main.ts fills it in, in order. */
 export interface DesktopApp {
@@ -134,6 +142,9 @@ export interface DesktopApp {
   prepareMachineProfile: (record: MachineInstallRecord) => Promise<void>;
   machineInstallerService: MachineInstallerService;
   evaluateMachineUpdates: (() => void) | undefined;
+  /** The desktop's own update: the sidebar's Update button and the Beta
+   *  updates switch reach it here; undefined until the updater starts. */
+  appUpdates: DesktopAppUpdates | undefined;
   retryMachineUpdate: ((machineId: string) => Promise<void>) | undefined;
   machineRecovery: MachineRecoveryService | undefined;
   cloudRunPreparation: CloudRunPreparationService;

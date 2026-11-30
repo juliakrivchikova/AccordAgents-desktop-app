@@ -3,7 +3,7 @@ import type { ScriptsUpdatedEvent } from "../shared/scripts";
 import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/terminal";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
-import type { CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
+import type { AppUpdateState, CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
 import type { SpeechHoldKey } from "../shared/speechToText";
 import type {
   CreateMachineRequest,
@@ -132,6 +132,13 @@ const bridge: AppBridge = {
     ipcRenderer.on("app:full-screen-changed", listener);
     return () => ipcRenderer.removeListener("app:full-screen-changed", listener);
   },
+  getAppUpdateState: () => ipcRenderer.invoke("app-update:state"),
+  onAppUpdateState: (callback: (state: AppUpdateState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: AppUpdateState) => callback(state);
+    ipcRenderer.on("app-update:state", listener);
+    return () => ipcRenderer.removeListener("app-update:state", listener);
+  },
+  restartToUpdate: () => ipcRenderer.invoke("app-update:restart"),
   openExternal: (url: string) => ipcRenderer.invoke("app:open-external", url),
   openTerminal: () => ipcRenderer.invoke("app:open-terminal"),
   listTerminals: () => ipcRenderer.invoke("terminal:list"),
