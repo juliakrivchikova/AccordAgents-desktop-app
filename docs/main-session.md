@@ -1057,18 +1057,21 @@ name no main session.
   the line says "@main compacted @x context. Focus: …".
 - **Create scheduled tasks without asking**, a switch, off by default (the
   User, 2026-11-25): while it is on, in every chat, old and new, the main
-  session and every member that runs commands itself (shell on in its mode)
-  create scheduled tasks without a card (`createsScheduledTasksItself`; the
+  session and every member that runs commands itself (any mode of its CLI's
+  own but Plan and Codex's Read Only; in an app mode, the shell on) create
+  scheduled tasks without a card (`createsScheduledTasksItself`; the
   User, 2026-11-30, after the switch did nothing in chats made before it and
   for members). Its `app_scripts_request_change`
   with op create is installed and switched on at once; the chat shows the
   used card's line ("Created"), from a machine too (its card is raised and
   answered by the machine itself, `taskCreatedAt`, so nobody is asked). A
   task that needs keys still waits on its card for them; changing, deleting
-  or switching a task still asks; Plan mode (Codex's too) and a member that
-  only reads ask. Turned off, every chat asks again, on every device. A
-  member another member asked runs with rights capped by the asker's, so it
-  creates one without a card only when it runs commands then. The stored
+  or switching a task still asks; Plan mode (Codex's too), a member that
+  only reads and one with a deny rule for commands (which the task would get
+  around) ask. Turned off, every chat asks again, on every device. A member
+  the main session made runs with rights capped by the main session's, so it
+  creates one without a card only when it runs commands then; what the
+  member is told is decided the same way (`withSchedulingWhileOn`). The stored
   right (`scheduleWithoutAsking`, given to a new chat's main session) is no
   longer what decides; no member, machine, card or saved member gives it
   (`chatAgentPermissionsFromAgent`, `hubMachineScope`).

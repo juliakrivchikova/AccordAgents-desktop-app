@@ -524,6 +524,10 @@ test("scheduled tasks without a card: a member the main session makes creates on
   storage.current.metadata.participants = stored().map((participant) => participant.id === main.id
     ? { ...participant, permissions: { ...participant.permissions!, shell: { enabled: false, rules: [] } } } : participant);
   assert.equal(await creates(), false, "never beyond the main session: it runs no commands now");
+  // What it is told is decided the same way, even in Auto of its own.
+  storage.current.metadata.participants = stored().map((participant) => participant.id === delegated.participantId ? { ...participant, agentMode: "auto" } : participant);
+  const told = await chatParts(service).scheduledTasks.withSchedulingWhileOn(storage.current, child(), normalizeChatAgentPermissions(child().permissions));
+  assert.equal([await creates(), told.scheduleWithoutAsking === true].join(), [await creates(), await creates()].join(), "told exactly what the tool does");
 
   const plain = mainSession();
   const without = testService({ conversation: mainSessionChat([plain], { participantSessions: [sessionRecord(plain, "s")] }) });

@@ -139,12 +139,21 @@ test("while the User's switch is on, any member that runs commands creates a sch
   assert.equal(created.approvals()[0].status, "auto-applied", "the chat shows the task it made");
   assert.equal(created.approvals()[0].taskCreatedAt, undefined, "on this computer no card stands on the server for it");
 
-  // Auto runs commands whatever its stored rights say.
-  const auto = await propose({ agentMode: "auto" });
-  assert.equal((await auto.run).status, "created", "Auto");
+  // Auto runs commands whatever its stored rights say; so does every mode of
+  // a CLI's own but Plan and Codex's Read Only (a new chat's main session).
+  const own = { ...defaultChatAgentPermissions(), cliApprovals: true as const };
+  for (const [label, patch] of [
+    ["Auto", { agentMode: "auto" }],
+    ["Claude Code's Manual", { permissions: own }],
+    ["Codex's Ask for approval", { kind: "codex-cli", permissions: { ...own, workspaceWrite: true } }]
+  ] as Array<[string, Partial<ChatParticipant>]>) {
+    assert.equal((await (await propose(patch)).run).status, "created", label);
+  }
 
   for (const [label, patch, op, keys] of [
     ["only reads", { permissions: readsOnly }, "create", []],
+    ["Codex's Read Only", { kind: "codex-cli", permissions: own }, "create", []],
+    ["a command it may not run", { permissions: { ...may, shell: { enabled: true, rules: [{ action: "deny", match: "prefix", pattern: "rm" }] } } }, "create", []],
     ["needs a key", { permissions: may }, "create", ["SLACK_BOT_TOKEN"]],
     ["a change of a task", { permissions: may }, "update", []],
     ["deleting one", { permissions: may }, "delete", []],

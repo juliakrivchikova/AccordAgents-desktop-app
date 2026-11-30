@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ChatAgentMode, ChatAgentPermissions, ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
+import type { ChatAgentPermissions, ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
 import { createsScheduledTasksItself, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { APP_SCRIPTS_LIST_TOOL, APP_SCRIPTS_READ_RUNS_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import type { ChatScriptChangeRequest, ScriptRunRow } from "../../../../shared/scripts";
@@ -128,23 +128,20 @@ export class ScheduledTasks {
 
   /** Whether a member creates scheduled tasks without a card: while the
    *  User's switch is on, in every chat, any member (the main session too)
-   *  that runs commands itself as it runs now (a member another member
-   *  asked: never above it; none that only reads or plans). Turned off, every
-   *  chat asks again. */
-  private async createsScheduledTasksWithoutCard(conversation: Conversation, member: ChatParticipant): Promise<boolean> {
+   *  that runs commands itself as it runs now (a member the main session
+   *  made: never beyond it). Turned off, every chat asks again. */
+  async createsScheduledTasksWithoutCard(conversation: Conversation, member: ChatParticipant): Promise<boolean> {
     const running = participantForRun(conversation, member);
     return createsScheduledTasksItself(running.kind, normalizeChatAgentMode(running.agentMode), normalizeChatAgentPermissions(running.permissions)) &&
       await this.scheduledTasksWithoutAskingOn();
   }
 
   /** A member's rights as it is told them: scheduled tasks without a card
-   *  while the User's switch is on and it runs commands itself, whatever
-   *  right the chat stored for it before. */
-  async withSchedulingWhileOn(permissions: ChatAgentPermissions, providerKind: ChatParticipant["kind"], mode: ChatAgentMode): Promise<ChatAgentPermissions> {
+   *  exactly when app_scripts_request_change creates them without one
+   *  (createsScheduledTasksWithoutCard), whatever the chat stored before. */
+  async withSchedulingWhileOn(conversation: Conversation, member: ChatParticipant, permissions: ChatAgentPermissions): Promise<ChatAgentPermissions> {
     const { scheduleWithoutAsking: _stored, ...rest } = permissions;
-    return createsScheduledTasksItself(providerKind, mode, rest) && await this.scheduledTasksWithoutAskingOn()
-      ? { ...rest, scheduleWithoutAsking: true }
-      : rest;
+    return await this.createsScheduledTasksWithoutCard(conversation, member) ? { ...rest, scheduleWithoutAsking: true } : rest;
   }
 
   /** Settings → General → New chats → Create scheduled tasks without asking,
