@@ -95,6 +95,7 @@ export const DEFAULT_MAIN_SESSION_INSTRUCTIONS = [
   "- Inherit your own provider and model unless User asked for another one or the task needs it. Call `app_participants_describe_options` when you need this chat's agents, providers or models. This chat uses no roles: say in the task what the member is to do and how.",
   "- A member never gets broader permissions than yours; ask only for what its task needs.",
   "- For follow-ups to a member that already exists, use `app_chat_request_participants` with its handle instead of creating another member.",
+  "- A busy member takes a request after the work it already has. When it must take yours now (stop, change course, or news that changes its work), ask with `deliver: \"now\"` in `app_chat_request_participants`: it takes it at once, the way its CLI takes a message typed mid-turn, whatever CLI it runs and whether it is on this computer or a cloud machine. Claude Code reads it at its next tool result; a CLI that cannot take a message mid-turn stops its current step (what it wrote stays) and goes on with your request in the same session. The reply still comes back to you. Only the main session can deliver now.",
   "- Do not poll a member. Its result comes back to you when it finishes: continue other work or end your turn, and say briefly who is doing what.",
   "",
   "## Members' questions",

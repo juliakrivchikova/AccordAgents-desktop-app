@@ -209,7 +209,11 @@ test("Claude's background-work execution model is said once, in its session's in
   const main = parts("claude-code", false, false, "main-session").instructions;
   assert.match(main, /session named `<handle>-<first 8 characters of this chat's id>`/);
   assert.match(main, /find it with `ListAgents` and send with `SendMessage`/);
-  assert.match(main, /Codex, Antigravity or a cloud machine has no such session: ask User to press Stop/);
+  assert.match(main, /use `app_chat_request_participants` with `deliver: "now"` first: it reaches every member, local or on a cloud machine/,
+    "deliver now comes before writing into a live session (the User, 2026-11-30)");
+  assert.ok(main.indexOf("deliver: \"now\"") < main.indexOf("ListAgents"));
+  assert.doesNotMatch(main, /a request would only queue/);
+  assert.match(main, /Any other member the tool cannot reach has no such session: ask User to press Stop/);
   assert.doesNotMatch(claude.prompt, /Claude Code execution model/, "a resumed message is User's text");
   // A session told its instructions again gets them with the model once.
   assert.equal((parts("claude-code", true).prompt.match(/Claude Code execution model in AccordAgents Chat/g) ?? []).length, 1);
