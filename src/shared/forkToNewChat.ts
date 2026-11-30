@@ -18,6 +18,7 @@
 // mobileSharedRules.ts).
 
 import { inCliOwnMode } from "./chatAccessModes";
+import { APP_CHAT_REQUEST_COMPACTION_TOOL } from "./appMcpToolContracts/toolNames";
 import {
   clampChatAgentAccess,
   chatAgentPermissionsEqual,
@@ -32,6 +33,7 @@ import type {
   AgentHealth,
   ChatAgentMode,
   ChatAgentPermissions,
+  ChatAppToolApproval,
   ChatForkSeenReply,
   ChatMessageSessionCut,
   ChatParticipant,
@@ -322,13 +324,30 @@ export function localProviderUnavailableReason(
 }
 
 /**
+ * Whether the User let this member compact its context without asking on its
+ * own card (Compact with "Don't ask again in this chat", not answered by the
+ * main session) and it still may. `approvals` is the chat's
+ * `metadata.pendingAppToolApprovals`.
+ */
+export function compactsByHerAnswer(approvals: unknown, participant: Pick<ChatParticipant, "id" | "permissions">): boolean {
+  return normalizeChatAgentPermissions(participant.permissions).requestCompaction === "allow" && Array.isArray(approvals) &&
+    approvals.some((approval: Partial<ChatAppToolApproval> | null) => approval?.toolName === APP_CHAT_REQUEST_COMPACTION_TOOL &&
+      approval.requesterParticipantId === participant.id && approval.status === "approved" && approval.approvalScope === "chat" &&
+      !approval.answeredBy);
+}
+
+/**
  * A member as it runs this turn: one added without a card in a chat with a
  * main session (delegatedByParticipantId) never above the main session's mode
- * and rights as they are now (its right to manage members is its own); every
- * other member as it is. The desktop's turns run it so (ChatService
- * participantForRun), and a fork copies it so, on the computer and the phone.
+ * and rights as they are now (its right to manage members is its own, and so
+ * is compacting without asking when the User allowed it on its own card,
+ * `herCompactionAnswer` from compactsByHerAnswer; the User, 2026-11-30: the
+ * card of a member the main session made came back after every answer, its
+ * "allow" held to the main session's "ask"); every other member as it is.
+ * The desktop's turns run it so (ChatService participantForRun), and a fork
+ * copies it so, on the computer and the phone.
  */
-export function memberAsItRunsNow(participant: ChatParticipant, mainSession: ChatParticipant | undefined): ChatParticipant {
+export function memberAsItRunsNow(participant: ChatParticipant, mainSession: ChatParticipant | undefined, herCompactionAnswer = false): ChatParticipant {
   if (!participant.delegatedByParticipantId || !mainSession || mainSession.id === participant.id) {
     return participant;
   }
@@ -336,7 +355,8 @@ export function memberAsItRunsNow(participant: ChatParticipant, mainSession: Cha
   const ceiling = effectiveChatAgentPermissionsForProvider(mainSession.kind, mode, normalizeChatAgentPermissions(mainSession.permissions));
   const own = normalizeChatAgentPermissions(participant.permissions);
   const access = clampChatAgentAccess(participant.kind, { agentMode: participant.agentMode, permissions: own }, { agentMode: mode, permissions: ceiling });
-  const { manageRolesParticipants: _manage, ...clamped } = access.permissions;
+  const { manageRolesParticipants: _manage, ...held } = access.permissions;
+  const clamped = herCompactionAnswer && own.requestCompaction === "allow" ? { ...held, requestCompaction: own.requestCompaction } : held;
   const permissions: ChatAgentPermissions = own.manageRolesParticipants ? { ...clamped, manageRolesParticipants: own.manageRolesParticipants } : clamped;
   const agentMode = access.agentMode;
   if (agentMode === normalizeChatAgentMode(participant.agentMode) && chatAgentPermissionsEqual(permissions, own)) {

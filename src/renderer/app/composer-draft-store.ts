@@ -71,17 +71,23 @@ export async function loadComposerDrafts(): Promise<void> {
     if (!db) return;
     const saved = await new Promise<Array<[string, unknown]>>((resolve) => {
       const found: Array<[string, unknown]> = [];
-      const transaction = db.transaction(STORE, "readonly");
-      const cursor = transaction.objectStore(STORE).openCursor();
-      cursor.onsuccess = () => {
-        const current = cursor.result;
-        if (!current) return;
-        if (typeof current.key === "string") found.push([current.key, current.value]);
-        current.continue();
-      };
-      transaction.oncomplete = () => resolve(found);
-      transaction.onerror = () => resolve([]);
-      transaction.onabort = () => resolve([]);
+      try {
+        const transaction = db.transaction(STORE, "readonly");
+        const cursor = transaction.objectStore(STORE).openCursor();
+        cursor.onsuccess = () => {
+          const current = cursor.result;
+          if (!current) return;
+          if (typeof current.key === "string") found.push([current.key, current.value]);
+          current.continue();
+        };
+        transaction.oncomplete = () => resolve(found);
+        transaction.onerror = () => resolve([]);
+        transaction.onabort = () => resolve([]);
+      } catch {
+        // A database it cannot read (closed, no store): no drafts, the app
+        // still opens.
+        resolve([]);
+      }
     });
     for (const [key, value] of saved) {
       if (!touched.has(key)) values.set(key, value);
@@ -117,8 +123,15 @@ function flushWrites(): Promise<void> {
 
 async function writeBatch(writes: Array<[string, unknown]>): Promise<void> {
   const db = await openDatabase();
-  if (!db) return;
-  const committed = await new Promise<boolean>((resolve) => {
+  if (!db || await commitWrites(db, writes) || writes.length === 1) return;
+  // One draft the database refuses (a full disk, pictures over its quota)
+  // must not take the others with it: each is written on its own, and one
+  // that still fails stays only in this window.
+  for (const write of writes) await commitWrites(db, [write]);
+}
+
+function commitWrites(db: IDBDatabase, writes: Array<[string, unknown]>): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
     try {
       const transaction = db.transaction(STORE, "readwrite");
       const store = transaction.objectStore(STORE);
@@ -134,11 +147,6 @@ async function writeBatch(writes: Array<[string, unknown]>): Promise<void> {
       resolve(false);
     }
   });
-  if (committed) return;
-  // Not written: it goes with the next write, unless changed since.
-  for (const [key, value] of writes) {
-    if (!pendingWrites.has(key)) pendingWrites.set(key, value);
-  }
 }
 
 function scheduleWrite(key: string, stored: unknown): void {

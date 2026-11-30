@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChatParticipant, Conversation } from "../../shared/types";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
+import { compactsByHerAnswer, memberAsItRunsNow } from "../../shared/forkToNewChat";
 import { chatParts } from "./chat/test/chatParts";
 import { chatConversation, chatParticipant, chatSession, selfCompactionActor, testService, waitFor } from "./chat/test/compactionFixtures";
 import { tmpdir } from "node:os";
@@ -38,6 +39,11 @@ test("Compact with the tick on a started member's card: it is not asked again, t
   await waitFor(() => compactions === 1);
   const stored = (storage.current.metadata.participants as ChatParticipant[]).find((item) => item.id === member.id);
   assert.equal(normalizeChatAgentPermissions(stored?.permissions).requestCompaction, "allow");
+  // The phone forks it by the same rule, with the server's flag.
+  const main = (storage.current.metadata.participants as ChatParticipant[]).find((item) => item.id === "main-1");
+  assert.ok(stored && main && compactsByHerAnswer(storage.current.metadata.pendingAppToolApprovals, stored));
+  assert.equal(normalizeChatAgentPermissions(memberAsItRunsNow(stored, main, true).permissions).requestCompaction, "allow");
+  assert.equal(normalizeChatAgentPermissions(memberAsItRunsNow(stored, main).permissions).requestCompaction, "ask", "without her answer: the main session's");
 
   // Later in the chat (past the cooldown) the member asks again.
   storage.current.metadata.participantSelfCompactionRequestedAtByParticipantId = {};

@@ -109,7 +109,7 @@ test("above the composer the sessions view keeps one line, Accord · name · whe
 
 function rightPanel(panel: ChatRightPanel, calls: string[]): ChatRightPanelState {
   return {
-    panel, memberDrafts: {}, selectThread: noop, setMemberDraft: noop, reset: noop,
+    panel, selectThread: noop, reset: noop,
     openMembers: () => calls.push("members"), openAgentsToAdd: () => calls.push("add-agent"), openMember: (id) => calls.push(`member:${id}`),
     openAccord: (id) => calls.push(`accord:${id}`), close: () => calls.push("close")
   };

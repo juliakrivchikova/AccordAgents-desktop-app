@@ -542,8 +542,9 @@ startRendererCrashReporting();
 const ICON_DEFAULTS = { size: 16, weight: "regular" } as const;
 
 // Unsent drafts are read before the app is drawn, so every composer starts
-// with its own (composer-draft-store.ts).
-void loadComposerDrafts().then(() => createRoot(document.getElementById("root") as HTMLElement).render(
+// with its own (composer-draft-store.ts); drafts that cannot be read never
+// keep the app from opening.
+void loadComposerDrafts().catch(() => undefined).then(() => createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ThemeProvider>
       <IconContext.Provider value={ICON_DEFAULTS}>
