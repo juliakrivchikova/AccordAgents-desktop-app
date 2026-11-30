@@ -5,8 +5,9 @@ import { act, create } from "react-test-renderer";
 
 import type { Conversation } from "../../shared/types";
 import { useAppState, type AppState } from "./app-state";
-import { applyPerChatValue, perChatValue, withoutPerChatValue } from "./chat-message-drafts";
 import { useChatActions, type ChatActions } from "./use-chat-actions";
+import { draftKey, isEmptyDraftList, setStoredDraft, storedDraft } from "./composer-draft-store";
+import { useChatComposerImages, type PendingChatImage } from "../components/chat/use-chat-composer-images";
 import type { ConversationActions } from "./use-conversation-actions";
 
 function chat(id: string): Conversation {
@@ -33,30 +34,6 @@ function installMemoryLocalStorage(): void {
     }
   };
 }
-
-test("per-chat values keep one entry per chat and drop emptied ones", () => {
-  const isEmpty = (value: string) => value.length === 0;
-  const empty = {};
-  const a = applyPerChatValue(empty, "a", "hello", "", isEmpty);
-  assert.deepEqual(a, { a: "hello" });
-  const ab = applyPerChatValue(a, "b", (current) => current + "world", "", isEmpty);
-  assert.deepEqual(ab, { a: "hello", b: "world" });
-  assert.equal(applyPerChatValue(ab, "a", "hello", "", isEmpty), ab, "an unchanged value keeps the same map");
-  assert.deepEqual(applyPerChatValue(ab, "a", "", "", isEmpty), { b: "world" }, "an emptied value leaves no entry behind");
-  assert.deepEqual(withoutPerChatValue(ab, "b"), { a: "hello" });
-  assert.equal(withoutPerChatValue(ab, "missing"), ab);
-  assert.equal(perChatValue(ab, undefined, ""), "");
-  assert.equal(perChatValue(ab, "missing", ""), "");
-  assert.equal(perChatValue({}, "constructor", ""), "", "an id that names an Object prototype key is still an empty chat");
-  const isEmptyList = (value: readonly unknown[]) => value.length === 0;
-  const pick = { path: "src/a.ts" };
-  const picks = applyPerChatValue<{ path: string }[]>({}, "a", [pick], [], isEmptyList);
-  assert.equal(
-    applyPerChatValue(picks, "a", (current) => current.filter(() => true), [], isEmptyList),
-    picks,
-    "a filtered copy with the same picks keeps the same map, so typing does not re-render the app"
-  );
-});
 
 test("each chat keeps its own unsent text while the User switches between chats", () => {
   installMemoryLocalStorage();
@@ -103,7 +80,18 @@ test("each chat keeps its own unsent text while the User switches between chats"
   assert.equal(current().chatComposerSkillMentions.length, 0, "deleting a chat forgets its picks too");
   act(() => { current().setConversation(chat("chat-a")); });
   assert.equal(current().chatMessageDraft, "set for A while B is open");
+  act(() => { current().setQuestion("typed on New chat"); });
   renderer.unmount();
+
+  // The window drawn again (another screen, the app opened again): every
+  // draft is where it was typed.
+  state = undefined;
+  const again = create(<Harness />);
+  act(() => { current().setConversation(chat("chat-a")); });
+  assert.equal(current().chatMessageDraft, "set for A while B is open");
+  assert.deepEqual(current().chatComposerFileMentions, [{ path: "src/a.ts" }]);
+  assert.equal(current().question, "typed on New chat");
+  again.unmount();
 });
 
 test("a failed send restores the draft into the chat it was typed in, not the chat open now", async () => {
@@ -149,5 +137,24 @@ test("a failed send restores the draft into the chat it was typed in, not the ch
 
   assert.equal(drafts["chat-a"], "typed in A");
   assert.equal(drafts["chat-b"] ?? "", "", "the chat opened meanwhile must not receive A's text");
+  renderer.unmount();
+});
+
+test("a picture removed in one thread's composer leaves another thread's draft alone after the switch", () => {
+  // Codex review, 2026-11-30: with equal picture counts the composer kept the
+  // first thread's setter, and a picture pasted in B went to A.
+  const picture = (id: string): PendingChatImage => ({ id, filename: `${id}.png`, mimeType: "image/png", sizeBytes: 1, dataBase64: "AA==", status: "ready" });
+  setStoredDraft(draftKey("images", "thread:c:a"), [picture("a")], [] as PendingChatImage[], isEmptyDraftList);
+  setStoredDraft(draftKey("images", "thread:c:b"), [picture("b")], [] as PendingChatImage[], isEmptyDraftList);
+  let images: ReturnType<typeof useChatComposerImages> | undefined;
+  function Harness(props: { composer: string }): null {
+    images = useChatComposerImages(props.composer);
+    return null;
+  }
+  const renderer = create(<Harness composer="thread:c:a" />);
+  act(() => { renderer.update(<Harness composer="thread:c:b" />); });
+  act(() => { images?.removePendingImage("b"); });
+  assert.deepEqual(storedDraft(draftKey("images", "thread:c:b"), [] as PendingChatImage[]), []);
+  assert.deepEqual(storedDraft(draftKey("images", "thread:c:a"), [] as PendingChatImage[]).map((image) => image.id), ["a"]);
   renderer.unmount();
 });

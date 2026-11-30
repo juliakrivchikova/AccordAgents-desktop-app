@@ -14,6 +14,7 @@ import { ChatProviderMark, renderComposerMemberMark } from "./chat-member-mark";
 import { useSessionsViewNames, useSessionsViewText } from "./chat-sessions-links";
 import { sessionsMentionText } from "../../../shared/sessionsViewText";
 import { ChatMessageItem } from "./chat-message-item";
+import { draftKey, isEmptyDraftText, memberDraftKey, useStoredDraft } from "../../app/composer-draft-store";
 import { followsLatestAfterScroll, isScrollKey, SUBPIXEL_PX } from "./chat-timeline-follow";
 
 type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
@@ -96,12 +97,10 @@ export function ChatMemberSessionPanel(props: {
   chip?: ReactNode;
   conversationId: string;
   repoPath?: string;
-  draft: string;
   busy: boolean;
   hasOlderMessages: boolean;
   olderMessagesLoading: boolean;
   onLoadOlderMessages: () => void;
-  onDraftChange: (value: string) => void;
   onSend: (request: ChatMemberSendRequest) => Promise<boolean>;
   onStopRuns?: (runIds: readonly string[]) => void;
   /** Its task waits on requests it made: Stop ends the task. */
@@ -113,6 +112,9 @@ export function ChatMemberSessionPanel(props: {
   onClose: () => void;
 }): JSX.Element {
   const { member } = props;
+  // Its unsent draft, kept across chat switches and app restarts.
+  const composerKey = memberDraftKey(props.conversationId, member.id);
+  const [draft, setDraft] = useStoredDraft<string>(draftKey("text", composerKey), "", isEmptyDraftText);
   // Stop is in the composer, as the main session's: the button becomes Stop while
   // a run of this member is live, and stops the runs the header's button did (its
   // accessible name too, so it is told apart from the main composer's).
@@ -178,13 +180,17 @@ export function ChatMemberSessionPanel(props: {
     skillMentions: ChatSkillMention[] = [],
     contentOverride?: string
   ): Promise<boolean> {
-    const content = (contentOverride ?? props.draft).trim();
+    const content = (contentOverride ?? draft).trim();
     if (!content && imageAttachments.length === 0 && skillMentions.length === 0) {
       return false;
     }
+    // Cleared as it goes, as the main composer's is: what is typed while it
+    // is being sent stays, and a failed send gives the text back.
+    const typed = draft;
+    setDraft("");
     const sent = await props.onSend({ content, repoFileMentions, imageAttachments, skillMentions, targetParticipantIds: [member.id] });
+    if (!sent) setDraft((current) => current || typed);
     if (sent) {
-      props.onDraftChange("");
       stuckRef.current = true;
       // Her own message is shown even right after a wheel turn.
       userScrollUntilRef.current = 0;
@@ -280,8 +286,9 @@ export function ChatMemberSessionPanel(props: {
           conversationId={props.conversationId}
           dictationSession={`${props.conversationId}:member:${member.id}`}
           repoPath={props.repoPath}
-          draft={props.draft}
-          onDraftChange={props.onDraftChange}
+          draftKey={composerKey}
+          draft={draft}
+          onDraftChange={setDraft}
           onSend={send}
           isRunning={props.busy}
           stop={stop}

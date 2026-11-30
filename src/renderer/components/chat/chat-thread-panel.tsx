@@ -32,6 +32,7 @@ import {
 import { ChatMessageItem, type ChatChoiceResponse } from "./chat-message-item";
 import type { ChatParticipantRosterStatus } from "./chat-participant-menu";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
+import { threadDraftKey } from "../../app/composer-draft-store";
 
 export function ChatThreadPanel(props: {
   activityDisclosure: ChatActivityDisclosureState;
@@ -168,6 +169,7 @@ export function ChatThreadPanel(props: {
         participants={props.participants}
         savedPrompts={props.settings.chatSavedPrompts}
         conversationId={props.conversationId}
+        draftKey={threadDraftKey(props.conversationId ?? "", props.rootMessage.id)}
         dictationSession={`${props.conversationId}:${props.rootMessage.id}`}
         repoPath={props.repoPath}
         draft={props.draft}

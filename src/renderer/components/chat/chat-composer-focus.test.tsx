@@ -23,6 +23,7 @@ function composerProps(overrides: Partial<ChatComposerProps>): ChatComposerProps
   return {
     participants: [],
     savedPrompts: [],
+    draftKey: "chat:focus-test",
     draft: "",
     placeholder: "Message",
     isRunning: false,

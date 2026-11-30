@@ -25,6 +25,7 @@ import { applyChatAccessOptionById } from "../../../shared/chatAccessModes";
 import { ParticipantRuntimeControls } from "./chat-participant-runtime-controls";
 import type { ChatParticipant } from "../../../shared/types";
 import { ChatMemberSessionPanel, type ChatMemberSendRequest } from "./chat-member-session-panel";
+import { draftKey, isEmptyDraftText, memberDraftKey, setStoredDraft, storedDraft } from "../../app/composer-draft-store";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
 import { DREW, GERA, MAIN, PARTICIPANTS, TAYLOR, sessionsMessages, disclosure } from "./chat-sessions-fixtures.test";
 
@@ -283,7 +284,9 @@ test("a member's session shows its task folded to one line, its messages without
   const index = buildSessionsViewIndex(messages, MAIN.id);
   const session = memberSessionMessages(messages, DREW.id, index);
   const sent: ChatMemberSendRequest[] = [];
-  const drafts: string[] = [];
+  // Its draft is kept with the chat (composer-draft-store.ts).
+  const draft = draftKey("text", memberDraftKey("chat-sessions", DREW.id));
+  setStoredDraft(draft, "Also check the logout button", "", isEmptyDraftText);
   const messageProps = (message: ChatMessage) => ({
     activityDisclosure: disclosure(),
     message,
@@ -313,12 +316,10 @@ test("a member's session shows its task folded to one line, its messages without
           messageProps={messageProps}
           appSettings={SETTINGS}
           conversationId="chat-sessions"
-          draft="Also check the logout button"
           busy={false}
           hasOlderMessages={false}
           olderMessagesLoading={false}
           onLoadOlderMessages={noop}
-          onDraftChange={(value) => drafts.push(value)}
           onSend={async (request) => { sent.push(request); return true; }}
           onStopRuns={noop}
           onBack={noop}
@@ -361,7 +362,7 @@ test("a member's session shows its task folded to one line, its messages without
     skillMentions: [],
     targetParticipantIds: [DREW.id]
   }], "no @ needed: the message goes to this member only");
-  assert.deepEqual(drafts, [""], "the panel's draft is cleared once sent");
+  assert.equal(storedDraft(draft, ""), "", "the panel's draft is cleared once sent");
   act(() => renderer!.unmount());
 });
 
@@ -381,8 +382,8 @@ function renderLiveSession(extra: Partial<Parameters<typeof ChatMemberSessionPan
         <ChatMemberSessionPanel
           member={DREW} title="Task for drew" detail="Codex CLI" readOnly={false} mainSessionId={MAIN.id} status="running"
           runIds={["run-drew", "run-drew-queued"]} messages={memberSessionMessages(messages, DREW.id, index)} messageProps={messageProps} appSettings={SETTINGS}
-          conversationId="chat-sessions" draft="" busy={false} hasOlderMessages={false} olderMessagesLoading={false} onLoadOlderMessages={noop}
-          onDraftChange={noop} onSend={async () => true} onStopRuns={noop} onBack={noop} onClose={noop}
+          conversationId="chat-sessions" busy={false} hasOlderMessages={false} olderMessagesLoading={false} onLoadOlderMessages={noop}
+          onSend={async () => true} onStopRuns={noop} onBack={noop} onClose={noop}
           {...extra}
         />
       </TooltipProvider>,
@@ -444,8 +445,8 @@ function renderSession(extra: Partial<Parameters<typeof ChatMemberSessionPanel>[
         <ChatMemberSessionPanel
           member={{ id: GERA.id }} title="Task for gera" detail="No longer in this chat" readOnly mainSessionId={MAIN.id} status="done"
           runIds={["run-gera"]} messages={memberSessionMessages(messages, GERA.id, index)} messageProps={messageProps} appSettings={SETTINGS}
-          conversationId="chat-sessions" draft="" busy={false} hasOlderMessages={false} olderMessagesLoading={false} onLoadOlderMessages={noop}
-          onDraftChange={noop} onSend={async () => true} onStopRuns={noop} onBack={noop} onClose={noop}
+          conversationId="chat-sessions" busy={false} hasOlderMessages={false} olderMessagesLoading={false} onLoadOlderMessages={noop}
+          onSend={async () => true} onStopRuns={noop} onBack={noop} onClose={noop}
           {...extra}
         />
       </TooltipProvider>,
@@ -492,8 +493,8 @@ test("opened at a message, a member's session scrolls to it and marks it for a m
           runIds={[]} messages={memberSessionMessages(messages, GERA.id, index)} messageProps={(message) => ({
             activityDisclosure: disclosure(), message, conversationId: "chat-sessions", participants: PARTICIPANTS, participantStatusById: STATUSES, busy: false,
             onApproveMentions: noop, onRejectMentions: noop, onRespondToChoice: noop, onToggleReaction: noop
-          })} appSettings={SETTINGS} conversationId="chat-sessions" draft="" busy={false} hasOlderMessages={false} olderMessagesLoading={false}
-          onLoadOlderMessages={noop} onDraftChange={noop} onSend={async () => true} onBack={noop} onClose={noop}
+          })} appSettings={SETTINGS} conversationId="chat-sessions" busy={false} hasOlderMessages={false} olderMessagesLoading={false}
+          onLoadOlderMessages={noop} onSend={async () => true} onBack={noop} onClose={noop}
         />
       </TooltipProvider>,
       { createNodeMock: (element) => (typeof element.props?.className === "string" && element.props.className.includes("chat-member-session-body") ? body : shared) }

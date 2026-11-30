@@ -18,9 +18,12 @@ import type { ChatMessageFocusRequest } from "../components/chat/chat-conversati
 import type { ChatParticipantDraft, ChatParticipantRuntimeOverride } from "../components/chat/chat-participant-drafts";
 import type { MainSessionProviderChoice } from "../../shared/mainSessionProviders";
 import type { DraftPluginMention } from "../components/chat/chat-composer-draft-utils";
-import type { PendingChatImage } from "../components/chat/use-chat-composer-images";
+import { storedDraftImages, type PendingChatImage } from "../components/chat/use-chat-composer-images";
 import { DEFAULT_SETTINGS } from "./constants";
 import { usePerChatState } from "./chat-message-drafts";
+import {
+  draftKey, forgetChatDrafts, isEmptyDraftList, isEmptyDraftText, NEW_CHAT_DRAFT_KEY, setStoredDraft, useStoredDraft
+} from "./composer-draft-store";
 import {
   persistChatSidebarWidth,
   persistSettingsSidebarWidth,
@@ -168,12 +171,10 @@ const NO_SKILL_MENTIONS: ChatSkillMention[] = [];
 const NO_PLUGIN_MENTIONS: DraftPluginMention[] = [];
 const NO_FILE_MENTIONS: RepoFileMention[] = [];
 
-function isEmptyDraftText(value: string): boolean {
-  return value.length === 0;
-}
+const NO_IMAGES: PendingChatImage[] = [];
 
-function isEmptyList(value: readonly unknown[]): boolean {
-  return value.length === 0;
+function newChatFilesKey(repoPath: string): string {
+  return draftKey("files", `${NEW_CHAT_DRAFT_KEY}:${repoPath}`);
 }
 
 export function useAppState(): AppState {
@@ -192,12 +193,25 @@ export function useAppState(): AppState {
   const [selectedThreadId, setSelectedThreadId] = useState<string | undefined>();
   const [focusedThreadId, setFocusedThreadId] = useState<string | undefined>();
   const [kind, setKind] = useState<ConversationKind>("chat");
-  const [question, setQuestion] = useState("");
-  const [newChatPendingImages, setNewChatPendingImages] = useState<PendingChatImage[]>([]);
-  const [newChatRepoFileMentions, setNewChatRepoFileMentions] = useState<RepoFileMention[]>([]);
-  const [newChatSkillMentions, setNewChatSkillMentions] = useState<ChatSkillMention[]>([]);
-  const [newChatPluginMentions, setNewChatPluginMentions] = useState<DraftPluginMention[]>([]);
-  const [repoPath, setRepoPath] = useState("");
+  // The New chat screen's unsent draft, kept as a chat's is (composer-draft-store.ts).
+  const [question, setQuestion] = useStoredDraft<string>(draftKey("text", NEW_CHAT_DRAFT_KEY), NO_DRAFT_TEXT, isEmptyDraftText);
+  const [newChatPendingImages, setNewChatPendingImages] = useStoredDraft(
+    draftKey("images", NEW_CHAT_DRAFT_KEY), NO_IMAGES, isEmptyDraftList, storedDraftImages
+  );
+  const [newChatSkillMentions, setNewChatSkillMentions] = useStoredDraft(draftKey("skills", NEW_CHAT_DRAFT_KEY), NO_SKILL_MENTIONS, isEmptyDraftList);
+  const [newChatPluginMentions, setNewChatPluginMentions] = useStoredDraft(draftKey("plugins", NEW_CHAT_DRAFT_KEY), NO_PLUGIN_MENTIONS, isEmptyDraftList);
+  const [repoPath, setRepoPathState] = useState("");
+  // Files picked on New chat are paths in its project: kept per project, by
+  // the project as it is when they are picked (set in the same tick too).
+  const repoPathRef = useRef(repoPath);
+  const setRepoPath = useCallback<StateSetter<string>>((value) => {
+    repoPathRef.current = typeof value === "function" ? value(repoPathRef.current) : value;
+    setRepoPathState(repoPathRef.current);
+  }, []);
+  const [newChatRepoFileMentions] = useStoredDraft(newChatFilesKey(repoPath), NO_FILE_MENTIONS, isEmptyDraftList);
+  const setNewChatRepoFileMentions = useCallback<StateSetter<RepoFileMention[]>>((value) => {
+    setStoredDraft(newChatFilesKey(repoPathRef.current), value, NO_FILE_MENTIONS, isEmptyDraftList);
+  }, []);
   const [repoInfo, setRepoInfo] = useState<GitRepoInfo | undefined>();
   const [warnings, setWarnings] = useState<string[]>([]);
   const [dismissedWarningKeysByScope, setDismissedWarningKeysByScope] = useState<DismissedWarningMap>(readDismissedWarningsFromStorage);
@@ -219,10 +233,10 @@ export function useAppState(): AppState {
   const [newChatMainSessionOverrideFor, setNewChatMainSessionOverrideFor] = useState<string | undefined>();
   const [newChatMainSessionStartAccess, setNewChatMainSessionStartAccess] = useState<NewChatStartAccess | undefined>();
   const openConversationId = conversation?.id;
-  const messageDrafts = usePerChatState<string>(openConversationId, NO_DRAFT_TEXT, isEmptyDraftText);
-  const skillMentionDrafts = usePerChatState<ChatSkillMention[]>(openConversationId, NO_SKILL_MENTIONS, isEmptyList);
-  const pluginMentionDrafts = usePerChatState<DraftPluginMention[]>(openConversationId, NO_PLUGIN_MENTIONS, isEmptyList);
-  const fileMentionDrafts = usePerChatState<RepoFileMention[]>(openConversationId, NO_FILE_MENTIONS, isEmptyList);
+  const messageDrafts = usePerChatState<string>("text", openConversationId, NO_DRAFT_TEXT, isEmptyDraftText);
+  const skillMentionDrafts = usePerChatState<ChatSkillMention[]>("skills", openConversationId, NO_SKILL_MENTIONS, isEmptyDraftList);
+  const pluginMentionDrafts = usePerChatState<DraftPluginMention[]>("plugins", openConversationId, NO_PLUGIN_MENTIONS, isEmptyDraftList);
+  const fileMentionDrafts = usePerChatState<RepoFileMention[]>("files", openConversationId, NO_FILE_MENTIONS, isEmptyDraftList);
   const chatMessageDraft = messageDrafts.value;
   const setChatMessageDraft = messageDrafts.setForOpenChat;
   const setChatMessageDraftForConversation = messageDrafts.setForChat;
@@ -241,6 +255,8 @@ export function useAppState(): AppState {
     clearSkillMentionDraft(conversationId);
     clearPluginMentionDraft(conversationId);
     clearFileMentionDraft(conversationId);
+    // Its pictures, and its members' and threads' drafts.
+    forgetChatDrafts(conversationId);
   }, [clearMessageDraft, clearSkillMentionDraft, clearPluginMentionDraft, clearFileMentionDraft]);
   const [chatAddParticipantDraft, setChatAddParticipantDraft] = useState<ChatParticipantDraft | undefined>();
   const [chatMessageFocusRequest, setChatMessageFocusRequest] = useState<ChatMessageFocusRequest | undefined>();

@@ -7,7 +7,7 @@ import type {
 import { IconButton } from "../primitives";
 import { providerLabel } from "./chat-conversation-data";
 import { formatBytes } from "./chat-format";
-import type { PendingChatImage } from "./use-chat-composer-images";
+import { pendingImageSource, type PendingChatImage } from "./use-chat-composer-images";
 
 export function ChatComposerAttachmentChips(props: {
   pendingImages: PendingChatImage[];
@@ -46,8 +46,8 @@ export function ChatComposerAttachmentChips(props: {
         <div className="pending-image-strip" aria-label="Pending image attachments">
           {props.pendingImages.map((image) => (
             <div className={`pending-image-item ${image.status}`} key={image.id}>
-              {image.objectUrl ? (
-                <img src={image.objectUrl} alt="" />
+              {pendingImageSource(image) ? (
+                <img src={pendingImageSource(image)} alt="" />
               ) : (
                 <ImageIcon size={18} aria-hidden />
               )}

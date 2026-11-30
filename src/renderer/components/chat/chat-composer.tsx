@@ -33,11 +33,12 @@ import { SpeechToTextButton } from "./speech-to-text-button";
 import { DICTATION_SESSION_ATTRIBUTE } from "./dictation-target";
 import { ComposerContextStrip, ComposerFooterSlot } from "./composer-context";
 import { onComposerFocusRequest, takeComposerFocusRequest } from "../../app/composer-focus-request";
+import { draftKey, isEmptyDraftList, useStoredDraft } from "../../app/composer-draft-store";
 
 /**
  * Skills, plugins and files picked for the draft's tokens. When the owner
  * keeps them, they live as long as the owner's draft; otherwise the composer
- * keeps its own and drops them whenever the chat changes.
+ * keeps them with its draft (`draftKey`).
  */
 export interface ChatComposerPicks {
   skillMentions: ChatSkillMention[];
@@ -63,6 +64,10 @@ export interface ChatComposerProps {
   savedPrompts: ChatSavedPromptConfig[];
   conversationId?: string;
   repoPath?: string;
+  /** Whose draft this is (composer-draft-store.ts): its pictures and picks
+   *  are kept under it across chat switches and app restarts; the owner
+   *  keeps the text under the same key. */
+  draftKey: string;
   draft: string;
   picks?: ChatComposerPicks;
   /** Members' next-prompt suggestions, newest first (main composer only). */
@@ -122,6 +127,19 @@ export interface ChatComposerProps {
 /** Enter with nothing typed this soon after a message went is the same press. */
 const SEND_AGAIN_MS = 800;
 
+const NO_SKILLS: ChatSkillMention[] = [];
+const NO_PLUGINS: DraftPluginMention[] = [];
+const NO_FILES: RepoFileMention[] = [];
+
+/** The picks a composer keeps with its draft when its owner does not. */
+function useStoredPicks(composerKey: string | undefined): ChatComposerPicks {
+  const key = (part: "skills" | "plugins" | "files"): string | undefined => composerKey === undefined ? undefined : draftKey(part, composerKey);
+  const [skillMentions, onSkillMentionsChange] = useStoredDraft(key("skills"), NO_SKILLS, isEmptyDraftList);
+  const [pluginMentions, onPluginMentionsChange] = useStoredDraft(key("plugins"), NO_PLUGINS, isEmptyDraftList);
+  const [fileMentions, onFileMentionsChange] = useStoredDraft(key("files"), NO_FILES, isEmptyDraftList);
+  return { skillMentions, onSkillMentionsChange, pluginMentions, onPluginMentionsChange, fileMentions, onFileMentionsChange };
+}
+
 export function ChatComposer(props: ChatComposerProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const [footerSlot, setFooterSlot] = React.useState<HTMLElement | null>(null);
@@ -132,6 +150,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   const latestSendNowRef = useRef(props.sendNow);
   latestSendNowRef.current = props.sendNow;
   const sentAtRef = useRef(0);
+  const storedPicks = useStoredPicks(props.picks ? undefined : props.draftKey);
   const searchSource = useMemo(
     () => ({
       type: "conversation" as const,
@@ -140,20 +159,21 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     }),
     [props.conversationId, props.repoPath]
   );
+  const picks = props.picks ?? storedPicks;
   const mentions = useChatComposerMentions({
     draft: props.draft,
     searchSource,
     onDraftChange: props.onDraftChange,
     participants: props.participants,
     savedPrompts: props.savedPrompts,
-    selectedSkillMentions: props.picks?.skillMentions,
-    onSelectedSkillMentionsChange: props.picks?.onSkillMentionsChange,
-    selectedPluginMentions: props.picks?.pluginMentions,
-    onSelectedPluginMentionsChange: props.picks?.onPluginMentionsChange,
-    selectedFileMentions: props.picks?.fileMentions,
-    onSelectedFileMentionsChange: props.picks?.onFileMentionsChange
+    selectedSkillMentions: picks.skillMentions,
+    onSelectedSkillMentionsChange: picks.onSkillMentionsChange,
+    selectedPluginMentions: picks.pluginMentions,
+    onSelectedPluginMentionsChange: picks.onPluginMentionsChange,
+    selectedFileMentions: picks.fileMentions,
+    onSelectedFileMentionsChange: picks.onFileMentionsChange
   });
-  const images = useChatComposerImages(props.conversationId);
+  const images = useChatComposerImages(props.draftKey);
   const suggestions = useChatComposerSuggestions(props.suggestions, props.draft);
   const canSend = !images.hasInvalidImages && (
     Boolean(props.draft.trim()) ||

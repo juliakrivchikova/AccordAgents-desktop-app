@@ -1,5 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { loadComposerDrafts } from "./app/composer-draft-store";
+import { revokePendingImageUrls } from "./components/chat/use-chat-composer-images";
 import { startRendererCrashReporting } from "./app/crash-reporting";
 import type {
   ChatParticipant,
@@ -168,7 +170,13 @@ function App(): JSX.Element {
       if (!started) {
         return;
       }
+      // The plugin's own draft: its text and picks replace what New chat
+      // kept (picks without their token in the text drop by themselves).
       state.setQuestion(draft);
+      state.setNewChatPendingImages((current) => {
+        revokePendingImageUrls(current);
+        return [];
+      });
       const mentions = pluginNewChatMentions(plugin, draft);
       state.setNewChatPluginMentions(mentions.pluginMentions);
       state.setNewChatSkillMentions(mentions.skillMentions);
@@ -533,7 +541,9 @@ startRendererCrashReporting();
 // Every icon in the app: Phosphor regular at 16px unless its owner sizes it.
 const ICON_DEFAULTS = { size: 16, weight: "regular" } as const;
 
-createRoot(document.getElementById("root") as HTMLElement).render(
+// Unsent drafts are read before the app is drawn, so every composer starts
+// with its own (composer-draft-store.ts).
+void loadComposerDrafts().then(() => createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ThemeProvider>
       <IconContext.Provider value={ICON_DEFAULTS}>
@@ -544,4 +554,4 @@ createRoot(document.getElementById("root") as HTMLElement).render(
       </IconContext.Provider>
     </ThemeProvider>
   </React.StrictMode>
-);
+));

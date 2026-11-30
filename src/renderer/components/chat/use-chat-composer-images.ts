@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 
+import { draftKey, isEmptyDraftList, useStoredDraft } from "../../app/composer-draft-store";
 import { defaultImageFilename, formatBytes } from "./chat-format";
 
 const CHAT_IMAGE_MAX_ATTACHMENTS = 5;
@@ -17,8 +18,26 @@ export interface PendingChatImage {
   error?: string;
 }
 
+const NO_IMAGES: PendingChatImage[] = [];
+
+/** The pictures a draft keeps on disk: the ones read whole, without their
+ *  blob address (it lives only as long as the window). */
+export function storedDraftImages(images: PendingChatImage[]): PendingChatImage[] {
+  return images
+    .filter((image) => image.status === "ready" && image.dataBase64)
+    .map(({ objectUrl: _url, ...image }) => image);
+}
+
+/** A picture's address for its chip: its blob while the window that read
+ *  it lives, its data after a restart. */
+export function pendingImageSource(image: PendingChatImage): string | undefined {
+  return image.objectUrl ?? (image.dataBase64 ? `data:${image.mimeType};base64,${image.dataBase64}` : undefined);
+}
+
+/** A composer's attached pictures, kept with its draft (composer-draft-store.ts)
+ *  under `composerKey`, or by its owner when `controlled`. */
 export function useChatComposerImages(
-  conversationId: string | undefined,
+  composerKey: string | undefined,
   controlled?: {
     pendingImages: PendingChatImage[];
     setPendingImages: React.Dispatch<React.SetStateAction<PendingChatImage[]>>;
@@ -31,35 +50,14 @@ export function useChatComposerImages(
   removePendingImage: (imageId: string) => void;
   setPendingImages: React.Dispatch<React.SetStateAction<PendingChatImage[]>>;
 } {
-  const [internalPendingImages, setInternalPendingImages] = useState<PendingChatImage[]>([]);
-  const pendingImages = controlled?.pendingImages ?? internalPendingImages;
-  const setPendingImages = controlled?.setPendingImages ?? setInternalPendingImages;
-  const pendingImagesRef = useRef<PendingChatImage[]>([]);
+  const [storedImages, setStoredImages] = useStoredDraft(
+    controlled || composerKey === undefined ? undefined : draftKey("images", composerKey),
+    NO_IMAGES, isEmptyDraftList, storedDraftImages
+  );
+  const pendingImages = controlled?.pendingImages ?? storedImages;
+  const setPendingImages = controlled?.setPendingImages ?? setStoredImages;
   const readyImages = pendingImages.filter((image) => image.status === "ready" && image.dataBase64);
   const hasInvalidImages = pendingImages.some((image) => image.status !== "ready");
-
-  useEffect(() => {
-    pendingImagesRef.current = pendingImages;
-  }, [pendingImages]);
-
-  useEffect(() => {
-    if (controlled) {
-      return;
-    }
-    setPendingImages((current) => {
-      revokePendingImageUrls(current);
-      return [];
-    });
-  }, [conversationId]);
-
-  useEffect(() => {
-    if (controlled) {
-      return;
-    }
-    return () => {
-      revokePendingImageUrls(pendingImagesRef.current);
-    };
-  }, [controlled]);
 
   const addImageFiles = useCallback(async (files: File[]): Promise<void> => {
     const imageFiles = files.filter((file) => file.type.startsWith("image/"));
@@ -107,7 +105,7 @@ export function useChatComposerImages(
         ));
       }
     }));
-  }, [pendingImages.length]);
+  }, [pendingImages.length, setPendingImages]);
 
   const removePendingImage = useCallback((imageId: string): void => {
     setPendingImages((current) => {
@@ -117,7 +115,7 @@ export function useChatComposerImages(
       }
       return current.filter((image) => image.id !== imageId);
     });
-  }, []);
+  }, [setPendingImages]);
 
   return {
     addImageFiles,
