@@ -283,3 +283,10 @@ test("on the macOS rules, hours of checks after a download keep it ready, and Re
     keeper.dispose();
   }
 });
+
+test("a release's repository is read from its download address", async () => {
+  const { releaseRepo } = await import("./appUpdater");
+  assert.equal(releaseRepo("https://github.com/juliakrivchikova/AccordAgents-Beta-Releases/releases/download/v1.11.15-beta.3/a.zip"), BETA_UPDATE_REPO);
+  assert.equal(releaseRepo("https://update.electronjs.org/o/r/win32-x64/1.11.13"), undefined);
+  assert.equal(releaseRepo(undefined), undefined);
+});

@@ -223,3 +223,37 @@ test("a newer release downloaded during an unanswered button question is asked a
   assert.equal(prompts, 1, "the newer release is offered");
   gate.dispose();
 });
+
+test("a Restart now held by a machine install asks again before stopping members once the install ends", async () => {
+  let installing = true;
+  const answers: MembersWorkingAnswer[] = ["restart-now", "when-finished"];
+  const listeners = new Set<() => void>();
+  let quits = 0;
+  let questions = 0;
+  let working = true;
+  const gate = createUpdateRestartGate({
+    isBusy: async () => installing || working,
+    membersWorking: async () => working,
+    nonMemberWork: () => installing,
+    onActivitySettled: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    prompt: async () => "later",
+    confirmRestart: async () => true,
+    askMembersWorking: async () => { questions += 1; return answers.shift() ?? "unanswered"; },
+    quitAndInstall: () => { quits += 1; },
+    log: () => undefined,
+    recheckIntervalMs: 60_000
+  });
+  gate.onDownloaded(v1);
+  await tick();
+  assert.equal(await gate.requestRestart(), "waiting-for-members");
+  installing = false;
+  for (const listener of [...listeners]) listener();
+  await tick();
+  assert.equal(questions, 2, "asked again: the turns running now are not the ones she answered about");
+  assert.equal(quits, 0, "she chose to wait this time");
+  working = false;
+  for (const listener of [...listeners]) listener();
+  await tick();
+  assert.equal(quits, 1);
+  assert.equal(questions, 2);
+});

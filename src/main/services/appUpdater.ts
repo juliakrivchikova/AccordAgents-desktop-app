@@ -29,6 +29,9 @@ export function supportsAutoUpdates(isPackaged: boolean, platform: NodeJS.Platfo
  *  seconds; the events cover the common case. */
 export const ACTIVITY_RECHECK_MS = 5 * 60_000;
 
+/** How often a "Restart now" held only by a machine install looks again. */
+export const INSTALL_POLL_MS = 5_000;
+
 export interface UpdateRestartInfo {
   releaseName?: string;
   releaseNotes?: string;
@@ -143,6 +146,9 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
   let unsubscribe: (() => void) | undefined;
   let unsubscribeWindow: (() => void) | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
+  /** While only a machine install holds a "Restart now": that check is
+   *  cheap (no machine is greeted) and the install ends without an event. */
+  let installPoll: ReturnType<typeof setInterval> | undefined;
 
   const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -153,6 +159,8 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     unsubscribeWindow = undefined;
     if (timer) clearInterval(timer);
     timer = undefined;
+    if (installPoll) clearInterval(installPoll);
+    installPoll = undefined;
   };
 
   const watch = (): void => {
@@ -224,11 +232,29 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     idleMeansNoNonMemberWork = stopMembers;
     options.log("app-update-restart-when-idle", { releaseName: downloaded?.releaseName ?? "", stopMembers });
     watch();
+    if (stopMembers && !installPoll) {
+      installPoll = setInterval(() => { void attempt(); }, INSTALL_POLL_MS);
+      installPoll.unref?.();
+    }
     return "waiting-for-members";
   };
 
   /** From the User's Restart (or her "When they finish") to the restart. */
   const restart = async (source: RestartSource, stopMembers: boolean): Promise<UpdateRestartRequestOutcome> => {
+    // A machine being installed is waited for before anything is asked, so
+    // the terminal question is not asked twice.
+    if (stopMembers && nonMemberWorkNow()) return waitForMembers(true);
+    if (stopMembers && source === "when-finished" && await membersNow()) {
+      // Her "Restart now" was for the members working minutes ago, before a
+      // machine install held it: asked again, so a turn started since is not
+      // stopped unasked.
+      const answer = await askMembers();
+      if (answer === "unanswered") {
+        watch();
+        return "unanswered";
+      }
+      if (answer === "when-finished") return waitForMembers(false);
+    }
     if (options.ensureLatest) {
       try {
         await options.ensureLatest();
@@ -253,6 +279,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
         options.log("app-update-postponed", { releaseName: downloaded?.releaseName ?? "", reason: "declined-at-restart" });
         pending = undefined;
         restartWhenIdle = false;
+        idleMeansNoNonMemberWork = false;
         return "postponed";
       }
     }
@@ -287,6 +314,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
   };
 
   const runFlow = async (flow: () => Promise<UpdateRestartRequestOutcome>): Promise<UpdateRestartRequestOutcome> => {
+    const pendingAtStart = pending;
     busyFlow = true;
     options.onStateChanged?.();
     let outcome: UpdateRestartRequestOutcome = "unanswered";
@@ -296,8 +324,11 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     } finally {
       busyFlow = false;
       // A newer release that downloaded while the flow ran, and was not
-      // asked about, is asked about at the next quiet moment.
-      if (pending && outcome !== "restarting") watch();
+      // asked about, is asked about now, or at the next quiet moment.
+      if (pending && outcome !== "restarting") {
+        watch();
+        if (pending !== pendingAtStart) setImmediate(() => { void attempt(); });
+      }
       options.onStateChanged?.();
     }
   };
@@ -461,8 +492,9 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
   // running check, so this changes only together with that feed.
   let betaUpdates = options.betaUpdates;
   let returnToStable = readReturnToStable(app.getVersion(), (event, payload) => { void debugLogs.write(event, payload); });
-  /** The last switch asked for, applied in order. */
-  let requestedBetaUpdates = betaUpdates;
+  /** The last switch asked for, applied in order; unknown at first, since
+   *  the start may have read the settings wrong (read failed). */
+  let requestedBetaUpdates: boolean | undefined;
   const feed = (): ReturnType<typeof updateFeedFor> => updateFeedFor({ betaUpdates, returnToStable, runningVersion: app.getVersion(), platform: process.platform });
   const applyFeed = (): void => {
     const current = feed();
@@ -514,6 +546,15 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
       keeper?.failed(message);
     });
     autoUpdater.on("update-downloaded", (_event, releaseNotes, releaseName, _releaseDate, updateURL) => {
+      // A download the old channel's check finished after a switch (a slow
+      // one outlasts the switch's wait): not offered. The new feed's check
+      // replaces it on disk.
+      const from = releaseRepo(updateURL);
+      if (from && from.toLowerCase() !== feed().repo.toLowerCase()) {
+        log("app-update-downloaded-other-channel", { releaseName: releaseName ?? null, repo: from });
+        keeper?.failed("other channel");
+        return;
+      }
       keeper?.downloaded({ releaseName, releaseNotes, updateURL });
       gate.onDownloaded({ releaseName, releaseNotes, updateURL });
     });
@@ -535,11 +576,11 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
     return {
       keeper: started,
       setBetaUpdates: async (enabled) => {
-        if (enabled === requestedBetaUpdates) return;
-        requestedBetaUpdates = enabled;
         // Her switch, kept across a restart: off on a beta goes back to
         // stable even if the app quits before the stable one downloads.
         writeReturnToStable(!enabled && isPrerelease(app.getVersion()), log);
+        if (enabled === requestedBetaUpdates) return;
+        requestedBetaUpdates = enabled;
         log("app-update-channel-changed", { betaUpdates: enabled });
         await started.startOver(() => {
           const before = feed();
@@ -564,6 +605,12 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
     });
     return undefined;
   }
+}
+
+/** The GitHub repository a release was downloaded from, when its address
+ *  names one. */
+export function releaseRepo(updateURL: string | undefined): string | undefined {
+  return updateURL ? /^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/download\//.exec(updateURL)?.[1] : undefined;
 }
 
 /** Kept next to settings.json while the User's switch has sent this beta

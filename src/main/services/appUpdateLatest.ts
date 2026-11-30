@@ -191,7 +191,7 @@ export interface LatestUpdateKeeper {
 
 export const LATEST_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const NATIVE_CHECK_STALE_MS = 30 * 60_000;
-export const NATIVE_DOWNLOAD_STALE_MS = 6 * 60 * 60_000;
+export const NATIVE_DOWNLOAD_STALE_MS = 2 * 60 * 60_000;
 
 export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): LatestUpdateKeeper {
   let downloadedVersion: string | undefined;
