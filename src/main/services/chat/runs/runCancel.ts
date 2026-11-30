@@ -22,7 +22,7 @@ export class RunCancel {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "approvalDecisions" | "autoWatch" | "host" | "runOwners" | "selfCompactionResumes" | "serverLink"
+      | "activeRuns" | "approvalDecisions" | "autoWatch" | "host" | "mainApprovals" | "runOwners" | "selfCompactionResumes" | "serverLink"
       | "serverTurns" | "store" | "titles" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
@@ -108,12 +108,24 @@ export class RunCancel {
    * as a turn that goes on, never "stopped by user"), and the request runs
    * next in the same session (TurnQueue `next`).
    */
-  async deliverNow(conversationId: string, participantId: string, waitingRunId: string, way: DeliveryWay | "steered" | "after-turn"): Promise<void> {
-    // Codex took it into its running turn itself (its steer), or takes it
-    // right after that turn, which waits on the User's approval (its CLI's
-    // prompt holds what is typed then): only said, nothing is cut.
-    if (way === "steered" || way === "after-turn") {
+  async deliverNow(
+    conversationId: string, participantId: string, waitingRunId: string, way: DeliveryWay | "steered" | "after-turn", requestMessageId?: string
+  ): Promise<void> {
+    // Codex took it into its running turn itself (its steer): only said.
+    if (way === "steered") {
       void this.deps.debugLogs.write("chat.deliver-now", { conversationId, participantId, runId: waitingRunId, way });
+      return;
+    }
+    // A card the member's running turn waits on is answered "No, and tell it
+    // what to do differently" for this request first, as the User does it in
+    // the member's CLI before she types what to do instead (the User,
+    // 2026-11-30): the member goes on with the request at once, never waits
+    // for her answer.
+    const declined = await this.chat.mainApprovals.declineCardsForDeliverNow(conversationId, participantId, waitingRunId, requestMessageId).catch(() => 0);
+    // Codex: its turn waited on the card, which Cancel ends; the request runs
+    // right after it. Nothing is cut.
+    if (way === "after-turn") {
+      void this.deps.debugLogs.write("chat.deliver-now", { conversationId, participantId, runId: waitingRunId, way, declined });
       return;
     }
     if (way === "into-running-turn") {

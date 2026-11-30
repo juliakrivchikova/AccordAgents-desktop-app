@@ -261,6 +261,20 @@ export interface ChatAppToolApproval {
   cardRefusals?: ChatCardRefusal[];
   /** Claude Code's plan approval, answered: the row she picked. */
   planDecision?: ChatClaudePlanDecision;
+  /** Answered by the chat's main session rather than the User
+   *  (app_chat_answer_approval), or declined for a request of its delivered
+   *  now: the card says who answered it. */
+  answeredBy?: ChatApprovalAnsweredBy;
+}
+
+/** The chat's main session, when it answered a member's approval card. */
+export interface ChatApprovalAnsweredBy {
+  participantId: string;
+  handle: string;
+  /** Declined so the member takes this request of the main session at once
+   *  (`deliver: "now"`), as "No, and tell it what to do differently" does
+   *  in the member's CLI. */
+  forRequestMessageId?: string;
 }
 
 export interface ChatAppToolApprovalPolicy {

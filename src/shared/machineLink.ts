@@ -91,6 +91,10 @@ export interface MachineHelloBody {
    *  (a turn with request kind "restart"); absent before that existed, when
    *  such a turn would be taken as an ordinary turn of the member. */
   memberRestartSupported?: boolean;
+  /** This runtime stops (and with force kills) a member for the chat's main
+   *  session on a restart turn that carries `stop`; absent before that
+   *  existed, when the turn restarted the member instead. */
+  memberStopSupported?: boolean;
   /** This runtime takes a member's session handed over through the User's
    *  server (`sessionHandoff`) and hands one over on a turn with request kind
    *  "session.export"; absent before that existed, when the handoff would be

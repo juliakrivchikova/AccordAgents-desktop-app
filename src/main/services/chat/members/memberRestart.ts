@@ -24,7 +24,7 @@ export class MemberRestart {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "backgroundTasks" | "compaction" | "host" | "machineSupport" | "memberMoves" | "members" | "remoteTurns" | "serverLink"
+      | "backgroundTasks" | "compaction" | "host" | "machineSupport" | "memberMoves" | "members" | "memberStop" | "remoteTurns" | "serverLink"
       | "serverTurns" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs">
@@ -228,6 +228,14 @@ export class MemberRestart {
       const askedAt = typeof request.askedAt === "string" ? Date.parse(request.askedAt) : Number.NaN;
       if (!Number.isFinite(askedAt) || Date.now() - askedAt > MEMBER_RESTART_TURN_TTL_MS) {
         throw new Error("the restart was asked too long ago");
+      }
+      // The chat's main session stops the member (app_chat_stop_participant):
+      // done only when nothing of it runs any more; the line is its device's.
+      if (request.stop && typeof request.stop === "object") {
+        const stopped = await this.chat.memberStop.stopHere(chat.id, participant, request.stop.force === true);
+        if (!stopped.stopped) throw new Error(`it still runs: ${stopped.still.join("; ")}`);
+        outcome = "done";
+        return;
       }
       await this.restartParticipantHere(chat, participant.id, request.stopBackgroundTasks === true);
       outcome = "done";

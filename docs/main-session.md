@@ -148,10 +148,18 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   running turn is steered with it (`turn/steer`, Enter mid-turn in its CLI):
   the reply so far ends as a turn that goes on and the rest of the turn is the
   request's reply, split as Claude's is (`AppServerTurns.steer`, handed over
-  as Codex's answer is read); while the turn waits on the User's approval
-  it is neither steered nor cut (the CLI's prompt holds what is typed then):
-  it runs right after that turn, her card kept; when Codex cannot take it
-  (no turn yet, it refuses) the turn is cut as below. Only a request the
+  as Codex's answer is read); while the turn waits on an approval card it is
+  not steered: the card is answered Cancel ("No, and tell Codex what to do
+  differently", which ends its turn) and the request runs right after; when
+  Codex cannot take it (no turn yet, it refuses) the turn is cut as below.
+  Whatever the CLI, a card of its running turn is answered first with the
+  CLI's "No, and tell it what to do differently" for the request
+  (`MainApprovals.declineCardsForDeliverNow`, on the member's device; Claude
+  Code is told its own "STOP what you are doing and wait for the user", and
+  the request is the next thing it reads): nothing a member does waits on the
+  User by design (the User, 2026-11-30, who rejected the earlier "waits for
+  her answer", decided without her on 2026-11-27). The card says it was
+  declined by the main session for its request. Only a request the
   main session wrote delivers now (the server vouches for who wrote it). A member whose CLI
   cannot take a message in the middle of a turn (Antigravity runs a process
   per turn) has its running turn cut as Send now cuts it (it keeps what it
@@ -162,6 +170,42 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   on a machine gets the same there (its device orders its turns). The tool's
   result says per target which way it went (`delivery`: `started`,
   `into-running-turn`, `interrupted-and-restarted`, `after-operation`).
+- **It answers members' approval cards and stops members** (the User,
+  2026-11-30: «я вообще с этими сессиями не собираюсь взаимодействовать», «она
+  должна иметь возможность их решать, все остальное - предмет договоренности
+  пользователя с ней», «главная сессия должна иметь возможность остановить
+  любого участника ... just kill»). Only the main session has these tools
+  (capability `participants.control`):
+  - `app_chat_answer_approval` answers a card a member's CLI raised (Claude
+    Code's permission prompt and plan approval, Codex's and Grok's approvals;
+    `src/shared/memberApprovalChoices.ts`) with one of the choices the card
+    offers the User, in the CLI's words. The answer goes to the User's server
+    as hers does, with `answeredBy`; the server takes it only from the device
+    the main session runs on, as itself, and only for such a card
+    (`src/hub/hubOps/cards.ts`); the first answer counts. The used card says
+    "… by @main" on the desktop, and the phone's card says it while the
+    answer is being applied (the phone keeps no used approval cards).
+    When and what it approves is between the User and it: the app adds no
+    rule. The app's own cards (rights, members, scheduled tasks, sign-ins)
+    stay the User's.
+  - It is woken, once per card, when a member doing its task (asked by it, or
+    by a member doing one of its tasks) waits on such a card: a line in the
+    task's thread with the card's choices (`MainApprovals.chatSaved`, on the
+    main session's own device). `app_chat_get_participant_activity` lists
+    every waiting card with its id and choices.
+  - `app_chat_stop_participant` stops a member as the User's Stop does and
+    more: its turns, the tasks it waits in and its background work (its CLI
+    process closes with what it started), then says whether nothing of it
+    runs any more. With `force` the member's own process tree is killed
+    (`WarmAgentClose.killWarmAgent`): its root and every process under it, by
+    pid and start time read from the process table, SIGTERM then SIGKILL,
+    never by a name. A member on another device is stopped there through the
+    User's server, as a restart turn that carries `stop` (a runtime without
+    `memberStopSupported` restarts it instead); a main session on a machine
+    may ask it of any member (`machineMayStop`). The chat shows a line that
+    the main session stopped or killed the member (`metadata.memberStop`), on
+    the desktop and the phone. Its instructions: Stop first, force only when
+    Stop did not stop it.
 - **Requests that piled up for a busy member go out in one turn** (the User,
   2026-11-27), as each dedicated CLI sends what was queued while it worked:
   Claude Code hands every queued message to the next step together, Codex

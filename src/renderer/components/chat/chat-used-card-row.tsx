@@ -40,7 +40,11 @@ export function ChatUsedApprovalLine(props: {
   const preview = props.appPreview ? sessionsViewSummaryText(props.preview, names) : props.preview;
   const detail = props.detail ? appText(props.detail) : undefined;
   const when = props.withoutTime ? "" : formatChatTime(props.approval.updatedAt);
-  const outcome = `${requester ? `${requester} · ` : ""}${appText(props.ended)}${when ? ` ${when}` : ""}`;
+  // Answered by the chat's main session, not by her (app_chat_answer_approval),
+  // or declined so a request of its could be taken at once.
+  const by = props.approval.answeredBy;
+  const ended = by ? `${props.ended} by @${by.handle}${by.forRequestMessageId ? " for its request" : ""}` : props.ended;
+  const outcome = `${requester ? `${requester} · ` : ""}${appText(ended)}${when ? ` ${when}` : ""}`;
   const Icon = props.icon;
   return (
     <section

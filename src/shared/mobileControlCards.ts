@@ -444,7 +444,10 @@ export function controlCardFromHubCard(
       ? compactionCardEnding({ status: approve ? "approved" : "denied", approvalScope: card.answer?.scope === "chat" ? "chat" : "once" }).ended
       : chosen && chosen.label !== ALLOW.label && chosen.label !== DENY.label ? chosen.label : approve ? "Allowed" : "Denied";
     const { codexDecisionId: _decision, draftOverride: _draft, meter: _meter, keeps: _keeps, chatScopeLabel: _scope, primaryOptionId: _primary, plan: _plan, ...shown } = base;
-    return { ...shown, options: [], status: "answered", waiting: true, outcome: `${said}. ${HUB_CARD_ANSWERED_WAITING}` };
+    // Answered by the chat's main session (app_chat_answer_approval), not her.
+    const by = (card.answer as { answeredBy?: { handle?: unknown } } | undefined)?.answeredBy;
+    const byMain = by && typeof by.handle === "string" && by.handle ? ` by @${by.handle}` : "";
+    return { ...shown, options: [], status: "answered", waiting: true, outcome: `${said}${byMain}. ${HUB_CARD_ANSWERED_WAITING}` };
   }
   if (card.cardKind === "choice" && raised.choice && typeof raised.choice === "object") {
     const sourceMessageId = typeof raised.sourceMessageId === "string" && raised.sourceMessageId ? raised.sourceMessageId : card.messageId;

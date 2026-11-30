@@ -31,8 +31,11 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  a session starts with every note its member sees
  *  (MEMBER_MEMORY_INSTRUCTIONS, memoryIndex). 28: the main session makes a
  *  busy member take a request now with `deliver: "now"` before writing into
- *  a Claude Code member's live session (claudeMemberSessionsInstructions). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 28;
+ *  a Claude Code member's live session (claudeMemberSessionsInstructions). 29:
+ *  the main session answers members' approval cards and stops members
+ *  (app_chat_answer_approval, app_chat_stop_participant), and deliver now
+ *  answers a waiting card No. */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 29;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;

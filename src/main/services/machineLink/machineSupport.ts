@@ -1,5 +1,5 @@
 import { normalizeCliStartDefaultsByKind, type CliStartDefaultsByKind } from "../../../shared/cliStartDefaults";
-import type { MachineMemberRestartSupport } from "../../../shared/memberRestart";
+import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../../shared/memberRestart";
 import type { MachineSessionMoveSupport, MachineSessionMoveTarget } from "../../../shared/memberSessionMove";
 import { forkToNewChatSupportFromHello, type ForkToNewChatMachineSupport } from "../../../shared/forkToNewChat";
 import { cliModesSupportFromHello, type CliModesMachineSupport } from "../../../shared/chatAccessModes";
@@ -13,11 +13,11 @@ export class MachineSupport {
    *  last hello it sent this desktop: "unknown" before any hello, and
    *  "disconnected" while it is not connected (a stopped machine has no
    *  member process to restart). */
-  memberRestartSupport(machineId: string): MachineMemberRestartSupport {
+  memberRestartSupport(machineId: string, feature: MemberProcessFeature = "restart"): MachineMemberRestartSupport {
     const connection = this.link.machineConnections.connections.get(machineId);
     const hello = connection?.record.lastHello;
     if (!connection || !hello) return "unknown";
-    if (hello.memberRestartSupported !== true) return "outdated";
+    if ((feature === "stop" ? hello.memberStopSupported : hello.memberRestartSupported) !== true) return "outdated";
     return connection.machineDeviceId ? "supported" : "disconnected";
   }
 

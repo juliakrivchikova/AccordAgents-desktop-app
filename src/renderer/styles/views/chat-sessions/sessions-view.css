@@ -61,8 +61,11 @@
 
 /* The line a finished compaction leaves in its member's session
    (chat-compaction-line.tsx): muted, as Claude Code's "Conversation
-   compacted" in its transcript, with the space of a message around it. */
-.chat-compaction-line {
+   compacted" in its transcript, with the space of a message around it. The
+   main session's Stop of a member leaves the same kind of line
+   (chat-member-stop-line.tsx), in either view. */
+.chat-compaction-line,
+.chat-member-stop-line {
   display: flex;
   align-items: center;
   gap: 6px;

@@ -278,4 +278,9 @@ export class CliAgentRunner {
   closeWarmAgents(conversationId: string, participantId: string, reason = "context-changed"): Promise<void> {
     return this.modules.warmAgents.closeWarmAgents(conversationId, participantId, reason);
   }
+
+  /** The main session's force stop: the member's own processes here, killed. */
+  killMemberProcesses(conversationId: string, participantId: string, reason: string): Promise<{ processes: number; survivors: number }> {
+    return this.modules.warmAgents.killMemberProcesses(conversationId, participantId, reason);
+  }
 }

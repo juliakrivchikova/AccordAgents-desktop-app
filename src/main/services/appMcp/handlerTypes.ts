@@ -53,6 +53,10 @@ export type AppChatStartAccordHandler = (actor: AppMcpActor, request: unknown) =
 /** The main session compacts another member (app_chat_compact_participant). */
 export type AppChatCompactParticipantHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
 
+/** The main session answers a member's approval card (app_chat_answer_approval)
+ *  or stops a member (app_chat_stop_participant). */
+export type AppChatMemberControlHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
+
 export type AppArtifactToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
 
 export type AppScriptToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;

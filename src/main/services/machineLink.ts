@@ -14,7 +14,7 @@
  */
 
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
-import type { MachineMemberRestartSupport } from "../../shared/memberRestart";
+import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../shared/memberRestart";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
 import type { ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
 import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
@@ -122,8 +122,8 @@ export class MachineLinkService {
    *  last hello it sent this desktop: "unknown" before any hello, and
    *  "disconnected" while it is not connected (a stopped machine has no
    *  member process to restart). */
-  memberRestartSupport(machineId: string): MachineMemberRestartSupport {
-    return this.modules.machineSupport.memberRestartSupport(machineId);
+  memberRestartSupport(machineId: string, feature?: MemberProcessFeature): MachineMemberRestartSupport {
+    return this.modules.machineSupport.memberRestartSupport(machineId, feature);
   }
 
   /** Whether a machine (by id, or by the AWS instance it runs on) takes and

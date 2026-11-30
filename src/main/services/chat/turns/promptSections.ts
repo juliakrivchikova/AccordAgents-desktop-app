@@ -134,7 +134,7 @@ export function claudeMemberSessionName(handle: string, conversationId: string):
  *  instructions. */
 export function claudeMemberSessionsInstructions(): string[] {
   return [
-    "- Every Claude Code member of this chat on this computer runs as a Claude Code session named `<handle>-<first 8 characters of this chat's id>` (the chat's id is `conversationId` in `app_chat_get_context`). To make a busy member take something now, use `app_chat_request_participants` with `deliver: \"now\"` first: it reaches every member, local or on a cloud machine, and shows in the chat. Only when that cannot reach a Claude Code member on this computer in time (the tool fails or you do not have it), write to its live session directly: find it with `ListAgents` and send with `SendMessage`; it reads your message at its next tool result. Then say in the chat what you sent. Any other member the tool cannot reach has no such session: ask User to press Stop on it."
+    "- Every Claude Code member of this chat on this computer runs as a Claude Code session named `<handle>-<first 8 characters of this chat's id>` (the chat's id is `conversationId` in `app_chat_get_context`). To make a busy member take something now, use `app_chat_request_participants` with `deliver: \"now\"` first: it reaches every member, local or on a cloud machine, and shows in the chat. Only when that cannot reach a Claude Code member on this computer in time (the tool fails or you do not have it), write to its live session directly: find it with `ListAgents` and send with `SendMessage`; it reads your message at its next tool result. Then say in the chat what you sent. To stop any member, local or on a cloud machine, use `app_chat_stop_participant` (again with `force: true` when it did not stop), never User's Stop."
   ];
 }
 
@@ -307,7 +307,7 @@ export function appToolCapabilitiesForRolePolicy(
   ).effective;
   const staticRoleAppToolCapabilities = normalizeChatAppToolCapabilities(roleAppToolCapabilities)
     .filter((capability) => capability !== "participants.request" && capability !== "compaction.request" && capability !== "participants.manage" &&
-      capability !== "participants.compact")
+      capability !== "participants.compact" && capability !== "participants.control")
     .filter((capability) => isMainSession || (capability !== "participants.delegate" && capability !== "accord.start"));
   return normalizeChatAppToolCapabilities([
     ...staticRoleAppToolCapabilities,
@@ -318,6 +318,9 @@ export function appToolCapabilitiesForRolePolicy(
     // (Settings → General → New chats → Compact without asking; the User,
     // 2026-11-26): it compacts other members too.
     ...(isMainSession && requestCompactionPermission === "allow" ? ["participants.compact" as const] : []),
+    // Only the main session: it answers members' approval cards and stops
+    // members (the User, 2026-11-30: she does not work in members' sessions).
+    ...(isMainSession ? ["participants.control" as const] : []),
     ...(manageRolesParticipantsPermission === "deny" ? [] : ["participants.manage" as const]),
     ...(accordFromAnySession ? ["accord.start" as const] : [])
   ]);

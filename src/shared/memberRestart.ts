@@ -17,7 +17,16 @@ export interface MemberRestartTurnRequest {
   stopBackgroundTasks?: boolean;
   /** When the desktop asked (its clock), for MEMBER_RESTART_TURN_TTL_MS. */
   askedAt: string;
+  /** The chat's main session stops the member (app_chat_stop_participant):
+   *  its runs, the tasks it waits in and its background work end where it
+   *  runs, and with `force` its processes are killed; the turn ends done only
+   *  when nothing of it runs any more. A runtime without it restarts the
+   *  member instead (memberStopSupported). */
+  stop?: { force: boolean; byParticipantId: string };
 }
+
+/** What a machine's runtime can do for the main session's Stop of a member. */
+export type MemberProcessFeature = "restart" | "stop";
 
 export function isMemberRestartTurnRequest(request: Record<string, unknown> | undefined): boolean {
   return request?.kind === MEMBER_RESTART_TURN_KIND;

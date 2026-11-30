@@ -9,6 +9,10 @@ export interface ChatParticipantActivityApprovalDependency {
   participantId?: string;
   handle?: string;
   summary?: string;
+  /** A card the member's CLI raised: its id and the choices it offers, which
+   *  the chat's main session may answer with (app_chat_answer_approval). */
+  approvalId?: string;
+  choices?: Array<{ id: string; label: string; takesFeedback?: boolean }>;
 }
 
 interface ChatParticipantActivityWorkBase {

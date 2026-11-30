@@ -35,6 +35,8 @@ import { InferredRequests } from "./requests/inferredRequests";
 import { MachineSupport } from "./host/machineSupport";
 import { MemberMoves } from "./members/memberMoves";
 import { MemberRestart } from "./members/memberRestart";
+import { MemberStop } from "./members/memberStop";
+import { MainApprovals } from "./approvals/mainApprovals";
 import { MemberSessions } from "./sessions/memberSessions";
 import { MessageSending } from "./turns/messageSending";
 import { NewChatOffers } from "./conversations/newChatOffers";
@@ -91,6 +93,7 @@ export interface ChatModules {
   readonly contextMeter: ContextMeter;
   readonly members: ChatMembers;
   readonly memberRestart: MemberRestart;
+  readonly memberStop: MemberStop;
   readonly memberMoves: MemberMoves;
   readonly rosterTools: RosterTools;
   readonly rosterChanges: RosterChanges;
@@ -100,6 +103,7 @@ export interface ChatModules {
   readonly connectorSignIns: ConnectorSignIns;
   readonly codexApprovals: CodexApprovals;
   readonly approvalDecisions: ApprovalDecisions;
+  readonly mainApprovals: MainApprovals;
   readonly claudeModes: ClaudeModes;
   readonly participantRequests: ParticipantRequests;
   readonly requestRecovery: RequestRecovery;
@@ -167,6 +171,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.contextMeter = new ContextMeter(modules, deps);
   modules.members = new ChatMembers(modules, deps);
   modules.memberRestart = new MemberRestart(modules, deps);
+  modules.memberStop = new MemberStop(modules, deps);
   modules.memberMoves = new MemberMoves(modules, deps);
   modules.rosterTools = new RosterTools(modules, deps);
   modules.rosterChanges = new RosterChanges(modules, deps);
@@ -176,6 +181,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.connectorSignIns = new ConnectorSignIns(modules, deps);
   modules.codexApprovals = new CodexApprovals(modules, deps);
   modules.approvalDecisions = new ApprovalDecisions(modules, deps);
+  modules.mainApprovals = new MainApprovals(modules, deps);
   modules.claudeModes = new ClaudeModes(modules, deps);
   modules.participantRequests = new ParticipantRequests(modules, deps);
   modules.requestRecovery = new RequestRecovery(modules, deps);

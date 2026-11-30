@@ -7,7 +7,7 @@ import {
   APP_CHAT_GET_CONTEXT_TOOL, APP_CHAT_GET_PARTICIPANTS_TOOL, APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL, APP_CHAT_READ_MESSAGES_TOOL,
   APP_CHAT_LIST_ATTACHMENTS_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_EXPORT_ATTACHMENT_TOOL, APP_CHAT_REACT_TOOL,
   APP_CHAT_SEND_MESSAGE_TOOL, APP_CHAT_SET_TITLE_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL,
-  APP_CHAT_COMPACT_PARTICIPANT_TOOL,
+  APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
   APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_URGENT_ALERT_TOOL
 } from "../../../shared/appMcpToolContracts";
 import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolTextResult } from "./toolResults";
@@ -102,7 +102,9 @@ export class ToolCalls {
       record.name !== APP_CHAT_SET_TITLE_TOOL &&
       record.name !== APP_CHAT_DELEGATE_TASK_TOOL &&
       record.name !== APP_CHAT_START_ACCORD_TOOL &&
-      record.name !== APP_CHAT_COMPACT_PARTICIPANT_TOOL
+      record.name !== APP_CHAT_COMPACT_PARTICIPANT_TOOL &&
+      record.name !== APP_CHAT_ANSWER_APPROVAL_TOOL &&
+      record.name !== APP_CHAT_STOP_PARTICIPANT_TOOL
     ) {
       throw new Error(`Unknown app tool: ${String(record.name ?? "")}.`);
     }
@@ -210,6 +212,18 @@ export class ToolCalls {
         throw new Error("Compacting another member is not available.");
       }
       return toolTextResult(await this.mcp.toolHandlers.chatCompactParticipantHandler(actor, record.arguments));
+    }
+    if (record.name === APP_CHAT_ANSWER_APPROVAL_TOOL || record.name === APP_CHAT_STOP_PARTICIPANT_TOOL) {
+      if (!hasChatAppToolCapability(actor.capabilities, "participants.control")) {
+        throw new Error("Only the chat's main session answers members' approval cards and stops members.");
+      }
+      const handler = record.name === APP_CHAT_ANSWER_APPROVAL_TOOL
+        ? this.mcp.toolHandlers.chatAnswerApprovalHandler
+        : this.mcp.toolHandlers.chatStopParticipantHandler;
+      if (!handler) {
+        throw new Error(record.name === APP_CHAT_ANSWER_APPROVAL_TOOL ? "Answering members' cards is not available." : "Stopping a member is not available.");
+      }
+      return toolTextResult(await handler(actor, record.arguments));
     }
     if (record.name === APP_CHAT_REQUEST_PARTICIPANTS_TOOL) {
       if (!hasChatAppToolCapability(actor.capabilities, "participants.request")) {

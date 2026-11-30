@@ -213,7 +213,9 @@ test("Claude's background-work execution model is said once, in its session's in
     "deliver now comes before writing into a live session (the User, 2026-11-30)");
   assert.ok(main.indexOf("deliver: \"now\"") < main.indexOf("ListAgents"));
   assert.doesNotMatch(main, /a request would only queue/);
-  assert.match(main, /Any other member the tool cannot reach has no such session: ask User to press Stop/);
+  // The main session stops members itself, never through User's Stop (the User, 2026-11-30).
+  assert.match(main, /To stop any member, local or on a cloud machine, use `app_chat_stop_participant` \(again with `force: true` when it did not stop\), never User's Stop/);
+  assert.doesNotMatch(main, /ask User to press Stop/);
   assert.doesNotMatch(claude.prompt, /Claude Code execution model/, "a resumed message is User's text");
   // A session told its instructions again gets them with the model once.
   assert.equal((parts("claude-code", true).prompt.match(/Claude Code execution model in AccordAgents Chat/g) ?? []).length, 1);

@@ -1,6 +1,6 @@
 import type {
   AppArtifactToolHandler, AppChatAttachmentExportHandler, AppChatAttachmentListHandler, AppChatAttachmentReadHandler,
-  AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
+  AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
   AppMemoryToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
@@ -122,6 +122,14 @@ export class AppMcpService {
 
   setChatCompactParticipantHandler(handler: AppChatCompactParticipantHandler): void {
     this.modules.toolHandlers.setChatCompactParticipantHandler(handler);
+  }
+
+  setChatAnswerApprovalHandler(handler: AppChatMemberControlHandler): void {
+    this.modules.toolHandlers.setChatAnswerApprovalHandler(handler);
+  }
+
+  setChatStopParticipantHandler(handler: AppChatMemberControlHandler): void {
+    this.modules.toolHandlers.setChatStopParticipantHandler(handler);
   }
 
   setArtifactToolHandler(handler: AppArtifactToolHandler): void {

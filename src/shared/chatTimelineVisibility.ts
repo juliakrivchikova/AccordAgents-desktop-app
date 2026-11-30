@@ -37,6 +37,11 @@ export function isChatMessageHiddenFromTimeline(
   if (message.metadata?.importNotice) {
     return false;
   }
+  // And the line the main session's Stop of a member leaves (it stopped or
+  // killed it): the User sees what was done to her member.
+  if (message.metadata?.memberStop) {
+    return false;
+  }
   // And the line a closed Accord leaves where the User closed it.
   if (accordClosedLaunchId(message)) {
     return false;
