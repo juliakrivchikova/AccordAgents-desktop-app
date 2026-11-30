@@ -268,3 +268,27 @@ test("a switch that takes effect drops the old download and any When they finish
   assert.equal(harness.quits(), 1, "the new channel's release goes through the prompt");
   assert.equal(harness.prompts(), 1);
 });
+
+test("a restart held by a machine install goes ahead within moments of it ending, also after a switch was undone", async () => {
+  let installing = true;
+  let quits = 0;
+  const gate = createUpdateRestartGate({
+    isBusy: async () => installing,
+    membersWorking: async () => false,
+    nonMemberWork: () => installing,
+    onActivitySettled: () => () => undefined,
+    prompt: async () => "later",
+    quitAndInstall: () => { quits += 1; },
+    log: () => undefined,
+    recheckIntervalMs: 60_000,
+    installWatchMs: 10
+  });
+  gate.onDownloaded(v1);
+  await tick();
+  assert.equal(await gate.requestRestart(), "waiting-for-members");
+  gate.suspend();
+  gate.resume();
+  installing = false;
+  await tick(50);
+  assert.equal(quits, 1, "no activity event needed");
+});

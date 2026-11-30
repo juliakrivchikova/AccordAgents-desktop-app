@@ -83,6 +83,7 @@ export interface UpdateRestartGateOptions {
   /** Safety net while an update waits: a machine turn started from the phone
    *  ends without an event this desktop subscribes to. */
   recheckIntervalMs?: number;
+  installWatchMs?: number;
 }
 
 /** The answer to "Members are working. Restarting stops them." */
@@ -172,7 +173,19 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
   };
 
   const watch = (): void => {
-    if (unsubscribe || disposed) return;
+    if (disposed) return;
+    // A machine install ends without an event; looking at it greets no
+    // machine, so a restart it holds is let through within seconds.
+    if (!installWatch && nonMemberWorkNow()) {
+      installWatch = setInterval(() => {
+        if (nonMemberWorkNow()) return;
+        if (installWatch) clearInterval(installWatch);
+        installWatch = undefined;
+        void attempt();
+      }, options.installWatchMs ?? INSTALL_WATCH_MS);
+      installWatch.unref?.();
+    }
+    if (unsubscribe) return;
     unsubscribe = options.onActivitySettled(() => { void attempt(); });
     timer = setInterval(() => { void attempt(); }, options.recheckIntervalMs ?? ACTIVITY_RECHECK_MS);
     timer.unref?.();
@@ -239,15 +252,6 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     restartWhenIdle = true;
     options.log("app-update-restart-when-idle", { releaseName: downloaded?.releaseName ?? "", reason });
     watch();
-    if (reason === "machine-install" && !installWatch) {
-      installWatch = setInterval(() => {
-        if (nonMemberWorkNow()) return;
-        if (installWatch) clearInterval(installWatch);
-        installWatch = undefined;
-        void attempt();
-      }, INSTALL_WATCH_MS);
-      installWatch.unref?.();
-    }
     return "waiting-for-members";
   };
 
@@ -534,6 +538,9 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
     });
   };
   const sameFeed = (a: ReturnType<typeof updateFeedFor>, b: ReturnType<typeof updateFeedFor>): boolean => a.repo === b.repo && a.feedVersion === b.feedVersion;
+  /** The current feed's download that landed while a switch away from it
+   *  waited: offered after all if the switch is undone. */
+  let rejectedDuringSwitch: UpdateRestartInfo | undefined;
   const applyFeed = (): void => {
     const current = feed();
     nativeUpdater.setFeedURL({ url: updateFeedUrl(current.repo, current.feedVersion, process.platform, process.arch, windowsStore, host), headers, serverType: "default" });
@@ -592,10 +599,12 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
       // Its channel unknown while a switch waits: not offered either.
       if (from ? from.toLowerCase() !== wantedFeed().repo.toLowerCase() : switching) {
         log("app-update-downloaded-other-channel", { releaseName: releaseName ?? null, repo: from ?? null });
+        rejectedDuringSwitch = { releaseName, releaseNotes, updateURL };
         keeper?.failed("other channel");
         return;
       }
       const release = { releaseName, releaseNotes, updateURL };
+      rejectedDuringSwitch = undefined;
       keeper?.downloaded(release);
       gate.onDownloaded(release);
     });
@@ -640,9 +649,16 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
           returnToStable = !betaUpdates && isPrerelease(app.getVersion());
           if (sameFeed(before, feed())) {
             // Switched back before the switch took effect: all as it was.
+            const late = rejectedDuringSwitch;
+            rejectedDuringSwitch = undefined;
             gate.resume();
+            if (late && releaseRepo(late.updateURL)?.toLowerCase() === feed().repo.toLowerCase()) {
+              keeper?.downloaded(late);
+              gate.onDownloaded(late);
+            }
             return false;
           }
+          rejectedDuringSwitch = undefined;
           applyFeed();
           gate.forget();
           return true;
