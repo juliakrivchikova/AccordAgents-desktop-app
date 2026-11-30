@@ -183,8 +183,10 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
     as hers does, with `answeredBy`; the server takes it only from the device
     the main session runs on, as itself, and only for such a card
     (`src/hub/hubOps/cards.ts`); the first answer counts. The used card says
-    "… by @main" on the desktop, and the phone's card says it while the
-    answer is being applied (the phone keeps no used approval cards).
+    "… by the main session" on the desktop (a Claude Code permission it
+    answered keeps that line, where one she answered leaves none), and the
+    phone's card says it while the answer is being applied (the phone keeps
+    no used approval cards).
     When and what it approves is between the User and it: the app adds no
     rule. The app's own cards (rights, members, scheduled tasks, sign-ins)
     stay the User's.

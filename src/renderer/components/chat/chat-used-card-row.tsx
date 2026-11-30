@@ -43,7 +43,8 @@ export function ChatUsedApprovalLine(props: {
   // Answered by the chat's main session, not by her (app_chat_answer_approval),
   // or declined so a request of its could be taken at once.
   const by = props.approval.answeredBy;
-  const ended = by ? `${props.ended} by @${by.handle}${by.forRequestMessageId ? " for its request" : ""}` : props.ended;
+  // "the main session", not its handle, which the sessions view leaves out.
+  const ended = by ? `${props.ended} by the main session${by.forRequestMessageId ? " for its request" : ""}` : props.ended;
   const outcome = `${requester ? `${requester} · ` : ""}${appText(ended)}${when ? ` ${when}` : ""}`;
   const Icon = props.icon;
   return (

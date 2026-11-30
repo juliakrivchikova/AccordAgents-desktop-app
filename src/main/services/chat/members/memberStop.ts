@@ -237,11 +237,13 @@ export class MemberStop {
   private async writeLine(conversationId: string, note: ChatMemberStopNote, still: string[]): Promise<void> {
     const conversation = await this.chat.store.requireChat(conversationId).catch(() => undefined);
     if (!conversation) return;
+    // "The main session", not its handle: the sessions view names the main
+    // session by nothing, and this line must say who did it in either view.
     const text = note.outcome === "killed"
-      ? `@${note.byHandle} killed @${note.handle}: its processes were ended.`
+      ? `The main session killed @${note.handle}: its processes were ended.`
       : note.outcome === "stopped"
-        ? `@${note.byHandle} stopped @${note.handle}.`
-        : `@${note.byHandle} asked @${note.handle} to stop; it still runs: ${still.join("; ")}.`;
+        ? `The main session stopped @${note.handle}.`
+        : `The main session asked @${note.handle} to stop; it still runs: ${still.join("; ")}.`;
     await this.chat.store.withChatMutation(conversation, async () => {
       conversation.messages.push(createChatMessage("system", note.reason ? `${text} ${note.reason}` : text, undefined, { memberStop: note }));
       conversation.updatedAt = new Date().toISOString();

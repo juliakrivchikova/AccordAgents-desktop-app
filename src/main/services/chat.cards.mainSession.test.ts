@@ -194,7 +194,7 @@ test("the main session stops a member: its runs end, the chat shows it on every 
 
   const lines = (await h.desktopStorage.getConversation("main-e"))!.messages.filter((message) => message.metadata?.memberStop);
   assert.deepEqual(lines.map((message) => message.content), [
-    "@main stopped @taylor. It went the wrong way.", "@main killed @taylor: its processes were ended.", "@main stopped @taylor."
+    "The main session stopped @taylor. It went the wrong way.", "The main session killed @taylor: its processes were ended.", "The main session stopped @taylor."
   ]);
   assert.equal(lines.every((message) => !isChatMessageHiddenFromTimeline(message)), true, "shown in the chat, on the desktop and the phone");
   assert.equal((await h.desktopChat.memberControlFromTool("stop", mainActor("main-e"), { target: "main" })).status, "rejected", "not itself");
