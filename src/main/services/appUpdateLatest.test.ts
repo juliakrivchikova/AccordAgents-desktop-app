@@ -51,14 +51,18 @@ test("the feed asked with the downloaded version says whether anything is newer,
   }), 20));
 });
 
-test("Beta updates off on a beta asks the stable feed from below every release; Windows always follows stable", () => {
-  assert.deepEqual(updateFeedFor({ betaUpdates: true, runningVersion: "1.11.14", platform: "darwin" }),
+test("turning Beta updates off on a beta asks the stable feed from below every release; nothing else moves anyone back", () => {
+  assert.deepEqual(updateFeedFor({ betaUpdates: true, returnToStable: false, runningVersion: "1.11.14", platform: "darwin" }),
     { repo: BETA_UPDATE_REPO, feedVersion: "1.11.14", downgradeAllowed: false });
-  assert.deepEqual(updateFeedFor({ betaUpdates: false, runningVersion: "1.11.15-beta.3", platform: "darwin" }),
+  assert.deepEqual(updateFeedFor({ betaUpdates: false, returnToStable: true, runningVersion: "1.11.15-beta.3", platform: "darwin" }),
     { repo: STABLE_UPDATE_REPO, feedVersion: BELOW_EVERY_RELEASE, downgradeAllowed: true });
-  assert.deepEqual(updateFeedFor({ betaUpdates: false, runningVersion: "1.11.14", platform: "darwin" }),
+  // A beta installed by hand with the switch never touched (or settings that
+  // could not be read) stays where it is.
+  assert.deepEqual(updateFeedFor({ betaUpdates: false, returnToStable: false, runningVersion: "1.11.15-beta.3", platform: "darwin" }),
+    { repo: STABLE_UPDATE_REPO, feedVersion: "1.11.15-beta.3", downgradeAllowed: false });
+  assert.deepEqual(updateFeedFor({ betaUpdates: false, returnToStable: true, runningVersion: "1.11.14", platform: "darwin" }),
     { repo: STABLE_UPDATE_REPO, feedVersion: "1.11.14", downgradeAllowed: false });
-  assert.deepEqual(updateFeedFor({ betaUpdates: true, runningVersion: "1.11.14", platform: "win32" }),
+  assert.deepEqual(updateFeedFor({ betaUpdates: true, returnToStable: false, runningVersion: "1.11.14", platform: "win32" }),
     { repo: STABLE_UPDATE_REPO, feedVersion: "1.11.14", downgradeAllowed: false });
 });
 
@@ -184,24 +188,50 @@ test("a newer download that fails or never ends does not hold the restart", asyn
   }
 });
 
+test("a slow download is not taken for a lost check: no second check is started under it", async () => {
+  const log: string[] = [];
+  let checks = 0;
+  const keeper = createLatestUpdateKeeper({
+    check: () => { checks += 1; },
+    newerThan: async () => undefined,
+    intervalMs: 10,
+    checkStaleMs: 20,
+    downloadStaleMs: 10_000,
+    log: (event) => { log.push(event); }
+  });
+  try {
+    keeper.available();
+    await wait(80);
+    assert.equal(checks, 1, "the download is still running: no overlapping check");
+    assert.ok(!log.includes("app-update-check-stale"));
+  } finally {
+    keeper.dispose();
+  }
+});
+
 test("a channel change waits for the running check, then forgets the download and checks the new feed at once", async () => {
   const harness = makeKeeper(async () => undefined);
   try {
     harness.keeper.downloaded(beta2);
     const order: string[] = [];
-    const switching = harness.keeper.startOver(() => { order.push("switch"); });
+    const switching = harness.keeper.startOver(() => { order.push("switch"); return true; });
     await switching;
     assert.deepEqual(order, ["switch"]);
     assert.equal(harness.keeper.status().downloadedVersion, undefined);
     assert.ok(harness.log.includes("app-update-check-native"));
     // A check now runs: the next change waits for it.
     let switched = false;
-    const next = harness.keeper.startOver(() => { switched = true; });
+    const next = harness.keeper.startOver(() => { switched = true; return true; });
     await wait(10);
     assert.equal(switched, false, "the old feed's answer comes first");
     harness.keeper.notAvailable();
     await next;
     assert.equal(switched, true);
+    // A switch that leaves the feed as it was (Windows) changes nothing.
+    harness.keeper.notAvailable();
+    harness.keeper.downloaded(beta3);
+    await harness.keeper.startOver(() => false);
+    assert.equal(harness.keeper.status().downloadedVersion, "1.11.15-beta.3");
   } finally {
     harness.keeper.dispose();
   }

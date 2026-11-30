@@ -160,13 +160,18 @@ export interface LatestUpdateKeeperOptions {
    *  there. */
   downloadTimeoutMs?: number;
   /** A native check that has said nothing for this long counts as ended:
-   *  one lost event must not stop every later check. */
+   *  one lost event must not stop every later check. A check that has found
+   *  a release and is downloading it gets downloadStaleMs instead: a second
+   *  check under a slow download is refused by Squirrel, and that refusal
+   *  would read as the end of the download. */
   checkStaleMs?: number;
+  downloadStaleMs?: number;
   onStatus?: (status: LatestUpdateStatus) => void;
 }
 
 export interface LatestUpdateKeeper {
   /** The native updater's events. */
+  available: () => void;
   downloaded: (release: DownloadedRelease) => void;
   notAvailable: () => void;
   failed: (message: string) => void;
@@ -176,15 +181,17 @@ export interface LatestUpdateKeeper {
   ensureLatest: () => Promise<void>;
   /** The update channel changed: what is downloaded came from the other
    *  feed and is no longer wanted. Waits for a running native check to end
-   *  (its answer belongs to the old feed), calls `switchFeed`, forgets the
-   *  download and checks the new feed at once. Calls are taken in order. */
-  startOver: (switchFeed: () => void) => Promise<void>;
+   *  (its answer belongs to the old feed), calls `switchFeed` and, when it
+   *  pointed the updater elsewhere, forgets the download and checks the new
+   *  feed at once. Calls are taken in order. */
+  startOver: (switchFeed: () => boolean) => Promise<void>;
   status: () => LatestUpdateStatus;
   dispose: () => void;
 }
 
 export const LATEST_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const NATIVE_CHECK_STALE_MS = 30 * 60_000;
+export const NATIVE_DOWNLOAD_STALE_MS = 6 * 60 * 60_000;
 
 export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): LatestUpdateKeeper {
   let downloadedVersion: string | undefined;
@@ -193,6 +200,8 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
   let versionUnknownLogged = false;
   /** When the native check now running was asked for. */
   let nativeCheckSince: number | undefined;
+  /** The running check found a release and is downloading it. */
+  let nativeDownloading = false;
   /** How the last native check ended. */
   let lastOutcome: "downloaded" | "not-available" | "failed" | undefined;
   const settleWaiters = new Set<() => void>();
@@ -209,20 +218,24 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
 
   const nativeCheckRunning = (): boolean => {
     if (nativeCheckSince === undefined) return false;
-    if (Date.now() - nativeCheckSince < (options.checkStaleMs ?? NATIVE_CHECK_STALE_MS)) return true;
-    options.log("app-update-check-stale", { afterMs: Date.now() - nativeCheckSince });
+    const staleMs = nativeDownloading ? (options.downloadStaleMs ?? NATIVE_DOWNLOAD_STALE_MS) : (options.checkStaleMs ?? NATIVE_CHECK_STALE_MS);
+    if (Date.now() - nativeCheckSince < staleMs) return true;
+    options.log("app-update-check-stale", { afterMs: Date.now() - nativeCheckSince, downloading: nativeDownloading });
     nativeCheckSince = undefined;
+    nativeDownloading = false;
     return false;
   };
 
   const settled = (outcome: "downloaded" | "not-available" | "failed"): void => {
     lastOutcome = outcome;
     nativeCheckSince = undefined;
+    nativeDownloading = false;
     for (const waiter of [...settleWaiters]) waiter();
   };
 
   const nativeCheck = (reason: string, payload: Record<string, unknown> = {}): void => {
     nativeCheckSince = Date.now();
+    nativeDownloading = false;
     options.log("app-update-check-native", { reason, ...payload });
     try {
       options.check();
@@ -290,6 +303,12 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
   timer.unref?.();
 
   return {
+    available: () => {
+      // A download from a check this keeper did not ask for (none should
+      // exist) is waited for all the same.
+      nativeCheckSince ??= Date.now();
+      nativeDownloading = true;
+    },
     downloaded: (release) => {
       const version = releaseVersion(release);
       if (!version && !versionUnknownLogged) {
@@ -351,8 +370,7 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
         if (!(await waitForNativeCheck(options.downloadTimeoutMs ?? LATEST_DOWNLOAD_TIMEOUT_MS))) {
           options.log("app-update-latest-timeout", { stage: "channel-change" });
         }
-        if (disposed) return;
-        switchFeed();
+        if (disposed || !switchFeed()) return;
         downloadedVersion = undefined;
         hasDownload = false;
         emit();

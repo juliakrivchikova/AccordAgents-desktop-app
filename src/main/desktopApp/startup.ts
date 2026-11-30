@@ -75,10 +75,12 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       return { ...(version ? { version } : {}), preparing: updater?.keeper.status().preparing ?? false };
     };
     const sendUpdateState = (): void => { sendToMainWindow(desktopApp, "app-update:state", updateState()); };
+    const membersWorking = async (): Promise<boolean> => desktopApp.chatService.liveRunIds().length > 0
+      || (await desktopApp.machineLinkService?.anyMachineBusy().catch(() => true)) === true;
     const updateRestartGate = createUpdateRestartGate({
-      isBusy: async () => desktopApp.chatService.liveRunIds().length > 0
-        || desktopApp.machineInstallerService.hasActiveOperations()
-        || (await desktopApp.machineLinkService?.anyMachineBusy().catch(() => true)) === true,
+      isBusy: async () => desktopApp.machineInstallerService.hasActiveOperations() || await membersWorking(),
+      membersWorking,
+      nonMemberWork: () => desktopApp.machineInstallerService.hasActiveOperations(),
       onActivitySettled: (listener) => {
         const offRun = desktopApp.chatService.onParticipantRunSettled(() => listener());
         const offHello = desktopApp.machineLinkService?.onHello(() => listener());

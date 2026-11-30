@@ -20,7 +20,7 @@ This folder is the UI kit: domain-agnostic components built on shadcn and Radix 
 
 - Colors: `bg-ui-*`, `text-ui-*`, `border-ui-*`, or `var(--ui-*)` in CSS. No hex, `rgb()` or `hsl()` in features; `make lint-colors` enforces it.
 - Text: `text-ui-11/12/13/14/16/20`. Body and controls are 13, chat text and the composer 14, view titles 16, a screen's one heading 20. Weights 400, 500 for labels and buttons, 600 for headings.
-- Radii: `rounded-ui-8` for every control, row, list item, menu item, icon button, option and card; `rounded-ui-12` for overlays (popover, context menu, select content, dialog) and the composer; `rounded-ui-6` only for a segmented tab inside an 8px track. Small marks (code, kbd, avatars) keep their own.
+- Radii: `rounded-ui-8` for every control, row, list item, menu item, icon button, option and card; `rounded-ui-12` for overlays (popover, context menu, select content, dialog) and the composer; `rounded-ui-6` only for a segmented tab inside an 8px track. Small marks (code, kbd, avatars) keep their own. One exception (the User, 2026-11-30): the sidebar's Update button is a filled circle in the primary color, as in Claude's desktop app (`IconButton` `tone="primary"`).
 - Motion: `duration-120 ease-ui-out` for hover and press. No decorative entrance animations. The global reduced-motion rule stays in force.
 
 ## Sizes

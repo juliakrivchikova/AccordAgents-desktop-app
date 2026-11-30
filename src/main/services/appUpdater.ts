@@ -1,4 +1,7 @@
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { app, autoUpdater, BrowserWindow, dialog, net } from "electron";
+import { userDataPath } from "../platform";
 import {
   createLatestUpdateKeeper, isPrerelease, queryNewerRelease, updateCheckIntervalMs,
   type FeedFetch, type LatestUpdateKeeper, type LatestUpdateStatus
@@ -63,6 +66,13 @@ export interface UpdateRestartGateOptions {
   /** The Update button found members working: asks whether to stop them now
    *  or restart once they finish. Without it the restart waits for them. */
   askMembersWorking?: () => Promise<MembersWorkingAnswer>;
+  /** Whether members are working: the part of isBusy that "Restart now"
+   *  may stop. Defaults to isBusy. */
+  membersWorking?: () => Promise<boolean>;
+  /** Work that "Restart now" never stops (a machine being installed or
+   *  upgraded, which a quit would leave half done): the restart waits for
+   *  it. */
+  nonMemberWork?: () => boolean;
   /** Something the Update button shows changed. */
   onStateChanged?: () => void;
   quitAndInstall: () => void;
@@ -126,6 +136,8 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
   let checking = false;
   /** "When they finish": restart, unasked, once nothing runs. */
   let restartWhenIdle = false;
+  /** ...or, after "Restart now", once only the members are left. */
+  let idleMeansNoNonMemberWork = false;
   let deferredLogged = false;
   let unansweredLogged = false;
   let unsubscribe: (() => void) | undefined;
@@ -175,6 +187,24 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     }
   };
 
+  const membersNow = async (): Promise<boolean> => {
+    if (!options.membersWorking) return busyNow();
+    try {
+      return await options.membersWorking();
+    } catch (error) {
+      options.log("app-update-busy-check-error", { error: errorText(error) });
+      return true;
+    }
+  };
+
+  const nonMemberWorkNow = (): boolean => {
+    try {
+      return options.nonMemberWork?.() ?? false;
+    } catch {
+      return true;
+    }
+  };
+
   const askMembers = async (): Promise<MembersWorkingAnswer> => {
     if (!options.askMembersWorking) return "when-finished";
     try {
@@ -187,9 +217,12 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     }
   };
 
-  const waitForMembers = (): UpdateRestartRequestOutcome => {
+  /** Restart, unasked, once nothing runs; after "Restart now", once only
+   *  the members are left. */
+  const waitForMembers = (stopMembers = false): UpdateRestartRequestOutcome => {
     restartWhenIdle = true;
-    options.log("app-update-restart-when-idle", { releaseName: downloaded?.releaseName ?? "" });
+    idleMeansNoNonMemberWork = stopMembers;
+    options.log("app-update-restart-when-idle", { releaseName: downloaded?.releaseName ?? "", stopMembers });
     watch();
     return "waiting-for-members";
   };
@@ -224,12 +257,17 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
       }
     }
     // A member may have started while the questions were open or the newer
-    // release downloaded.
-    if (!stopMembers && await busyNow()) {
+    // release downloaded. "Restart now" stops members, never a machine
+    // being installed: that is waited for.
+    if (stopMembers) {
+      if (nonMemberWorkNow()) return waitForMembers(true);
+    } else if (await busyNow()) {
       if (source === "button") {
+        if (!(await membersNow())) return waitForMembers(false);
         const answer = await askMembers();
         if (answer === "unanswered") return "unanswered";
-        if (answer === "when-finished") return waitForMembers();
+        if (answer === "when-finished") return waitForMembers(false);
+        if (nonMemberWorkNow()) return waitForMembers(true);
       } else {
         options.log("app-update-restart-deferred", { releaseName: downloaded?.releaseName ?? "" });
         deferredLogged = false;
@@ -242,6 +280,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     options.log("app-update-restarting", { releaseName: downloaded.releaseName ?? "", source });
     pending = undefined;
     restartWhenIdle = false;
+    idleMeansNoNonMemberWork = false;
     stopWatching();
     options.quitAndInstall();
     return "restarting";
@@ -250,10 +289,15 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
   const runFlow = async (flow: () => Promise<UpdateRestartRequestOutcome>): Promise<UpdateRestartRequestOutcome> => {
     busyFlow = true;
     options.onStateChanged?.();
+    let outcome: UpdateRestartRequestOutcome = "unanswered";
     try {
-      return await flow();
+      outcome = await flow();
+      return outcome;
     } finally {
       busyFlow = false;
+      // A newer release that downloaded while the flow ran, and was not
+      // asked about, is asked about at the next quiet moment.
+      if (pending && outcome !== "restarting") watch();
       options.onStateChanged?.();
     }
   };
@@ -270,7 +314,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     checking = true;
     let busy = true;
     try {
-      busy = await busyNow();
+      busy = whenIdle && idleMeansNoNonMemberWork ? nonMemberWorkNow() : await busyNow();
     } finally {
       checking = false;
     }
@@ -286,7 +330,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     }
     stopWatching();
     if (restartWhenIdle && downloaded) {
-      await runFlow(() => restart("when-finished", false));
+      await runFlow(() => restart("when-finished", idleMeansNoNonMemberWork));
       return;
     }
     const info = pending!;
@@ -331,10 +375,10 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
       options.log("app-update-button", { releaseName: downloaded.releaseName ?? "" });
       return runFlow(async () => {
         let stopMembers = false;
-        if (await busyNow()) {
+        if (await membersNow()) {
           const answer = await askMembers();
           if (answer === "unanswered") return "unanswered";
-          if (answer === "when-finished") return waitForMembers();
+          if (answer === "when-finished") return waitForMembers(false);
           stopMembers = true;
         }
         return restart("button", stopMembers);
@@ -344,6 +388,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
       pending = undefined;
       downloaded = undefined;
       restartWhenIdle = false;
+      idleMeansNoNonMemberWork = false;
       stopWatching();
       options.onStateChanged?.();
     },
@@ -364,15 +409,17 @@ export const BELOW_EVERY_RELEASE = "0.0.0";
 
 /**
  * The feed the native updater asks: the chosen channel's, for the running
- * version. A beta app with beta updates turned off asks the stable feed from
- * below every release, so the newest stable installs even when it is older
- * than the running beta (the User, 2026-11-30: turning beta off goes back to
- * stable). Windows has no beta channel.
+ * version. A beta app whose User turned Beta updates off asks the stable feed
+ * from below every release, so the newest stable installs even when it is
+ * older than the running beta (the User, 2026-11-30: turning beta off goes
+ * back to stable). Only her own switch does that (returnToStable): a beta
+ * installed by hand with the switch never touched, or settings that could not
+ * be read, never move anyone back. Windows has no beta channel.
  */
-export function updateFeedFor(options: { betaUpdates: boolean; runningVersion: string; platform: NodeJS.Platform }): { repo: string; feedVersion: string; downgradeAllowed: boolean } {
+export function updateFeedFor(options: { betaUpdates: boolean; returnToStable: boolean; runningVersion: string; platform: NodeJS.Platform }): { repo: string; feedVersion: string; downgradeAllowed: boolean } {
   const repo = resolveUpdateRepo(options.betaUpdates, options.platform);
   const onBeta = isPrerelease(options.runningVersion);
-  const downgradeAllowed = repo === STABLE_UPDATE_REPO && onBeta && options.platform !== "win32";
+  const downgradeAllowed = repo === STABLE_UPDATE_REPO && options.returnToStable && onBeta && options.platform !== "win32";
   return { repo, feedVersion: downgradeAllowed ? BELOW_EVERY_RELEASE : options.runningVersion, downgradeAllowed };
 }
 
@@ -410,8 +457,13 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
   const log = (event: string, payload: Record<string, unknown>): void => { void debugLogs.write(event, payload); };
   const headers = { "User-Agent": `AccordAgents/${app.getVersion()} (${process.platform}: ${process.arch})` };
   const windowsStore = Boolean(process.windowsStore);
+  // The channel the native updater is pointed at; a switch waits for the
+  // running check, so this changes only together with that feed.
   let betaUpdates = options.betaUpdates;
-  const feed = (): ReturnType<typeof updateFeedFor> => updateFeedFor({ betaUpdates, runningVersion: app.getVersion(), platform: process.platform });
+  let returnToStable = readReturnToStable(app.getVersion(), (event, payload) => { void debugLogs.write(event, payload); });
+  /** The last switch asked for, applied in order. */
+  let requestedBetaUpdates = betaUpdates;
+  const feed = (): ReturnType<typeof updateFeedFor> => updateFeedFor({ betaUpdates, returnToStable, runningVersion: app.getVersion(), platform: process.platform });
   const applyFeed = (): void => {
     const current = feed();
     nativeUpdater.setFeedURL({ url: updateFeedUrl(current.repo, current.feedVersion, process.platform, process.arch, windowsStore, host), headers, serverType: "default" });
@@ -441,7 +493,10 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
     // does not keep; an update that never offers itself or never installs is
     // otherwise invisible. Registered before the first check.
     autoUpdater.on("checking-for-update", () => { void debugLogs.write("app-update-checking", {}); });
-    autoUpdater.on("update-available", () => { void debugLogs.write("app-update-available", {}); });
+    autoUpdater.on("update-available", () => {
+      void debugLogs.write("app-update-available", {});
+      keeper?.available();
+    });
     autoUpdater.on("update-not-available", () => {
       void debugLogs.write("app-update-not-available", {});
       keeper?.notAvailable();
@@ -480,18 +535,26 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
     return {
       keeper: started,
       setBetaUpdates: async (enabled) => {
-        if (enabled === betaUpdates) return;
-        const before = feed();
-        betaUpdates = enabled;
-        const after = feed();
-        log("app-update-channel-changed", { betaUpdates: enabled, repo: after.repo, feedVersion: after.feedVersion });
-        // Windows follows the stable feed either way.
-        if (before.repo === after.repo && before.feedVersion === after.feedVersion) return;
+        if (enabled === requestedBetaUpdates) return;
+        requestedBetaUpdates = enabled;
+        // Her switch, kept across a restart: off on a beta goes back to
+        // stable even if the app quits before the stable one downloads.
+        writeReturnToStable(!enabled && isPrerelease(app.getVersion()), log);
+        log("app-update-channel-changed", { betaUpdates: enabled });
         await started.startOver(() => {
+          const before = feed();
+          betaUpdates = enabled;
+          returnToStable = !enabled && isPrerelease(app.getVersion());
+          const after = feed();
+          // Windows follows the stable feed either way.
+          if (before.repo === after.repo && before.feedVersion === after.feedVersion) return false;
           applyFeed();
           // What the other feed downloaded is not wanted any more; the new
-          // feed's release is offered once it is downloaded.
+          // feed's release is offered once it is downloaded. On macOS the
+          // new feed's first check also removes the old download from disk,
+          // before it asks the network, so it does not install on quit.
           gate.forget();
+          return true;
         });
       }
     };
@@ -500,6 +563,29 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
       error: error instanceof Error ? error.message : String(error)
     });
     return undefined;
+  }
+}
+
+/** Kept next to settings.json while the User's switch has sent this beta
+ *  back to stable; removed once a stable runs or she turns beta on. */
+const RETURN_TO_STABLE_FILE = "update-return-to-stable";
+
+function readReturnToStable(runningVersion: string, log: (event: string, payload: Record<string, unknown>) => void): boolean {
+  const file = path.join(userDataPath(), RETURN_TO_STABLE_FILE);
+  if (!isPrerelease(runningVersion)) {
+    if (existsSync(file)) writeReturnToStable(false, log);
+    return false;
+  }
+  return existsSync(file);
+}
+
+function writeReturnToStable(on: boolean, log: (event: string, payload: Record<string, unknown>) => void): void {
+  const file = path.join(userDataPath(), RETURN_TO_STABLE_FILE);
+  try {
+    if (on) writeFileSync(file, `${new Date().toISOString()}\n`);
+    else rmSync(file, { force: true });
+  } catch (error) {
+    log("app-update-return-to-stable-error", { on, error: error instanceof Error ? error.message : String(error) });
   }
 }
 
