@@ -367,7 +367,9 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
     },
     startOver: (switchFeed) => {
       const run = async (): Promise<void> => {
-        if (!(await waitForNativeCheck(options.downloadTimeoutMs ?? LATEST_DOWNLOAD_TIMEOUT_MS))) {
+        // As long as a live download may take: switching under it would let
+        // the old feed's release land after the new feed's check.
+        if (!(await waitForNativeCheck(options.downloadStaleMs ?? NATIVE_DOWNLOAD_STALE_MS))) {
           options.log("app-update-latest-timeout", { stage: "channel-change" });
         }
         if (disposed || !switchFeed()) return;
