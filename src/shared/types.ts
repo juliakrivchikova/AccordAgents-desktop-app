@@ -45,3 +45,4 @@ export type {
   CreateMobilePairingResult,
   MobileControlSettings
 } from "./mobilePairing";
+export * from "./types/windowCrash";

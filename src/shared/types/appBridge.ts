@@ -111,6 +111,9 @@ export interface AppBridge {
   /** Whether this window was opened with reports running, so the renderer
    *  starts its half of the SDK only then. */
   readonly crashReportsActive: boolean;
+  /** Which screen the window shows (windowScreenName), for a crash report;
+   *  sent only while reports are on. */
+  reportWindowScreen(screen: string): void;
   setCliAgentRunTimeoutMs(timeoutMs: number): Promise<AppSettings>;
   setChatParticipantRequestMaxDepth(maxDepth: number): Promise<AppSettings>;
   setChatParticipantRequestPromptMaxChars(maxChars: number): Promise<AppSettings>;

@@ -5,6 +5,14 @@ import { CRASH_REPORT_EXCLUDED_INTEGRATIONS, scrubCrashReportBreadcrumb, scrubCr
 import { crashReportReleaseName, type UsageSignalAttributes } from "../../shared/usageSignals";
 import { discardCrashReportData } from "./crashReportPreferences";
 import { outgoingEnvelopeIntegration } from "./crashReportEnvelope";
+import { windowCrashWatch } from "./windowCrashWatch";
+import {
+  REPORTED_WINDOW_EXITS,
+  isReportedWindowExit,
+  isSdkWindowExitReport,
+  windowExitLevel,
+  windowExitMessage
+} from "../../shared/windowCrashDetails";
 
 // The project's ingest key. A DSN only allows sending events to this project,
 // so it ships inside the app like every client-side Sentry key.
@@ -23,6 +31,7 @@ let active = false;
 // Loaded only when reports are on, so a launch with them off pays nothing.
 let Sentry: typeof SentryMain | undefined;
 let rolloverTimer: ReturnType<typeof setInterval> | undefined;
+let windowCrashListening = false;
 
 export function crashReportEnvironment(isPackaged: boolean, version: string): string {
   if (!isPackaged) return "development";
@@ -55,6 +64,26 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
     const sdk: typeof SentryMain = require("@sentry/electron/main");
     Sentry = sdk;
     const loadMs = Date.now() - loadStarted;
+    // A window that went away is reported by the app itself, with what the
+    // window had said (windowCrashWatch.ts); the SDK's own report of it is
+    // dropped in beforeSend.
+    if (!windowCrashListening) {
+      windowCrashListening = true;
+      app.on("render-process-gone", (_event, contents, details) => {
+        if (!active || !Sentry) return;
+        const context = windowCrashWatch.recordCrash(contents, details);
+        if (!isReportedWindowExit(details.reason)) return;
+        try {
+          Sentry.captureMessage(windowExitMessage(details.reason), {
+            level: windowExitLevel(details.reason),
+            contexts: { window_crash: { ...context } },
+            tags: { window_screen: context.screen }
+          });
+        } catch {
+          // Reporting must never break the main process.
+        }
+      });
+    }
     sdk.init({
       dsn: CRASH_REPORT_DSN,
       environment: crashReportEnvironment(app.isPackaged, app.getVersion()),
@@ -86,11 +115,12 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
         // Sent when the app starts, not only when it quits, so a running
         // desktop is counted even if it is never closed.
         sdk.mainProcessSessionIntegration({ sendOnCreate: true }),
-        // Without crash dumps, a crashed window or helper is reported by its
-        // exit reason alone.
-        sdk.childProcessIntegration({ events: ["abnormal-exit", "launch-failed", "integrity-failure", "crashed", "oom"] })
+        // Without crash dumps, a crashed helper is reported by its exit
+        // reason alone; a crashed window also by its sizes, exit code, screen
+        // and hang time, in the app's own report.
+        sdk.childProcessIntegration({ events: [...REPORTED_WINDOW_EXITS] })
       ],
-      beforeSend: (event) => scrubCrashReportEvent(event, homeDir),
+      beforeSend: (event) => isSdkWindowExitReport(event) ? null : scrubCrashReportEvent(event, homeDir),
       // Usage signals are logs, so they never show among the errors; no
       // other log leaves the computer.
       enableLogs: true,
@@ -98,6 +128,7 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
       beforeBreadcrumb: (breadcrumb) => scrubCrashReportBreadcrumb(breadcrumb, homeDir)
     });
     active = true;
+    windowCrashWatch.start();
     rolloverTimer = setInterval(() => {
       if (!active || !Sentry) return;
       Sentry.endSession();
@@ -138,6 +169,7 @@ export function sendUsageSignal(name: string, attributes: UsageSignalAttributes)
  *  launch, including what the window reports, and nothing kept for later. */
 export async function stopCrashReporting(userDataDir: string): Promise<void> {
   active = false;
+  windowCrashWatch.stop();
   if (rolloverTimer) clearInterval(rolloverTimer);
   rolloverTimer = undefined;
   if (Sentry) {
