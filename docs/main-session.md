@@ -1568,8 +1568,15 @@ the phone alike, and that the member's mode then follows the CLI.
   the server with the member) and runs, asks, compacts and manages members
   no more broadly than the main session as it is at each turn
   (`participantForRun`, `requireParticipantManager`), so lowering the main
-  session lowers it; its own settings stay. Members the User added or
-  approved herself are not marked.
+  session lowers it; its own settings stay. One exception: Compact with
+  "Don't ask again in this chat" on its own compaction card lets it compact
+  without asking whatever the main session's right (`participantForRun`
+  finds her answer among the chat's approvals; the User, 2026-11-30: the card
+  of a member the main session made came back after every answer, its
+  "allow" held to the main session's "ask"). The box goes with Compact only:
+  while it is ticked, Not now cannot be given, on the computer and the phone,
+  because a lasting "no" would have no control to undo it in the chat.
+  Members the User added or approved herself are not marked.
 - Her server (`hubMachineScope.ts`) holds a machine to the same: a
   machine's own member keeps the mode and rights the server has for it,
   raised only by a permission the User granted it for the chat on its card

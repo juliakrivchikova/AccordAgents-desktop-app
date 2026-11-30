@@ -1,5 +1,6 @@
 import { cloudRunSelection } from "../../../../shared/cloudRunPreparation";
 import { memberAsItRunsNow } from "../../../../shared/forkToNewChat";
+import { APP_CHAT_REQUEST_COMPACTION_TOOL } from "../../../../shared/appMcpToolContracts";
 import { inCliOwnMode } from "../../../../shared/chatAccessModes";
 import { isMainSessionChat, MAIN_SESSION_ROLE_ID, mainSessionParticipantId } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
@@ -121,7 +122,22 @@ export function inCliOwnModeInMainSessionChat(conversation: Conversation, added:
 export function participantForRun(conversation: Conversation, participant: ChatParticipant): ChatParticipant {
   // The rule is shared (memberAsItRunsNow): the phone forks a member as it
   // runs here.
-  return memberAsItRunsNow(participant, delegatedMemberCeiling(conversation, participant)?.mainSession);
+  const run = memberAsItRunsNow(participant, delegatedMemberCeiling(conversation, participant)?.mainSession);
+  if (run === participant || !compactsByHerAnswer(conversation, participant)) return run;
+  return { ...run, permissions: { ...normalizeChatAgentPermissions(run.permissions), requestCompaction: "allow" } };
+}
+
+/** Whether the User let this member compact its context without asking on
+ *  its own card (Compact with "Don't ask again in this chat") and it still
+ *  may: that answer holds above the main session's right (the User,
+ *  2026-11-30: the card of a member the main session made came back after
+ *  every answer, its "allow" held to the main session's "ask"). A right it
+ *  only took from the main session still follows the main session's. */
+function compactsByHerAnswer(conversation: Conversation, participant: ChatParticipant): boolean {
+  const approvals = conversation.metadata.pendingAppToolApprovals;
+  return normalizeChatAgentPermissions(participant.permissions).requestCompaction === "allow" && Array.isArray(approvals) &&
+    approvals.some((approval) => approval?.toolName === APP_CHAT_REQUEST_COMPACTION_TOOL && approval.requesterParticipantId === participant.id &&
+      approval.status === "approved" && approval.approvalScope === "chat" && !approval.answeredBy);
 }
 
 /** In a chat with a main session, its handle for every other member (they
