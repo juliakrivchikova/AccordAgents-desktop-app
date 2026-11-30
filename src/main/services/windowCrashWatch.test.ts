@@ -150,9 +150,14 @@ test("with reports off nothing is read or kept, and turning them off forgets wha
   watch.report(1, { screen: "chat", heapUsedKb: 2048 });
   watch.sample();
   assert.equal(reads, 1);
+  // A window that reports while reports are off is told to stop.
+  assert.equal(fake.sent.length, 1);
   watch.stop();
-  // The window is told to stop sending.
-  assert.deepEqual(fake.sent, [WINDOW_STATE_STOP_CHANNEL]);
+  // Turning reports off tells the window to stop sending, and a reloaded
+  // page that starts over is told again.
+  assert.deepEqual(fake.sent, [WINDOW_STATE_STOP_CHANNEL, WINDOW_STATE_STOP_CHANNEL]);
+  watch.report(1, { screen: "chat" });
+  assert.equal(fake.sent.length, 3);
   assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 5 }), { screen: "unknown", exit_code: 5, window_visible: true });
 });
 

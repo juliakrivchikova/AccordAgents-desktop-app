@@ -113,4 +113,8 @@ test("the app's report of a window's exit replaces the SDK's, worded and leveled
   assert.match(sdkSource, /case 'abnormal-exit':\s*case 'killed':\s*return \{ message, level: 'warning'/);
   assert.match(sdkSource, /case 'crashed':\s*case 'oom':\s*case 'launch-failed':\s*case 'integrity-failure':\s*return \{ message, level: 'fatal'/);
   assert.deepEqual([...REPORTED_WINDOW_EXITS].sort(), ["abnormal-exit", "crashed", "integrity-failure", "launch-failed", "oom"]);
+  // With a Dedupe integration the SDK's report, sent right after the app's
+  // and worded the same, could drop the app's one; the main process has none.
+  const sdkDefaults = readFileSync(path.join(require.resolve("@sentry/electron/main"), "../sdk.js"), "utf8");
+  assert.doesNotMatch(sdkDefaults, /dedupe/i);
 });

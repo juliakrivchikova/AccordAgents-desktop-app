@@ -73,10 +73,16 @@ export class WindowCrashWatch {
     });
   }
 
-  /** The window's own report (its preload sends it every few seconds). */
+  /** The window's own report (its preload sends it every few seconds). A
+   *  window reloaded after reports were turned off still starts sending: it
+   *  is told again to stop. */
   report(contentsId: number, value: unknown): void {
     const watched = this.windows.get(contentsId);
-    if (!watched || !this.running) return;
+    if (!watched) return;
+    if (!this.running) {
+      tellToStop(watched.contents);
+      return;
+    }
     const report = parseWindowStateReport(value);
     const page = watched.page;
     page.reportedAt = this.now();
@@ -100,11 +106,7 @@ export class WindowCrashWatch {
     this.sampler = undefined;
     for (const watched of this.windows.values()) {
       watched.page = {};
-      try {
-        if (!watched.contents.isDestroyed()) watched.contents.send(WINDOW_STATE_STOP_CHANNEL);
-      } catch {
-        // A window going away sends nothing more anyway.
-      }
+      tellToStop(watched.contents);
     }
   }
 
@@ -146,6 +148,14 @@ export class WindowCrashWatch {
     };
     if (watched) watched.page = {};
     return context;
+  }
+}
+
+function tellToStop(contents: WebContents): void {
+  try {
+    if (!contents.isDestroyed()) contents.send(WINDOW_STATE_STOP_CHANNEL);
+  } catch {
+    // A window going away sends nothing more anyway.
   }
 }
 
