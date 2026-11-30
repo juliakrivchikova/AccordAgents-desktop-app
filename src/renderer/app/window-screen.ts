@@ -1,34 +1,24 @@
 import { useEffect } from "react";
 import {
-  windowScreenName,
-  type WindowScreenPanel,
+  windowScreenFor,
+  type WindowScreenChatPanel,
   type WindowScreenSettingsSection,
   type WindowScreenView
 } from "../../shared/windowCrashDetails";
 import type { SettingsSection } from "../components/settings/settings-view";
 import type { RailView } from "./app-state";
 
-export interface WindowScreenInput {
+export interface WindowScreenViewInput {
   initializing: boolean;
   railView: RailView;
   settingsSection: SettingsSection;
   /** A chat or another result is open, not the new chat screen. */
   hasResultContext: boolean;
   hasChat: boolean;
-  terminalOpen: boolean;
-  /** What the side panel shows, when it is open. */
-  sidePanel?: "documents" | "file" | "attachment";
 }
 
-/** Which screen the window shows, in the words a crash report may carry. */
-export function windowScreenOf(input: WindowScreenInput): string {
-  const panels: WindowScreenPanel[] = [];
-  if (input.terminalOpen) panels.push("terminal");
-  if (input.sidePanel) panels.push(input.sidePanel);
-  return windowScreenName(windowScreenView(input), panels);
-}
-
-function windowScreenView(input: WindowScreenInput): WindowScreenView {
+/** Which view the window shows, in the words a crash report may carry. */
+export function windowScreenView(input: WindowScreenViewInput): WindowScreenView {
   if (input.railView === "settings") {
     // A new settings section must join WINDOW_SCREEN_SETTINGS_SECTIONS, or
     // this does not compile.
@@ -40,10 +30,36 @@ function windowScreenView(input: WindowScreenInput): WindowScreenView {
   return input.hasChat ? "chat" : "other";
 }
 
-/** Tells the main process the screen whenever it changes; the preload sends
- *  it only while crash reports are on. */
-export function useWindowScreenReport(screen: string): void {
+// The app shell knows the view and the terminal, the chat view its side
+// panel; the screen is told to the main process (and, while crash reports
+// are on, kept for a crash report) whenever either changes.
+let shownView: { view: WindowScreenView; terminalOpen: boolean } | undefined;
+let shownChatPanel: WindowScreenChatPanel | undefined;
+let toldScreen: string | undefined;
+
+function tellScreen(): void {
+  if (!shownView) return;
+  const screen = windowScreenFor(shownView.view, shownView.terminalOpen, shownChatPanel);
+  if (screen === toldScreen) return;
+  toldScreen = screen;
+  window.consensus?.reportWindowScreen(screen);
+}
+
+export function useWindowScreenReport(view: WindowScreenView, terminalOpen: boolean): void {
   useEffect(() => {
-    window.consensus?.reportWindowScreen(screen);
-  }, [screen]);
+    shownView = { view, terminalOpen };
+    tellScreen();
+  }, [view, terminalOpen]);
+}
+
+/** The panel the open chat shows beside its timeline, if any. */
+export function useWindowChatPanelReport(panel: WindowScreenChatPanel | undefined): void {
+  useEffect(() => {
+    shownChatPanel = panel;
+    tellScreen();
+  }, [panel]);
+  useEffect(() => () => {
+    shownChatPanel = undefined;
+    tellScreen();
+  }, []);
 }

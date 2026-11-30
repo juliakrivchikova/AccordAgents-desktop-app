@@ -1,21 +1,12 @@
 import { app, type BrowserWindow, type ProcessMetric, type RenderProcessGoneDetails, type WebContents } from "electron";
-import {
-  WINDOW_SCREEN_UNKNOWN,
-  parseWindowStateReport,
-  rendererGoneReason,
-  type WindowCrashContext
-} from "../../shared/windowCrashDetails";
+import { WINDOW_SCREEN_UNKNOWN, parseWindowStateReport, type WindowCrashContext } from "../../shared/windowCrashDetails";
 
 /** How often the window process's memory is read while reports are on. The
  *  main process reads it, so the samples go on while the window hangs. */
 const MEMORY_SAMPLE_MS = 5_000;
-/** A crash waits this long for the SDK's report about it. */
-const CRASH_KEPT_MS = 60_000;
-const CRASHES_KEPT = 8;
 
-interface WatchedWindow {
-  contents: WebContents;
-  isVisible: () => boolean;
+/** What is known about one page of a window; a new page starts empty. */
+interface PageState {
   memoryKb?: number;
   peakMemoryKb?: number;
   heapUsedKb?: number;
@@ -25,10 +16,10 @@ interface WatchedWindow {
   unresponsiveSince?: number;
 }
 
-interface RecordedCrash {
-  reason: string;
-  at: number;
-  context: WindowCrashContext;
+interface WatchedWindow {
+  contents: WebContents;
+  isVisible: () => boolean;
+  page: PageState;
 }
 
 export interface WindowCrashWatchOptions {
@@ -36,23 +27,15 @@ export interface WindowCrashWatchOptions {
   appMetrics?: () => ProcessMetric[];
 }
 
-/** The minimal event shape withWindowCrashDetails reads and writes. */
-export interface WindowCrashEvent {
-  message?: string;
-  exception?: unknown;
-  tags?: Record<string, unknown>;
-  contexts?: Record<string, Record<string, unknown> | undefined>;
-}
-
 /**
- * What a crash report says about a window that crashed (windowCrashDetails.ts).
- * The window tells which screen it shows and how big its JavaScript heap is;
- * the main process reads its memory and notes when it stops responding; when
- * its renderer goes, that is kept until the SDK's report about it is sent.
+ * What an error report says about a window that crashed (windowCrashDetails.ts).
+ * While reports are on, the window tells which screen it shows and how big
+ * its JavaScript heap is; the main process reads its memory and notes when it
+ * stops responding. Nothing is kept while reports are off.
  */
 export class WindowCrashWatch {
   private readonly windows = new Map<number, WatchedWindow>();
-  private readonly crashes: RecordedCrash[] = [];
+  private running = false;
   private sampler: ReturnType<typeof setInterval> | undefined;
   private readonly now: () => number;
   private readonly appMetrics: () => ProcessMetric[];
@@ -67,15 +50,21 @@ export class WindowCrashWatch {
     const id = contents.id;
     const watched: WatchedWindow = {
       contents,
-      isVisible: () => !window.isDestroyed() && window.isVisible() && !window.isMinimized()
+      isVisible: () => !window.isDestroyed() && window.isVisible() && !window.isMinimized(),
+      page: {}
     };
     this.windows.set(id, watched);
     window.on("unresponsive", () => {
-      watched.unresponsiveSince ??= this.now();
+      if (!this.running) return;
+      watched.page.unresponsiveSince ??= this.now();
       this.sample();
     });
     window.on("responsive", () => {
-      watched.unresponsiveSince = undefined;
+      watched.page.unresponsiveSince = undefined;
+    });
+    // A reload or another page: what the old page said is not this one's.
+    contents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) watched.page = {};
     });
     contents.once("destroyed", () => {
       if (this.windows.get(id) === watched) this.windows.delete(id);
@@ -85,29 +74,32 @@ export class WindowCrashWatch {
   /** The window's own report (its preload sends it every few seconds). */
   report(contentsId: number, value: unknown): void {
     const watched = this.windows.get(contentsId);
-    if (!watched) return;
+    if (!watched || !this.running) return;
     const report = parseWindowStateReport(value);
-    watched.reportedAt = this.now();
-    if (report.screen !== undefined) watched.screen = report.screen;
-    watched.heapUsedKb = report.heapUsedKb;
-    watched.heapLimitKb = report.heapLimitKb;
+    const page = watched.page;
+    page.reportedAt = this.now();
+    if (report.screen !== undefined) page.screen = report.screen;
+    page.heapUsedKb = report.heapUsedKb;
+    page.heapLimitKb = report.heapLimitKb;
   }
 
-  /** Memory samples run only while reports are on. */
   start(): void {
+    this.running = true;
     if (this.sampler) return;
     this.sampler = setInterval(() => this.sample(), MEMORY_SAMPLE_MS);
     this.sampler.unref?.();
   }
 
+  /** Reports turned off: nothing more is read or kept. */
   stop(): void {
+    this.running = false;
     if (this.sampler) clearInterval(this.sampler);
     this.sampler = undefined;
-    this.crashes.length = 0;
+    for (const watched of this.windows.values()) watched.page = {};
   }
 
   sample(): void {
-    if (this.windows.size === 0) return;
+    if (!this.running || this.windows.size === 0) return;
     let metrics: ProcessMetric[];
     try {
       metrics = this.appMetrics();
@@ -119,62 +111,30 @@ export class WindowCrashWatch {
       const pid = processIdOf(watched.contents);
       const memory = pid === undefined ? undefined : byPid.get(pid)?.memory;
       if (!memory) continue;
-      watched.memoryKb = memory.workingSetSize;
-      watched.peakMemoryKb = memory.peakWorkingSetSize;
+      watched.page.memoryKb = memory.workingSetSize;
+      watched.page.peakMemoryKb = memory.peakWorkingSetSize;
     }
   }
 
-  /** Called on the app's render-process-gone, before the SDK's own listener
-   *  reports it; what the window had said goes with that report. */
-  recordCrash(contents: WebContents, details: Pick<RenderProcessGoneDetails, "reason" | "exitCode">): void {
+  /** What is known about a window whose renderer just went; the window then
+   *  starts afresh, since a reload is a new page in a new process. */
+  recordCrash(contents: WebContents, details: Pick<RenderProcessGoneDetails, "exitCode">): WindowCrashContext {
     const at = this.now();
     const watched = this.windows.get(contents.id);
+    const page = watched?.page ?? {};
     const context: WindowCrashContext = {
-      screen: watched?.screen ?? WINDOW_SCREEN_UNKNOWN,
+      screen: page.screen ?? WINDOW_SCREEN_UNKNOWN,
       ...(Number.isFinite(details.exitCode) ? { exit_code: details.exitCode } : {}),
-      ...megabytes("memory_mb", watched?.memoryKb),
-      ...megabytes("peak_memory_mb", watched?.peakMemoryKb),
-      ...megabytes("js_heap_mb", watched?.heapUsedKb),
-      ...megabytes("js_heap_limit_mb", watched?.heapLimitKb),
-      ...secondsSince("unresponsive_seconds", watched?.unresponsiveSince, at),
-      ...secondsSince("silent_seconds", watched?.reportedAt, at),
+      ...megabytes("memory_mb", page.memoryKb),
+      ...megabytes("peak_memory_mb", page.peakMemoryKb),
+      ...megabytes("js_heap_mb", page.heapUsedKb),
+      ...megabytes("js_heap_limit_mb", page.heapLimitKb),
+      ...secondsSince("unresponsive_seconds", page.unresponsiveSince, at),
+      ...secondsSince("silent_seconds", page.reportedAt, at),
       ...(watched ? { window_visible: watched.isVisible() } : {})
     };
-    this.crashes.push({ reason: details.reason, at, context });
-    this.dropOldCrashes(at);
-    if (watched) {
-      // The page is gone: a reload reports afresh, and nothing of the dead
-      // page goes with a later crash.
-      this.windows.set(contents.id, { contents: watched.contents, isVisible: watched.isVisible });
-    }
-  }
-
-  /** The oldest crash with this exit reason not yet reported, if recent. */
-  takeCrash(reason: string): WindowCrashContext | undefined {
-    this.dropOldCrashes(this.now());
-    const index = this.crashes.findIndex((crash) => crash.reason === reason);
-    if (index < 0) return undefined;
-    return this.crashes.splice(index, 1)[0].context;
-  }
-
-  /** The SDK's report of a window that went away, with what was kept about
-   *  that window; any other event as it is. */
-  withWindowCrashDetails<T extends WindowCrashEvent>(event: T): T {
-    const reason = event.exception ? undefined : rendererGoneReason(event.message);
-    if (!reason) return event;
-    const context = this.takeCrash(reason);
-    if (!context) return event;
-    return {
-      ...event,
-      tags: { ...event.tags, window_screen: context.screen },
-      contexts: { ...event.contexts, window_crash: { ...context } }
-    };
-  }
-
-  private dropOldCrashes(now: number): void {
-    while (this.crashes.length > 0 && (now - this.crashes[0].at > CRASH_KEPT_MS || this.crashes.length > CRASHES_KEPT)) {
-      this.crashes.shift();
-    }
+    if (watched) watched.page = {};
+    return context;
   }
 }
 

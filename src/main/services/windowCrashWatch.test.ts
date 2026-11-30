@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
 import type { BrowserWindow, ProcessMetric, WebContents } from "electron";
-import { WindowCrashWatch, type WindowCrashEvent } from "./windowCrashWatch";
+import { WindowCrashWatch } from "./windowCrashWatch";
 
 interface FakeWindow {
   window: BrowserWindow;
   contents: WebContents;
   emit: (name: string) => void;
+  navigate: (details: { isMainFrame: boolean; isSameDocument: boolean }) => void;
+  destroy: () => void;
   setPid: (pid: number) => void;
 }
 
@@ -28,6 +30,8 @@ function fakeWindow(id: number, pid: number): FakeWindow {
     window: window as unknown as BrowserWindow,
     contents: contents as unknown as WebContents,
     emit: (name) => window.emit(name),
+    navigate: (details) => contents.emit("did-start-navigation", details),
+    destroy: () => contents.emit("destroyed"),
     setPid: (next) => { currentPid = next; }
   };
 }
@@ -36,13 +40,18 @@ function metric(pid: number, workingSetKb: number, peakKb: number): ProcessMetri
   return { pid, type: "Tab", memory: { workingSetSize: workingSetKb, peakWorkingSetSize: peakKb } } as ProcessMetric;
 }
 
-const rendererGone = (reason: string): WindowCrashEvent => ({ message: `'renderer' process exited with '${reason}'` });
-const event = (value: WindowCrashEvent): WindowCrashEvent => value;
+// Its timer does not keep the test process alive, and the tests take far
+// less than one period, so they sample by hand.
+function startedWatch(now: () => number, metrics: () => ProcessMetric[]): WindowCrashWatch {
+  const watch = new WindowCrashWatch({ now, appMetrics: metrics });
+  watch.start();
+  return watch;
+}
 
-test("a window's crash report carries its memory, heap, exit code, screen and how long it hung", () => {
+test("a crashed window's details: its memory, heap, exit code, screen and how long it hung", () => {
   let now = 1_000_000;
   let metrics = [metric(41, 3_000_000, 3_100_000)];
-  const watch = new WindowCrashWatch({ now: () => now, appMetrics: () => metrics });
+  const watch = startedWatch(() => now, () => metrics);
   const fake = fakeWindow(7, 41);
   watch.watch(fake.window);
 
@@ -54,10 +63,8 @@ test("a window's crash report carries its memory, heap, exit code, screen and ho
   now += 15_000;
   fake.emit("unresponsive");
   now += 10_000;
-  watch.recordCrash(fake.contents, { reason: "crashed", exitCode: 5 });
 
-  const sent = watch.withWindowCrashDetails(rendererGone("crashed"));
-  assert.deepEqual(sent.contexts?.window_crash, {
+  assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 5 }), {
     screen: "chat+terminal",
     exit_code: 5,
     memory_mb: 4199,
@@ -68,61 +75,50 @@ test("a window's crash report carries its memory, heap, exit code, screen and ho
     silent_seconds: 30,
     window_visible: true
   });
-  assert.equal(sent.tags?.window_screen, "chat+terminal");
-  // One report per crash: a second event of the same kind gets nothing.
-  assert.equal(watch.withWindowCrashDetails(rendererGone("crashed")).contexts, undefined);
 });
 
-test("other reports never take a window's crash details", () => {
-  const watch = new WindowCrashWatch({ now: () => 0, appMetrics: () => [] });
-  const fake = fakeWindow(1, 10);
-  watch.watch(fake.window);
-  watch.recordCrash(fake.contents, { reason: "crashed", exitCode: 11 });
-
-  assert.equal(watch.withWindowCrashDetails(event({ message: "'GPU' process exited with 'crashed'" })).contexts, undefined);
-  assert.equal(watch.withWindowCrashDetails(event({ message: "'renderer' process exited with 'oom'" })).contexts, undefined);
-  assert.equal(watch.withWindowCrashDetails(event({ message: "'renderer' process exited with 'crashed'", exception: { values: [] } })).contexts, undefined);
-  assert.equal(watch.withWindowCrashDetails(rendererGone("crashed")).contexts?.window_crash?.exit_code, 11);
-});
-
-test("a crash the SDK never reports is dropped after a minute", () => {
-  let now = 0;
-  const watch = new WindowCrashWatch({ now: () => now, appMetrics: () => [] });
-  const fake = fakeWindow(1, 10);
-  watch.watch(fake.window);
-  watch.recordCrash(fake.contents, { reason: "crashed", exitCode: 5 });
-  now += 61_000;
-  assert.equal(watch.withWindowCrashDetails(rendererGone("crashed")).contexts, undefined);
-});
-
-test("after a crash, the reloaded window starts afresh: nothing of the dead page goes with its next crash", () => {
+test("after a crash the reloaded window starts afresh, and its own hang is still counted", () => {
   let now = 0;
   let metrics = [metric(10, 2_000_000, 2_000_000)];
-  const watch = new WindowCrashWatch({ now: () => now, appMetrics: () => metrics });
+  const watch = startedWatch(() => now, () => metrics);
   const fake = fakeWindow(1, 10);
   watch.watch(fake.window);
   watch.report(1, { screen: "settings/aws", heapUsedKb: 900_000, heapLimitKb: 4_194_304 });
   watch.sample();
   fake.emit("unresponsive");
-  watch.recordCrash(fake.contents, { reason: "crashed", exitCode: 5 });
-  watch.withWindowCrashDetails(rendererGone("crashed"));
+  watch.recordCrash(fake.contents, { exitCode: 5 });
 
-  // Reloaded into a new process that crashes before it reports.
+  // Reloaded into a new process that hangs and crashes before it reports.
   fake.setPid(11);
   metrics = [];
   now += 2_000;
-  watch.sample();
-  watch.recordCrash(fake.contents, { reason: "crashed", exitCode: 5 });
-  assert.deepEqual(watch.withWindowCrashDetails(rendererGone("crashed")).contexts?.window_crash, {
+  fake.emit("unresponsive");
+  now += 7_000;
+  assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 5 }), {
     screen: "unknown",
     exit_code: 5,
+    unresponsive_seconds: 7,
     window_visible: true
   });
 });
 
+test("a reload that is not a crash forgets the old page's screen and heap", () => {
+  const watch = startedWatch(() => 0, () => []);
+  const fake = fakeWindow(1, 10);
+  watch.watch(fake.window);
+  watch.report(1, { screen: "settings/aws", heapUsedKb: 900_000, heapLimitKb: 4_194_304 });
+  fake.navigate({ isMainFrame: false, isSameDocument: false });
+  fake.navigate({ isMainFrame: true, isSameDocument: true });
+  assert.equal(watch.recordCrash(fake.contents, { exitCode: 5 }).screen, "settings/aws");
+
+  watch.report(1, { screen: "settings/aws", heapUsedKb: 900_000, heapLimitKb: 4_194_304 });
+  fake.navigate({ isMainFrame: true, isSameDocument: false });
+  assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 5 }), { screen: "unknown", exit_code: 5, window_visible: true });
+});
+
 test("a window that answers again is no longer counted as hanging, and bad reports change nothing", () => {
   let now = 0;
-  const watch = new WindowCrashWatch({ now: () => now, appMetrics: () => [] });
+  const watch = startedWatch(() => now, () => []);
   const fake = fakeWindow(1, 10);
   watch.watch(fake.window);
   watch.report(1, { screen: "chat" });
@@ -131,16 +127,37 @@ test("a window that answers again is no longer counted as hanging, and bad repor
   fake.emit("responsive");
   watch.report(1, { screen: "Plan for the launch" });
   watch.report(99, { screen: "new-chat" });
-  watch.recordCrash(fake.contents, { reason: "oom", exitCode: 0 });
-  const context = watch.withWindowCrashDetails(rendererGone("oom")).contexts?.window_crash;
-  assert.equal(context?.screen, "chat");
-  assert.equal(context?.unresponsive_seconds, undefined);
-  assert.equal(context?.silent_seconds, 0);
+  const context = watch.recordCrash(fake.contents, { exitCode: 0 });
+  assert.equal(context.screen, "chat");
+  assert.equal(context.unresponsive_seconds, undefined);
+  assert.equal(context.silent_seconds, 0);
 });
 
-test("a crashed window the app does not watch is still reported with its exit code", () => {
-  const watch = new WindowCrashWatch({ now: () => 0, appMetrics: () => [] });
-  const loader = fakeWindow(5, 50);
-  watch.recordCrash(loader.contents, { reason: "crashed", exitCode: 11 });
-  assert.deepEqual(watch.withWindowCrashDetails(rendererGone("crashed")).contexts?.window_crash, { screen: "unknown", exit_code: 11 });
+test("with reports off nothing is read or kept, and turning them off forgets what was kept", () => {
+  let reads = 0;
+  const watch = new WindowCrashWatch({ now: () => 0, appMetrics: () => { reads += 1; return [metric(10, 1024, 1024)]; } });
+  const fake = fakeWindow(1, 10);
+  watch.watch(fake.window);
+  watch.report(1, { screen: "chat", heapUsedKb: 2048 });
+  fake.emit("unresponsive");
+  watch.sample();
+  assert.equal(reads, 0);
+  assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 5 }), { screen: "unknown", exit_code: 5, window_visible: true });
+
+  watch.start();
+  watch.report(1, { screen: "chat", heapUsedKb: 2048 });
+  watch.sample();
+  assert.equal(reads, 1);
+  watch.stop();
+  assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 5 }), { screen: "unknown", exit_code: 5, window_visible: true });
+});
+
+test("a closed window is forgotten; a crashed window the app does not watch still gives its exit code", () => {
+  const watch = startedWatch(() => 0, () => []);
+  const fake = fakeWindow(1, 10);
+  watch.watch(fake.window);
+  watch.report(1, { screen: "chat" });
+  fake.destroy();
+  watch.report(1, { screen: "chat" });
+  assert.deepEqual(watch.recordCrash(fake.contents, { exitCode: 11 }), { screen: "unknown", exit_code: 11 });
 });

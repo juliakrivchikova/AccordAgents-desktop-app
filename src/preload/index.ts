@@ -120,6 +120,7 @@ import type {
   UserSkillListRequest,
   UserSkillSearchRequest
 } from "../shared/types";
+import type { WindowStateReport } from "../shared/windowCrashDetails";
 
 // Must match the argument main.ts passes to the window.
 const CRASH_REPORTS_ACTIVE_ARG = "--accordagents-crash-reports=on";
@@ -135,7 +136,8 @@ let windowScreen: string | undefined;
 function sendWindowState(): void {
   try {
     const heap = process.getHeapStatistics();
-    ipcRenderer.send(WINDOW_STATE_CHANNEL, { screen: windowScreen, heapUsedKb: heap.usedHeapSize, heapLimitKb: heap.heapSizeLimit });
+    const report: WindowStateReport = { screen: windowScreen, heapUsedKb: heap.usedHeapSize, heapLimitKb: heap.heapSizeLimit };
+    ipcRenderer.send(WINDOW_STATE_CHANNEL, report);
   } catch {
     // A report that cannot be made is skipped; the next one may work.
   }

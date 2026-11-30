@@ -27,9 +27,14 @@ const WINDOW_SCREEN_VIEWS: ReadonlySet<string> = new Set<string>([
   ...WINDOW_SCREEN_SETTINGS_SECTIONS.map((section) => `settings/${section}`)
 ]);
 
-/** Panels open next to the view: the terminal and the side panel. */
-export const WINDOW_SCREEN_PANELS = ["terminal", "documents", "file", "attachment"] as const;
-export type WindowScreenPanel = typeof WINDOW_SCREEN_PANELS[number];
+/** The terminal, open under any view. */
+export type WindowScreenTerminal = "terminal";
+/** What a chat shows beside its timeline: a thread, the members (sessions
+ *  view), the Accord, the documents, a file or an attachment. */
+export const WINDOW_SCREEN_CHAT_PANELS = ["thread", "members", "member", "accord", "documents", "file", "attachment"] as const;
+export type WindowScreenChatPanel = typeof WINDOW_SCREEN_CHAT_PANELS[number];
+export type WindowScreenPanel = WindowScreenTerminal | WindowScreenChatPanel;
+export const WINDOW_SCREEN_PANELS: readonly WindowScreenPanel[] = ["terminal", ...WINDOW_SCREEN_CHAT_PANELS];
 
 const WINDOW_SCREEN_PANEL_SET: ReadonlySet<string> = new Set<string>(WINDOW_SCREEN_PANELS);
 
@@ -39,6 +44,15 @@ export const WINDOW_SCREEN_UNKNOWN = "unknown";
 /** "chat", "chat+terminal+file", "settings/aws". */
 export function windowScreenName(view: WindowScreenView, panels: readonly WindowScreenPanel[]): string {
   return [view, ...panels].join("+");
+}
+
+/** The screen the window shows: a chat's side panel counts only while that
+ *  chat is the view, since it is drawn nowhere else. */
+export function windowScreenFor(view: WindowScreenView, terminalOpen: boolean, chatPanel: WindowScreenChatPanel | undefined): string {
+  const panels: WindowScreenPanel[] = [];
+  if (terminalOpen) panels.push("terminal");
+  if (view === "chat" && chatPanel) panels.push(chatPanel);
+  return windowScreenName(view, panels);
 }
 
 /** Only names windowScreenName can make pass: anything else is not sent. */
@@ -119,13 +133,36 @@ export function sanitizeWindowCrashContext(value: unknown): WindowCrashContext |
   return context;
 }
 
-/** How the SDK words a window's exit ("'renderer' process exited with
- *  'crashed'"); the app names no window, so the SDK calls each "renderer". */
-const RENDERER_GONE_MESSAGE = /^'renderer' process exited with '([a-z-]+)'$/;
+/** The window exits that are reported, as the SDK reports a helper
+ *  process's (its child-process integration gets the same list). */
+export const REPORTED_WINDOW_EXITS = ["abnormal-exit", "launch-failed", "integrity-failure", "crashed", "oom"] as const;
+export type ReportedWindowExit = typeof REPORTED_WINDOW_EXITS[number];
 
-/** The exit reason of an SDK report about a window that went away. */
-export function rendererGoneReason(message: unknown): string | undefined {
-  return typeof message === "string" ? RENDERER_GONE_MESSAGE.exec(message)?.[1] : undefined;
+export function isReportedWindowExit(reason: string): reason is ReportedWindowExit {
+  return (REPORTED_WINDOW_EXITS as readonly string[]).includes(reason);
+}
+
+/** Worded and leveled as the SDK words and levels it, so the reports keep
+ *  their issue in Sentry ("'renderer' process exited with 'crashed'"). */
+export function windowExitMessage(reason: ReportedWindowExit): string {
+  return `'renderer' process exited with '${reason}'`;
+}
+
+export function windowExitLevel(reason: ReportedWindowExit): "fatal" | "warning" {
+  return reason === "abnormal-exit" ? "warning" : "fatal";
+}
+
+const WINDOW_EXIT_MESSAGE = /^'renderer' process exited with '([a-z-]+)'$/;
+
+/** The exit reason of a report about a window that went away. */
+export function windowExitReason(message: unknown): string | undefined {
+  return typeof message === "string" ? WINDOW_EXIT_MESSAGE.exec(message)?.[1] : undefined;
+}
+
+/** The SDK's own report of a window's exit. The app sends its own, with the
+ *  window's details (crashReporting.ts), so the SDK's is dropped. */
+export function isSdkWindowExitReport(event: { message?: unknown; exception?: unknown; contexts?: Record<string, unknown> }): boolean {
+  return !event.exception && windowExitReason(event.message) !== undefined && event.contexts?.window_crash === undefined;
 }
 
 function isSize(value: unknown): value is number {

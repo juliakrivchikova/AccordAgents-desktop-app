@@ -6,6 +6,13 @@ import { crashReportReleaseName, type UsageSignalAttributes } from "../../shared
 import { discardCrashReportData } from "./crashReportPreferences";
 import { outgoingEnvelopeIntegration } from "./crashReportEnvelope";
 import { windowCrashWatch } from "./windowCrashWatch";
+import {
+  REPORTED_WINDOW_EXITS,
+  isReportedWindowExit,
+  isSdkWindowExitReport,
+  windowExitLevel,
+  windowExitMessage
+} from "../../shared/windowCrashDetails";
 
 // The project's ingest key. A DSN only allows sending events to this project,
 // so it ships inside the app like every client-side Sentry key.
@@ -57,12 +64,20 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
     const sdk: typeof SentryMain = require("@sentry/electron/main");
     Sentry = sdk;
     const loadMs = Date.now() - loadStarted;
-    // Ahead of the SDK's own listener, so what the window had said is kept
-    // before the SDK reports the crash (windowCrashWatch.ts).
+    // A window that went away is reported by the app itself, with what the
+    // window had said (windowCrashWatch.ts); the SDK's own report of it is
+    // dropped in beforeSend.
     if (!windowCrashListening) {
       windowCrashListening = true;
       app.on("render-process-gone", (_event, contents, details) => {
-        if (active) windowCrashWatch.recordCrash(contents, details);
+        if (!active || !Sentry) return;
+        const context = windowCrashWatch.recordCrash(contents, details);
+        if (!isReportedWindowExit(details.reason)) return;
+        Sentry.captureMessage(windowExitMessage(details.reason), {
+          level: windowExitLevel(details.reason),
+          contexts: { window_crash: { ...context } },
+          tags: { window_screen: context.screen }
+        });
       });
     }
     sdk.init({
@@ -96,12 +111,12 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
         // Sent when the app starts, not only when it quits, so a running
         // desktop is counted even if it is never closed.
         sdk.mainProcessSessionIntegration({ sendOnCreate: true }),
-        // Without crash dumps, a crashed window or helper is reported by its
-        // exit reason; a window's report also carries its sizes, exit code,
-        // screen and hang time (windowCrashWatch.ts).
-        sdk.childProcessIntegration({ events: ["abnormal-exit", "launch-failed", "integrity-failure", "crashed", "oom"] })
+        // Without crash dumps, a crashed helper is reported by its exit
+        // reason alone; a crashed window also by its sizes, exit code, screen
+        // and hang time, in the app's own report.
+        sdk.childProcessIntegration({ events: [...REPORTED_WINDOW_EXITS] })
       ],
-      beforeSend: (event) => scrubCrashReportEvent(windowCrashWatch.withWindowCrashDetails(event), homeDir),
+      beforeSend: (event) => isSdkWindowExitReport(event) ? null : scrubCrashReportEvent(event, homeDir),
       // Usage signals are logs, so they never show among the errors; no
       // other log leaves the computer.
       enableLogs: true,

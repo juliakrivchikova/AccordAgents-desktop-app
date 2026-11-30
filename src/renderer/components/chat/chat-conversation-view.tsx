@@ -71,6 +71,7 @@ import { composerSendNow } from "./chat-waiting-message";
 import { ChatViewRightPanels } from "./chat-view-right-panels";
 import { ComposerRepoLead, useRepoInfo } from "./composer-context";
 import { FOLDER_BUSY_REASON } from "../../../shared/newChat";
+import { useWindowChatPanelReport } from "../../app/window-screen";
 
 export type { ChatMessageFocusRequest } from "./chat-conversation-types";
 
@@ -374,6 +375,9 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
 
   const hasInlineTopBar = Boolean(props.topBar);
   const showArtifactsPanel = artifacts.panelOpen && !hasThread;
+  useWindowChatPanelReport(selectedThreadRoot ? "thread"
+    : sessionsPanelOpen && panel ? panel.kind
+    : showArtifactsPanel ? (artifacts.fileTarget?.kind ?? "documents") : undefined);
 
   function openThread(messageId: string): void {
     artifacts.closePanel();

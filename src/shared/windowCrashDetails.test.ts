@@ -4,10 +4,15 @@ import path from "node:path";
 import test from "node:test";
 import { scrubCrashReportEvent, type CrashReportEvent } from "./crashReportPrivacy";
 import {
+  REPORTED_WINDOW_EXITS,
+  isSdkWindowExitReport,
   isWindowScreenName,
   parseWindowStateReport,
-  rendererGoneReason,
   sanitizeWindowCrashContext,
+  windowExitLevel,
+  windowExitMessage,
+  windowExitReason,
+  windowScreenFor,
   windowScreenName
 } from "./windowCrashDetails";
 
@@ -21,6 +26,16 @@ test("only screen names the app makes are kept; free text never passes as a scre
   assert.equal(isWindowScreenName("chat+notes"), false);
   assert.equal(isWindowScreenName("chat+terminal+terminal"), false);
   assert.equal(isWindowScreenName(42), false);
+});
+
+test("a chat's side panel is part of the screen only while that chat is the view", () => {
+  assert.equal(windowScreenFor("chat", true, "documents"), "chat+terminal+documents");
+  assert.equal(windowScreenFor("chat", false, "thread"), "chat+thread");
+  assert.equal(windowScreenFor("settings/aws", false, "documents"), "settings/aws");
+  assert.equal(windowScreenFor("new-chat", true, "file"), "new-chat+terminal");
+  for (const screen of [windowScreenFor("chat", true, "accord"), windowScreenFor("chat", false, "member")]) {
+    assert.ok(isWindowScreenName(screen), screen);
+  }
 });
 
 test("a window's report keeps a known screen and sizes, nothing else", () => {
@@ -74,15 +89,28 @@ test("the scrubber sends the crash context through the same gate", () => {
   assert.deepEqual(event.contexts, { window_crash: { screen: "chat", exit_code: 5, memory_mb: 120 } });
 });
 
-test("the SDK's report of a window that went away is recognised by its wording", () => {
-  assert.equal(rendererGoneReason("'renderer' process exited with 'crashed'"), "crashed");
-  assert.equal(rendererGoneReason("'renderer' process exited with 'oom'"), "oom");
-  assert.equal(rendererGoneReason("'GPU' process exited with 'crashed'"), undefined);
-  assert.equal(rendererGoneReason("TypeError: x is undefined"), undefined);
-  assert.equal(rendererGoneReason(undefined), undefined);
-  // The wording is the SDK's: if an update changes it, the details stop
-  // reaching the report, so this fails first.
+test("the app's report of a window's exit replaces the SDK's, worded and leveled the same", () => {
+  assert.equal(windowExitMessage("crashed"), "'renderer' process exited with 'crashed'");
+  assert.equal(windowExitLevel("crashed"), "fatal");
+  assert.equal(windowExitLevel("oom"), "fatal");
+  assert.equal(windowExitLevel("abnormal-exit"), "warning");
+  assert.equal(windowExitReason("'renderer' process exited with 'oom'"), "oom");
+  assert.equal(windowExitReason("'GPU' process exited with 'crashed'"), undefined);
+
+  // The SDK's own report is dropped; the app's (with its context), a helper
+  // process's and an error are not.
+  assert.equal(isSdkWindowExitReport({ message: "'renderer' process exited with 'crashed'" }), true);
+  assert.equal(isSdkWindowExitReport({ message: "'renderer' process exited with 'crashed'", contexts: { window_crash: { screen: "chat" } } }), false);
+  assert.equal(isSdkWindowExitReport({ message: "'GPU' process exited with 'crashed'" }), false);
+  assert.equal(isSdkWindowExitReport({ message: "'renderer' process exited with 'crashed'", exception: { values: [] } }), false);
+  assert.equal(isSdkWindowExitReport({ message: "TypeError: x is undefined" }), false);
+
+  // The wording, levels and list are the SDK's: if an update changes them,
+  // the SDK's report would no longer be dropped, or the issue would split.
   const sdkSource = readFileSync(path.join(require.resolve("@sentry/electron/main"), "../integrations/child-process.js"), "utf8");
   assert.ok(sdkSource.includes("const message = `'${process}' process exited with '${reason}'`;"));
   assert.ok(sdkSource.includes("clientOptions?.getRendererName?.(contents) || 'renderer'"));
+  assert.match(sdkSource, /case 'abnormal-exit':\s*case 'killed':\s*return \{ message, level: 'warning'/);
+  assert.match(sdkSource, /case 'crashed':\s*case 'oom':\s*case 'launch-failed':\s*case 'integrity-failure':\s*return \{ message, level: 'fatal'/);
+  assert.deepEqual([...REPORTED_WINDOW_EXITS].sort(), ["abnormal-exit", "crashed", "integrity-failure", "launch-failed", "oom"]);
 });

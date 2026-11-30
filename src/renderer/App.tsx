@@ -62,7 +62,7 @@ import { useMachineList } from "./components/chat/use-cli-start-defaults";
 import { restartingMembers } from "../shared/memberRestart";
 import { TerminalPanel } from "./components/terminal/terminal-panel";
 import { useTerminalPanel } from "./components/terminal/use-terminal-panel";
-import { useWindowScreenReport, windowScreenOf } from "./app/window-screen";
+import { useWindowScreenReport, windowScreenView } from "./app/window-screen";
 import "./styles/app.css";
 function App(): JSX.Element {
   const state = useAppState();
@@ -184,15 +184,13 @@ function App(): JSX.Element {
   };
 
   const isNewChatScreen = !state.initializing && !view.hasResultContext;
-  useWindowScreenReport(windowScreenOf({
+  useWindowScreenReport(windowScreenView({
     initializing: state.initializing,
     railView: state.railView,
     settingsSection: state.activeSettingsSection,
     hasResultContext: view.hasResultContext,
-    hasChat: Boolean(view.activeChatConversation),
-    terminalOpen: terminal.open,
-    sidePanel: artifacts.panelOpen ? (artifacts.fileTarget?.kind ?? "documents") : undefined
-  }));
+    hasChat: Boolean(view.activeChatConversation)
+  }), terminal.open);
   const topBarTitle = view.activeChatConversation
     ? (
       <ChatTopBarTitle
