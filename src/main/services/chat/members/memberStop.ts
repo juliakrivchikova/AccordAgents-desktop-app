@@ -101,7 +101,7 @@ export class MemberStop {
         next: result.stopped
           ? `Nothing of @${target.handle} runs any more.${force ? " Its next turn starts its CLI again in the same session." : ""}`
           : force
-            ? `@${target.handle} did not stop even after its processes were killed: ${result.still.join("; ")}. Tell User.`
+            ? `@${target.handle} did not stop even ${(result.killedProcesses ?? 0) > 0 ? "after its processes were killed" : "with force"}: ${result.still.join("; ")}. Tell User.`
             : `@${target.handle} has not stopped: ${result.still.join("; ")}. Call app_chat_stop_participant again with force: true to kill its processes.`
       };
     } finally {
@@ -126,7 +126,12 @@ export class MemberStop {
     let killedProcesses: number | undefined;
     if (force) {
       const killed = await runner.killMemberProcesses?.call(this.deps.cliRunner, conversationId, target.id, "main-session-kill")
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          notStopped.push(`its processes could not be killed (${message})`);
+          void this.deps.debugLogs.write("chat.member-stop.kill-failed", { conversationId, targetParticipantId: target.id, message });
+          return undefined;
+        });
       killedProcesses = killed?.processes ?? 0;
       if (killed && killed.survivors > 0) notStopped.push(`${killed.survivors} of its processes survived SIGKILL`);
       await this.until(() => this.memberRuns(conversationId, target.id).length === 0, KILL_WAIT_MS);

@@ -154,9 +154,13 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   Codex cannot take it (no turn yet, it refuses) the turn is cut as below.
   Whatever the CLI, a card of its running turn is answered first with the
   CLI's "No, and tell it what to do differently" for the request
-  (`MainApprovals.declineCardsForDeliverNow`, on the member's device; Claude
-  Code is told its own "STOP what you are doing and wait for the user", and
-  the request is the next thing it reads): nothing a member does waits on the
+  (`MainApprovals.declineCardsForDeliverNow`, by the member's device through
+  the User's server, where the first answer counts, so her answer given
+  first stands; the server takes this No from the device that raised the
+  card, only as No and only for a request; a card not on her server yet is
+  answered on the device; Claude Code is told its own "STOP what you are
+  doing and wait for the user", and the request is the next thing it reads):
+  nothing a member does waits on the
   User by design (the User, 2026-11-30, who rejected the earlier "waits for
   her answer", decided without her on 2026-11-27). The card says it was
   declined by the main session for its request. Only a request the

@@ -7,7 +7,7 @@ import test from "node:test";
 import { StorageService } from "../main/services/storage";
 import type { HubChatPage, HubFeedResponse, HubOp, HubOpsResponse } from "../shared/hubOps";
 import type { ChatMessage } from "../shared/types";
-import { answerOf, artifactOp, createChat, hub, id } from "./hubOps/test/hubOpsFixtures";
+import { answerOf, artifactOp, createChat, hub, id, members } from "./hubOps/test/hubOpsFixtures";
 
 test("a card is raised by the member's device, answered once from any device, and settled by the device that raised it", async (t) => {
   const h = await hub(t);
@@ -80,6 +80,31 @@ test("the User answers from her computer or phone; a machine only says its own m
   assert.equal(status(await h.write(h.machine, { opId: id("op"), kind: "card.answer", conversationId: chat, cardId: "card-box-4", answer: { approve: true, auto: true } })), "accepted");
   assert.equal(status(await h.write(h.owner, { opId: id("op"), kind: "card.answer", conversationId: chat, cardId: "card-desk-4", answer: { approve: true } })), "accepted",
     "the computer answers its own member's card");
+});
+
+test("the main session answers its members' CLI cards from its own device; a request of its delivered now says only No, from the device that raised the card", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  const main = { id: "p-main", handle: "main", label: "Main", roleConfigId: "main-session" };
+  await h.write(h.owner, { opId: id("op"), kind: "conversation.create", conversationId: chat,
+    conversation: { title: "Plans", kind: "chat", createdAt: new Date().toISOString(), metadata: { participants: [main, ...members], mainSessionParticipantId: "p-main" } } } as HubOp);
+  const cliCard = (cardId: string) => ({ approval: { id: cardId, toolName: "app_tool_permission", request: { kind: "toolPermission", toolName: "Bash" } } });
+  for (const cardId of ["box-1", "box-2", "box-3"]) {
+    await h.write(h.machine, { opId: id("op"), kind: "card.raise", conversationId: chat, cardId, cardKind: "permission", participantId: "p-box", card: cliCard(cardId) });
+  }
+  const answer = (who: typeof h.owner, cardId: string, value: Record<string, unknown>) =>
+    h.write(who, { opId: id("op"), kind: "card.answer", conversationId: chat, cardId, answer: value }).then((response) => response.body.results[0].status);
+  const asMain = { participantId: "p-main", handle: "main" };
+  const forRequest = { ...asMain, forRequestMessageId: "m-request" };
+  assert.equal(await answer(h.machine, "box-1", { approve: true, answeredBy: asMain }), "rejected", "the machine is not where the main session runs");
+  assert.equal(await answer(h.machine, "box-1", { approve: true, answeredBy: forRequest }), "rejected", "a request delivered now never allows");
+  assert.equal(await answer(h.machine, "box-1", { approve: false, answeredBy: asMain }), "rejected", "a No not for a request is the main session's own answer");
+  assert.equal(await answer(h.phone, "box-1", { approve: false, answeredBy: forRequest }), "rejected", "a phone is the User");
+  assert.equal(await answer(h.machine, "box-1", { approve: false, answeredBy: forRequest }), "accepted", "the raising device says No for the request");
+  assert.equal(await answer(h.owner, "box-2", { approve: true, answeredBy: asMain }), "accepted", "the main session's device answers as it");
+  // Her answer first: the No for the request comes too late and her answer stands.
+  assert.equal(await answer(h.phone, "box-3", { approve: true }), "accepted");
+  assert.equal(await answer(h.machine, "box-3", { approve: false, answeredBy: forRequest }), "rejected");
 });
 
 test("a settle that names an answer settles only that answer; a deleted chat takes its cards with it", async (t) => {

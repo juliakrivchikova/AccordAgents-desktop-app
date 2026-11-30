@@ -214,6 +214,12 @@ export class WarmAgentClose {
         : this.capturedWarmAgentDescendants(entry);
       const all = [...(root && rootAlive ? [root] : []), ...tree];
       signalled = all.length;
+      // No identity for its own process (the process table could not be
+      // read): it is still this app's child, signalled through its handle.
+      if (!root && rootAlive) {
+        terminateProcessTreeIfRunning(entry.process, "SIGKILL");
+        signalled += 1;
+      }
       if (all.length > 0) {
         terminateCapturedPosixProcesses(all, "SIGTERM", this.readPosixProcessTableForTermination);
         if (!await this.goneWithin(all, WARM_AGENT_KILL_GRACE_MS)) {

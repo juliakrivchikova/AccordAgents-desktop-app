@@ -16,6 +16,10 @@ import type { ChatDependencies } from "../dependencies";
 
 /** How far up a chain of requests a card is traced to the main session's task. */
 const MAX_CHAIN_STEPS = 8;
+/** How long a request delivered now waits for the User's server to take its
+ *  "No" to the card: past it the request goes its own way, and the "No"
+ *  stays asked there, applied if nobody answered first. */
+const DECLINE_SERVER_WAIT_MS = 10_000;
 
 /**
  * The chat's main session and its members' approval cards (the User,
@@ -32,16 +36,20 @@ const MAX_CHAIN_STEPS = 8;
  */
 export class MainApprovals {
   /** Cards the main session was woken for by this run of the app (a line in
-   *  the chat says so across restarts). */
-  private readonly woken = new Set<string>();
-  /** Cards found not to come from a task of the main session, with how many
-   *  messages the chat had then: looked at again only when one is added
-   *  (a streaming save changes none), so a long-waiting card of a member the
-   *  User asked herself costs no scan of the chat on every save. */
-  private readonly notForMain = new Map<string, number>();
+   *  the chat says so across restarts), with their chat. */
+  private readonly woken = new Map<string, string>();
+  /** Cards found not to come from a task of the main session, with their
+   *  chat and how many messages it had then: looked at again only when one
+   *  is added (a streaming save changes none), so a long-waiting card of a
+   *  member the User asked herself costs no scan of the chat on every save.
+   *  Both forget a card once it no longer waits. */
+  private readonly notForMain = new Map<string, { conversationId: string; messages: number }>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "appQuit" | "approvalDecisions" | "host" | "participantRequests" | "pendingReplies" | "store" | "turnQueue">,
+    private readonly chat: Pick<
+      ChatModules,
+      "activeRuns" | "appQuit" | "approvalDecisions" | "host" | "participantRequests" | "pendingReplies" | "serverCards" | "serverLink" | "store" | "turnQueue"
+    >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
   ) {}
 
@@ -65,7 +73,8 @@ export class MainApprovals {
     }
     if (approval.requesterParticipantId === caller.id) return refused("rejected", "Your own cards are User's to answer.");
     if (approval.status !== "pending" || approval.machineDecisionPending) {
-      return refused("already_answered", `This card is ${approval.status === "pending" ? "answered already and being applied" : approval.status} already${approval.answeredBy ? ` (by @${approval.answeredBy.handle})` : ""}.`);
+      const state = approval.status === "pending" ? "answered already and being applied" : `${approval.status} already`;
+      return refused("already_answered", `This card is ${state}${approval.answeredBy ? ` (by @${approval.answeredBy.handle})` : ""}.`);
     }
     const choices = memberApprovalChoices(approval) ?? [];
     const choice = choices.find((item) => item.id === choiceId);
@@ -100,9 +109,12 @@ export class MainApprovals {
    * A request of the main session delivered now (`deliver: "now"`) to a
    * member whose running turn waits on its CLI's approval card: the card is
    * answered "No, and tell it what to do differently" for that request,
-   * here, where the member runs and the card was raised, so the member takes
-   * the request at once (the User, 2026-11-30). A card answered meanwhile
-   * (by her, first) stands. Returns how many it declined.
+   * by the device the member runs on and the card was raised on, so the
+   * member takes the request at once (the User, 2026-11-30). The "No" goes
+   * through the User's server, where the first answer counts: hers, given
+   * first (on her phone, say, and not applied here yet), stands. A card not
+   * on her server (yet, or no server) nobody can have answered: it is
+   * answered here. Returns how many it declined.
    */
   async declineCardsForDeliverNow(conversationId: string, participantId: string, waitingRunId: string, requestMessageId: string | undefined): Promise<number> {
     // The request was stopped (or ended) meanwhile: a card is never answered
@@ -120,17 +132,34 @@ export class MainApprovals {
     for (const approval of cards) {
       const choice = memberApprovalDeclineChoice(approval);
       if (!choice) continue;
+      const answer = {
+        conversationId, approvalId: approval.id, ...memberApprovalAnswer(choice),
+        answeredBy: { participantId: main.id, handle: main.handle, ...(requestMessageId ? { forRequestMessageId: requestMessageId } : {}) }
+      };
+      const onServer = Boolean(this.chat.serverLink.current) && this.chat.serverCards.book.known(approval.id) !== undefined;
+      let timer: NodeJS.Timeout | undefined;
       try {
-        await this.chat.approvalDecisions.respondToAppToolApproval({
-          conversationId, approvalId: approval.id, ...memberApprovalAnswer(choice),
-          answeredBy: { participantId: main.id, handle: main.handle, ...(requestMessageId ? { forRequestMessageId: requestMessageId } : {}) }
-        });
+        if (!onServer) {
+          await this.chat.approvalDecisions.respondToAppToolApproval(answer);
+        } else {
+          const answered = this.chat.approvalDecisions.answerAppToolApprovalCard(answer).then(() => true);
+          const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), DECLINE_SERVER_WAIT_MS); timer.unref?.(); });
+          // Not taken in time (the server is out of reach): the request goes
+          // its own way; the "No" stays asked on her server.
+          if (!await Promise.race([answered, late])) {
+            answered.catch(() => undefined);
+            void this.deps.debugLogs.write("chat.deliver-now.decline-late", { conversationId, participantId, approvalId: approval.id });
+            continue;
+          }
+        }
         declined += 1;
       } catch (error) {
         // Answered meanwhile (by the User first, or its call ended): it stands.
         void this.deps.debugLogs.write("chat.deliver-now.decline-failed", {
-          conversationId, participantId, approvalId: approval.id, message: error instanceof Error ? error.message : String(error)
+          conversationId, participantId, approvalId: approval.id, onServer, message: error instanceof Error ? error.message : String(error)
         });
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
     if (cards.length > 0) {
@@ -148,9 +177,11 @@ export class MainApprovals {
   chatSaved(conversation: Conversation): void {
     if (this.chat.appQuit.quitting || conversation.kind !== "chat" || conversation.metadata.archived === true) return;
     const raw = conversation.metadata.pendingAppToolApprovals;
-    if (!Array.isArray(raw) || raw.length === 0) return;
-    const waiting = (raw as ChatAppToolApproval[]).filter((approval) => approval?.status === "pending" && !this.woken.has(approval.id) &&
-      this.notForMain.get(approval.id) !== conversation.messages.length &&
+    const pending = Array.isArray(raw) ? (raw as ChatAppToolApproval[]).filter((approval) => approval?.status === "pending") : [];
+    this.forgetAnswered(conversation.id, pending);
+    if (pending.length === 0) return;
+    const waiting = pending.filter((approval) => !this.woken.has(approval.id) &&
+      this.notForMain.get(approval.id)?.messages !== conversation.messages.length &&
       Boolean(approval.resumeContext?.participantRequestBatchId || approval.resumeContext?.triggerMessageId) && isMemberCliApproval(approval));
     if (waiting.length === 0) return;
     const mainId = mainSessionParticipantId(conversation.metadata);
@@ -160,11 +191,11 @@ export class MainApprovals {
       if (approval.requesterParticipantId === main.id) continue;
       const request = this.requestOfMain(conversation, approval, main.id);
       if (!request) {
-        this.notForMain.set(approval.id, conversation.messages.length);
+        this.notForMain.set(approval.id, { conversationId: conversation.id, messages: conversation.messages.length });
         continue;
       }
       this.notForMain.delete(approval.id);
-      this.woken.add(approval.id);
+      this.woken.set(approval.id, conversation.id);
       if (conversation.messages.some((message) => message.metadata?.approvalWake?.approvalId === approval.id)) continue;
       void this.wakeMain(conversation.id, approval.id, request.id).catch((error) => {
         void this.deps.debugLogs.write("chat.main-approval.wake-error", {
@@ -196,6 +227,14 @@ export class MainApprovals {
   }
 
   /** The line the main session wakes with, in its request's thread, and its turn. */
+  /** Forgets this chat's cards that no longer wait. */
+  private forgetAnswered(conversationId: string, pending: ChatAppToolApproval[]): void {
+    if (this.woken.size === 0 && this.notForMain.size === 0) return;
+    const waiting = new Set(pending.map((approval) => approval.id));
+    for (const [id, chatId] of this.woken) if (chatId === conversationId && !waiting.has(id)) this.woken.delete(id);
+    for (const [id, seen] of this.notForMain) if (seen.conversationId === conversationId && !waiting.has(id)) this.notForMain.delete(id);
+  }
+
   private async wakeMain(conversationId: string, approvalId: string, requestMessageId: string): Promise<void> {
     const conversation = await this.chat.store.requireChat(conversationId);
     const mainId = mainSessionParticipantId(conversation.metadata);

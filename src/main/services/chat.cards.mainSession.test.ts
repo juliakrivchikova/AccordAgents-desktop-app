@@ -105,6 +105,24 @@ test("a request delivered now to a member waiting on its CLI's card answers the 
   assert.equal(((settled!.outcome as { approval?: ChatAppToolApproval }).approval)?.answeredBy?.handle, "main", "every device sees who declined it");
 });
 
+test("a request delivered now does not overrule the User's answer given first: its No goes through her server, where the first answer counts", async (t) => {
+  const approvalId = randomUUID();
+  const card = { ...toolApproval(approvalId, desk, "main-g"), resumeContext: { runId: "member-run", triggerMessageId: "main-g-start" } } as ChatAppToolApproval;
+  const h = await linkedDesktop(t, chat("main-g", withMain([card])), (setup) => callWaitsOn(setup.desktopChat, approvalId));
+  await until(() => h.card(approvalId), (item) => item?.state === "pending");
+  const parts = chatParts(h.desktopChat);
+  const decision = parts.toolPermissions.waitForToolPermissionDecision("main-g", approvalId, undefined);
+  parts.activeRuns.chatRunControllers.set("request-run", new Set([new AbortController()]));
+  // She allows it on her phone; the computer has not applied it yet.
+  assert.equal((await h.phoneAnswers("main-g", approvalId, { approve: true })).result.status, "accepted");
+  await parts.runCancel.deliverNow("main-g", desk.id, "request-run", "after-turn", "request-message");
+  parts.activeRuns.chatRunControllers.delete("request-run");
+  assert.equal((await decision).approve, true, "her Allow reaches the CLI");
+  const approval = await until(() => approvalOf(h.desktopStorage, "main-g", approvalId), (item) => item?.status !== "pending");
+  assert.equal(approval?.status, "approved");
+  assert.equal(approval?.answeredBy, undefined, "her answer, not the main session's");
+});
+
 test("a member doing the main session's task waits on its CLI's card: the main session is woken once, with the card's choices", async (t) => {
   const approvalId = randomUUID();
   const request: ChatMessage = {

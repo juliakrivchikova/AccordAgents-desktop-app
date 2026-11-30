@@ -63,14 +63,19 @@ export class Cards {
       if (current.state !== "pending") return reject(opId, "This card was already answered.");
       // The chat's main session answers its members' approval cards as the
       // User lets it (the User, 2026-11-30): as itself, and only from the
-      // device it runs on (a machine's main session from that machine).
+      // device it runs on (a machine's main session from that machine). A
+      // request of its delivered now says No to the card its member waits on
+      // from the device the member runs on, which raised the card: only No,
+      // and only for that request.
       const answeredBy = (op.answer as { answeredBy?: unknown }).answeredBy;
       const byMain = answeredBy !== undefined;
       if (byMain) {
         const mainId = mainSessionParticipantId(conversation.metadata);
-        if (device.role === "phone" || !isApprovalAnsweredBy(answeredBy) || !mainId || answeredBy.participantId !== mainId ||
-            current.participantId === mainId || homeDeviceId(conversation, mainId, devices) !== device.deviceId ||
-            !mainAnswersCard(current)) {
+        const valid = isApprovalAnsweredBy(answeredBy);
+        const declinesForRequest = valid && Boolean(answeredBy.forRequestMessageId) && (op.answer as { approve?: unknown }).approve === false &&
+          current.raisedBy === device.deviceId;
+        if (device.role === "phone" || !valid || !mainId || answeredBy.participantId !== mainId || current.participantId === mainId ||
+            (homeDeviceId(conversation, mainId, devices) !== device.deviceId && !declinesForRequest) || !mainAnswersCard(current)) {
           return reject(opId, "Only the chat's main session answers its members' cards, as itself and from the device it runs on.");
         }
       }
