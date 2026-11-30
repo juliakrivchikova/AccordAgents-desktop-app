@@ -115,6 +115,10 @@ export interface UpdateRestartGate {
   resume: () => void;
   /** The update channel changed: what is downloaded is no longer wanted. */
   forget: () => void;
+  /** The download was deleted from disk (a check after a failed newer
+   *  download): nothing is offered or installed until the next one lands. A
+   *  "When they finish" still holds, for that one. */
+  downloadGone: () => void;
   dispose: () => void;
 }
 
@@ -255,15 +259,22 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
     return "waiting-for-members";
   };
 
-  /** From the User's Restart (or her "When they finish") to the restart. */
-  const restart = async (source: RestartSource, stopMembers: boolean): Promise<UpdateRestartRequestOutcome> => {
-    if (options.ensureLatest) {
-      try {
-        await options.ensureLatest();
-      } catch (error) {
-        options.log("app-update-latest-error", { error: errorText(error) });
-      }
+  /** Downloads a release newer than the download first, if there is one. */
+  const ensureLatest = async (): Promise<void> => {
+    if (!options.ensureLatest) return;
+    try {
+      await options.ensureLatest();
+    } catch (error) {
+      options.log("app-update-latest-error", { error: errorText(error) });
     }
+  };
+
+  /** From the User's Restart (or her "When they finish") to the restart.
+   *  `latestEnsured`: the newest was made sure of just before she was asked
+   *  about the members, so her "Restart now" stops the members she was told
+   *  about, not ones that started during a long download. */
+  const restart = async (source: RestartSource, stopMembers: boolean, latestEnsured = false): Promise<UpdateRestartRequestOutcome> => {
+    if (!latestEnsured) await ensureLatest();
     if (!live()) return "nothing-downloaded";
     if (options.confirmRestart) {
       let confirmed: boolean | undefined = true;
@@ -415,6 +426,11 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
         // A machine being installed is waited for before anything is asked:
         // "Restart now" could not stop it anyway.
         if (nonMemberWorkNow()) return waitForIdle("machine-install");
+        // The newest first (the spinner), then the question, so that what
+        // she answers about is what runs when the app quits.
+        await ensureLatest();
+        if (!live()) return "nothing-downloaded";
+        if (nonMemberWorkNow()) return waitForIdle("machine-install");
         let stopMembers = false;
         if (await membersNow()) {
           if (!live()) return "nothing-downloaded";
@@ -424,7 +440,7 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
           if (answer === "when-finished") return waitForIdle("asked");
           stopMembers = true;
         }
-        return restart("button", stopMembers);
+        return restart("button", stopMembers, true);
       });
     },
     suspend: () => {
@@ -441,6 +457,12 @@ export function createUpdateRestartGate(options: UpdateRestartGateOptions): Upda
       options.onStateChanged?.();
       if (pending || restartWhenIdle) watch();
       void attempt();
+    },
+    downloadGone: () => {
+      pending = undefined;
+      downloaded = undefined;
+      stopWatching();
+      options.onStateChanged?.();
     },
     forget: () => {
       suspended = false;
@@ -595,9 +617,7 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
       // that check is over, and what it brought is not offered. The new
       // feed's first check removes it from disk on macOS.
       const from = releaseRepo(updateURL);
-      const switching = !sameFeed(feed(), wantedFeed());
-      // Its channel unknown while a switch waits: not offered either.
-      if (from ? from.toLowerCase() !== wantedFeed().repo.toLowerCase() : switching) {
+      if (otherChannelRelease(updateURL, wantedFeed().repo, !sameFeed(feed(), wantedFeed()))) {
         log("app-update-downloaded-other-channel", { releaseName: releaseName ?? null, repo: from ?? null });
         rejectedDuringSwitch = { releaseName, releaseNotes, updateURL };
         keeper?.failed("other channel");
@@ -620,7 +640,8 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
       }),
       intervalMs: updateCheckIntervalMs(),
       log,
-      onStatus: options.onStatus
+      onStatus: options.onStatus,
+      onDownloadGone: () => { gate.downloadGone(); }
     });
     const started = keeper;
     return {
@@ -628,7 +649,7 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
       setBetaUpdates: async (enabled) => {
         // Her switch, kept across a restart: off on a beta goes back to
         // stable even if the app quits before the stable one downloads.
-        writeReturnToStable(!enabled && isPrerelease(app.getVersion()), log);
+        if (process.platform !== "win32") writeReturnToStable(!enabled && isPrerelease(app.getVersion()), log);
         if (enabled === requestedBetaUpdates) return;
         const wantedBefore = wantedFeed();
         requestedBetaUpdates = enabled;
@@ -671,6 +692,17 @@ export function bootstrapAppUpdater(options: BootstrapAppUpdaterOptions): AppUpd
     });
     return undefined;
   }
+}
+
+/** A download not to offer: the other channel's release or, while a switch
+ *  waits, any release not plainly the wanted channel's. A repository named
+ *  otherwise (one renamed on GitHub) is not refused outside a switch: that
+ *  would refuse every update. */
+export function otherChannelRelease(updateURL: string | undefined, wantedRepo: string, switching: boolean): boolean {
+  const from = releaseRepo(updateURL)?.toLowerCase();
+  const wanted = wantedRepo.toLowerCase();
+  const other = (wanted === BETA_UPDATE_REPO.toLowerCase() ? STABLE_UPDATE_REPO : BETA_UPDATE_REPO).toLowerCase();
+  return from === other || (switching && from !== wanted);
 }
 
 /** The GitHub repository a release was downloaded from, when its address

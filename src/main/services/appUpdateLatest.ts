@@ -168,6 +168,12 @@ export interface LatestUpdateKeeperOptions {
   downloadStaleMs?: number;
   /** How often a wait for a check looks whether it went stale. */
   stalePollMs?: number;
+  /** How soon a channel switch's check that failed is tried again. */
+  channelRetryMs?: number;
+  /** The download is gone from disk: the native check just started deletes
+   *  it (see `staged` below). Nothing may be offered or installed until the
+   *  next download lands. */
+  onDownloadGone?: () => void;
   onStatus?: (status: LatestUpdateStatus) => void;
 }
 
@@ -195,6 +201,13 @@ export const LATEST_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const NATIVE_CHECK_STALE_MS = 30 * 60_000;
 export const NATIVE_DOWNLOAD_STALE_MS = 2 * 60 * 60_000;
 const STALE_POLL_MS = 30_000;
+/** A channel switch's check that fails (offline for a moment, or refused
+ *  while the native updater finishes the check before it) is tried again
+ *  this many times, so her switch does not wait for the next hour. */
+export const CHANNEL_CHECK_RETRIES = 3;
+const CHANNEL_RETRY_MS = 30_000;
+/** Squirrel's answer to a check asked while another runs: nothing ran. */
+const REFUSED_CHECK = /command is disabled/i;
 
 export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): LatestUpdateKeeper {
   let downloadedVersion: string | undefined;
@@ -205,6 +218,17 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
   let nativeCheckSince: number | undefined;
   /** The running check found a release and is downloading it. */
   let nativeDownloading = false;
+  /** Why the running native check was asked for. */
+  let nativeReason: string | undefined;
+  /** Squirrel still holds the download for install. A check after a
+   *  download skips Squirrel's cleanup only while Squirrel is awaiting the
+   *  relaunch; one that ends without a new download (a failed newer
+   *  download) leaves it idle, and its next check deletes the staged
+   *  download before it asks the network (SQRLUpdater pruneUpdateDirectories). */
+  let staged = false;
+  /** Tries left for the check of the last channel switch. */
+  let channelRetriesLeft = 0;
+  let channelRetry: ReturnType<typeof setTimeout> | undefined;
   /** How the last native check ended. */
   let lastOutcome: "downloaded" | "not-available" | "failed" | undefined;
   const settleWaiters = new Set<() => void>();
@@ -229,16 +253,43 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
     return false;
   };
 
-  const settled = (outcome: "downloaded" | "not-available" | "failed"): void => {
+  const settled = (outcome: "downloaded" | "not-available" | "failed", refused = false): void => {
+    const reason = nativeReason;
+    // A refused check never ran (Squirrel's command was busy): Squirrel's
+    // state is as it was.
+    if (outcome !== "downloaded" && !refused) staged = false;
     lastOutcome = outcome;
     nativeCheckSince = undefined;
     nativeDownloading = false;
+    nativeReason = undefined;
+    if (outcome === "failed" && reason === "channel" && channelRetriesLeft > 0 && !disposed) {
+      channelRetriesLeft -= 1;
+      clearTimeout(channelRetry);
+      channelRetry = setTimeout(() => {
+        channelRetry = undefined;
+        if (disposed || hasDownload || nativeCheckRunning()) return;
+        nativeCheck("channel", { retry: CHANNEL_CHECK_RETRIES - channelRetriesLeft });
+      }, options.channelRetryMs ?? CHANNEL_RETRY_MS);
+      channelRetry.unref?.();
+    } else if (outcome !== "failed") {
+      channelRetriesLeft = 0;
+    }
     for (const waiter of [...settleWaiters]) waiter();
   };
 
   const nativeCheck = (reason: string, payload: Record<string, unknown> = {}): void => {
+    if (hasDownload && !staged) {
+      // This check deletes the download before it asks for the newer one:
+      // until that one lands, there is nothing to offer or install.
+      options.log("app-update-download-gone", { downloadedVersion: downloadedVersion ?? null, reason });
+      downloadedVersion = undefined;
+      hasDownload = false;
+      emit();
+      options.onDownloadGone?.();
+    }
     nativeCheckSince = Date.now();
     nativeDownloading = false;
+    nativeReason = reason;
     options.log("app-update-check-native", { reason, ...payload });
     try {
       options.check();
@@ -327,6 +378,7 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
       }
       downloadedVersion = version;
       hasDownload = true;
+      staged = true;
       settled("downloaded");
       emit();
     },
@@ -338,7 +390,7 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
       }
       settled("not-available");
     },
-    failed: () => { settled("failed"); },
+    failed: (message) => { settled("failed", REFUSED_CHECK.test(message)); },
     ensureLatest: () => {
       if (ensuring) return ensuring;
       const timeoutMs = options.downloadTimeoutMs ?? LATEST_DOWNLOAD_TIMEOUT_MS;
@@ -376,13 +428,27 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
     startOver: (switchFeed) => {
       const run = async (): Promise<void> => {
         // As long as a live download may take: switching under it would let
-        // the old feed's release land after the new feed's check.
-        if (!(await waitForNativeCheck(options.downloadStaleMs ?? NATIVE_DOWNLOAD_STALE_MS))) {
-          options.log("app-update-latest-timeout", { stage: "channel-change" });
-        }
+        // the old feed's release land after the new feed's check. The wait
+        // ends inside the native updater's event, while its check is still
+        // finishing: the switch goes on once that event is over (a check
+        // asked from inside it is refused), and waits again for a check
+        // started meanwhile.
+        do {
+          if (!(await waitForNativeCheck(options.downloadStaleMs ?? NATIVE_DOWNLOAD_STALE_MS))) {
+            options.log("app-update-latest-timeout", { stage: "channel-change" });
+            break;
+          }
+          await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+        } while (!disposed && nativeCheckRunning());
         if (disposed || !switchFeed()) return;
+        // The new feed's native updater deletes the old download on its first
+        // check, which is the next line.
         downloadedVersion = undefined;
         hasDownload = false;
+        staged = false;
+        clearTimeout(channelRetry);
+        channelRetry = undefined;
+        channelRetriesLeft = CHANNEL_CHECK_RETRIES;
         emit();
         nativeCheck("channel");
       };
@@ -393,6 +459,7 @@ export function createLatestUpdateKeeper(options: LatestUpdateKeeperOptions): La
     dispose: () => {
       disposed = true;
       clearInterval(timer);
+      clearTimeout(channelRetry);
       settled("failed");
     }
   };

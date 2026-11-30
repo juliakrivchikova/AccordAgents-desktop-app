@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  compareVersions, createLatestUpdateKeeper, isPrerelease, queryNewerRelease, releaseVersion,
+  CHANNEL_CHECK_RETRIES, compareVersions, createLatestUpdateKeeper, isPrerelease, queryNewerRelease, releaseVersion,
   type FeedFetch, type NewerRelease
 } from "./appUpdateLatest";
 import { BELOW_EVERY_RELEASE, BETA_UPDATE_REPO, STABLE_UPDATE_REPO, updateFeedFor } from "./appUpdater";
@@ -303,6 +303,155 @@ test("on the macOS rules, hours of checks after a download keep it ready, and Re
   } finally {
     keeper.dispose();
   }
+});
+
+test("a channel switch that waited for a download checks the new feed after that check is over, not inside its event", async () => {
+  // Found in the running app, 2026-11-30: Beta updates off and on again while
+  // the stable release downloaded. The switch went on from inside the
+  // update-downloaded event, while the native check was still running, and
+  // its check was refused ("The command is disabled"): the beta came only
+  // with the next hourly check.
+  const latest: Record<string, string> = { stable: "1.11.14", beta: "1.11.15-beta.7" };
+  const fetchFeed = async (url: string): Promise<Response> => {
+    const [, channel, asked] = /\/(stable|beta)\/[^/]+\/([^/]+)$/.exec(url)!;
+    if ((compareVersions(latest[channel], asked) ?? 0) <= 0) return new Response(null, { status: 204 });
+    return Response.json({ name: `v${latest[channel]}`, url: `https://github.com/o/${channel}/releases/download/v${latest[channel]}/a.zip`, downloadMs: 20 });
+  };
+  const events: string[] = [];
+  let keeper: ReturnType<typeof createLatestUpdateKeeper> | undefined;
+  const native = createTestNativeUpdater({
+    emit: (event, ...args) => {
+      events.push(event === "error" ? `error: ${(args[0] as Error).message}` : event);
+      if (event === "update-available") keeper?.available();
+      if (event === "update-downloaded") keeper?.downloaded({ releaseName: args[2] as string, updateURL: args[4] as string });
+      if (event === "update-not-available") keeper?.notAvailable();
+      if (event === "error") keeper?.failed((args[0] as Error).message);
+    },
+    log: () => undefined,
+    quit: () => undefined,
+    fetch: fetchFeed as typeof fetch
+  });
+  native.setFeedURL({ url: "http://feed/stable/darwin-arm64/0.0.0" });
+  keeper = createLatestUpdateKeeper({
+    check: () => native.checkForUpdates(),
+    newerThan: async () => undefined,
+    intervalMs: 60_000,
+    channelRetryMs: 10,
+    log: () => undefined
+  });
+  try {
+    await wait(5);
+    // The stable download runs; the switch back to beta waits for it.
+    await keeper.startOver(() => {
+      native.setFeedURL({ url: "http://feed/beta/darwin-arm64/1.11.15-beta.3" });
+      return true;
+    });
+    await wait(80);
+    assert.ok(!events.some((event) => event.startsWith("error")), `no check refused: ${events.join(", ")}`);
+    assert.equal(keeper.status().downloadedVersion, "1.11.15-beta.7", "the new feed's release, at once");
+  } finally {
+    keeper.dispose();
+  }
+});
+
+test("a channel switch's check that fails is tried again soon, a few times, not only at the next hour", async () => {
+  let checks = 0;
+  const log: string[] = [];
+  const keeper = createLatestUpdateKeeper({
+    check: () => { checks += 1; },
+    newerThan: async () => undefined,
+    intervalMs: 60_000,
+    channelRetryMs: 5,
+    log: (event) => { log.push(event); }
+  });
+  try {
+    keeper.notAvailable();
+    await keeper.startOver(() => true);
+    assert.equal(checks, 2);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      keeper.failed("offline");
+      await wait(20);
+    }
+    assert.equal(checks, 2 + CHANNEL_CHECK_RETRIES, "retried, then left to the hourly check");
+    // A new switch starts over, and a check that downloads ends the retries.
+    await keeper.startOver(() => true);
+    const afterSwitch = checks;
+    keeper.downloaded(beta3);
+    await wait(20);
+    assert.equal(checks, afterSwitch);
+  } finally {
+    keeper.dispose();
+  }
+});
+
+test("on the macOS rules, a check after a failed newer download deletes the ready one: it is no longer offered, and Restart never installs a deleted download", async () => {
+  // Review, 2026-11-30: Squirrel skips its cleanup only while it awaits the
+  // relaunch; a newer download that fails leaves it idle, and its next check
+  // deletes the staged download while Electron still calls it ready.
+  let latest = "1.11.15-beta.2";
+  let failDownload = false;
+  const urlOf = (version: string): string => `https://github.com/o/r/releases/download/v${version}/a.zip`;
+  const fetchFeed = async (url: string): Promise<Response> => {
+    const asked = url.split("/").pop()!;
+    if ((compareVersions(latest, asked) ?? 0) <= 0) return new Response(null, { status: 204 });
+    return Response.json({ name: `v${latest}`, url: urlOf(latest), downloadMs: 1, failDownload });
+  };
+  const log: string[] = [];
+  let gone = 0;
+  let keeper: ReturnType<typeof createLatestUpdateKeeper> | undefined;
+  const native = createTestNativeUpdater({
+    emit: (event, ...args) => {
+      if (event === "update-available") keeper?.available();
+      if (event === "update-downloaded") keeper?.downloaded({ releaseName: args[2] as string, updateURL: args[4] as string });
+      if (event === "update-not-available") keeper?.notAvailable();
+      if (event === "error") keeper?.failed((args[0] as Error).message);
+    },
+    log: (event) => { log.push(event); },
+    quit: () => { log.push("quit"); },
+    fetch: fetchFeed as typeof fetch
+  });
+  native.setFeedURL({ url: "http://feed/o/r/darwin-arm64/1.11.15-beta.1" });
+  keeper = createLatestUpdateKeeper({
+    check: () => native.checkForUpdates(),
+    newerThan: (version) => queryNewerRelease({ url: `http://feed/o/r/darwin-arm64/${version}`, version, headers: {}, fetch: fetchFeed as unknown as FeedFetch }),
+    intervalMs: 15,
+    downloadTimeoutMs: 200,
+    log: (event) => { log.push(event); },
+    onDownloadGone: () => { gone += 1; }
+  });
+  try {
+    await wait(30);
+    assert.equal(keeper.status().downloadedVersion, "1.11.15-beta.2");
+    latest = "1.11.15-beta.3";
+    failDownload = true;
+    // The hourly check finds beta.3; its download fails, beta.2 stays (Squirrel
+    // skipped its cleanup), then the next check deletes beta.2.
+    await wait(60);
+    assert.ok(gone >= 1, "the deleted download is reported");
+    assert.equal(keeper.status().downloadedVersion, undefined, "and no longer offered");
+    // Once a download lands again, it is the one offered and installed.
+    failDownload = false;
+    await wait(60);
+    assert.equal(keeper.status().downloadedVersion, "1.11.15-beta.3");
+    native.quitAndInstall();
+    assert.ok(log.includes("app-update-test-install"), "installs what is on disk");
+    assert.ok(!log.includes("app-update-test-install-failed"));
+  } finally {
+    keeper.dispose();
+  }
+});
+
+test("a download is refused as the other channel's only for that channel's repository, or for any other while a switch waits", async () => {
+  const { otherChannelRelease } = await import("./appUpdater");
+  const url = (repo: string): string => `https://github.com/${repo}/releases/download/v1.11.15-beta.3/a.zip`;
+  assert.equal(otherChannelRelease(url(STABLE_UPDATE_REPO), BETA_UPDATE_REPO, false), true);
+  assert.equal(otherChannelRelease(url(BETA_UPDATE_REPO), BETA_UPDATE_REPO, false), false);
+  assert.equal(otherChannelRelease(url(BETA_UPDATE_REPO.toUpperCase()), BETA_UPDATE_REPO, false), false);
+  // A renamed repository: every update would be refused.
+  assert.equal(otherChannelRelease(url("someone/AccordAgents-Renamed"), STABLE_UPDATE_REPO, false), false);
+  assert.equal(otherChannelRelease(url("someone/AccordAgents-Renamed"), STABLE_UPDATE_REPO, true), true);
+  assert.equal(otherChannelRelease(undefined, STABLE_UPDATE_REPO, false), false);
+  assert.equal(otherChannelRelease(undefined, STABLE_UPDATE_REPO, true), true);
 });
 
 test("a release's repository is read from its download address", async () => {

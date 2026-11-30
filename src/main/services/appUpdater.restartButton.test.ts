@@ -56,13 +56,16 @@ test("the Update button with nobody working makes sure of the newest, asks about
   assert.equal(harness.questions(), 0, "nobody to ask about");
 });
 
-test("with members working the button asks first; Restart now stops them", async () => {
+test("with members working the button makes sure of the newest, then asks; Restart now stops them", async () => {
   const harness = makeGate({ busy: () => true, answer: async () => "restart-now" });
   harness.gate.onDownloaded(v1);
   await tick();
   assert.equal(harness.prompts(), 0, "the window prompt waits for the members");
   assert.equal(await harness.gate.requestRestart(), "restarting");
-  assert.deepEqual(harness.order, ["members", "latest", "confirm", "quit"]);
+  // Asked after the (possibly long) download of a newer release, so Restart
+  // now stops the members she was told about, not ones that started during
+  // it (review, 2026-11-30).
+  assert.deepEqual(harness.order, ["latest", "members", "confirm", "quit"]);
   harness.gate.dispose();
 });
 
@@ -80,7 +83,8 @@ test("When they finish restarts by itself, with no further question, as soon as 
   assert.equal(harness.quits(), 1);
   assert.equal(harness.prompts(), 0, "the window prompt is not shown on top");
   assert.equal(harness.questions(), 1, "asked once");
-  assert.deepEqual(harness.order, ["members", "latest", "confirm", "quit"]);
+  // The newest again when they finish: a newer release may have come out.
+  assert.deepEqual(harness.order, ["latest", "members", "latest", "confirm", "quit"]);
 });
 
 test("an unanswered members question changes nothing", async () => {
@@ -102,7 +106,7 @@ test("a member who starts while the newer release downloads is asked about befor
   working = false;
   assert.equal(await harness.gate.requestRestart(), "waiting-for-members");
   assert.equal(harness.quits(), 0, "never restarted underneath the member");
-  assert.deepEqual(harness.order, ["latest", "confirm", "members"]);
+  assert.deepEqual(harness.order, ["latest", "members"]);
   harness.gate.dispose();
 });
 
@@ -291,4 +295,22 @@ test("a restart held by a machine install goes ahead within moments of it ending
   installing = false;
   await tick(50);
   assert.equal(quits, 1, "no activity event needed");
+});
+
+test("a download deleted from disk hides the update until the next one lands, and a When they finish still holds", async () => {
+  let working = true;
+  const harness = makeGate({ busy: () => working, answer: async () => "when-finished" });
+  harness.gate.onDownloaded(v1);
+  await tick();
+  assert.equal(await harness.gate.requestRestart(), "waiting-for-members");
+  harness.gate.downloadGone();
+  assert.equal(harness.gate.downloaded(), undefined, "the button hides");
+  working = false;
+  await harness.settle();
+  assert.equal(harness.quits(), 0, "nothing to install");
+  assert.equal(await harness.gate.requestRestart(), "nothing-downloaded");
+  harness.gate.onDownloaded(v2);
+  await tick(20);
+  assert.equal(harness.quits(), 1, "the newer one installs as she asked, when they finished");
+  assert.equal(harness.prompts(), 0, "not asked again");
 });
