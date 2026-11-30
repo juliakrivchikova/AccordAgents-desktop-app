@@ -200,7 +200,7 @@ export class TurnQueue {
       // Waiting for the member's own compaction and the turn it goes on in,
       // it would only wait longer: nothing is cut then.
       if (delivery === "next" && !turnController.signal.aborted && !this.memberActivity(conversation.id, participant.id).compacting) {
-        void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, "interrupt-and-restart").catch(() => undefined);
+        void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, "interrupt-and-restart", triggerMessage.id).catch(() => undefined);
       }
       await waitForParticipantTurnReservation(reservation, turnController.signal);
       if (turnController.signal.aborted) {
@@ -288,11 +288,11 @@ export class TurnQueue {
               // Codex steers its running turn with it; when it cannot, the
               // running turn is cut and this one runs next, in its session.
               steerIntoRunningTurn: (outcome: "steered" | "not-steered" | "after-turn") => {
-                void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, outcome === "not-steered" ? "interrupt-and-restart" : outcome).catch(() => undefined);
+                void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, outcome === "not-steered" ? "interrupt-and-restart" : outcome, triggerMessage.id).catch(() => undefined);
               }
             } : delivery === "live" ? {
               onCliMessageWritten: () => {
-                void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, "into-running-turn").catch(() => undefined);
+                void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, "into-running-turn", triggerMessage.id).catch(() => undefined);
               }
             } : {})
           });

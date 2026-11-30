@@ -311,6 +311,23 @@ export class WarmAgents {
     }
   }
 
+  /** The main session's force stop of a member: every process of its, here,
+   *  killed (WarmAgentClose.killWarmAgent), a closing one included. */
+  async killMemberProcesses(conversationId: string, participantId: string, reason: string): Promise<{ processes: number; survivors: number }> {
+    const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
+    const entries = new Set([...this.entries.values(), ...this.cli.warmAgentClose.closingWarmAgents.keys(), ...this.cli.warmAgentClose.failedWarmClosures]
+      .filter((entry) => entry.scopeKey === scopeKey));
+    let processes = 0;
+    let survivors = 0;
+    for (const entry of entries) {
+      if (this.entries.get(entry.key) === entry) this.entries.delete(entry.key);
+      const killed = await this.cli.warmAgentClose.killWarmAgent(entry, reason);
+      processes += killed.signalled;
+      survivors += killed.survivors;
+    }
+    return { processes, survivors };
+  }
+
   async closeStaleWarmAgents(scopeKey: string, nextKey: string, closable: (entry: WarmAgentEntry) => boolean = () => true, reason = "context-changed"): Promise<void> {
     const stale = Array.from(this.entries.values()).filter((entry) => entry.scopeKey === scopeKey && entry.key !== nextKey && closable(entry));
     for (const entry of stale) {

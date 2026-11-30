@@ -174,6 +174,29 @@ test("a machine compacts a member elsewhere only for the chat's main session tha
   assert.equal((await askOwn({ kind: "compaction", triggeredBy: "agent" })).body.results[0].status, "accepted", "its own member's own compaction");
 });
 
+test("a machine stops a member elsewhere only for the chat's main session that runs on it", async (t) => {
+  const h = await hub(t);
+  const write = async (mainMachine = "machine-1") => {
+    const chat = id("chat");
+    const main = { id: "p-main", handle: "main", label: "Main", roleConfigId: "main-session", homeMachineId: mainMachine };
+    const desk = { id: "p-desk", handle: "desk", label: "Desk" };
+    await h.write(h.owner, { opId: id("op"), kind: "conversation.create", conversationId: chat,
+      conversation: { title: "Plans", kind: "chat", createdAt: new Date().toISOString(), metadata: { participants: [main, desk], mainSessionParticipantId: "p-main" } } } as HubOp);
+    await h.write(h.owner, { opId: id("op"), kind: "message.create", conversationId: chat, message: userMessage("u-user", "earlier words") });
+    return (participantId: string, request: Record<string, unknown>) => h.write(h.machine, { opId: id("op"), kind: "turn.request", conversationId: chat,
+      runId: `turn-${id("x")}`, messageId: "u-user", participantId, request } as HubOp);
+  };
+  const stop = (by: string, force = false) => ({ kind: "restart", askedAt: new Date().toISOString(), stopBackgroundTasks: true, stop: { force, byParticipantId: by } });
+  const ask = await write();
+  assert.equal((await ask("p-desk", stop("p-main", true))).body.results[0].status, "accepted", "its main session stops (kills) the computer's member");
+  assert.equal((await ask("p-desk", stop("p-desk"))).body.results[0].status, "rejected", "naming another member as the one stopping");
+  assert.equal((await ask("p-main", stop("p-main"))).body.results[0].status, "rejected", "not itself");
+  assert.equal((await ask("p-desk", { kind: "restart", askedAt: new Date().toISOString() })).body.results[0].status, "rejected",
+    "a plain restart of a member elsewhere stays the computer's");
+  const elsewhere = await write("machine-2");
+  assert.equal((await elsewhere("p-desk", stop("p-main"))).body.results[0].status, "rejected", "a machine the main session does not run on");
+});
+
 test("the User's rules for members come only from her computer, and a machine adds members by them", async (t) => {
   const h = await hub(t);
   const chat = id("chat");

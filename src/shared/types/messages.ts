@@ -100,6 +100,12 @@ export interface ChatMessageMetadata {
    *  with neither was cut by a quit or a crash, or its turn did not start:
    *  the next start wakes it. */
   followUpWake?: { requestMessageId: string; replyMessageId: string; ran?: true; notRun?: true };
+  /** The line that woke the chat's main session because a member doing its
+   *  task waits on an approval card (MainApprovals): once per card. */
+  approvalWake?: { approvalId: string; participantId: string };
+  /** The chat's main session stopped or killed a member
+   *  (app_chat_stop_participant): shown in the chat, desktop and phone. */
+  memberStop?: ChatMemberStopNote;
   /** The message's place in the User's server's order (agreement Д1): set
    *  by the server when it accepted the message, the same on every device. */
   serverSeq?: number;
@@ -442,4 +448,16 @@ export interface ChatMessage {
   status?: "pending" | "done" | "error";
   progressPhase?: ReviewProgress["phase"];
   metadata?: ChatMessageMetadata;
+}
+
+/** What the main session's Stop of a member came to, as its line says it. */
+export interface ChatMemberStopNote {
+  byParticipantId: string;
+  byHandle: string;
+  participantId: string;
+  handle: string;
+  /** stopped: nothing of it runs any more; killed: its processes were
+   *  killed; running: something of it still runs. */
+  outcome: "stopped" | "killed" | "running";
+  reason?: string;
 }

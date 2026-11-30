@@ -197,7 +197,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         }
       });
       desktopApp.chatService.setMachineWaitReason((machineId) => machineLink.turnWaitReason(machineId));
-      desktopApp.chatService.setMachineMemberRestartSupport((machineId) => machineLink.memberRestartSupport(machineId));
+      desktopApp.chatService.setMachineMemberRestartSupport((machineId, feature) => machineLink.memberRestartSupport(machineId, feature));
       desktopApp.chatService.setMachineSessionMove((target) => machineLink.sessionMoveTarget(target));
       desktopApp.chatService.setMachineForkToNewChatSupport((machineId) => machineLink.forkToNewChatSupport(machineId));
       desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId));

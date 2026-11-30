@@ -56,7 +56,7 @@ export class ChatStore {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "claudeModes" | "deletion" | "host" | "requestGrants" | "requestRecovery" | "requestSettling" | "runOwners"
+      | "activeRuns" | "claudeModes" | "deletion" | "host" | "mainApprovals" | "requestGrants" | "requestRecovery" | "requestSettling" | "runOwners"
       | "selfCompaction" | "selfCompactionResumes" | "serverCards" | "serverLink" | "serverPlaceholders" | "serverTurns"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onConversationSnapshot" | "storage">
@@ -485,6 +485,8 @@ export class ChatStore {
     for (const listener of [...this.chatSavedListeners.get(conversation.id) ?? []]) listener(conversation);
     // What waited on what was just saved ends now (RequestSettling).
     this.chat.requestSettling.chatSaved(conversation);
+    // A member doing the main session's task waits on a card: it is woken.
+    this.chat.mainApprovals.chatSaved(conversation);
   }
 
   /** The chat's next save (the chat as saved), or undefined: a turn on the

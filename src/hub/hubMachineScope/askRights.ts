@@ -121,6 +121,22 @@ export function machineMayCompact(conversation: Conversation, machineId: string 
   return normalizeChatParticipantRequestPermission(permissionsOf(main).requestCompaction as ChatParticipantRequestPermission | undefined) === "allow";
 }
 
+/**
+ * Whether a machine may stop a member for the chat's main session
+ * (app_chat_stop_participant, a restart turn that carries `stop`; the User,
+ * 2026-11-30), wherever that member runs: only when the main session runs on
+ * that machine and names itself, never for itself. The computer stops any
+ * member, as it always could.
+ */
+export function machineMayStop(conversation: Conversation, machineId: string | undefined, targetId: string, request: Record<string, unknown> | undefined): boolean {
+  const members = participantsOf(conversation.metadata?.participants);
+  const mainId = mainSessionParticipantId(conversation.metadata);
+  const main = mainId ? members.find((member) => member.id === mainId) : undefined;
+  const stop = request?.stop as { byParticipantId?: unknown } | undefined;
+  if (!main || !runsOnMachine(main, machineId) || !stop || typeof stop !== "object" || stop.byParticipantId !== main.id || targetId === main.id) return false;
+  return members.some((member) => member.id === targetId);
+}
+
 /** A member's leave to ask other members as the app holds it at its turn: a
  *  member added without a card in a chat with a main session has no more
  *  than the main session has now (chat.ts delegatedMemberCeiling). */

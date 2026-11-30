@@ -1,6 +1,9 @@
 import { approvedMessageId, keptApproval } from "../hubMachineScope";
 import type { HubDevice } from "../../shared/hubProtocol";
-import { HUB_CARD_ANSWERED_FIRST } from "../../shared/hubCards";
+import { HUB_CARD_ANSWERED_FIRST, isApprovalAnsweredBy } from "../../shared/hubCards";
+import { mainSessionParticipantId } from "../../shared/mainSession";
+import { isMemberCliApproval } from "../../shared/memberApprovalChoices";
+import type { ChatAppToolApproval } from "../../shared/types";
 import type { HubCard, HubFeedEntry, HubOp, HubOpEffect, HubOpResult } from "../../shared/hubOps";
 import { contentHash, homeDeviceId, reject } from "./chatRecords";
 import type { Outcome } from "./types";
@@ -58,10 +61,29 @@ export class Cards {
     if (!current) return reject(opId, "There is no such card.");
     if (op.kind === "card.answer") {
       if (current.state !== "pending") return reject(opId, "This card was already answered.");
+      // The chat's main session answers its members' approval cards as the
+      // User lets it (the User, 2026-11-30): as itself, and only from the
+      // device it runs on (a machine's main session from that machine). A
+      // request of its delivered now says No to the card its member waits on
+      // from the device the member runs on, which raised the card: only No,
+      // and only for that request.
+      const answeredBy = (op.answer as { answeredBy?: unknown }).answeredBy;
+      const byMain = answeredBy !== undefined;
+      if (byMain) {
+        const mainId = mainSessionParticipantId(conversation.metadata);
+        const valid = isApprovalAnsweredBy(answeredBy);
+        const declinesForRequest = valid && Boolean(answeredBy.forRequestMessageId) && (op.answer as { approve?: unknown }).approve === false &&
+          current.raisedBy === device.deviceId;
+        if (device.role === "phone" || !valid || !mainId || answeredBy.participantId !== mainId || current.participantId === mainId ||
+            (homeDeviceId(conversation, mainId, devices) !== device.deviceId && !declinesForRequest) || !mainAnswersCard(current)) {
+          return reject(opId, "Only the chat's main session answers its members' cards, as itself and from the device it runs on.");
+        }
+      }
       // The User answers from her computer or her phones (Д2). A machine shows
       // her nothing to answer: it only says that its own member's policy
-      // allowed what one of its cards asks (`auto`).
-      if (device.role === "machine" && (current.raisedBy !== device.deviceId || (op.answer as { auto?: unknown }).auto !== true)) {
+      // allowed what one of its cards asks (`auto`), or answers as the chat's
+      // main session that runs on it.
+      if (device.role === "machine" && !byMain && (current.raisedBy !== device.deviceId || (op.answer as { auto?: unknown }).auto !== true)) {
         return reject(opId, "A machine does not answer for the User.");
       }
       const answered: HubCard = { ...current, state: "answered", answer: op.answer, answeredBy: device.deviceId, answeredAt: acceptedAt, answerOpId: opId };
@@ -70,7 +92,7 @@ export class Cards {
       // the card is settled or asked again (hubMachineScope.ts). Her new
       // answer to a card replaces what she approved on it before.
       let kept = "";
-      if (device.role !== "machine" && devices.some((item) => item.role === "machine" && item.deviceId === current.raisedBy)) {
+      if ((device.role !== "machine" || byMain) && devices.some((item) => item.role === "machine" && item.deviceId === current.raisedBy)) {
         kept = store.supersedeApprovalsSql(op.conversationId, current.cardId, acceptedAt);
         if ((op.answer as { approve?: unknown }).approve === true && (op.answer as { auto?: unknown }).auto !== true) {
           const messageId = approvedMessageId(answered);
@@ -101,4 +123,13 @@ export class Cards {
   async openCards(conversationId?: string): Promise<HubCard[]> {
     return this.deps.storage.hubOps().openCards(conversationId);
   }
+}
+
+/** A card the chat's main session may answer: one a member's CLI raised (its
+ *  permission prompt, plan approval, Codex's or Grok's approval), never one
+ *  the app raised (rights, the roster, a scheduled task, a sign-in). */
+function mainAnswersCard(card: HubCard): boolean {
+  if (card.cardKind !== "permission") return false;
+  const approval = (card.card as { approval?: ChatAppToolApproval } | undefined)?.approval;
+  return Boolean(approval) && typeof approval === "object" && isMemberCliApproval(approval!);
 }

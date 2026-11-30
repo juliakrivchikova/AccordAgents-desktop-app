@@ -20,6 +20,9 @@ const CLAUDE_BACKGROUND_PROCESS_IDLE_CAPTURE_INTERVAL_MS = 2_000;
 
 const CLAUDE_BACKGROUND_CLOSE_GRACE_MS = 3_000;
 
+/** How long a killed member's process close is waited on for its bookkeeping. */
+const KILLED_CLOSE_WAIT_MS = 5_000;
+
 /** Closes a member's CLI process and everything it started. */
 export class WarmAgentClose {
   readonly closingWarmAgents = new Map<WarmAgentEntry, Promise<void>>();
@@ -184,6 +187,71 @@ export class WarmAgentClose {
         resolve();
       });
     });
+  }
+
+  /**
+   * The chat's main session's force stop of a member (app_chat_stop_participant;
+   * the User, 2026-11-30: "just kill"): its process and every process under
+   * it, by the identities the process table holds now (pid and start time,
+   * never a name or a pattern), SIGTERM, then SIGKILL to what is left, then
+   * closed as any process of a member is. Says how many it signalled and how
+   * many are still alive after SIGKILL.
+   */
+  async killWarmAgent(entry: WarmAgentEntry, reason: string): Promise<{ signalled: number; survivors: number }> {
+    let signalled = 0;
+    let survivors = 0;
+    if (process.platform === "win32") {
+      if (entry.process.exitCode === null && entry.process.signalCode === null) {
+        terminateProcessTreeIfRunning(entry.process, "SIGKILL");
+        signalled = 1;
+      }
+    } else {
+      const rows = await readPosixProcessTableAsync();
+      const rootAlive = entry.process.exitCode === null && entry.process.signalCode === null;
+      const root = entry.processIdentity?.() ?? (rows && entry.process.pid ? capturePosixProcessIdentity(entry.process.pid, () => rows) : undefined);
+      const tree = rows
+        ? capturePosixDescendantsFromTable(root?.pid, rows, entry.capturedBackgroundProcesses?.() ?? [], root)
+        : this.capturedWarmAgentDescendants(entry);
+      const all = [...(root && rootAlive ? [root] : []), ...tree];
+      signalled = all.length;
+      // No identity for its own process (the process table could not be
+      // read): it is still this app's child, signalled through its handle.
+      if (!root && rootAlive) {
+        terminateProcessTreeIfRunning(entry.process, "SIGKILL");
+        signalled += 1;
+      }
+      if (all.length > 0) {
+        terminateCapturedPosixProcesses(all, "SIGTERM", this.readPosixProcessTableForTermination);
+        if (!await this.goneWithin(all, WARM_AGENT_KILL_GRACE_MS)) {
+          void this.cli.cliRuns.writeDebugLog("cli-agent-kill.escalating", { providerKind: entry.providerKind, processes: all.length });
+          terminateCapturedPosixProcesses(all, "SIGKILL", this.readPosixProcessTableForTermination);
+          await this.goneWithin(all, WARM_AGENT_KILL_GRACE_MS);
+        }
+        const after = await readPosixProcessTableAsync();
+        survivors = after ? all.filter((identity) => {
+          const row = after.get(identity.pid);
+          return row?.startedAt === identity.startedAt && !row.state?.startsWith("Z");
+        }).length : 0;
+      }
+    }
+    void this.cli.cliRuns.writeDebugLog("cli-agent-killed", { providerKind: entry.providerKind, reason, signalled, survivors });
+    // Its bookkeeping, as any member process's close does; its process is gone
+    // (or nothing more can be done to it), so this is not waited on for long.
+    await Promise.race([
+      this.closeWarmAgent(entry, reason).catch(() => undefined),
+      new Promise<void>((resolve) => { setTimeout(resolve, KILLED_CLOSE_WAIT_MS).unref(); })
+    ]);
+    return { signalled, survivors };
+  }
+
+  private async goneWithin(processes: CapturedPosixProcess[], timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const rows = await readPosixProcessTableAsync();
+      if (rows && !hasLiveCapturedPosixProcesses(processes, () => rows)) return true;
+      await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
   }
 
   capturedWarmAgentDescendants(entry: WarmAgentEntry): CapturedPosixProcess[] {

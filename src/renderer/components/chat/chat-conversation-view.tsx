@@ -96,7 +96,10 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             approval.toolName === "app_scripts_request_change" ||
             approval.toolName === "app_connector_sign_in" ||
             approval.toolName === "app_chat_request_compaction" ||
-            approval.toolName === "codex_auto_review_approval"
+            approval.toolName === "codex_auto_review_approval" ||
+            // A Claude Code permission the main session answered: the User
+            // sees what it decided for her member.
+            (approval.toolName === "app_tool_permission" && Boolean(approval.answeredBy))
           )
       ),
     [props.conversation.metadata]

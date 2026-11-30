@@ -3,6 +3,7 @@ import { activeRunSummaryForConversation } from "./chatActiveRuns";
 import { buildChatParticipantStatusMap } from "./chatRosterStatus";
 import { readParticipantCompactions } from "./chatRunState";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
+import { memberApprovalChoices } from "./memberApprovalChoices";
 import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import type {
   ChatAppToolApproval,
@@ -10,6 +11,7 @@ import type {
   ChatMessage,
   ChatParticipant,
   ChatParticipantActiveWork,
+  ChatParticipantActivityApprovalDependency,
   ChatParticipantActivityEntry,
   ChatParticipantActivitySnapshot,
   ChatParticipantRequestStatus,
@@ -172,7 +174,8 @@ export function buildChatParticipantActivitySnapshot(
       ...(approval.error ? { error: approval.error } : {}),
       approvalDependency: {
         type: "user",
-        summary: approval.summary
+        summary: approval.summary,
+        ...cliApprovalChoices(approval)
       }
     });
   }
@@ -547,4 +550,11 @@ function timeValue(value: string): number {
 
 function cleanString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+/** A card a member's CLI raised: its id and choices, for the main session. */
+function cliApprovalChoices(approval: ChatAppToolApproval): Pick<ChatParticipantActivityApprovalDependency, "approvalId" | "choices"> {
+  const choices = memberApprovalChoices(approval);
+  if (!choices) return {};
+  return { approvalId: approval.id, choices: choices.map((choice) => ({ id: choice.id, label: choice.label, ...(choice.takesFeedback ? { takesFeedback: true } : {}) })) };
 }

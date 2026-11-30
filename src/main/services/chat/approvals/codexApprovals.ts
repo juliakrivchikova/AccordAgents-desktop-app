@@ -258,7 +258,7 @@ export class CodexApprovals {
         resolver.timer = undefined;
       }
       const now = new Date().toISOString();
-      const completed: ChatAppToolApproval = { ...approval, status, updatedAt: now };
+      const completed: ChatAppToolApproval = { ...approval, status, ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}), updatedAt: now };
       upsertAppToolApproval(conversation, completed);
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);

@@ -1,7 +1,9 @@
-import { APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL } from "./toolNames";
+import {
+  APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL
+} from "./toolNames";
 import type { AppMcpToolContract } from "./types";
 
-/** New members, Accords and other members' compaction. */
+/** New members, Accords, other members' compaction, their approval cards and their Stop. */
 export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
   {
     // The main session's own (docs/main-session.md): only the chat's main
@@ -176,6 +178,81 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    // The main session's own (the User, 2026-11-30: she does not work in
+    // members' sessions): it answers the approval cards members' CLIs raise,
+    // with the choices the card offers her (docs/main-session.md).
+    name: APP_CHAT_ANSWER_APPROVAL_TOOL,
+    policyOrder: 52,
+    effect: "app-managed",
+    capability: "participants.control",
+    desktop: {
+      "title": "Answer a Member's Approval Card",
+      "description": "Answer an approval card a member's CLI is waiting on (it asks to run a command, edit files, use a tool or approve its plan) with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one. Only cards a member's CLI raised, not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "approvalId": {
+            "type": "string",
+            "description": "The card's id (approvalId in app_chat_get_participant_activity or in the note that woke you)."
+          },
+          "choice": {
+            "type": "string",
+            "description": "The id of one of the card's choices, as listed with it."
+          },
+          "feedback": {
+            "type": "string",
+            "description": "Optional: what to do instead, only for a choice that takes words (takesFeedback, such as Claude Code's \"No, keep planning\")."
+          }
+        },
+        "required": ["approvalId", "choice"]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    // The main session's own (the User, 2026-11-30): it stops any member,
+    // and kills it when it does not stop (docs/main-session.md).
+    name: APP_CHAT_STOP_PARTICIPANT_TOOL,
+    policyOrder: 53,
+    effect: "app-managed",
+    capability: "participants.control",
+    desktop: {
+      "title": "Stop a Member",
+      "description": "Stop a member, as User's Stop on it does, so that nothing of it keeps working: its running turn, the tasks it waits in, and its background work (background commands and the shells it started). For members on this computer and on cloud machines, any CLI. The result says whether it really stopped (stopped true) or what still runs. When it did not stop, call again with force true: the app then kills that member's own processes, the ones it started for it (never anything else); its next turn starts its CLI again in the same session. The chat shows that you stopped or killed it. Not for yourself.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "The member's handle (with or without @)."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Kill the member's own processes instead of asking them to stop. Use it only after a call without force said it did not stop."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Optional one line on why, shown with the note in the chat."
+          }
+        },
+        "required": ["target"]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false
       }

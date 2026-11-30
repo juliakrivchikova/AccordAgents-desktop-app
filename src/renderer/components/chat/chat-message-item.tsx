@@ -46,6 +46,7 @@ import { ChatAccordLaunchCard, accordLaunchCardForMessage } from "./chat-accord-
 import { ChatAccordClosedLine } from "./chat-accord-closed-line";
 import { accordClosedLaunchId } from "../../../shared/accordProgress";
 import { turnFinishedNoteOf } from "../../../shared/turnFinishedNoteSource";
+import { ChatMemberStopLine } from "./chat-member-stop-line";
 import { ChatCompactionLine } from "./chat-compaction-line";
 import { ChatChoiceCard } from "./chat-choice-card";
 import { chatMessageCards } from "./chat-server-card";
@@ -177,6 +178,9 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
   }
   if (props.presentation === "sessions" && sessionsCompactionLineOf(message)) {
     return <ChatCompactionLine message={message} participants={props.participants} />;
+  }
+  if (message.role === "system" && message.metadata?.memberStop) {
+    return <ChatMemberStopLine message={message} />;
   }
   const artifactNote = artifactNoteCardForMessage(message);
   if (artifactNote) {

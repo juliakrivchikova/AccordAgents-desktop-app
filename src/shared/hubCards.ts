@@ -20,6 +20,7 @@ import type {
   ChatAppToolApproval,
   ChatAppToolApprovalRequest,
   ChatAppToolApprovalScope,
+  ChatApprovalAnsweredBy,
   ChatCardRefusal,
   ChatClaudePlanDecision,
   ChatMessage,
@@ -72,6 +73,10 @@ export interface HubApprovalCardAnswer {
    *  and her words for "No, keep planning". */
   planDecision?: ChatClaudePlanDecision;
   auto?: boolean;
+  /** The chat's main session answered, not the User
+   *  (app_chat_answer_approval): the server takes it only from the device
+   *  that main session runs on. */
+  answeredBy?: ChatApprovalAnsweredBy;
 }
 
 export interface HubChoiceCardAnswer {
@@ -267,7 +272,15 @@ export function isHubApprovalCardAnswer(value: unknown): value is HubApprovalCar
   return Boolean(answer) && typeof answer!.approve === "boolean" &&
     (answer!.scope === undefined || answer!.scope === "once" || answer!.scope === "chat") &&
     (answer!.codexDecisionId === undefined || typeof answer!.codexDecisionId === "string") &&
-    (answer!.planDecision === undefined || isClaudePlanDecision(answer!.planDecision));
+    (answer!.planDecision === undefined || isClaudePlanDecision(answer!.planDecision)) &&
+    (answer!.answeredBy === undefined || isApprovalAnsweredBy(answer!.answeredBy));
+}
+
+export function isApprovalAnsweredBy(value: unknown): value is ChatApprovalAnsweredBy {
+  const by = value as Partial<ChatApprovalAnsweredBy> | undefined;
+  return Boolean(by) && typeof by === "object" && typeof by!.participantId === "string" && by!.participantId.length > 0 && by!.participantId.length <= 128 &&
+    typeof by!.handle === "string" && by!.handle.length > 0 && by!.handle.length <= 64 &&
+    (by!.forRequestMessageId === undefined || (typeof by!.forRequestMessageId === "string" && by!.forRequestMessageId.length <= 128));
 }
 
 function isClaudePlanDecision(value: unknown): value is ChatClaudePlanDecision {

@@ -613,7 +613,8 @@ export class ApprovalDecisions {
       ...(request.scope === "once" || request.scope === "chat" ? { scope: request.scope } : {}),
       ...(request.codexDecisionId ? { codexDecisionId: request.codexDecisionId } : {}),
       ...(request.draftOverride ? { draftOverride: request.draftOverride } : {}),
-      ...(planDecision ? { planDecision: { optionId: planDecision.optionId, ...(planDecision.feedback ? { feedback: planDecision.feedback } : {}) } } : {})
+      ...(planDecision ? { planDecision: { optionId: planDecision.optionId, ...(planDecision.feedback ? { feedback: planDecision.feedback } : {}) } } : {}),
+      ...(request.answeredBy ? { answeredBy: request.answeredBy } : {})
     };
     await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId: approval.id, answer: answer as unknown as Record<string, unknown>,
       raisedHere: this.chat.serverCards.cardRaisedHere(conversation, approval.id) });
