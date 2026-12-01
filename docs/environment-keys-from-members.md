@@ -38,20 +38,33 @@ terminal), then the app reads the file **where the member runs** and saves it.
 The file must be in the chat's project folder or the temporary folder; a
 trailing newline is dropped; `deleteFile` removes it after the save.
 
+The file is read only as a file the member's command wrote for this: a regular
+file of this computer's user, opened without following a link and without
+waiting on a pipe, with no other name (a hard link would bring in a file from
+outside the two folders, which following links alone does not catch), and
+still at the checked path once open.
+
 - A **new** name is saved at once.
-- **Replacing** a name that exists, or a name that changes how programs start
-  (`agentEnvironmentNameChangesHowProgramsStart`: `PATH`, `NODE_OPTIONS`,
-  `DYLD_*`, `LD_*`, `PYTHON*`, `GIT_*`, proxies, certificates, the CLIs' own
-  folders, `*_BASE_URL`...), waits for the User on a card that shows the name
-  and the file, never the value. Nothing holds the value while the card waits:
-  the file is read again when she approves; a file that is gone keeps the card
-  pending with the reason.
+- **Replacing** a name that is listed (on, or off until a new value is
+  saved), saving a name the User **deleted** (the computer sets it and she
+  took it away from members), or a name that changes how programs start or
+  which account or backend they use (`agentEnvironmentNameChangesHowProgramsStart`: `PATH`, `NODE_OPTIONS`,
+  `DYLD_*`, `LD_*`, `PYTHON*`, `GIT_*`, compilers and build flags, proxies,
+  certificates, the CLIs' own folders, keys and backends `ANTHROPIC_*`,
+  `CLAUDE_*`, `OPENAI_*`, `CODEX_*`, `GEMINI_*`, `XAI_*`, `GROK_*`, cloud
+  accounts `AWS_*`, `AZURE_*`, `GOOGLE_APPLICATION_CREDENTIALS`, `KUBECONFIG`,
+  `*_BASE_URL`, `*_HOST`, `*_HOME`, `*_CONFIG*`...), waits for the User on a
+  card that shows the name and the file, never the value, and says where the
+  name stands. Nothing holds the value while the card waits: the file is read
+  again when she approves; a file that is gone keeps the card pending with the
+  reason. A variable that was off until a new value is saved is on again once
+  the approved value is saved, as after a save on the page; the card says so.
 - The value is never in a tool result, a chat message, a card, the server's
   feed or a debug log: only the name is. The Environment page shows it as it
   shows every value (first and last four characters of a long one).
-- The check "is this name new" and the write happen with nothing in between
-  (`saveMemberAgentEnvironmentVariable`), so two members saving the same new
-  name cannot both count as new.
+- The check "where does this name stand" and the write happen with nothing in
+  between (`saveMemberAgentEnvironmentVariable`), so two members saving the
+  same new name cannot both count as new.
 
 Why a tool that reads a file rather than a helper command or a tool that runs
 a command: the app never runs a member's command itself (that would bypass
@@ -65,13 +78,18 @@ inside a sandbox.
 Settings → Environment is kept on the computer. A member on a machine saves
 through the machine link: `machine.environment.save` goes to the computer
 sealed for it, through the User's server (which carries it unread), and the
-computer answers `machine.environment.saved`. The saved variable reaches the
-machine with the settings the computer publishes after every change. While the
-computer is not connected the save fails with that reason and nothing is kept
-on the machine to send later.
+computer answers `machine.environment.answer`. Where a name stands (for the
+card's words) is asked of the computer the same way
+(`machine.environment.state`), so a machine member's card reads as a local
+member's. The saved variable reaches the machine with the settings the
+computer publishes after every change. While the computer is not connected
+the save fails with that reason and nothing is kept on the machine to send
+later; an approved card first asks the computer where the name stands, so
+with the computer away it stays pending, nothing claimed, and can be answered
+again once it is back.
 
 Code: `chat/tools/environmentSaves.ts` (the tool and the card), the approve
 path in `chat/approvals/approvalDecisions.ts`, `desktopApp/memberEnvironment.ts`
 (the computer's save: members are restarted after their turn, as after a save
-on the page), `MachineHost.requestEnvironmentSave` and
-`MachineMessages.answerEnvironmentSave`.
+on the page), `MachineHost.requestEnvironmentSave` / `requestEnvironmentState` and
+`MachineMessages.answerEnvironment`.

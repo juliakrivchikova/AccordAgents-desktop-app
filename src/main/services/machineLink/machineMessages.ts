@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   MACHINE_LINK_PROTOCOL, backgroundTasksFromWire, isMachineLinkEnvelope, MACHINE_ATTACHMENT_PART_BYTES, machineSigningKey,
-  type MachineAttachmentRequestBody, type MachineEnvironmentSaveBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage
+  type MachineAttachmentRequestBody, type MachineEnvironmentSaveBody, type MachineEnvironmentStateBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage
 } from "../../../shared/machineLink";
 import { decodeMachineProgress, type MachineProgressFrame } from "../../../shared/machineProgress";
 import type { Conversation, ReviewProgress } from "../../../shared/types";
@@ -136,7 +136,8 @@ export class MachineMessages {
         void this.answerAttachmentRequest(connection, body);
         return;
       case "machine.environment.save":
-        void this.answerEnvironmentSave(connection, body);
+      case "machine.environment.state":
+        void this.answerEnvironment(connection, body);
         return;
       default:
         return;
@@ -247,19 +248,28 @@ export class MachineMessages {
     }
   }
 
-  /** A member on the machine saves a value into Settings → Environment.
-   *  The value is never written to the debug log: only the name and how it
-   *  went. */
-  private async answerEnvironmentSave(connection: MachineConnection, body: MachineEnvironmentSaveBody): Promise<void> {
+  /** A member on the machine saves a value into Settings → Environment, or
+   *  asks where a name stands there. The value is never written to the
+   *  debug log: only the name and how it went. */
+  private async answerEnvironment(connection: MachineConnection, body: MachineEnvironmentSaveBody | MachineEnvironmentStateBody): Promise<void> {
+    const reply = { type: "machine.environment.answer" as const, requestId: body.requestId };
+    const event = body.type === "machine.environment.save" ? "machine-link.environment.saved" : "machine-link.environment.state";
     try {
-      if (!this.deps.options.saveMemberEnvironment) throw new Error("This computer cannot save into Settings → Environment.");
-      if (typeof body.name !== "string" || typeof body.value !== "string" || typeof body.replace !== "boolean") throw new Error("The request is not readable.");
-      const result = await this.deps.options.saveMemberEnvironment(body.name, body.value, body.replace);
-      void this.deps.debugLogs.write("machine-link.environment.saved", { machineId: connection.record.id, name: body.name, result });
-      await this.send(connection, { type: "machine.environment.saved", requestId: body.requestId, ok: true, result });
+      if (typeof body.name !== "string") throw new Error("The request is not readable.");
+      let result: string;
+      if (body.type === "machine.environment.save") {
+        if (!this.deps.options.saveMemberEnvironment) throw new Error("This computer cannot save into Settings → Environment.");
+        if (typeof body.value !== "string" || typeof body.replace !== "boolean") throw new Error("The request is not readable.");
+        result = await this.deps.options.saveMemberEnvironment(body.name, body.value, body.replace);
+      } else {
+        if (!this.deps.options.memberEnvironmentState) throw new Error("This computer cannot read Settings → Environment.");
+        result = await this.deps.options.memberEnvironmentState(body.name);
+      }
+      void this.deps.debugLogs.write(event, { machineId: connection.record.id, name: body.name, result });
+      await this.send(connection, { ...reply, ok: true, result });
     } catch (error) {
       void this.deps.debugLogs.write("machine-link.environment.refused", { machineId: connection.record.id, name: body.name, message: errorMessage(error) });
-      await this.send(connection, { type: "machine.environment.saved", requestId: body.requestId, ok: false, error: errorMessage(error) }).catch(() => undefined);
+      await this.send(connection, { ...reply, ok: false, error: errorMessage(error) }).catch(() => undefined);
     }
   }
 

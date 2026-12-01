@@ -163,11 +163,12 @@ export class ApprovalDecisions {
 
     if (approval.toolName === APP_ENVIRONMENT_SAVE_TOOL && isChatEnvironmentSaveRequest(approval.request)) {
       // Always this one value, read from its file now: nothing kept it while
-      // the card waited. A file that is gone keeps the card pending.
+      // the card waited. A file that is gone, or a computer a machine cannot
+      // reach, keeps the card pending: nothing is claimed before both.
       const environmentRequest = approval.request;
-      const value = await this.chat.environmentSaves.readApprovedValue(conversation, environmentRequest);
+      const prepared = await this.chat.environmentSaves.prepareApproved(conversation, environmentRequest);
       await execution?.beforeApply(approval);
-      const appliedSummary = await this.chat.environmentSaves.saveApproved(conversation, approval, environmentRequest, value);
+      const appliedSummary = await this.chat.environmentSaves.saveApproved(conversation, approval, environmentRequest, prepared);
       await this.chat.store.withChatMutation(conversation, async () => {
         const current = chatAppToolApprovals(conversation).find((item) => item.id === approval.id) ?? approval;
         upsertAppToolApproval(conversation, { ...current, status: "approved", approvalScope: "once", updatedAt: new Date().toISOString() });

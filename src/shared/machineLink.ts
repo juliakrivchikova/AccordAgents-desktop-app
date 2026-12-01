@@ -321,12 +321,23 @@ export interface MachineEnvironmentSaveBody {
   replace: boolean;
 }
 
-/** Desktop -> machine: the answer to one machine.environment.save. */
-export interface MachineEnvironmentSavedBody {
-  type: "machine.environment.saved";
+/** Machine -> desktop: where a name stands in Settings → Environment, for
+ *  the words of a member's card and, before an approved save is claimed,
+ *  to know the desktop is there to take it. */
+export interface MachineEnvironmentStateBody {
+  type: "machine.environment.state";
+  requestId: string;
+  name: string;
+}
+
+/** Desktop -> machine: the answer to one machine.environment.save (an
+ *  EnvironmentSaveResult) or machine.environment.state (an
+ *  EnvironmentNameState). Never a value. */
+export interface MachineEnvironmentAnswerBody {
+  type: "machine.environment.answer";
   requestId: string;
   ok: boolean;
-  result?: "saved" | "replaced" | "exists";
+  result?: string;
   error?: string;
 }
 
@@ -350,7 +361,8 @@ export type MachineLinkMessage =
   | MachineMemberBackgroundSnapshotBody
   | MachineMemberBackgroundRequestBody
   | MachineEnvironmentSaveBody
-  | MachineEnvironmentSavedBody;
+  | MachineEnvironmentStateBody
+  | MachineEnvironmentAnswerBody;
 
 export type MachineLinkMessageType = MachineLinkMessage["type"];
 
@@ -374,7 +386,8 @@ const MESSAGE_TYPE_TABLE: Record<MachineLinkMessageType, true> = {
   "machine.member.background.snapshot": true,
   "machine.member.background.request": true,
   "machine.environment.save": true,
-  "machine.environment.saved": true,
+  "machine.environment.state": true,
+  "machine.environment.answer": true,
 };
 
 const MESSAGE_TYPES: ReadonlySet<string> = new Set<string>(Object.keys(MESSAGE_TYPE_TABLE));

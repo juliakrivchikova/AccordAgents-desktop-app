@@ -43,17 +43,13 @@ import type { ChatParticipantRun } from "./chat/runs/activeRuns";
 import type { RemoteTurns } from "./chat/server/remoteTurns";
 import type { ServerChat } from "./chat/server/serverChat";
 import type { ChatScriptHost } from "./chat/tools/scheduledTasks";
-import type { ChatEnvironmentHost } from "./chat/tools/environmentSaves";
-import type {
-  ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback
-} from "./chat/types";
+import type { ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback } from "./chat/types";
 import type { AccordCollectionOrigin } from "./chat/accord/chatAccord";
 import { createChatModules, type ChatModules } from "./chat/modules";
 
 export { REPLIES_REPAIRED_KEY } from "./chat/runs/interruptions";
 export { TASK_REPLY_PROMPT_MAX_CHARS, TASK_REPLIES_PROMPT_MAX_CHARS } from "./chat/requests/delegationGroups";
 export type { ChatScriptHost } from "./chat/tools/scheduledTasks";
-export type { ChatEnvironmentHost } from "./chat/tools/environmentSaves";
 export type { ChatAppToolApprovalDecisionEvent } from "./chat/approvals/approvalDecisions";
 export type { ChatApprovalExecutionGuard } from "./chat/types";
 export { type ChatChoiceExecutionGuard, ChatChoicePersistenceError } from "./chat/choices/choiceAnswers";
@@ -65,6 +61,8 @@ export class ChatService {
   private readonly modules: ChatModules;
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
+  /** Members' saves into Settings → Environment (app_environment_save) and their cards. */
+  readonly environmentSaves: ChatModules["environmentSaves"];
 
   constructor(
     storage: StorageService,
@@ -75,13 +73,11 @@ export class ChatService {
     onConversationSnapshot?: (conversation: Conversation, update: ConversationUpdate) => void,
     userSkills?: UserSkillsService,
     onReviewProgress?: ProgressCallback,
-    onInterruptedRunsRecovered?: (
-      conversation: Conversation,
-      messages: ChatMessage[]
-    ) => void
+    onInterruptedRunsRecovered?: (conversation: Conversation, messages: ChatMessage[]) => void
   ) {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
+    this.environmentSaves = this.modules.environmentSaves;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {
@@ -169,11 +165,6 @@ export class ChatService {
   /** Scheduled scripts on this host; absent where they are not available. */
   setScriptHost(host: ChatScriptHost | undefined): void {
     this.modules.scheduledTasks.setScriptHost(host);
-  }
-
-  /** Settings → Environment as members' saves reach it on this host. */
-  setEnvironmentHost(host: ChatEnvironmentHost | undefined): void {
-    this.modules.environmentSaves.setEnvironmentHost(host);
   }
 
   /** Machine side: what must happen before a turn the server asked of a
@@ -498,11 +489,6 @@ export class ChatService {
   /** `app_scripts_*` tools. */
   scriptToolFromApp(actor: ChatAppMcpActor, toolName: string, rawRequest: unknown): Promise<Record<string, unknown>> {
     return this.modules.scheduledTasks.scriptToolFromApp(actor, toolName, rawRequest);
-  }
-
-  /** `app_environment_save`. */
-  environmentToolFromApp(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    return this.modules.environmentSaves.environmentToolFromApp(actor, rawRequest);
   }
 
   /** For the script service: a chat's title and members, by id. */

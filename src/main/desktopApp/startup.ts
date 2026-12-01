@@ -39,7 +39,7 @@ import { createWindow, updatePromptWindow } from "./windows";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
 import type { AppUpdateState } from "../../shared/types";
-import { saveMemberEnvironment } from "./memberEnvironment";
+import { memberEnvironmentState, saveMemberEnvironment } from "./memberEnvironment";
 
 /** Starts everything once Electron is ready, then opens the window. */
 export function startWhenReady(desktopApp: DesktopApp): void {
@@ -205,6 +205,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         readChatAttachment: (request) => desktopApp.chatService.readChatAttachment(request),
         // A member on a machine saves into Settings → Environment, kept here.
         saveMemberEnvironment: (name, value, replace) => saveMemberEnvironment(desktopApp, name, value, replace),
+        memberEnvironmentState: (name) => memberEnvironmentState(desktopApp, name),
         // Each machine's settings go to the User's server, sealed for it alone.
         publishSettings: async (machineId, sealed) => {
           const client = desktopApp.hubClient;

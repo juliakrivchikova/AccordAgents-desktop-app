@@ -22,7 +22,9 @@ import {
   backgroundTasksToWire,
   isMachineLinkEnvelope,
   type MachineAttachmentResultBody,
-  type MachineEnvironmentSavedBody,
+  type MachineEnvironmentAnswerBody,
+  type MachineEnvironmentSaveBody,
+  type MachineEnvironmentStateBody,
   type MachineHelloBody,
   type MachineLinkEnvelope,
   type MachineLinkMessage,
@@ -30,6 +32,7 @@ import {
   type MachineScriptsRequestBody
 } from "../../shared/machineLink";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
+import { isEnvironmentNameState, isEnvironmentSaveResult, type EnvironmentNameState, type EnvironmentSaveResult } from "../../shared/environmentSave";
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import { CliStartDefaultsFeed } from "./cliStartDefaultsFeed";
 import type { MachineProgressFrame } from "../../shared/machineProgress";
@@ -174,12 +177,14 @@ export class MachineHostService {
   private unsubscribeBackgroundTasks?: () => void;
   /** requestId -> whoever is waiting for those picture bytes. */
   private readonly pendingAttachments = new Map<string, MachineAttachmentWaiter>();
-  /** requestId -> a member's save into Settings → Environment waiting for
-   *  the desktop's answer. */
-  private readonly pendingEnvironmentSaves = new Map<string, {
-    resolve: (result: "saved" | "replaced" | "exists") => void;
+  /** requestId -> a member's save into Settings → Environment (or its
+   *  question where a name stands there) waiting for the desktop's answer. */
+  private readonly pendingEnvironment = new Map<string, {
+    accepts: (result: unknown) => boolean;
+    resolve: (result: string) => void;
     reject: (error: Error) => void;
     timer: ReturnType<typeof setTimeout>;
+    awayMessage: string;
   }>();
   /** Live progress of each run, to the computer's window (in the room) and
    *  to the server (for the phone): one stream each per run. */
@@ -596,37 +601,58 @@ export class MachineHostService {
    * once when the desktop is not connected, and after a bounded wait when it
    * does not answer; nothing is kept here to send later.
    */
-  async requestEnvironmentSave(name: string, value: string, replace: boolean, timeoutMs = ENVIRONMENT_SAVE_TIMEOUT_MS): Promise<"saved" | "replaced" | "exists"> {
+  async requestEnvironmentSave(name: string, value: string, replace: boolean, timeoutMs = ENVIRONMENT_SAVE_TIMEOUT_MS): Promise<EnvironmentSaveResult> {
+    return await this.askEnvironment({ type: "machine.environment.save", name, value, replace }, isEnvironmentSaveResult, timeoutMs, {
+      timeout: "The User's computer did not answer in time, so it is not known whether the value was saved.",
+      away: "The User's computer went away before it answered; the value may not have been saved."
+    }) as EnvironmentSaveResult;
+  }
+
+  /** Where a name stands in the User's Settings → Environment, asked of the
+   *  desktop that keeps it (as a member there sees it). */
+  async requestEnvironmentState(name: string, timeoutMs = ENVIRONMENT_SAVE_TIMEOUT_MS): Promise<EnvironmentNameState> {
+    return await this.askEnvironment({ type: "machine.environment.state", name }, isEnvironmentNameState, timeoutMs, {
+      timeout: "The User's computer did not answer in time.",
+      away: "The User's computer went away before it answered."
+    }) as EnvironmentNameState;
+  }
+
+  private async askEnvironment(
+    body: Omit<MachineEnvironmentSaveBody, "requestId"> | Omit<MachineEnvironmentStateBody, "requestId">,
+    accepts: (result: unknown) => boolean,
+    timeoutMs: number,
+    words: { timeout: string; away: string }
+  ): Promise<string> {
     if (!this.desktopDeviceId) throw new Error("The User's computer is not connected, and Settings → Environment is kept there; nothing was saved. Try again once it is on.");
     const requestId = randomUUID();
-    const pending = new Promise<"saved" | "replaced" | "exists">((resolve, reject) => {
-      const timer = setTimeout(() => this.failEnvironmentSave(requestId, "The User's computer did not answer in time; nothing was saved."), timeoutMs);
+    const pending = new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => this.failEnvironment(requestId, words.timeout), timeoutMs);
       timer.unref?.();
-      this.pendingEnvironmentSaves.set(requestId, { resolve, reject, timer });
+      this.pendingEnvironment.set(requestId, { accepts, resolve, reject, timer, awayMessage: words.away });
     });
     try {
-      await this.send({ type: "machine.environment.save", requestId, name, value, replace });
+      await this.send({ ...body, requestId } as MachineEnvironmentSaveBody | MachineEnvironmentStateBody);
     } catch (error) {
-      this.failEnvironmentSave(requestId, `The value could not be sent to the User's computer: ${errorMessage(error)}`);
+      this.failEnvironment(requestId, `It could not be sent to the User's computer: ${errorMessage(error)}`);
     }
     return pending;
   }
 
-  private failEnvironmentSave(requestId: string, message: string): void {
-    const waiter = this.pendingEnvironmentSaves.get(requestId);
+  private failEnvironment(requestId: string, message: string): void {
+    const waiter = this.pendingEnvironment.get(requestId);
     if (!waiter) return;
-    this.pendingEnvironmentSaves.delete(requestId);
+    this.pendingEnvironment.delete(requestId);
     clearTimeout(waiter.timer);
     waiter.reject(new Error(message));
   }
 
-  private receiveEnvironmentSaved(body: MachineEnvironmentSavedBody): void {
-    const waiter = this.pendingEnvironmentSaves.get(body.requestId);
+  private receiveEnvironmentAnswer(body: MachineEnvironmentAnswerBody): void {
+    const waiter = this.pendingEnvironment.get(body.requestId);
     if (!waiter) return;
-    this.pendingEnvironmentSaves.delete(body.requestId);
+    this.pendingEnvironment.delete(body.requestId);
     clearTimeout(waiter.timer);
-    if (body.ok && (body.result === "saved" || body.result === "replaced" || body.result === "exists")) waiter.resolve(body.result);
-    else waiter.reject(new Error(body.error || "The User's computer could not save it."));
+    if (body.ok && typeof body.result === "string" && waiter.accepts(body.result)) waiter.resolve(body.result);
+    else waiter.reject(new Error(body.error || "The User's computer could not do it."));
   }
 
   // --- the desktop in the room ----------------------------------------------
@@ -637,9 +663,7 @@ export class MachineHostService {
     this.desktopDeviceId = undefined;
     void this.debugLogs.write("machine-host.desktop.away", { deviceId, reason });
     this.failAllAttachments("The desktop went away before answering with this picture.");
-    for (const requestId of [...this.pendingEnvironmentSaves.keys()]) {
-      this.failEnvironmentSave(requestId, "The User's computer went away before it answered; the value may not have been saved.");
-    }
+    for (const [requestId, waiter] of [...this.pendingEnvironment]) this.failEnvironment(requestId, waiter.awayMessage);
     // The next streams to it start whole.
     for (const sender of this.roomProgress.values()) sender.close();
     this.roomProgress.clear();
@@ -909,8 +933,8 @@ export class MachineHostService {
       case "machine.attachment.result":
         this.receiveAttachmentPart(body);
         return;
-      case "machine.environment.saved":
-        this.receiveEnvironmentSaved(body);
+      case "machine.environment.answer":
+        this.receiveEnvironmentAnswer(body);
         return;
       case "machine.turns.hold":
         this.holdTurns(body.until, body.reason);

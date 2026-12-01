@@ -5,6 +5,7 @@ import {
   agentEnvironmentValuePreview, assertAgentEnvironmentKeyAllowed, filterAllowedAgentEnvironment, isAutomaticAgentEnvironmentKey,
   isLocalPathValue, normalizeAgentEnvironmentKey
 } from "../../../../shared/agentEnvironment";
+import type { EnvironmentNameState, EnvironmentSaveResult } from "../../../../shared/environmentSave";
 import { environmentKeyId } from "./environmentKeys";
 import { agentEnvironmentVersion, normalizeAgentEnvironmentVariables } from "./storedEnvironment";
 import type { StoredAgentEnvironmentVariable, StoredSettings } from "../types";
@@ -125,20 +126,35 @@ export class AgentEnvironment {
     return (stored.agentEnvironment?.variables ?? []).filter((variable) => variable.enabled !== false).map((variable) => variable.key);
   }
 
+  /** Where a name stands in Settings → Environment for a member's save:
+   *  listed (switched on or off), deleted by the User (this computer sets
+   *  it, she took it away from members), or absent. */
+  async agentEnvironmentNameState(key: string): Promise<EnvironmentNameState> {
+    return this.nameState(await this.settings.settingsStore.readStored(), assertAgentEnvironmentKeyAllowed(key));
+  }
+
+  private nameState(stored: StoredSettings, name: string): EnvironmentNameState {
+    const id = environmentKeyId(name);
+    const listed = (stored.agentEnvironment?.variables ?? []).find((variable) => environmentKeyId(variable.key) === id);
+    if (listed) return listed.enabled === false ? "switched-off" : "listed";
+    return (stored.agentEnvironment?.removedAutomaticKeys ?? []).some((removed) => environmentKeyId(removed) === id) ? "deleted" : "absent";
+  }
+
   /** A value a member saves (app_environment_save): a name Settings →
-   *  Environment does not list yet is saved at once; one it lists is
-   *  replaced only when the User approved that on a card (`replace`).
-   *  Checked and written with nothing in between, so two members saving the
-   *  same new name cannot both count as new. */
-  async saveMemberAgentEnvironmentVariable(key: string, value: string, replace: boolean): Promise<"saved" | "replaced" | "exists"> {
+   *  Environment does not know is saved at once; one it lists (on, or off
+   *  until a new value is saved), or one the User deleted, only when she
+   *  approved that on a card (`replace`). Checked and written with nothing
+   *  in between, so two members saving the same new name cannot both count
+   *  as new. */
+  async saveMemberAgentEnvironmentVariable(key: string, value: string, replace: boolean): Promise<EnvironmentSaveResult> {
     const name = assertAgentEnvironmentKeyAllowed(key);
     if (typeof value !== "string" || !value) throw new Error("The value is empty.");
     const stored = await this.settings.settingsStore.readStored();
-    const exists = (stored.agentEnvironment?.variables ?? []).some((variable) => environmentKeyId(variable.key) === environmentKeyId(name));
-    if (exists && !replace) return "exists";
+    const state = this.nameState(stored, name);
+    if (state !== "absent" && !replace) return state;
     this.putVariable(stored, name, value);
     await this.settings.settingsStore.writeStored(stored);
-    return exists ? "replaced" : "saved";
+    return state === "listed" || state === "switched-off" ? "replaced" : "saved";
   }
 
   /** A value the User saves is hers: it stays until she changes or deletes it,

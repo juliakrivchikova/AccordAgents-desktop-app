@@ -508,9 +508,9 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   // Settings → Environment is kept on the computer: a member here saves into
   // it through the machine link, sealed for the computer, through the User's
   // server; the computer's next published settings bring it back here.
-  chatService.setEnvironmentHost({
+  chatService.environmentSaves.setEnvironmentHost({
     save: (name, value, replace) => host.requestEnvironmentSave(name, value, replace),
-    has: async (name) => (await settingsService.agentEnvironmentNames()).includes(name)
+    state: (name) => host.requestEnvironmentState(name)
   });
   appMcpService.setScriptApiHandler((context, _route, body) => scriptService.postFromScript(context, body));
   // A picture the User attached on the computer is read from the computer;

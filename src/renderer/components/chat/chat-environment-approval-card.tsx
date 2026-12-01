@@ -2,7 +2,9 @@ import { ArrowElbowDownLeftIcon, KeyIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatParticipant } from "../../../shared/types";
-import { ENVIRONMENT_SAVE_CARD_TITLE, environmentSaveSummary, type ChatEnvironmentSaveRequest } from "../../../shared/environmentSave";
+import {
+  ENVIRONMENT_SAVE_CARD_TITLE, environmentSaveReplaces, environmentSaveSummary, type ChatEnvironmentSaveRequest
+} from "../../../shared/environmentSave";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
@@ -35,7 +37,8 @@ export function ChatEnvironmentApprovalCard(props: {
     ? avatarForChatParticipant(requester, requesterLabel)
     : avatarForParticipant(requesterLabel, approval.requesterParticipantId);
   const queuedDecision = approval.machineDecisionPending;
-  const saveLabel = request.replaces ? "Replace" : "Save";
+  const replaces = environmentSaveReplaces(request);
+  const saveLabel = replaces ? "Replace" : "Save";
 
   if (queuedDecision) {
     return (
@@ -52,7 +55,7 @@ export function ChatEnvironmentApprovalCard(props: {
 
   if (approval.status !== "pending") {
     const detail = approval.error?.trim() || undefined;
-    const ended = approval.status === "approved" ? (request.replaces ? "Replaced" : "Saved")
+    const ended = approval.status === "approved" ? (replaces ? "Replaced" : "Saved")
       : approval.status === "denied" ? "Not saved"
         : approval.status === "expired" ? "Expired" : "Cancelled";
     return (

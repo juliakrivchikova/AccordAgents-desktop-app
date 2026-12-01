@@ -1,10 +1,13 @@
-import { open, realpath, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS, agentEnvironmentNameChangesHowProgramsStart, assertAgentEnvironmentKeyAllowed
 } from "../../../../shared/agentEnvironment";
-import { environmentSaveSummary, isChatEnvironmentSaveRequest, type ChatEnvironmentSaveRequest } from "../../../../shared/environmentSave";
+import {
+  environmentSaveSummary, isChatEnvironmentSaveRequest, type ChatEnvironmentSaveRequest, type EnvironmentNameState, type EnvironmentSaveResult
+} from "../../../../shared/environmentSave";
 import type { ChatAppToolApproval, ChatParticipant, Conversation } from "../../../../shared/types";
 import { APP_ENVIRONMENT_SAVE_TOOL } from "../../appMcp";
 import { chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
@@ -17,12 +20,13 @@ import type { ChatDependencies } from "../dependencies";
 /** Settings → Environment as a member's host reaches it: the computer keeps
  *  it; a machine sends a save there through the User's server. */
 export interface ChatEnvironmentHost {
-  /** A new name is saved; an existing one only with `replace` (the User
-   *  approved it on a card), "exists" otherwise. */
-  save(name: string, value: string, replace: boolean): Promise<"saved" | "replaced" | "exists">;
-  /** Whether Settings → Environment lists the name (a machine: as the
-   *  computer last published it), for the card's words. */
-  has(name: string): Promise<boolean>;
+  /** A new name is saved; an existing or deleted one only with `replace`
+   *  (the User approved it on a card), its state otherwise. */
+  save(name: string, value: string, replace: boolean): Promise<EnvironmentSaveResult>;
+  /** Where the name stands in Settings → Environment, as the computer that
+   *  keeps it sees it (a machine asks it): for the card's words, and, before
+   *  an approved save, to know the computer is there to take it. */
+  state(name: string): Promise<EnvironmentNameState>;
 }
 
 const REASON_MAX_CHARS = 500;
@@ -61,21 +65,27 @@ export class EnvironmentSaves {
     const input = parseRequest(rawRequest);
     const file = await resolveValueFile(input.fromFile, conversation.repoPath);
     const changesHowProgramsStart = agentEnvironmentNameChangesHowProgramsStart(input.name);
+    let state: EnvironmentNameState;
     if (!changesHowProgramsStart) {
-      const value = await readValueFile(file);
+      const value = await readValueFile(file, conversation.repoPath);
       const result = await host.save(input.name, value, false);
-      if (result !== "exists") {
+      if (result === "saved" || result === "replaced") {
         await this.saved(conversation, requester, input.name, file, input.deleteFile === true, result);
         return { ok: true, status: "saved", name: input.name, summary: `Saved ${input.name} to Settings → Environment. Members get it when their next turn starts; a scheduled task gets it at each run when it names it in environmentNames.` };
       }
+      state = result;
+    } else {
+      // The file is checked now too, so the member hears at once what is
+      // wrong with it; its value is read again when the User approves.
+      await readValueFile(file, conversation.repoPath);
+      state = await host.state(input.name);
     }
-    const replaces = changesHowProgramsStart ? await host.has(input.name).catch(() => false) : true;
     const request: ChatEnvironmentSaveRequest = {
       kind: "environment-save",
       name: input.name,
       fromFile: file,
       ...(input.deleteFile ? { deleteFile: true } : {}),
-      replaces,
+      state,
       changesHowProgramsStart,
       ...(input.reason ? { reason: input.reason } : {})
     };
@@ -107,23 +117,30 @@ export class EnvironmentSaves {
     };
   }
 
-  /** The value of an approved card, read now from its file: nothing kept it
-   *  while the card waited. Throws (the card stays pending) when the file is
-   *  gone or no longer readable. */
-  async readApprovedValue(conversation: Conversation, request: ChatEnvironmentSaveRequest): Promise<string> {
-    this.requireHost();
+  /** What an approved card needs before anything is claimed: its value,
+   *  read now from its file (nothing kept it while the card waited), and
+   *  where the name stands now, which also tells that the computer keeping
+   *  Settings → Environment is there to take it (a machine asks it). Throws,
+   *  and the card stays pending, when the file is gone or no longer
+   *  readable, or the computer cannot be reached. */
+  async prepareApproved(conversation: Conversation, request: ChatEnvironmentSaveRequest): Promise<{ value: string; state: EnvironmentNameState }> {
+    const host = this.requireHost();
     assertAgentEnvironmentKeyAllowed(request.name);
-    return readValueFile(await resolveValueFile(request.fromFile, conversation.repoPath));
+    const value = await readValueFile(await resolveValueFile(request.fromFile, conversation.repoPath), conversation.repoPath);
+    return { value, state: await host.state(request.name) };
   }
 
-  /** Saves an approved card's value, replacing what is there; the line the
-   *  chat shows. */
-  async saveApproved(conversation: Conversation, approval: ChatAppToolApproval, request: ChatEnvironmentSaveRequest, value: string): Promise<string> {
-    const result = await this.requireHost().save(request.name, value, true);
+  /** Saves an approved card's value, replacing what is there (a variable
+   *  that was off until a new value is saved is on again, as after a save on
+   *  the page); the line the chat shows. */
+  async saveApproved(conversation: Conversation, approval: ChatAppToolApproval, request: ChatEnvironmentSaveRequest, prepared: { value: string; state: EnvironmentNameState }): Promise<string> {
+    const result = await this.requireHost().save(request.name, prepared.value, true);
     if (request.deleteFile) await deleteValueFile(request.fromFile, conversation.repoPath, this.deps);
-    return result === "replaced"
-      ? `Replaced ${request.name} in Settings → Environment, as @${approval.requesterHandle} asked.`
-      : `Saved ${request.name} to Settings → Environment, as @${approval.requesterHandle} asked.`;
+    const asked = `as @${approval.requesterHandle} asked`;
+    if (result !== "replaced") return `Saved ${request.name} to Settings → Environment, ${asked}.`;
+    return prepared.state === "switched-off"
+      ? `Replaced ${request.name} in Settings → Environment, ${asked}; it is on again.`
+      : `Replaced ${request.name} in Settings → Environment, ${asked}.`;
   }
 
   private requireHost(): ChatEnvironmentHost {
@@ -154,8 +171,7 @@ function parseRequest(raw: unknown): { name: string; fromFile: string; deleteFil
 }
 
 /** The folders a value file may be in: the chat's project folder on this
- *  host and the temporary folder. What a member can write there with its own
- *  command, so the app reads nothing the member's own rights keep from it. */
+ *  host and the temporary folder, where a member's own command writes. */
 async function allowedRoots(repoPath: string | undefined): Promise<string[]> {
   const candidates = [repoPath, tmpdir(), "/tmp"].filter((item): item is string => Boolean(item && item.trim()));
   const roots: string[] = [];
@@ -168,7 +184,7 @@ async function allowedRoots(repoPath: string | undefined): Promise<string[]> {
 
 function inside(root: string, file: string): boolean {
   const relative = path.relative(root, file);
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+  return relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
 /** The file, resolved (links followed) and checked: a regular file inside
@@ -189,15 +205,29 @@ export async function resolveValueFile(fromFile: string, repoPath: string | unde
   return resolved;
 }
 
+/** Opened without following a link and without waiting for a writer (a
+ *  pipe would hold the read forever). */
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
 /** The value: the file's text without trailing newlines, as a shell's
- *  `$(command)` gives it. Never logged, never returned to the member. */
-async function readValueFile(file: string): Promise<string> {
-  const handle = await open(file, "r").catch(() => {
+ *  `$(command)` gives it. Never logged, never returned to the member.
+ *  Only a file the member's own command could have written for this: a
+ *  regular file of this computer's user with no other name (a hard link
+ *  would let a file outside the allowed folders through), still at the
+ *  checked path once open. */
+async function readValueFile(file: string, repoPath: string | undefined): Promise<string> {
+  const handle = await open(file, OPEN_FLAGS).catch(() => {
     throw new Error("The file cannot be read.");
   });
   try {
     const stats = await handle.stat();
     if (!stats.isFile()) throw new Error("fromFile is not a regular file.");
+    if (stats.nlink !== 1) throw new Error("The file has another name (a hard link): write the value into a new file.");
+    if (typeof process.getuid === "function" && stats.uid !== process.getuid()) throw new Error("The file belongs to another user of this computer.");
+    const named = await stat(file).catch(() => undefined);
+    if (!named || named.ino !== stats.ino || named.dev !== stats.dev || await resolveValueFile(file, repoPath).catch(() => "") !== file) {
+      throw new Error("The file changed while it was read: write the value into a new file.");
+    }
     if (stats.size > READ_MAX_BYTES) throw new Error(`The value is longer than ${AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS} characters.`);
     const buffer = Buffer.alloc(stats.size);
     const { bytesRead } = await handle.read(buffer, 0, stats.size, 0);
