@@ -138,3 +138,33 @@ export function agentEnvironmentValuePreview(value: string): string {
   }
   return `${characters.slice(0, 4).join("")}••••••••${characters.slice(-4).join("")}`;
 }
+
+/** The most characters a value a member saves into Settings → Environment
+ *  may have (app_environment_save): a token, a key file, never a dump. */
+export const AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS = 32 * 1024;
+
+/** Names that change how programs start or where they connect: what a
+ *  loader, an interpreter or a shell reads before the program runs (PATH,
+ *  NODE_OPTIONS, DYLD_*, LD_*, PYTHONPATH, BASH_ENV), the CLIs' own folders
+ *  and endpoints, proxies and certificates. A member saving one of them
+ *  always asks the User on a card, as replacing an existing variable does
+ *  (the User, 2026-12-01). Compared without case: Windows ignores it, and
+ *  curl reads http_proxy as well as HTTP_PROXY. */
+const PROGRAM_START_EXACT = new Set([
+  "PATH", "HOME", "SHELL", "USER", "LOGNAME", "PWD", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", "TZ", "TERM",
+  "BASH_ENV", "ENV", "BASHOPTS", "SHELLOPTS", "IFS", "PS4", "CDPATH", "ZDOTDIR", "PROMPT_COMMAND", "FPATH",
+  "CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "RUBYOPT", "RUBYLIB", "PERL5OPT",
+  "PERL5LIB", "PERLLIB", "LUA_PATH", "LUA_CPATH", "EDITOR", "VISUAL", "PAGER", "LESSOPEN", "LESSCLOSE",
+  "SSH_ASKPASS", "SSH_AUTH_SOCK", "SUDO_ASKPASS", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY",
+  "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO",
+  "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "GROK_HOME", "COMSPEC", "PATHEXT", "SYSTEMROOT", "WINDIR"
+]);
+const PROGRAM_START_PREFIXES = ["ACCORD", "NODE_", "NPM_CONFIG_", "LD_", "DYLD_", "LC_", "PYTHON", "GIT_", "XDG_", "BUN_", "DENO_"];
+const PROGRAM_START_SUFFIXES = ["_BASE_URL", "_API_BASE", "_ENDPOINT"];
+
+export function agentEnvironmentNameChangesHowProgramsStart(name: string): boolean {
+  const upper = normalizeAgentEnvironmentKey(name).toUpperCase();
+  return PROGRAM_START_EXACT.has(upper)
+    || PROGRAM_START_PREFIXES.some((prefix) => upper.startsWith(prefix))
+    || PROGRAM_START_SUFFIXES.some((suffix) => upper.endsWith(suffix));
+}

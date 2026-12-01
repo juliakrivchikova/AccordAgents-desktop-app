@@ -39,6 +39,7 @@ import { createWindow, updatePromptWindow } from "./windows";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
 import type { AppUpdateState } from "../../shared/types";
+import { saveMemberEnvironment } from "./memberEnvironment";
 
 /** Starts everything once Electron is ready, then opens the window. */
 export function startWhenReady(desktopApp: DesktopApp): void {
@@ -202,6 +203,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // A member on a machine reads a picture attached here from here (one
         // the phone sent it reads from the server).
         readChatAttachment: (request) => desktopApp.chatService.readChatAttachment(request),
+        // A member on a machine saves into Settings → Environment, kept here.
+        saveMemberEnvironment: (name, value, replace) => saveMemberEnvironment(desktopApp, name, value, replace),
         // Each machine's settings go to the User's server, sealed for it alone.
         publishSettings: async (machineId, sealed) => {
           const client = desktopApp.hubClient;
@@ -251,7 +254,16 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       // member preset) reaches the machines at once, not only on their next
       // connection. Bursts of writes are sent once.
       let machineSettingsSync: ReturnType<typeof setTimeout> | undefined;
+      const environmentNamesNow = async (): Promise<string> => [...await desktopApp.settingsService.agentEnvironmentNames()].sort().join("\n");
+      let environmentNames = environmentNamesNow().catch(() => "");
       desktopApp.settingsService.onStoredChange(() => {
+        // A task waiting for a Settings → Environment variable is shown as
+        // it now is: only when the names there changed.
+        const before = environmentNames;
+        environmentNames = environmentNamesNow().catch(() => "");
+        void Promise.all([before, environmentNames]).then(([previous, now]) => {
+          if (previous !== now) desktopApp.scriptService?.environmentChanged();
+        });
         desktopApp.hubPhonePublisher.scheduleCatalog();
         desktopApp.hubMemberRulesPublisher.publish(2_000);
         if (machineSettingsSync) clearTimeout(machineSettingsSync);

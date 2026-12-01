@@ -60,6 +60,7 @@ export type AppChatMemberControlHandler = (actor: AppMcpActor, request: unknown)
 export type AppArtifactToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
 
 export type AppScriptToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
+export type AppEnvironmentToolHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
 
 export type AppMemoryToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
 

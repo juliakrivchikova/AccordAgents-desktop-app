@@ -1,0 +1,223 @@
+import { open, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS, agentEnvironmentNameChangesHowProgramsStart, assertAgentEnvironmentKeyAllowed
+} from "../../../../shared/agentEnvironment";
+import { environmentSaveSummary, isChatEnvironmentSaveRequest, type ChatEnvironmentSaveRequest } from "../../../../shared/environmentSave";
+import type { ChatAppToolApproval, ChatParticipant, Conversation } from "../../../../shared/types";
+import { APP_ENVIRONMENT_SAVE_TOOL } from "../../appMcp";
+import { chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
+import { chatParticipants } from "../members/identity";
+import { createChatMessage } from "../store/messages";
+import type { ChatAppMcpActor } from "../types";
+import type { ChatModules } from "../modules";
+import type { ChatDependencies } from "../dependencies";
+
+/** Settings → Environment as a member's host reaches it: the computer keeps
+ *  it; a machine sends a save there through the User's server. */
+export interface ChatEnvironmentHost {
+  /** A new name is saved; an existing one only with `replace` (the User
+   *  approved it on a card), "exists" otherwise. */
+  save(name: string, value: string, replace: boolean): Promise<"saved" | "replaced" | "exists">;
+  /** Whether Settings → Environment lists the name (a machine: as the
+   *  computer last published it), for the card's words. */
+  has(name: string): Promise<boolean>;
+}
+
+const REASON_MAX_CHARS = 500;
+/** Bytes read at most: the value limit in UTF-8, a little more for the
+ *  newlines that are dropped. */
+const READ_MAX_BYTES = AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS * 4 + 16;
+
+/**
+ * `app_environment_save`: a member puts a value its own command wrote into a
+ * file into Settings → Environment, without the value ever passing through
+ * its model (the User, 2026-12-01). A new name is saved at once; replacing a
+ * name that exists, or one that changes how programs start, asks the User on
+ * a card that shows the name only, and the file is read again when she
+ * approves. The value is never in a tool result, a chat message, a card, a
+ * debug log or the server's feed: only the name is.
+ */
+export class EnvironmentSaves {
+  environmentHost?: ChatEnvironmentHost;
+
+  constructor(
+    private readonly chat: Pick<ChatModules, "host" | "store">,
+    private readonly deps: Pick<ChatDependencies, "debugLogs">
+  ) {}
+
+  setEnvironmentHost(host: ChatEnvironmentHost | undefined): void {
+    this.environmentHost = host;
+  }
+
+  async environmentToolFromApp(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    const host = this.requireHost();
+    await this.chat.store.waitForQueuedSave(actor.conversationId);
+    const conversation = await this.chat.store.requireChat(actor.conversationId);
+    const requester = chatParticipants(conversation).find((participant) => participant.id === actor.participantId);
+    if (!requester) throw new Error("The requesting member is no longer in this chat.");
+    this.chat.host.assertOwnsParticipant(requester);
+    const input = parseRequest(rawRequest);
+    const file = await resolveValueFile(input.fromFile, conversation.repoPath);
+    const changesHowProgramsStart = agentEnvironmentNameChangesHowProgramsStart(input.name);
+    if (!changesHowProgramsStart) {
+      const value = await readValueFile(file);
+      const result = await host.save(input.name, value, false);
+      if (result !== "exists") {
+        await this.saved(conversation, requester, input.name, file, input.deleteFile === true, result);
+        return { ok: true, status: "saved", name: input.name, summary: `Saved ${input.name} to Settings → Environment. Members get it when their next turn starts; a scheduled task gets it at each run when it names it in environmentNames.` };
+      }
+    }
+    const replaces = changesHowProgramsStart ? await host.has(input.name).catch(() => false) : true;
+    const request: ChatEnvironmentSaveRequest = {
+      kind: "environment-save",
+      name: input.name,
+      fromFile: file,
+      ...(input.deleteFile ? { deleteFile: true } : {}),
+      replaces,
+      changesHowProgramsStart,
+      ...(input.reason ? { reason: input.reason } : {})
+    };
+    const summary = environmentSaveSummary(request);
+    let approval!: ChatAppToolApproval;
+    await this.chat.store.withChatMutation(conversation, async () => {
+      approval = newAppToolApproval(conversation, requester, APP_ENVIRONMENT_SAVE_TOOL, "permissions.request", request, summary, "pending");
+      upsertAppToolApproval(conversation, approval);
+      // An older card of this member for the same name asked about a file
+      // it no longer means.
+      for (const older of chatAppToolApprovals(conversation)) {
+        if (older.id === approval.id || older.status !== "pending" || older.toolName !== APP_ENVIRONMENT_SAVE_TOOL ||
+          older.requesterParticipantId !== requester.id || !isChatEnvironmentSaveRequest(older.request) || older.request.name !== input.name) continue;
+        upsertAppToolApproval(conversation, { ...older, status: "cancelled", error: "Replaced by a newer request.", updatedAt: new Date().toISOString() });
+      }
+      conversation.messages.push(createChatMessage("system", `Settings → Environment approval needed from @${requester.handle}: ${summary}.`, undefined, {
+        threadId: "system"
+      }));
+      conversation.updatedAt = new Date().toISOString();
+      await this.chat.store.saveConversation(conversation);
+    });
+    return {
+      ok: true,
+      status: "pending_user_approval",
+      approvalId: approval.id,
+      name: input.name,
+      summary,
+      note: "The User decides on a card that shows the name only. The app reads the file again when she approves: keep it until then."
+    };
+  }
+
+  /** The value of an approved card, read now from its file: nothing kept it
+   *  while the card waited. Throws (the card stays pending) when the file is
+   *  gone or no longer readable. */
+  async readApprovedValue(conversation: Conversation, request: ChatEnvironmentSaveRequest): Promise<string> {
+    this.requireHost();
+    assertAgentEnvironmentKeyAllowed(request.name);
+    return readValueFile(await resolveValueFile(request.fromFile, conversation.repoPath));
+  }
+
+  /** Saves an approved card's value, replacing what is there; the line the
+   *  chat shows. */
+  async saveApproved(conversation: Conversation, approval: ChatAppToolApproval, request: ChatEnvironmentSaveRequest, value: string): Promise<string> {
+    const result = await this.requireHost().save(request.name, value, true);
+    if (request.deleteFile) await deleteValueFile(request.fromFile, conversation.repoPath, this.deps);
+    return result === "replaced"
+      ? `Replaced ${request.name} in Settings → Environment, as @${approval.requesterHandle} asked.`
+      : `Saved ${request.name} to Settings → Environment, as @${approval.requesterHandle} asked.`;
+  }
+
+  private requireHost(): ChatEnvironmentHost {
+    if (!this.environmentHost) throw new Error("Saving into Settings → Environment is not available on this host yet.");
+    return this.environmentHost;
+  }
+
+  private async saved(conversation: Conversation, requester: ChatParticipant, name: string, file: string, deleteFile: boolean, result: "saved" | "replaced"): Promise<void> {
+    if (deleteFile) await deleteValueFile(file, conversation.repoPath, this.deps);
+    await this.chat.store.withChatMutation(conversation, async () => {
+      conversation.messages.push(createChatMessage("system", `@${requester.handle} ${result === "replaced" ? "replaced" : "saved"} ${name} ${result === "replaced" ? "in" : "to"} Settings → Environment.`, undefined, {
+        threadId: "system"
+      }));
+      conversation.updatedAt = new Date().toISOString();
+      await this.chat.store.saveConversation(conversation);
+    });
+  }
+}
+
+function parseRequest(raw: unknown): { name: string; fromFile: string; deleteFile?: boolean; reason?: string } {
+  const request = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  const name = assertAgentEnvironmentKeyAllowed(request.name);
+  const fromFile = typeof request.fromFile === "string" ? request.fromFile.trim() : "";
+  if (!fromFile) throw new Error("fromFile names the file that holds the value.");
+  if (request.deleteFile !== undefined && typeof request.deleteFile !== "boolean") throw new Error("deleteFile is true or false.");
+  const reason = typeof request.reason === "string" ? request.reason.trim().slice(0, REASON_MAX_CHARS) : undefined;
+  return { name, fromFile, ...(request.deleteFile === true ? { deleteFile: true } : {}), ...(reason ? { reason } : {}) };
+}
+
+/** The folders a value file may be in: the chat's project folder on this
+ *  host and the temporary folder. What a member can write there with its own
+ *  command, so the app reads nothing the member's own rights keep from it. */
+async function allowedRoots(repoPath: string | undefined): Promise<string[]> {
+  const candidates = [repoPath, tmpdir(), "/tmp"].filter((item): item is string => Boolean(item && item.trim()));
+  const roots: string[] = [];
+  for (const candidate of candidates) {
+    const resolved = await realpath(candidate).catch(() => undefined);
+    if (resolved && !roots.includes(resolved)) roots.push(resolved);
+  }
+  return roots;
+}
+
+function inside(root: string, file: string): boolean {
+  const relative = path.relative(root, file);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+/** The file, resolved (links followed) and checked: a regular file inside
+ *  the project folder or the temporary folder. */
+export async function resolveValueFile(fromFile: string, repoPath: string | undefined): Promise<string> {
+  const named = path.isAbsolute(fromFile) ? fromFile : repoPath ? path.join(repoPath, fromFile) : "";
+  if (!named) throw new Error("This chat has no project folder: name the file by its absolute path in the temporary folder.");
+  let resolved: string;
+  try {
+    resolved = await realpath(named);
+  } catch {
+    throw new Error(`There is no file ${fromFile}.`);
+  }
+  const roots = await allowedRoots(repoPath);
+  if (!roots.some((root) => inside(root, resolved))) {
+    throw new Error("The file must be in your project folder or the temporary folder.");
+  }
+  return resolved;
+}
+
+/** The value: the file's text without trailing newlines, as a shell's
+ *  `$(command)` gives it. Never logged, never returned to the member. */
+async function readValueFile(file: string): Promise<string> {
+  const handle = await open(file, "r").catch(() => {
+    throw new Error("The file cannot be read.");
+  });
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile()) throw new Error("fromFile is not a regular file.");
+    if (stats.size > READ_MAX_BYTES) throw new Error(`The value is longer than ${AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS} characters.`);
+    const buffer = Buffer.alloc(stats.size);
+    const { bytesRead } = await handle.read(buffer, 0, stats.size, 0);
+    const value = buffer.subarray(0, bytesRead).toString("utf8").replace(/(\r?\n)+$/, "");
+    if (!value) throw new Error("The file is empty: the command wrote no value.");
+    if (value.includes("\u0000")) throw new Error("The value has a NUL character, which an environment variable cannot hold.");
+    if (value.length > AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS) throw new Error(`The value is longer than ${AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS} characters.`);
+    return value;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+/** Removes the value file once its value is saved; a file that is gone or
+ *  outside the allowed folders now is left alone. */
+async function deleteValueFile(file: string, repoPath: string | undefined, deps: Pick<ChatDependencies, "debugLogs">): Promise<void> {
+  try {
+    const resolved = await resolveValueFile(file, repoPath);
+    await rm(resolved, { force: true });
+  } catch (error) {
+    void deps.debugLogs.write("chat.environment-save.delete-file-failed", { message: error instanceof Error ? error.message : String(error) });
+  }
+}

@@ -4,7 +4,7 @@ import type {
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
   AppMemoryToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
-  AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler,
+  AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler, AppEnvironmentToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./handlerTypes";
 
@@ -39,6 +39,7 @@ export class ToolHandlers {
   chatStopParticipantHandler?: AppChatMemberControlHandler;
   artifactToolHandler?: AppArtifactToolHandler;
   scriptToolHandler?: AppScriptToolHandler;
+  environmentToolHandler?: AppEnvironmentToolHandler;
   memoryToolHandler?: AppMemoryToolHandler;
   urgentAlertToolHandler?: AppUrgentAlertToolHandler;
   scriptApiHandler?: ScriptApiHandler;
@@ -166,6 +167,10 @@ export class ToolHandlers {
 
   setScriptToolHandler(handler: AppScriptToolHandler | undefined): void {
     this.scriptToolHandler = handler;
+  }
+
+  setEnvironmentToolHandler(handler: AppEnvironmentToolHandler | undefined): void {
+    this.environmentToolHandler = handler;
   }
 
   setScriptApiHandler(handler: ScriptApiHandler | undefined): void {

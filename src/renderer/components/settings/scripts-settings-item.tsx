@@ -142,6 +142,20 @@ export function ScriptSettingsItem(props: {
           </div>
         </div>
       )}
+      {(script.environmentNames?.length ?? 0) > 0 && (
+        <div className="gen-row" data-testid="script-environment-keys">
+          <div className="gen-row-text">
+            {script.environmentNames!.map((name) => (
+              <div className="chat-script-approval-key" key={name}>
+                <code>{name}</code>
+                <span className="chat-script-approval-key-saved">
+                  {(script.missingEnvironmentNames ?? []).includes(name) ? "Missing in Settings → Environment" : "From Settings → Environment"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {script.heldMessageCount > 0 && (
         <div className="gen-row">
           <div className="gen-row-text">

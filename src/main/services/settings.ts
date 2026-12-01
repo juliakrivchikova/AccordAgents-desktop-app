@@ -231,6 +231,21 @@ export class SettingsService {
     return this.modules.agentEnvironment.saveAgentEnvironmentVariable(update);
   }
 
+  /** A member's save (app_environment_save): new at once, an existing name
+   *  only with the User's approval. */
+  saveMemberAgentEnvironmentVariable(key: string, value: string, replace: boolean): Promise<"saved" | "replaced" | "exists"> {
+    return this.modules.agentEnvironment.saveMemberAgentEnvironmentVariable(key, value, replace);
+  }
+
+  /** Settings → Environment as a scheduled task reads it at each run. */
+  agentEnvironmentValues(names: readonly string[]): Promise<Record<string, string>> {
+    return this.modules.agentEnvironment.agentEnvironmentValues(names);
+  }
+
+  agentEnvironmentNames(): Promise<string[]> {
+    return this.modules.agentEnvironment.agentEnvironmentNames();
+  }
+
   /** Deleting is the same for every variable. When this computer sets the
    *  name too (or the variable came from it), the name is remembered so the
    *  next reading does not bring it back. */

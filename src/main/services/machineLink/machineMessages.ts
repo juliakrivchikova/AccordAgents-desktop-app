@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   MACHINE_LINK_PROTOCOL, backgroundTasksFromWire, isMachineLinkEnvelope, MACHINE_ATTACHMENT_PART_BYTES, machineSigningKey,
-  type MachineAttachmentRequestBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage
+  type MachineAttachmentRequestBody, type MachineEnvironmentSaveBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage
 } from "../../../shared/machineLink";
 import { decodeMachineProgress, type MachineProgressFrame } from "../../../shared/machineProgress";
 import type { Conversation, ReviewProgress } from "../../../shared/types";
@@ -135,6 +135,9 @@ export class MachineMessages {
         // takes seconds on a large chat, and live progress must not wait.
         void this.answerAttachmentRequest(connection, body);
         return;
+      case "machine.environment.save":
+        void this.answerEnvironmentSave(connection, body);
+        return;
       default:
         return;
     }
@@ -241,6 +244,22 @@ export class MachineMessages {
       void this.deps.debugLogs.write("machine-link.attachment.refused", { machineId: connection.record.id,
         conversationId: body.conversationId, attachmentId: body.attachmentId, message: errorMessage(error) });
       await this.send(connection, { ...reply, ok: false, error: errorMessage(error) }).catch(() => undefined);
+    }
+  }
+
+  /** A member on the machine saves a value into Settings → Environment.
+   *  The value is never written to the debug log: only the name and how it
+   *  went. */
+  private async answerEnvironmentSave(connection: MachineConnection, body: MachineEnvironmentSaveBody): Promise<void> {
+    try {
+      if (!this.deps.options.saveMemberEnvironment) throw new Error("This computer cannot save into Settings → Environment.");
+      if (typeof body.name !== "string" || typeof body.value !== "string" || typeof body.replace !== "boolean") throw new Error("The request is not readable.");
+      const result = await this.deps.options.saveMemberEnvironment(body.name, body.value, body.replace);
+      void this.deps.debugLogs.write("machine-link.environment.saved", { machineId: connection.record.id, name: body.name, result });
+      await this.send(connection, { type: "machine.environment.saved", requestId: body.requestId, ok: true, result });
+    } catch (error) {
+      void this.deps.debugLogs.write("machine-link.environment.refused", { machineId: connection.record.id, name: body.name, message: errorMessage(error) });
+      await this.send(connection, { type: "machine.environment.saved", requestId: body.requestId, ok: false, error: errorMessage(error) }).catch(() => undefined);
     }
   }
 

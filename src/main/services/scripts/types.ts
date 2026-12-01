@@ -38,6 +38,14 @@ export interface ScriptChatGateway {
   }): Promise<{ messageId: string }>;
 }
 
+/** Settings → Environment as scheduled tasks read it. */
+export interface ScriptEnvironmentSource {
+  /** The value of each named variable that is there and switched on. */
+  values(names: readonly string[]): Promise<Record<string, string>>;
+  /** The names that are there and switched on, without their values. */
+  names(): Promise<string[]>;
+}
+
 /** The local script API's tokens, served by AppMcpService. */
 export interface ScriptApiTokenIssuer {
   scriptApiUrl(): string | undefined;
@@ -54,6 +62,11 @@ export interface ScriptServiceOptions {
   hostPhrase: string;
   tokens: ScriptApiTokenIssuer;
   chat: ScriptChatGateway;
+  /** Settings → Environment on this host (a machine: as the computer last
+   *  published it): the current value of each named variable that is there
+   *  and switched on. Read at every run, so a changed variable reaches the
+   *  next run. Absent: a task that takes one waits for it. */
+  environment?: ScriptEnvironmentSource;
   /** How to start a `node` script: `node` from the User's PATH on the
    *  desktop (the packaged app cannot run as Node), the Node running the
    *  machine runtime on a machine. */

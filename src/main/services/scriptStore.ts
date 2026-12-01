@@ -26,6 +26,8 @@ export interface ScriptRecord {
   schedule: ScriptSchedule;
   timeoutSeconds: number;
   secretNames: string[];
+  /** Keys it takes from Settings → Environment at each run, by name. */
+  environmentNames?: string[];
   permissions: ScriptPermissions;
   chatLabels: Record<string, string>;
   participantLabels: Record<string, string>;
@@ -61,6 +63,7 @@ export interface ScriptRevision {
   schedule: ScriptSchedule;
   timeoutSeconds: number;
   secretNames: string[];
+  environmentNames?: string[];
   permissions: ScriptPermissions;
   chatLabels: Record<string, string>;
   participantLabels: Record<string, string>;

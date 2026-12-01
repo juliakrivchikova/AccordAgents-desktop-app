@@ -7,7 +7,7 @@ import {
 } from "../../../../shared/scripts";
 import { newScriptId, scriptContentHash, validateScriptFiles, type ScriptRecord, type ScriptRevision } from "../../scriptStore";
 import { DESCRIPTION_MAX_CHARS, NAME_MAX_CHARS, REASON_MAX_CHARS } from "../constants";
-import { boundedInteger, iso, normalizeSchedule, normalizeSecretNames, trimmedString } from "../scriptText";
+import { boundedInteger, iso, normalizeEnvironmentNames, normalizeSchedule, normalizeSecretNames, trimmedString } from "../scriptText";
 import type { ProposeScriptChangeInput, ProposeScriptChangeResult, ScriptChatInfo } from "../types";
 import type { ScriptModules } from "../modules";
 import type { ScriptDependencies } from "../dependencies";
@@ -65,6 +65,8 @@ export class Proposals {
     const schedule = request.schedule !== undefined ? normalizeSchedule(request.schedule) : current?.schedule ?? normalizeSchedule(undefined);
     const timeoutSeconds = boundedInteger(request.timeoutSeconds, "timeoutSeconds", SCRIPT_MIN_TIMEOUT_SECONDS, SCRIPT_MAX_TIMEOUT_SECONDS, current?.timeoutSeconds ?? SCRIPT_DEFAULT_TIMEOUT_SECONDS);
     const secretNames = request.secretNames !== undefined ? normalizeSecretNames(request.secretNames) : current?.secretNames ?? [];
+    const environmentNames = normalizeEnvironmentNames(request.environmentNames !== undefined ? request.environmentNames : current?.environmentNames ?? [], secretNames);
+    const fromEnvironment = environmentNames.length > 0 ? { environmentNames } : {};
     const permissions = await this.resolvePermissions(input, request, current);
     const id = current?.id ?? newScriptId();
     const contentHash = scriptContentHash(validated.runtime, validated.entry, validated.files);
@@ -80,6 +82,7 @@ export class Proposals {
       schedule,
       timeoutSeconds,
       secretNames,
+      ...fromEnvironment,
       permissions: permissions.permissions,
       chatLabels: permissions.chatLabels,
       participantLabels: permissions.participantLabels,
@@ -101,6 +104,7 @@ export class Proposals {
             schedule,
             timeoutSeconds,
             secretNames,
+            ...fromEnvironment,
             permissions: permissions.permissions,
             chatLabels: permissions.chatLabels,
             participantLabels: permissions.participantLabels,
@@ -139,6 +143,7 @@ export class Proposals {
       scheduleText: describeScriptSchedule(schedule),
       timeoutSeconds,
       secretNames,
+      ...fromEnvironment,
       permissions: permissions.permissions,
       chatLabels: permissions.chatLabels,
       participantLabels: permissions.participantLabels,
@@ -152,6 +157,7 @@ export class Proposals {
     const summary = `${verb} the scheduled task "${name}": ${describeScriptSchedule(schedule).toLowerCase()} on ${this.scripts.scriptHost.hostPhrase()}`
       + (members.length > 0 ? `, may wake ${members.join(", ")}` : "")
       + (secretNames.length > 0 ? `; needs keys ${secretNames.join(", ")}` : "")
+      + (environmentNames.length > 0 ? `; takes ${environmentNames.join(", ")} from Settings → Environment` : "")
       + ". Review the code and approve it on the desktop";
     return { kind: "approval", request: changeRequest, summary, missingSecretNames };
   }
@@ -219,6 +225,7 @@ export class Proposals {
       scheduleText: describeScriptSchedule(record.schedule),
       timeoutSeconds: record.timeoutSeconds,
       secretNames: record.secretNames,
+      ...(record.environmentNames?.length ? { environmentNames: record.environmentNames } : {}),
       permissions: record.permissions,
       chatLabels: record.chatLabels,
       participantLabels: record.participantLabels,

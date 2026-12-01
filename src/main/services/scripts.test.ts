@@ -887,3 +887,76 @@ test("a card that installs a script's code is told apart from other cards (only 
   assert.equal(approvalInstallsScriptCode({ toolName: "app_chat_send_message", request: {} }), false, "other cards are any device's to approve");
   assert.equal(approvalInstallsScriptCode(undefined), false);
 });
+
+test("a key from Settings → Environment is read at each run: no card key, its current value, and the task waits while it is missing", async (t) => {
+  const environment: Record<string, string> = {};
+  const h = await harness(t, {
+    environment: {
+      values: async (names) => Object.fromEntries(names.filter((name) => environment[name] !== undefined).map((name) => [name, environment[name]!])),
+      names: async () => Object.keys(environment)
+    }
+  });
+  const proposal = await h.service.proposeChange({
+    conversationId: "chat-1",
+    requesterParticipantId: "p-taylor",
+    requesterLabel: "@taylor",
+    request: {
+      op: "create", name: "Env watcher", description: "Posts with a key from Settings.", runtime: "node",
+      files: [{ path: "watch.mjs", content: POSTER }], schedule: { kind: "interval", everySeconds: 3600 },
+      environmentNames: ["ALERT_KEY"], members: ["@taylor"]
+    }
+  });
+  assert.equal(proposal.kind, "approval");
+  if (proposal.kind !== "approval") return;
+  assert.deepEqual(proposal.missingSecretNames, [], "nothing to enter on a card");
+  assert.deepEqual(proposal.request.secretNames, []);
+  assert.deepEqual(proposal.request.environmentNames, ["ALERT_KEY"]);
+  assert.match(proposal.summary, /takes ALERT_KEY from Settings → Environment/);
+  await h.service.applyApproved(proposal.request);
+  const id = proposal.request.scriptId;
+
+  // Missing in Settings → Environment: the task waits for it.
+  let summary = await h.service.summary(id);
+  assert.equal(summary.health, "waiting-for-keys");
+  assert.deepEqual(summary.missingEnvironmentNames, ["ALERT_KEY"]);
+  await h.service.runNow(id);
+  let runs = await finishedRuns(h, id);
+  assert.equal(runs[0]!.status, "blocked");
+  assert.match(runs[0]!.detail ?? "", /Waiting for ALERT_KEY in Settings → Environment/);
+  assert.equal(h.posted.length, 0);
+
+  // Saved there: the next run gets it, redacted from history and the chat.
+  environment.ALERT_KEY = "first-env-value-1";
+  summary = await h.service.summary(id);
+  assert.notEqual(summary.health, "waiting-for-keys");
+  assert.deepEqual(summary.missingEnvironmentNames, []);
+  await h.service.runNow(id);
+  runs = await finishedRuns(h, id, 2);
+  assert.equal(runs[0]!.status, "ok", runs[0]!.outputTail);
+  assert.match(runs[0]!.outputTail ?? "", /key length 17/);
+  assert.equal((runs[0]!.outputTail ?? "").includes("first-env-value-1"), false);
+  assert.equal(h.posted.at(-1)!.content.includes("first-env-value-1"), false);
+
+  // Changed there: the run after gets the new value, never a copy.
+  environment.ALERT_KEY = "second-env-value-22";
+  await h.service.runNow(id);
+  runs = await finishedRuns(h, id, 3);
+  assert.equal(runs[0]!.status, "ok", runs[0]!.outputTail);
+  assert.match(runs[0]!.outputTail ?? "", /key length 19/);
+  assert.equal((runs[0]!.outputTail ?? "").includes("second-env-value-22"), false);
+  const listed = JSON.stringify(await h.service.listForAgent("chat-1"));
+  assert.match(listed, /"name":"ALERT_KEY","fromEnvironment":true,"saved":true/);
+  assert.equal(listed.includes("second-env-value-22"), false);
+});
+
+test("an Environment key is refused when it would change how the script starts or is also a card key", async (t) => {
+  const h = await harness(t);
+  const propose = (request: Record<string, unknown>) => h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
+    request: { op: "create", name: "W", description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 60 }, ...request }
+  });
+  await assert.rejects(propose({ environmentNames: ["NODE_OPTIONS"] }), /would change how the script starts/);
+  await assert.rejects(propose({ environmentNames: ["PATH"] }), /not a name Settings → Environment can hold/);
+  await assert.rejects(propose({ environmentNames: ["GH_TOKEN"], secretNames: ["GH_TOKEN"] }), /name it once/);
+  await assert.rejects(propose({ environmentNames: "GH_TOKEN" }), /must be a list/);
+});

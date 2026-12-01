@@ -483,6 +483,12 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       describeChat: (chatId) => chatService.describeChatForScripts(chatId),
       postScriptMessage: (input) => chatService.postScriptMessage({ ...input, progress: (progress) => host.noteNativeProgress(progress) })
     },
+    // Settings → Environment as the computer last published it for this
+    // machine (MachineServerSettings), read at every run.
+    environment: {
+      values: (names) => settingsService.agentEnvironmentValues(names),
+      names: () => settingsService.agentEnvironmentNames()
+    },
     node: { command: process.execPath, env: {} },
     admit: admitHostWork,
     localMembersOnly: true,
@@ -542,6 +548,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       // member process holding other values is replaced as soon as it holds
       // no work, as on the computer.
       await cliAgentRunner.environmentChanged();
+      // A task here that waits for one of them is shown as it now is.
+      scriptService.environmentChanged();
       // The User's automatic-stop switch arrives with the settings. Switched
       // on again, idle counts from now; either way the desktop is told what
       // this machine now has, so the two cannot silently disagree.

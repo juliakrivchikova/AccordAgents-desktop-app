@@ -19,6 +19,10 @@ export interface MachineLinkOptions {
    *  desktop is kept here, and a member on a machine reads it from here. */
   readChatAttachment?: (request: { conversationId: string; attachmentId: string })
     => Promise<{ attachment: { mimeType?: string; filename?: string }; dataBase64: string }>;
+  /** A member on a machine saves a value into Settings → Environment
+   *  (app_environment_save): new at once, an existing name only when the
+   *  User approved replacing it (`replace`). */
+  saveMemberEnvironment?: (name: string, value: string, replace: boolean) => Promise<"saved" | "replaced" | "exists">;
   /** Puts one machine's settings, sealed for it, on the User's server. */
   publishSettings?: (machineId: string, sealed: string) => Promise<void>;
   /** Where this desktop's projects live on a machine (by this desktop's path). */

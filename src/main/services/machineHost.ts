@@ -22,6 +22,7 @@ import {
   backgroundTasksToWire,
   isMachineLinkEnvelope,
   type MachineAttachmentResultBody,
+  type MachineEnvironmentSavedBody,
   type MachineHelloBody,
   type MachineLinkEnvelope,
   type MachineLinkMessage,
@@ -104,6 +105,9 @@ export interface MachineHostOptions {
  *  the member's read fails. Restarted by every part, so it bounds silence,
  *  not the whole transfer. */
 const ATTACHMENT_PART_TIMEOUT_MS = 120_000;
+/** How long a member's save into Settings → Environment waits for the
+ *  desktop: one settings write there. */
+const ENVIRONMENT_SAVE_TIMEOUT_MS = 30_000;
 /** One run changes several things at once; the desktop hears about them together. */
 const SCRIPTS_CHANGED_COALESCE_MS = 250;
 /** How far the desktop's clock may be ahead of this machine's when it dates a request. */
@@ -170,6 +174,13 @@ export class MachineHostService {
   private unsubscribeBackgroundTasks?: () => void;
   /** requestId -> whoever is waiting for those picture bytes. */
   private readonly pendingAttachments = new Map<string, MachineAttachmentWaiter>();
+  /** requestId -> a member's save into Settings → Environment waiting for
+   *  the desktop's answer. */
+  private readonly pendingEnvironmentSaves = new Map<string, {
+    resolve: (result: "saved" | "replaced" | "exists") => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }>();
   /** Live progress of each run, to the computer's window (in the room) and
    *  to the server (for the phone): one stream each per run. */
   private readonly roomProgress = new Map<string, MachineProgressSender<void>>();
@@ -577,6 +588,47 @@ export class MachineHostService {
     });
   }
 
+  // --- Settings → Environment ----------------------------------------------
+
+  /**
+   * A member here saves a value into the User's Settings → Environment, which
+   * the desktop keeps: sent to it sealed, through the User's server. Fails at
+   * once when the desktop is not connected, and after a bounded wait when it
+   * does not answer; nothing is kept here to send later.
+   */
+  async requestEnvironmentSave(name: string, value: string, replace: boolean, timeoutMs = ENVIRONMENT_SAVE_TIMEOUT_MS): Promise<"saved" | "replaced" | "exists"> {
+    if (!this.desktopDeviceId) throw new Error("The User's computer is not connected, and Settings → Environment is kept there; nothing was saved. Try again once it is on.");
+    const requestId = randomUUID();
+    const pending = new Promise<"saved" | "replaced" | "exists">((resolve, reject) => {
+      const timer = setTimeout(() => this.failEnvironmentSave(requestId, "The User's computer did not answer in time; nothing was saved."), timeoutMs);
+      timer.unref?.();
+      this.pendingEnvironmentSaves.set(requestId, { resolve, reject, timer });
+    });
+    try {
+      await this.send({ type: "machine.environment.save", requestId, name, value, replace });
+    } catch (error) {
+      this.failEnvironmentSave(requestId, `The value could not be sent to the User's computer: ${errorMessage(error)}`);
+    }
+    return pending;
+  }
+
+  private failEnvironmentSave(requestId: string, message: string): void {
+    const waiter = this.pendingEnvironmentSaves.get(requestId);
+    if (!waiter) return;
+    this.pendingEnvironmentSaves.delete(requestId);
+    clearTimeout(waiter.timer);
+    waiter.reject(new Error(message));
+  }
+
+  private receiveEnvironmentSaved(body: MachineEnvironmentSavedBody): void {
+    const waiter = this.pendingEnvironmentSaves.get(body.requestId);
+    if (!waiter) return;
+    this.pendingEnvironmentSaves.delete(body.requestId);
+    clearTimeout(waiter.timer);
+    if (body.ok && (body.result === "saved" || body.result === "replaced" || body.result === "exists")) waiter.resolve(body.result);
+    else waiter.reject(new Error(body.error || "The User's computer could not save it."));
+  }
+
   // --- the desktop in the room ----------------------------------------------
 
   private desktopAway(reason: "left" | "not-in-room" | "own-link"): void {
@@ -585,6 +637,9 @@ export class MachineHostService {
     this.desktopDeviceId = undefined;
     void this.debugLogs.write("machine-host.desktop.away", { deviceId, reason });
     this.failAllAttachments("The desktop went away before answering with this picture.");
+    for (const requestId of [...this.pendingEnvironmentSaves.keys()]) {
+      this.failEnvironmentSave(requestId, "The User's computer went away before it answered; the value may not have been saved.");
+    }
     // The next streams to it start whole.
     for (const sender of this.roomProgress.values()) sender.close();
     this.roomProgress.clear();
@@ -853,6 +908,9 @@ export class MachineHostService {
         return;
       case "machine.attachment.result":
         this.receiveAttachmentPart(body);
+        return;
+      case "machine.environment.saved":
+        this.receiveEnvironmentSaved(body);
         return;
       case "machine.turns.hold":
         this.holdTurns(body.until, body.reason);
