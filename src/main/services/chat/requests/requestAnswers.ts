@@ -119,6 +119,38 @@ export function servedRequestId(conversation: Conversation, trigger: ChatMessage
   return batch.requesterParticipantId === participantId ? batch.servesRequestId : undefined;
 }
 
+/** A turn a scheduled task's message started, or a line that went on from
+ *  one (a resume, a go-on after its own compaction): the request that task
+ *  is background work of, when it woke `participantId`, the member that
+ *  created it answering that request (ScriptRecord.createdForRequestMessageId). */
+function scriptFollowUpOf(conversation: Conversation, trigger: ChatMessage | undefined, participantId: string): string | undefined {
+  let message = trigger;
+  for (let hops = 0; message && hops < 8; hops += 1) {
+    if (message.role === "script") {
+      const link = message.metadata?.scriptFollowUpOf;
+      return link?.participantId === participantId ? link.requestMessageId : undefined;
+    }
+    if (message.role !== "system" || message.metadata?.followUpWake || message.metadata?.participantRequest) return undefined;
+    message = messageById(conversation, message.metadata?.sourceMessageId);
+  }
+  return undefined;
+}
+
+/** The request a member works for in a turn, kept by a scheduled task it
+ *  creates there (the User, 2026-12-01: the task is that request's
+ *  background work): the request the turn answers, or the one whose answer
+ *  the turn adds to (its CLI went on after background work finished, or its
+ *  own such task woke it). None in a turn that works for no request. */
+export function requestWorkedFor(conversation: Conversation, triggerMessageId: string | undefined, participantId: string): string | undefined {
+  const trigger = messageById(conversation, triggerMessageId);
+  const served = servedRequestId(conversation, trigger, participantId);
+  if (served) return served;
+  // A reply its CLI started on its own acts for the reply whose work finished.
+  const answered = trigger?.role === "participant" && trigger.participantId === participantId ? trigger.metadata?.requestAnswer : undefined;
+  if (answered && answered.state !== "ended") return answered.requestMessageId;
+  return scriptFollowUpOf(conversation, trigger, participantId);
+}
+
 /** Whether the requester of `batch` is still to be resumed with its answers. */
 function resumesItsRequester(batch: ChatParticipantRequestBatch): boolean {
   return batch.resumeRequester && !batch.completedInToolCall && !batch.requesterResumeEnded && !batch.autoResumeMessageId;
@@ -178,10 +210,26 @@ export function requestAnswerNotContinued(conversation: Conversation, reply: Cha
   if (mark.state !== "ended" && !(mark.state === "resumed" && mark.reason)) return undefined;
   const trigger = messageById(conversation, reply.metadata?.sourceMessageId);
   const requestMessageId = servedRequestId(conversation, trigger, reply.participantId);
-  if (!requestMessageId) return undefined;
-  if (mark.reason === "stopped" || mark.reason === "failed" || mark.reason === "interrupted") return { requestMessageId, state: "ended", reason: mark.reason };
+  const stopped = mark.reason === "stopped" || mark.reason === "failed" || mark.reason === "interrupted";
   const { selfCompaction: _ended, ...metadata } = reply.metadata!;
+  // A turn its own scheduled task woke: what it wrote follows the request up.
+  if (!requestMessageId) return stopped ? undefined : scriptFollowUpAnswerFor(conversation, reply.participantId, trigger, { ...reply, metadata });
+  if (stopped) return { requestMessageId, state: "ended", reason: mark.reason as "stopped" | "failed" | "interrupted" };
   return requestAnswerFor(conversation, reply.participantId, trigger, { ...reply, metadata });
+}
+
+/** The mark of a reply in a turn that a scheduled task its member created
+ *  answering a request woke (scriptFollowUpOf): a follow-up of that request,
+ *  as a background command's result is, whatever the member does meanwhile.
+ *  None for a reply that failed, was stopped or goes on (in the next
+ *  message's reply, or after its own compaction: the reply it goes on in is
+ *  marked). */
+export function scriptFollowUpAnswerFor(conversation: Conversation, participantId: string, trigger: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
+  const requestMessageId = scriptFollowUpOf(conversation, trigger, participantId);
+  const metadata = reply.metadata;
+  if (!requestMessageId || reply.status !== "done" || metadata?.turnContinues || metadata?.terminalReason) return undefined;
+  if (metadata?.selfCompaction && metadata.selfCompaction.state !== "ended") return undefined;
+  return { requestMessageId, state: "follow-up" };
 }
 
 /** A reply its member wrote on its own after this one (a background command

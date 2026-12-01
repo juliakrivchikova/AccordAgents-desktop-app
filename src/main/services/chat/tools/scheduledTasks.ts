@@ -7,6 +7,7 @@ import type { ProposeScriptChangeInput, ProposeScriptChangeResult, ScriptChatInf
 import { chatAppToolApprovals, isScriptChangeRequest, newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
 import { assertParticipantProvidersEnabled, chatParticipants, participantForRun } from "../members/identity";
 import { createChatMessage } from "../store/messages";
+import { requestWorkedFor } from "../requests/requestAnswers";
 import { emitChatRunFailure } from "../turns/replyMessages";
 import type { ChatAppMcpActor, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
@@ -64,10 +65,12 @@ export class ScheduledTasks {
     if (toolName !== APP_SCRIPTS_REQUEST_CHANGE_TOOL) {
       throw new Error(`Unknown app tool: ${toolName}`);
     }
+    const servesRequestMessageId = requestWorkedFor(conversation, actor.triggerMessageId, requester.id);
     const proposal = await host.proposeChange({
       conversationId: conversation.id,
       requesterParticipantId: requester.id,
       requesterLabel: `@${requester.handle}`,
+      ...(servesRequestMessageId ? { servesRequestMessageId } : {}),
       request: rawRequest
     });
     if (proposal.kind === "ran") {
@@ -220,6 +223,7 @@ export class ScheduledTasks {
     scriptName: string;
     content: string;
     participantIds: string[];
+    followUpOf?: { requestMessageId: string; participantId: string };
     progress?: ProgressCallback;
   }): Promise<{ messageId: string; runIds: string[] }> {
     const warnings: string[] = [];
@@ -253,7 +257,10 @@ export class ScheduledTasks {
           // Whom it wakes, as a User's message records its addressees: the
           // sessions view puts a wake-up of a member into that member's
           // session (shared/mainSession.ts).
-          ...(targets.length > 0 ? { askedParticipantIds: (targets as ChatParticipant[]).map((target) => target.id) } : {})
+          ...(targets.length > 0 ? { askedParticipantIds: (targets as ChatParticipant[]).map((target) => target.id) } : {}),
+          // It wakes the member that created the task answering a request:
+          // that member's replies to it follow that request up.
+          ...(input.followUpOf && input.participantIds.includes(input.followUpOf.participantId) ? { scriptFollowUpOf: input.followUpOf } : {})
         };
         conversation.messages.push(message);
         conversation.updatedAt = new Date().toISOString();

@@ -32,6 +32,8 @@ export interface ScriptChatGateway {
     scriptName: string;
     content: string;
     participantIds: string[];
+    /** The request its creator's replies to this message follow up. */
+    followUpOf?: { requestMessageId: string; participantId: string };
   }): Promise<{ messageId: string }>;
 }
 
@@ -75,6 +77,8 @@ export interface ProposeScriptChangeInput {
   conversationId: string;
   requesterParticipantId: string;
   requesterLabel: string;
+  /** The request the member was answering in the turn it proposes from. */
+  servesRequestMessageId?: string;
   request: unknown;
 }
 

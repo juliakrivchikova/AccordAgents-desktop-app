@@ -338,7 +338,19 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   to wait) is a follow-up once the member's `final` answer to that request
   came; while that answer is still to come it is none, since the answer that
   comes is (the User's report of 2026-12-01, Pythia #166: such a result
-  woke nobody). The device that wrote
+  woke nobody). A scheduled task is background work too (the User,
+  2026-12-01): one a member creates while it works for a request (the turn
+  answers it, or adds to its answer) keeps that request on its record
+  (`ScriptRecord.createdForRequestMessageId`) for as long as the task exists;
+  its messages that wake that member carry it (`scriptFollowUpOf`), and
+  every reply of a turn such a message wakes is a `follow-up` of the request
+  (`scriptFollowUpAnswerFor`), whatever the member works on by then. A task
+  made on the User's own ask, or outside any request, keeps none; a disabled
+  task posts nothing, a deleted one is gone. A cloud member's task runs on
+  its machine, as its turns do; the task's message goes through her server
+  with its metadata like any message, so the member's device marks the
+  reply wherever the member runs, and the requester's device wakes it as
+  for any follow-up. The device that wrote
   the request records it on the item (`followUpReplyMessageIds`) and wakes
   the requester once with it, whether it had waited in its tool call or not.
   The line that wakes it carries `followUpWake`, and says `ran` once that

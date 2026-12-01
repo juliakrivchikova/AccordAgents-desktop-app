@@ -11,6 +11,14 @@ import { type RunningScript, ScriptApiError, type ScriptChatInfo } from "../type
 import type { ScriptModules } from "../modules";
 import type { ScriptDependencies } from "../dependencies";
 
+/** A message of a task its creator made answering a request, that wakes the
+ *  creator in the chat it was made in: its replies follow that request up. */
+function followUpOfTask(record: ScriptRecord, chatId: string, participantIds: readonly string[]): { followUpOf?: { requestMessageId: string; participantId: string } } {
+  return record.createdForRequestMessageId && chatId === record.createdInChatId && participantIds.includes(record.createdByParticipantId)
+    ? { followUpOf: { requestMessageId: record.createdForRequestMessageId, participantId: record.createdByParticipantId } }
+    : {};
+}
+
 /** Messages a script posts into its chat. */
 export class ScriptPosts {
   constructor(
@@ -127,7 +135,8 @@ export class ScriptPosts {
         scriptId: record.id,
         scriptName: record.name,
         content: text,
-        participantIds
+        participantIds,
+        ...followUpOfTask(record, chat.id, participantIds)
       });
     } catch (error) {
       // Undo the reservation, so a retry is not refused as a duplicate.
@@ -197,7 +206,8 @@ export class ScriptPosts {
             scriptId: id,
             scriptName: record.name,
             content: item.text,
-            participantIds: item.participantIds
+            participantIds: item.participantIds,
+            ...followUpOfTask(record, item.chatId, item.participantIds)
           });
         } catch (error) {
           failures.push(errorMessage(error));

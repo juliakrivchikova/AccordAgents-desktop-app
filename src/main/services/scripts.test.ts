@@ -12,6 +12,7 @@ import { ScriptSecretStore, ScriptStore } from "./scriptStore";
 import type { ChatScriptChangeRequest } from "../../shared/scripts";
 
 interface Posted {
+  followUpOf?: { requestMessageId: string; participantId: string };
   conversationId: string;
   scriptName: string;
   content: string;
@@ -35,7 +36,8 @@ async function harness(t: test.TestContext, extra: Partial<ScriptServiceOptions>
       ? { id: "chat-1", title: "Alerts", archived: false, participants: participants.map((item) => ({ ...item })) }
       : undefined,
     postScriptMessage: async (input) => {
-      posted.push({ conversationId: input.conversationId, scriptName: input.scriptName, content: input.content, participantIds: input.participantIds });
+      posted.push({ conversationId: input.conversationId, scriptName: input.scriptName, content: input.content, participantIds: input.participantIds,
+        ...(input.followUpOf ? { followUpOf: input.followUpOf } : {}) });
       return { messageId: `m-${posted.length}` };
     }
   };
@@ -181,6 +183,39 @@ test("an approved script runs with only its own environment, posts through the s
   assert.match(tail, /key length 16/, "the script itself has the key");
   assert.equal(h.posted[0]!.content.includes("sekret-value-123"), false, "a key value never reaches the chat");
   assert.match(h.posted[0]!.content, /alert •••/);
+});
+
+test("a task its member created answering a request keeps that request: its messages that wake that member carry it, no other's do", async (t) => {
+  const h = await harness(t);
+  const propose = async (servesRequestMessageId: string | undefined, mention: string) => {
+    const proposal = await h.service.proposeChange({
+      conversationId: "chat-1",
+      requesterParticipantId: "p-taylor",
+      requesterLabel: "@taylor",
+      ...(servesRequestMessageId ? { servesRequestMessageId } : {}),
+      request: {
+        op: "create", name: `Watcher ${mention}`, description: "Posts once.", runtime: "node",
+        files: [{ path: "watch.mjs", content: POSTER.replaceAll("@taylor", `@${mention}`) }],
+        schedule: { kind: "interval", everySeconds: 3600 }, secretNames: [], members: [`@${mention}`]
+      }
+    });
+    if (proposal.kind !== "approval") throw new Error("unreachable");
+    await h.service.applyApproved(proposal.request);
+    return proposal.request.scriptId;
+  };
+  const linked = await propose("request-1", "taylor");
+  const otherMember = await propose("request-1", "drew");
+  const unlinked = await propose(undefined, "taylor");
+  assert.equal((await h.store.readRecord(linked))?.createdForRequestMessageId, "request-1");
+  assert.equal((await h.store.readRecord(unlinked))?.createdForRequestMessageId, undefined);
+  await h.service.tick();
+  for (const id of [linked, otherMember, unlinked]) await finishedRuns(h, id);
+  const byName = new Map(h.posted.map((post) => [post.scriptName, post]));
+  const posts = h.posted.filter((post) => post.scriptName === "Watcher taylor");
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts.map((post) => post.followUpOf).filter(Boolean), [{ requestMessageId: "request-1", participantId: "p-taylor" }],
+    "only the linked task's message, which wakes its creator, carries the request");
+  assert.equal(byName.get("Watcher drew")?.followUpOf, undefined, "a message that does not wake the creator carries nothing");
 });
 
 test("a run's token stops working when the run ends", async (t) => {

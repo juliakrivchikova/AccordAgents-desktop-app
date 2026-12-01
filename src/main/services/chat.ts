@@ -508,6 +508,7 @@ export class ChatService {
     scriptName: string;
     content: string;
     participantIds: string[];
+    followUpOf?: { requestMessageId: string; participantId: string };
     progress?: ProgressCallback;
   }): Promise<{ messageId: string; runIds: string[] }> {
     return this.modules.scheduledTasks.postScriptMessage(input);

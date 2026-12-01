@@ -8,7 +8,7 @@ import { emitChatRunFailure } from "../turns/replyMessages";
 import { participantRequestBatchRequesterDepth } from "./requestRecords";
 import {
   ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, followUpsNotWoken, markFollowUpUnwoken, type QuestionCloseReason, requestAnswerFor, requestView,
-  servedRequestId, settleWaitingItems, stopWaitingItem, waitingItems
+  scriptFollowUpAnswerFor, servedRequestId, settleWaitingItems, stopWaitingItem, waitingItems
 } from "./requestAnswers";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -178,7 +178,13 @@ export class RequestSettling {
    *  read on the chat as saved now: the requests the member made in this
    *  turn were saved on another copy. */
   private async markRequestAnswer(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage, endedByQuit: boolean): Promise<void> {
-    if (!servedRequestId(conversation, trigger, participant.id)) return;
+    if (!servedRequestId(conversation, trigger, participant.id)) {
+      // Woken by a scheduled task it created answering a request: a
+      // follow-up of that request, as a background command's result is.
+      const followUp = scriptFollowUpAnswerFor(conversation, participant.id, trigger, reply);
+      if (followUp) reply.metadata = { ...reply.metadata, requestAnswer: followUp };
+      return;
+    }
     try {
       const stored = (await this.chat.store.readStoredChatStateForRefresh(conversation.id)).stored;
       const view = stored?.kind === "chat" ? stored : conversation;

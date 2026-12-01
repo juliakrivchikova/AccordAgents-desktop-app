@@ -233,6 +233,11 @@ export interface ChatMessageMetadata {
   /** Set on messages a scheduled script posted. */
   scriptId?: string;
   scriptName?: string;
+  /** On a scheduled task's message that wakes the member which created the
+   *  task while it answered a request: that request. Every reply of a turn
+   *  it wakes that member in is a follow-up of it, as a background command's
+   *  result is (requests/requestAnswers.ts, scriptFollowUpAnswerFor). */
+  scriptFollowUpOf?: { requestMessageId: string; participantId: string };
   artifactEventId?: string;
   /** An artifact note: the Accord launch message its document belongs to, so
    *  that Accord's card shows the step instead of a card of its own. */

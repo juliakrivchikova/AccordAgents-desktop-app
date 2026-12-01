@@ -39,6 +39,11 @@ export interface ScriptRecord {
   createdByParticipantId: string;
   createdByLabel?: string;
   createdInChatId: string;
+  /** The request its creator was answering when it created the task: the
+   *  task is that request's background work, and its messages that wake the
+   *  creator carry it (ChatMessageMetadata.scriptFollowUpOf) for as long as
+   *  the task exists. */
+  createdForRequestMessageId?: string;
   createdAt: string;
   updatedAt: string;
 }
