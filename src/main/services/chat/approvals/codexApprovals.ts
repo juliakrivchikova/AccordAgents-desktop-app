@@ -239,7 +239,7 @@ export class CodexApprovals {
       // A question its call no longer waits on (it ended, or its time ran
       // out and Codex is being told so) after her answer was routed here:
       // it stays open, and her answer goes as a message.
-      if (chatUserQuestionSet(approval.request) && (approval.questionDetachedAt || !resolver || resolver.conversationId !== conversation.id || resolver.submitted)) return undefined;
+      if (chatUserQuestionSet(approval.request) && (approval.questionDetachedAt || !this.callWaitsOn(approval))) return undefined;
       if (!resolver || resolver.conversationId !== conversation.id) {
         const now = new Date().toISOString();
         upsertAppToolApproval(conversation, {
@@ -305,7 +305,7 @@ export class CodexApprovals {
       await this.chat.store.saveConversation(conversation);
       return { approval: completed, option, response, resolver, method: approval.request.method, forMessage: Boolean(request.declinedByMessageId) };
     });
-    if (!selected) return (await this.chat.questionMessages.respond(request, progress, execution)) ?? conversation;
+    if (!selected) return (await this.chat.questionMessages.respond(request, progress, execution, false)) ?? conversation;
     selected.resolver.resolve(selected.response);
     // Codex's Esc on its question interrupts the turn: Cancel does too. A
     // question declined because she wrote to the member is not: her message
@@ -660,11 +660,18 @@ export class CodexApprovals {
     return true;
   }
 
-  /** Not another device's member's (one no longer in the chat is this
-   *  device's to settle). */
+  /** Whether Codex's call waits on this card now and takes an answer: its
+   *  resolver is here and has not answered it (its time running out). */
+  callWaitsOn(approval: ChatAppToolApproval): boolean {
+    const resolver = this.codexApprovalResolvers.get(approval.id);
+    return Boolean(resolver) && !resolver!.submitted && resolver!.conversationId === approval.conversationId;
+  }
+
+  /** This device's member's question (Claude's are judged the same way,
+   *  expireOrphanedToolPermissions; a member's removal closes its cards). */
   private ownsQuestion(conversation: Conversation, approval: ChatAppToolApproval): boolean {
     if (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId) return false;
     const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
-    return !requester || this.chat.host.ownsParticipant(requester);
+    return Boolean(requester) && this.chat.host.ownsParticipant(requester!);
   }
 }

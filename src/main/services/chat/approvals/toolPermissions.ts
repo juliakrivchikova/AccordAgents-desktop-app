@@ -454,7 +454,7 @@ export class ToolPermissions {
       await this.chat.store.saveConversation(conversation);
     });
 
-    if (asMessage) return this.chat.questionMessages.respond(request, progress, execution);
+    if (asMessage) return this.chat.questionMessages.respond(request, progress, execution, false);
     if (expired) {
       throw new Error(TOOL_PERMISSION_ORPHANED);
     }
@@ -477,10 +477,11 @@ export class ToolPermissions {
     return conversation;
   }
 
-  /** Whether a member's CLI call waits on this card now and takes an
-   *  answer given to it: counted as waiting, and its wait not ended. */
+  /** Whether a member's CLI call waits on this card now. Counted from
+   *  before its wait opens, which reads the card again once open, so an
+   *  answer given in between reaches it. */
   callWaitsOn(approvalId: string): boolean {
-    return this.toolPermissionWaiters.has(approvalId) && (this.toolPermissionResolvers.get(approvalId)?.size ?? 0) > 0;
+    return this.toolPermissionWaiters.has(approvalId);
   }
 
   private noteToolPermissionWaiter(approvalId: string, change: 1 | -1): void {

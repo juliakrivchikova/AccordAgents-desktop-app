@@ -527,7 +527,7 @@ export class ApprovalDecisions {
   /** Whether a member's CLI still waits on this question card's call. */
   private questionCallWaits(approval: ChatAppToolApproval): boolean {
     if (approval.toolName === APP_TOOL_PERMISSION_TOOL) return this.chat.toolPermissions.callWaitsOn(approval.id);
-    if (approval.toolName === CODEX_APPROVAL_TOOL_NAME) return this.chat.codexApprovals.codexApprovalResolvers.has(approval.id);
+    if (approval.toolName === CODEX_APPROVAL_TOOL_NAME) return this.chat.codexApprovals.callWaitsOn(approval);
     return false;
   }
 

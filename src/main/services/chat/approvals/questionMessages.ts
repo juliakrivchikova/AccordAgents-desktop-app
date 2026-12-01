@@ -117,7 +117,13 @@ export class QuestionMessages {
   /** Her answer (or Cancel) to such a card: the answer goes to the member as
    *  its next message, which runs its turn; a Cancel sends nothing, as a
    *  choice's Cancel. */
-  async respond(request: RespondToChatAppToolApprovalRequest, progress?: ProgressCallback, execution?: ChatApprovalExecutionGuard): Promise<Conversation | undefined> {
+  async respond(
+    request: RespondToChatAppToolApprovalRequest,
+    progress?: ProgressCallback,
+    execution?: ChatApprovalExecutionGuard,
+    /** False when a call's own path sent it here: it is not sent back. */
+    handOver = true
+  ): Promise<Conversation | undefined> {
     const conversation = await this.deps.storage.getConversation(request.conversationId);
     if (!conversation || conversation.kind !== "chat") return conversation;
     const runId = randomUUID();
@@ -131,7 +137,7 @@ export class QuestionMessages {
       if (approval.status !== "pending") throw new Error("App tool approval request has already been answered.");
       // Its call asked it again after her answer was routed here: the
       // answer goes into that call (the router sends it there now).
-      if (!approval.questionDetachedAt && this.callWaits(approval)) {
+      if (handOver && !approval.questionDetachedAt && this.callWaits(approval)) {
         toCall = true;
         return undefined;
       }
@@ -200,9 +206,7 @@ export class QuestionMessages {
   /** Whether a CLI's call waits on this question card now. */
   private callWaits(approval: ChatAppToolApproval): boolean {
     if (approval.toolName === APP_TOOL_PERMISSION_TOOL) return this.chat.toolPermissions.callWaitsOn(approval.id);
-    if (approval.toolName !== CODEX_APPROVAL_TOOL_NAME) return false;
-    const resolver = this.chat.codexApprovals.codexApprovalResolvers.get(approval.id);
-    return Boolean(resolver) && !resolver!.submitted && resolver!.conversationId === approval.conversationId;
+    return approval.toolName === CODEX_APPROVAL_TOOL_NAME && this.chat.codexApprovals.callWaitsOn(approval);
   }
 
   /** The chat was archived: its questions answered as a message close, as

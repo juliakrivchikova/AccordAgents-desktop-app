@@ -12,7 +12,7 @@ import { APP_TOOL_PERMISSION_TOOL } from "../../appMcp";
 import {
   CHAT_TOOL_PERMISSION_EDIT_TOOLS, chatToolPermissionCoveredByScopes, chatToolPermissionIsScoped, chatToolPermissionScope
 } from "../../../../shared/toolPermissionScope";
-import { chatAppToolApprovalPolicies, chatAppToolApprovals, isToolPermissionRequest } from "./approvalRecords";
+import { QUESTION_CLOSED_ON_ARCHIVE, chatAppToolApprovalPolicies, chatAppToolApprovals, isToolPermissionRequest } from "./approvalRecords";
 import { normalizePermissionChangeReason } from "./permissionGrants";
 import type { PreparedToolPermission, ToolPermissionDecision } from "./types";
 import { chatUserDataPath } from "../members/identity";
@@ -194,7 +194,10 @@ export function toolPermissionDecisionForApproval(approval: ChatAppToolApproval)
   // Settled once no call waited on it: her answer went as a message, so the
   // same call asking again is told so and never gets it a second time.
   if (question && approval.questionDetachedAt && approval.status !== "pending") {
-    return { approve: false, source: "user", reason: approval.status === "approved" ? QUESTION_ANSWERED_AS_MESSAGE : approval.error ?? CLAUDE_REJECT_STOP };
+    return {
+      approve: false, source: "user",
+      reason: approval.status === "approved" ? QUESTION_ANSWERED_AS_MESSAGE : approval.error === QUESTION_CLOSED_ON_ARCHIVE ? approval.error : CLAUDE_REJECT_STOP
+    };
   }
   if (approval.status === "approved" || approval.status === "auto-applied") {
     const planMode = plan ? claudePlanApprovalOption(plan, approval.planDecision?.optionId)?.mode : undefined;

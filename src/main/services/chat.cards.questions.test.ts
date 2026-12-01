@@ -366,7 +366,9 @@ test("an answer routed as a message while its call waits on the question again g
   // before the answer is applied.
   await parts.questionMessages.respond({ conversationId, approvalId: card.id, approve: true, questionAnswers: { q1: { selected: ["Red"] } } } as never);
   assert.deepEqual(((await call).updatedInput as { answers?: unknown }).answers, { "Which color do you prefer?": "Red" });
-  await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => item?.status === "approved");
+  const settled = await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => item?.status === "approved");
+  assert.equal(settled!.questionDetachedAt, undefined, "answered into the call, not as a message");
+  assert.ok(!(await h.desktopStorage.getConversation(conversationId))!.messages.some((message) => message.content.startsWith("User answered your questions")));
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(h.turns.slice(before).filter((item) => item.participantId === desk.id).length, 0, "not also sent as a message");
 });
