@@ -8,7 +8,7 @@ import { memoryIndexKey } from "../members/roleRuntime";
 import {
   ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityPrintMode, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
   combinedRequestsNote, compactionAccessLines, handleWritingLines, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand,
-  participantPermissionPolicy, participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines,
+  participantPermissionPolicy, participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines, environmentAccessLines,
   skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
 } from "./promptSections";
 import type { ChatModules } from "../modules";
@@ -225,6 +225,7 @@ export class TurnPrompt {
       ...(participant.kind === "gemini-cli" ? antigravityAccessLines(conversation.repoPath, options.agentMode, options.permissions, antigravityPrintMode(participant)) : []),
       ...compactionAccessLines(options.permissions, isMainSessionParticipant(conversation.metadata, participant.id), participant.kind),
       ...scheduledTaskAccessLines(participant.kind, options.agentMode, options.permissions),
+      ...environmentAccessLines(),
       ...handleWritingLines(conversation)
     ].filter(Boolean).join("\n");
   }

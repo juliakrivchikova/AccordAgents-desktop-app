@@ -308,6 +308,39 @@ export interface MachineScriptsChangedBody {
   type: "machine.scripts.changed";
 }
 
+/** Machine -> desktop: a member on the machine saves a value into the
+ *  User's Settings → Environment (app_environment_save), which the desktop
+ *  keeps. Sealed to the desktop like every frame of the room: the User's
+ *  server carries it unread. `replace` only once the User approved that on
+ *  the card; a name the desktop lists already is otherwise left as it is. */
+export interface MachineEnvironmentSaveBody {
+  type: "machine.environment.save";
+  requestId: string;
+  name: string;
+  value: string;
+  replace: boolean;
+}
+
+/** Machine -> desktop: where a name stands in Settings → Environment, for
+ *  the words of a member's card and, before an approved save is claimed,
+ *  to know the desktop is there to take it. */
+export interface MachineEnvironmentStateBody {
+  type: "machine.environment.state";
+  requestId: string;
+  name: string;
+}
+
+/** Desktop -> machine: the answer to one machine.environment.save (an
+ *  EnvironmentSaveResult) or machine.environment.state (an
+ *  EnvironmentNameState). Never a value. */
+export interface MachineEnvironmentAnswerBody {
+  type: "machine.environment.answer";
+  requestId: string;
+  ok: boolean;
+  result?: string;
+  error?: string;
+}
+
 /** Everything the room carries. Live progress is a MachineProgressFrame
  *  ("machine.turn.progress.delta"): one stream per run and connection, the
  *  first frame whole. */
@@ -326,7 +359,10 @@ export type MachineLinkMessage =
   | MachineTurnSuggestionBody
   | MachineMemberBackgroundBody
   | MachineMemberBackgroundSnapshotBody
-  | MachineMemberBackgroundRequestBody;
+  | MachineMemberBackgroundRequestBody
+  | MachineEnvironmentSaveBody
+  | MachineEnvironmentStateBody
+  | MachineEnvironmentAnswerBody;
 
 export type MachineLinkMessageType = MachineLinkMessage["type"];
 
@@ -349,6 +385,9 @@ const MESSAGE_TYPE_TABLE: Record<MachineLinkMessageType, true> = {
   "machine.member.background": true,
   "machine.member.background.snapshot": true,
   "machine.member.background.request": true,
+  "machine.environment.save": true,
+  "machine.environment.state": true,
+  "machine.environment.answer": true,
 };
 
 const MESSAGE_TYPES: ReadonlySet<string> = new Set<string>(Object.keys(MESSAGE_TYPE_TABLE));

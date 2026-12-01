@@ -8,9 +8,10 @@ import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
 import {
   APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL,
-  APP_ROSTER_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL
+  APP_ROSTER_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL, APP_ENVIRONMENT_SAVE_TOOL
 } from "../../appMcp";
 import { isConnectorSignInRequest } from "../../../../shared/connectorSignIn";
+import { isChatEnvironmentSaveRequest } from "../../../../shared/environmentSave";
 import {
   chatAppToolApprovals, isCodexApprovalRequest, isParticipantRemovalRequest, isParticipantRequestApprovalRequest,
   isRoleParticipantChangeRequest, isScriptChangeRequest, isSelfCompactionRequest, isToolPermissionRequest,
@@ -52,7 +53,7 @@ export class ApprovalDecisions {
     private readonly chat: Pick<
       ChatModules,
       | "codexApprovals" | "connectorSignIns" | "host" | "participantRequests" | "permissionRequests" | "queuedRosterChanges"
-      | "requestGrants" | "requestRecovery" | "requesterResumes" | "rosterChanges" | "scheduledTasks" | "selfCompaction"
+      | "requestGrants" | "requestRecovery" | "requesterResumes" | "rosterChanges" | "scheduledTasks" | "environmentSaves" | "selfCompaction"
       | "selfCompactionResumes" | "serverCards" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "storage">
@@ -157,6 +158,24 @@ export class ApprovalDecisions {
           });
         });
       }
+      return conversation;
+    }
+
+    if (approval.toolName === APP_ENVIRONMENT_SAVE_TOOL && isChatEnvironmentSaveRequest(approval.request)) {
+      // Always this one value, read from its file now: nothing kept it while
+      // the card waited. A file that is gone, or a computer a machine cannot
+      // reach, keeps the card pending: nothing is claimed before both.
+      const environmentRequest = approval.request;
+      const prepared = await this.chat.environmentSaves.prepareApproved(conversation, environmentRequest);
+      await execution?.beforeApply(approval);
+      const appliedSummary = await this.chat.environmentSaves.saveApproved(conversation, approval, environmentRequest, prepared);
+      await this.chat.store.withChatMutation(conversation, async () => {
+        const current = chatAppToolApprovals(conversation).find((item) => item.id === approval.id) ?? approval;
+        upsertAppToolApproval(conversation, { ...current, status: "approved", approvalScope: "once", updatedAt: new Date().toISOString() });
+        conversation.messages.push(createChatMessage("system", appliedSummary, undefined, { threadId: "system" }));
+        conversation.updatedAt = new Date().toISOString();
+        await this.chat.store.saveConversation(conversation);
+      });
       return conversation;
     }
 

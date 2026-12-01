@@ -46,6 +46,12 @@ export const ChatScriptApprovalDetails = ({ request, hostId, chats, members, ins
           <dd>Saved only on {request.hostPhrase}. The task reads them from its environment; agents never see them.</dd>
         </>
       )}
+      {(request.environmentNames?.length ?? 0) > 0 && (
+        <>
+          <dt>From Settings</dt>
+          <dd>{request.environmentNames!.join(", ")}: their current value in Settings → Environment at each run; nothing to enter here.</dd>
+        </>
+      )}
     </dl>
     {request.revisionId && <ChatScriptApprovalCode request={request} revisionId={request.revisionId} hostId={hostId} />}
     {installs && (

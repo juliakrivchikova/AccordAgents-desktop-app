@@ -46,6 +46,12 @@ export class ScriptService {
     return this.modules.scheduler.keepsHostAwake();
   }
 
+  /** Settings → Environment changed on this host: a task waiting for one
+   *  of its variables is shown as it now is. */
+  environmentChanged(): void {
+    this.modules.scriptHost.changed();
+  }
+
   /** How many switched-on scripts keep the host awake, for "Kept on by …". */
   scheduledCount(): number {
     return this.modules.scheduler.scheduledCount();
@@ -130,8 +136,8 @@ export class ScriptService {
     return this.modules.scriptRecords.list();
   }
 
-  summary(id: string, savedNames?: string[]): Promise<ScheduledScriptSummary> {
-    return this.modules.scriptRecords.summary(id, savedNames);
+  summary(id: string, savedNames?: string[], environment?: string[]): Promise<ScheduledScriptSummary> {
+    return this.modules.scriptRecords.summary(id, savedNames, environment);
   }
 
   /** Run history, newest first. With a chat id, only that chat's scripts. */

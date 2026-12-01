@@ -76,6 +76,7 @@ export class Approvals {
         schedule: revision.schedule,
         timeoutSeconds: revision.timeoutSeconds,
         secretNames: revision.secretNames,
+        environmentNames: revision.environmentNames?.length ? revision.environmentNames : undefined,
         permissions: revision.permissions,
         chatLabels: revision.chatLabels,
         participantLabels: revision.participantLabels,

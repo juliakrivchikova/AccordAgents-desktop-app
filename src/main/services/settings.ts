@@ -1,6 +1,7 @@
 import path from "node:path";
 import { userDataPath } from "../platform";
 import type { MachineRecord, MachineSettingsSnapshot } from "../../shared/machineLink";
+import type { EnvironmentNameState, EnvironmentSaveResult } from "../../shared/environmentSave";
 import type { TrustedDeviceRecord } from "../../shared/machineTrust";
 import type { MachineInstallRecord } from "../../shared/machineInstall";
 import type { AwsMachinePowerConfig } from "../../shared/machinePower";
@@ -229,6 +230,25 @@ export class SettingsService {
    *  whatever the computer says later. */
   saveAgentEnvironmentVariable(update: SaveAgentEnvironmentVariableRequest): Promise<void> {
     return this.modules.agentEnvironment.saveAgentEnvironmentVariable(update);
+  }
+
+  /** A member's save (app_environment_save): new at once, an existing or
+   *  deleted name only with the User's approval. */
+  saveMemberAgentEnvironmentVariable(key: string, value: string, replace: boolean): Promise<EnvironmentSaveResult> {
+    return this.modules.agentEnvironment.saveMemberAgentEnvironmentVariable(key, value, replace);
+  }
+
+  agentEnvironmentNameState(key: string): Promise<EnvironmentNameState> {
+    return this.modules.agentEnvironment.agentEnvironmentNameState(key);
+  }
+
+  /** Settings → Environment as a scheduled task reads it at each run. */
+  agentEnvironmentValues(names: readonly string[]): Promise<Record<string, string>> {
+    return this.modules.agentEnvironment.agentEnvironmentValues(names);
+  }
+
+  agentEnvironmentNames(): Promise<string[]> {
+    return this.modules.agentEnvironment.agentEnvironmentNames();
   }
 
   /** Deleting is the same for every variable. When this computer sets the

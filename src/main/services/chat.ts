@@ -43,9 +43,7 @@ import type { ChatParticipantRun } from "./chat/runs/activeRuns";
 import type { RemoteTurns } from "./chat/server/remoteTurns";
 import type { ServerChat } from "./chat/server/serverChat";
 import type { ChatScriptHost } from "./chat/tools/scheduledTasks";
-import type {
-  ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback
-} from "./chat/types";
+import type { ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback } from "./chat/types";
 import type { AccordCollectionOrigin } from "./chat/accord/chatAccord";
 import { createChatModules, type ChatModules } from "./chat/modules";
 
@@ -63,6 +61,8 @@ export class ChatService {
   private readonly modules: ChatModules;
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
+  /** Members' saves into Settings → Environment (app_environment_save) and their cards. */
+  readonly environmentSaves: ChatModules["environmentSaves"];
 
   constructor(
     storage: StorageService,
@@ -73,13 +73,11 @@ export class ChatService {
     onConversationSnapshot?: (conversation: Conversation, update: ConversationUpdate) => void,
     userSkills?: UserSkillsService,
     onReviewProgress?: ProgressCallback,
-    onInterruptedRunsRecovered?: (
-      conversation: Conversation,
-      messages: ChatMessage[]
-    ) => void
+    onInterruptedRunsRecovered?: (conversation: Conversation, messages: ChatMessage[]) => void
   ) {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
+    this.environmentSaves = this.modules.environmentSaves;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {

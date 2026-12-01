@@ -112,6 +112,10 @@ export interface ScheduledScriptSummary {
   secretNames: string[];
   /** Names of keys that already have a value. Values never leave the host. */
   savedSecretNames: string[];
+  /** Keys the task takes from Settings → Environment at each run, by name,
+   *  and those Settings → Environment does not have now. */
+  environmentNames?: string[];
+  missingEnvironmentNames?: string[];
   permissions: ScriptPermissions;
   /** Chat titles and member handles for display; ids stay authoritative. */
   chatLabels: Record<string, string>;
@@ -149,6 +153,9 @@ export interface ScriptChangeToolRequest {
   schedule?: ScriptSchedule;
   timeoutSeconds?: number;
   secretNames?: string[];
+  /** Settings → Environment variables the script gets at each run with
+   *  their current value, by the same name. */
+  environmentNames?: string[];
   /** Chat ids; the current chat is used when omitted. */
   chatIds?: string[];
   /** Member handles or ids the script may mention. */
@@ -177,6 +184,8 @@ export interface ChatScriptChangeRequest {
   scheduleText: string;
   timeoutSeconds: number;
   secretNames: string[];
+  /** Keys from Settings → Environment: nothing to enter on the card. */
+  environmentNames?: string[];
   permissions: ScriptPermissions;
   chatLabels: Record<string, string>;
   participantLabels: Record<string, string>;

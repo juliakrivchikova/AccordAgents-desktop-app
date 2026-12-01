@@ -412,6 +412,12 @@ export function scheduledTaskAccessLines(providerKind: ChatParticipant["kind"], 
     : [];
 }
 
+/** Saving a value into Settings → Environment without it passing through the
+ *  member (the User, 2026-12-01), part of every member's access. */
+export function environmentAccessLines(): string[] {
+  return ["Settings → Environment: save a token with `app_environment_save` from a file your own command wrote; never print a value."];
+}
+
 /** An Antigravity member on a Gemini API key runs agy in print mode, which
  *  cannot ask (cliAgents antigravityRunsOverAcp); every other one runs it
  *  over ACP, whose prompts reach User as approval cards. */

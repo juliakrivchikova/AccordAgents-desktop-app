@@ -48,6 +48,20 @@ to outside events. If the User wants something done once, now, just do it.
   Scheduled Tasks.
 - Key values (API tokens) are entered by the User on the card. You never see
   them. Name them in `secretNames`; the script reads them from its environment.
+- A key that is in Settings → Environment goes in `environmentNames` instead
+  (e.g. `["GH_TOKEN"]`): the script gets the variable's **current** value at
+  each run, under the same name, so when the User changes it in Settings the
+  next run gets the new value. There is nothing to enter on a card for it, and
+  while the variable is missing the task waits for it (status
+  `waiting-for-keys`). To put a value there yourself without seeing it, write
+  it into a file with your own command and save it with
+  `app_environment_save`, e.g. `(umask 077; gh auth token >
+  "${TMPDIR:-/tmp}/gh-token")`, then `app_environment_save` with
+  `{"name":"GH_TOKEN","fromFile":"<that path>","deleteFile":true}`. A new name
+  is saved at once; replacing one, saving one the User deleted, or a name that
+  changes how programs start or which account or backend they use
+  (`NODE_OPTIONS`, `ANTHROPIC_*`, `AWS_*`, `*_HOST`...) waits for the User on a
+  card that shows the name only.
 - The script runs with the User's full permissions on that computer. Keep it
   small, readable and limited to what it was asked to do.
 
@@ -96,7 +110,8 @@ failing or the User asks what it did.
 
 ## The script's environment
 
-The script gets only these environment variables, plus its keys:
+The script gets only these environment variables, plus its keys (those
+entered on the card and those named in `environmentNames`):
 
 | Variable | Meaning |
 |---|---|

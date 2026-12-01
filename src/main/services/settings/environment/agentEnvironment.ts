@@ -5,6 +5,7 @@ import {
   agentEnvironmentValuePreview, assertAgentEnvironmentKeyAllowed, filterAllowedAgentEnvironment, isAutomaticAgentEnvironmentKey,
   isLocalPathValue, normalizeAgentEnvironmentKey
 } from "../../../../shared/agentEnvironment";
+import type { EnvironmentNameState, EnvironmentSaveResult } from "../../../../shared/environmentSave";
 import { environmentKeyId } from "./environmentKeys";
 import { agentEnvironmentVersion, normalizeAgentEnvironmentVariables } from "./storedEnvironment";
 import type { StoredAgentEnvironmentVariable, StoredSettings } from "../types";
@@ -102,6 +103,60 @@ export class AgentEnvironment {
     return { env: runEnv, version, removedKeys, claudeDefaults };
   }
 
+  /** Settings → Environment as a scheduled task reads it at each run: the
+   *  value of each named variable that is listed and switched on, as the
+   *  page lists it (one this computer sets, at its last reading). */
+  async agentEnvironmentValues(names: readonly string[]): Promise<Record<string, string>> {
+    const stored = await this.settings.settingsStore.readStored();
+    const wanted = new Set(names.map(environmentKeyId));
+    const values: Record<string, string> = {};
+    for (const variable of stored.agentEnvironment?.variables ?? []) {
+      if (variable.enabled === false || !wanted.has(environmentKeyId(variable.key))) continue;
+      const value = this.settings.secrets.decodeAgentEnvironmentValue(variable);
+      if (value === undefined) continue;
+      // Under the name the task asked for (Windows: "Path" is PATH).
+      for (const name of names) if (environmentKeyId(name) === environmentKeyId(variable.key)) values[name] = value;
+    }
+    return values;
+  }
+
+  /** The names Settings → Environment lists and has switched on. */
+  async agentEnvironmentNames(): Promise<string[]> {
+    const stored = await this.settings.settingsStore.readStored();
+    return (stored.agentEnvironment?.variables ?? []).filter((variable) => variable.enabled !== false).map((variable) => variable.key);
+  }
+
+  /** Where a name stands in Settings → Environment for a member's save:
+   *  listed (switched on or off), deleted by the User (this computer sets
+   *  it, she took it away from members), or absent. */
+  async agentEnvironmentNameState(key: string): Promise<EnvironmentNameState> {
+    return this.nameState(await this.settings.settingsStore.readStored(), assertAgentEnvironmentKeyAllowed(key));
+  }
+
+  private nameState(stored: StoredSettings, name: string): EnvironmentNameState {
+    const id = environmentKeyId(name);
+    const listed = (stored.agentEnvironment?.variables ?? []).find((variable) => environmentKeyId(variable.key) === id);
+    if (listed) return listed.enabled === false ? "switched-off" : "listed";
+    return (stored.agentEnvironment?.removedAutomaticKeys ?? []).some((removed) => environmentKeyId(removed) === id) ? "deleted" : "absent";
+  }
+
+  /** A value a member saves (app_environment_save): a name Settings →
+   *  Environment does not know is saved at once; one it lists (on, or off
+   *  until a new value is saved), or one the User deleted, only when she
+   *  approved that on a card (`replace`). Checked and written with nothing
+   *  in between, so two members saving the same new name cannot both count
+   *  as new. */
+  async saveMemberAgentEnvironmentVariable(key: string, value: string, replace: boolean): Promise<EnvironmentSaveResult> {
+    const name = assertAgentEnvironmentKeyAllowed(key);
+    if (typeof value !== "string" || !value) throw new Error("The value is empty.");
+    const stored = await this.settings.settingsStore.readStored();
+    const state = this.nameState(stored, name);
+    if (state !== "absent" && !replace) return state;
+    this.putVariable(stored, name, value);
+    await this.settings.settingsStore.writeStored(stored);
+    return state === "listed" || state === "switched-off" ? "replaced" : "saved";
+  }
+
   /** A value the User saves is hers: it stays until she changes or deletes it,
    *  whatever the computer says later. */
   async saveAgentEnvironmentVariable(update: SaveAgentEnvironmentVariableRequest): Promise<void> {
@@ -110,8 +165,15 @@ export class AgentEnvironment {
       throw new Error("Enter a value to save.");
     }
     const stored = await this.settings.settingsStore.readStored();
+    this.putVariable(stored, key, update.value);
+    await this.settings.settingsStore.writeStored(stored);
+  }
+
+  /** Sets one variable in the settings read just before, with no wait in
+   *  between: the caller's check and this write cannot be split. */
+  private putVariable(stored: StoredSettings, key: string, value: string): void {
     const variables = stored.agentEnvironment?.variables ?? [];
-    const encoded = this.settings.secrets.encodeAgentEnvironmentValue(update.value);
+    const encoded = this.settings.secrets.encodeAgentEnvironmentValue(value);
     const nextVariable: StoredAgentEnvironmentVariable = {
       key,
       encryptedValue: encoded.encryptedValue,
@@ -125,7 +187,6 @@ export class AgentEnvironment {
       removedAutomaticKeys: (stored.agentEnvironment?.removedAutomaticKeys ?? [])
         .filter((removed) => environmentKeyId(removed) !== environmentKeyId(key))
     };
-    await this.settings.settingsStore.writeStored(stored);
   }
 
   /** Deleting is the same for every variable. When this computer sets the

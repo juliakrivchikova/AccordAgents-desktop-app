@@ -1,4 +1,5 @@
 import type { ChatScriptChangeRequest } from "../scripts";
+import type { ChatEnvironmentSaveRequest } from "../environmentSave";
 import type { ChatToolPermissionScope } from "../toolPermissionScope";
 import type { ChatCodexApprovalRequest } from "./codexApprovals";
 import type { ChatParticipantRequestApprovalRequest } from "./memberRequests";
@@ -180,6 +181,7 @@ export interface ChatPermissionRequestToolResult {
 
 export type ChatAppToolApprovalRequest =
   | ChatScriptChangeRequest
+  | ChatEnvironmentSaveRequest
   | ChatRosterChangeRequest
   | ChatRoleChangeRequest
   | ChatParticipantChangeRequest

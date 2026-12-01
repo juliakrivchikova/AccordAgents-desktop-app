@@ -13,11 +13,12 @@ import { acpApprovalCli, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTim
 import {
   APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL,
-  APP_ROSTER_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL
+  APP_ROSTER_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL, APP_ENVIRONMENT_SAVE_TOOL
 } from "../../appMcp";
 import { chatToolPermissionScopesEqual, normalizeChatToolPermissionScope } from "../../../../shared/toolPermissionScope";
 import { isChatScriptChangeRequest, type ChatScriptChangeRequest } from "../../../../shared/scripts";
 import { isConnectorSignInRequest, type McpServerStatus } from "../../../../shared/connectorSignIn";
+import { isChatEnvironmentSaveRequest } from "../../../../shared/environmentSave";
 import { CHAT_GITHUB_APP_PERMISSION_MAX_LENGTH, CHAT_GITHUB_APP_PERMISSION_PATTERN, CHAT_GITHUB_APP_REPOSITORY_PATTERN } from "./constants";
 import { withoutFencedCode } from "../choices/mentions";
 import type { ChatAppMcpActor } from "../types";
@@ -352,13 +353,17 @@ export function isChatAppToolApproval(item: unknown): item is ChatAppToolApprova
     approval.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL &&
     approval.capability === "scripts.request" &&
     isScriptChangeRequest(approval.request);
+  const isEnvironmentSaveApproval =
+    approval.toolName === APP_ENVIRONMENT_SAVE_TOOL &&
+    approval.capability === "permissions.request" &&
+    isChatEnvironmentSaveRequest(approval.request);
   return (
     typeof approval.id === "string" &&
     typeof approval.conversationId === "string" &&
     typeof approval.requesterParticipantId === "string" &&
     typeof approval.requesterHandle === "string" &&
     typeof approval.requesterRoleConfigId === "string" &&
-    (isRosterApproval || isRoleApproval || isParticipantChangeApproval || isPermissionApproval || isToolPermissionApproval || isParticipantRequestApproval || isSelfCompactionApproval || isCodexApproval || isScriptApproval || isConnectorSignInApproval) &&
+    (isRosterApproval || isRoleApproval || isParticipantChangeApproval || isPermissionApproval || isToolPermissionApproval || isParticipantRequestApproval || isSelfCompactionApproval || isCodexApproval || isScriptApproval || isConnectorSignInApproval || isEnvironmentSaveApproval) &&
     (approval.status === "pending" || approval.status === "approved" || approval.status === "denied" || approval.status === "cancelled" || approval.status === "expired" || approval.status === "auto-applied") &&
     typeof approval.summary === "string" &&
     typeof approval.createdAt === "string" &&
