@@ -132,7 +132,10 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
         }
       },
       "annotations": {
-        "readOnlyHint": false,
+        // Read-only, as Claude Code's own AskUserQuestion is: asking changes
+        // nothing, so a member in a mode that allows only reading (Claude
+        // Code's classic Plan) may still ask.
+        "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false

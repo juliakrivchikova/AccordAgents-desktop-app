@@ -167,7 +167,7 @@ function questionSection(wrap, question, entry, sent, changed) {
   // A question without options takes her words only: its field is always open.
   if (question.options.length === 0) entry.otherOn = true;
   const other = field(section, question.secret ? "input" : "textarea", "Your answer",
-    question.secret ? "Hidden as you type, and not kept" : "Your own answer", entry.other, sent, function (value) {
+    question.secret ? "Hidden as you type" : "Your own answer", entry.other, sent, function (value) {
       entry.other = value;
       changed();
     });

@@ -4,6 +4,7 @@ import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import type { ChatAppToolApproval, ChatParticipant, ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../shared/types";
 import { ChatAppToolApprovalCard } from "./chat-app-tool-approval-card";
+import { chatAppToolApprovals } from "./chat-app-tool-data";
 
 const participants = [{ id: "p-drew", handle: "drew", roleConfigId: "software-engineer", kind: "claude-code" }] as unknown as ChatParticipant[];
 const textOf = (node: ReactTestInstance | string): string => typeof node === "string" ? node : node.children.map(textOf).join("");
@@ -112,4 +113,15 @@ test("an answered question card folds to one line: what she answered, a secret h
   const asked = render(questionCard({ toolName: "app_chat_ask_user", capability: "questions.ask", request: { kind: "userQuestion", via: "app", userQuestion: QUESTIONS } as never }));
   assert.match(asked.text(), /Which fruits do you like\?/);
   asked.unmount();
+});
+
+test("question cards of every CLI are among the chat's cards: Claude Code's, Codex's and Grok's own, and the app's question tool", () => {
+  const codex = questionCard({ id: "codex-q", toolName: "codex_auto_review_approval", request: {
+    kind: "codexApproval", method: "grok/ask_user_question", requestId: 1, action: "question", userQuestion: QUESTIONS,
+    options: [{ id: "submit", label: "Submit answers", outcome: "approve" }, { id: "cancel", label: "Cancel", outcome: "cancel" }]
+  } as never });
+  const asked = questionCard({ id: "ask-q", toolName: "app_chat_ask_user", capability: "questions.ask", request: { kind: "userQuestion", via: "app", userQuestion: QUESTIONS } as never });
+  const broken = questionCard({ id: "broken-q", toolName: "app_chat_ask_user", request: { kind: "userQuestion", via: "app", userQuestion: { questions: [{ id: 1 }] } } as never });
+  const conversation = { metadata: { pendingAppToolApprovals: [questionCard(), codex, asked, broken] } } as never;
+  assert.deepEqual(chatAppToolApprovals(conversation).map((approval) => approval.id), ["question-1", "codex-q", "ask-q"], "a card not in the question card's shape is left out");
 });

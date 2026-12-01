@@ -102,7 +102,10 @@ const MAX_OPTIONS = 12;
 const MAX_TITLE = 200;
 const MAX_HEADER = 80;
 const MAX_QUESTION = 4_000;
-const MAX_LABEL = 300;
+/** The longest option label the card takes; a longer one is left out, never
+ *  cut, as her pick goes back to the CLI as the label it gave. */
+export const USER_QUESTION_LABEL_MAX_CHARS = 2_000;
+const MAX_LABEL = USER_QUESTION_LABEL_MAX_CHARS;
 const MAX_DESCRIPTION = 2_000;
 /** The longest answer or note kept and sent. */
 export const USER_QUESTION_ANSWER_MAX_CHARS = 20_000;
@@ -162,13 +165,18 @@ export function userQuestionSummary(set: ChatUserQuestionSet): string {
   return `${first.length > 160 ? `${first.slice(0, 159)}…` : first}${more}`;
 }
 
+/** An option's label exactly as the CLI gave it (her pick goes back as it). */
+function exactLabel(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() && value.length <= MAX_LABEL ? value : undefined;
+}
+
 function option(value: unknown): ChatUserQuestionOption | undefined {
   if (typeof value === "string") {
-    const label = text(value, MAX_LABEL);
+    const label = exactLabel(value);
     return label ? { label } : undefined;
   }
   const item = record(value);
-  const label = text(item?.label, MAX_LABEL);
+  const label = exactLabel(item?.label);
   if (!label) return undefined;
   const description = text(item?.description, MAX_DESCRIPTION);
   return { label, ...(description && description !== label ? { description } : {}) };
@@ -325,7 +333,9 @@ export function grokAskUserQuestionResponse(params: unknown, set: ChatUserQuesti
   set.questions.forEach((question, index) => {
     const answer = answers[question.id];
     const key = record(list[index])?.question;
-    if (!answer || typeof key !== "string") return;
+    // A note alone answers nothing in Grok's shape: the question is left
+    // unanswered, not given as "Other".
+    if (!answer || typeof key !== "string" || (answer.selected.length === 0 && !answer.other)) return;
     // Her own words go as Grok's "Other", the words as its notes.
     answerMap[key] = answer.selected.length > 0 ? answer.selected : ["Other"];
     const notes = [answer.other, answer.note].filter((item): item is string => Boolean(item)).join("\n");

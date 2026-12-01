@@ -169,3 +169,20 @@ test("a question card everywhere: the main session's choices, the phone's card, 
   const secretAnswered = controlCardFromHubCard({ ...secretCard, state: "answered", answer: { approve: true, questionAnswers: { token: { selected: [], other: "sk-1" } } }, answeredAt: approval.createdAt })!;
   assert.equal(secretAnswered.outcome, "Answered: Token: (hidden). Waiting for it to be applied.");
 });
+
+test("an option's label goes back exactly as the CLI gave it; a note alone is no answer for Grok; the server takes answers of a bounded size", () => {
+  const input = { questions: [{ question: "Pick one?", header: "Pick", options: [{ label: " Spaced ", description: "" }, { label: "Plain", description: "" }], multiSelect: false }] };
+  const set = claudeUserQuestionFromToolInput(input);
+  assert.deepEqual(set.questions[0]!.options.map((option) => option.label), [" Spaced ", "Plain"], "not trimmed: the CLI reads its own label back");
+  const answers = normalizeUserQuestionAnswers(set, { q1: { selected: [" Spaced "] } });
+  assert.deepEqual(claudeAnsweredToolInput(input, set, answers).answers, { "Pick one?": " Spaced " });
+
+  const grok = grokUserQuestionFromParams({ questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }, { question: "And?", options: [{ label: "C" }] }] });
+  const noteOnly = normalizeUserQuestionAnswers(grok, { q1: { selected: [], note: "prefer the fast path" }, q2: { selected: ["C"] } });
+  assert.deepEqual(grokAskUserQuestionResponse({ questions: [{ question: "Which?" }, { question: "And?" }] }, grok, noteOnly),
+    { outcome: "accepted", answers: { "And?": ["C"] } }, "a note alone is left unanswered, never made her own words");
+
+  assert.equal(isHubApprovalCardAnswer({ approve: true, questionAnswers: { q1: { selected: [], other: "x".repeat(20_001) } } }), false, "her words are bounded");
+  assert.equal(isHubApprovalCardAnswer({ approve: true, questionAnswers: { q1: { selected: Array.from({ length: 33 }, (_, index) => `o${index}`) } } }), false);
+  assert.equal(isHubApprovalCardAnswer({ approve: true, questionAnswers: { q1: { selected: ["A"], note: "fine" } } }), true);
+});

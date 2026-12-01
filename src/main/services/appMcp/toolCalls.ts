@@ -8,7 +8,7 @@ import {
   APP_CHAT_LIST_ATTACHMENTS_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_EXPORT_ATTACHMENT_TOOL, APP_CHAT_REACT_TOOL,
   APP_CHAT_SEND_MESSAGE_TOOL, APP_CHAT_SET_TITLE_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL,
   APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_ASK_USER_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
-  APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_URGENT_ALERT_TOOL
+  APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS
 } from "../../../shared/appMcpToolContracts";
 import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolTextResult } from "./toolResults";
 import type { AppMcpActor } from "./types";
@@ -16,6 +16,21 @@ import type { AppMcpModules } from "./modules";
 import type { AppMcpDependencies } from "./dependencies";
 
 /** Calls the tool a member asked for. */
+/** The longest the app takes over a call of its tools other than Claude
+ *  Code's permission prompt: what Claude Code's own limit for the app's
+ *  server was before question cards (a permission card's wait and five
+ *  minutes more). */
+export const APP_TOOL_CALL_LIMIT_MS = APP_TOOL_PERMISSION_WAIT_MS + 5 * 60_000;
+
+function withinAppToolLimit<T>(call: Promise<T>, toolName: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`The app did not finish ${toolName} within ${Math.round(APP_TOOL_CALL_LIMIT_MS / 60_000)} minutes.`)), APP_TOOL_CALL_LIMIT_MS);
+    timer.unref?.();
+  });
+  return Promise.race([call, limit]).finally(() => clearTimeout(timer));
+}
+
 export class ToolCalls {
   constructor(
     private readonly mcp: Pick<AppMcpModules, "toolHandlers">,
@@ -25,7 +40,12 @@ export class ToolCalls {
   async callTool(actor: AppMcpActor, params: unknown, signal?: AbortSignal): Promise<unknown> {
     const toolName = diagnosticToolName(params);
     try {
-      const result = await this.callToolUnchecked(actor, params, signal);
+      // Claude Code's permission prompt waits as long as a question card may
+      // (the turn's own time limit), and Claude Code is told to wait that long
+      // for the app's server (CLAUDE_APP_MCP_TOOL_TIMEOUT_MS); every other app
+      // tool keeps the limit it had, so a call that hangs still ends.
+      const call = this.callToolUnchecked(actor, params, signal);
+      const result = toolName === APP_TOOL_PERMISSION_TOOL ? await call : await withinAppToolLimit(call, toolName);
       const denialCode = structuredToolDenialCode(result);
       if (denialCode) {
         this.logToolDenial(actor, toolName, "first-party-app-server-policy", denialCode);

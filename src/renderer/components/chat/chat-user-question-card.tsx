@@ -231,7 +231,7 @@ function QuestionBlock(props: {
             type="password"
             className="chat-question-field chat-question-secret"
             aria-label="Your answer"
-            placeholder="Hidden as you type, and not kept"
+            placeholder="Hidden as you type"
             value={draft.other}
             disabled={props.submitting}
             onChange={(event) => { const value = event.target.value; props.onChange((current) => ({ ...current, other: value })); }}

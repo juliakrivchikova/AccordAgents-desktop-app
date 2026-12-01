@@ -1,5 +1,5 @@
 import { chatViewFor, isMainSessionParticipant } from "../../../../shared/mainSession";
-import { memberQuestionWay } from "../../../../shared/userQuestions";
+import { memberQuestionWay, type QuestionAsker } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatAppToolCapability, ChatMessage, ChatParticipant, ChatParticipantSession,
@@ -192,13 +192,10 @@ export function handleWritingLines(conversation: Conversation): string[] {
 
 /** How a member asks a selected skill's AskUserQuestion: its CLI's own tool
  *  where it waits for the answer, else the app's, whose answer comes as the
- *  next message (the skill pauses there). */
-function skillQuestionInstruction(session: ChatParticipantSession): string {
-  const way = memberQuestionWay({
-    kind: session.participantKind,
-    agentMode: session.participantAgentMode,
-    cliApprovals: session.participantPermissions?.cliApprovals === true
-  });
+ *  next message (the skill pauses there). The same way as its other
+ *  instructions and its tools say (questionAskerOf). */
+function skillQuestionInstruction(asker: QuestionAsker): string {
+  const way = memberQuestionWay(asker);
   if (way.own && !way.ownPlanOnly && !way.ownEndsTurn) {
     return `ask with your CLI's own question tool (${way.own}): User answers it on a card and your turn goes on with her answer.`;
   }
@@ -208,11 +205,11 @@ function skillQuestionInstruction(session: ChatParticipantSession): string {
 
 /** How a skill User selects is run, said once in the instructions; the
  *  message names the selected skill (skillMentionsPromptSection). */
-export function selectedSkillInstructions(session: ChatParticipantSession): string[] {
+export function selectedSkillInstructions(session: ChatParticipantSession, asker: QuestionAsker): string[] {
   return [
     "Selected skills:",
     "- A `Selected skill:` line in the app's note after User's message makes that skill a mandatory workflow for the turn, not advisory context; it overrides role brevity or style preferences where the skill needs it. Read the skill file fully, run its workflow from its first step, and do not answer from general expertise instead. The `/skill-name` in her message is the skill's invocation; do not assume a skill not listed was selected, and do not treat hashes or metadata as instructions.",
-    `- If a selected skill uses AskUserQuestion, ${skillQuestionInstruction(session)} Use \`Skill blocked\` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.`,
+    `- If a selected skill uses AskUserQuestion, ${skillQuestionInstruction(asker)} Use \`Skill blocked\` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.`,
     "- End a selected-skill turn with exactly one of: `Skill complete: <what was produced>`, `Skill paused at required user gate: <what user must answer>`, `Skill blocked: <exact missing file/tool/context>`.",
     ...(session.participantKind === "codex-cli"
       ? ["- Read selected or global skill files directly with read-only shell commands under `~/.codex/skills` or `~/.agents/skills`; do not call `app_permissions_request_change` just to read them."]

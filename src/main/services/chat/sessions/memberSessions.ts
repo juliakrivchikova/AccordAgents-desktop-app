@@ -188,7 +188,7 @@ export class MemberSessions {
         ? ["", ...claudeExecutionModelInstructions(), ...(session.roleConfigId === MAIN_SESSION_ROLE_ID ? claudeMemberSessionsInstructions() : [])]
         : []),
       "",
-      ...selectedSkillInstructions(session),
+      ...selectedSkillInstructions(session, asker),
       "",
       "App MCP policy:",
       this.appToolPromptPolicy(session, includeParticipantActivityTool, mainSessionHandle),
