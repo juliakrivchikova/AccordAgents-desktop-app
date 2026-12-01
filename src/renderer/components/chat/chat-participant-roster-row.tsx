@@ -79,7 +79,7 @@ export function ChatParticipantRosterRow(props: {
   const restarting = restartPending || props.restartStatus !== undefined;
   // While its machine has not taken the restart, the spinning button stops it.
   const restartWait = props.restartStatus?.waiting ? props.restartStatus : undefined;
-  const restartable = memberProcessRestartable(props.participant.kind);
+  const restartable = memberProcessRestartable(props.participant);
   const restartDisabled = restartWait ? false : restarting || !canRestartParticipant(props.status);
   async function restart(stopBackgroundTasks: boolean): Promise<void> {
     setConfirmingRestart(false);

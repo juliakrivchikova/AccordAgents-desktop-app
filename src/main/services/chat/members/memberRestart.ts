@@ -40,15 +40,15 @@ export class MemberRestart {
    * meanwhile refuses it where the member runs. Background tasks are stopped
    * only when the User agreed to it. A member on a machine is restarted
    * there, as a turn of that member on the User's server, like its
-   * compaction. Gemini starts a new process for every message: it has
-   * nothing to restart. One restart of a member at a time.
+   * compaction. Antigravity on a Gemini API key starts a new process for
+   * every message: it has nothing to restart. One restart of a member at a time.
    */
   async restartParticipant(request: RestartChatParticipantRequest, signal?: AbortSignal, progress?: ProgressCallback): Promise<void> {
     const runId = request.runId ?? randomUUID();
     const conversation = await this.chat.store.requireChat(request.conversationId);
     const participant = chatParticipants(conversation).find((item) => item.id === request.participantId);
     if (!participant) throw new Error("Chat member was not found.");
-    if (!memberProcessRestartable(participant.kind)) {
+    if (!memberProcessRestartable(participant)) {
       throw new Error(`@${participant.handle} starts a new process for every message; there is nothing to restart.`);
     }
     const inFlightKey = `${conversation.id}:${participant.id}`;

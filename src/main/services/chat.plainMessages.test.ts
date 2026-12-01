@@ -654,18 +654,23 @@ test("a message that starts with \"/\" reaches the CLI with a zero-width space b
   assert.equal(build("plain"), "plain");
 });
 
-test("an Antigravity member is told once, with its access, what its print mode cannot ask and where it may write; its turns carry none of it", () => {
-  const agy = member("agy-id", "agy", { kind: "gemini-cli" });
+test("an Antigravity member on a Gemini API key is told once, with its access, what its print mode cannot ask and where it may write; one over ACP is told only where; its turns carry none of it", () => {
+  const agy = member("agy-id", "agy", { kind: "gemini-cli", hostId: "host-google" });
   const conversation = chat([mainSession(), agy]);
   const { service } = testService(conversation);
   const internals = service as any;
-  const header = (agentMode: string, patch: Partial<ChatAgentPermissions>) =>
-    chatParts(internals).turnPrompt.participantDynamicHeader(conversation, agy, currentSession(agy, "s", GENERIC_ROLE), { agentMode, permissions: permissions(patch) }) as string;
+  const header = (agentMode: string, patch: Partial<ChatAgentPermissions>, who: ChatParticipant = agy) =>
+    chatParts(internals).turnPrompt.participantDynamicHeader(conversation, who, currentSession(who, "s", GENERIC_ROLE), { agentMode, permissions: permissions(patch) }) as string;
   assert.match(header("default", { workspaceWrite: true }), /File modifications are limited to the selected repository workspace \(\/repo\)/);
   assert.match(header("default", { workspaceWrite: false }), /You are read-only: do not create, modify, or delete files/);
   const ownMode = header("default", { workspaceWrite: true, cliApprovals: true });
   assert.match(ownMode, /cannot ask User for approval/);
   assert.doesNotMatch(ownMode, /You are read-only/);
+  // Over ACP agy asks through the app's cards and the app's rights refuse what is not granted.
+  const overAcp = { ...agy, hostId: undefined };
+  assert.match(header("default", { workspaceWrite: true }, overAcp), /File modifications are limited to the selected repository workspace/);
+  assert.doesNotMatch(header("default", { workspaceWrite: false }, overAcp), /You are read-only|cannot ask User/);
+  assert.match(header("default", { workspaceWrite: false, cliApprovals: true }, overAcp), /Antigravity asks User to approve each edit/);
   // A Claude or Codex member's access says none of it.
   assert.doesNotMatch(chatParts(internals).turnPrompt.participantDynamicHeader(conversation, mainSession(), currentSession(mainSession(), "s"), { agentMode: "default", permissions: permissions() }), /File modifications are limited|cannot ask User/);
 });
@@ -815,8 +820,8 @@ test("every block of one message carries its one nonce, and the next message has
   assert.notDeepEqual([...nonces(a)], [...nonces(b)], "a new nonce for every message");
 });
 
-test("a read-only Antigravity member is reminded it is read-only with every message (agy has no read-only sandbox); one that may edit is not", () => {
-  const agy = mainSession("gemini-cli", { permissions: permissions({ workspaceWrite: false }) });
+test("a read-only Antigravity member in print mode (a Gemini API key) is reminded it is read-only with every message; one that may edit, or runs over ACP, is not", () => {
+  const agy = mainSession("gemini-cli", { permissions: permissions({ workspaceWrite: false }), hostId: "host-google" });
   const conversation = chat([agy], { participantSessions: [currentSession(agy, "agy-conversation")] });
   const { service } = testService(conversation);
   const internals = service as any;
@@ -837,6 +842,8 @@ test("a read-only Antigravity member is reminded it is read-only with every mess
   assert.equal(chatParts(internals).turnPrompt.buildPromptParts(conversation, agy, currentSession(agy, "agy-conversation"), message, "/tmp/ws", false, {
     includeRoleInstructions: false, agentMode: "auto", permissions: agy.permissions, turnNonce: "7d2e4b90"
   }).prompt, "What does math.js export?");
+  // Over ACP the member's rights answer agy's prompts: no such line.
+  assert.equal(build({ ...agy, hostId: undefined }), "What does math.js export?");
   // Claude Code and Codex have a sandbox of their own: no such line.
   assert.equal(build({ ...agy, kind: "claude-code" }), "What does math.js export?");
   assert.equal(build({ ...agy, kind: "codex-cli" }), "What does math.js export?");
@@ -847,8 +854,8 @@ test("a read-only Antigravity member is reminded it is read-only with every mess
   assert.equal(told.match(/You are read-only/g)?.length, 1, told);
 });
 
-test("a read-only Antigravity member's turn carries the reminder through the real path", async () => {
-  const agy = mainSession("gemini-cli", { permissions: permissions({ workspaceWrite: false }) });
+test("a read-only Antigravity member's turn on a Gemini API key carries the reminder through the real path", async () => {
+  const agy = mainSession("gemini-cli", { permissions: permissions({ workspaceWrite: false }), hostId: "host-google" });
   const { service, storage, runs } = testService(chat([agy], { participantSessions: [currentSession(agy, "agy-conversation")] }));
   markTold(service, storage);
   const turn = await send(service, storage, runs, "What does math.js export?");

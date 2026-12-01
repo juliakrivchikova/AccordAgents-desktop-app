@@ -6,7 +6,7 @@ import type {
 import { isAdministratorSession } from "../members/identity";
 import { memoryIndexKey } from "../members/roleRuntime";
 import {
-  ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
+  ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityPrintMode, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
   combinedRequestsNote, compactionAccessLines, handleWritingLines, idleLargeMembersNote, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand,
   participantPermissionPolicy, participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines,
   skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
@@ -147,10 +147,10 @@ export class TurnPrompt {
     // (handleWritingLines), so there is nothing to warn about.
     const continuationNote = continuation && chatViewFor(conversation.metadata) !== "sessions" ? CONTINUATION_HANDLE_NOTE : "";
     const stagesNote = stagedWorkCompactionNote(triggerMessage, participant, options.permissions);
-    // Antigravity has no read-only sandbox of its own (geminiExec): a
-    // read-only member is reminded with every message.
+    // Antigravity in print mode has no read-only sandbox of its own
+    // (geminiExec): a read-only member is reminded with every message.
     // (Not when its access is said in this message already.)
-    const readOnlyNote = participant.kind === "gemini-cli" && !staticEnvelope && !accessNote && antigravityReadOnly(options.agentMode, options.permissions)
+    const readOnlyNote = antigravityPrintMode(participant) && !staticEnvelope && !accessNote && antigravityReadOnly(options.agentMode, options.permissions)
       ? ANTIGRAVITY_READ_ONLY_NOTE
       : "";
 
@@ -218,15 +218,15 @@ export class TurnPrompt {
     const canRequestPermissions = this.chat.permissionRequests.canRequestPermissionChanges(session);
     if (isAdministratorSession(session)) {
       return [
-        chatAssistantPermissionPolicy(participant.kind, options.agentMode, options.permissions, canRequestPermissions),
+        chatAssistantPermissionPolicy(participant.kind, options.agentMode, options.permissions, canRequestPermissions, antigravityPrintMode(participant)),
         ...compactionAccessLines(options.permissions),
         ...handleWritingLines(conversation)
       ].join("\n");
     }
     return [
       participantRepositoryLine(conversation, participant.kind, options.agentMode, options.permissions),
-      participantPermissionPolicy(participant.kind, options.agentMode, options.permissions, canRequestPermissions),
-      ...(participant.kind === "gemini-cli" ? antigravityAccessLines(conversation.repoPath, options.agentMode, options.permissions) : []),
+      participantPermissionPolicy(participant.kind, options.agentMode, options.permissions, canRequestPermissions, antigravityPrintMode(participant)),
+      ...(participant.kind === "gemini-cli" ? antigravityAccessLines(conversation.repoPath, options.agentMode, options.permissions, antigravityPrintMode(participant)) : []),
       ...compactionAccessLines(options.permissions, isMainSessionParticipant(conversation.metadata, participant.id), participant.kind),
       ...scheduledTaskAccessLines(participant.kind, options.agentMode, options.permissions),
       ...handleWritingLines(conversation)

@@ -548,8 +548,8 @@ chats made before; Settings no longer shows them.
     ran). Codex refuses it while a task runs (0.171.0's own words: "Cannot
     change: a task is running."; 0.155.1 had "Wait for the current turn to
     finish before changing permissions.", and its Plan mode, Shift+Tab, did
-    not change mid-turn), and Antigravity's print mode takes its mode when
-    each run starts: their menus wait (`modeChangesWhileTurnRuns`). The
+    not change mid-turn), and Antigravity takes its mode when its process
+    starts (`agy acp`, or each print-mode run on a Gemini API key): their menus wait (`modeChangesWhileTurnRuns`). The
     access is the CLI's own mode, run as the CLI runs it
     (`src/shared/chatAccessModes.ts`, the permissions' `cliApprovals`: what
     is not granted the CLI asks about instead of the app taking it away;

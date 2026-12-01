@@ -22,9 +22,11 @@ import type { ChatAgentMode, ChatAgentPermissions, ChatProviderKind } from "./ty
  *   Shift+Tab), on top of any of these, not one of them.
  * - Antigravity 1.5.14 (`agy --mode`, its Default being `agentMode: ""`;
  *   Shift+Tab cycles Default, Accept-edits mode, Auto mode, Plan mode): the
- *   descriptions of its `/config` → Agent Mode. The app runs `agy --print`,
- *   which cannot ask, so what a mode would ask about is refused
- *   (docs/parity-requirements.md, known divergences); the menu says so.
+ *   descriptions of its `/config` → Agent Mode. The app runs `agy acp` (agy
+ *   1.5.21), whose prompts reach the User as approval cards; a member on a
+ *   Gemini API key still runs `agy --print`, which cannot ask, so what a mode
+ *   would ask about is refused there (docs/parity-requirements.md, known
+ *   divergences); the menu says so.
  *
  * Each mode runs the CLI in that mode (`cliApprovals`, the app's mode and the
  * file-edit right): cliAgents.ts (claudePermissionMode, claudeToolConfig,
@@ -105,7 +107,7 @@ const ANTIGRAVITY_ACCESS: ChatAccessModeSet = {
     { id: "auto", label: "Auto mode", detail: "Auto-approve edits and safe commands, prompt on irreversible actions.", agentMode: "auto" },
     { id: "plan", label: "Plan mode", detail: "Research and plan without making changes.", agentMode: "plan" }
   ],
-  note: "Antigravity cannot ask for approval here, so what a mode would prompt for is refused."
+  note: "On a Gemini API key Antigravity cannot ask for approval here, so what a mode would prompt for is refused."
 };
 
 /** Grok Build 1.0.92: the modes its Shift+Tab cycles in its terminal, in

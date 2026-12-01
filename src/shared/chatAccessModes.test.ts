@@ -169,8 +169,9 @@ test("a member in its CLI's Default is told what is asked, not that it is blocke
   assert.doesNotMatch(Object.values(lines).join(" "), /blocked/);
   const codex = chatPermissionPromptLines({ ...claude, providerKind: "codex-cli" });
   assert.match(codex.workspace, /asks User for approval \(escalation\)/);
-  const agy = chatPermissionPromptLines({ ...claude, providerKind: "gemini-cli" });
-  assert.match(agy.workspace, /refuses file edits here/);
+  // agy over ACP asks as Claude Code does; on a Gemini API key it runs in print mode, which cannot.
+  assert.match(chatPermissionPromptLines({ ...claude, providerKind: "gemini-cli" }).workspace, /Antigravity asks User to approve each edit/);
+  assert.match(chatPermissionPromptLines({ ...claude, providerKind: "gemini-cli", antigravityPrintMode: true }).workspace, /refuses file edits here/);
   // The classic controls: as before.
   assert.match(chatPermissionSummaryLine({ ...claude, permissions: defaultChatAgentPermissions() }), /workspace edits blocked/);
 });

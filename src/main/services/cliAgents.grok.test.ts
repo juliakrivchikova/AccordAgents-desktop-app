@@ -12,7 +12,8 @@ import { prepareCodexApproval, codexApprovalCancellationResult } from "./codexAp
 import { grokAutoAnswer, grokLaunchArgs, grokLaunchKey, grokMcpServers, grokPermissionPolicy, grokSessionMeta, grokSessionMode } from "./cliAgents/grok/grokLaunch";
 import { grokModelCatalog, grokStartAccess, parseGrokModelDetails, parseGrokModelList } from "./cliAgents/grok/grokModels";
 import { grokCommandEnv } from "./cliAgents/grok/grokExecutable";
-import { GrokAcpProcess, grokErrorText } from "./cliAgents/grok/grokAcpProcess";
+import { GrokAcpProcess } from "./cliAgents/grok/grokAcpProcess";
+import { acpErrorText } from "./cliAgents/acp/acpAgentProcess";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
 
 const participant: ParticipantConfig = { id: "grok-1", label: "Grok", kind: "grok-cli", enabled: true } as ParticipantConfig;
@@ -251,11 +252,11 @@ test("an MCP tool Grok asks to run names its server and tool on the card; an edi
 
 test("Grok's error keeps what it carries, as its terminal shows it", () => {
   assert.equal(
-    grokErrorText({ code: -32003, message: "Rate limited", data: { message: "API error (status 429 Too Many Requests): subscription:free-usage-exhausted: You've used all the included free usage" } }),
+    acpErrorText({ code: -32003, message: "Rate limited", data: { message: "API error (status 429 Too Many Requests): subscription:free-usage-exhausted: You've used all the included free usage" } }),
     "Rate limited: API error (status 429 Too Many Requests): subscription:free-usage-exhausted: You've used all the included free usage"
   );
-  assert.equal(grokErrorText({ code: -32602, message: "Invalid params", data: "unknown mode id: x" }), "Invalid params: unknown mode id: x");
-  assert.equal(grokErrorText({ code: -32002, message: "Session not found: s" }), "Session not found: s");
+  assert.equal(acpErrorText({ code: -32602, message: "Invalid params", data: "unknown mode id: x" }), "Invalid params: unknown mode id: x");
+  assert.equal(acpErrorText({ code: -32002, message: "Session not found: s" }), "Session not found: s");
 });
 
 // A small ACP agent in place of `grok agent stdio`: it answers initialize,

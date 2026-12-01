@@ -9,7 +9,7 @@ import type {
   ChatToolPermissionRequest, Conversation
 } from "../../../../shared/types";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
-import { isGrokApprovalMethod, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod } from "../../../../shared/codexApproval";
+import { acpApprovalCli, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod } from "../../../../shared/codexApproval";
 import {
   APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL,
@@ -68,9 +68,10 @@ export function isGuardianDeniedApproval(approval: ChatAppToolApproval): boolean
 }
 
 export function codexApprovalSummary(request: ChatCodexApprovalRequest): string {
-  if (isGrokApprovalMethod(request.method)) {
-    if (request.action === "plan") return "Grok has a plan ready for your review.";
-    return request.title ? `Grok wants to: ${request.title.replace(/`/g, "")}` : "Grok asks for permission.";
+  const acpCli = acpApprovalCli(request.method);
+  if (acpCli) {
+    if (request.action === "plan") return `${acpCli} has a plan ready for your review.`;
+    return request.title ? `${acpCli} wants to: ${request.title.replace(/`/g, "")}` : `${acpCli} asks for permission.`;
   }
   if (isCodexGuardianDeniedApprovalMethod(request.method)) {
     return request.command
@@ -385,7 +386,7 @@ export function isCodexApprovalRequest(request: unknown): request is ChatCodexAp
       isCodexGuardianTimedOutApprovalMethod(method) ||
       method === "applyPatchApproval" ||
       method === "execCommandApproval" ||
-      isGrokApprovalMethod(method)
+      acpApprovalCli(method) !== undefined
     ) &&
     (typeof candidate.requestId === "string" || typeof candidate.requestId === "number") &&
     (

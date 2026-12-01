@@ -135,11 +135,12 @@ test("a turn that took the member's queue just before is not cut off: the restar
   assert.equal(closed.length, 1);
 });
 
-test("Gemini members have no live process to restart", async () => {
-  assert.equal(memberProcessRestartable("gemini-cli"), false);
-  assert.equal(memberProcessRestartable("claude-code"), true);
-  assert.equal(memberProcessRestartable("codex-cli"), true);
-  const participant = chatParticipant({ kind: "gemini-cli" });
+test("an Antigravity member on a Gemini API key has no live process to restart; one over ACP has", async () => {
+  assert.equal(memberProcessRestartable({ kind: "gemini-cli", hostId: "host-google" }), false);
+  assert.equal(memberProcessRestartable({ kind: "gemini-cli" }), true);
+  assert.equal(memberProcessRestartable({ kind: "claude-code" }), true);
+  assert.equal(memberProcessRestartable({ kind: "codex-cli" }), true);
+  const participant = chatParticipant({ kind: "gemini-cli", hostId: "host-google" });
   const { service, closed } = testService(chatConversation([participant], []));
   await assert.rejects(service.restartParticipant({ conversationId: "chat-restart", participantId: participant.id }), /nothing to restart/);
   assert.deepEqual(closed, []);

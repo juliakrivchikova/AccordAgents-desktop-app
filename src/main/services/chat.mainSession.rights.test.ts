@@ -502,7 +502,8 @@ test("an Antigravity member in agy's own Accept edits or Auto, under a main sess
       options: { agentMode: run.agentMode, permissions: run.permissions }
     } as never);
     assert.ok(!invocation.args.includes("--dangerously-skip-permissions"), `${id}: ${invocation.args.join(" ")}`);
-    assert.ok(invocation.args.includes("--sandbox"), `${id}: the most restrictive run`);
+    // The most restrictive run: agy's Default, whose asks print mode refuses (no --sandbox in any mode).
+    assert.ok(!invocation.args.includes("--mode") && !invocation.args.includes("--sandbox"), `${id}: the most restrictive run`);
     // Its own settings are kept for when the main session has the mode again.
     assert.equal(normalizeChatAgentPermissions(agy.permissions).cliApprovals, true);
   }

@@ -1,0 +1,221 @@
+import type { AgentContextUsage, ChatAgentMode, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
+import { ANTIGRAVITY_PERMISSION_APPROVAL_METHOD } from "../../../../shared/codexApproval";
+import { geminiModelId } from "../../../../shared/geminiModels";
+import { GEMINI_APP_MCP_SERVER, geminiAgentMode, geminiAppMcpEnv } from "../../geminiExec";
+import { antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "../../cliToolActivity";
+import { errorText } from "../runs/outputText";
+import { asRecord, stringField } from "../runs/records";
+import type { CliAgentRunOptions } from "../types";
+import {
+  ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, acpContextUsage, type AcpAgentNames, type AcpToolActivity
+} from "../acp/acpAgentProcess";
+import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
+import type { AcpRunsProvider } from "../acp/acpRuns";
+
+/** The app's tools as agy names them over ACP: `mcp_accord_agents_<tool>`. */
+const ANTIGRAVITY_APP_TOOL_PREFIX = `mcp_${GEMINI_APP_MCP_SERVER}_`;
+
+/** agy's modes (agy 1.5.21 `session/set_mode`): its Shift+Tab cycle. */
+type AntigravityModeId = "default" | "accept-edits" | "auto" | "plan";
+
+/**
+ * Whether a member runs agy over ACP: every member on agy's own sign-in. A
+ * member on a Gemini API key keeps print mode: `agy acp` has no `--settings`,
+ * and its `authenticate` saves the chosen sign-in for every ACP client of agy
+ * (`cache/acp-auth-state.json`), the User's own included (agy 1.5.21,
+ * 2026-12-01).
+ */
+export function antigravityRunsOverAcp(participant: Pick<ParticipantConfig, "geminiSettings">): boolean {
+  return Object.keys(participant.geminiSettings ?? {}).length === 0;
+}
+
+/**
+ * How a member's agy session runs. In the sessions view's access
+ * (`cliApprovals`) agy runs in its own mode and asks the User itself, as in
+ * its terminal. With the classic controls the app's rights answer agy's
+ * prompts (acpRights), and Auto-review skips every confirmation, as before
+ * (agy's own Auto mode is not offered to every account). agy runs without
+ * `--sandbox` in every mode, as its terminal does by default.
+ */
+export interface AntigravitySession {
+  mode: AntigravityModeId;
+  skipsConfirmations: boolean;
+  policy: AcpPermissionPolicy;
+}
+
+export function antigravitySession(kind: ConversationKind, options: CliAgentRunOptions): AntigravitySession {
+  // Codex's Full Access is not an agy mode: Auto, the broadest agy offers.
+  const agentMode: ChatAgentMode = kind === "chat" ? chatAgentModeForKind("gemini-cli", options.agentMode) : "plan";
+  const given = normalizeChatAgentPermissions(options.permissions);
+  const permissions = effectiveChatAgentPermissionsForProvider("gemini-cli", agentMode, given);
+  const ownMode = kind === "chat" && given.cliApprovals === true;
+  const skipsConfirmations = !ownMode && agentMode === "auto";
+  return {
+    mode: ownMode ? geminiAgentMode(agentMode, permissions) ?? "default" : "default",
+    skipsConfirmations,
+    policy: {
+      ownMode,
+      rightsAnswer: !ownMode && !skipsConfirmations,
+      permissions: ownMode ? given : permissions,
+      appTools: new Set(acpPreauthorizedAppTools(options.appMcp, ownMode))
+    }
+  };
+}
+
+/** `agy acp` with the run's folders. */
+export function antigravityLaunchArgs(repoPath: string | undefined, kind: ConversationKind, options: CliAgentRunOptions): string[] {
+  const args = ["acp"];
+  if (antigravitySession(kind, options).skipsConfirmations) args.push("--dangerously-skip-permissions");
+  const dirs = new Set([repoPath, ...(options.extraReadableDirs ?? [])].map((dir) => dir?.trim()).filter((dir): dir is string => Boolean(dir)));
+  for (const dir of dirs) args.push("--add-dir", dir);
+  return args;
+}
+
+export function antigravityLaunchKey(kind: ConversationKind, options: CliAgentRunOptions): string {
+  const session = antigravitySession(kind, options);
+  return JSON.stringify({
+    mode: session.mode,
+    skipsConfirmations: session.skipsConfirmations,
+    ownMode: session.policy.ownMode,
+    permissions: session.policy.permissions,
+    appTools: [...session.policy.appTools].sort()
+  });
+}
+
+/** What the rights read of one of agy's prompts: its tool by name (an MCP
+ *  tool as `mcp_<server>_<tool>`), its command line, its title. */
+export function antigravityToolCallFacts(params: Record<string, unknown>): AcpToolCallFacts {
+  const toolCall = asRecord(params.toolCall) ?? {};
+  const name = stringField(toolCall, "name") ?? "";
+  const args = asRecord(toolCall.rawInput) ?? asRecord(toolCall.args);
+  const command = antigravityCommandLine(args);
+  const url = stringField(args ?? {}, "Url") ?? stringField(args ?? {}, "url");
+  const title = stringField(toolCall, "title");
+  return {
+    kind: stringField(toolCall, "kind") ?? "",
+    ...(name.startsWith("mcp_") ? { mcpName: name, ...(name.startsWith(ANTIGRAVITY_APP_TOOL_PREFIX) ? { appTool: name.slice(ANTIGRAVITY_APP_TOOL_PREFIX.length) } : {}) } : {}),
+    ...(command ? { command } : {}),
+    ...(title ? { title } : {}),
+    ...(url ? { url } : {})
+  };
+}
+
+export const ANTIGRAVITY_ACP: AcpRunsProvider = {
+  runtime: "antigravity-acp",
+  executable: "agy",
+  display: "Antigravity",
+  launchArgs: antigravityLaunchArgs,
+  launchKey: antigravityLaunchKey,
+  // agy reaches the app's tools through the `accord_agents` entry of its own
+  // MCP config, a proxy that reads the member's address from this environment.
+  launchEnv: (options) => geminiAppMcpEnv({ appMcp: options.appMcp }),
+  create: (launch) => new AntigravityAcpProcess(launch)
+};
+
+const ANTIGRAVITY_NAMES: AcpAgentNames = {
+  process: "agy acp",
+  cli: "agy",
+  display: "Antigravity",
+  log: "cli.antigravity",
+  permissionMethod: ANTIGRAVITY_PERMISSION_APPROVAL_METHOD
+};
+
+/**
+ * One live `agy acp` process (agy 1.5.21) on the shared ACP client. Its
+ * session resumes with `session/resume`; one agy cannot read is looked up
+ * with `session/load`, which says plainly when it does not exist. Its mode
+ * is `session/set_mode` on every start (a resumed session keeps the mode it
+ * was left in), its model `session/set_model` with the id `agy models` lists
+ * (the effort is part of it). The context comes with agy's `usage_update`.
+ */
+export class AntigravityAcpProcess extends AcpAgentProcess {
+  protected readonly names = ANTIGRAVITY_NAMES;
+  private windowTokens?: number;
+  private model?: string;
+
+  protected newSession(cwd: string): Promise<Record<string, unknown> | undefined> {
+    return this.request("session/new", { cwd, mcpServers: [] }, ACP_SESSION_TIMEOUT_MS).then(asRecord);
+  }
+
+  protected async resumeSession(sessionId: string, cwd: string): Promise<Record<string, unknown> | undefined> {
+    try {
+      return asRecord(await this.request("session/resume", { sessionId, cwd, mcpServers: [] }, ACP_SESSION_TIMEOUT_MS));
+    } catch (resumeError) {
+      // agy answers a resume it cannot read with "Failed to read session ...;
+      // retry, or load it with session/load", missing or not: a load tells.
+      try {
+        return asRecord(await this.request("session/load", { sessionId, cwd, mcpServers: [] }, ACP_SESSION_TIMEOUT_MS));
+      } catch (loadError) {
+        throw this.isSessionMissing(loadError) ? loadError : resumeError;
+      }
+    }
+  }
+
+  protected isSessionMissing(error: unknown): boolean {
+    return /session not found/i.test(errorText(error));
+  }
+
+  protected async prepareSession(sessionId: string, opened: Record<string, unknown> | undefined): Promise<void> {
+    const models = asRecord(opened?.models);
+    this.model = stringField(models ?? {}, "currentModelId") ?? this.model;
+    await this.request("session/set_mode", { sessionId, modeId: antigravitySession(this.launch.kind, this.launch.options).mode }, ACP_SESSION_TIMEOUT_MS);
+    const model = geminiModelId(this.launch.participant.model);
+    if (model && model !== this.model) {
+      await this.request("session/set_model", { sessionId, modelId: model }, ACP_SESSION_TIMEOUT_MS);
+      this.model = model;
+    }
+  }
+
+  /** agy's own updates: its context (`usage_update`) and what the chat does
+   *  not show (its commands, title, config and mode). */
+  protected override handleOwnNotification(method: string, params: Record<string, unknown>): boolean {
+    const update = method === "session/update" ? asRecord(params.update) : undefined;
+    const kind = update ? stringField(update, "sessionUpdate") : undefined;
+    if (!update || !kind) return false;
+    if (kind === "usage_update") {
+      if (typeof update.size === "number" && update.size > 0) this.windowTokens = update.size;
+      const turn = this.runningTurn();
+      if (turn && !turn.compaction && typeof update.used === "number" && update.used > 0) turn.usedTokens = update.used;
+      return true;
+    }
+    return kind === "available_commands_update" || kind === "session_info_update" || kind === "config_option_update" || kind === "current_mode_update";
+  }
+
+  protected toolActivity(update: Record<string, unknown>, previous: AcpToolActivity | undefined): AcpToolActivity | undefined {
+    const name = stringField(update, "name");
+    const args = asRecord(update.args) ?? asRecord(update.rawInput);
+    const status = antigravityActivityStatus(stringField(update, "status"));
+    const cwd = this.launch.repoPath;
+    const row = name ? antigravityToolActivity(name, args, cwd) : previous;
+    if (!row) return undefined;
+    const command = name === "run_command" ? antigravityCommandLine(args) : undefined;
+    // A command that ran reads "Ran …", as in agy; a call that failed keeps agy's reason.
+    const label = status === "completed" && command !== undefined ? cliActivityLabel(`Ran ${cliOneLine(command)}`) : row.label;
+    const reason = status === "failed" ? antigravityFailure(update) : undefined;
+    const detail = [row.detail, reason].filter(Boolean).join("\n");
+    return { ...row, label, ...(detail ? { detail } : {}), ...(status ? { status } : {}) };
+  }
+
+  protected autoAnswer(params: Record<string, unknown>): AcpAutoAnswer | undefined {
+    return acpAutoAnswer(antigravityToolCallFacts(params), antigravitySession(this.launch.kind, this.launch.options).policy);
+  }
+
+  protected contextUsage(usedTokens: number | undefined): AgentContextUsage | undefined {
+    return acpContextUsage("gemini-cli", usedTokens, this.windowTokens, this.model);
+  }
+}
+
+/** Why agy says a call failed (its `rawOutput`, "file does not exist"), on one line. */
+function antigravityFailure(update: Record<string, unknown>): string | undefined {
+  const raw = typeof update.rawOutput === "string" ? update.rawOutput : undefined;
+  const line = raw?.split("\n").map((part) => part.trim()).filter(Boolean).join(" ");
+  return line ? cliActivityDetail(line) : undefined;
+}
+
+function antigravityActivityStatus(status: string | undefined): AcpToolActivity["status"] {
+  if (status === "completed") return "completed";
+  if (status === "failed") return "failed";
+  if (status === "pending" || status === "in_progress") return "started";
+  return undefined;
+}

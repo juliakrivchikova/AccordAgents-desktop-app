@@ -51,7 +51,7 @@ function flagValue(args: string[], flag: string): string | undefined {
 const REAL_SUCCESS_RESULT_LINE =
   "{\"conversation_id\":\"cb037093-d447-437f-ba0d-19a24a4a87f4\",\"status\":\"SUCCESS\",\"response\":\"Hello! I'm Antigravity, your AI coding assistant. \\n\\nHow can I help you today?\\n\",\"duration_seconds\":3.175147,\"num_turns\":1,\"usage\":{\"input_tokens\":16974,\"output_tokens\":245,\"thinking_tokens\":191,\"total_tokens\":17219}}";
 
-test("buildGeminiExecInvocation: new chat run is read-only sandboxed with catalog model and log file", () => {
+test("buildGeminiExecInvocation: a new read-only chat run gets the catalog model and log file, never --sandbox", () => {
   const invocation = buildGeminiExecInvocation({
     participant,
     prompt: "Say hi",
@@ -67,7 +67,7 @@ test("buildGeminiExecInvocation: new chat run is read-only sandboxed with catalo
   assert.equal(flagValue(invocation.args, "--output-format"), "json");
   assert.equal(flagValue(invocation.args, "--log-file"), "/tmp/run/run.log");
   assert.equal(flagValue(invocation.args, "--model"), "Gemini 3.5 Flash (Medium)");
-  assert.equal(invocation.args.includes("--sandbox"), true);
+  assert.equal(invocation.args.includes("--sandbox"), false);
   assert.equal(invocation.args.includes("--dangerously-skip-permissions"), false);
   const addDirIndexes = invocation.args
     .map((arg, index) => (arg === "--add-dir" ? invocation.args[index + 1] : undefined))
@@ -150,7 +150,7 @@ test("a read-only agy run allows the app's own tools, as Claude Code's --allowed
     const readOnly = build({ participant, prompt: "Hi", kind: "chat", options: { appMcp, userSettings, settingsPath: "/run/settings.json" } });
     assert.equal(flagValue(readOnly.args, "--settings"), "/run/settings.json", "her rules go in the run's file, not on the command line");
     assert.deepEqual(readOnly.settings, { permissions: { allow: ["command(npm test)", ...tools], deny: ["read_file(/secret/*)"] } });
-    assert.equal(readOnly.args.includes("--sandbox"), true);
+    assert.equal(readOnly.args.includes("--sandbox"), false);
 
     const resumed = build({ participant, prompt: "Hi", kind: "chat", options: { sessionId: "11111111-2222-4333-8444-555555555555", appMcp } });
     assert.deepEqual(JSON.parse(flagValue(resumed.args, "--settings") ?? "{}"), { permissions: { allow: tools } }, "her real case: no rules of her own");
@@ -566,8 +566,9 @@ test("geminiMcpProxyLaunchArgs: packaged and default-app launches use the dedica
   );
 });
 
-test("compactGeminiSession: aborts when resume recovery started a fresh conversation", async () => {
+test("compactGeminiSession on a Gemini API key (print mode): aborts when resume recovery started a fresh conversation", async () => {
   const runner = new CliAgentRunner();
+  const onKey = { ...participant, geminiSettings: { ...GEMINI_API_KEY_SETTINGS } };
   let calls = 0;
   cliParts(runner).geminiRuns.runGeminiOneShot = async () => {
     calls += 1;
@@ -580,7 +581,7 @@ test("compactGeminiSession: aborts when resume recovery started a fresh conversa
     };
   };
   const result = await cliParts(runner).geminiRuns.compactGeminiSession(
-    participant,
+    onKey,
     undefined,
     "chat",
     undefined,

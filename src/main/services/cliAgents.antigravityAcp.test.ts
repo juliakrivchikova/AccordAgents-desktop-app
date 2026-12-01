@@ -1,0 +1,325 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import type { ParticipantConfig } from "../../shared/types";
+import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
+import { applyChatAccessOptionById } from "../../shared/chatAccessModes";
+import { prepareCodexApproval } from "./codexApprovals";
+import { AntigravityAcpProcess, antigravityLaunchArgs, antigravitySession } from "./cliAgents/gemini/antigravityAcp";
+import { withoutGoalMarker } from "./cliAgents/gemini/geminiRuns";
+import { acpAutoAnswer } from "./cliAgents/acp/acpRights";
+import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
+
+const participant = { id: "agy-1", label: "Antigravity", kind: "gemini-cli", enabled: true } as ParticipantConfig;
+
+function access(id: string, extra: Partial<ReturnType<typeof defaultChatAgentPermissions>> = {}): CliAgentRunOptions {
+  const applied = applyChatAccessOptionById("gemini-cli", id, { ...defaultChatAgentPermissions(), ...extra });
+  return { agentMode: applied.agentMode, permissions: applied.permissions };
+}
+
+/** agy 1.5.21's `session/request_permission`, as it sends it. */
+function agyAsk(toolCall: Record<string, unknown>): Record<string, unknown> {
+  return {
+    sessionId: "s",
+    toolCall: { sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending", ...toolCall },
+    options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }]
+  };
+}
+
+const WRITE = { name: "write_file", kind: "edit", title: "File hello.txt", rawInput: { Path: "/w/hello.txt", Content: "hi\n" }, content: [{ type: "diff", path: "/w/hello.txt", newText: "hi\n" }] };
+const LS = { name: "run_command", kind: "execute", title: "ls -la", rawInput: { CommandLine: "ls -la", Cwd: "/w", toolSummary: "List directory contents" } };
+const APP_TOOL = { name: "mcp_accord_agents_app_chat_get_context", kind: "other", title: "Run mcp_accord_agents_app_chat_get_context", rawInput: { toolSummary: "Read the chat" } };
+
+test("agy runs in its own mode from the sessions view, in Default under the classic controls, never in --sandbox", () => {
+  assert.equal(antigravitySession("chat", access("default")).mode, "default");
+  assert.equal(antigravitySession("chat", access("accept-edits")).mode, "accept-edits");
+  assert.equal(antigravitySession("chat", access("auto")).mode, "auto");
+  assert.equal(antigravitySession("chat", access("plan")).mode, "plan");
+  // The classic controls: agy's Default, the app's rights answering its prompts.
+  const classic = { agentMode: "default" as const, permissions: { ...defaultChatAgentPermissions(), workspaceWrite: true } };
+  assert.deepEqual([antigravitySession("chat", classic).mode, antigravitySession("chat", classic).policy.rightsAnswer], ["default", true]);
+  assert.deepEqual(antigravityLaunchArgs("/repo", "chat", { ...classic, extraReadableDirs: ["/docs", "/repo"] }), ["acp", "--add-dir", "/repo", "--add-dir", "/docs"]);
+  // Classic Auto-review skips every confirmation, as print mode did.
+  assert.deepEqual(antigravityLaunchArgs(undefined, "chat", { agentMode: "auto", permissions: defaultChatAgentPermissions() }), ["acp", "--dangerously-skip-permissions"]);
+  for (const id of ["default", "accept-edits", "auto", "plan"]) {
+    assert.equal(antigravityLaunchArgs("/repo", "chat", access(id)).includes("--sandbox"), false);
+  }
+});
+
+test("agy's prompts become cards with its own choices: a command with its reason, an edit with its file, an app tool by name", () => {
+  const command = prepareCodexApproval({ id: "1", method: "antigravity/session/request_permission", params: agyAsk(LS) }).request;
+  assert.equal(command.action, "command");
+  assert.equal(command.command, "ls -la");
+  assert.equal(command.cwd, "/w");
+  assert.equal(command.reason, "List directory contents");
+  assert.deepEqual(command.options.map((option) => [option.label, option.outcome]), [["Allow", "approve"], ["Deny", "deny"]]);
+  const edit = prepareCodexApproval({ id: "2", method: "antigravity/session/request_permission", params: agyAsk(WRITE) }).request;
+  assert.equal(edit.action, "fileChange");
+  assert.deepEqual(edit.fileChanges, [{ path: "/w/hello.txt", change: "add" }]);
+  const tool = prepareCodexApproval({ id: "3", method: "antigravity/session/request_permission", params: agyAsk(APP_TOOL) }).request;
+  assert.deepEqual([tool.action, tool.mcpServer, tool.mcpToolName], ["mcpToolCall", "accord_agents", "app_chat_get_context"]);
+});
+
+// A small `agy acp` in place of agy: it answers initialize, session/new,
+// resume (a session it cannot read fails as agy's does) and load, streams a
+// reply, asks before a write, a command or an app tool, and honours
+// session/cancel. What it was sent goes to a log file.
+const FAKE_AGY = String.raw`
+const fs = require("node:fs");
+const log = process.argv[2];
+const known = new Set(["known-session"]);
+let buffer = "";
+let pending = null;
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+const update = (sessionId, update) => send({ method: "session/update", params: { sessionId, update } });
+const opened = (sessionId) => ({ sessionId, models: { currentModelId: "gemini-4-neon-high" }, modes: { currentModeId: "accept-edits" } });
+const asks = { WRITE: ${JSON.stringify(WRITE)}, SHELL: ${JSON.stringify(LS)}, APPTOOL: ${JSON.stringify(APP_TOOL)} };
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  let index;
+  while ((index = buffer.indexOf("\n")) >= 0) {
+    const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
+    if (!line.trim()) continue;
+    const message = JSON.parse(line);
+    fs.appendFileSync(log, JSON.stringify(message) + "\n");
+    const sid = message.params && message.params.sessionId;
+    if (message.method === "initialize") setTimeout(() => send({ id: message.id, result: { protocolVersion: 1 } }), process.env.FAKE_SLOW_START ? 600 : 0);
+    else if (message.method === "session/new") { known.add("new-session"); send({ id: message.id, result: opened("new-session") }); update("new-session", { sessionUpdate: "usage_update", used: 0, size: 1048576 }); }
+    else if (message.method === "session/resume") {
+      if (known.has(sid)) send({ id: message.id, result: opened(sid) });
+      else send({ id: message.id, error: { code: -32603, message: "Failed to read session " + sid + "; retry, or load it with session/load" } });
+    }
+    else if (message.method === "session/load") {
+      if (sid === "unreadable-session") send({ id: message.id, result: opened(sid) });
+      else send({ id: message.id, error: { code: -32002, message: "Session not found: " + sid } });
+    }
+    else if (message.method === "session/set_mode" && message.params.modeId === "auto") send({ id: message.id, error: { code: -32603, message: "Auto mode is not available for this account" } });
+    else if (message.method === "session/set_mode" || message.method === "session/set_model") send({ id: message.id, result: {} });
+    else if (message.method === "session/prompt") {
+      const text = message.params.prompt.map((block) => block.text || "").join("");
+      pending = { id: message.id, sid };
+      update(sid, { sessionUpdate: "usage_update", used: 0, size: 1048576 });
+      if (text.includes("MISSING")) {
+        const read = { toolCallId: "call_2", name: "read_file", kind: "read", title: "File gone.txt", rawInput: { Path: "/w/gone.txt" } };
+        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...read });
+        update(sid, { sessionUpdate: "tool_call_update", status: "failed", rawOutput: "file does not exist", ...read });
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "It is not there." } });
+        send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
+      }
+      if (text.includes("FAIL")) { send({ id: message.id, error: { code: -32603, message: "agent executor error: quota exhausted" } }); pending = null; continue; }
+      if (text.startsWith("/compact")) { update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn", usage: { totalTokens: 22382 } } }); pending = null; continue; }
+      if (text.includes("SLOW")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } }); continue; }
+      const ask = Object.keys(asks).find((word) => text.includes(word));
+      update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
+      update(sid, { sessionUpdate: "usage_update", used: 20702, size: 1048576 });
+      if (ask) {
+        update(sid, { sessionUpdate: "tool_call", toolCallId: "call_1", status: "in_progress", ...asks[ask] });
+        send({ id: "1", method: "session/request_permission", params: { sessionId: sid, toolCall: { sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending", ...asks[ask] }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] } });
+        pending.ask = asks[ask];
+        continue;
+      }
+      send({ id: message.id, result: { stopReason: "end_turn", usage: { totalTokens: 62769 } } }); pending = null;
+    }
+    else if (message.id === "1" && pending) {
+      const allowed = message.result.outcome.optionId === "allow";
+      update(pending.sid, { sessionUpdate: "tool_call_update", toolCallId: "call_1", status: allowed ? "completed" : "failed", ...pending.ask });
+      update(pending.sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: allowed ? "Done." : "It was denied." } });
+      send({ id: pending.id, result: { stopReason: "end_turn" } }); pending = null;
+    }
+    else if (message.method === "session/cancel" && pending) { send({ id: pending.id, result: { stopReason: "cancelled" } }); pending = null; }
+  }
+});
+`;
+
+async function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member?: ParticipantConfig, env?: NodeJS.ProcessEnv) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(path.join(tmpdir(), "agy-acp-test-"));
+  const script = path.join(dir, "agy.js");
+  await writeFile(script, FAKE_AGY, "utf8");
+  const entries: WarmAgentEntry[] = [];
+  try {
+    return await work((options, member = participant, env) => {
+      const logFile = path.join(dir, `log-${entries.length}.jsonl`);
+      const child = spawn(process.execPath, [script, logFile], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
+      const entry = new AntigravityAcpProcess({
+        cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never },
+        debugLogs: undefined, child, key: "k", scopeKey: "s", participant: member, repoPath: "/w", kind: "chat", options
+      }).start();
+      entries.push(entry);
+      const log = async () => (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+      return { entry, log };
+    });
+  } finally {
+    for (const entry of entries) entry.process.kill();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const run = (entry: WarmAgentEntry, prompt: string, onRequest?: Parameters<WarmAgentEntry["run"]>[6], onSessionId?: (id: string) => void, signal?: AbortSignal) =>
+  entry.run(prompt, signal, undefined, onSessionId, undefined, undefined, onRequest, undefined, undefined);
+
+test("in its Default mode agy asks the User for a write on a card, and the turn goes on with her answer", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" }, { ...participant, model: "gemini-4-carbon-low\tGemini 4 Carbon (Low)" });
+    const rows: string[] = [];
+    let asked: string | undefined;
+    const result = await entry.run("please WRITE", undefined, (event) => {
+      if (event.kind === "tool") rows.push(`${event.activityStatus}:${event.text.trim()}`);
+    }, undefined, undefined, undefined, async (request) => {
+      asked = request.method;
+      return { outcome: { outcome: "selected", optionId: "allow" } };
+    }, undefined, undefined);
+    assert.equal(asked, "antigravity/session/request_permission");
+    assert.equal(result.ok, true);
+    assert.equal(result.content, "Hello\n\nDone.");
+    assert.equal(result.sessionId, "known-session");
+    assert.deepEqual(rows, ["started:Writing hello.txt", "completed:Writing hello.txt"]);
+    // The context agy counted, against its window.
+    assert.deepEqual([result.contextUsage?.usedTokens, result.contextUsage?.contextWindowTokens, result.contextUsage?.source], [20702, 1048576, "gemini-cli"]);
+    const sent = await log();
+    // A resumed session is put back in the member's mode; the model is agy's id, effort included.
+    assert.deepEqual(sent.find((message) => message.method === "session/set_mode")?.params, { sessionId: "known-session", modeId: "default" });
+    assert.deepEqual(sent.find((message) => message.method === "session/set_model")?.params, { sessionId: "known-session", modelId: "gemini-4-carbon-low" });
+    assert.deepEqual(sent.find((message) => message.id === "1")?.result, { outcome: { outcome: "selected", optionId: "allow" } });
+  });
+});
+
+test("under the classic controls the rights answer agy: a read-only member's write and command are refused, an app tool runs", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({
+      agentMode: "default",
+      permissions: defaultChatAgentPermissions(),
+      appMcp: { url: "http://127.0.0.1:9/mcp", token: "t", toolNames: ["app_chat_get_context"] }
+    });
+    let asked = 0;
+    const onRequest = async () => { asked += 1; return { outcome: { outcome: "selected", optionId: "allow" } }; };
+    const write = await run(entry, "WRITE", onRequest);
+    assert.equal(write.content, "Hello\n\nIt was denied.");
+    assert.match(write.warnings?.[0] ?? "", /Antigravity was not allowed to run File hello\.txt: this member may not edit files/);
+    const shell = await run(entry, "SHELL", onRequest);
+    assert.match(shell.warnings?.[0] ?? "", /not allowed to run ls -la: this member may not run shell commands/);
+    const tool = await run(entry, "APPTOOL", onRequest);
+    assert.equal(tool.content, "Hello\n\nDone.");
+    assert.equal(asked, 0);
+    assert.deepEqual((await log()).filter((message) => message.id === "1").map((message) => message.result.outcome.optionId), ["deny", "deny", "allow"]);
+  });
+});
+
+test("a session agy cannot find starts a new one, told as restarted; one it can load goes on; a must-resume one fails", async () => {
+  await withFakeAgy(async (start) => {
+    const gone = start({ ...access("default"), sessionId: "gone-session", resumeFallbackPrompt: "FALLBACK" });
+    const restarted = await run(gone.entry, "hi");
+    assert.deepEqual([restarted.ok, restarted.sessionId, restarted.sessionRestarted], [true, "new-session", true]);
+    assert.equal((await gone.log()).find((message) => message.method === "session/prompt")?.params.prompt[0].text, "FALLBACK");
+    const loaded = await run(start({ ...access("default"), sessionId: "unreadable-session" }).entry, "hi");
+    assert.deepEqual([loaded.sessionId, loaded.sessionRestarted], ["unreadable-session", undefined]);
+    await assert.rejects(run(start({ ...access("default"), sessionId: "gone-session", resumeOnly: true }).entry, "hi"), /Could not continue the Antigravity session/);
+  });
+});
+
+test("Stop cancels the agy turn and the session goes on; /compact keeps the session and gives no stale figure", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const controller = new AbortController();
+    const running = run(entry, "SLOW", undefined, undefined, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    controller.abort();
+    await assert.rejects(running, /agy turn was cancelled/);
+    assert.equal((await run(entry, "again")).content, "Hello");
+    const compacted = await entry.compact!("keep the plan", undefined, undefined);
+    assert.deepEqual([compacted.ok, compacted.sessionId, compacted.providerNative, compacted.contextUsage], [true, "known-session", true, undefined]);
+    const sent = await log();
+    assert.deepEqual(sent.find((message) => message.method === "session/cancel")?.params, { sessionId: "known-session" });
+    assert.equal(sent.filter((message) => message.method === "session/prompt").at(-1)?.params.prompt[0].text, "/compact keep the plan");
+  });
+});
+
+test("a met goal's reply reads as in agy's terminal, without its completion marker", () => {
+  // agy 1.5.21's real ending of a /goal reply.
+  assert.equal(withoutGoalMarker("Created bye.txt and verified it.\n\n<!-- GOAL_COMPLETE -->\nDONE"), "Created bye.txt and verified it.\n\nDONE");
+  assert.equal(withoutGoalMarker("Verified.\n\n<!-- GOAL_COMPLETE -->"), "Verified.");
+});
+
+test("a command agy asks about without a command line no allow rule can let through; a refusal names it by its title", () => {
+  // agy 1.5.21 asked about an `execute` call with no CommandLine (seen live, 2026-12-01).
+  const call = { kind: "execute", title: "Inspect tool schema" };
+  const shell = { ...defaultChatAgentPermissions(), shell: { enabled: true, rules: [{ action: "allow" as const, match: "prefix" as const, pattern: "npm" }] } };
+  assert.equal(acpAutoAnswer(call, { ownMode: false, rightsAnswer: true, permissions: shell, appTools: new Set() }), undefined);
+  assert.deepEqual(acpAutoAnswer(call, { ownMode: false, rightsAnswer: true, permissions: defaultChatAgentPermissions(), appTools: new Set() }),
+    { decision: "refuse", what: "Inspect tool schema", reason: "this member may not run shell commands" });
+});
+
+test("a compaction never replaces a session agy lost with an empty one", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "gone-session" });
+    const reported: string[] = [];
+    await assert.rejects(entry.compact!(undefined, undefined, (id) => reported.push(id)), /Could not continue the Antigravity session/);
+    assert.deepEqual(reported, []);
+    assert.equal((await log()).some((message) => message.method === "session/new" || message.method === "session/prompt"), false);
+  });
+});
+
+test("a new session agy will not set up is never reported as the member's", async () => {
+  await withFakeAgy(async (start) => {
+    // agy refuses Auto on an account without it: the turn fails, and no empty session is kept.
+    const { entry } = start(access("auto"));
+    const reported: string[] = [];
+    await assert.rejects(run(entry, "hi", undefined, (id) => reported.push(id)), /Auto mode is not available/);
+    assert.deepEqual(reported, []);
+  });
+});
+
+test("the message that starts over a lost session is sent once: a Stop of it does not send it again for the next message", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "gone-session", resumeFallbackPrompt: "FALLBACK SLOW" });
+    const controller = new AbortController();
+    const recovering = run(entry, "first", undefined, undefined, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    controller.abort();
+    await assert.rejects(recovering, /cancelled/);
+    assert.equal((await run(entry, "second")).ok, true);
+    assert.deepEqual((await log()).filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text), ["FALLBACK SLOW", "second"]);
+  });
+});
+
+test("Stop while agy is still starting sends nothing", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" }, participant, { FAKE_SLOW_START: "1" });
+    const controller = new AbortController();
+    const starting = run(entry, "hi", undefined, undefined, controller.signal);
+    setTimeout(() => controller.abort(), 100);
+    await assert.rejects(starting, /cancelled/);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal((await log()).some((message) => message.method === "session/prompt"), false);
+  });
+});
+
+test("a new session whose first message agy never took is not the member's: not reported, and its process is given up", async () => {
+  await withFakeAgy(async (start) => {
+    // A chat turn: the member's instructions are in the message itself (no options.role).
+    const { entry } = start(access("default"));
+    const reported: string[] = [];
+    await assert.rejects(run(entry, "INSTRUCTIONS + FAIL", undefined, (id) => reported.push(id)), /quota exhausted/);
+    assert.equal(reported.length, 0);
+    assert.equal(entry.unusable, true);
+    // One agy took: reported once, and the process goes on.
+    const next = start(access("default")).entry;
+    assert.equal((await run(next, "hi", undefined, (id) => reported.push(id))).ok, true);
+    assert.deepEqual(reported, ["new-session"]);
+    assert.equal(next.unusable, undefined);
+  });
+});
+
+test("a call agy reports failed keeps agy's reason on its row", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const rows: Array<[string | undefined, string | undefined]> = [];
+    await entry.run("read MISSING", undefined, (event) => {
+      if (event.kind === "tool") rows.push([event.activityStatus, event.activityDetail]);
+    }, undefined, undefined, undefined, undefined, undefined, undefined);
+    assert.equal(rows.at(-1)?.[0], "failed");
+    assert.match(rows.at(-1)?.[1] ?? "", /file does not exist/);
+  });
+});

@@ -30,8 +30,10 @@ export function newMessageNonce(): string {
   return randomUUID().replace(/-/g, "").slice(0, 8);
 }
 
-/** With every message of a read-only Antigravity member: agy has no
- *  read-only sandbox of its own for its file tools (geminiExec). */
+/** With every message of a read-only Antigravity member in print mode (on
+ *  a Gemini API key): agy has no read-only sandbox of its own for its file
+ *  tools, and print mode cannot ask (geminiExec). Over ACP the member's
+ *  rights answer agy's prompts instead (cliAgents antigravityAcp). */
 export const ANTIGRAVITY_READ_ONLY_NOTE = "You are read-only: do not create, modify, or delete files, and do not run mutating terminal commands.";
 
 /**
@@ -428,16 +430,24 @@ export function scheduledTaskAccessLines(providerKind: ChatParticipant["kind"], 
     : [];
 }
 
-/** What an Antigravity member is told about its mode in print mode, part
- *  of its access (said once, and again when it changes), as its turns
- *  once said each time (geminiExec). */
-export function antigravityAccessLines(repoPath: string | undefined, agentMode: ChatAgentMode, runPermissions: ChatAgentPermissions): string[] {
+/** An Antigravity member on a Gemini API key runs agy in print mode, which
+ *  cannot ask (cliAgents antigravityRunsOverAcp); every other one runs it
+ *  over ACP, whose prompts reach User as approval cards. */
+export function antigravityPrintMode(participant: Pick<ChatParticipant, "kind" | "hostId">): boolean {
+  return participant.kind === "gemini-cli" && Boolean(participant.hostId);
+}
+
+/** What an Antigravity member is told about its mode, part of its access
+ *  (said once, and again when it changes): in print mode, what agy cannot
+ *  ask about and the read-only rule nothing else holds it to. */
+export function antigravityAccessLines(repoPath: string | undefined, agentMode: ChatAgentMode, runPermissions: ChatAgentPermissions, printMode: boolean): string[] {
   const mode = chatAgentModeForKind("gemini-cli", agentMode);
   const permissions = effectiveChatAgentPermissionsForProvider("gemini-cli", mode, runPermissions);
   const lines: string[] = [];
   if (repoPath && mode !== "auto" && permissions.workspaceWrite) {
     lines.push(`File modifications are limited to the selected repository workspace (${repoPath}). Do not create, modify, move, or delete files outside that workspace.`);
   }
+  if (!printMode) return lines;
   if (runPermissions.cliApprovals === true) {
     // agy's own mode decides; what it would ask about, print mode refuses.
     lines.push("Antigravity runs in its own permission mode and cannot ask User for approval: an edit or command the mode would ask about is refused, so say what you need instead of retrying it.");
@@ -447,9 +457,9 @@ export function antigravityAccessLines(repoPath: string | undefined, agentMode: 
   return lines;
 }
 
-/** An Antigravity member that may not change files: nothing but the words
- *  it is given holds it to that (geminiExec's `--sandbox` covers terminal
- *  commands only). Not in its own mode (`cliApprovals`), where agy decides. */
+/** An Antigravity member that may not change files: in print mode nothing
+ *  but the words it is given and what print mode refuses holds it to that
+ *  (geminiExec). Not in its own mode (`cliApprovals`), where agy decides. */
 export function antigravityReadOnly(agentMode: ChatAgentMode, runPermissions: ChatAgentPermissions): boolean {
   if (runPermissions.cliApprovals === true) return false;
   const mode = chatAgentModeForKind("gemini-cli", agentMode);
@@ -461,10 +471,11 @@ export function chatAssistantPermissionPolicy(
   providerKind: ChatParticipant["kind"],
   agentMode: ChatAgentMode,
   runPermissions: ChatAgentPermissions,
-  canRequestPermissions: boolean
+  canRequestPermissions: boolean,
+  antigravityPrintMode = false
 ): string {
   const permissions = effectiveChatAgentPermissionsForProvider(providerKind, agentMode, runPermissions);
-  const permissionLines = chatPermissionPromptLines({ agentMode, providerKind, permissions, canRequestPermissions });
+  const permissionLines = chatPermissionPromptLines({ agentMode, providerKind, permissions, canRequestPermissions, antigravityPrintMode });
   return [
     "Repository access, file edits, and shell commands are not Chat Assistant's default behavior. For code or repository tasks, first suggest adding a generic participant; if User explicitly asks Chat Assistant to handle the task, User can enable repository, edit, or shell permissions in participant controls.",
     permissionLines.web
@@ -488,12 +499,14 @@ export function participantPermissionPolicy(
   providerKind: ChatParticipant["kind"],
   agentMode: ChatAgentMode,
   runPermissions: ChatAgentPermissions,
-  canRequestPermissions: boolean
+  canRequestPermissions: boolean,
+  antigravityPrintMode = false
 ): string {
   const permissions = effectiveChatAgentPermissionsForProvider(providerKind, agentMode, runPermissions);
-  const permissionLines = chatPermissionPromptLines({ agentMode, providerKind, permissions, canRequestPermissions });
+  const options = { agentMode, providerKind, permissions, canRequestPermissions, antigravityPrintMode };
+  const permissionLines = chatPermissionPromptLines(options);
   return [
-    chatPermissionSummaryLine({ agentMode, providerKind, permissions, canRequestPermissions }),
+    chatPermissionSummaryLine(options),
     repoReadEscalationLine(permissions.repoRead, canRequestPermissions),
     permissionLines.shell,
     permissionLines.workspace,

@@ -71,9 +71,10 @@ export interface ChatAgentPermissions {
    * The member's CLI runs in its own permission mode (the sessions view's
    * access picker, src/shared/chatAccessModes.ts): what the rights above do
    * not already allow, the CLI asks about as it does in its own terminal —
-   * Claude Code and Codex through the app's approval cards; Antigravity's
-   * print mode cannot ask, so agy refuses it. Without it (the classic
-   * controls), the app refuses what is not granted.
+   * Claude Code, Codex, Grok and Antigravity through the app's approval
+   * cards; Antigravity on a Gemini API key runs in print mode, which cannot
+   * ask, so agy refuses it there. Without it (the classic controls), the app
+   * refuses what is not granted.
    */
   cliApprovals?: true;
   /**
