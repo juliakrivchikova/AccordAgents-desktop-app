@@ -45,9 +45,6 @@ export class QuestionMessages {
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "storage">
   ) {}
 
-  /** Answers already sent on as a message, so none is sent twice. */
-  private readonly forwarded = new Set<string>();
-
   /** app_chat_ask_user: raises the card and returns at once. */
   async askUserFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     if (!hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
@@ -190,41 +187,51 @@ export class QuestionMessages {
 
   /**
    * Her answer recorded for a call that ended before it got it (its turn
-   * stopped, its time ran out or its CLI dropped it at that moment): it goes
-   * to the member as a message, as to a question no call waits on. The
-   * caller marked the card detached when it decided so (a call asking it
-   * again is then told the answer comes as a message). Where it cannot go
-   * (the chat archived, the member gone), the chat says so.
+   * stopped, its time ran out, its CLI dropped it, or Codex could not
+   * receive it at that moment): it goes to the member as a message, as to a
+   * question no call waits on. Run inside the caller's run lock and chat
+   * mutation, so finding it, marking the card (a call asking it again then
+   * hears it comes as a message) and writing the message are one save.
+   * Where it cannot go (the chat archived, the member gone) the chat says so.
+   * Returns the turn to run once saved (runAnswerTurn).
    */
+  sendOnMissedAnswer(conversation: Conversation, approvalId: string, runId: string, now: string): AnswerTurn | undefined {
+    const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
+    const set = approval ? chatUserQuestionSet(approval.request) : undefined;
+    if (!approval || !set || !answerTheCallMissed(approval)) return undefined;
+    const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
+    const archived = conversation.metadata.archived === true;
+    if (!requester || archived) {
+      const undelivered = `Your answer did not reach @${approval.requesterHandle}: ${archived ? "the chat was archived" : "it is no longer in this chat"}.`;
+      upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: now, error: undelivered, updatedAt: now });
+      conversation.messages.push(createChatMessage("system", undelivered, undefined, { threadId: "system" }));
+      void this.deps.debugLogs.write("chat.question-message.forwarded", { conversationId: conversation.id, approvalId, sent: false });
+      return undefined;
+    }
+    const sent = { ...approval, questionDetachedAt: now, updatedAt: now };
+    upsertAppToolApproval(conversation, sent);
+    void this.deps.debugLogs.write("chat.question-message.forwarded", { conversationId: conversation.id, approvalId, sent: true });
+    return { requester, answer: this.answerMessage(conversation, sent, set, requester, runId), runId };
+  }
+
+  /** sendOnMissedAnswer in a save of its own (Codex's answer it could not
+   *  receive), then the member's turn. */
   async forwardAnswer(conversationId: string, approvalId: string, progress?: ProgressCallback): Promise<void> {
     const conversation = await this.deps.storage.getConversation(conversationId);
-    if (!conversation || conversation.kind !== "chat" || this.forwarded.has(approvalId)) return;
-    this.forwarded.add(approvalId);
-    const runId = randomUUID();
-    const started = await this.chat.activeRuns.withChatRunLock(conversation.id, () => this.chat.store.withChatMutation(conversation, async () => {
-      const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
-      const set = approval ? chatUserQuestionSet(approval.request) : undefined;
-      if (!approval || !set || approval.status !== "approved" || !approval.questionAnswers) return undefined;
-      const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
+    if (!conversation || conversation.kind !== "chat") return;
+    const turn = await this.chat.activeRuns.withChatRunLock(conversation.id, () => this.chat.store.withChatMutation(conversation, async () => {
       const now = new Date().toISOString();
-      upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: approval.questionDetachedAt ?? now, updatedAt: now });
-      const archived = conversation.metadata.archived === true;
-      const answer = requester && !archived ? this.answerMessage(conversation, approval, set, requester, runId) : undefined;
-      if (!answer) {
-        conversation.messages.push(createChatMessage("system",
-          `Your answer did not reach @${approval.requesterHandle}: ${archived ? "the chat was archived" : "it is no longer in this chat"}.`, undefined, { threadId: "system" }));
-      }
+      const found = this.sendOnMissedAnswer(conversation, approvalId, randomUUID(), now);
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
-      void this.deps.debugLogs.write("chat.question-message.forwarded", { conversationId, approvalId, sent: Boolean(answer) });
-      return answer && requester ? { requester, answer } : undefined;
+      return found;
     })).catch((error) => {
       void this.deps.debugLogs.write("chat.question-message.forward-error", {
         conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
       });
       return undefined;
     });
-    if (started) this.runAnswerTurn(conversation, started.requester, started.answer, runId, progress);
+    if (turn) this.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId, progress);
   }
 
   /** Her answers as the member's next message, in the thread it asked in,
@@ -246,7 +253,7 @@ export class QuestionMessages {
     return answer;
   }
 
-  private runAnswerTurn(conversation: Conversation, requester: ChatParticipant, answer: ChatMessage, runId: string, progress?: ProgressCallback): void {
+  runAnswerTurn(conversation: Conversation, requester: ChatParticipant, answer: ChatMessage, runId: string, progress?: ProgressCallback): void {
     const warnings: string[] = [];
     void this.chat.choiceAnswers.runChoiceResponseFlow(conversation, requester, answer, runId, undefined, progress ?? this.deps.onReviewProgress, warnings)
       .catch((error) => {
@@ -333,6 +340,20 @@ export class QuestionMessages {
     }
     return declined;
   }
+}
+
+/** A member's turn its answer message starts, once saved. */
+export interface AnswerTurn {
+  requester: ChatParticipant;
+  answer: ChatMessage;
+  runId: string;
+}
+
+/** Her answer to a CLI's question, recorded for its call, which ended
+ *  without getting it (not yet sent on as a message: questionDetachedAt). */
+export function answerTheCallMissed(approval: ChatAppToolApproval): boolean {
+  return approval.status === "approved" && !approval.questionDetachedAt && Boolean(approval.questionAnswers) &&
+    approval.toolName !== APP_CHAT_ASK_USER_TOOL && chatUserQuestionSet(approval.request) !== undefined;
 }
 
 /** Her answers, as the member reads them in its next message. */

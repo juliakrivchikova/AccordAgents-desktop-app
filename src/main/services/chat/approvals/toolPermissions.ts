@@ -28,6 +28,7 @@ import type { PreparedToolPermission, ToolPermissionDecision } from "./types";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
+import { answerTheCallMissed, type AnswerTurn } from "./questionMessages";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -494,22 +495,19 @@ export class ToolPermissions {
   private async expirePendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string): Promise<void> {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") return;
-    let missed = false;
-    await this.chat.store.saveChatChange(conversation, () => {
+    const turn = await this.chat.activeRuns.withChatRunLock(conversationId, () => this.chat.store.saveChatChange(conversation, () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       // A call that joined meanwhile (the same tool call asked again) keeps it open.
-      if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
+      if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return undefined;
       const now = new Date().toISOString();
-      missed = answerTheCallMissed(approval);
-      // Marked now: a call asking it again before it is sent hears so.
-      if (missed) upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: now, updatedAt: now });
-      if (approval.status !== "pending") return;
+      if (approval.status !== "pending") return this.chat.questionMessages.sendOnMissedAnswer(conversation, approvalId, randomUUID(), now);
       // A question stays open: her answer goes to the member as a message.
       upsertAppToolApproval(conversation, chatUserQuestionSet(approval.request)
         ? questionLeftOpen(conversation, approval, now)
         : { ...approval, status: "expired", error: reason, updatedAt: now });
-    }).catch(() => undefined);
-    if (missed) await this.chat.questionMessages.forwardAnswer(conversationId, approvalId);
+      return undefined;
+    })).catch(() => undefined);
+    if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
   }
 
   /** Permission cards of this device's members that no call waits on any
@@ -642,19 +640,18 @@ export class ToolPermissions {
     if (!conversation || conversation.kind !== "chat") {
       return;
     }
-    let missed = false;
-    await this.chat.store.withChatMutation(conversation, async () => {
+    let turn: AnswerTurn | undefined;
+    await this.chat.activeRuns.withChatRunLock(conversationId, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
       const now = new Date().toISOString();
-      missed = answerTheCallMissed(approval);
-      if (missed) {
-        // Marked now: a call asking it again before it is sent hears so.
-        upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: now, updatedAt: now });
+      if (approval.status !== "pending") {
+        if (!answerTheCallMissed(approval)) return;
+        turn = this.chat.questionMessages.sendOnMissedAnswer(conversation, approvalId, randomUUID(), now);
         conversation.updatedAt = now;
         await this.chat.store.saveConversation(conversation);
+        return;
       }
-      if (approval.status !== "pending") return;
       // A question its CLI stopped waiting on (Stop, the turn's time limit)
       // stays open: her answer goes to the member as a message (the User,
       // 2026-12-01).
@@ -675,14 +672,7 @@ export class ToolPermissions {
       }));
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
-    });
-    if (missed) await this.chat.questionMessages.forwardAnswer(conversationId, approvalId);
+    }));
+    if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
   }
-}
-
-/** Her answer to a question, recorded for its call, which ended without
- *  getting it (it stopped, timed out or was dropped at that moment): it goes
- *  to the member as a message (QuestionMessages.forwardAnswer). */
-function answerTheCallMissed(approval: ChatAppToolApproval): boolean {
-  return approval.status === "approved" && !approval.questionDetachedAt && Boolean(approval.questionAnswers) && chatUserQuestionSet(approval.request) !== undefined;
 }

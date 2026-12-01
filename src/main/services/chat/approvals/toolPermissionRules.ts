@@ -197,7 +197,7 @@ export function toolPermissionDecisionForApproval(approval: ChatAppToolApproval)
     return {
       approve: false, source: "user",
       // Otherwise closed: the CLI's own rejection, as its Esc.
-      reason: approval.status === "approved" ? QUESTION_ANSWERED_AS_MESSAGE : CLAUDE_REJECT_STOP
+      reason: approval.status === "approved" && !approval.error ? QUESTION_ANSWERED_AS_MESSAGE : CLAUDE_REJECT_STOP
     };
   }
   if (approval.status === "approved" || approval.status === "auto-applied") {
