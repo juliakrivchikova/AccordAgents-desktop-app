@@ -18,7 +18,7 @@ import {
   chatToolPermissionIsScoped, chatToolPermissionScopeSummary, normalizeChatToolPermissionScope
 } from "../../../../shared/toolPermissionScope";
 import {
-  chatAppToolApprovals, isToolPermissionRequest, newAppToolApproval, upsertAppToolApproval, upsertAppToolApprovalPolicy
+  chatAppToolApprovals, isToolPermissionRequest, newAppToolApproval, questionLeftOpen, upsertAppToolApproval, upsertAppToolApprovalPolicy
 } from "./approvalRecords";
 import {
   chatWorkingDirectory, prepareToolPermissionRequest, toolPermissionAllowed, toolPermissionApprovalForOccurrence,
@@ -63,7 +63,7 @@ export class ToolPermissions {
   private readonly toolPermissionWaiters = new Map<string, number>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "approvalDecisions" | "claudeModes" | "host" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "approvalDecisions" | "claudeModes" | "host" | "questionMessages" | "store">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
 
@@ -103,12 +103,22 @@ export class ToolPermissions {
         );
         if (existing) {
           const decision = toolPermissionDecisionForApproval(existing);
-          return {
-            prepared,
-            route: decision ? "terminal-replay" : "pending-replay",
-            approval: existing,
-            decision
-          };
+          if (decision) return { prepared, route: "terminal-replay", approval: existing, decision };
+          // Waited on again from here, before an answer can be routed: one
+          // given now goes into this call, not as a message too.
+          this.noteToolPermissionWaiter(existing.id, 1);
+          if (existing.questionDetachedAt) {
+            // Its question asked again by the same call: waited on again.
+            const { questionDetachedAt: _detached, ...waited } = existing;
+            upsertAppToolApproval(conversation, { ...waited, updatedAt: new Date().toISOString() });
+            try {
+              await this.chat.store.saveConversation(conversation);
+            } catch (error) {
+              this.noteToolPermissionWaiter(existing.id, -1);
+              throw error;
+            }
+          }
+          return { prepared, route: "pending-replay", approval: existing };
         }
 
         // Claude Code asks about its plan and its questions every time: no
@@ -201,9 +211,6 @@ export class ToolPermissions {
     if (!approval) {
       return { behavior: "deny", message: "Tool permission request could not be created." };
     }
-    if (outcome.route !== "created") {
-      this.noteToolPermissionWaiter(approval.id, 1);
-    }
     let decision: ToolPermissionDecision;
     try {
       // A question waits as the CLI waits for one: until it is answered, the
@@ -283,6 +290,7 @@ export class ToolPermissions {
     let decidedApproval: ChatAppToolApproval | undefined;
     let decision: ToolPermissionDecision | undefined;
     let expired = false;
+    let asMessage = false;
     await this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation)
         .find((item) => item.id === request.approvalId);
@@ -297,6 +305,12 @@ export class ToolPermissions {
       // The chat's main session answered (app_chat_answer_approval).
       const by = request.answeredBy;
       const byPrefix = by ? `@${by.handle} (the chat's main session): ` : "";
+      if (!this.toolPermissionWaiters.has(approval.id) && chatUserQuestionSet(approval.request)) {
+        // Its call stopped waiting after her answer was routed here: the
+        // question stays open, and her answer goes as a message.
+        asMessage = true;
+        return;
+      }
       if (!this.toolPermissionWaiters.has(approval.id)) {
         // No call waits on it any more (its CLI stopped waiting, or the app
         // restarted): the card says so instead of taking an answer that
@@ -439,6 +453,7 @@ export class ToolPermissions {
       await this.chat.store.saveConversation(conversation);
     });
 
+    if (asMessage) return this.chat.questionMessages.respond(request, undefined, execution);
     if (expired) {
       throw new Error(TOOL_PERMISSION_ORPHANED);
     }
@@ -483,7 +498,7 @@ export class ToolPermissions {
       const now = new Date().toISOString();
       // A question stays open: her answer goes to the member as a message.
       upsertAppToolApproval(conversation, chatUserQuestionSet(approval.request)
-        ? { ...approval, questionDetachedAt: approval.questionDetachedAt ?? now, updatedAt: now }
+        ? questionLeftOpen(conversation, approval, now)
         : { ...approval, status: "expired", error: reason, updatedAt: now });
     }).catch(() => undefined);
   }
@@ -502,9 +517,9 @@ export class ToolPermissions {
       }
       // A question stays open (answered as a message), once marked so.
       if (chatUserQuestionSet(approval.request)) {
-        if (approval.questionDetachedAt) return approval;
-        changed = true;
-        return { ...approval, questionDetachedAt: now, updatedAt: now };
+        const left = questionLeftOpen(conversation, approval, now);
+        changed ||= left !== approval;
+        return left;
       }
       changed = true;
       return { ...approval, status: "expired" as const, error: TOOL_PERMISSION_ORPHANED, updatedAt: now };
@@ -628,7 +643,7 @@ export class ToolPermissions {
       // stays open: her answer goes to the member as a message (the User,
       // 2026-12-01).
       if (chatUserQuestionSet(approval.request)) {
-        upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: approval.questionDetachedAt ?? now, updatedAt: now });
+        upsertAppToolApproval(conversation, questionLeftOpen(conversation, approval, now));
         conversation.updatedAt = now;
         await this.chat.store.saveConversation(conversation);
         return;

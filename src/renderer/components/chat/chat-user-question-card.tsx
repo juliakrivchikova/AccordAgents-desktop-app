@@ -148,7 +148,7 @@ export function ChatUserQuestionCard(props: {
         <div className="chat-app-tool-approval-panel">
           <h3>{title}</h3>
           {lastRefusal && <div className="chat-app-tool-approval-reason">Your earlier answer was not applied: {appText(lastRefusal.reason)}</div>}
-          {approval.questionDetachedAt && <p className="chat-question-detached">{appText(detachedQuestionNote(approval.requesterHandle))}</p>}
+          {approval.questionDetachedAt && <p className="chat-question-detached">{appText(detachedQuestionNote(approval.requesterHandle, set))}</p>}
           {set.questions.map((question) => (
             <QuestionBlock
               key={question.id}

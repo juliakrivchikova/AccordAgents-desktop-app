@@ -158,15 +158,18 @@ function isUserQuestionSet(value: unknown): value is ChatUserQuestionSet {
  *  question its turn no longer waits on (questionDetachedAt). */
 export function questionAnsweredAsMessage(approval: { toolName?: string; request?: unknown; questionDetachedAt?: string }): boolean {
   if (!chatUserQuestionSet(approval.request)) return false;
-  return approval.toolName === APP_ASK_USER_TOOL_NAME || typeof approval.questionDetachedAt === "string";
+  return approval.toolName === APP_ASK_USER_TOOL || typeof approval.questionDetachedAt === "string";
 }
 
-const APP_ASK_USER_TOOL_NAME = "app_chat_ask_user";
-
-/** What an open question card says when its member's turn is gone. */
-export function detachedQuestionNote(handle: string): string {
-  return `@${handle}'s turn has ended. Your answer goes to it as a message.`;
+/** What an open question card says when its member's call no longer waits
+ *  on it (its turn ended, or its CLI stopped waiting). A secret answer is
+ *  not passed on in a message, and the card says so before she types one. */
+export function detachedQuestionNote(handle: string, set?: ChatUserQuestionSet): string {
+  const note = `@${handle} is no longer waiting on this question. Your answer goes to it as a message.`;
+  return set?.questions.some((question) => question.secret === true) ? `${note} ${SECRET_NOT_PASSED_ON}` : note;
 }
+
+const SECRET_NOT_PASSED_ON = "A secret answer is not passed on.";
 
 /** What the card is called: the CLI's heading, else the only question's
  *  chip, else "Question". */

@@ -12,7 +12,7 @@ import type { CliAgentCodexServerRequest, CliAgentRunner } from "../../cliAgents
 import { CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS } from "../../../../shared/cliAgentRunSettings";
 import { sanitizeWarningText } from "../../../../shared/warnings";
 import {
-  chatAppToolApprovals, codexApprovalSummary, isCodexApprovalRequest, isGuardianDeniedApproval, upsertAppToolApproval
+  chatAppToolApprovals, codexApprovalSummary, isCodexApprovalRequest, isGuardianDeniedApproval, questionLeftOpen, upsertAppToolApproval
 } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
@@ -61,7 +61,7 @@ export class CodexApprovals {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "chatHistory" | "participantRequests" | "pendingReplies" | "runCancel" | "store" | "turnQueue"
+      | "activeRuns" | "chatHistory" | "host" | "participantRequests" | "pendingReplies" | "questionMessages" | "runCancel" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs">
   ) {}
@@ -236,6 +236,10 @@ export class CodexApprovals {
         throw new Error("Codex approval request has already been answered.");
       }
       const resolver = this.codexApprovalResolvers.get(approval.id);
+      // A question its call no longer waits on (it ended, or its time ran
+      // out and Codex is being told so) after her answer was routed here:
+      // it stays open, and her answer goes as a message.
+      if (chatUserQuestionSet(approval.request) && (!resolver || resolver.conversationId !== conversation.id || resolver.submitted)) return undefined;
       if (!resolver || resolver.conversationId !== conversation.id) {
         const now = new Date().toISOString();
         upsertAppToolApproval(conversation, {
@@ -301,6 +305,7 @@ export class CodexApprovals {
       await this.chat.store.saveConversation(conversation);
       return { approval: completed, option, response, resolver, method: approval.request.method, forMessage: Boolean(request.declinedByMessageId) };
     });
+    if (!selected) return (await this.chat.questionMessages.respond(request, progress, execution)) ?? conversation;
     selected.resolver.resolve(selected.response);
     // Codex's Esc on its question interrupts the turn: Cancel does too. A
     // question declined because she wrote to the member is not: her message
@@ -604,8 +609,8 @@ export class CodexApprovals {
       const now = new Date().toISOString();
       // A question stays open when its turn is gone (the User, 2026-12-01):
       // her answer goes to the member as a message. An archived chat closes it.
-      upsertAppToolApproval(conversation, chatUserQuestionSet(approval.request) && conversation.metadata.archived !== true
-        ? { ...approval, questionDetachedAt: approval.questionDetachedAt ?? now, updatedAt: now }
+      upsertAppToolApproval(conversation, chatUserQuestionSet(approval.request)
+        ? questionLeftOpen(conversation, approval, now)
         : { ...approval, status, updatedAt: now, error: reason });
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
@@ -629,10 +634,13 @@ export class CodexApprovals {
         return approval;
       }
       // A question stays open, answered as a message (the User, 2026-12-01).
+      // Another device's member's is that device's to leave open: its Codex
+      // may still wait on it there.
       if (chatUserQuestionSet(approval.request)) {
-        if (approval.questionDetachedAt) return approval;
-        changed = true;
-        return { ...approval, questionDetachedAt: now, updatedAt: now };
+        if (!this.ownsQuestion(conversation, approval)) return approval;
+        const left = questionLeftOpen(conversation, approval, now);
+        changed ||= left !== approval;
+        return left;
       }
       changed = true;
       return {
@@ -650,5 +658,11 @@ export class CodexApprovals {
       pendingAppToolApprovals: nextApprovals
     };
     return true;
+  }
+
+  private ownsQuestion(conversation: Conversation, approval: ChatAppToolApproval): boolean {
+    if (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId) return false;
+    const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
+    return Boolean(requester) && this.chat.host.ownsParticipant(requester!);
   }
 }

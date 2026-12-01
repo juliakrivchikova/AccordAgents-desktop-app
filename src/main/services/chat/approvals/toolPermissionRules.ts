@@ -185,9 +185,17 @@ export function toolPermissionApprovalForOccurrence(
   );
 }
 
+/** What a call asking again a question answered as a message is told. */
+const QUESTION_ANSWERED_AS_MESSAGE = "User answered this question after you stopped waiting on it: her answer comes as your next message.";
+
 export function toolPermissionDecisionForApproval(approval: ChatAppToolApproval): ToolPermissionDecision | undefined {
   const plan = isClaudePlanApprovalRequest(approval.request) ? approval.request.planApproval : undefined;
   const question = chatUserQuestionSet(approval.request);
+  // Settled once no call waited on it: her answer went as a message, so the
+  // same call asking again is told so and never gets it a second time.
+  if (question && approval.questionDetachedAt && approval.status !== "pending") {
+    return { approve: false, source: "user", reason: approval.status === "approved" ? QUESTION_ANSWERED_AS_MESSAGE : CLAUDE_REJECT_STOP };
+  }
   if (approval.status === "approved" || approval.status === "auto-applied") {
     const planMode = plan ? claudePlanApprovalOption(plan, approval.planDecision?.optionId)?.mode : undefined;
     return {

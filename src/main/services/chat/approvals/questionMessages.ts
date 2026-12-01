@@ -10,7 +10,7 @@ import {
   userQuestionAnswersSummary, userQuestionAnswerText, userQuestionSummary
 } from "../../../../shared/userQuestions";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
-import { chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "./approvalRecords";
+import { QUESTION_CLOSED_ON_ARCHIVE, chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
@@ -138,6 +138,9 @@ export class QuestionMessages {
       const byPrefix = by ? `@${by.handle} (the chat's main session): ` : "";
       const decided: ChatAppToolApproval = {
         ...approval,
+        // A CLI's question settled here was settled with no call waiting on
+        // it: its call asking again is told so (toolPermissionDecisionForApproval).
+        ...(approval.toolName !== APP_CHAT_ASK_USER_TOOL ? { questionDetachedAt: approval.questionDetachedAt ?? now } : {}),
         status: answers ? "approved" : "denied",
         ...(answers ? { approvalScope: "once" as const, questionAnswers: keptUserQuestionAnswers(set, answers) } : {}),
         ...(request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
@@ -196,9 +199,13 @@ export class QuestionMessages {
       for (const approval of chatAppToolApprovals(conversation)) {
         if (approval.status !== "pending" || !questionAnsweredAsMessage(approval) ||
           (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId)) continue;
-        upsertAppToolApproval(conversation, { ...approval, status: "cancelled", error: "The chat was archived.", updatedAt: now });
+        upsertAppToolApproval(conversation, { ...approval, status: "cancelled", error: QUESTION_CLOSED_ON_ARCHIVE, updatedAt: now });
       }
-    }).catch(() => undefined);
+    }).catch((error) => {
+      void this.deps.debugLogs.write("chat.question-message.archive-close-error", {
+        conversationId, message: error instanceof Error ? error.message : String(error)
+      });
+    });
   }
 
   /**
@@ -258,9 +265,12 @@ export function userQuestionAnswerMessage(set: ChatUserQuestionSet, answers: Cha
     .filter((question) => answers[question.id])
     .map((question) => `- ${question.question}\n  ${userQuestionAnswerText(answers[question.id])}`);
   const unanswered = set.questions.filter((question) => !answers[question.id]).map((question) => `- ${question.question}`);
+  // A secret answer is never kept in the chat, so it is not passed on.
+  const hidden = Object.values(answers).some((answer) => answer.hidden);
   return [
     `${who} your questions:`,
     ...lines,
-    ...(unanswered.length > 0 ? ["Not answered:", ...unanswered] : [])
+    ...(unanswered.length > 0 ? ["Not answered:", ...unanswered] : []),
+    ...(hidden ? ["A secret answer was given but is not passed on in a message: if you need it, ask User for it again with your own question tool."] : [])
   ].join("\n");
 }

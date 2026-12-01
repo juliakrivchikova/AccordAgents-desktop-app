@@ -1,5 +1,5 @@
 import { CLAUDE_PLAN_KEEP_PLANNING_ID, isClaudePlanApprovalRequest } from "../../../../shared/claudePlanApproval";
-import { chatUserQuestionSet, questionAnsweredAsMessage } from "../../../../shared/userQuestions";
+import { APP_ASK_USER_TOOL, chatUserQuestionSet } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type { HubApprovalCardAnswer } from "../../../../shared/hubCards";
 import type {
@@ -15,7 +15,7 @@ import { isConnectorSignInRequest } from "../../../../shared/connectorSignIn";
 import {
   chatAppToolApprovals, isCodexApprovalRequest, isParticipantRemovalRequest, isParticipantRequestApprovalRequest,
   isRoleParticipantChangeRequest, isScriptChangeRequest, isSelfCompactionRequest, isToolPermissionRequest,
-  permissionApprovalResumeRunId, upsertAppToolApproval
+  permissionApprovalResumeRunId, questionLeftOpen, upsertAppToolApproval
 } from "./approvalRecords";
 import { applyPreparedPermissionChange, formatPermissionChangeGrantList, preparePermissionChange } from "./permissionGrants";
 import type { PreparedPermissionChange } from "./types";
@@ -101,8 +101,9 @@ export class ApprovalDecisions {
     const approvalOwner = chatParticipants(conversation).find(item => item.id === approval.requesterParticipantId);
     if (approvalOwner) this.chat.host.assertOwnsParticipant(approvalOwner);
     // A question answered as a message: the app's own tool's, Antigravity's,
-    // and a CLI's whose call no longer waits (its turn is gone).
-    if (questionAnsweredAsMessage(approval) || (chatUserQuestionSet(approval.request) && !this.questionCallWaits(approval))) {
+    // and a CLI's whose call no longer waits (its turn is gone). One a call
+    // waits on again (the same call asked it again) is answered into it.
+    if (chatUserQuestionSet(approval.request) && (approval.toolName === APP_ASK_USER_TOOL || !this.questionCallWaits(approval))) {
       return this.chat.questionMessages.respond(request, progress, execution);
     }
     if (approval.toolName === APP_TOOL_PERMISSION_TOOL && isToolPermissionRequest(approval.request)) {
@@ -572,13 +573,13 @@ export class ApprovalDecisions {
       // A question stays open when its turn is gone (the User, 2026-12-01):
       // its CLI no longer waits, and her answer goes to the member as a
       // message. Only an archived chat closes it here.
-      if (chatUserQuestionSet(approval.request) && conversation.metadata.archived !== true) {
+      if (chatUserQuestionSet(approval.request)) {
         if (approval.toolName === CODEX_APPROVAL_TOOL_NAME) {
           const resolver = this.chat.codexApprovals.codexApprovalResolvers.get(approval.id);
           resolver?.cleanup();
           resolver?.reject(new Error(reason));
         }
-        return { ...approval, questionDetachedAt: approval.questionDetachedAt ?? now, updatedAt: now };
+        return questionLeftOpen(conversation, approval, now);
       }
       if (approval.toolName === APP_CONNECTOR_SIGN_IN_TOOL) {
         // Closed with the member's turn, not declined by the User.

@@ -321,8 +321,8 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       kind: "permission",
       conversationId,
       title: userQuestionCardTitle(question),
-      // Its member's turn is gone: her answer goes to it as a message.
-      summary: approval.questionDetachedAt ? detachedQuestionNote(approval.requesterHandle) : "",
+      // Its member no longer waits on it: her answer goes to it as a message.
+      summary: approval.questionDetachedAt ? detachedQuestionNote(approval.requesterHandle, question) : "",
       requesterLabel: approval.requesterHandle ? `@${approval.requesterHandle}` : undefined,
       machineName: (approval as { machineName?: string }).machineName,
       options: [],

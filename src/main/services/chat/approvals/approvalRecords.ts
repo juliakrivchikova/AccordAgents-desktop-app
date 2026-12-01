@@ -380,6 +380,17 @@ export function isUserQuestionMessageApproval(approval: Partial<Pick<ChatAppTool
     (approval.request as { kind?: unknown } | undefined)?.kind === "userQuestion" && chatUserQuestionSet(approval.request) !== undefined;
 }
 
+/** A CLI's question card no call waits on any more (its turn ended, its CLI
+ *  stopped waiting, the app restarted): left open, her answer going to the
+ *  member as a message (the User, 2026-12-01). In an archived chat it is
+ *  closed instead, as archiving closes it. */
+export function questionLeftOpen(conversation: Conversation, approval: ChatAppToolApproval, now: string): ChatAppToolApproval {
+  if (conversation.metadata.archived === true) return { ...approval, status: "cancelled", error: QUESTION_CLOSED_ON_ARCHIVE, updatedAt: now };
+  return approval.questionDetachedAt ? approval : { ...approval, questionDetachedAt: now, updatedAt: now };
+}
+
+export const QUESTION_CLOSED_ON_ARCHIVE = "The chat was archived.";
+
 export function isScriptChangeRequest(request: unknown): request is ChatScriptChangeRequest {
   return isChatScriptChangeRequest(request);
 }

@@ -218,7 +218,7 @@ test("a question waits as long as the member's turn may run, not 30 minutes; pas
     .find((item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_w1"), (item) => Boolean(item?.questionDetachedAt));
   assert.equal(card!.status, "pending", "still open");
   const shown = controlCardFromHubCard((await until(() => h.card(card!.id), (item) => (item?.card as { approval?: ChatAppToolApproval })?.approval?.questionDetachedAt !== undefined))!)!;
-  assert.equal(shown.summary, "@taylor's turn has ended. Your answer goes to it as a message.", "the phone says where her answer goes");
+  assert.equal(shown.summary, "@taylor is no longer waiting on this question. Your answer goes to it as a message.", "the phone says where her answer goes");
   const before = h.turns.length;
   await h.phoneAnswers(conversationId, card!.id, { approve: true, questionAnswers: { q1: { selected: ["Blue"] } } });
   const turn = await until(async () => h.turns.slice(before).find((item) => item.participantId === desk.id), Boolean);
@@ -257,4 +257,99 @@ test("a question survives Stop and a restart of the app, and is answered as a me
   await h.desktopChat.setArchived({ conversationId, archived: true } as never);
   const closed = await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => item?.status !== "pending");
   assert.equal(closed!.status, "cancelled");
+});
+
+test("a question its call asks again is answered into that call, never twice; one answered as a message is not given to the call again", async (t) => {
+  const conversationId = "cards-question-rejoin";
+  const h = await linkedDesktop(t, chat(conversationId));
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const actor = toolPermissionActor(desk, conversation, "run-rejoin");
+  const ask = (id: string, abandoned?: AbortSignal) => h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: id }, abandoned);
+
+  // Its CLI stops waiting (the call is dropped): the card stays open.
+  const dropped = new AbortController();
+  const first = ask("toolu_j1", dropped.signal);
+  const card = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_j1");
+  dropped.abort();
+  assert.equal((await first).behavior, "deny");
+  await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => Boolean(item?.questionDetachedAt));
+  // The same call asks again: waited on again, and her answer goes into it.
+  const again = ask("toolu_j1");
+  const waited = await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => item?.status === "pending" && !item.questionDetachedAt);
+  assert.ok(waited, "the card no longer says nothing waits");
+  const before = h.turns.length;
+  await until(() => h.card(card.id), (item) => item?.state === "pending");
+  await h.phoneAnswers(conversationId, card.id, { approve: true, questionAnswers: { q1: { selected: ["Blue"] } } });
+  assert.deepEqual(((await again).updatedInput as { answers?: unknown }).answers, { "Which color do you prefer?": "Blue" });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(h.turns.slice(before).filter((item) => item.participantId === desk.id).length, 0, "not also sent as a message");
+
+  // Answered as a message, then the same call asks again: told so, no answer.
+  const dropped2 = new AbortController();
+  const third = ask("toolu_j2", dropped2.signal);
+  const card2 = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_j2");
+  dropped2.abort();
+  await third;
+  await until(() => approvalOf(h.desktopStorage, conversationId, card2.id), (item) => Boolean(item?.questionDetachedAt));
+  await until(() => h.card(card2.id), (item) => (item?.card as { approval?: ChatAppToolApproval })?.approval?.questionDetachedAt !== undefined);
+  await h.phoneAnswers(conversationId, card2.id, { approve: true, questionAnswers: { q1: { selected: ["Red"] } } });
+  await until(() => approvalOf(h.desktopStorage, conversationId, card2.id), (item) => item?.status === "approved");
+  assert.deepEqual(await ask("toolu_j2"), {
+    behavior: "deny", message: "User answered this question after you stopped waiting on it: her answer comes as your next message."
+  });
+});
+
+test("an answer whose call stopped waiting while it was routed goes as a message; another device's question and an archived chat's are not left open here", async (t) => {
+  const conversationId = "cards-question-race";
+  const h = await linkedDesktop(t, chat(conversationId, { participants: [desk, CODEX] } as never));
+  const parts = chatParts(h.desktopChat);
+  parts.codexApprovals.setCodexApprovalWaitMsForTests(10_000);
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+
+  // Claude Code: the router saw a waiting call, which is gone by the time
+  // the answer is applied.
+  const call = h.desktopChat.requestToolPermissionFromTool(toolPermissionActor(desk, conversation, "run-race"), { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_r1" });
+  const card = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_r1");
+  const waiters = (parts.toolPermissions as unknown as { toolPermissionWaiters: Map<string, number> }).toolPermissionWaiters;
+  waiters.delete(card.id);
+  const before = h.turns.length;
+  await parts.toolPermissions.respondToToolPermissionApproval({ conversationId, approvalId: card.id, approve: true, questionAnswers: { q1: { selected: ["Red"] } } } as never);
+  const answered = await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => item?.status === "approved");
+  assert.equal(typeof answered!.questionDetachedAt, "string", "settled with no call waiting");
+  const turn = await until(async () => h.turns.slice(before).find((item) => item.participantId === desk.id), Boolean);
+  const message = (await h.desktopStorage.getConversation(conversationId))!.messages.find((item) => item.id === turn!.triggerId)!;
+  assert.equal(message.content, "User answered your questions:\n- Which color do you prefer?\n  Red");
+  parts.toolPermissions.resolveToolPermissionApproval(card.id, { approve: false, source: "abort", reason: "test over" });
+  await call;
+
+  // Codex: its call is gone (its time ran out, say) when her answer comes.
+  const codexAsk = parts.codexApprovals.requestCodexApprovalFromCli((await h.desktopStorage.getConversation(conversationId))!, CODEX, session(CODEX), "run-codex-race",
+    `${conversationId}-start`, { id: 501, method: "item/tool/requestUserInput", params: CODEX_PARAMS, signal: new AbortController().signal, responseDelivered: Promise.resolve({ turnActive: true }) } as never);
+  void codexAsk.catch(() => undefined);
+  const codexCard = await pendingCard(h, conversationId, (item) => (item.request as { requestId?: unknown }).requestId === 501);
+  parts.codexApprovals.codexApprovalResolvers.get(codexCard.id)!.submitted = true;
+  const beforeCodex = h.turns.length;
+  await parts.codexApprovals.respondToCodexApproval((await h.desktopStorage.getConversation(conversationId))!,
+    { conversationId, approvalId: codexCard.id, approve: true, questionAnswers: { db: { selected: ["SQLite"] }, token: { selected: [], other: "s3cret" } } } as never);
+  const codexTurn = await until(async () => h.turns.slice(beforeCodex).find((item) => item.participantId === CODEX.id), Boolean);
+  const codexMessage = (await h.desktopStorage.getConversation(conversationId))!.messages.find((item) => item.id === codexTurn!.triggerId)!;
+  assert.doesNotMatch(codexMessage.content, /s3cret/, "a secret is never kept in the chat");
+  assert.match(codexMessage.content, /A secret answer was given but is not passed on in a message/, "the member is told it was not passed on");
+  parts.codexApprovals.codexApprovalResolvers.get(codexCard.id)?.cleanup();
+
+  // Another machine's member's question, and any question of an archived
+  // chat, at a restart.
+  const current = (await h.desktopStorage.getConversation(conversationId))!;
+  const base = (await approvalOf(h.desktopStorage, conversationId, codexCard.id))!;
+  const elsewhere = { ...base, id: "elsewhere-question", status: "pending" as const, questionAnswers: undefined, questionDetachedAt: undefined, homeMachineId: "machine-far" };
+  current.metadata = { ...current.metadata, pendingAppToolApprovals: [...(current.metadata.pendingAppToolApprovals as ChatAppToolApproval[]), elsewhere] };
+  parts.codexApprovals.expireOrphanedCodexApprovals(current);
+  const far = (current.metadata.pendingAppToolApprovals as ChatAppToolApproval[]).find((item) => item.id === "elsewhere-question")!;
+  assert.equal(far.questionDetachedAt, undefined, "its own device says when it is left open");
+  const claudeOrphan = { ...answered!, id: "archived-question", status: "pending" as const, questionDetachedAt: undefined, questionAnswers: undefined };
+  current.metadata = { ...current.metadata, archived: true, pendingAppToolApprovals: [...(current.metadata.pendingAppToolApprovals as ChatAppToolApproval[]), claudeOrphan] };
+  assert.equal(parts.toolPermissions.expireOrphanedToolPermissions(current), true);
+  const archivedCard = (current.metadata.pendingAppToolApprovals as ChatAppToolApproval[]).find((item) => item.id === "archived-question")!;
+  assert.equal(archivedCard.status, "cancelled");
+  assert.equal(archivedCard.error, "The chat was archived.");
 });

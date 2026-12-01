@@ -5,7 +5,7 @@ import { memberApprovalAnswer, memberApprovalChoices, memberApprovalDeclineChoic
 import { controlCardFromApproval, controlCardFromHubCard } from "./mobileControlCards";
 import type { ChatAppToolApproval, ChatUserQuestionSet } from "./types";
 import {
-  chatUserQuestionSet, claudeAnsweredToolInput, claudeUserQuestionFromToolInput, codexUserInputResponse, codexUserQuestionFromParams,
+  chatUserQuestionSet, claudeAnsweredToolInput, detachedQuestionNote, questionAnsweredAsMessage, claudeUserQuestionFromToolInput, codexUserInputResponse, codexUserQuestionFromParams,
   grokAskUserQuestionResponse, grokUserQuestionFromParams, keptUserQuestionAnswers, memberQuestionWay, normalizeUserQuestionAnswers, ownQuestionToolName, questionToolInstruction,
   userQuestionAnswersSummary, userQuestionCardTitle, userQuestionSummary
 } from "./userQuestions";
@@ -188,4 +188,15 @@ test("an option's label goes back exactly as the CLI gave it; a note alone is no
   assert.equal(isHubApprovalCardAnswer({ approve: true, questionAnswers: { q1: { selected: [], other: "x".repeat(20_001) } } }), false, "her words are bounded");
   assert.equal(isHubApprovalCardAnswer({ approve: true, questionAnswers: { q1: { selected: Array.from({ length: 33 }, (_, index) => `o${index}`) } } }), false);
   assert.equal(isHubApprovalCardAnswer({ approve: true, questionAnswers: { q1: { selected: ["A"], note: "fine" } } }), true);
+});
+
+test("an open question no call waits on says where her answer goes, and that a secret one is not passed on", () => {
+  const plain: ChatUserQuestionSet = { questions: [{ id: "q1", question: "Which?", options: [{ label: "A" }], multiSelect: false, allowsOther: true }] };
+  const secret: ChatUserQuestionSet = { questions: [...plain.questions, { id: "q2", question: "Token?", options: [], multiSelect: false, allowsOther: true, secret: true }] };
+  assert.equal(detachedQuestionNote("drew", plain), "@drew is no longer waiting on this question. Your answer goes to it as a message.");
+  assert.equal(detachedQuestionNote("drew", secret), "@drew is no longer waiting on this question. Your answer goes to it as a message. A secret answer is not passed on.");
+  const request = { kind: "userQuestion", via: "app", userQuestion: plain };
+  assert.equal(questionAnsweredAsMessage({ toolName: "app_chat_ask_user", request }), true);
+  assert.equal(questionAnsweredAsMessage({ toolName: "app_tool_permission", request }), false);
+  assert.equal(questionAnsweredAsMessage({ toolName: "app_tool_permission", request, questionDetachedAt: "2026-12-01T00:00:00.000Z" }), true);
 });
