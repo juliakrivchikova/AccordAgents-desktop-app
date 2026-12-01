@@ -39,9 +39,13 @@ const CODEX_MAIN = { ...MAIN, kind: "codex-cli" };
 /** The same member in a chat made before the main session (it had another
  *  role there): such a chat has the classic view only. */
 const OLD_MAIN = { ...CODEX_MAIN, roleConfigId: "administrator" };
-/** Messages copied into that chat, their ids (and what they answer) marked apart. */
+/** Messages copied into that chat, their ids, what they answer and their
+ *  runs marked apart: a run id is one message's (turn-<message>-<member>),
+ *  never shared by two chats, and the phone relies on that (with one run id
+ *  in both chats the live words of the first never showed). */
 const classicCopy = (list) => list.map((message) => ({ ...message, id: `c-${message.id}`,
-  metadata: { ...message.metadata, ...(message.metadata?.sourceMessageId ? { sourceMessageId: `c-${message.metadata.sourceMessageId}` } : {}) } }));
+  metadata: { ...message.metadata, ...(message.metadata?.sourceMessageId ? { sourceMessageId: `c-${message.metadata.sourceMessageId}` } : {}),
+    ...(message.metadata?.runId ? { runId: `c-${message.metadata.runId}` } : {}) } }));
 /** Back to the chat list, then into another chat. */
 async function showChat(app, conversationId) {
   await app.evaluate(`document.getElementById("back-to-chats").click()`);
@@ -177,7 +181,7 @@ test("a running reply on the phone: Working for, one shimmering live line naming
   await app.waitFor(`${stepRows(row("r1"))} === 0`, "a tap folds it again");
 
   // --- a chat in the classic view: the same live line in place of Thinking --
-  await hub.progress("conv-work-classic", "run-main", "", { participantLabel: "@main", agentProgress: { activity: "Running npm run build", activityEvents: MORE } });
+  await hub.progress("conv-work-classic", "c-run-main", "", { participantLabel: "@main", agentProgress: { activity: "Running npm run build", activityEvents: MORE } });
   await showChat(app, "conv-work-classic");
   await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length === 0 && Boolean(${row("c-r1")}?.querySelector(".live-step"))`, "the classic timeline's live line");
   const classic = await app.evaluate(`(() => { const node = ${row("c-r1")};
@@ -203,10 +207,10 @@ test("a running reply on the phone: Working for, one shimmering live line naming
   assert.equal(await app.evaluate(`${row("c-r1")}.querySelector(".live-step")?.textContent`), "Running npm run build");
   // Only a notice about the run so far: Thinking, and the notice once.
   const STALLED = "@main has produced no provider output for 5 minutes.";
-  await hub.progress("conv-work-classic", "run-main", "", { participantLabel: "@main", agentProgress: { activity: STALLED, activityEvents: [step(30, "status", STALLED)] } });
+  await hub.progress("conv-work-classic", "c-run-main", "", { participantLabel: "@main", agentProgress: { activity: STALLED, activityEvents: [step(30, "status", STALLED)] } });
   await app.waitFor(`!${row("c-r1")}.querySelector(".live-step") && Boolean(${row("c-r1")}.querySelector(".thinking-label"))`, "Thinking with only a notice");
   assert.equal(await app.evaluate(`${row("c-r1")}.innerText.split(${JSON.stringify(STALLED)}).length - 1`), 1, "the notice once, as its row");
-  await hub.progress("conv-work-classic", "run-main", "", { participantLabel: "@main", agentProgress: { activity: "Running npm run build", activityEvents: MORE } });
+  await hub.progress("conv-work-classic", "c-run-main", "", { participantLabel: "@main", agentProgress: { activity: "Running npm run build", activityEvents: MORE } });
   await app.waitFor(`Boolean(${row("c-r1")}.querySelector(".live-step"))`, "the steps again");
   await showChat(app, "conv-work");
   await app.waitFor(`Boolean(${row("r1")}?.querySelector(".sessions-working")) && document.querySelectorAll("#message-list .message-row.is-sessions").length > 0`, "the sessions chat again");
@@ -324,7 +328,7 @@ test("a running reply's words and steps on the phone in the order they came, in 
 
   // A chat in the classic view draws the same order (nothing opened there).
   await hub.updateMessages("conv-order-classic", classicCopy([running({ metadata: { interimPosts: [post] } })]));
-  await hub.progress("conv-order-classic", "run-main", TEXT, { participantLabel: "@main", agentProgress: { activityEvents: TURN } });
+  await hub.progress("conv-order-classic", "c-run-main", TEXT, { participantLabel: "@main", agentProgress: { activityEvents: TURN } });
   await showChat(app, "conv-order-classic");
   await app.waitFor(`document.querySelectorAll("#message-list .message-row.is-sessions").length === 0 && Boolean(${row("c-r1")}?.querySelector(".message-content .live-step"))`, "the classic timeline");
   assert.deepEqual(await app.evaluate(orderOf(row("c-r1"))),
@@ -340,7 +344,7 @@ test("a running reply's words and steps on the phone in the order they came, in 
     for (let k = 0; k < 3; k += 1) many.push(at0(100 + index * 3 + k, "command", "Running command", `command ${index}.${k}`, words.length));
     words += `Paragraph ${index}.\n\n`;
   }
-  await hub.progress("conv-order-classic", "run-main", words, { participantLabel: "@main", agentProgress: { activityEvents: many } });
+  await hub.progress("conv-order-classic", "c-run-main", words, { participantLabel: "@main", agentProgress: { activityEvents: many } });
   await app.waitFor(`${row("c-r1")}.innerText.includes("Paragraph 19.")`, "the long reply");
   assert.deepEqual(await app.evaluate(`(() => { const runs = [...${row("c-r1")}.querySelectorAll(".live-steps-run")];
     return [runs.length, runs[0].textContent, runs[0].querySelector("button") === null, runs.at(-1).querySelector("button") !== null]; })()`),
