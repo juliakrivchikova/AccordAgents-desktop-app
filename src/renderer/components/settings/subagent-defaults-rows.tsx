@@ -1,36 +1,51 @@
-// Settings → General → Agents (the User, 2026-11-26): each CLI's model and
-// effort for the agents a chat gives tasks to. A chat's Agents list is every
-// ready CLI on these values; a chat changes them for itself in its side panel
-// (src/shared/subagentProviders.ts). The pickers and their words are New
-// chats' (new-chat-defaults-rows.tsx): "the CLI's own" is named as the CLI
-// runs it by default. The words name no main session.
-import { Fragment } from "react";
+// Settings → General → Agents: each CLI's default model, effort and permission
+// mode for new chats and delegated tasks (src/shared/subagentProviders.ts).
+// A chat can still override its agents' model and effort in its side panel.
+import { Fragment, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { AgentHealth, ChatProviderKind, ProviderSettings, SubagentDefaultUpdate, SubagentProviderEntry } from "../../../shared/types";
 import { CLI_PROVIDER_DISPLAY_ORDER, cliProviderMetadata, readinessForProvider } from "../../../shared/cliReadiness";
+import {
+  chatAccessMenuOptions,
+  chatAccessModeSet,
+  codexModesUnavailableReason,
+  FULL_ACCESS_CONFIRMATION,
+  startChatAccessOption,
+  type ChatAccessOption
+} from "../../../shared/chatAccessModes";
+import { savedModelId } from "../../../shared/geminiModels";
 import { AppSelect } from "../primitives";
 import { ChatProviderMark } from "../chat/chat-member-mark";
 import { chipModelLabel, memberDefaultModelName, useMemberModelCatalog } from "../chat/chat-member-model-name";
 import { defaultModelOf, effortOptions, explicitModels } from "../chat/chat-model-access-picker";
-import { useCliStartDefaults, useMachineList } from "../chat/use-cli-start-defaults";
+import { machineOf, useCliStartDefaults, useMachineList } from "../chat/use-cli-start-defaults";
 
 /** New chats' select, filling its column so every CLI's pickers line up. */
 const SELECT_CLASS_NAME = "assistant-provider-select min-h-7 w-full border-ui-border bg-ui-bg text-ui-13";
+const MODE_SELECT_CLASS_NAME = `${SELECT_CLASS_NAME} gen-subagent-mode-select`;
 
 /** The select's value for "the CLI's own" (a select has no empty value). */
 const CLI_OWN = "__cli-own__";
 
 export const SUBAGENT_DEFAULTS_DESCRIPTION =
-  "The model and effort of the agents a chat gives tasks to. A chat can change them for itself in its side panel.";
+  "Model and effort for each CLI in new chats and delegated tasks, and the default permission mode for new chats. A chat can change its agents' model and effort in its side panel.";
 
 export function SubagentDefaultsRows(props: {
   providers: ProviderSettings[];
   agents: AgentHealth[];
   subagentDefaults?: SubagentProviderEntry[];
+  homeMachineId?: string;
   setSubagentDefault: (update: SubagentDefaultUpdate) => Promise<void>;
 }): JSX.Element {
   const machines = useMachineList();
+  const [confirming, setConfirming] = useState<{ kind: ChatProviderKind; option: ChatAccessOption }>();
+  const resolvedMachineId = props.homeMachineId && machines.machines.some((machine) => machine.id === props.homeMachineId)
+    ? props.homeMachineId
+    : undefined;
   return (
     <>
       {CLI_PROVIDER_DISPLAY_ORDER.map((kind, index) => (
@@ -42,10 +57,44 @@ export function SubagentDefaultsRows(props: {
             ready={readinessForProvider(kind, props.agents, props.providers) === "ready"}
             entry={props.subagentDefaults?.find((item) => item.kind === kind)}
             machines={machines}
+            homeMachineId={resolvedMachineId}
             setSubagentDefault={props.setSubagentDefault}
+            onConfirmFullAccess={(option) => setConfirming({ kind, option })}
           />
         </Fragment>
       ))}
+      <Dialog open={Boolean(confirming)} onOpenChange={(open) => { if (!open) setConfirming(undefined); }}>
+        <DialogContent className="settings-delete-dialog" showCloseButton={false} data-testid="new-chat-full-access-confirm">
+          <DialogHeader>
+            <DialogTitle>{FULL_ACCESS_CONFIRMATION.title}</DialogTitle>
+            <DialogDescription>{FULL_ACCESS_CONFIRMATION.body}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setConfirming(undefined)}
+              data-testid="new-chat-full-access-cancel"
+            >
+              {FULL_ACCESS_CONFIRMATION.cancel.label}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              autoFocus
+              data-testid="new-chat-full-access-yes"
+              onClick={() => {
+                const pending = confirming;
+                setConfirming(undefined);
+                if (pending) void props.setSubagentDefault({ kind: pending.kind, access: pending.option.id });
+              }}
+            >
+              {FULL_ACCESS_CONFIRMATION.confirm.label}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -55,14 +104,16 @@ function SubagentDefaultRow(props: {
   ready: boolean;
   entry?: SubagentProviderEntry;
   machines: MachineListResult;
+  homeMachineId?: string;
   setSubagentDefault: (update: SubagentDefaultUpdate) => Promise<void>;
+  onConfirmFullAccess: (option: ChatAccessOption) => void;
 }): JSX.Element {
   const { kind, entry } = props;
   const label = cliProviderMetadata(kind).label;
   const { catalog } = useMemberModelCatalog({ kind }, props.ready);
-  // What the User's own config starts the CLI on here: "the CLI's own".
-  const start = useCliStartDefaults(props.ready ? { kind } : undefined, props.machines);
-  const model = entry?.model;
+  // What the User's own config starts the CLI on where a new chat runs.
+  const start = useCliStartDefaults(props.ready ? { kind, homeMachineId: props.homeMachineId } : undefined, props.machines);
+  const model = savedModelId(kind, entry?.model);
   const defaultModel = defaultModelOf(catalog, start?.model);
   const models = explicitModels(catalog, defaultModel);
   const unlisted = model && !models.some((item) => item.id === model) ? model : undefined;
@@ -80,11 +131,25 @@ function SubagentDefaultRow(props: {
     // A saved effort the model no longer lists is still shown, not hidden behind Default.
     ...(effort && !efforts.some((item) => item.id === effort) ? [{ value: effort, label: effort }] : [])
   ];
+  const savedAccess = entry?.access ? startChatAccessOption(kind, entry.access) : undefined;
+  const nativeAccess = startChatAccessOption(kind, start?.access);
+  const access = savedAccess ?? nativeAccess;
+  const modesReason = codexModesUnavailableReason({ kind, homeMachineId: props.homeMachineId }, machineOf(props.machines, props.homeMachineId));
+  const defaultAccessLabel = nativeAccess.label.toLowerCase() === "default" ? "CLI default" : `Default (${nativeAccess.label})`;
+  const accessSelectOptions = [
+    { value: CLI_OWN, label: defaultAccessLabel },
+    ...chatAccessMenuOptions(kind, access).map((option) => ({
+      value: option.id,
+      label: option.label,
+      disabled: option.agentMode === "full-access" && option.id !== savedAccess?.id && Boolean(modesReason)
+    }))
+  ];
   return (
     <div className="gen-row gen-subagent-row" data-testid="subagent-default-row" data-provider-kind={kind}>
       <ChatProviderMark member={{ kind }} className="is-mini" />
       <div className="gen-row-text">
         <div className="gen-row-title">{label}</div>
+        {modesReason && <div className="gen-row-desc">{modesReason}</div>}
       </div>
       <div className="gen-subagent-controls">
         <AppSelect
@@ -105,7 +170,7 @@ function SubagentDefaultRow(props: {
             void props.setSubagentDefault({ kind, model: next ?? null, ...(dropEffort ? { reasoningEffort: null } : {}) });
           }}
         />
-        {/* Antigravity runs its model's own effort: no choice to make. */}
+        {/* Antigravity runs its model's own effort: column 2 stays empty so Mode lines up. */}
         {efforts.length > 0 && (
           <AppSelect
             value={effort ?? CLI_OWN}
@@ -121,6 +186,25 @@ function SubagentDefaultRow(props: {
             }}
           />
         )}
+        <AppSelect
+          value={savedAccess?.id ?? CLI_OWN}
+          options={accessSelectOptions}
+          placeholder="Choose mode"
+          ariaLabel={`${label} ${chatAccessModeSet(kind).title.toLowerCase()}`}
+          testId="subagent-default-mode"
+          size="sm"
+          className={MODE_SELECT_CLASS_NAME}
+          onValueChange={(value) => {
+            if (value === CLI_OWN) {
+              if (savedAccess) void props.setSubagentDefault({ kind, access: null });
+              return;
+            }
+            const option = chatAccessMenuOptions(kind, access).find((item) => item.id === value);
+            if (!option || option.id === savedAccess?.id) return;
+            if (option.agentMode === "full-access") props.onConfirmFullAccess(option);
+            else void props.setSubagentDefault({ kind, access: option.id });
+          }}
+        />
       </div>
     </div>
   );

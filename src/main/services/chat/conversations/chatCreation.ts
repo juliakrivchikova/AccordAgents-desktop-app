@@ -13,6 +13,7 @@ import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort
 import { newChatMemberPermissions, chatAgentModeForKind } from "../../../../shared/agentPermissions";
 import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
 import { normalizeAutoChatTitle } from "../../../../shared/chatTitles";
+import { isChatProviderKind } from "../../../../shared/chatProviders";
 import { NO_READY_CLI_MESSAGE, readyProviderKinds, resolveAssistantProviderKind } from "../../../../shared/cliReadiness";
 import { CHAT_ADMINISTRATOR_ROLE_ID, HANDLE_PATTERN } from "../constants";
 import {
@@ -59,7 +60,15 @@ export class ChatCreation {
     let conversation: Conversation | undefined;
     let stage = "initializing";
     try {
-      const agents = await this.chat.agentEnvironment.detectAgentsForReadiness("submit");
+      const requestedKinds = request.participants
+        .map((item) => item.kind)
+        .filter((kind): kind is ChatProviderKind => isChatProviderKind(kind));
+      // When the caller already chose the member(s), check only those CLIs so
+      // starting a chat does not wait on an unrelated slower CLI probe.
+      const agents = await this.chat.agentEnvironment.detectAgentsForReadiness(
+        "submit",
+        requestedKinds.length > 0 ? requestedKinds : undefined
+      );
       signal?.throwIfAborted();
       await this.deps.settings.ensureAssistantProviderDefault(agents);
       const settings = await this.deps.settings.ensureGenericChatParticipantSeeds(agents);
@@ -263,7 +272,12 @@ export class ChatCreation {
     if (options.newChatDefaults) {
       const machineIds = await Promise.resolve().then(() => this.deps.settings.listMachines())
         .then((machines) => machines.map((machine) => machine.id), () => undefined);
-      const start = newChatMainSessionStart(settings.newChatDefaults, { kind, hostId: requested?.hostId?.trim() || undefined }, machineIds);
+      const start = newChatMainSessionStart(
+        settings.newChatDefaults,
+        { kind, hostId: requested?.hostId?.trim() || undefined },
+        machineIds,
+        settings.subagentDefaults
+      );
       if (!requested) {
         if (start.access) ({ agentMode, permissions } = applyChatAccessOptionById(kind, start.access, permissions));
         started = {

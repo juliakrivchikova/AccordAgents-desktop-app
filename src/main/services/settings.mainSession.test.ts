@@ -113,6 +113,19 @@ test("Settings → General → Agents: each CLI's model and effort, kept across 
     assert.equal((reread as unknown as { subagentProvidersByProject?: unknown }).subagentProvidersByProject, undefined, "not read");
     await make().setSubagentDefault({ kind: "claude-code", model: "sonnet" });
     assert.deepEqual(JSON.parse(await readFile(file, "utf8")).subagentProvidersByProject, oldLists, "kept in the file through a save");
+
+    // Resetting a migrated model does not restore a discarded legacy effort.
+    await writeFile(file, JSON.stringify({
+      ...JSON.parse(await readFile(file, "utf8")),
+      newChatDefaults: { kind: "claude-code", model: "opus", reasoningEffort: "high", access: "plan", compactWithoutAsking: true },
+      subagentDefaults: [{ kind: "claude-code", model: "haiku" }]
+    }));
+    const migrated = await make().getPublicSettings();
+    assert.deepEqual(migrated.subagentDefaults, [{ kind: "claude-code", model: "haiku", access: "plan" }]);
+    const resetModel = await make().setSubagentDefault({ kind: "claude-code", model: null });
+    assert.deepEqual(resetModel.subagentDefaults, [{ kind: "claude-code", access: "plan" }]);
+    assert.equal(resetModel.newChatDefaults?.reasoningEffort, undefined);
+    assert.deepEqual((await make().getPublicSettings()).subagentDefaults, [{ kind: "claude-code", access: "plan" }]);
   });
 });
 

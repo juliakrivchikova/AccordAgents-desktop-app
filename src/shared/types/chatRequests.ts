@@ -133,6 +133,9 @@ export interface DismissConversationWarningsRequest {
 export interface SendChatMessageRequest {
   conversationId: string;
   runId?: string;
+  /** Client-generated UUID for optimistic rendering: the backend reuses it
+   *  when valid and unused so the optimistic bubble reconciles without flicker. */
+  messageId?: string;
   mobileEventId?: string;
   content: string;
   skillMentions?: ChatSkillMention[];

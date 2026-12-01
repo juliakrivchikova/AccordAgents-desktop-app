@@ -194,12 +194,11 @@ export function warmAgentContextKey(
   // Scheduled tasks without a card is the app's own right: no process
   // starts anew for it.
   const { scheduleWithoutAsking: _appRight, ...permissions } = normalizeChatAgentPermissions(runPermissions);
-  // In Claude Code's own modes the process is the same in every mode (only
-  // --permission-mode differs, cliAgents claudeToolConfig): a new mode
-  // (Manual and Accept edits differ only in the file-edit right) is set in
-  // the live process, as Shift+Tab sets it in the CLI, instead of starting
-  // a new one, which would lose its background work.
-  const modeInProcess = participantKind === "claude-code" && permissions.cliApprovals === true;
+  // In Claude Code's and Antigravity ACP's own modes, the process launches the
+  // same across modes (Manual/Default vs Accept edits differ only in the
+  // file-edit right) and switches modes live in the running process
+  // (set_permission_mode / session/set_mode) instead of restarting it.
+  const modeInProcess = (participantKind === "claude-code" || participantKind === "gemini-cli") && permissions.cliApprovals === true;
   const { workspaceWrite: _modeRight, ...permissionsBesideMode } = permissions;
   return JSON.stringify({
     conversationId: conversation.id,

@@ -11,7 +11,9 @@ export function appSkillsSourceRoot(): string {
 }
 
 export async function detectAgentsWithAppSkills(desktopApp: DesktopApp, request?: AgentDetectionRequest): Promise<AgentHealth[]> {
-  const agents = await desktopApp.cliAgentRunner.detectAgents(request);
+  const agents = request?.kinds && request.kinds.length > 0
+    ? await desktopApp.cliAgentRunner.detectAgentKinds(request.kinds, request)
+    : await desktopApp.cliAgentRunner.detectAgents(request);
   if (request?.trigger === "focus" || request?.trigger === "submit") {
     const cached = agents.map((agent) => ({
       ...agent,

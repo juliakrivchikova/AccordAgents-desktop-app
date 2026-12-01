@@ -84,6 +84,52 @@ test("a new chat's main session starts with the choices for its own CLI, on a ma
   assert.equal(newChatCompactionPermission(undefined), "allow");
 });
 
+test("per-CLI defaults supply model, effort and mode for any CLI chosen on New chat, and override legacy single-provider defaults", () => {
+  const legacy = { kind: "claude-code", model: "opus", reasoningEffort: "high", access: "plan", compactWithoutAsking: true };
+  const cliDefaults = [
+    { kind: "gemini-cli" as const, model: "gemini-4-neon-high", access: "auto" },
+    { kind: "codex-cli" as const, model: "gpt-6.2-astra", reasoningEffort: "xhigh" as const, access: "auto-review" },
+    { kind: "claude-code" as const, access: "acceptEdits" }
+  ];
+  assert.deepEqual(newChatMainSessionStart(legacy, { kind: "gemini-cli" }, undefined, cliDefaults),
+    { model: "gemini-4-neon-high", access: "auto", requestCompaction: "allow" });
+  assert.deepEqual(newChatMainSessionStart(legacy, { kind: "codex-cli" }, undefined, cliDefaults),
+    { model: "gpt-6.2-astra", reasoningEffort: "xhigh", access: "auto-review", requestCompaction: "allow" });
+  assert.deepEqual(newChatMainSessionStart(legacy, { kind: "claude-code" }, undefined, cliDefaults),
+    { model: "opus", reasoningEffort: "high", access: "acceptEdits", requestCompaction: "allow" });
+  // Added providers never inherit first-party CLI model/effort/mode defaults.
+  assert.deepEqual(newChatMainSessionStart(legacy, { kind: "gemini-cli", hostId: "key-1" }, undefined, cliDefaults),
+    { requestCompaction: "allow" });
+  // Matching model preserves legacy effort when the per-CLI entry omits effort; a different model drops it.
+  assert.deepEqual(
+    newChatMainSessionStart(legacy, { kind: "claude-code" }, undefined, [{ kind: "claude-code", model: "opus" }]),
+    { model: "opus", reasoningEffort: "high", access: "plan", requestCompaction: "allow" }
+  );
+  assert.deepEqual(
+    newChatMainSessionStart(legacy, { kind: "claude-code" }, undefined, [{ kind: "claude-code", model: "haiku" }]),
+    { model: "haiku", access: "plan", requestCompaction: "allow" }
+  );
+});
+
+test("phone provider switch picks up per-CLI Settings defaults (model, effort, mode) even with an empty catalog", () => {
+  const lead = {
+    id: "main-session", handle: "main", roleConfigId: "main-session", kind: "codex-cli", model: "gpt-6.2-astra", reasoningEffort: "high", homeMachineId: "m-1",
+    agentMode: "auto", permissions: { repoRead: true, workspaceWrite: false, webAccess: false, requestParticipants: "allow", requestCompaction: "allow", shell: { enabled: false, rules: [] }, cliApprovals: true }
+  } as ChatParticipant;
+  const claudeOffer = {
+    kind: "claude-code" as const,
+    label: "Claude Code",
+    defaultModelLabel: "Claude Code",
+    models: [],
+    efforts: [],
+    defaults: { model: "sonnet", reasoningEffort: "high" as const, access: "plan" }
+  };
+  assert.deepEqual(newChatLeadStart(lead, claudeOffer), { model: "sonnet", reasoningEffort: "high", access: "plan", homeMachineId: "m-1" });
+  const created = newChatMainSessionFor(lead, [claudeOffer], { kind: "claude-code", model: "sonnet", reasoningEffort: "high", access: "plan", homeMachineId: "m-1" });
+  assert.deepEqual([created.kind, created.model, created.reasoningEffort, created.agentMode, created.homeMachineId],
+    ["claude-code", "sonnet", "high", "plan", "m-1"]);
+});
+
 test("the phone starts its New chat controls from the main session the computer offers, on that provider only", () => {
   const lead = {
     id: "main-session", handle: "main", roleConfigId: "main-session", kind: "codex-cli", model: "gpt-5.5", reasoningEffort: "high", homeMachineId: "m-1",
@@ -109,4 +155,19 @@ test("the phone's new chat keeps the computer's own model and effort when the of
   assert.deepEqual([made.model, made.reasoningEffort, made.permissions?.requestCompaction], ["sonnet", "high", "allow"]);
   const other = newChatMainSessionFor(offered, empty, { kind: "claude-code", model: "opus", reasoningEffort: "max" });
   assert.deepEqual([other.model, other.reasoningEffort], [undefined, undefined], "a model the computer neither lists nor runs is not sent");
+
+  // Switching to a model that does not support the saved effort drops the saved effort.
+  const catalog = [{
+    kind: "claude-code" as const,
+    label: "Claude Code",
+    defaultModelLabel: "Opus",
+    defaults: { model: "opus", reasoningEffort: "max" as const },
+    models: [
+      { id: "opus", label: "Opus", efforts: [{ id: "max" as const, label: "Max" }] },
+      { id: "haiku", label: "Haiku", efforts: [{ id: "low" as const, label: "Low" }] }
+    ],
+    efforts: [{ id: "low" as const, label: "Low" }]
+  }];
+  const switched = newChatMainSessionFor(offered, catalog, { kind: "claude-code", model: "haiku", reasoningEffort: "max" });
+  assert.deepEqual([switched.model, switched.reasoningEffort], ["haiku", undefined]);
 });

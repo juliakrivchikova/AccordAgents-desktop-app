@@ -11,6 +11,9 @@ export interface SubagentProviderEntry {
   kind: ChatProviderKind;
   model?: string;
   reasoningEffort?: ChatReasoningEffort;
+  /** Settings → General → Agents only: the CLI's default permission mode id
+   *  (chatAccessModes.ts) for new chats started on this CLI. */
+  access?: string;
   /** A chat's own change only: the CLI is taken out of this chat's list. */
   removed?: true;
 }
@@ -53,10 +56,11 @@ export interface UpdateChatSubagentProvidersRequest {
   change: SubagentProviderChange;
 }
 
-/** A change to one CLI's model and effort in Settings → General → Agents:
+/** A change to one CLI's default model, effort or permission mode in Settings → General → Agents:
  *  null goes back to the CLI's own, undefined leaves it as it is. */
 export interface SubagentDefaultUpdate {
   kind: ChatProviderKind;
   model?: string | null;
   reasoningEffort?: ChatReasoningEffort | null;
+  access?: string | null;
 }

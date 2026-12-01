@@ -124,7 +124,8 @@ export function newChatMainSelection(offer) {
   const modelEntry = model ? provider.models.find(function (item) { return item.id === model; }) : undefined;
   const efforts = (modelEntry && modelEntry.efforts) || provider.efforts || [];
   const effortWanted = pick("reasoningEffort");
-  const effort = effortWanted && (efforts.some(function (item) { return item.id === effortWanted; }) || effortWanted === base.reasoningEffort) ? effortWanted : undefined;
+  const effortMatchesBaseModel = model === base.model;
+  const effort = effortWanted && (efforts.some(function (item) { return item.id === effortWanted; }) || (effortMatchesBaseModel && effortWanted === base.reasoningEffort)) ? effortWanted : undefined;
   // Its CLI's mode in the CLI's own terms, the computer's picker's modes and
   // words (chatAccessModes): the one its CLI starts in until one is chosen.
   // Where it runs: one of the machines, once there is one; else this computer.
@@ -138,18 +139,27 @@ export function newChatMainSelection(offer) {
   // What the User's own config starts the CLI in where it runs: this
   // computer's (with its provider), or the machine's (it reads its own).
   const start = newChatStartDefaults(offer, provider, homeMachineId);
-  // The modes the computer's picker lists, and one it lists only while it
-  // is the mode (Codex's Read Only) when her config starts the CLI in it.
-  const shared = mobileSharedRules();
-  const startOption = start && start.access && shared && typeof shared.startChatAccessOption === "function" ? shared.startChatAccessOption(provider.kind, start.access) : undefined;
-  const startHidden = startOption && startOption.hidden ? startOption : undefined;
-  const accessOptions = newChatAccessOptions(provider.kind).concat(startHidden ? [startHidden] : [])
-    .filter(function (item) { return modesHere || item.agentMode !== "full-access"; });
-  const defaultAccess = accessOptions.length > 0 ? newChatDefaultAccess(provider.kind, start && start.access, accessOptions) : undefined;
   // A mode she chose (or the computer's Settings start a new chat in);
   // none: the one her config starts the CLI in there, which follows where
   // it runs until she chooses one.
   const accessWanted = pick("access");
+  // The modes the computer's picker lists, and one it lists only while it
+  // is the mode (Codex's Read Only) when her config or Settings starts the CLI in it.
+  const shared = mobileSharedRules();
+  const hiddenAccessOption = function (id) {
+    const option = id && shared && typeof shared.startChatAccessOption === "function" ? shared.startChatAccessOption(provider.kind, id) : undefined;
+    return option && option.hidden ? option : undefined;
+  };
+  const hiddenAccessOptions = [];
+  const startHidden = hiddenAccessOption(start && start.access);
+  if (startHidden) hiddenAccessOptions.push(startHidden);
+  const wantedHidden = hiddenAccessOption(accessWanted);
+  if (wantedHidden && !hiddenAccessOptions.some(function (item) { return item.id === wantedHidden.id; })) {
+    hiddenAccessOptions.push(wantedHidden);
+  }
+  const accessOptions = newChatAccessOptions(provider.kind).concat(hiddenAccessOptions)
+    .filter(function (item) { return modesHere || item.agentMode !== "full-access"; });
+  const defaultAccess = accessOptions.length > 0 ? newChatDefaultAccess(provider.kind, start && start.access, accessOptions) : undefined;
   const accessChosen = accessWanted && accessOptions.some(function (item) { return item.id === accessWanted; }) ? accessWanted : undefined;
   const access = accessChosen || defaultAccess;
   // Codex's Plan mode: its own toggle beside the permissions, as on the computer.

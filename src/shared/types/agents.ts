@@ -67,4 +67,6 @@ export type AgentReadinessDiagnosticCode =
 export interface AgentDetectionRequest {
   force?: boolean;
   trigger?: "initial" | "focus" | "manual" | "submit" | "provider-enabled" | "service";
+  /** Check only these CLIs (reusing cached status for the rest) when already initialized. */
+  kinds?: ChatProviderKind[];
 }

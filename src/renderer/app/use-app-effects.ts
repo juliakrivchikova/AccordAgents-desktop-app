@@ -20,6 +20,7 @@ import {
   conversationFromUpdate,
   messagePageAfterUpdate
 } from "../../shared/conversationUpdates";
+import { pruneCommittedOptimisticMessages, withOptimisticMessages, withoutOptimisticMessages } from "./optimistic-messages";
 import {
   defaultChatParticipantDraft,
   normalizeChatParticipantDraftForSettings
@@ -155,10 +156,10 @@ export function useAppEffects(
       state.setConversation((current) => {
         const isActive = current?.id === update.id;
         const matchesCurrentSnapshot = conversationMatchesSnapshot(current, updatedConversation, state.currentRunId);
-        // A delta carries only the messages that changed plus the newest window,
-        // so it is merged into the loaded chat when that chat is open; for any
-        // other chat it only refreshes summaries and unread state.
-        const applied = applyConversationUpdate(isActive ? current : undefined, update);
+        // Strip still-uncommitted optimistic bubbles before merging a delta so
+        // they are never filed ahead of the delta tail or counted in page info.
+        const pendingBefore = isActive ? state.optimisticMessagesRef?.current.get(update.id) : undefined;
+        const applied = applyConversationUpdate(isActive ? withoutOptimisticMessages(current, pendingBefore) : undefined, update);
         const updated = applied.conversation;
         const canReplace = matchesCurrentSnapshot && (isActive || !update.messageDelta);
         // The loaded conversation counts as "being viewed" only while the chats
@@ -182,8 +183,10 @@ export function useAppEffects(
         state.setSelectedThreadId((selected) => (selected && !threadExistsInConversation(updated, selected) ? undefined : selected));
         state.setFocusedThreadId((focused) => (focused && !threadExistsInConversation(updated, focused) ? undefined : focused));
         const relevantRunIds = conversationRelevantRunIds(updated);
-        const merged = mergeProgressIntoConversation(updated, state.progressLogRef.current.filter((item) => relevantRunIds.has(item.runId)));
-        state.setMessagePage((previous) => messagePageAfterUpdate(previous, merged === updated ? applied : { ...applied, conversation: merged }));
+        const remainingOptimistic = pruneCommittedOptimisticMessages(state.optimisticMessagesRef?.current, update.id, update.messages);
+        const mergedPersisted = mergeProgressIntoConversation(updated, state.progressLogRef.current.filter((item) => relevantRunIds.has(item.runId)));
+        state.setMessagePage((previous) => messagePageAfterUpdate(previous, mergedPersisted === updated ? applied : { ...applied, conversation: mergedPersisted }));
+        const merged = withOptimisticMessages(mergedPersisted, remainingOptimistic);
         if (isActive && timelineVisible) {
           state.lastViewedAtRef.current = { ...state.lastViewedAtRef.current, [update.id]: merged.updatedAt };
           persistLastViewedAt(state.lastViewedAtRef.current);
@@ -194,10 +197,14 @@ export function useAppEffects(
   }, [state.currentRunId]);
 
   useEffect(() => {
-    if (!state.conversation || !state.messagePage?.hasMoreBefore || state.conversation.messages.length < state.messagePage.totalMessages) {
+    if (!state.conversation || !state.messagePage?.hasMoreBefore) {
       return;
     }
-    state.setMessagePage(fullConversationMessagePageInfo(state.conversation));
+    const persisted = withoutOptimisticMessages(state.conversation, state.optimisticMessagesRef?.current.get(state.conversation.id));
+    if (!persisted || persisted.messages.length < state.messagePage.totalMessages) {
+      return;
+    }
+    state.setMessagePage(fullConversationMessagePageInfo(persisted));
   }, [state.conversation?.id, state.conversation?.messages.length, state.messagePage?.hasMoreBefore, state.messagePage?.totalMessages]);
 
   useEffect(() => {

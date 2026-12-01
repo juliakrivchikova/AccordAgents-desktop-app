@@ -120,8 +120,15 @@ export abstract class AcpAgentProcess {
   private turn?: AcpTurn;
   private lastContext?: AgentContextUsage;
   private entry?: WarmAgentEntry;
+  protected turnOptions: CliAgentRunOptions;
 
-  constructor(protected readonly launch: AcpProcessLaunch) {}
+  constructor(protected readonly launch: AcpProcessLaunch) {
+    this.turnOptions = launch.options;
+  }
+
+  setTurnOptions(options: CliAgentRunOptions): void {
+    this.turnOptions = { ...options, images: undefined };
+  }
 
   start(): WarmAgentEntry {
     const { child } = this.launch;
@@ -156,7 +163,8 @@ export abstract class AcpAgentProcess {
       closed: false,
       run: (prompt, signal, onOutput, onSessionId, timeoutMs, _goal, onRequest, claude, images) =>
         this.run(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, claude?.images ?? images),
-      compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId)
+      compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId),
+      setTurnOptions: (options) => this.setTurnOptions(options)
     };
     return this.entry;
   }
@@ -179,6 +187,10 @@ export abstract class AcpAgentProcess {
 
   /** After the session opened (or reopened): its mode, model and effort. */
   protected abstract prepareSession(sessionId: string, opened: Record<string, unknown> | undefined, resumed: boolean): Promise<void>;
+
+  /** Right before each turn's prompt on an already-open session (e.g. a mode
+   *  changed since the last turn). */
+  protected async beforeTurn(_sessionId: string): Promise<void> {}
 
   /** A notification of the CLI's own (its extensions, a mode change):
    *  true when it is handled and the turn has nothing to read in it. */
@@ -504,6 +516,11 @@ export abstract class AcpAgentProcess {
     const usesRolePrompt = Boolean(role && freshSession);
     const sessionId = await this.ensureSession(onSessionId, true);
     // Stopped while the session was opening: nothing is sent.
+    if (signal?.aborted) {
+      this.retireUnreportedSession();
+      throw new Error(`${this.names.cli} turn was cancelled`);
+    }
+    await this.beforeTurn(sessionId);
     if (signal?.aborted) {
       this.retireUnreportedSession();
       throw new Error(`${this.names.cli} turn was cancelled`);

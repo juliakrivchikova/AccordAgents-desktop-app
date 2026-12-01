@@ -77,6 +77,9 @@ test("Settings' defaults: a CLI with nothing set has no entry, a value is change
   assert.deepEqual(applySubagentDefaultUpdate([{ kind: "claude-code", model: "opus" }, ...DEFAULTS], { kind: "claude-code", model: "sonnet" }),
     [{ kind: "claude-code", model: "sonnet" }, ...DEFAULTS], "kept in its place");
   assert.deepEqual(applySubagentDefaultUpdate([], { kind: "codex-cli", reasoningEffort: "bogus" as never }), [], "an effort the CLI does not have is not kept");
+  assert.deepEqual(applySubagentDefaultUpdate([], { kind: "gemini-cli", access: "auto" }), [{ kind: "gemini-cli", access: "auto" }], "mode is stored per CLI");
+  assert.deepEqual(applySubagentDefaultUpdate([{ kind: "gemini-cli", access: "auto" }], { kind: "gemini-cli", access: null }), [], "null clears mode");
+  assert.deepEqual(applySubagentDefaultUpdate([], { kind: "gemini-cli", access: "full-access" }), [], "mode invalid for that CLI is dropped");
 });
 
 test("stored values are read back safely", () => {

@@ -910,11 +910,20 @@
   color: var(--app-text-secondary);
 }
 
-/* The model and effort pickers of every CLI stand in the same two columns,
-   each as wide as New chats' selects; a trigger fills its column (w-full). */
+/* The model, effort and permission mode pickers of every CLI stand in the same
+   three columns; a trigger fills its column (w-full). CLIs without an effort
+   picker leave column 2 empty so every Mode trigger aligns in column 3. */
 .settings-view .gen-subagent-controls {
   display: grid;
-  grid-template-columns: 206px 206px;
+  grid-template-columns: 180px 168px 156px;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.settings-view .gen-subagent-row .gen-row-title {
+  white-space: nowrap;
+}
+
+.settings-view .gen-subagent-mode-select {
+  grid-column: 3;
 }

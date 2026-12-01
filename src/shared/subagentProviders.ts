@@ -1,3 +1,4 @@
+import { chatAccessModeSet, currentChatAccessId } from "./chatAccessModes";
 import { isChatProviderKind } from "./chatProviders";
 import { CLI_PROVIDER_DISPLAY_ORDER } from "./cliReadiness";
 import { normalizeChatReasoningEffort } from "./reasoningEffort";
@@ -91,9 +92,10 @@ export function applySubagentDefaultUpdate(entries: readonly SubagentProviderEnt
   const current = entries.find((entry) => entry.kind === update.kind);
   const model = update.model === undefined ? current?.model : update.model ?? undefined;
   const reasoningEffort = update.reasoningEffort === undefined ? current?.reasoningEffort : update.reasoningEffort ?? undefined;
-  const next = withValues({ kind: update.kind }, model, reasoningEffort);
+  const access = update.access === undefined ? current?.access : update.access ?? undefined;
+  const next = withValues({ kind: update.kind }, model, reasoningEffort, access);
   const others = entries.filter((entry) => entry.kind !== update.kind);
-  if (!next.model && !next.reasoningEffort) {
+  if (!next.model && !next.reasoningEffort && !next.access) {
     return others;
   }
   // Kept in place: the file changes no more than the value.
@@ -101,13 +103,21 @@ export function applySubagentDefaultUpdate(entries: readonly SubagentProviderEnt
   return index < 0 ? [...entries, next] : entries.map((entry, at) => at === index ? next : entry);
 }
 
+function normalizedAccessForKind(kind: ChatProviderKind, rawAccess: unknown): string | undefined {
+  if (typeof rawAccess !== "string") return undefined;
+  const id = currentChatAccessId(kind, rawAccess.trim());
+  return id && chatAccessModeSet(kind).options.some((option) => option.id === id) ? id : undefined;
+}
+
 /** Values as they came over IPC: what is not a string is no value. */
-function withValues(entry: SubagentProviderEntry, rawModel: unknown, rawEffort: unknown): SubagentProviderEntry {
+function withValues(entry: SubagentProviderEntry, rawModel: unknown, rawEffort: unknown, rawAccess?: unknown): SubagentProviderEntry {
   const next: SubagentProviderEntry = { kind: entry.kind };
   const model = typeof rawModel === "string" ? rawModel.trim() : undefined;
   const reasoningEffort = normalizeChatReasoningEffort(rawEffort, entry.kind);
+  const access = normalizedAccessForKind(entry.kind, rawAccess);
   if (model) next.model = model;
   if (reasoningEffort) next.reasoningEffort = reasoningEffort;
+  if (access) next.access = access;
   return next;
 }
 
@@ -127,8 +137,10 @@ export function normalizeSubagentProviderEntries(value: unknown, allowRemoved: b
     const entry: SubagentProviderEntry = { kind: item.kind };
     const model = typeof item.model === "string" ? item.model.trim() : "";
     const reasoningEffort: ChatReasoningEffort | undefined = normalizeChatReasoningEffort(item.reasoningEffort, item.kind);
+    const access = !allowRemoved ? normalizedAccessForKind(item.kind, item.access) : undefined;
     if (model) entry.model = model;
     if (reasoningEffort) entry.reasoningEffort = reasoningEffort;
+    if (access) entry.access = access;
     if (allowRemoved && item.removed === true) entry.removed = true;
     entries.push(entry);
   }

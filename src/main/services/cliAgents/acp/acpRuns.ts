@@ -62,6 +62,7 @@ export class AcpRuns {
     }
     return this.cli.warmAgents.enqueueWarmRun(entry, async () => {
       this.cli.warmAgents.clearWarmIdleTimer(entry);
+      entry.setTurnOptions?.(options);
       try {
         const result = withAppMcpClientStatus(
           await entry.run(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, undefined, options.onCodexServerRequest, undefined, options.images?.items),
@@ -112,6 +113,7 @@ export class AcpRuns {
     if (!compact) return failedCompact(participant, new Error(`${this.provider.display} compaction is not available.`));
     return this.cli.warmAgents.enqueueWarmRun(entry, async () => {
       this.cli.warmAgents.clearWarmIdleTimer(entry);
+      entry.setTurnOptions?.(options);
       try {
         const result = await compact(options.compactInstructions, signal, options.onSessionId);
         if (warm && key) this.cli.warmAgents.scheduleWarmIdleTimer(entry, warm.idleTimeoutMs);

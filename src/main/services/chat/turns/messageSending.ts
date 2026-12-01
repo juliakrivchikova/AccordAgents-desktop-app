@@ -23,6 +23,8 @@ import type { ChatDispatchReplyContext, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
+const CLIENT_MESSAGE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** The User's message: checked, saved and handed to the members it is for. */
 export class MessageSending {
   constructor(
@@ -222,6 +224,14 @@ export class MessageSending {
         ...(repoFileMentions.length > 0 ? { repoFileMentions } : {}),
         ...(preparedImages.attachments.length > 0 ? { imageAttachments: preparedImages.attachments } : {})
       });
+      const requestedMessageId = request.messageId?.trim();
+      if (
+        requestedMessageId &&
+        CLIENT_MESSAGE_UUID_RE.test(requestedMessageId) &&
+        !conversation.messages.some((message) => message.id === requestedMessageId)
+      ) {
+        userMessage.id = requestedMessageId;
+      }
       if (nativeGoal.kind === "valid") {
         userMessage.metadata = {
           ...userMessage.metadata,

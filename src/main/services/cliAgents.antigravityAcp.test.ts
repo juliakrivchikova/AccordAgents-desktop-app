@@ -8,7 +8,7 @@ import type { ParticipantConfig } from "../../shared/types";
 import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
 import { applyChatAccessOptionById } from "../../shared/chatAccessModes";
 import { prepareCodexApproval } from "./codexApprovals";
-import { AntigravityAcpProcess, antigravityLaunchArgs, antigravitySession } from "./cliAgents/gemini/antigravityAcp";
+import { AntigravityAcpProcess, antigravityLaunchArgs, antigravityLaunchKey, antigravitySession, antigravityToolCallFacts } from "./cliAgents/gemini/antigravityAcp";
 import { withoutGoalMarker } from "./cliAgents/gemini/geminiRuns";
 import { acpAutoAnswer } from "./cliAgents/acp/acpRights";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
@@ -32,6 +32,18 @@ function agyAsk(toolCall: Record<string, unknown>): Record<string, unknown> {
 const WRITE = { name: "write_file", kind: "edit", title: "File hello.txt", rawInput: { Path: "/w/hello.txt", Content: "hi\n" }, content: [{ type: "diff", path: "/w/hello.txt", newText: "hi\n" }] };
 const LS = { name: "run_command", kind: "execute", title: "ls -la", rawInput: { CommandLine: "ls -la", Cwd: "/w", toolSummary: "List directory contents" } };
 const APP_TOOL = { name: "mcp_accord_agents_app_chat_get_context", kind: "other", title: "Run mcp_accord_agents_app_chat_get_context", rawInput: { toolSummary: "Read the chat" } };
+const LAZY_APP_TOOL = {
+  name: "call_mcp_tool",
+  kind: "other",
+  title: "MCP Tool app_chat_set_title",
+  rawInput: { ServerName: "accord_agents", ToolName: "app_chat_set_title", Arguments: { title: "Quick check" } }
+};
+const LAZY_OTHER_MCP = {
+  name: "call_mcp_tool",
+  kind: "other",
+  title: "MCP Tool app_chat_set_title",
+  rawInput: { ServerName: "third_party", ToolName: "app_chat_set_title", Arguments: {} }
+};
 
 test("agy runs in its own mode from the sessions view, in Default under the classic controls, never in --sandbox", () => {
   assert.equal(antigravitySession("chat", access("default")).mode, "default");
@@ -76,7 +88,7 @@ let pending = null;
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const update = (sessionId, update) => send({ method: "session/update", params: { sessionId, update } });
 const opened = (sessionId) => ({ sessionId, models: { currentModelId: "gemini-4-neon-high" }, modes: { currentModeId: "accept-edits" } });
-const asks = { WRITE: ${JSON.stringify(WRITE)}, SHELL: ${JSON.stringify(LS)}, APPTOOL: ${JSON.stringify(APP_TOOL)} };
+const asks = { WRITE: ${JSON.stringify(WRITE)}, SHELL: ${JSON.stringify(LS)}, APPTOOL: ${JSON.stringify(APP_TOOL)}, LAZYAPP: ${JSON.stringify(LAZY_APP_TOOL)}, LAZYOTHER: ${JSON.stringify(LAZY_OTHER_MCP)} };
 process.stdin.on("data", (chunk) => {
   buffer += chunk;
   let index;
@@ -341,5 +353,58 @@ test("the member's rights allow one call, never a standing grant: a prompt offer
     await run(entry, "ONLYALWAYS", async () => { asked += 1; return { outcome: { outcome: "selected", optionId: "deny" } }; });
     assert.equal(asked, 1);
     assert.deepEqual((await log()).filter((message) => message.id === "1").map((message) => message.result.outcome.optionId), ["deny"]);
+  });
+});
+
+test("lazy call_mcp_tool for preauthorized accord_agents tools auto-approves, while foreign servers still ask the User", async () => {
+  assert.deepEqual(antigravityToolCallFacts(agyAsk(LAZY_APP_TOOL)), {
+    kind: "other",
+    mcpName: "mcp_accord_agents_app_chat_set_title",
+    appTool: "app_chat_set_title",
+    title: "MCP Tool app_chat_set_title"
+  });
+  const card = prepareCodexApproval({ id: "4", method: "antigravity/session/request_permission", params: agyAsk(LAZY_APP_TOOL) }).request;
+  assert.deepEqual([card.action, card.mcpServer, card.mcpToolName], ["mcpToolCall", "accord_agents", "app_chat_set_title"]);
+  assert.equal(antigravityToolCallFacts(agyAsk(LAZY_OTHER_MCP)).appTool, undefined);
+
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({
+      ...access("default"),
+      appMcp: {
+        url: "http://127.0.0.1:9/mcp",
+        token: "t",
+        toolNames: ["app_chat_set_title"],
+        autoPreauthorizedToolNames: ["app_chat_set_title"]
+      }
+    });
+    let asked = 0;
+    const onRequest = async () => { asked += 1; return { outcome: { outcome: "selected", optionId: "deny" } }; };
+    const own = await run(entry, "LAZYAPP", onRequest);
+    assert.equal(own.content, "Hello\n\nDone.");
+    assert.equal(asked, 0, "preauthorized accord_agents call_mcp_tool never prompts the User");
+    const foreign = await run(entry, "LAZYOTHER", onRequest);
+    assert.equal(foreign.content, "Hello\n\nIt was denied.");
+    assert.equal(asked, 1, "same ToolName on another MCP server must still prompt the User");
+    assert.deepEqual((await log()).filter((message) => message.id === "1").map((message) => message.result.outcome.optionId), ["allow", "deny"]);
+  });
+});
+
+test("switching Antigravity own modes keeps one warm process and updates live via session/set_mode", async () => {
+  const keys = [
+    ...["default", "accept-edits", "auto", "plan"].map((id) => antigravityLaunchKey("chat", access(id))),
+    antigravityLaunchKey("chat", access("auto", { scheduleWithoutAsking: true }))
+  ];
+  assert.equal(new Set(keys).size, 1, "all own modes (with or without scheduleWithoutAsking) share one warm launch key");
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    assert.equal((await run(entry, "turn 1")).ok, true);
+    entry.setTurnOptions!({ ...access("accept-edits"), sessionId: "known-session" });
+    assert.equal((await run(entry, "turn 2")).ok, true);
+    entry.setTurnOptions!({ ...access("plan"), sessionId: "known-session" });
+    assert.equal((await run(entry, "turn 3")).ok, true);
+    // Unchanged mode sends no extra session/set_mode.
+    assert.equal((await run(entry, "turn 4")).ok, true);
+    const modes = (await log()).filter((message) => message.method === "session/set_mode").map((message) => message.params.modeId);
+    assert.deepEqual(modes, ["default", "accept-edits", "plan"]);
   });
 });

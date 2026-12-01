@@ -3,7 +3,7 @@ import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normali
 import { ANTIGRAVITY_PERMISSION_APPROVAL_METHOD } from "../../../../shared/codexApproval";
 import { geminiModelId } from "../../../../shared/geminiModels";
 import { GEMINI_APP_MCP_SERVER, geminiAgentMode, geminiAppMcpEnv } from "../../geminiExec";
-import { antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "../../cliToolActivity";
+import { antigravityArgument, antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "../../cliToolActivity";
 import { errorText } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import type { CliAgentRunOptions } from "../types";
@@ -74,17 +74,44 @@ export function antigravityLaunchArgs(repoPath: string | undefined, kind: Conver
 
 export function antigravityLaunchKey(kind: ConversationKind, options: CliAgentRunOptions): string {
   const session = antigravitySession(kind, options);
+  // In Antigravity's own modes (sessions view, cliApprovals), the process
+  // launches identically for every mode and switches live via session/set_mode.
+  // scheduleWithoutAsking is an app-side right, never an agy process flag.
+  const { scheduleWithoutAsking: _appRight, ...permissionsBesideApp } = session.policy.permissions;
+  const { workspaceWrite: _modeRight, ...permissionsBesideMode } = permissionsBesideApp;
   return JSON.stringify({
-    mode: session.mode,
+    ...(session.policy.ownMode ? {} : { mode: session.mode }),
     skipsConfirmations: session.skipsConfirmations,
     ownMode: session.policy.ownMode,
-    permissions: session.policy.permissions,
+    permissions: session.policy.ownMode ? permissionsBesideMode : permissionsBesideApp,
     appTools: [...session.policy.appTools].sort()
   });
 }
 
+function antigravityTextArg(args: Record<string, unknown> | undefined, ...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = antigravityArgument(args, key);
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+function antigravityCallMcpTool(args: Record<string, unknown> | undefined): { mcpName: string; appTool?: string } | undefined {
+  const server = antigravityTextArg(args, "ServerName", "serverName", "server");
+  const tool = antigravityTextArg(args, "ToolName", "toolName", "tool");
+  if (!tool) return undefined;
+  if (server === GEMINI_APP_MCP_SERVER) {
+    return { mcpName: `${ANTIGRAVITY_APP_TOOL_PREFIX}${tool}`, appTool: tool };
+  }
+  return { mcpName: server ? `mcp_${server}_${tool}` : `mcp_${tool}` };
+}
+
+function isAntigravityModeId(value: string | undefined): value is AntigravityModeId {
+  return value === "default" || value === "accept-edits" || value === "auto" || value === "plan";
+}
+
 /** What the rights read of one of agy's prompts: its tool by name (an MCP
- *  tool as `mcp_<server>_<tool>`), its command line, its title. */
+ *  tool as `mcp_<server>_<tool>` or lazy `call_mcp_tool`), its command line, its title. */
 export function antigravityToolCallFacts(params: Record<string, unknown>): AcpToolCallFacts {
   const toolCall = asRecord(params.toolCall) ?? {};
   const name = stringField(toolCall, "name") ?? "";
@@ -92,9 +119,12 @@ export function antigravityToolCallFacts(params: Record<string, unknown>): AcpTo
   const command = antigravityCommandLine(args);
   const url = stringField(args ?? {}, "Url") ?? stringField(args ?? {}, "url");
   const title = stringField(toolCall, "title");
+  const callMcp = name === "call_mcp_tool" ? antigravityCallMcpTool(args) : undefined;
+  const mcpName = callMcp?.mcpName ?? (name.startsWith("mcp_") ? name : undefined);
+  const appTool = callMcp?.appTool ?? (name.startsWith(ANTIGRAVITY_APP_TOOL_PREFIX) ? name.slice(ANTIGRAVITY_APP_TOOL_PREFIX.length) : undefined);
   return {
     kind: stringField(toolCall, "kind") ?? "",
-    ...(name.startsWith("mcp_") ? { mcpName: name, ...(name.startsWith(ANTIGRAVITY_APP_TOOL_PREFIX) ? { appTool: name.slice(ANTIGRAVITY_APP_TOOL_PREFIX.length) } : {}) } : {}),
+    ...(mcpName ? { mcpName, ...(appTool ? { appTool } : {}) } : {}),
     ...(command ? { command } : {}),
     ...(title ? { title } : {}),
     ...(url ? { url } : {})
@@ -133,6 +163,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   protected readonly names = ANTIGRAVITY_NAMES;
   private windowTokens?: number;
   private model?: string;
+  private currentMode?: AntigravityModeId;
 
   protected newSession(cwd: string): Promise<Record<string, unknown> | undefined> {
     return this.request("session/new", { cwd, mcpServers: [] }, ACP_SESSION_TIMEOUT_MS).then(asRecord);
@@ -159,11 +190,21 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   protected async prepareSession(sessionId: string, opened: Record<string, unknown> | undefined): Promise<void> {
     const models = asRecord(opened?.models);
     this.model = stringField(models ?? {}, "currentModelId") ?? this.model;
-    await this.request("session/set_mode", { sessionId, modeId: antigravitySession(this.launch.kind, this.launch.options).mode }, ACP_SESSION_TIMEOUT_MS);
+    const desiredMode = antigravitySession(this.launch.kind, this.turnOptions).mode;
+    await this.request("session/set_mode", { sessionId, modeId: desiredMode }, ACP_SESSION_TIMEOUT_MS);
+    this.currentMode = desiredMode;
     const model = geminiModelId(this.launch.participant.model);
     if (model && model !== this.model) {
       await this.request("session/set_model", { sessionId, modelId: model }, ACP_SESSION_TIMEOUT_MS);
       this.model = model;
+    }
+  }
+
+  protected override async beforeTurn(sessionId: string): Promise<void> {
+    const desiredMode = antigravitySession(this.launch.kind, this.turnOptions).mode;
+    if (desiredMode !== this.currentMode) {
+      await this.request("session/set_mode", { sessionId, modeId: desiredMode }, ACP_SESSION_TIMEOUT_MS);
+      this.currentMode = desiredMode;
     }
   }
 
@@ -179,7 +220,12 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
       if (turn && !turn.compaction && typeof update.used === "number" && update.used > 0) turn.usedTokens = update.used;
       return true;
     }
-    return kind === "available_commands_update" || kind === "session_info_update" || kind === "config_option_update" || kind === "current_mode_update";
+    if (kind === "current_mode_update") {
+      const mode = stringField(update, "currentModeId");
+      if (isAntigravityModeId(mode)) this.currentMode = mode;
+      return true;
+    }
+    return kind === "available_commands_update" || kind === "session_info_update" || kind === "config_option_update";
   }
 
   protected toolActivity(update: Record<string, unknown>, previous: AcpToolActivity | undefined): AcpToolActivity | undefined {
@@ -198,7 +244,7 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   }
 
   protected autoAnswer(params: Record<string, unknown>): AcpAutoAnswer | undefined {
-    return acpAutoAnswer(antigravityToolCallFacts(params), antigravitySession(this.launch.kind, this.launch.options).policy);
+    return acpAutoAnswer(antigravityToolCallFacts(params), antigravitySession(this.launch.kind, this.turnOptions).policy);
   }
 
   protected contextUsage(usedTokens: number | undefined): AgentContextUsage | undefined {
