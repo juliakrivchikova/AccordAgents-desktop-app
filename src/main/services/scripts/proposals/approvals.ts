@@ -110,19 +110,23 @@ export class Approvals {
 
   /** A waiting change whose card a newer card or change replaced: its
    *  proposed version is dropped, so the task no longer holds it (its keys
-   *  no longer listed). Never touches a version already applied, nor a task
-   *  that was never approved (that is the create card's to decide). */
+   *  no longer listed, and kept no longer when only it used them). Never
+   *  touches a version already applied, nor a task that was never approved
+   *  (that is the create card's to decide). */
   async dropReplaced(request: ChatScriptChangeRequest): Promise<void> {
     if (request.op !== "update" || !request.revisionId) return;
-    let dropped = false;
+    let onlyItsKeys: string[] | undefined;
     await this.deps.options.store.withScript(request.scriptId, async () => {
       const record = await this.deps.options.store.readRecord(request.scriptId);
       if (!record?.approvedHash || record.pendingRevisionId !== request.revisionId) return;
+      const revision = await this.deps.options.store.readRevision(record.id, request.revisionId!);
       await this.deps.options.store.deleteRevision(record.id, request.revisionId!);
       await this.deps.options.store.writeRecord({ ...record, pendingRevisionId: undefined, pendingApprovalId: undefined });
-      dropped = true;
+      onlyItsKeys = (revision?.secretNames ?? []).filter((name) => !record.secretNames.includes(name));
     });
-    if (dropped) this.scripts.scriptHost.changed();
+    if (!onlyItsKeys) return;
+    for (const name of onlyItsKeys) await this.deps.options.secrets.delete(request.scriptId, name);
+    this.scripts.scriptHost.changed();
   }
 
   /** The User declined the card: drop the proposal; a script that was never

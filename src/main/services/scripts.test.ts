@@ -616,9 +616,11 @@ test("a waiting change replaced by a newer card drops its proposed version, and 
   });
   if (update.kind !== "approval") throw new Error("unreachable");
   assert.deepEqual((await h.service.summary(request.scriptId)).secretNames, ["ALERT_KEY", "NEW_KEY"], "the waiting version's key is listed");
+  await h.service.setSecret(request.scriptId, "NEW_KEY", "typed-on-its-card");
   await h.service.dropReplacedProposal(update.request);
   const after = await h.service.summary(request.scriptId);
   assert.deepEqual(after.secretNames, ["ALERT_KEY"], "the replaced version is gone with its key");
+  assert.deepEqual(await h.secrets.savedNames(request.scriptId), ["ALERT_KEY"], "the key only it used is not kept; the task's own stays");
   assert.equal(after.pendingApprovalId, undefined);
   await assert.rejects(h.service.assertApprovable(update.request), /replaced by a newer one/);
   // An applied version, and a never-approved task's create, stay as they are.

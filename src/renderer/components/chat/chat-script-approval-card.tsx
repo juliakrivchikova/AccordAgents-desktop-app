@@ -164,7 +164,7 @@ export function ChatScriptApprovalCard(props: {
               {detailsOpen ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
               Details
             </button>
-            {detailsOpen && <ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={installs} />}
+            {detailsOpen && <ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={installs} asksKeys={keys.names.length > 0} />}
           </div>
           <ChatAppToolReviewFooter
             primaryLabel={scriptApprovalPrimaryLabel(request)}

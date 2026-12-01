@@ -116,7 +116,7 @@ export class ScheduledTasks {
       await host.rejectPending(proposal.request).catch(() => undefined);
       throw error;
     }
-    await dropReplacedProposals(host, replaced);
+    await this.dropReplacedProposals(host, conversation.id, replaced);
     await host.attachApproval(proposal.request.scriptId, approval.id, proposal.request.revisionId);
     return {
       ok: true,
@@ -196,7 +196,7 @@ export class ScheduledTasks {
       const where = await undoUnrecordedScheduledTaskChange(host, request, wasOn);
       throw new Error(`The chat could not record this change (${error instanceof Error ? error.message : String(error)}); ${where}`);
     }
-    await dropReplacedProposals(host, replaced);
+    await this.dropReplacedProposals(host, conversation.id, replaced);
     if (approval.taskCreatedAt) {
       await this.chat.store.saveChatChange(conversation, () => {
         const current = chatAppToolApprovals(conversation).find((item) => item.id === approval.id) ?? approval;
@@ -208,6 +208,19 @@ export class ScheduledTasks {
       conversationId: conversation.id, participantId: requester.id, scriptId: request.scriptId, op: request.op
     });
     return { ok: true, status: request.op === "create" ? "created" : "applied", approvalId: approval.id, scriptId: request.scriptId, summary };
+  }
+
+  /** The waiting changes whose cards were just replaced no longer hold a
+   *  proposed version on their task (a declined card's job, done here); one
+   *  that cannot be dropped stays until the next proposal replaces it. */
+  private async dropReplacedProposals(host: ChatScriptHost, conversationId: string, replaced: ChatScriptChangeRequest[]): Promise<void> {
+    for (const request of replaced) {
+      await host.dropReplacedProposal(request).catch((error: unknown) => {
+        void this.deps.debugLogs.write("chat.scheduled-task.drop-replaced.error", {
+          conversationId, scriptId: request.scriptId, message: error instanceof Error ? error.message : String(error)
+        });
+      });
+    }
   }
 
   /** For the script service: a chat's title and members, by id. */
@@ -341,8 +354,3 @@ async function undoUnrecordedScheduledTaskChange(host: ChatScriptHost, request: 
   }
 }
 
-/** The waiting changes whose cards were just replaced no longer hold a
- *  proposed version on their task (a declined card's job, done here). */
-async function dropReplacedProposals(host: ChatScriptHost, replaced: ChatScriptChangeRequest[]): Promise<void> {
-  for (const request of replaced) await host.dropReplacedProposal(request).catch(() => undefined);
-}

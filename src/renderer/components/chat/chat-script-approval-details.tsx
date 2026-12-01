@@ -15,11 +15,13 @@ interface ChatScriptApprovalDetailsProps {
   members: string[];
   /** The task's code runs and its keys are kept (added or changed). */
   installs: boolean;
+  /** The card asks for keys. */
+  asksKeys: boolean;
 }
 
 /** What a scheduled task's card opens to: all the member said of it, where it
  *  runs and what it may do, and its code. */
-export const ChatScriptApprovalDetails = ({ request, hostId, chats, members, installs }: ChatScriptApprovalDetailsProps): JSX.Element => (
+export const ChatScriptApprovalDetails = ({ request, hostId, chats, members, installs, asksKeys }: ChatScriptApprovalDetailsProps): JSX.Element => (
   <div className="chat-script-approval-details">
     {request.description && <p className="chat-script-approval-description">{request.description}</p>}
     {request.reason && <p className="chat-script-approval-reason">{request.reason}</p>}
@@ -38,7 +40,7 @@ export const ChatScriptApprovalDetails = ({ request, hostId, chats, members, ins
           <dd>{request.timeoutSeconds} s per run</dd>
         </>
       )}
-      {(installs ? request.secretNames : request.keysToEnter ?? []).length > 0 && (
+      {asksKeys && (
         <>
           <dt>Keys</dt>
           <dd>Saved only on {request.hostPhrase}. The task reads them from its environment; agents never see them.</dd>
