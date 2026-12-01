@@ -67,6 +67,8 @@ test("a script approval stays pending until its keys exist, approves once, and a
     },
     applyApproved: async () => { calls.push("apply"); return "Added the scheduled task \"Watcher\"."; },
     rejectPending: async () => { calls.push("reject"); },
+    dropReplacedProposal: async () => undefined,
+    setEnabled: async () => undefined,
     listForAgent: async () => [],
     runs: async () => []
   });
@@ -133,6 +135,8 @@ test("while the User's switch is on, a member whose mode runs commands without a
         return "Added the scheduled task \"Watcher\": every minute, first run now.";
       },
       rejectPending: async () => { calls.push("reject"); },
+      dropReplacedProposal: async (request) => { calls.push(`drop ${request.op}`); },
+      setEnabled: async (_id, enabled) => { calls.push(enabled ? "switch on" : "switch off"); },
       // The task as it stands before the change, when the test says.
       listForAgent: async () => wasOn === undefined ? [] : [{ scriptId: "script-0000-test", enabled: wasOn }],
       runs: async () => []
@@ -169,13 +173,16 @@ test("while the User's switch is on, a member whose mode runs commands without a
     ["a command it may not run", { agentMode: "auto", permissions: { ...shell, shell: { enabled: true, rules: [{ action: "deny", match: "prefix", pattern: "rm" }] } } }, "create", []],
     ["needs a key", auto, "create", ["SLACK_BOT_TOKEN"]],
     ["a change that needs a new key", auto, "update", ["SLACK_BOT_TOKEN"]],
+    ["switching on one whose key is missing", auto, "enable", ["SLACK_BOT_TOKEN"]],
     ["deleting one in a mode that asks", { permissions: own }, "delete", []],
     ["switching one off in Plan", { agentMode: "plan" }, "disable", []],
     ["Plan", { agentMode: "plan" }, "create", []],
     ["Codex's Plan", { kind: "codex-cli", agentMode: "auto", permissions: { ...own, workspaceWrite: true, codexPlanMode: true as const } }, "create", []]
   ] as Array<[string, Partial<ChatParticipant>, string, string[]]>) {
     const asked = await propose(patch, op, { keys });
-    assert.equal((await asked.run).status, "pending_user_approval", label);
+    const answer = await asked.run;
+    assert.equal(answer.status, "pending_user_approval", label);
+    assert.deepEqual(answer.keysTheUserMustEnter, keys.length > 0 ? keys : undefined, label);
     assert.deepEqual(asked.calls, ["attach"], label);
   }
 
@@ -190,9 +197,9 @@ test("while the User's switch is on, a member whose mode runs commands without a
     assert.equal(changed.approvals()[0].request.op, op, op);
   }
 
-  // A card still waiting for an older version of the task is replaced by a
-  // change made without one; a deletion cancels every card for the task; a
-  // switch leaves a waiting change for her to decide.
+  // A card still waiting for a new version of the task is replaced by any
+  // change made without one, as by a newer card (approved later, it would
+  // switch the task on again); a deletion cancels every card for the task.
   const updated = await propose(auto, "update", { waiting: "update" });
   await updated.run;
   assert.deepEqual(updated.approvals().map((item) => [item.id === "older-card", item.status]), [[true, "cancelled"], [false, "auto-applied"]]);
@@ -202,13 +209,26 @@ test("while the User's switch is on, a member whose mode runs commands without a
   assert.equal(deleted.approvals().find((item) => item.id === "older-card").error, "The task was deleted.");
   const switched = await propose(auto, "disable", { waiting: "update" });
   await switched.run;
-  assert.equal(switched.approvals().find((item) => item.id === "older-card").status, "pending");
+  assert.equal(switched.approvals().find((item) => item.id === "older-card").status, "cancelled");
+  assert.deepEqual(switched.calls, ["apply disable", "drop update"], "the task no longer holds the replaced version");
   // An older switch is replaced by a newer one made without a card: her
   // later "Switch off" must not undo the member's "on".
   const switchedBack = await propose(auto, "enable", { waiting: "disable" });
   await switchedBack.run;
   assert.equal(switchedBack.approvals().find((item) => item.id === "older-card").status, "cancelled");
   assert.equal(switchedBack.approvals().find((item) => item.id === "older-card").error, "Replaced by a newer change.");
+
+  // Asked on a card (her switch off): any newer card replaces a waiting new
+  // version; a waiting switch stays for her to decide.
+  for (const [op, waiting, status] of [
+    ["update", "update", "cancelled"], ["enable", "update", "cancelled"], ["disable", "update", "cancelled"],
+    ["delete", "update", "cancelled"], ["disable", "enable", "pending"], ["delete", "enable", "pending"]
+  ] as Array<[string, string, string]>) {
+    const asked = await propose(auto, op, { switchedOn: false, waiting });
+    assert.equal((await asked.run).status, "pending_user_approval");
+    assert.equal(asked.approvals().find((item) => item.id === "older-card").status, status, `a waiting ${waiting} card, then ${op}`);
+    assert.deepEqual(asked.calls, status === "cancelled" ? [`drop ${waiting}`, "attach"] : ["attach"], `a waiting ${waiting} card, then ${op}: its version dropped`);
+  }
 
   const off = await propose(auto, "create", { switchedOn: false });
   assert.equal((await off.run).status, "pending_user_approval", "her switch is off now: a chat made while it was on asks too");
@@ -222,10 +242,10 @@ test("while the User's switch is on, a member whose mode runs commands without a
   for (const [label, op, wasOn, calls, where] of [
     ["a new task is removed", "create", undefined, ["apply create", "reject"], /the task was not added/],
     ["a changed one is switched off", "update", undefined, ["apply update", "reject"], /new version is installed but switched off/],
-    ["one switched on is switched off again", "enable", false, ["apply enable", "apply disable"], /switched off again/],
+    ["one switched on is switched off again", "enable", false, ["apply enable", "switch off"], /switched off again/],
     ["one that was on already stays on", "enable", true, ["apply enable"], /on already and stays on/],
-    ["unknown before: switched off", "enable", undefined, ["apply enable", "apply disable"], /switched off again/],
-    ["one switched off is switched on again", "disable", true, ["apply disable", "apply enable"], /switched on again/],
+    ["unknown before: switched off", "enable", undefined, ["apply enable", "switch off"], /switched off again/],
+    ["one switched off is switched on again", "disable", true, ["apply disable", "switch on"], /switched on again/],
     ["one that was off stays off", "disable", false, ["apply disable"], /stays switched off/],
     ["a deletion stays, and says so", "delete", undefined, ["apply delete"], /deleted anyway/]
   ] as Array<[string, string, boolean | undefined, string[], RegExp]>) {

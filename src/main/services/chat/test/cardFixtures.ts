@@ -149,7 +149,9 @@ export async function setup(t: test.TestContext) {
   desktopChat.setScriptHost({
     async assertApprovable() { return undefined; },
     async applyApproved() { scripts.applied += 1; return "Saved the script."; },
-    async rejectPending() { scripts.rejected += 1; }
+    async rejectPending() { scripts.rejected += 1; },
+    async dropReplacedProposal() { return undefined; },
+    async setEnabled() { return undefined; }
   } as never);
   const link = (storage: StorageService, chat: ChatService, events: DeviceIdentityService, device: string, movesChats: boolean) => new ServerChatLink({
     storage, chat, identity: () => events.getOrCreateDeviceIdentity(), hubConfig: async () => ({ url: hubUrl }),

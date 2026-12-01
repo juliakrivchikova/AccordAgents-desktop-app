@@ -119,6 +119,8 @@ test("a member the main session made proposes a scheduled task on the normal car
     assertApprovable: async () => undefined,
     applyApproved: async () => { calls.push("apply"); return "Added the scheduled task \"Build watcher\"."; },
     rejectPending: async () => { calls.push("reject"); },
+    dropReplacedProposal: async () => undefined,
+    setEnabled: async () => undefined,
     listForAgent: async () => [],
     runs: async () => []
   } as any);

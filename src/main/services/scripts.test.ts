@@ -608,6 +608,68 @@ test("a recorded pid whose process started at another time is never signalled", 
   assert.equal(alive(bystander.pid!), true, "an unrelated process with a reused pid survives");
 });
 
+test("switching on a task whose key is missing asks for it and is approved only once it is saved; switching off and deleting ask for none", async (t) => {
+  const h = await harness(t);
+  const request = await approvedScript(h);
+  await h.service.setEnabled(request.scriptId, false);
+  await h.service.deleteSecret(request.scriptId, "ALERT_KEY");
+  const propose = (op: string) => h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor", request: { op, scriptId: request.scriptId }
+  });
+  const switchOn = await propose("enable");
+  if (switchOn.kind !== "approval") throw new Error("unreachable");
+  assert.deepEqual(switchOn.missingSecretNames, ["ALERT_KEY"]);
+  assert.deepEqual(switchOn.request.keysToEnter, ["ALERT_KEY"], "the card asks for the missing key only");
+  assert.match(switchOn.summary, /needs keys ALERT_KEY/);
+  await assert.rejects(h.service.assertApprovable(switchOn.request), /Enter the key ALERT_KEY/);
+  await assert.rejects(h.service.applyApproved(switchOn.request), /Enter the key ALERT_KEY/);
+  assert.equal((await h.service.summary(request.scriptId)).enabled, false, "nothing switched on without its key");
+  for (const op of ["disable", "delete"]) {
+    const other = await propose(op);
+    if (other.kind !== "approval") throw new Error("unreachable");
+    assert.deepEqual(other.missingSecretNames, [], op);
+    await h.service.assertApprovable(other.request);
+  }
+  await h.service.setSecret(request.scriptId, "ALERT_KEY", "sekret-value-456");
+  const again = await propose("enable");
+  if (again.kind !== "approval") throw new Error("unreachable");
+  assert.deepEqual([again.missingSecretNames, again.request.keysToEnter], [[], undefined], "with its keys saved, nothing to enter");
+  await h.service.assertApprovable(switchOn.request);
+  assert.match(await h.service.applyApproved(switchOn.request), /Switched on/);
+  const summary = await h.service.summary(request.scriptId);
+  assert.equal(summary.enabled, true);
+  assert.ok(summary.nextRunAt, "it is scheduled to run");
+  assert.notEqual(summary.health, "waiting-for-keys", "its next run is not waiting for keys");
+});
+
+test("a waiting change replaced by a newer card drops its proposed version, and never touches an applied one or a task never approved", async (t) => {
+  const h = await harness(t);
+  const request = await approvedScript(h);
+  const update = await h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
+    request: { op: "update", scriptId: request.scriptId, secretNames: ["ALERT_KEY", "NEW_KEY"] }
+  });
+  if (update.kind !== "approval") throw new Error("unreachable");
+  assert.deepEqual((await h.service.summary(request.scriptId)).secretNames, ["ALERT_KEY", "NEW_KEY"], "the waiting version's key is listed");
+  await h.service.setSecret(request.scriptId, "NEW_KEY", "typed-on-its-card");
+  await h.service.dropReplacedProposal(update.request);
+  const after = await h.service.summary(request.scriptId);
+  assert.deepEqual(after.secretNames, ["ALERT_KEY"], "the replaced version is gone with its key");
+  assert.deepEqual(await h.secrets.savedNames(request.scriptId), ["ALERT_KEY"], "the key only it used is not kept; the task's own stays");
+  assert.equal(after.pendingApprovalId, undefined);
+  await assert.rejects(h.service.assertApprovable(update.request), /replaced by a newer one/);
+  // An applied version, and a never-approved task's create, stay as they are.
+  await h.service.dropReplacedProposal(request);
+  assert.equal((await h.service.summary(request.scriptId)).enabled, true);
+  const fresh = await h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
+    request: { op: "create", name: "W", description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 3600 } }
+  });
+  if (fresh.kind !== "approval") throw new Error("unreachable");
+  await h.service.dropReplacedProposal(fresh.request);
+  await h.service.assertApprovable(fresh.request);
+});
+
 test("approving a proposal that was already applied succeeds, and declining it then removes the new script", async (t) => {
   const h = await harness(t);
   const request = await approvedScript(h, {}, {});
@@ -886,4 +948,21 @@ test("a card that installs a script's code is told apart from other cards (only 
   assert.equal(approvalInstallsScriptCode({ toolName: APP_SCRIPTS_REQUEST_CHANGE_TOOL, request: { kind: "script-change", op: "create" } }), true);
   assert.equal(approvalInstallsScriptCode({ toolName: "app_chat_send_message", request: {} }), false, "other cards are any device's to approve");
   assert.equal(approvalInstallsScriptCode(undefined), false);
+  // Switching on with keys to enter is the desktop's too (only it takes
+  // them); without, and switching off or deleting, any device's.
+  const request = { kind: "script-change", scriptId: "s", name: "n", secretNames: ["K"], schedule: {}, permissions: { chatIds: [], participantIds: [] } };
+  const card = (op: string, keysToEnter?: string[]) => ({ toolName: APP_SCRIPTS_REQUEST_CHANGE_TOOL, request: { ...request, op, ...(keysToEnter ? { keysToEnter } : {}) } });
+  assert.equal(approvalInstallsScriptCode(card("enable", ["K"])), true);
+  assert.equal(approvalInstallsScriptCode(card("enable")), false);
+  assert.equal(approvalInstallsScriptCode(card("disable")), false);
+  assert.equal(approvalInstallsScriptCode(card("delete")), false);
+  // The phone shows such a card to decline only, and says where it is approved.
+  const { controlCardFromApproval } = await import("../../shared/mobileControlCards");
+  const phone = (op: string, keysToEnter?: string[]) => controlCardFromApproval("chat-1", {
+    id: "a1", status: "pending", requesterHandle: "taylor", summary: "Switch on the scheduled task \"n\"", createdAt: "2026-12-01T10:00:00.000Z", ...card(op, keysToEnter)
+  } as any);
+  const keyed = phone("enable", ["K"]);
+  assert.equal(keyed.options.length, 1, "decline only");
+  assert.match(keyed.summary, /keys are entered on the desktop/);
+  assert.equal(phone("enable").options.length, 2, "nothing to type: approved anywhere");
 });

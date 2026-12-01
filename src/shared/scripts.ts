@@ -183,6 +183,10 @@ export interface ChatScriptChangeRequest {
   fileCount: number;
   totalBytes: number;
   reason?: string;
+  /** Switching on: the keys that were not saved when it was proposed, which
+   *  the User enters on its card (on the desktop, which saves them straight
+   *  to the computer that runs the task). */
+  keysToEnter?: string[];
 }
 
 /** The one shape check for a script approval's request, shared by the main
@@ -210,11 +214,18 @@ export function scriptChangeInstallsCode(request: ChatScriptChangeRequest): bool
   return request.op === "create" || request.op === "update";
 }
 
-/** The one rule for "only the desktop that shows the code may approve this":
- *  a scripts card that installs code, or one too damaged to tell. */
+/** True for switching on a task whose keys the User enters on its card:
+ *  only the desktop takes them, so the phone may only decline it. */
+export function scriptChangeTakesKeys(request: ChatScriptChangeRequest): boolean {
+  return request.op === "enable" && (request.keysToEnter?.length ?? 0) > 0;
+}
+
+/** The one rule for "only the desktop may approve this": a scripts card that
+ *  installs code (shown only there), one that takes keys (typed only there),
+ *  or one too damaged to tell. */
 export function approvalInstallsScriptCode(approval: { toolName?: string; request?: unknown } | undefined): boolean {
   return approval?.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL &&
-    (!isChatScriptChangeRequest(approval.request) || scriptChangeInstallsCode(approval.request));
+    (!isChatScriptChangeRequest(approval.request) || scriptChangeInstallsCode(approval.request) || scriptChangeTakesKeys(approval.request));
 }
 
 export interface ScriptRevisionContent {

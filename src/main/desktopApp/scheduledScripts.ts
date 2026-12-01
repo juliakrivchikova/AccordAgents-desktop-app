@@ -48,6 +48,8 @@ export function createScheduledScripts(desktopApp: DesktopApp): void {
       return applied;
     },
     rejectPending: (request) => desktopApp.scriptService.rejectPending(request),
+    dropReplacedProposal: (request) => desktopApp.scriptService.dropReplacedProposal(request),
+    setEnabled: (id, enabled) => desktopApp.scriptService.setEnabled(id, enabled),
     listForAgent: (conversationId) => desktopApp.scriptService.listForAgent(conversationId),
     runs: (id, conversationId, limit) => desktopApp.scriptService.runs(id, conversationId, limit)
   });
