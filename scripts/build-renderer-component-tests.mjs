@@ -35,6 +35,7 @@ await build({
     "renderer/components/chat/chat-compaction-approval-card.test.tsx",
     "renderer/components/chat/chat-timeline-layout.test.ts",
     "renderer/components/chat/chat-timeline-scroll.test.tsx",
+    "renderer/components/chat/chat-hidden-window-frames.test.tsx",
     "renderer/components/chat/chat-timeline-follow.test.ts",
     "renderer/components/chat/subagent-panel.test.ts",
     "renderer/components/chat/composer-menu.test.tsx",
@@ -86,6 +87,7 @@ await build({
     "renderer/app/use-app-navigation.test.ts",
     "renderer/app/running-participant-target.test.ts",
     "renderer/app/conversation-summaries.test.ts",
+    "renderer/app/progress-log.test.ts",
     "renderer/app/app-notices.test.tsx"
   ].map((entry) => path.join(sourceRoot, entry)),
   alias: { "@": sourceRoot },

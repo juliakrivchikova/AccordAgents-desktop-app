@@ -5,6 +5,7 @@ import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "./constants";
 import { conversationTimeValue, upsertConversationSummary } from "./conversation-summaries";
 import type { AppState } from "./app-state";
 import { persistLastViewedAt } from "./storage";
+import { appendProgress } from "./progress-log";
 import {
   conversationMatchesSnapshot,
   conversationRelevantRunIds,
@@ -106,10 +107,7 @@ export function useAppEffects(
     };
 
     const unsubscribe = window.consensus.onReviewProgress((progress) => {
-      state.progressLogRef.current.push(progress);
-      if (state.progressLogRef.current.length > 500) {
-        state.progressLogRef.current.splice(0, state.progressLogRef.current.length - 500);
-      }
+      appendProgress(state.progressLogRef.current, progress);
       scheduleProgressCommit();
     });
     return () => {
