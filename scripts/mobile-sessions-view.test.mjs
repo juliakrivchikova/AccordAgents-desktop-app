@@ -19,7 +19,8 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { createRequire } from "node:module";
 import { attachApp, launchChrome, member, openChat, pairPage, serveMobileShell, sleep, startMobileHub, tempProfile } from "./mobile-hub-fixture.mjs";
 
@@ -299,6 +300,30 @@ test("the sessions view (T3 Code's way): tasks inside the turn's Worked fold, ch
     const sent = await waitForOp(hub, (op) => op.kind === "message.create" && op.message && op.message.content === text);
     assert.deepEqual(sent.message.metadata.deliveryTargets, [MAIN.id], `"${text}" goes to the main session`);
   }
+  // `@member /compact` with nothing attached compacts that member, as the
+  // computer's sendMessage does from any of its composers; with a picture it
+  // is a message like any other, to the main session.
+  await app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = "@drew /compact"; input.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("composer-form").requestSubmit(); })()`);
+  const compactDrew = await waitForOp(hub, (op) => op.kind === "message.create" && op.message && op.message.content === "@drew /compact");
+  assert.deepEqual(compactDrew.message.metadata.deliveryTargets, [DREW.id], "@drew /compact is for drew");
+  // A name that is no member compacts nobody and asks nobody, and the chat says so.
+  await app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = "@drwe /compact"; input.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("composer-form").requestSubmit(); })()`);
+  const typo = await waitForOp(hub, (op) => op.kind === "message.create" && op.message && op.message.content === "@drwe /compact");
+  assert.deepEqual(typo.message.metadata.deliveryTargets ?? [], [], "a typo starts nobody's turn");
+  await waitForOp(hub, (op) => op.kind === "message.create" && op.message && op.message.role === "system" && op.message.content === "No member named @drwe.");
+  const picture = path.join(profile, "picture.png");
+  await writeFile(picture, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+  await app.send("DOM.enable");
+  const { root } = await app.send("DOM.getDocument", { depth: -1, pierce: true });
+  const { nodeId } = await app.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#composer-image-input" });
+  await app.send("DOM.setFileInputFiles", { nodeId, files: [picture] });
+  await app.waitFor(`document.querySelectorAll("#composer-attachments .composer-attachment-thumb").length === 1`, "the picture is attached");
+  await app.evaluate(`(() => { const input = document.getElementById("composer-input"); input.value = "@taylor /compact"; input.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("composer-form").requestSubmit(); })()`);
+  const pictured = await waitForOp(hub, (op) => op.kind === "message.create" && op.message && op.message.content === "@taylor /compact");
+  assert.deepEqual([pictured.message.metadata.deliveryTargets, pictured.message.metadata.imageAttachments?.length], [[MAIN.id], 1], "with a picture it is a message to the main session");
   assert.equal(await app.evaluate(`document.getElementById("composer-input").placeholder`), "Ask anything");
   // The @ button is gone in the sessions view (its display rule must not beat [hidden]).
   assert.equal(await app.evaluate(`getComputedStyle(document.getElementById("mention-button")).display`), "none", "no @ button in the sessions view");

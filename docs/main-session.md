@@ -479,6 +479,9 @@ chats made before; Settings no longer shows them.
     bubbles, the main session's replies full width;
   - the main composer always writes to the main session
     (`targetParticipantIds=[main]`, `deliveryTargets=[main]` on the phone),
+    except `@handle /compact` with nothing attached, which compacts that
+    member from any composer, the desktop's and the phone's alike
+    (`compactCommandText`);
     offers no members to mention (`/` and `#` stay), and carries the main
     session's settings as separate quiet controls; a member's composer the
     same for that member. They are laid out as Claude's desktop app

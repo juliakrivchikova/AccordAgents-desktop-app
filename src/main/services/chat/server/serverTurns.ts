@@ -10,6 +10,7 @@ import { advanceAutoWatchCursorForDirectTargets } from "../autoWatch/watchers";
 import { bareCompactCommand, parseCompactCommand } from "../compaction/compactionText";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
 import { type SelfCompactionEnd, selfCompactionResumeFrom } from "../compaction/selfCompactionMarks";
+import { participantForMentionHandle } from "../choices/mentions";
 import { assertParticipantProvidersEnabled, chatParticipants } from "../members/identity";
 import { abortableWait } from "../runs/abortableWait";
 import { INTERRUPTED_REPLY_TEXT } from "../runs/interruptions";
@@ -236,15 +237,17 @@ export class ServerTurns {
         });
       }
       // `@handle /compact`, or `/compact` with no handle written to this
-      // member (as sendMessage does it), never with pictures, skills or files.
-      const bareCompact = message.role === "user" &&
-        !message.metadata?.imageAttachments?.length && !message.metadata?.skillMentions?.length && !message.metadata?.repoFileMentions?.length
-        ? bareCompactCommand(message.content) : undefined;
-      const compact = message.role === "user"
+      // member (as sendMessage does it), never with pictures, skills or files:
+      // then it is a message.
+      const command = message.role === "user" &&
+        !message.metadata?.imageAttachments?.length && !message.metadata?.skillMentions?.length && !message.metadata?.repoFileMentions?.length;
+      const bareCompact = command ? bareCompactCommand(message.content) : undefined;
+      const compact = command
         ? parseCompactCommand(message.content) ?? (bareCompact ? { handle: participant.handle, instructions: bareCompact.instructions } : undefined)
         : undefined;
       const request = turn.request ?? {};
-      if (request.kind === "compaction" || (compact && compact.handle.toLowerCase() === participant.handle.toLowerCase())) {
+      // The handle as sendMessage reads it (an administrator alias such as @assistant included).
+      if (request.kind === "compaction" || (compact && participantForMentionHandle(chatParticipants(chat), compact.handle)?.id === participant.id)) {
         // The main session's compaction of a member holds the member's turns
         // from before it is taken: the work it gives that member a moment
         // later runs after it (app_chat_compact_participant).
