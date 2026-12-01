@@ -60,7 +60,7 @@ interface ChatPromptBuildOptions {
   /** The message's pictures that could not be loaded, said in words. */
   unavailableImagesNote?: string;
   /** The message's pictures named for the attachment tools, for a CLI that
-   *  takes no image input (Antigravity). */
+   *  takes no image input (Antigravity in print mode). */
   picturesNote?: string;
   /** How many pictures go to the CLI as images (for the size log). */
   imageCount?: number;

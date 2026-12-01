@@ -8,7 +8,7 @@ import { userDataPath } from "../../../platform";
 import type { HubOp } from "../../../../shared/hubOps";
 import { blobReferenceOf } from "../../hubClient";
 import type {
-  ChatImageAttachment, ChatImageInput, ChatImageMimeType, ChatMessage, ChatProviderKind, Conversation, ReadChatAttachmentRequest
+  ChatImageAttachment, ChatImageInput, ChatImageMimeType, ChatMessage, ChatParticipant, Conversation, ReadChatAttachmentRequest
 } from "../../../../shared/types";
 import { chatInterimPostAttachmentIds } from "../../../../shared/interimPosts";
 import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
@@ -26,7 +26,7 @@ import type { ChatAttachmentImportSource } from "./types";
 import { isPathInside } from "../choices/mentions";
 import { CHAT_IMAGE_MAX_ATTACHMENTS, CHAT_IMAGE_MAX_BYTES } from "../constants";
 import { chatParticipants, messageAuthor } from "../members/identity";
-import { appNotesBlock, newMessageNonce } from "../turns/promptSections";
+import { antigravityPrintMode, appNotesBlock, newMessageNonce } from "../turns/promptSections";
 import type { ChatAppMcpActor, ChatAttachmentImportSourceRoot, ChatToolImageAttachmentInput } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -125,17 +125,19 @@ export class ChatAttachments {
    * input (Claude Code's stream-json image blocks, which Claude Code 2.1.330
    * downsizes itself as its terminal does; Codex's `localImage`), as a
    * picture pasted into the dedicated CLI goes. A picture made on another
-   * device is fetched first (readAttachmentBase64). Antigravity takes no
-   * pictures: they are named for the attachment tools instead
-   * (picturesNote), as is done by a Claude transport without image input
-   * (fallbackText). A picture that cannot be loaded is said in words.
+   * device is fetched first (readAttachmentBase64). Antigravity over ACP
+   * gets them as image blocks; Antigravity in print mode (a member on a
+   * Gemini API key, antigravityPrintMode) takes no pictures: they are named
+   * for the attachment tools instead (picturesNote), as is done by a Claude
+   * transport without image input (fallbackText). A picture that cannot be
+   * loaded is said in words.
    * `cleanup` removes the temporary copies made for Codex, once the turn
    * has ended.
    */
   async turnImagesForCli(
     conversationId: string,
     message: ChatMessage,
-    providerKind: ChatProviderKind,
+    member: Pick<ChatParticipant, "kind" | "hostId">,
     /** The message's nonce: the words a transport without image input adds
      *  after the message go in an APP block (buildPromptParts). */
     nonce: string = newMessageNonce()
@@ -149,7 +151,7 @@ export class ChatAttachments {
       `Attached pictures (look at them with \`${APP_CHAT_READ_ATTACHMENT_TOOL}\`):`,
       ...list.map((attachment) => `- ${attachment.filename} (${attachment.mimeType}, ${attachment.width}x${attachment.height}, attachment ID ${attachment.id})`)
     ].join("\n");
-    if (providerKind === "gemini-cli") {
+    if (antigravityPrintMode(member)) {
       return { picturesNote: named(attachments), cleanup: noCleanup };
     }
     const items: CliAgentImageInput[] = [];

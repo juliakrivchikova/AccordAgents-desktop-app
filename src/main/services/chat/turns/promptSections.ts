@@ -95,9 +95,10 @@ export function combinedRequestsNote(count: number): string {
   return `These ${count} requests waited for you while you were busy and reach you together, each in its own REQUEST block, in the order they were made. Answer every one of them in this reply: it goes back to each member who asked as its answer.`;
 }
 
-/** Antigravity gets its prompt as a command-line argument (macOS takes 1 MB
- *  for the arguments and environment together): requests that would go out
- *  together in a prompt larger than this stay out of it and run on their own. */
+/** Antigravity in print mode gets its prompt as a command-line argument
+ *  (macOS takes 1 MB for the arguments and environment together): requests
+ *  that would go out together in a prompt larger than this stay out of it and
+ *  run on their own. Over ACP the prompt goes through agy's stdin: no limit. */
 export const COMBINED_ARGUMENT_PROMPT_MAX_BYTES = 512 * 1024;
 
 /** The request depth a turn answering requests that went out together asks

@@ -403,7 +403,7 @@ test("pictures of the message go to the CLI as images; a transport without image
   try {
     const attachment = (id: string) => ({ id, filename: `${id}.png`, mimeType: "image/png" as const, sizeBytes: 68, width: 1, height: 1, storageKey: `attachments/${id}.png`, createdAt: NOW });
     const message: ChatMessage = { id: "u", role: "user", content: "What is on these?", createdAt: NOW, status: "done", metadata: { imageAttachments: [attachment("img-ok"), attachment("img-gone")] } };
-    const result = await chatParts(internals).attachments.turnImagesForCli(conversation.id, message, "claude-code");
+    const result = await chatParts(internals).attachments.turnImagesForCli(conversation.id, message, { kind: "claude-code" });
     assert.deepEqual(result.images.items, [{ mimeType: "image/png", dataBase64: PNG_1X1, path: stored }]);
     // Words a transport without image input adds after the message: the app's, in its block.
     assert.match(result.images.fallbackText, /^<<<APP ([0-9a-f]{8})>>>\nAttached pictures \(look at them with `app_chat_read_attachment`\):\n- img-ok\.png \(image\/png, 1x1, attachment ID img-ok\)\n<<<END APP \1>>>$/);
@@ -411,11 +411,14 @@ test("pictures of the message go to the CLI as images; a transport without image
 
     // A big picture goes as it is: Claude Code 2.1.330 downsizes stream-json images itself (6.6 MB PNG sent as a 482 KB JPEG).
     const big = { ...attachment("img-ok"), sizeBytes: 9 * 1024 * 1024 };
-    assert.equal((await chatParts(internals).attachments.turnImagesForCli(conversation.id, { ...message, metadata: { imageAttachments: [big] } }, "claude-code")).images.items.length, 1);
-    // Antigravity takes no pictures: named for the attachment tool, never loaded.
-    const forAgy = await chatParts(internals).attachments.turnImagesForCli(conversation.id, message, "gemini-cli");
-    assert.equal(forAgy.images, undefined);
-    assert.match(forAgy.picturesNote, /^Attached pictures \(look at them with `app_chat_read_attachment`\):\n- img-ok\.png \(image\/png, 1x1, attachment ID img-ok\)\n- img-gone\.png/);
+    assert.equal((await chatParts(internals).attachments.turnImagesForCli(conversation.id, { ...message, metadata: { imageAttachments: [big] } }, { kind: "claude-code" })).images.items.length, 1);
+    // Antigravity over ACP (on agy's own sign-in) gets them as images, as a picture pasted into agy.
+    const overAcp = await chatParts(internals).attachments.turnImagesForCli(conversation.id, message, { kind: "gemini-cli" });
+    assert.deepEqual([overAcp.images.items.length, overAcp.picturesNote], [1, undefined]);
+    // In print mode (on a Gemini API key) it takes no pictures: named for the attachment tool, never loaded.
+    const printMode = await chatParts(internals).attachments.turnImagesForCli(conversation.id, message, { kind: "gemini-cli", hostId: "host-google" });
+    assert.equal(printMode.images, undefined);
+    assert.match(printMode.picturesNote, /^Attached pictures \(look at them with `app_chat_read_attachment`\):\n- img-ok\.png \(image\/png, 1x1, attachment ID img-ok\)\n- img-gone\.png/);
 
     // The message text carries no "open it with a tool" hint for its own pictures.
     const parts = chatParts(internals).turnPrompt.buildPromptParts(conversation, main, currentSession(main, "s"), message, "/tmp/ws", false, {

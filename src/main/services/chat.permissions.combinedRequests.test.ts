@@ -390,8 +390,10 @@ test("a joined request stopped after the member asked to compact itself ends alo
   await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
 });
 
-test("an Antigravity prompt that would pass its argument limit with the joined requests goes out without them; they run on their own", async () => {
-  const { chat, asked, releaseBusy } = busyMemberWithAskers(2, undefined, { kind: "gemini-cli" });
+/** Two requests that wait for a busy Antigravity member, the first one's
+ *  thread holding a 600 KB message its turn reads; their prompts once both are answered. */
+async function longWaitingRequests(member: Partial<import("../../shared/types").ChatParticipant>) {
+  const { chat, asked, releaseBusy } = busyMemberWithAskers(2, undefined, member);
   await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@admin do the long task" });
   await waitFor(() => adminPrompts(chat).length === 1, 5_000);
   await ask(chat, asked, "asker1");
@@ -403,12 +405,24 @@ test("an Antigravity prompt that would pass its argument limit with the joined r
     metadata: { threadId: root, chatThreadRootId: root, parentMessageId: first.id } });
   releaseBusy();
   await waitFor(() => ["asker1", "asker2"].every((asker) => itemFor(chat, asker).status === "answered"), 10_000);
-  const prompts = adminPrompts(chat);
+  return { chat, prompts: adminPrompts(chat) };
+}
+
+test("an Antigravity prompt in print mode (a Gemini API key) that would pass its argument limit with the joined requests goes out without them; they run on their own", async () => {
+  const { chat, prompts } = await longWaitingRequests({ kind: "gemini-cli", hostId: "host-google" });
   assert.equal(prompts.length, 3, "the second request had a turn of its own");
   assert.deepEqual([...prompts[1].matchAll(/Question from (asker\d)/g)].map((match) => match[1]), ["asker1"]);
   assert.ok(Buffer.byteLength(prompts[1]) < 1024 * 1024);
   assert.deepEqual([...prompts[2].matchAll(/Question from (asker\d)/g)].map((match) => match[1]), ["asker2"]);
   assert.equal(chat.debugEvents.some(({ event }) => event === "chat.requests.combined"), false);
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+});
+
+test("over ACP (agy's own sign-in) an Antigravity prompt has no argument limit: the long joined requests go out together", async () => {
+  const { chat, prompts } = await longWaitingRequests({ kind: "gemini-cli" });
+  assert.equal(prompts.length, 2, "one turn answered both");
+  assert.deepEqual([...prompts[1].matchAll(/Question from (asker\d)/g)].map((match) => match[1]), ["asker1", "asker2"]);
+  assert.ok(Buffer.byteLength(prompts[1]) > 600 * 1024);
   await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
 });
 

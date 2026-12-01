@@ -62,17 +62,20 @@ export class GeminiRuns {
     signal?: AbortSignal,
     options: CliAgentRunOptions = {}
   ): Promise<ParticipantRunResult> {
-    // Antigravity print mode takes no pictures: they are named after the
-    // prompt for the app's attachment tools.
+    // agy over ACP takes the message's pictures as image blocks, a goal's
+    // too, as a picture pasted into its terminal goes (agy 1.5.21
+    // `promptCapabilities.image`, checked 2026-12-01).
+    if (antigravityRunsOverAcp(participant)) {
+      return this.runOverAcp(participant, prompt, repoPath, kind, signal, options);
+    }
+    // Print mode takes no pictures: they are named after the prompt for the
+    // app's attachment tools.
     const { images, ...withoutImages } = options;
     const promptWithImages = promptWithImageFallback(prompt, images);
     // A resume miss starts it again from the fallback prompt: named there too.
     const rest: CliAgentRunOptions = withoutImages.resumeFallbackPrompt === undefined
       ? withoutImages
       : { ...withoutImages, resumeFallbackPrompt: promptWithImageFallback(withoutImages.resumeFallbackPrompt, images) };
-    if (antigravityRunsOverAcp(participant)) {
-      return this.runOverAcp(participant, promptWithImages, repoPath, kind, signal, rest);
-    }
     if (rest.nativeGoal) {
       return this.runGeminiNativeGoal(participant, promptWithImages, repoPath, kind, signal, withoutWarm(rest));
     }
