@@ -399,6 +399,7 @@ test("a call without a usable note id is told to pass it as noteId (members sent
   assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: "Fact as a title" })), /as noteId \(the id app_memory_search and the notes list give, not its title\)/);
   assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { id: note.id })), /^Pass the id of the note to archive as noteId/);
   assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { noteId: "Fact!", baseVersion: 1, body: "y" })), /^Pass the id of the note to change as noteId.* Omit noteId to write a new note\.$/);
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { id: note.id, baseVersion: 1, body: "y" })), /^Pass the id of the note to change as noteId.* Omit baseVersion to write a new note\.$/);
   assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: note.id })).body, "x");
 });
 

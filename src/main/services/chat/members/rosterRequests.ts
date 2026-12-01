@@ -110,7 +110,7 @@ const MEMBER_ADDITION_TYPES = new Set(["add_new_participant_to_chat", "add_exist
  *  2026-12-01). Undefined when it only asks to add members: that answer is
  *  the caller's. */
 export function sessionsChatMemberChangeProblem(raw: unknown): string | undefined {
-  const shape = "In a chat with a main session this tool only removes members: send operations as an array, for example [{ \"type\": \"remove_participant_from_chat\", \"handle\": \"<member>\" }] (participantId instead of handle works too).";
+  const shape = "In a chat with a main session this tool only removes members (a new member gets its work with app_chat_delegate_task): send operations as an array, for example [{ \"type\": \"remove_participant_from_chat\", \"handle\": \"<member>\" }] (participantId instead of handle works too).";
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return `The request is not an object. ${shape}`;
   const record = raw as Record<string, unknown>;
   const operations = record.operations;
@@ -129,7 +129,7 @@ export function sessionsChatMemberChangeProblem(raw: unknown): string | undefine
     const type = types[index];
     if (!operation || typeof operation !== "object" || Array.isArray(operation)) return [`operation ${number} is not an object`];
     if (type === "remove_participant_from_chat") return [];
-    if (typeof type === "string" && MEMBER_ADDITION_TYPES.has(type)) return [`operation ${number} (${type}) adds a member, and members are not added with this tool here: give the work to a new member with app_chat_delegate_task`];
+    if (typeof type === "string" && MEMBER_ADDITION_TYPES.has(type)) return [`operation ${number} (${type}) adds a member, which this tool does not do here`];
     if (type === undefined) return [`operation ${number} has no type`];
     return [`operation ${number} has type ${JSON.stringify(type)}, not remove_participant_from_chat`];
   });

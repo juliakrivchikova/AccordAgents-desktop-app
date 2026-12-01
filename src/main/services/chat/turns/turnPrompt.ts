@@ -24,7 +24,6 @@ interface ChatPromptSectionSizes {
   moveNote: number;
   promptContext: number;
   closedChoices: number;
-  /** The main session's note of members idle long with a large context. */
   trigger: number;
   skills: number;
   mentions: number;

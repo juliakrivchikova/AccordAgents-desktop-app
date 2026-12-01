@@ -180,7 +180,7 @@ test("in a chat with a main session a malformed member change is told what is wr
     await assert.rejects(() => service.requestParticipantChangeFromTool(actor, request), (error: Error) => {
       assert.match(error.message, expected);
       assert.doesNotMatch(error.message, /Roles and saved members/, "not the roles answer");
-      assert.match(error.message, /only removes members: send operations as an array, for example \[\{ "type": "remove_participant_from_chat", "handle": "<member>" \}\]/);
+      assert.match(error.message, /only removes members \(a new member gets its work with app_chat_delegate_task\): send operations as an array, for example \[\{ "type": "remove_participant_from_chat", "handle": "<member>" \}\]/);
       return true;
     });
   };
@@ -192,7 +192,7 @@ test("in a chat with a main session a malformed member change is told what is wr
   await said({ operations: [{ type: "remove_participant", handle: "manager" }] }, /^Operation 1 has type "remove_participant", not remove_participant_from_chat\./);
   await said({ operations: [{ handle: "manager" }] }, /^Operation 1 has no type\./);
   await said({ operations: [{ type: "remove_participant_from_chat", handle: "manager" }, { type: "add_new_participant_to_chat", participant: { handle: "web" } }] },
-    /^Operation 2 \(add_new_participant_to_chat\) adds a member, and members are not added with this tool here: give the work to a new member with app_chat_delegate_task\./);
+    /^Operation 2 \(add_new_participant_to_chat\) adds a member, which this tool does not do here\./);
   // Additions alone still get the answer about roles.
   await assert.rejects(() => service.requestParticipantChangeFromTool(actor, { operations: [{ type: "add_existing_participant_to_chat", participantConfigId: "x" }] }),
     /Roles and saved members are not used in a chat with a main session/);

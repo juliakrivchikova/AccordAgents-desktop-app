@@ -584,6 +584,9 @@ export class HubMemory {
 
   private async write(member: MemberContext, request: Extract<HubMemoryRequest, { action: "write" }>, device: HubDevice): Promise<MemoryResult<MemoryNote>> {
     if (typeof request.requestId !== "string" || !REQUEST_ID.test(request.requestId)) return invalid("A write carries a requestId of letters, digits and .:_- only.");
+    // A change names the version it is based on: without noteId it is a
+    // change whose note is not named (a member sent `id`), never a new note.
+    if (request.noteId === undefined && request.baseVersion !== undefined) return invalid(`${noteIdMissing("to change")} Omit baseVersion to write a new note.`);
     return request.noteId === undefined ? this.create(member, request, device) : this.update(member, request, device);
   }
 
