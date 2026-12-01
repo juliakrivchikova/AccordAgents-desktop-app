@@ -643,10 +643,6 @@ export class CodexApprovals {
       // Another device's member's is that device's to leave open: its Codex
       // may still wait on it there.
       if (chatUserQuestionSet(approval.request)) {
-        if (this.askerGone(conversation, approval)) {
-          changed = true;
-          return { ...approval, status: "expired" as const, error: "Member was removed from this chat.", updatedAt: now };
-        }
         if (!this.ownsQuestion(conversation, approval)) return approval;
         const left = questionLeftOpen(conversation, approval, now);
         changed ||= left !== approval;
@@ -675,13 +671,6 @@ export class CodexApprovals {
   callWaitsOn(approval: ChatAppToolApproval): boolean {
     const resolver = this.codexApprovalResolvers.get(approval.id);
     return Boolean(resolver) && !resolver!.submitted && resolver!.conversationId === approval.conversationId;
-  }
-
-  /** A question of a member no longer in the chat, raised here: closed, as
-   *  the member's removal closes its cards. */
-  private askerGone(conversation: Conversation, approval: ChatAppToolApproval): boolean {
-    if (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId) return false;
-    return !chatParticipants(conversation).some((participant) => participant.id === approval.requesterParticipantId);
   }
 
   /** This device's member's question (Claude's are judged the same way,

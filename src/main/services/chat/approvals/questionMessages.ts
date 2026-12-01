@@ -42,8 +42,11 @@ export class QuestionMessages {
       | "activeRuns" | "approvalDecisions" | "choiceAnswers" | "codexApprovals" | "host" | "members" | "promptSuggestions" | "serverCards" | "serverLink"
       | "store" | "toolPermissions"
     >,
-    private readonly deps: Pick<ChatDependencies, "debugLogs" | "storage">
+    private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "storage">
   ) {}
+
+  /** Answers already sent on as a message, so none is sent twice. */
+  private readonly forwarded = new Set<string>();
 
   /** app_chat_ask_user: raises the card and returns at once. */
   async askUserFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -188,21 +191,29 @@ export class QuestionMessages {
   /**
    * Her answer recorded for a call that ended before it got it (its turn
    * stopped, its time ran out or its CLI dropped it at that moment): it goes
-   * to the member as a message, as to a question no call waits on.
+   * to the member as a message, as to a question no call waits on. The
+   * caller marked the card detached when it decided so (a call asking it
+   * again is then told the answer comes as a message). Where it cannot go
+   * (the chat archived, the member gone), the chat says so.
    */
   async forwardAnswer(conversationId: string, approvalId: string, progress?: ProgressCallback): Promise<void> {
     const conversation = await this.deps.storage.getConversation(conversationId);
-    if (!conversation || conversation.kind !== "chat") return;
+    if (!conversation || conversation.kind !== "chat" || this.forwarded.has(approvalId)) return;
+    this.forwarded.add(approvalId);
     const runId = randomUUID();
     const started = await this.chat.activeRuns.withChatRunLock(conversation.id, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       const set = approval ? chatUserQuestionSet(approval.request) : undefined;
-      if (!approval || !set || approval.status !== "approved" || approval.questionDetachedAt || !approval.questionAnswers) return undefined;
+      if (!approval || !set || approval.status !== "approved" || !approval.questionAnswers) return undefined;
       const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
       const now = new Date().toISOString();
-      upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: now, updatedAt: now });
-      const answer = requester && conversation.metadata.archived !== true
-        ? this.answerMessage(conversation, approval, set, requester, runId) : undefined;
+      upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: approval.questionDetachedAt ?? now, updatedAt: now });
+      const archived = conversation.metadata.archived === true;
+      const answer = requester && !archived ? this.answerMessage(conversation, approval, set, requester, runId) : undefined;
+      if (!answer) {
+        conversation.messages.push(createChatMessage("system",
+          `Your answer did not reach @${approval.requesterHandle}: ${archived ? "the chat was archived" : "it is no longer in this chat"}.`, undefined, { threadId: "system" }));
+      }
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
       void this.deps.debugLogs.write("chat.question-message.forwarded", { conversationId, approvalId, sent: Boolean(answer) });
@@ -237,7 +248,7 @@ export class QuestionMessages {
 
   private runAnswerTurn(conversation: Conversation, requester: ChatParticipant, answer: ChatMessage, runId: string, progress?: ProgressCallback): void {
     const warnings: string[] = [];
-    void this.chat.choiceAnswers.runChoiceResponseFlow(conversation, requester, answer, runId, undefined, progress, warnings)
+    void this.chat.choiceAnswers.runChoiceResponseFlow(conversation, requester, answer, runId, undefined, progress ?? this.deps.onReviewProgress, warnings)
       .catch((error) => {
         void this.deps.debugLogs.write("chat.question-message.turn-error", {
           conversationId: conversation.id, runId, message: error instanceof Error ? error.message : String(error)

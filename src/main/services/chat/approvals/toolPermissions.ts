@@ -499,9 +499,11 @@ export class ToolPermissions {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       // A call that joined meanwhile (the same tool call asked again) keeps it open.
       if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
-      missed = answerTheCallMissed(approval);
-      if (approval.status !== "pending") return;
       const now = new Date().toISOString();
+      missed = answerTheCallMissed(approval);
+      // Marked now: a call asking it again before it is sent hears so.
+      if (missed) upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: now, updatedAt: now });
+      if (approval.status !== "pending") return;
       // A question stays open: her answer goes to the member as a message.
       upsertAppToolApproval(conversation, chatUserQuestionSet(approval.request)
         ? questionLeftOpen(conversation, approval, now)
@@ -644,9 +646,15 @@ export class ToolPermissions {
     await this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
-      missed = answerTheCallMissed(approval);
-      if (approval.status !== "pending") return;
       const now = new Date().toISOString();
+      missed = answerTheCallMissed(approval);
+      if (missed) {
+        // Marked now: a call asking it again before it is sent hears so.
+        upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: now, updatedAt: now });
+        conversation.updatedAt = now;
+        await this.chat.store.saveConversation(conversation);
+      }
+      if (approval.status !== "pending") return;
       // A question its CLI stopped waiting on (Stop, the turn's time limit)
       // stays open: her answer goes to the member as a message (the User,
       // 2026-12-01).

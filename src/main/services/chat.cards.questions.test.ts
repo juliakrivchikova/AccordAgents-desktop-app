@@ -411,6 +411,9 @@ test("an answer never waits nowhere: a call that waits when it goes as a message
   assert.equal((await ended).behavior, "deny");
   await sentAsMessage(before, desk.id, "Red");
   assert.equal(typeof (await approvalOf(h.desktopStorage, conversationId, second.id))!.questionDetachedAt, "string");
+  assert.deepEqual(await h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_n2" }), {
+    behavior: "deny", message: "User answered this question after you stopped waiting on it: her answer comes as your next message."
+  }, "never also given to the call asking again");
 
   // Codex: its answer could not be delivered (its turn stopped at that moment).
   const lost = Promise.reject(new Error("connection closed"));
@@ -423,4 +426,14 @@ test("an answer never waits nowhere: a call that waits when it goes as a message
   before = h.turns.length;
   await h.phoneAnswers(conversationId, codexCard.id, { approve: true, questionAnswers: { db: { selected: ["Postgres"] } } });
   await sentAsMessage(before, CODEX.id, "Postgres");
+
+  // Where it cannot go (the chat archived meanwhile), the chat says so.
+  const archived = (await h.desktopStorage.getConversation(conversationId))!;
+  const late = { ...first, id: "late-answer", status: "approved" as const, questionDetachedAt: undefined, questionAnswers: { q1: { selected: ["Red"] } } };
+  await store.withChatMutation(archived, async () => {
+    archived.metadata = { ...archived.metadata, archived: true, pendingAppToolApprovals: [...(archived.metadata.pendingAppToolApprovals as ChatAppToolApproval[]), late] };
+    await store.saveConversation(archived);
+  });
+  await parts.questionMessages.forwardAnswer(conversationId, "late-answer");
+  assert.ok((await h.desktopStorage.getConversation(conversationId))!.messages.some((message) => message.content === "Your answer did not reach @taylor: the chat was archived."));
 });
