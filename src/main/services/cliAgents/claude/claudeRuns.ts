@@ -307,9 +307,10 @@ export class ClaudeRuns {
           envOptions: CLAUDE_CODE_COMMAND_ENV_OPTIONS,
           killProcessGroup: true,
           signal,
-          // Its prompt is its input, written as it starts.
-          onSpawn: () => options.onPromptSent?.(),
           onStdout: (chunk) => {
+            // It reads its whole input before it says anything: from its
+            // first output on, it has its prompt.
+            options.onPromptSent?.();
             options.onProviderActivity?.();
             if (streamState) {
               handleClaudeOneShotStreamChunk(chunk, streamState, participant, options);

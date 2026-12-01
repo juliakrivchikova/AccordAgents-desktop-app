@@ -126,6 +126,43 @@ test("a cut for a request delivered now that lands before the running turn's pro
   assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Took the correction."), true);
 });
 
+test("a running turn whose prompt never reaches the member's CLI (a start that hangs) is cut after a time limit: a request delivered now is not held behind it", async () => {
+  const { chat, results } = busyWorkerChat();
+  chatParts(chat.service).runCancel.promptSentWaitMs = 300;
+  // The worker's long turn never says its prompt went to its CLI.
+  const runner = chatDependencies(chat.service).cliRunner as any;
+  const run = runner.run;
+  runner.run = (...args: any[]) => run.apply(runner, args[0]?.id === "worker" && !/Urgent correction/.test(args[1])
+    ? [...args.slice(0, 6), { ...args[6], onPromptSent: undefined }]
+    : args);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@boss have worker build the old variant" });
+  await waitFor(() => chat.prompts.filter((item) => item.participantId === "worker").length === 1, 5_000);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "urgent-run", content: "@urgent tell worker now" });
+  await waitFor(() => chat.debugEvents.some(({ event }) => event === "chat.deliver-now"), 5_000);
+  assert.equal((chat.debugEvents.find(({ event }) => event === "chat.deliver-now")!.payload.cutWhenSentRunIds as string[]).length, 1);
+  await waitFor(() => chat.prompts.some((item) => item.participantId === "worker" && /Urgent correction/.test(item.prompt)), 5_000);
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  const cut = chat.storage.current.messages.find((message: any) => message.content === "Half of the old variant.");
+  assert.equal(cut?.metadata?.turnContinues, true, "cut for the request, never stopped by user");
+  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Took the correction."), true);
+});
+
+test("a run that calls its CLI again has to send its prompt again before a cut for a message taken now is made", () => {
+  const { chat } = busyWorkerChat();
+  const runs = chatParts(chat.service).activeRuns;
+  runs.chatRunControllers.set("retried-run", new Set([new AbortController()]));
+  runs.promptSent("retried-run");
+  runs.cliRunsAgain("retried-run");
+  assert.equal(runs.promptSentRunIds.has("retried-run"), false);
+  let cuts = 0;
+  runs.cutWhenSent("retried-run", () => { cuts += 1; }, 60_000);
+  runs.cutWhenSent("retried-run", () => { cuts += 1; }, 60_000);
+  assert.equal(cuts, 0, "not before the retry's prompt went");
+  runs.promptSent("retried-run");
+  assert.equal(cuts, 2, "each message that asked gets its cut once it went");
+  runs.chatRunControllers.delete("retried-run");
+});
+
 for (const refuseSteer of [false, true]) {
   test(refuseSteer
     ? "a Codex member that cannot be steered has its running turn cut instead, and takes the request next"

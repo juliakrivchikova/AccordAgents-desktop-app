@@ -600,9 +600,7 @@ export class ParticipantTurn {
         permissions: cliPermissions,
         nativeGoal,
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
-        // Its prompt went to the CLI, as its runner tells (a Claude Code
-        // member's: as its message is written, onMessageWritten below): a cut
-        // asked before is made only now (RunCancel.cutForMessageTakenNow).
+        // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
         onPromptSent: () => this.chat.activeRuns.promptSent(runId),
         onOutput: progressSink.emit,
         onSessionId: persistSessionId,
@@ -628,11 +626,7 @@ export class ParticipantTurn {
           onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
           onBackgroundTasksChanged: (tasks, environmentPending) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending),
           onReplyStarted: grantAtReplyStart || sharedClaudeTurn ? onReplyStarted : undefined,
-          onMessageWritten: () => {
-            this.chat.activeRuns.promptSent(runId);
-            options.writeGate?.markWritten();
-            options.onCliMessageWritten?.();
-          },
+          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,
@@ -647,9 +641,10 @@ export class ParticipantTurn {
             : participant.kind === "grok-cli" ? () => this.chat.claudeModes.followGrokPlanExit(conversation.id, participant.id) : undefined
         }
       });
-      // Its CLI has returned until a retry runs it again (cliReturnedRunIds).
+      // Its CLI has returned until a retry runs it again (cliReturnedRunIds),
+      // whose prompt has to reach it again (promptSentRunIds).
       const runCli = async (clean = false): Promise<ParticipantRunResult> => {
-        this.chat.activeRuns.cliReturnedRunIds.delete(runId);
+        this.chat.activeRuns.cliRunsAgain(runId);
         try { return await runCliOnce(clean); } finally { this.chat.activeRuns.cliReturnedRunIds.add(runId); }
       };
       let result = await runCli();

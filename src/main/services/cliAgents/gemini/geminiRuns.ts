@@ -416,9 +416,7 @@ export class GeminiRuns {
           // agy runs each shell command in a process group of its own: Stop
           // (and the run's time limit) ends those too, as for the other CLIs.
           stopDescendantGroups: true,
-          signal,
-          // Its prompt is agy's argument: it has it as it starts.
-          onSpawn: () => options.onPromptSent?.()
+          signal
         });
       } finally {
         tail?.stop();

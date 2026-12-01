@@ -9,6 +9,10 @@ const SEND_NOW_WAIT_MS = 100;
  *  yet whether it takes it now (a process still starting): 60 x 500 ms. */
 const DELIVER_NOW_TRIES = 60;
 const DELIVER_NOW_RETRY_MS = 500;
+/** How long a cut for a message taken now waits for the running turn's
+ *  prompt to reach the member's CLI: a turn whose start hangs longer is cut
+ *  anyway, as one whose prompt went, so the message is not held behind it. */
+const PROMPT_SENT_WAIT_MS = 30_000;
 import type { ChatMessage, Conversation } from "../../../../shared/types";
 import { readActiveRunIds, withParticipantCompactionsForRunRemoved } from "../../../../shared/chatRunState";
 import { chatParticipants } from "../members/identity";
@@ -27,6 +31,9 @@ export class RunCancel {
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
+
+  /** PROMPT_SENT_WAIT_MS; tests shorten it. */
+  promptSentWaitMs = PROMPT_SENT_WAIT_MS;
 
   /**
    * Send now on a message waiting behind a member's running reply: the member
@@ -102,7 +109,8 @@ export class RunCancel {
    * message's reply (ActiveRuns.sentNowRunIds). A turn whose prompt has not
    * gone to its CLI yet is cut as it goes, never before: an interrupt in the
    * member's own CLI never takes back a message it was not given, and a cut
-   * then would leave the member without it. `stillWanted`: asked again then.
+   * then would leave the member without it. A start that hangs is cut after
+   * promptSentWaitMs. `stillWanted`: asked again then.
    */
   private cutForMessageTakenNow(runId: string, stillWanted: () => boolean): "cut" | "when-sent" {
     const cut = (): void => {
@@ -114,9 +122,7 @@ export class RunCancel {
       cut();
       return "cut";
     }
-    // Each message asked for it: the first still waiting cuts it.
-    const earlier = this.chat.activeRuns.cutsWhenSent.get(runId);
-    this.chat.activeRuns.cutsWhenSent.set(runId, earlier ? () => { earlier(); cut(); } : cut);
+    this.chat.activeRuns.cutWhenSent(runId, cut, this.promptSentWaitMs);
     return "when-sent";
   }
 

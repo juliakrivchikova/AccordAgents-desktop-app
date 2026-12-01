@@ -46,8 +46,9 @@ export class ActiveRuns {
   readonly promptSentRunIds = new Set<string>();
   /** Cuts asked for a message the member takes now while the run's prompt
    *  had not gone to its CLI yet: made as it goes (RunCancel.cutForMessageTakenNow),
-   *  never before, so the member is never cut out of a prompt it was not given. */
-  readonly cutsWhenSent = new Map<string, () => void>();
+   *  so the member is never cut out of a prompt it was not given; or, if it
+   *  never goes (a start that hangs), once their time limit is up. */
+  private readonly cutsWhenSent = new Map<string, { cut: () => void; limit: ReturnType<typeof setTimeout> }>();
 
   constructor(
     private readonly chat: Pick<
@@ -170,9 +171,32 @@ export class ActiveRuns {
   promptSent(runId: string): void {
     if (this.promptSentRunIds.has(runId) || !this.chatRunControllers.has(runId)) return;
     this.promptSentRunIds.add(runId);
-    const cut = this.cutsWhenSent.get(runId);
+    this.makeCutWhenSent(runId);
+  }
+
+  /** The run calls its CLI again (a retry): its prompt has to go again, and
+   *  its CLI has not answered this call yet. */
+  cliRunsAgain(runId: string): void {
+    this.promptSentRunIds.delete(runId);
+    this.cliReturnedRunIds.delete(runId);
+  }
+
+  /** A cut asked while the run's prompt had not gone to its CLI: made when it
+   *  goes (promptSent), or after `limitMs` if it has not gone by then. Each
+   *  message that asks adds its own; the first still wanted cuts. */
+  cutWhenSent(runId: string, cut: () => void, limitMs: number): void {
+    const earlier = this.cutsWhenSent.get(runId);
+    const limit = earlier?.limit ?? setTimeout(() => this.makeCutWhenSent(runId), limitMs);
+    limit.unref?.();
+    this.cutsWhenSent.set(runId, { cut: earlier ? () => { earlier.cut(); cut(); } : cut, limit });
+  }
+
+  private makeCutWhenSent(runId: string): void {
+    const waiting = this.cutsWhenSent.get(runId);
+    if (!waiting) return;
     this.cutsWhenSent.delete(runId);
-    cut?.();
+    clearTimeout(waiting.limit);
+    waiting.cut();
   }
 
   unregisterTargetRun(runId: string, controller?: AbortController): void {
@@ -185,6 +209,7 @@ export class ActiveRuns {
     this.sentNowRunIds.delete(runId);
     this.cliReturnedRunIds.delete(runId);
     this.promptSentRunIds.delete(runId);
+    clearTimeout(this.cutsWhenSent.get(runId)?.limit);
     this.cutsWhenSent.delete(runId);
     this.chat.chatPostTools.appSendMessageCountsByRun.delete(runId);
     this.chat.chatPostTools.appSendMessageImageBytesByRun.delete(runId);
