@@ -908,6 +908,29 @@ test("a key from Settings → Environment is read at each run: no card key, its 
   const listed = JSON.stringify(await h.service.listForAgent("chat-1"));
   assert.match(listed, /"name":"ALERT_KEY","fromEnvironment":true,"saved":true/);
   assert.equal(listed.includes("second-env-value-22"), false);
+
+  // Switching on: a key from Settings → Environment is nothing to enter on a
+  // card. Present there, it counts as saved; gone, the task is switched on
+  // and waits for it, as a new task does.
+  const switchOn = async () => {
+    await h.service.setEnabled(id, false);
+    const proposal = await h.service.proposeChange({
+      conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor", request: { op: "enable", scriptId: id }
+    });
+    if (proposal.kind !== "approval") throw new Error("unreachable");
+    assert.deepEqual([proposal.missingSecretNames, proposal.request.keysToEnter], [[], undefined], "no key to enter on its card");
+    await h.service.assertApprovable(proposal.request);
+    assert.match(await h.service.applyApproved(proposal.request), /Switched on/);
+    return h.service.summary(id);
+  };
+  summary = await switchOn();
+  assert.equal(summary.enabled, true);
+  assert.notEqual(summary.health, "waiting-for-keys");
+  delete environment.ALERT_KEY;
+  summary = await switchOn();
+  assert.equal(summary.enabled, true);
+  assert.equal(summary.health, "waiting-for-keys");
+  assert.deepEqual(summary.missingEnvironmentNames, ["ALERT_KEY"]);
 });
 
 test("an Environment key is refused when it would change how the script starts or is also a card key", async (t) => {
