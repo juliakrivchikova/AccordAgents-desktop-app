@@ -584,6 +584,7 @@ test("switching on a task whose key is missing asks for it and is approved only 
   const switchOn = await propose("enable");
   if (switchOn.kind !== "approval") throw new Error("unreachable");
   assert.deepEqual(switchOn.missingSecretNames, ["ALERT_KEY"]);
+  assert.deepEqual(switchOn.request.keysToEnter, ["ALERT_KEY"], "the card asks for the missing key only");
   assert.match(switchOn.summary, /needs keys ALERT_KEY/);
   await assert.rejects(h.service.assertApprovable(switchOn.request), /Enter the key ALERT_KEY/);
   await assert.rejects(h.service.applyApproved(switchOn.request), /Enter the key ALERT_KEY/);
@@ -595,7 +596,9 @@ test("switching on a task whose key is missing asks for it and is approved only 
     await h.service.assertApprovable(other.request);
   }
   await h.service.setSecret(request.scriptId, "ALERT_KEY", "sekret-value-456");
-  assert.deepEqual((await propose("enable") as { missingSecretNames: string[] }).missingSecretNames, []);
+  const again = await propose("enable");
+  if (again.kind !== "approval") throw new Error("unreachable");
+  assert.deepEqual([again.missingSecretNames, again.request.keysToEnter], [[], undefined], "with its keys saved, nothing to enter");
   await h.service.assertApprovable(switchOn.request);
   assert.match(await h.service.applyApproved(switchOn.request), /Switched on/);
   const summary = await h.service.summary(request.scriptId);
@@ -882,4 +885,21 @@ test("a card that installs a script's code is told apart from other cards (only 
   assert.equal(approvalInstallsScriptCode({ toolName: APP_SCRIPTS_REQUEST_CHANGE_TOOL, request: { kind: "script-change", op: "create" } }), true);
   assert.equal(approvalInstallsScriptCode({ toolName: "app_chat_send_message", request: {} }), false, "other cards are any device's to approve");
   assert.equal(approvalInstallsScriptCode(undefined), false);
+  // Switching on with keys to enter is the desktop's too (only it takes
+  // them); without, and switching off or deleting, any device's.
+  const request = { kind: "script-change", scriptId: "s", name: "n", secretNames: ["K"], schedule: {}, permissions: { chatIds: [], participantIds: [] } };
+  const card = (op: string, keysToEnter?: string[]) => ({ toolName: APP_SCRIPTS_REQUEST_CHANGE_TOOL, request: { ...request, op, ...(keysToEnter ? { keysToEnter } : {}) } });
+  assert.equal(approvalInstallsScriptCode(card("enable", ["K"])), true);
+  assert.equal(approvalInstallsScriptCode(card("enable")), false);
+  assert.equal(approvalInstallsScriptCode(card("disable")), false);
+  assert.equal(approvalInstallsScriptCode(card("delete")), false);
+  // The phone shows such a card to decline only, and says where it is approved.
+  const { controlCardFromApproval } = await import("../../shared/mobileControlCards");
+  const phone = (op: string, keysToEnter?: string[]) => controlCardFromApproval("chat-1", {
+    id: "a1", status: "pending", requesterHandle: "taylor", summary: "Switch on the scheduled task \"n\"", createdAt: "2026-12-01T10:00:00.000Z", ...card(op, keysToEnter)
+  } as any);
+  const keyed = phone("enable", ["K"]);
+  assert.equal(keyed.options.length, 1, "decline only");
+  assert.match(keyed.summary, /keys are entered on the desktop/);
+  assert.equal(phone("enable").options.length, 2, "nothing to type: approved anywhere");
 });

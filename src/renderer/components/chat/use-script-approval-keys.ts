@@ -17,9 +17,11 @@ export interface ScriptApprovalKeys {
   save: () => Promise<boolean>;
 }
 
-/** The keys a scheduled task asks for on its card: typed here, saved straight
- *  to the computer that runs the task; they never travel with the decision. */
-export function useScriptApprovalKeys(request: ChatScriptChangeRequest, hostId: string | undefined, asks: boolean): ScriptApprovalKeys {
+/** The keys a scheduled task asks for on its card (`names`; none: it asks
+ *  for none): typed here, saved straight to the computer that runs the task;
+ *  they never travel with the decision. */
+export function useScriptApprovalKeys(request: ChatScriptChangeRequest, hostId: string | undefined, names: string[]): ScriptApprovalKeys {
+  const asks = names.length > 0;
   const [savedNames, setSavedNames] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string | undefined>>({});
   const [error, setError] = useState<string | undefined>();
@@ -41,7 +43,6 @@ export function useScriptApprovalKeys(request: ChatScriptChangeRequest, hostId: 
     };
   }, [asks, scriptId]);
 
-  const names = asks ? request.secretNames : [];
   const typed = (name: string): boolean => Boolean(drafts[name]?.trim());
   const save = async (): Promise<boolean> => {
     setSaving(true);

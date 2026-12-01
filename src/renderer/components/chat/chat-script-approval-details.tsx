@@ -38,7 +38,7 @@ export const ChatScriptApprovalDetails = ({ request, hostId, chats, members, ins
           <dd>{request.timeoutSeconds} s per run</dd>
         </>
       )}
-      {(installs || request.op === "enable") && request.secretNames.length > 0 && (
+      {(installs ? request.secretNames : request.keysToEnter ?? []).length > 0 && (
         <>
           <dt>Keys</dt>
           <dd>Saved only on {request.hostPhrase}. The task reads them from its environment; agents never see them.</dd>

@@ -82,10 +82,11 @@ export function ChatScriptApprovalCard(props: {
   // A member on a machine proposed it: the script, its code and its keys
   // live on that machine.
   const hostId = approval.homeMachineId;
-  // Added or changed, its code and keys are installed; switched on, it runs
-  // with the keys it has: both ask for the missing ones here.
+  // Added or changed, its code and keys are installed: it asks for its keys.
+  // Switched on, it asks only for those that were missing when proposed.
   const installs = request.op === "create" || request.op === "update";
-  const keys = useScriptApprovalKeys(request, hostId, pending && (installs || request.op === "enable"));
+  const keyNames = !pending ? [] : installs ? request.secretNames : request.op === "enable" ? request.keysToEnter ?? [] : [];
+  const keys = useScriptApprovalKeys(request, hostId, keyNames);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   async function approve(): Promise<void> {

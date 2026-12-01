@@ -140,7 +140,7 @@ test("while the User's switch is on, a member whose mode runs commands without a
     if (failing === "save") chatParts(service).store.saveConversation = () => { throw new Error("Could not save."); };
     const actor = { conversationId: conversation.id, participantId: claude.id, roleConfigId: claude.roleConfigId, roleConfigVersion: 1, capabilities: [] };
     const run = service.scriptToolFromApp(actor as any, "app_scripts_request_change", { op });
-    return { run, calls, approvals: () => (storage.current.metadata.pendingAppToolApprovals ?? []) as any[], storage, service, conversationId: conversation.id };
+    return { run, calls, approvals: () => (storage.current.metadata.pendingAppToolApprovals ?? []) as any[], storage };
   };
 
   const created = await propose(auto);
@@ -193,9 +193,9 @@ test("while the User's switch is on, a member whose mode runs commands without a
     assert.equal(changed.approvals()[0].request.op, op, op);
   }
 
-  // A card still waiting for an older version of the task is replaced by a
-  // change made without one; a deletion cancels every card for the task; a
-  // switch leaves a waiting change for her to decide.
+  // A card still waiting for a new version of the task is replaced by any
+  // change made without one, as by a newer card (approved later, it would
+  // switch the task on again); a deletion cancels every card for the task.
   const updated = await propose(auto, "update", { waiting: "update" });
   await updated.run;
   assert.deepEqual(updated.approvals().map((item) => [item.id === "older-card", item.status]), [[true, "cancelled"], [false, "auto-applied"]]);
@@ -205,7 +205,7 @@ test("while the User's switch is on, a member whose mode runs commands without a
   assert.equal(deleted.approvals().find((item) => item.id === "older-card").error, "The task was deleted.");
   const switched = await propose(auto, "disable", { waiting: "update" });
   await switched.run;
-  assert.equal(switched.approvals().find((item) => item.id === "older-card").status, "pending");
+  assert.equal(switched.approvals().find((item) => item.id === "older-card").status, "cancelled");
   // An older switch is replaced by a newer one made without a card: her
   // later "Switch off" must not undo the member's "on".
   const switchedBack = await propose(auto, "enable", { waiting: "disable" });
@@ -213,24 +213,16 @@ test("while the User's switch is on, a member whose mode runs commands without a
   assert.equal(switchedBack.approvals().find((item) => item.id === "older-card").status, "cancelled");
   assert.equal(switchedBack.approvals().find((item) => item.id === "older-card").error, "Replaced by a newer change.");
 
-  // Asked on a card (her switch off): a version replaces a waiting version
-  // and a switch a waiting switch; a switch leaves a waiting version, and a
-  // deletion leaves every card standing while it waits (she may decline it).
+  // Asked on a card (her switch off): any newer card replaces a waiting new
+  // version; a waiting switch stays for her to decide.
   for (const [op, waiting, status] of [
-    ["update", "update", "cancelled"], ["disable", "enable", "cancelled"], ["enable", "update", "pending"],
-    ["disable", "update", "pending"], ["delete", "update", "pending"], ["delete", "enable", "pending"]
+    ["update", "update", "cancelled"], ["enable", "update", "cancelled"], ["disable", "update", "cancelled"],
+    ["delete", "update", "cancelled"], ["disable", "enable", "pending"], ["delete", "enable", "pending"]
   ] as Array<[string, string, string]>) {
     const asked = await propose(auto, op, { switchedOn: false, waiting });
     assert.equal((await asked.run).status, "pending_user_approval");
     assert.equal(asked.approvals().find((item) => item.id === "older-card").status, status, `a waiting ${waiting} card, then ${op}`);
   }
-  // Approved, a deletion ends every card still waiting for the task.
-  const deleting = await propose(auto, "delete", { switchedOn: false, waiting: "update" });
-  const deletionCard = await deleting.run;
-  await deleting.service.respondToAppToolApproval({ conversationId: deleting.conversationId, approvalId: String(deletionCard.approvalId), approve: true });
-  assert.deepEqual(deleting.calls, ["attach", "apply delete"]);
-  const ended = deleting.approvals().find((item) => item.id === "older-card");
-  assert.deepEqual([ended.status, ended.error], ["cancelled", "The task was deleted."]);
 
   const off = await propose(auto, "create", { switchedOn: false });
   assert.equal((await off.run).status, "pending_user_approval", "her switch is off now: a chat made while it was on asks too");

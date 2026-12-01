@@ -95,13 +95,10 @@ export class ScheduledTasks {
           "pending"
         );
         upsertAppToolApproval(conversation, approval);
-        // An older card for the same script asking the same kind of thing is
-        // replaced by this proposal: a version by a newer version, a switch
-        // by a newer switch. A deletion replaces nothing while it waits (she
-        // may decline it); approved, it ends them all (approvalDecisions).
-        const op = proposal.request.op;
+        // An older card for a new version of the same script is replaced by
+        // this proposal.
         cancelWaitingScriptCards(conversation, proposal.request.scriptId, approval.id, (older) =>
-          op !== "delete" && scriptChangeKind(older.op) === scriptChangeKind(op) ? "Replaced by a newer proposal." : undefined);
+          scriptChangeKind(older.op) === "version" ? "Replaced by a newer proposal." : undefined);
         conversation.messages.push(createChatMessage("system", `Scheduled task approval needed from @${requester.handle}: ${proposal.summary}.`, undefined, {
           threadId: "system"
         }));
@@ -175,10 +172,10 @@ export class ScheduledTasks {
         if (this.chat.host.machineRuntime) approval.taskCreatedAt = approval.createdAt;
         upsertAppToolApproval(conversation, approval);
         // A card still waiting for this task asks about what no longer is:
-        // an older version of it or an older switch (this change replaced
-        // it), or anything about a task that is gone.
+        // anything about a task that is gone; a new version of it (any newer
+        // change replaces one, as a newer card does); an older switch.
         cancelWaitingScriptCards(conversation, request.scriptId, approval.id, (older) => request.op === "delete" ? "The task was deleted." :
-          scriptChangeKind(older.op) === scriptChangeKind(request.op) ? "Replaced by a newer change." : undefined);
+          scriptChangeKind(older.op) === "version" || scriptChangeKind(older.op) === scriptChangeKind(request.op) ? "Replaced by a newer change." : undefined);
         conversation.messages.push(createChatMessage("system", summary, undefined, { threadId: "system" }));
         conversation.updatedAt = new Date().toISOString();
         await this.chat.store.saveConversation(conversation);

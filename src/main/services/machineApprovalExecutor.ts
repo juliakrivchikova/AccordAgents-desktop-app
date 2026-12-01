@@ -5,7 +5,7 @@ import type { ReviewProgress } from "../../shared/types";
 import type { ChatService } from "./chat";
 import type { StorageService } from "./storage";
 import { verifyNativeExecutorGone } from "./nativeExecutorRecovery";
-import { approvalInstallsScriptCode } from "../../shared/scripts";
+import { approvalInstallsScriptCode, isChatScriptChangeRequest, scriptChangeTakesKeys } from "../../shared/scripts";
 
 /** The answer a card got, as the native ledger names it: one card answer,
  *  whichever device gave it and however often it is read. */
@@ -33,6 +33,7 @@ export class CardRetryError extends Error {}
 
 /** A script that installs code is approved only where its code is shown. */
 export const SCRIPT_CODE_APPROVED_ON_DESKTOP = "A scheduled task with new code is approved on the desktop, where its code is shown.";
+export const SCRIPT_KEYS_ENTERED_ON_DESKTOP = "A scheduled task whose keys you enter is switched on from the desktop, where they are typed.";
 
 /**
  * Applies the User's answer to a permission or roster card, raised by this
@@ -116,7 +117,8 @@ export class MachineApprovalExecutor {
           // approve code it never showed: refused, nothing claimed, the card
           // is asked again for the desktop.
           if (answer.approve && approvalInstallsScriptCode(approval) && card.answeredBy !== this.options.codeApprover()) {
-            throw new Error(SCRIPT_CODE_APPROVED_ON_DESKTOP);
+            throw new Error(isChatScriptChangeRequest(approval.request) && scriptChangeTakesKeys(approval.request)
+              ? SCRIPT_KEYS_ENTERED_ON_DESKTOP : SCRIPT_CODE_APPROVED_ON_DESKTOP);
           }
           try {
             if (this.options.canApply?.() === false) throw new CardRetryError("This machine is shutting down; the answer waits for its next start.");

@@ -67,7 +67,7 @@ test("the key is saved as she approves, on the computer that runs the task, and 
 });
 
 test("switching on a task asks for its missing key on the card and saves it as she approves; switching off and deleting ask for none", async () => {
-  const switchOn = { ...REQUEST, op: "enable", revisionId: undefined, fileCount: 0, totalBytes: 0 } as unknown as ChatScriptChangeRequest;
+  const switchOn = { ...REQUEST, op: "enable", revisionId: undefined, fileCount: 0, totalBytes: 0, keysToEnter: ["SLACK_TOKEN"] } as unknown as ChatScriptChangeRequest;
   const saved: unknown[] = [];
   const card = await rendered(async (request) => { saved.push(request); return { savedSecretNames: ["SLACK_TOKEN"] }; }, switchOn);
   assert.equal(textOf(card.root.findByProps({ className: "chat-script-approval-content" })), "My PRs auto-reviewEvery minute on this MacSLACK_TOKENDetails");
@@ -85,6 +85,11 @@ test("switching on a task asks for its missing key on the card and saves it as s
     const other = await rendered(async () => ({ savedSecretNames: [] }), { ...switchOn, op } as ChatScriptChangeRequest);
     assert.equal(other.root.findAll((node) => node.type === "input").length, 0, op);
   }
+  // Its keys were saved when it was proposed: nothing to type, even where
+  // the computer that runs it cannot say which keys it has.
+  const saved2 = await rendered(async () => ({ savedSecretNames: [] }), { ...switchOn, keysToEnter: undefined } as ChatScriptChangeRequest);
+  assert.equal(saved2.root.findAll((node) => node.type === "input").length, 0);
+  assert.equal(saved2.button("Switch on").props.disabled, false);
 });
 
 test("a change made without a card ends its line with what was done, a task that runs with its schedule", async () => {

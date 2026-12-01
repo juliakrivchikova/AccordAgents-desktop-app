@@ -1078,8 +1078,9 @@ name no main session.
   the used card's line ("Created", "Updated", "Switched on", "Switched off",
   "Deleted"), from a machine too (its card is raised and answered by the
   machine itself, `taskCreatedAt`, so nobody is asked). A change made without
-  a card cancels a card still waiting for an older version of the task (a
-  switch: an older switch), and a deletion every card still waiting for it.
+  a card cancels a card still waiting for a new version of the task, as a
+  newer card does (a switch also an older switch), and a deletion every card
+  still waiting for it.
   When the chat cannot record such a change, it is undone as far as it can
   be (a new task removed, a changed one switched off, a switch put back as
   it was; a deletion stays) and the member's tool error says where the task

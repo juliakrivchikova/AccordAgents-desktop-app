@@ -12,7 +12,7 @@ import {
 } from "../../appMcp";
 import { isConnectorSignInRequest } from "../../../../shared/connectorSignIn";
 import {
-  cancelWaitingScriptCards, chatAppToolApprovals, isCodexApprovalRequest, isParticipantRemovalRequest, isParticipantRequestApprovalRequest,
+  chatAppToolApprovals, isCodexApprovalRequest, isParticipantRemovalRequest, isParticipantRequestApprovalRequest,
   isRoleParticipantChangeRequest, isScriptChangeRequest, isSelfCompactionRequest, isToolPermissionRequest,
   permissionApprovalResumeRunId, upsertAppToolApproval
 } from "./approvalRecords";
@@ -167,10 +167,9 @@ export class ApprovalDecisions {
       }
       // A script approval is always for this one proposal: never "for this
       // chat", never with an edited draft. Missing keys keep it pending.
-      const scriptRequest = approval.request;
-      await host.assertApprovable(scriptRequest);
+      await host.assertApprovable(approval.request);
       await execution?.beforeApply(approval);
-      const appliedSummary = await host.applyApproved(scriptRequest);
+      const appliedSummary = await host.applyApproved(approval.request);
       await this.chat.store.withChatMutation(conversation, async () => {
         const current = chatAppToolApprovals(conversation).find((item) => item.id === approval.id) ?? approval;
         upsertAppToolApproval(conversation, {
@@ -179,8 +178,6 @@ export class ApprovalDecisions {
           approvalScope: "once",
           updatedAt: new Date().toISOString()
         });
-        // Nothing is left to ask about a task that is gone.
-        if (scriptRequest.op === "delete") cancelWaitingScriptCards(conversation, scriptRequest.scriptId, approval.id, () => "The task was deleted.");
         conversation.messages.push(createChatMessage("system", appliedSummary, undefined, { threadId: "system" }));
         conversation.updatedAt = new Date().toISOString();
         await this.chat.store.saveConversation(conversation);
