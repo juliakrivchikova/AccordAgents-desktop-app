@@ -330,7 +330,15 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
 - **A background command's result reaches the requester** (the User,
   2026-11-28, as Claude Code notifies a parent again when a background task
   ends). A member's reply its CLI writes on its own after answering a
-  request (`SelfResumedTurns`) is marked `follow-up`; the device that wrote
+  request (`SelfResumedTurns`) is marked `follow-up` (`followUpAnswerFor`).
+  The CLI names the reply that started the work as the origin, never a
+  reply it wrote on its own, so work started again in a follow-up's turn is
+  a follow-up of the same request. Work started in an `interim` reply (a
+  watch the member left running before it asked someone and ended its turn
+  to wait) is a follow-up once the member's `final` answer to that request
+  came; while that answer is still to come it is none, since the answer that
+  comes is (the User's report of 2026-12-01, Pythia #166: such a result
+  woke nobody). The device that wrote
   the request records it on the item (`followUpReplyMessageIds`) and wakes
   the requester once with it, whether it had waited in its tool call or not.
   The line that wakes it carries `followUpWake`, and says `ran` once that

@@ -185,12 +185,32 @@ export function requestAnswerNotContinued(conversation: Conversation, reply: Cha
 }
 
 /** A reply its member wrote on its own after this one (a background command
- *  finished): a follow-up of the request this one answered. Not of one it
- *  still waits on: its answer is still to come. */
-export function followUpAnswerFor(origin: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
+ *  finished): a follow-up of the request this one answered. Also of the one
+ *  this one was an interim line of, once the member's answer to it came: the
+ *  work was started while the member waited on its own questions and
+ *  finished after it answered (as a watch started before asking someone
+ *  does). Not while that answer is still to come: the answer that comes is.
+ *  `conversation` is the chat as saved now, where that answer is. */
+export function followUpAnswerFor(conversation: Pick<Conversation, "messages"> | undefined, origin: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
   const answered = origin?.metadata?.requestAnswer;
-  if (answered?.state !== "final" || reply.status !== "done" || reply.metadata?.turnContinues || reply.metadata?.terminalReason) return undefined;
-  return { requestMessageId: answered.requestMessageId, state: "follow-up" };
+  if (!origin || !answered || reply.status !== "done" || reply.metadata?.turnContinues || reply.metadata?.terminalReason) return undefined;
+  if (answered.state === "interim" && conversation && answeredAfter(conversation, origin, answered.requestMessageId)) {
+    return { requestMessageId: answered.requestMessageId, state: "follow-up" };
+  }
+  return answered.state === "final" ? { requestMessageId: answered.requestMessageId, state: "follow-up" } : undefined;
+}
+
+/** Whether the member that wrote `interim` answered its request after it. */
+function answeredAfter(conversation: Pick<Conversation, "messages">, interim: ChatMessage, requestMessageId: string): boolean {
+  const messages = conversation.messages;
+  const at = messages.findIndex((message) => message.id === interim.id);
+  if (at < 0) return false;
+  for (let index = at + 1; index < messages.length; index += 1) {
+    const message = messages[index]!;
+    const answer = message.metadata?.requestAnswer;
+    if (answer?.state === "final" && answer.requestMessageId === requestMessageId && message.participantId === interim.participantId && message.role === "participant") return true;
+  }
+  return false;
 }
 
 /** Whether a request's item waits, its member's turn over, for requests the

@@ -131,7 +131,7 @@ test("a follow-up its member writes after answering wakes the requester a second
 
   // Its background command finished: the CLI went on by itself, from that reply.
   const followUp = { id: "follow-up", role: "participant", participantId: "worker-id", content: "Build finished: 3 tests failed.", createdAt: new Date().toISOString(), status: "done",
-    metadata: { sourceMessageId: answer.id, requestAnswer: followUpAnswerFor(answer, { status: "done", metadata: {} } as ChatMessage) } } as ChatMessage;
+    metadata: { sourceMessageId: answer.id, requestAnswer: followUpAnswerFor(storage.current, answer, { status: "done", metadata: {} } as ChatMessage) } } as ChatMessage;
   const parts = chatParts(service);
   const live = await parts.store.requireChat(storage.current.id);
   await parts.store.saveChatChange(live, () => { live.messages.push(followUp); });
@@ -240,8 +240,26 @@ test("the marks of a turn resumed with its tasks of one turn, of a task answered
 
   // A background command that finishes while the answer is still to come is
   // no follow-up: the answer that comes is.
-  const interimAnswer = { ...reply, metadata: { requestAnswer: { requestMessageId: "task", state: "interim", waitingOn: ["own"] } } } as ChatMessage;
-  assert.equal(followUpAnswerFor(interimAnswer, { status: "done", metadata: {} } as ChatMessage), undefined);
+  const interimAnswer = { ...reply, id: "interim-line", metadata: { requestAnswer: { requestMessageId: "task", state: "interim", waitingOn: ["own"] } } } as ChatMessage;
+  const finished = { status: "done", metadata: {} } as ChatMessage;
+  const chat = { messages: [interimAnswer] };
+  assert.equal(followUpAnswerFor(chat, interimAnswer, finished), undefined);
+  // Its member's answer came meanwhile from another member, or ended without
+  // one: still none.
+  chat.messages.push({ ...reply, id: "other", participantId: "other-id", metadata: { requestAnswer: { requestMessageId: "task", state: "final" } } } as ChatMessage);
+  chat.messages.push({ ...reply, id: "ended", metadata: { requestAnswer: { requestMessageId: "task", state: "ended", reason: "stopped" } } } as ChatMessage);
+  assert.equal(followUpAnswerFor(chat, interimAnswer, finished), undefined);
+  // Once the member answered (it was resumed with its own questions' answers),
+  // the work it started in that interim line, finishing now, is a follow-up
+  // of the task (Pythia #166: a watch started before asking someone).
+  chat.messages.push({ ...reply, id: "answered", metadata: { requestAnswer: { requestMessageId: "task", state: "final" } } } as ChatMessage);
+  assert.deepEqual(followUpAnswerFor(chat, interimAnswer, finished), { requestMessageId: "task", state: "follow-up" });
+  // A reply that failed, was stopped or goes on is no follow-up either way.
+  assert.equal(followUpAnswerFor(chat, interimAnswer, { status: "error", metadata: {} } as ChatMessage), undefined);
+  assert.equal(followUpAnswerFor(chat, interimAnswer, { status: "done", metadata: { turnContinues: true } } as ChatMessage), undefined);
+  // Without the chat (or the line not in it) only a final origin counts.
+  assert.equal(followUpAnswerFor(undefined, interimAnswer, finished), undefined);
+  assert.equal(followUpAnswerFor({ messages: [] }, interimAnswer, finished), undefined);
 });
 
 test("a member's question for a task that was stopped closes, its card with it; one for an answered task or another task stays", () => {
