@@ -9,7 +9,9 @@ import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import { sessionsViewLane, type SessionsViewIndex } from "./mainSession";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import { remoteRunStreamingStartedAt } from "./remoteRunStreaming";
-import { APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL } from "./appMcpToolContracts";
+import {
+  APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
+} from "./appMcpToolContracts";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatProviderKind } from "./types";
 
 /** The ordinary member's role: the sessions view names no role for it. */
@@ -698,11 +700,12 @@ export function openMemberCardMessages(messages: readonly ChatMessage[], index: 
 }
 
 /** Requests whose member's turn stops until the User answers: its CLI's
- *  permission prompt for a tool, and a connector sign-in. A Codex approval
- *  says so by naming the run it holds (resumeContext). Every other request a
- *  member makes (a script, a role, a member, a permission for later) returns
- *  at once and its member works on. */
-const BLOCKING_APPROVAL_TOOLS: ReadonlySet<string> = new Set([APP_TOOL_PERMISSION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL]);
+ *  permission prompt for a tool, a connector sign-in, and a question whose
+ *  answer comes as the member's next message (it waits for it, as for a
+ *  choice). A Codex approval says so by naming the run it holds
+ *  (resumeContext). Every other request a member makes (a script, a role, a
+ *  member, a permission for later) returns at once and its member works on. */
+const BLOCKING_APPROVAL_TOOLS: ReadonlySet<string> = new Set([APP_TOOL_PERMISSION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_CHAT_ASK_USER_TOOL]);
 
 /** Members held up by the User: a request of theirs that stops their turn
  *  until she answers (BLOCKING_APPROVAL_TOOLS, or one that names its run;

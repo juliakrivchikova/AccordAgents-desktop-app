@@ -240,7 +240,21 @@ export type ChatAppToolApprovalRequest =
   | ChatConnectorSignInRequest
   | ChatParticipantRequestApprovalRequest
   | ChatSelfCompactionRequest
-  | ChatCodexApprovalRequest;
+  | ChatCodexApprovalRequest
+  | ChatUserQuestionRequest;
+
+/** Questions asked of the User by a member whose CLI does not wait for the
+ *  answer: through the app's own question tool (app_chat_ask_user), or
+ *  Antigravity's ask_question, after which agy ends its turn. The same
+ *  question card; her answer goes to the member as its next message
+ *  (src/shared/userQuestions.ts; the User, 2026-12-01). */
+export interface ChatUserQuestionRequest {
+  kind: "userQuestion";
+  userQuestion: ChatUserQuestionSet;
+  /** Who asked: the app's tool, or agy's own (its tool call, by id). */
+  via: "app" | "antigravity";
+  toolCallId?: string;
+}
 
 export interface ChatSelfCompactionRequest {
   type: "self_compaction";
@@ -314,6 +328,10 @@ export interface ChatAppToolApproval {
   /** A question card, answered: her answers (a secret question's words
    *  are never kept). */
   questionAnswers?: ChatUserQuestionAnswers;
+  /** A question card she did not answer because she wrote to its member
+   *  instead (that message): declined, as the CLI's Esc declines it, and her
+   *  message went to the member (the User, 2026-12-01). */
+  declinedByMessageId?: string;
   /** Answered by the chat's main session rather than the User
    *  (app_chat_answer_approval), or declined for a request of its delivered
    *  now: the card says who answered it. */

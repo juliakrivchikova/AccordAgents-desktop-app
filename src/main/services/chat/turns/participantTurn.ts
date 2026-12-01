@@ -68,7 +68,7 @@ export class ParticipantTurn {
       ChatModules,
       | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "appQuit" | "approvalDecisions" | "attachments" | "backgroundTasks"
       | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "executorLeases" | "forks" | "host"
-      | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "requestSettling" | "scheduledTasks"
+      | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "questionMessages" | "requestSettling" | "scheduledTasks"
       | "selfCompactionResumes" | "selfResumedTurns" | "store" | "turnPrompt"
     >,
     private readonly deps: Pick<ChatDependencies, "appMcp" | "cliRunner" | "debugLogs">
@@ -871,9 +871,7 @@ export class ParticipantTurn {
           pendingMessage.content
         );
       }
-      if (processingTranscript) {
-        pendingMessage.metadata = { ...pendingMessage.metadata, processingTranscript };
-      }
+      if (processingTranscript) pendingMessage.metadata = { ...pendingMessage.metadata, processingTranscript };
       // A reply Send now cut short read its prompt as one that finished did.
       const promptRead = (!signal?.aborted && result.ok) || sentNow;
       if (sentNow) commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
@@ -894,6 +892,8 @@ export class ParticipantTurn {
         }
         session.lastSyncedMessageId = pendingMessage.id;
       }
+      // Antigravity ended its turn on its own question: asked on a card.
+      if (!signal?.aborted && result.ok) this.chat.questionMessages.afterTurn(conversation, participant.id, result, runId, triggerMessage.id);
       // Told where it is now (its CLI answered this prompt): not again.
       if (carriedMoveNote && promptRead) delete session.movedHere;
       // Its access as this turn's CLI was told it (its instructions, or a

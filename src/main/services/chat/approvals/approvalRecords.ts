@@ -18,6 +18,7 @@ import {
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL,
   APP_ROSTER_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL
 } from "../../appMcp";
+import { APP_CHAT_ASK_USER_TOOL } from "../../../../shared/appMcpToolContracts";
 import { chatToolPermissionScopesEqual, normalizeChatToolPermissionScope } from "../../../../shared/toolPermissionScope";
 import { isChatScriptChangeRequest, type ChatScriptChangeRequest } from "../../../../shared/scripts";
 import { isConnectorSignInRequest, type McpServerStatus } from "../../../../shared/connectorSignIn";
@@ -356,18 +357,27 @@ export function isChatAppToolApproval(item: unknown): item is ChatAppToolApprova
     approval.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL &&
     approval.capability === "scripts.request" &&
     isScriptChangeRequest(approval.request);
+  const isAskUserApproval = isUserQuestionMessageApproval(approval);
   return (
     typeof approval.id === "string" &&
     typeof approval.conversationId === "string" &&
     typeof approval.requesterParticipantId === "string" &&
     typeof approval.requesterHandle === "string" &&
     typeof approval.requesterRoleConfigId === "string" &&
-    (isRosterApproval || isRoleApproval || isParticipantChangeApproval || isPermissionApproval || isToolPermissionApproval || isParticipantRequestApproval || isSelfCompactionApproval || isCodexApproval || isScriptApproval || isConnectorSignInApproval) &&
+    (isRosterApproval || isRoleApproval || isParticipantChangeApproval || isPermissionApproval || isToolPermissionApproval || isParticipantRequestApproval ||
+      isSelfCompactionApproval || isCodexApproval || isScriptApproval || isConnectorSignInApproval || isAskUserApproval) &&
     (approval.status === "pending" || approval.status === "approved" || approval.status === "denied" || approval.status === "cancelled" || approval.status === "expired" || approval.status === "auto-applied") &&
     typeof approval.summary === "string" &&
     typeof approval.createdAt === "string" &&
     typeof approval.updatedAt === "string"
   );
+}
+
+/** A question card answered as its member's next message (app_chat_ask_user,
+ *  Antigravity's ask_question). */
+export function isUserQuestionMessageApproval(approval: Partial<Pick<ChatAppToolApproval, "toolName" | "capability" | "request">>): boolean {
+  return approval.toolName === APP_CHAT_ASK_USER_TOOL && approval.capability === "questions.ask" &&
+    (approval.request as { kind?: unknown } | undefined)?.kind === "userQuestion" && chatUserQuestionSet(approval.request) !== undefined;
 }
 
 export function isScriptChangeRequest(request: unknown): request is ChatScriptChangeRequest {

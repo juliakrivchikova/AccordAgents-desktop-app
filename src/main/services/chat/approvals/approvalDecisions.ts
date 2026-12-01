@@ -13,7 +13,7 @@ import {
 import { isConnectorSignInRequest } from "../../../../shared/connectorSignIn";
 import {
   chatAppToolApprovals, isCodexApprovalRequest, isParticipantRemovalRequest, isParticipantRequestApprovalRequest,
-  isRoleParticipantChangeRequest, isScriptChangeRequest, isSelfCompactionRequest, isToolPermissionRequest,
+  isRoleParticipantChangeRequest, isScriptChangeRequest, isSelfCompactionRequest, isToolPermissionRequest, isUserQuestionMessageApproval,
   permissionApprovalResumeRunId, upsertAppToolApproval
 } from "./approvalRecords";
 import { applyPreparedPermissionChange, formatPermissionChangeGrantList, preparePermissionChange } from "./permissionGrants";
@@ -51,7 +51,7 @@ export class ApprovalDecisions {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "codexApprovals" | "connectorSignIns" | "host" | "participantRequests" | "permissionRequests" | "queuedRosterChanges"
+      | "codexApprovals" | "connectorSignIns" | "host" | "participantRequests" | "permissionRequests" | "questionMessages" | "queuedRosterChanges"
       | "requestGrants" | "requestRecovery" | "requesterResumes" | "rosterChanges" | "scheduledTasks" | "selfCompaction"
       | "selfCompactionResumes" | "serverCards" | "store" | "toolPermissions"
     >,
@@ -110,6 +110,9 @@ export class ApprovalDecisions {
     }
     if (approval.toolName === CODEX_APPROVAL_TOOL_NAME && isCodexApprovalRequest(approval.request)) {
       return this.chat.codexApprovals.respondToCodexApproval(conversation, request, progress, execution);
+    }
+    if (isUserQuestionMessageApproval(approval)) {
+      return this.chat.questionMessages.respond(request, progress, execution);
     }
     const now = new Date().toISOString();
     if (!request.approve) {
@@ -615,6 +618,7 @@ export class ApprovalDecisions {
       ...(request.draftOverride ? { draftOverride: request.draftOverride } : {}),
       ...(planDecision ? { planDecision: { optionId: planDecision.optionId, ...(planDecision.feedback ? { feedback: planDecision.feedback } : {}) } } : {}),
       ...(request.questionAnswers ? { questionAnswers: request.questionAnswers } : {}),
+      ...(request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
       ...(request.answeredBy ? { answeredBy: request.answeredBy } : {})
     };
     await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId: approval.id, answer: answer as unknown as Record<string, unknown>,

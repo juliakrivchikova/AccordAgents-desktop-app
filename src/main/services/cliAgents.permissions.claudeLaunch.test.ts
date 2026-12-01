@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { CLAUDE_APP_MCP_TOOL_TIMEOUT_MS, CliAgentRunner } from "./cliAgents";
+import { CLI_AGENT_RUN_TIMEOUT_MAX_MS } from "../../shared/cliAgentRunSettings";
 import { cliParts } from "./cliAgents/test/cliParts";
 import {
   claudeAllowedToolsArgs, claudeLaunchArgs, claudeMcpArgs, claudePermissionPromptArgs, claudeToolConfig, claudeToolsArgs,
@@ -382,11 +383,13 @@ test("claude chat MCP config is additive and does not pass strict or closed tool
   const parsed = JSON.parse(mcpArgs[1]);
   assert.equal(parsed.mcpServers.accord_agents.type, "http");
   assert.equal(parsed.mcpServers.accord_agents.url, "http://127.0.0.1:1/mcp");
-  // Claude Code waits for the User's answer on a permission card as long as
-  // the card waits (its default gave up after 60 s), for the app's server
-  // only: the User's own MCP servers keep Claude Code's defaults.
-  assert.equal(parsed.mcpServers.accord_agents.timeout, APP_TOOL_PERMISSION_WAIT_MS + 5 * 60_000);
-  assert.equal(CLAUDE_APP_MCP_TOOL_TIMEOUT_MS > APP_TOOL_PERMISSION_WAIT_MS, true, "the app answers first");
+  // Claude Code waits for the User's answer on a card as long as the card
+  // waits (its default gave up after 60 s): a question card as long as the
+  // member's turn may run, at most CLI_AGENT_RUN_TIMEOUT_MAX_MS (the User,
+  // 2026-12-01). For the app's server only: the User's own MCP servers keep
+  // Claude Code's defaults.
+  assert.equal(parsed.mcpServers.accord_agents.timeout, CLI_AGENT_RUN_TIMEOUT_MAX_MS + 5 * 60_000);
+  assert.equal(CLAUDE_APP_MCP_TOOL_TIMEOUT_MS > APP_TOOL_PERMISSION_WAIT_MS && CLAUDE_APP_MCP_TOOL_TIMEOUT_MS > CLI_AGENT_RUN_TIMEOUT_MAX_MS, true, "the app answers first");
   assert.equal(Object.keys(agentRunEnv(options) ?? {}).includes("MCP_TOOL_TIMEOUT"), false);
 });
 

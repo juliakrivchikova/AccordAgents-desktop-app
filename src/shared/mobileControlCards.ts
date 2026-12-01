@@ -531,8 +531,9 @@ export function controlCardFromHubCard(
     // does.
     const question = chatUserQuestionSet(raised.approval.request);
     const questionAnswers = (card.answer as { questionAnswers?: ChatUserQuestionAnswers } | undefined)?.questionAnswers;
+    const declinedFor = typeof (card.answer as { declinedByMessageId?: unknown } | undefined)?.declinedByMessageId === "string";
     const said = question
-      ? approve ? `Answered: ${userQuestionAnswersSummary(question, hiddenSecrets(question.questions, questionAnswers))}` : "Cancelled"
+      ? approve ? `Answered: ${userQuestionAnswersSummary(question, hiddenSecrets(question.questions, questionAnswers))}` : declinedFor ? "Declined: you wrote to it instead" : "Cancelled"
       : selfCompactionRequestOf(raised.approval)
         ? compactionCardEnding({ status: approve ? "approved" : "denied", approvalScope: card.answer?.scope === "chat" ? "chat" : "once" }).ended
         : chosen && chosen.label !== ALLOW.label && chosen.label !== DENY.label ? chosen.label : approve ? "Allowed" : "Denied";

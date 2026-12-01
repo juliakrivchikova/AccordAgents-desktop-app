@@ -6,7 +6,7 @@ import { controlCardFromApproval, controlCardFromHubCard } from "./mobileControl
 import type { ChatAppToolApproval, ChatUserQuestionSet } from "./types";
 import {
   chatUserQuestionSet, claudeAnsweredToolInput, claudeUserQuestionFromToolInput, codexUserInputResponse, codexUserQuestionFromParams,
-  grokAskUserQuestionResponse, grokUserQuestionFromParams, keptUserQuestionAnswers, normalizeUserQuestionAnswers, ownQuestionToolName,
+  grokAskUserQuestionResponse, grokUserQuestionFromParams, keptUserQuestionAnswers, memberQuestionWay, normalizeUserQuestionAnswers, ownQuestionToolName, questionToolInstruction,
   userQuestionAnswersSummary, userQuestionCardTitle, userQuestionSummary
 } from "./userQuestions";
 
@@ -113,11 +113,18 @@ test("Grok's ask_user_question: answers by question text, her words as Other wit
   }
 });
 
-test("which CLIs ask with their own question tool in every mode", () => {
-  assert.equal(ownQuestionToolName("claude-code"), "AskUserQuestion");
-  assert.equal(ownQuestionToolName("grok-cli"), "ask_user_question");
-  assert.equal(ownQuestionToolName("codex-cli"), undefined, "Codex has its own in Plan mode only");
-  assert.equal(ownQuestionToolName("gemini-cli"), undefined);
+test("how each member asks the User: its CLI's own question tool where it has one here, else the app's", () => {
+  assert.equal(ownQuestionToolName({ kind: "claude-code", cliApprovals: true, agentMode: "plan" }), "AskUserQuestion", "Claude Code's own modes: every mode");
+  assert.equal(ownQuestionToolName({ kind: "claude-code", agentMode: "default" }), "AskUserQuestion", "a classic mode with its permission prompt");
+  assert.deepEqual(memberQuestionWay({ kind: "claude-code", agentMode: "full-access" }), { app: true }, "a classic mode without one: the app's");
+  assert.equal(ownQuestionToolName({ kind: "grok-cli" }), "ask_user_question");
+  assert.deepEqual(memberQuestionWay({ kind: "codex-cli" }), { own: "request_user_input", ownPlanOnly: true, app: true }, "Codex: its own in Plan mode only");
+  assert.equal(ownQuestionToolName({ kind: "codex-cli" }), undefined);
+  assert.deepEqual(memberQuestionWay({ kind: "gemini-cli" }), { own: "ask_question", ownEndsTurn: true, app: false }, "agy over ACP: its own, its turn ends");
+  assert.deepEqual(memberQuestionWay({ kind: "gemini-cli", hostId: "gemini-key" }), { app: true }, "agy --print on a Gemini API key cannot ask");
+  assert.match(questionToolInstruction({ kind: "codex-cli" }), /request_user_input\) in Plan mode.*outside Plan mode, with `app_chat_ask_user`/);
+  assert.match(questionToolInstruction({ kind: "claude-code" }), /your turn waits for her answer and goes on with it/);
+  assert.match(questionToolInstruction({ kind: "gemini-cli" }), /your turn ends there, and her answers come as your next message/);
 });
 
 function questionApproval(set: ChatUserQuestionSet, extra: Partial<ChatAppToolApproval> = {}): ChatAppToolApproval {

@@ -13,6 +13,7 @@ import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { CliAgentRunner } from "../../cliAgents";
 import { APP_TOOL_PERMISSION_TOOL } from "../../appMcp";
 import { APP_TOOL_PERMISSION_WAIT_MS } from "../../../../shared/appMcpToolContracts";
+import { CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS } from "../../../../shared/cliAgentRunSettings";
 import {
   chatToolPermissionIsScoped, chatToolPermissionScopeSummary, normalizeChatToolPermissionScope
 } from "../../../../shared/toolPermissionScope";
@@ -205,7 +206,10 @@ export class ToolPermissions {
     }
     let decision: ToolPermissionDecision;
     try {
-      decision = await this.waitForToolPermissionDecision(actor.conversationId, approval.id, actor.runId, abandoned);
+      // A question waits as the CLI waits for one: until it is answered, the
+      // turn stops, or the turn's own time limit (the User, 2026-12-01).
+      const waitMs = outcome.prepared.request.userQuestion ? this.questionWaitMs() : APP_TOOL_PERMISSION_WAIT_MS;
+      decision = await this.waitForToolPermissionDecision(actor.conversationId, approval.id, actor.runId, abandoned, waitMs);
     } finally {
       this.noteToolPermissionWaiter(approval.id, -1);
     }
@@ -317,6 +321,9 @@ export class ToolPermissions {
           ...approval,
           status: answers ? "approved" : "denied",
           ...(answers ? { approvalScope: "once" as const, questionAnswers: keptUserQuestionAnswers(question, answers) } : {}),
+          // She wrote to the member instead: declined as its Esc, and her
+          // message reaches it in its queue (the User, 2026-12-01).
+          ...(request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
           ...(by ? { answeredBy: by } : {}),
           updatedAt: now
         };
@@ -327,7 +334,9 @@ export class ToolPermissions {
           "system",
           answers
             ? `${byPrefix}Answered @${approval.requesterHandle}: ${userQuestionAnswersSummary(question, decidedApproval.questionAnswers)}.`
-            : `${byPrefix}Declined @${approval.requesterHandle}'s question.`,
+            : request.declinedByMessageId
+              ? `Declined @${approval.requesterHandle}'s question: User wrote to it instead.`
+              : `${byPrefix}Declined @${approval.requesterHandle}'s question.`,
           undefined,
           { threadId: "system" }
         ));
@@ -509,12 +518,19 @@ export class ToolPermissions {
     });
   }
 
+  /** How long a question card waits: the member's turn time limit. */
+  private questionWaitMs(): number {
+    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "runTimeoutMs">>;
+    return runner.runTimeoutMs?.call(this.deps.cliRunner) ?? CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS;
+  }
+
   waitForToolPermissionDecision(
     conversationId: string,
     approvalId: string,
     runId: string | undefined,
     /** Aborts when the member's CLI gave up on the call that waits. */
-    abandoned?: AbortSignal
+    abandoned?: AbortSignal,
+    waitMs = APP_TOOL_PERMISSION_WAIT_MS
   ): Promise<ToolPermissionDecision> {
     return new Promise<ToolPermissionDecision>((resolve) => {
       let settled = false;
@@ -546,9 +562,9 @@ export class ToolPermissions {
         finish({
           approve: false,
           source: "timeout",
-          reason: "Timed out waiting for User approval."
+          reason: waitMs === APP_TOOL_PERMISSION_WAIT_MS ? "Timed out waiting for User approval." : "Nobody answered within the turn's time limit."
         });
-      }, APP_TOOL_PERMISSION_WAIT_MS);
+      }, waitMs);
       const resolvers = this.toolPermissionResolvers.get(approvalId) ?? new Set();
       resolvers.add(finish);
       this.toolPermissionResolvers.set(approvalId, resolvers);

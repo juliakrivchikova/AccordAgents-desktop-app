@@ -47,6 +47,7 @@ import { PendingReplies } from "./turns/pendingReplies";
 import { PermissionRequests } from "./approvals/permissionRequests";
 import { PromptContext } from "./turns/promptContext";
 import { PromptSuggestions } from "./turns/promptSuggestions";
+import { QuestionMessages } from "./approvals/questionMessages";
 import { QueuedRosterChanges } from "./members/queuedRosterChanges";
 import { RemoteTurns } from "./server/remoteTurns";
 import { ReplicatedChats } from "./conversations/replicatedChats";
@@ -104,6 +105,7 @@ export interface ChatModules {
   readonly codexApprovals: CodexApprovals;
   readonly approvalDecisions: ApprovalDecisions;
   readonly mainApprovals: MainApprovals;
+  readonly questionMessages: QuestionMessages;
   readonly claudeModes: ClaudeModes;
   readonly participantRequests: ParticipantRequests;
   readonly requestRecovery: RequestRecovery;
@@ -182,6 +184,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.codexApprovals = new CodexApprovals(modules, deps);
   modules.approvalDecisions = new ApprovalDecisions(modules, deps);
   modules.mainApprovals = new MainApprovals(modules, deps);
+  modules.questionMessages = new QuestionMessages(modules, deps);
   modules.claudeModes = new ClaudeModes(modules, deps);
   modules.participantRequests = new ParticipantRequests(modules, deps);
   modules.requestRecovery = new RequestRecovery(modules, deps);

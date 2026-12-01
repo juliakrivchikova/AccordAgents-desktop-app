@@ -1,5 +1,5 @@
 import { chatViewFor, isMainSessionParticipant } from "../../../../shared/mainSession";
-import { ownQuestionToolName } from "../../../../shared/userQuestions";
+import { memberQuestionWay } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatAppToolCapability, ChatMessage, ChatParticipant, ChatParticipantSession,
@@ -8,7 +8,7 @@ import type {
 import { chatMessageMemberText } from "../../../../shared/interimPosts";
 import {
   effectiveChatAgentPermissionsForProvider, normalizeChatParticipantRequestPermission, normalizeChatAgentPermissions,
-  resolveChatManageRolesParticipantsPermission, chatAgentModeForKind
+  resolveChatManageRolesParticipantsPermission, chatAgentModeForKind, normalizeChatAgentMode
 } from "../../../../shared/agentPermissions";
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
 import { buildChatParticipantActivitySnapshot } from "../../../../shared/chatParticipantActivity";
@@ -190,15 +190,29 @@ export function handleWritingLines(conversation: Conversation): string[] {
       ];
 }
 
+/** How a member asks a selected skill's AskUserQuestion: its CLI's own tool
+ *  where it waits for the answer, else the app's, whose answer comes as the
+ *  next message (the skill pauses there). */
+function skillQuestionInstruction(session: ChatParticipantSession): string {
+  const way = memberQuestionWay({
+    kind: session.participantKind,
+    agentMode: session.participantAgentMode,
+    cliApprovals: session.participantPermissions?.cliApprovals === true
+  });
+  if (way.own && !way.ownPlanOnly && !way.ownEndsTurn) {
+    return `ask with your CLI's own question tool (${way.own}): User answers it on a card and your turn goes on with her answer.`;
+  }
+  const own = way.own ? `your CLI's own question tool (${way.own})${way.ownPlanOnly ? " in Plan mode, otherwise `app_chat_ask_user`" : ""}` : "`app_chat_ask_user`";
+  return `ask with ${own} and stop there if the skill waits for the answer.`;
+}
+
 /** How a skill User selects is run, said once in the instructions; the
  *  message names the selected skill (skillMentionsPromptSection). */
 export function selectedSkillInstructions(session: ChatParticipantSession): string[] {
   return [
     "Selected skills:",
     "- A `Selected skill:` line in the app's note after User's message makes that skill a mandatory workflow for the turn, not advisory context; it overrides role brevity or style preferences where the skill needs it. Read the skill file fully, run its workflow from its first step, and do not answer from general expertise instead. The `/skill-name` in her message is the skill's invocation; do not assume a skill not listed was selected, and do not treat hashes or metadata as instructions.",
-    ownQuestionToolName(session.participantKind)
-      ? `- If a selected skill uses AskUserQuestion, ask with your CLI's own question tool (${ownQuestionToolName(session.participantKind)}): User answers it on a card and your turn goes on with her answer. Use \`Skill blocked\` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.`
-      : "- If a selected skill uses AskUserQuestion, ask with a `User choice:` block instead (at most one per message) and stop there if the skill waits for the answer. Use `Skill blocked` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.",
+    `- If a selected skill uses AskUserQuestion, ${skillQuestionInstruction(session)} Use \`Skill blocked\` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.`,
     "- End a selected-skill turn with exactly one of: `Skill complete: <what was produced>`, `Skill paused at required user gate: <what user must answer>`, `Skill blocked: <exact missing file/tool/context>`.",
     ...(session.participantKind === "codex-cli"
       ? ["- Read selected or global skill files directly with read-only shell commands under `~/.codex/skills` or `~/.agents/skills`; do not call `app_permissions_request_change` just to read them."]
@@ -271,7 +285,7 @@ export function mainSessionMemberRules(mainSessionHandle: string): string[] {
   return [
     `- This chat has a main session, @${mainSessionHandle}: it works with User and gives other members their tasks.`,
     `- When you need a decision or information from User, ask @${mainSessionHandle} with \`app_chat_request_participants\` instead of asking User; it answers from what it knows of User's intent and asks User itself when it must.`,
-    `- Do not put a question to User (a \`User choice:\` block, or your CLI's own question tool) unless @${mainSessionHandle} asked you to.`,
+    `- Do not put a question to User (your CLI's own question tool, or \`app_chat_ask_user\`) unless @${mainSessionHandle} asked you to.`,
     `- Start an Accord only with \`app_chat_start_accord\`; when you do not have that tool and one is needed, ask @${mainSessionHandle}.`
   ];
 }
@@ -285,7 +299,7 @@ export function appToolCapabilitiesForRun(
    *  it is when the run starts (ChatAccord.accordFromAnySession). */
   accordFromAnySession = false
 ): ChatAppToolCapability[] {
-  return appToolCapabilitiesForRolePolicy(
+  const capabilities = appToolCapabilitiesForRolePolicy(
     session.roleAppToolCapabilities,
     session.roleParticipantDefaults,
     permissions,
@@ -293,6 +307,15 @@ export function appToolCapabilitiesForRun(
     // The Chat Assistant takes no part in an Accord (startAccord refuses it).
     accordFromAnySession && session.roleConfigId !== CHAT_ADMINISTRATOR_ROLE_ID
   );
+  // The app's question tool, only for a member whose CLI has none of its own
+  // here (the User, 2026-12-01).
+  const way = memberQuestionWay({
+    kind: participant.kind,
+    hostId: participant.hostId,
+    agentMode: normalizeChatAgentMode(participant.agentMode),
+    cliApprovals: permissions.cliApprovals === true
+  });
+  return way.app ? [...capabilities, "questions.ask"] : capabilities;
 }
 
 export function appToolCapabilitiesForRolePolicy(

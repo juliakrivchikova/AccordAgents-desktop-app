@@ -201,6 +201,12 @@ export abstract class AcpAgentProcess {
   /** What one update of the turn counts besides its text and tools. */
   protected noteTurnUpdate(_turn: AcpTurnTokens, _update: Record<string, unknown>, _params: Record<string, unknown>): void {}
 
+  /** What the turn's result carries besides its text (agy's own question,
+   *  left for the User when it ended its turn). */
+  protected turnResultExtras(): Partial<ParticipantRunResult> {
+    return {};
+  }
+
   /** What the prompt's own result counts. */
   protected notePromptResult(_turn: AcpTurnTokens, _result: Record<string, unknown>): void {}
 
@@ -558,7 +564,8 @@ export abstract class AcpAgentProcess {
       ...(restarted ? { sessionRestarted: true } : {}),
       roleRuntime: usesRolePrompt ? "prompt-fallback" : undefined,
       contextUsage: this.lastContext,
-      ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {})
+      ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {}),
+      ...this.turnResultExtras()
     };
   }
 

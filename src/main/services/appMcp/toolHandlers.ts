@@ -36,6 +36,7 @@ export class ToolHandlers {
   chatStartAccordHandler?: AppChatStartAccordHandler;
   chatCompactParticipantHandler?: AppChatCompactParticipantHandler;
   chatAnswerApprovalHandler?: AppChatMemberControlHandler;
+  chatAskUserHandler?: AppChatMemberControlHandler;
   chatStopParticipantHandler?: AppChatMemberControlHandler;
   artifactToolHandler?: AppArtifactToolHandler;
   scriptToolHandler?: AppScriptToolHandler;
@@ -146,6 +147,10 @@ export class ToolHandlers {
 
   setChatAnswerApprovalHandler(handler: AppChatMemberControlHandler): void {
     this.chatAnswerApprovalHandler = handler;
+  }
+
+  setChatAskUserHandler(handler: AppChatMemberControlHandler): void {
+    this.chatAskUserHandler = handler;
   }
 
   setChatStopParticipantHandler(handler: AppChatMemberControlHandler): void {

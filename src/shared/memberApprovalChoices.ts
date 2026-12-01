@@ -1,4 +1,4 @@
-import { APP_TOOL_PERMISSION_TOOL } from "./appMcpToolContracts/toolNames";
+import { APP_CHAT_ASK_USER_TOOL, APP_TOOL_PERMISSION_TOOL } from "./appMcpToolContracts/toolNames";
 import { CLAUDE_PLAN_KEEP_PLANNING_ID, claudePlanApprovalOptions, isClaudePlanApprovalRequest } from "./claudePlanApproval";
 import { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, GROK_PLAN_APPROVAL_METHOD, isCodexGuardianDeniedApprovalMethod } from "./codexApproval";
 import { chatToolPermissionIsScoped, chatToolPermissionScopeOptionLabel } from "./toolPermissionScope";
@@ -47,6 +47,8 @@ const QUESTION_CHOICES: MemberApprovalChoice[] = [
 
 export function isMemberCliApproval(approval: Pick<ChatAppToolApproval, "toolName" | "request">): boolean {
   if (approval.toolName === APP_TOOL_PERMISSION_TOOL) return isToolPermission(approval.request);
+  // A member's questions through the app's own question tool, or agy's.
+  if (approval.toolName === APP_CHAT_ASK_USER_TOOL) return chatUserQuestionSet(approval.request) !== undefined;
   return approval.toolName === MEMBER_CLI_CODEX_APPROVAL_TOOL && isCodexApproval(approval.request);
 }
 

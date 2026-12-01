@@ -1,4 +1,9 @@
-import type { AgentContextUsage, ChatAgentMode, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { AgentContextUsage, ChatAgentMode, ChatUserQuestionSet, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import { antigravityUserQuestionFromInput } from "../../../../shared/userQuestions";
+import type { ParticipantRunResult } from "../../providers";
+
+/** agy's own question tool. */
+const ANTIGRAVITY_ASK_QUESTION_TOOL = "ask_question";
 import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { ANTIGRAVITY_PERMISSION_APPROVAL_METHOD } from "../../../../shared/codexApproval";
 import { geminiModelId } from "../../../../shared/geminiModels";
@@ -8,7 +13,7 @@ import { errorText } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import type { CliAgentRunOptions } from "../types";
 import {
-  ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, acpContextUsage, type AcpAgentNames, type AcpToolActivity
+  ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, acpContextUsage, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
 } from "../acp/acpAgentProcess";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
 import type { AcpRunsProvider } from "../acp/acpRuns";
@@ -200,7 +205,37 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     }
   }
 
+  /** agy's own question (ask_question): it leaves the call pending and ends
+   *  its turn; the questions go to the User on a card, and her answer is
+   *  its next prompt (agy 1.5.21, probed 2026-12-01). */
+  private askedQuestion?: { toolCallId: string; userQuestion: ChatUserQuestionSet };
+
+  protected override noteTurnUpdate(_turn: AcpTurnTokens, update: Record<string, unknown>): void {
+    const kind = stringField(update, "sessionUpdate");
+    const id = stringField(update, "toolCallId");
+    if ((kind !== "tool_call" && kind !== "tool_call_update") || !id) return;
+    if (stringField(update, "name") !== ANTIGRAVITY_ASK_QUESTION_TOOL && this.askedQuestion?.toolCallId !== id) return;
+    const status = stringField(update, "status");
+    if (status === "pending") {
+      try {
+        this.askedQuestion = { toolCallId: id, userQuestion: antigravityUserQuestionFromInput(asRecord(update.rawInput) ?? asRecord(update.args)) };
+      } catch {
+        this.askedQuestion = undefined;
+      }
+    } else if (status === "completed" || status === "failed") {
+      if (this.askedQuestion?.toolCallId === id) this.askedQuestion = undefined;
+    }
+  }
+
+  protected override turnResultExtras(): Partial<ParticipantRunResult> {
+    const asked = this.askedQuestion;
+    this.askedQuestion = undefined;
+    return asked ? { askedUserQuestion: { userQuestion: asked.userQuestion, toolCallId: asked.toolCallId } } : {};
+  }
+
   protected override async beforeTurn(sessionId: string): Promise<void> {
+    // A question left from a turn before is answered by this prompt.
+    this.askedQuestion = undefined;
     const desiredMode = antigravitySession(this.launch.kind, this.turnOptions).mode;
     if (desiredMode !== this.currentMode) {
       await this.request("session/set_mode", { sessionId, modeId: desiredMode }, ACP_SESSION_TIMEOUT_MS);

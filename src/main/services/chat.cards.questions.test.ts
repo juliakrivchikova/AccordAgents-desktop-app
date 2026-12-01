@@ -203,3 +203,16 @@ test("the main session answers a member's question card with answers to its ques
   await h.desktopChat.memberControlFromTool("answer", mainActor, { approvalId: secondCard.id, choice: "cancel" });
   assert.equal((await second).behavior, "deny");
 });
+
+test("a question waits as long as the member's turn may run, not 30 minutes: past it, it is not answered and the CLI is told", async (t) => {
+  const conversationId = "cards-question-wait";
+  const h = await linkedDesktop(t, chat(conversationId));
+  const parts = chatParts(h.desktopChat) as unknown as { toolPermissions: { deps: { cliRunner: Record<string, unknown> } } };
+  // The turn's time limit (Settings), here a fraction of a second.
+  parts.toolPermissions.deps.cliRunner.runTimeoutMs = () => 300;
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const call = h.desktopChat.requestToolPermissionFromTool(toolPermissionActor(desk, conversation, "run-wait"), { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_w1" });
+  assert.deepEqual(await call, { behavior: "deny", message: "Nobody answered within the turn's time limit." });
+  const card = (await h.desktopStorage.getConversation(conversationId))!.metadata.pendingAppToolApprovals as ChatAppToolApproval[];
+  assert.equal(card.find((item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_w1")?.status, "denied");
+});

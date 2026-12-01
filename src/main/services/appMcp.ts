@@ -128,6 +128,10 @@ export class AppMcpService {
     this.modules.toolHandlers.setChatAnswerApprovalHandler(handler);
   }
 
+  setChatAskUserHandler(handler: AppChatMemberControlHandler): void {
+    this.modules.toolHandlers.setChatAskUserHandler(handler);
+  }
+
   setChatStopParticipantHandler(handler: AppChatMemberControlHandler): void {
     this.modules.toolHandlers.setChatStopParticipantHandler(handler);
   }

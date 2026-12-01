@@ -463,9 +463,9 @@ export class ChatService {
     return this.modules.memberCompaction.compactParticipantFromTool(actor, rawRequest);
   }
 
-  /** The main session answers a member's approval card (app_chat_answer_approval) or stops a member (app_chat_stop_participant). */
-  memberControlFromTool(tool: "answer" | "stop", actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    return tool === "answer" ? this.modules.mainApprovals.answerMemberApprovalFromTool(actor, rawRequest) : this.modules.memberStop.stopParticipantFromTool(actor, rawRequest);
+  /** The main session answers a member's approval card (app_chat_answer_approval) or stops a member (app_chat_stop_participant); a member asks User (app_chat_ask_user). */
+  memberControlFromTool(tool: "answer" | "stop" | "ask", actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    return tool === "answer" ? this.modules.mainApprovals.answerMemberApprovalFromTool(actor, rawRequest) : tool === "ask" ? this.modules.questionMessages.askUserFromTool(actor, rawRequest) : this.modules.memberStop.stopParticipantFromTool(actor, rawRequest);
   }
 
   requestSelfCompactionFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {

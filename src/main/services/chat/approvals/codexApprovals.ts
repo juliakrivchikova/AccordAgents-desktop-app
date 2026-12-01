@@ -8,7 +8,8 @@ import {
   CODEX_APPROVAL_TOOL_NAME, codexApprovalCancellationResult, prepareCodexApproval, type CodexServerRequestDelivery
 } from "../../codexApprovals";
 import { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, CODEX_USER_INPUT_METHOD, isCodexGuardianTimedOutApprovalMethod } from "../../../../shared/codexApproval";
-import type { CliAgentCodexServerRequest } from "../../cliAgents";
+import type { CliAgentCodexServerRequest, CliAgentRunner } from "../../cliAgents";
+import { CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS } from "../../../../shared/cliAgentRunSettings";
 import { sanitizeWarningText } from "../../../../shared/warnings";
 import {
   chatAppToolApprovals, codexApprovalSummary, isCodexApprovalRequest, isGuardianDeniedApproval, upsertAppToolApproval
@@ -55,17 +56,28 @@ export class CodexApprovals {
   private readonly codexApprovalContinuations = new Set<string>();
   readonly codexApprovalResolvers = new Map<string, CodexApprovalResolver>();
   private codexApprovalWaitMs = CHAT_CODEX_APPROVAL_WAIT_MS;
+  private waitOverriddenForTests = false;
 
   constructor(
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "chatHistory" | "participantRequests" | "pendingReplies" | "runCancel" | "store" | "turnQueue"
     >,
-    private readonly deps: Pick<ChatDependencies, "debugLogs">
+    private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs">
   ) {}
 
   setCodexApprovalWaitMsForTests(timeoutMs: number): void {
     this.codexApprovalWaitMs = Math.max(1, Math.floor(timeoutMs));
+    this.waitOverriddenForTests = true;
+  }
+
+  /** How long a card waits: a question as long as the member's turn may run,
+   *  as the CLI waits for an answer (the User, 2026-12-01); an approval as
+   *  long as the CLI's own approval prompt. */
+  private waitMsFor(question: boolean): number {
+    if (!question || this.waitOverriddenForTests) return this.codexApprovalWaitMs;
+    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "runTimeoutMs">> | undefined;
+    return runner?.runTimeoutMs?.call(this.deps.cliRunner) ?? CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS;
   }
 
   async requestCodexApprovalFromCli(
@@ -177,11 +189,13 @@ export class CodexApprovals {
           void this.markCodexApprovalTerminal(
             conversation,
             approval.id,
-            "Timed out waiting for User approval. Codex received the method-supported refusal.",
+            prepared.request.userQuestion
+              ? "Nobody answered within the turn's time limit."
+              : "Timed out waiting for User approval. Codex received the method-supported refusal.",
             "expired"
           );
         });
-    }, this.codexApprovalWaitMs);
+    }, this.waitMsFor(Boolean(prepared.request.userQuestion)));
     resolver.timer.unref();
     this.codexApprovalResolvers.set(approval.id, resolver);
 
@@ -278,17 +292,20 @@ export class CodexApprovals {
         ...approval,
         status,
         ...(question && answers ? { questionAnswers: keptUserQuestionAnswers(question, answers) } : {}),
+        ...(question && request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
         ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}),
         updatedAt: now
       };
       upsertAppToolApproval(conversation, completed);
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
-      return { approval: completed, option, response, resolver, method: approval.request.method };
+      return { approval: completed, option, response, resolver, method: approval.request.method, forMessage: Boolean(request.declinedByMessageId) };
     });
     selected.resolver.resolve(selected.response);
-    // Codex's Esc on its question interrupts the turn: Cancel does too.
-    if (selected.method === CODEX_USER_INPUT_METHOD && selected.option.outcome === "cancel") {
+    // Codex's Esc on its question interrupts the turn: Cancel does too. A
+    // question declined because she wrote to the member is not: her message
+    // goes into its turn (the User, 2026-12-01).
+    if (selected.method === CODEX_USER_INPUT_METHOD && selected.option.outcome === "cancel" && !selected.forMessage) {
       void selected.resolver.responseDelivered.catch(() => undefined).finally(() => this.chat.runCancel.cancelRun(selected.resolver.runId));
     }
     void this.finishCodexApprovalDecision(

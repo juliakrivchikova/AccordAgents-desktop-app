@@ -76,6 +76,9 @@ export interface HubApprovalCardAnswer {
   /** A question card: her answers, by question id (checked against its
    *  questions by the member's device). */
   questionAnswers?: ChatUserQuestionAnswers;
+  /** A question card declined because the User wrote to its member instead
+   *  (that message). */
+  declinedByMessageId?: string;
   auto?: boolean;
   /** The chat's main session answered, not the User
    *  (app_chat_answer_approval): the server takes it only from the device
@@ -278,6 +281,7 @@ export function isHubApprovalCardAnswer(value: unknown): value is HubApprovalCar
     (answer!.codexDecisionId === undefined || typeof answer!.codexDecisionId === "string") &&
     (answer!.planDecision === undefined || isClaudePlanDecision(answer!.planDecision)) &&
     (answer!.questionAnswers === undefined || isQuestionAnswers(answer!.questionAnswers)) &&
+    (answer!.declinedByMessageId === undefined || (typeof answer!.declinedByMessageId === "string" && answer!.declinedByMessageId.length <= 128)) &&
     (answer!.answeredBy === undefined || isApprovalAnsweredBy(answer!.answeredBy));
 }
 

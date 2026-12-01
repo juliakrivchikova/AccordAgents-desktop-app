@@ -228,6 +228,9 @@ export interface RespondToChatAppToolApprovalRequest {
   /** A question card: her answers, by question id (unchecked here; the
    *  card's owner checks them against its questions). */
   questionAnswers?: ChatUserQuestionAnswers;
+  /** A question card declined because the User wrote to its member instead
+   *  (that message): as the CLI's Esc, her message goes to the member. */
+  declinedByMessageId?: string;
   /** The chat's main session answers, not the User (app_chat_answer_approval). */
   answeredBy?: ChatApprovalAnsweredBy;
 }

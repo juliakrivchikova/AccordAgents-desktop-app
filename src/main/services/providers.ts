@@ -1,9 +1,13 @@
-import type { AgentContextUsage, ChatRoleRuntime, ParticipantConfig, ProviderKind, ProviderModelCatalog } from "../../shared/types";
+import type { AgentContextUsage, ChatRoleRuntime, ChatUserQuestionSet, ParticipantConfig, ProviderKind, ProviderModelCatalog } from "../../shared/types";
 
 export interface ParticipantRunResult {
   participant: ParticipantConfig;
   content: string;
   ok: boolean;
+  /** Antigravity ended its turn on its own question (ask_question): the
+   *  questions, which the chat asks the User on a card; her answer is the
+   *  member's next message (the User, 2026-12-01). */
+  askedUserQuestion?: { userQuestion: ChatUserQuestionSet; toolCallId?: string };
   error?: string;
   durationMs?: number;
   sessionId?: string;

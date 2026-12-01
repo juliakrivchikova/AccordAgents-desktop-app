@@ -52,6 +52,8 @@ function questionEnding(approval: ChatAppToolApproval, set: ChatUserQuestionSet)
   if (approval.status === "approved") {
     return { ended: "Answered", detail: userQuestionAnswersSummary(set, approval.questionAnswers) || undefined };
   }
+  // She wrote to the member instead (the User, 2026-12-01).
+  if (approval.declinedByMessageId) return { ended: "Declined", detail: `You wrote to @${approval.requesterHandle} instead.` };
   // Her Cancel (or the main session's); a card its turn closed says why.
   if ((approval.status === "denied" || approval.status === "cancelled") && !approval.error) return { ended: "Cancelled" };
   return { ended: "Not answered", detail: approval.error ? `Closed: ${approval.error}` : "Closed without an answer." };

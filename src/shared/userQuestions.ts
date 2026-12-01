@@ -32,13 +32,69 @@ import type {
 /** Claude Code's question tool. */
 export const CLAUDE_ASK_USER_QUESTION_TOOL = "AskUserQuestion";
 
-/** The question tool a member's CLI asks the User with in every mode, by the
- *  name its model knows it by; none for a CLI that has none in every mode
- *  (Codex offers its own in Plan mode only, Antigravity ends its turn). */
-export function ownQuestionToolName(kind: ChatProviderKind | string | undefined): string | undefined {
-  if (kind === "claude-code") return CLAUDE_ASK_USER_QUESTION_TOOL;
-  if (kind === "grok-cli") return "ask_user_question";
-  return undefined;
+/** The app's own question tool, for a member whose CLI has none here. */
+export const APP_ASK_USER_TOOL = "app_chat_ask_user";
+
+/** A member, as far as how it asks the User depends on it. */
+export interface QuestionAsker {
+  kind: ChatProviderKind | string | undefined;
+  /** An added provider it runs through (Antigravity on a Gemini API key runs
+   *  `agy --print`, which cannot ask). */
+  hostId?: string;
+  agentMode?: string;
+  /** Claude Code's own modes (`cliApprovals`): its permission prompt, and so
+   *  its AskUserQuestion, in every mode. */
+  cliApprovals?: boolean;
+}
+
+/**
+ * How a member asks the User (the User, 2026-12-01): with its CLI's own
+ * question tool where the CLI has one here, and the turn waits for her
+ * answer (Claude Code's AskUserQuestion through the app's permission prompt,
+ * Grok's ask_user_question, Codex's request_user_input in Plan mode), or
+ * ends and her answer is its next message (Antigravity's ask_question);
+ * otherwise with the app's app_chat_ask_user, answered as its next message.
+ */
+export function memberQuestionWay(member: QuestionAsker): { own?: string; ownPlanOnly?: boolean; ownEndsTurn?: boolean; app: boolean } {
+  switch (member.kind) {
+    case "claude-code":
+      // Its classic Plan and Full Access run without the permission prompt,
+      // so the CLI offers no AskUserQuestion there (claudePermissionPromptTool).
+      return member.cliApprovals === true || member.agentMode === undefined || member.agentMode === "default" || member.agentMode === "auto"
+        ? { own: CLAUDE_ASK_USER_QUESTION_TOOL, app: false }
+        : { app: true };
+    case "grok-cli":
+      return { own: "ask_user_question", app: false };
+    case "codex-cli":
+      return { own: "request_user_input", ownPlanOnly: true, app: true };
+    case "gemini-cli":
+      return member.hostId ? { app: true } : { own: "ask_question", ownEndsTurn: true, app: false };
+    default:
+      return { app: true };
+  }
+}
+
+/** The question tool a member asks with in every mode: its CLI's own where
+ *  it has one in every mode, else the app's. */
+export function ownQuestionToolName(member: QuestionAsker): string | undefined {
+  const way = memberQuestionWay(member);
+  return way.own && !way.ownPlanOnly ? way.own : undefined;
+}
+
+/** The line that tells a member how to ask the User a question. */
+export function questionToolInstruction(member: QuestionAsker): string {
+  const way = memberQuestionWay(member);
+  const app = `\`${APP_ASK_USER_TOOL}\`: User gets your questions as one card in this chat and on her phone; the call returns at once, so end your turn after it, and her answers come as your next message`;
+  if (way.own && way.ownPlanOnly) {
+    return `ask with your CLI's own question tool (${way.own}) in Plan mode, where User gets your questions as one card and your turn waits for her answer; outside Plan mode, with ${app}.`;
+  }
+  if (way.own && way.ownEndsTurn) {
+    return `ask with your CLI's own question tool (${way.own}), as in its terminal: User gets your questions as one card in this chat and on her phone; your turn ends there, and her answers come as your next message.`;
+  }
+  if (way.own) {
+    return `ask with your CLI's own question tool (${way.own}), as in its terminal: User gets your questions as one card in this chat and on her phone, and your turn waits for her answer and goes on with it.`;
+  }
+  return `ask with ${app}.`;
 }
 
 const MAX_QUESTIONS = 8;
@@ -68,7 +124,7 @@ function text(value: unknown, max: number): string | undefined {
  *  shape (a card from another device is read, never trusted). */
 export function chatUserQuestionSet(request: unknown): ChatUserQuestionSet | undefined {
   const value = record(request);
-  if (!value || (value.kind !== "toolPermission" && value.kind !== "codexApproval")) return undefined;
+  if (!value || (value.kind !== "toolPermission" && value.kind !== "codexApproval" && value.kind !== "userQuestion")) return undefined;
   return isUserQuestionSet(value.userQuestion) ? value.userQuestion : undefined;
 }
 
@@ -187,6 +243,19 @@ export function claudeAnsweredToolInput(toolInput: unknown, set: ChatUserQuestio
     if (answer.note) annotations[key] = { notes: answer.note };
   });
   return { ...input, answers: answerMap, ...(Object.keys(annotations).length > 0 ? { annotations } : {}) };
+}
+
+// ---- Antigravity ----------------------------------------------------------
+
+/** agy's ask_question input (agy 1.5.21): `{ questions: [{ question,
+ *  options: [strings], is_multi_select }] }`; her own words are offered as
+ *  its next prompt is free text. */
+export function antigravityUserQuestionFromInput(input: unknown): ChatUserQuestionSet {
+  return questionSet(record(input)?.questions, (item, index) => {
+    const question = text(item.question, MAX_QUESTION);
+    if (!question) return undefined;
+    return { id: `q${index + 1}`, question, options: options(item.options), multiSelect: item.is_multi_select === true, allowsOther: true };
+  });
 }
 
 // ---- Codex ----------------------------------------------------------------

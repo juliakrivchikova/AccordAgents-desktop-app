@@ -130,7 +130,7 @@ export class TurnQueue {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "delegation" | "host" | "participantBatch" | "participantTurn" | "promptSuggestions" | "remoteTurns"
+      | "activeRuns" | "delegation" | "host" | "participantBatch" | "participantTurn" | "promptSuggestions" | "questionMessages" | "remoteTurns"
       | "requesterResumes" | "runCancel" | "serverLink" | "serverTurns"
     >
   ) {}
@@ -197,6 +197,12 @@ export class TurnQueue {
     let runningHere = false;
     try {
       turnController = this.chat.participantBatch.ensureChatTurnController(conversation, participant, runId, signal);
+      // She wrote to a member whose question waits for her: the question is
+      // declined, as its CLI's Esc declines it, and her message goes to the
+      // member (the User, 2026-12-01). On the device the member runs on.
+      if (triggerMessage.role === "user" && triggerMessage.metadata?.hiddenFromTimeline !== true) {
+        void this.chat.questionMessages.declineForMessage(conversation.id, participant, triggerMessage.id, runId).catch(() => undefined);
+      }
       // Waiting for the member's own compaction and the turn it goes on in,
       // it would only wait longer: nothing is cut then.
       if (delivery === "next" && !turnController.signal.aborted && !this.memberActivity(conversation.id, participant.id).compacting) {

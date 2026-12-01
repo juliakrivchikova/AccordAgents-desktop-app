@@ -104,4 +104,12 @@ test("an answered question card folds to one line: what she answered, a secret h
   const stopped = render(questionCard({ status: "denied", error: "Tool permission request was cancelled because the chat run stopped." }));
   assert.match(stopped.text(), /Not answered/);
   stopped.unmount();
+  // She wrote to the member instead of answering (the User, 2026-12-01).
+  const declined = render(questionCard({ status: "denied", declinedByMessageId: "m-1" }));
+  assert.match(declined.text(), /Declined/);
+  declined.unmount();
+  // A question answered as the member's next message is the same card.
+  const asked = render(questionCard({ toolName: "app_chat_ask_user", capability: "questions.ask", request: { kind: "userQuestion", via: "app", userQuestion: QUESTIONS } as never }));
+  assert.match(asked.text(), /Which fruits do you like\?/);
+  asked.unmount();
 });
