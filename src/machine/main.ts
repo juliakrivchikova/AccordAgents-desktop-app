@@ -21,7 +21,7 @@ import { artifactMembersForConversation } from "../shared/artifacts";
 import { assertMobilePairingPackage, type MobilePairingPackage } from "../shared/mobilePairing";
 import { deriveMachineChannelKey } from "../shared/machineChannelKey";
 import { isMachineSettingsDocument } from "../shared/machineLink";
-import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
+import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { AgentEnvironmentService } from "../main/services/agentEnvironment";
 import { AppMcpService } from "../main/services/appMcp";
@@ -335,6 +335,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   wireArtifactToolHandler(appMcpService, chatService, createArtifactToolDispatcher(artifactService));
   // Members' memory: straight to the User's server, like documents.
   wireMemoryToolHandler(appMcpService, chatService, () => serverChatLink);
+  // Tasks: the same, through this machine's own device key.
+  wireTaskToolHandler(appMcpService, () => serverChatLink);
   // Urgent alerts: through the User's server, raised again until it takes
   // them (a machine shows her nothing of its own).
   wireUrgentAlertToolHandler(appMcpService, { access: () => serverChatLink, store: urgentAlertOutboxStore(storageService.hub()), serverCards: chatService.unsentAlertCards, log });

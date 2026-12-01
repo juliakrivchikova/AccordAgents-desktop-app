@@ -13,6 +13,7 @@ import type { HubClient } from "../services/hubClient";
 import type { PlanUsageLink } from "../services/planUsageLink";
 import type { ServerChatLink } from "../services/serverChatLink";
 import type { MemoryMirror } from "../services/memoryMirror";
+import type { DesktopTasks } from "../services/desktopTasks";
 import type { CliMemorySync } from "../services/cliMemorySync";
 import type { HubPhonePublisher } from "../services/hubPhonePublisher";
 import type { HubMemberRulesPublisher } from "../services/hubMemberRules";
@@ -65,6 +66,8 @@ export interface DesktopAppUpdates {
 /** The running desktop app: its services, its window and what it is doing. main.ts fills it in, in order. */
 export interface DesktopApp {
   mainWindow: BrowserWindow | undefined;
+  /** The task board's own window, while open (one at a time). */
+  boardWindow?: BrowserWindow;
   quitCleanupStarted: boolean;
   quitCleanupFinished: boolean;
   quittingForUpdate: boolean;
@@ -118,6 +121,8 @@ export interface DesktopApp {
   artifactStore: ArtifactStore;
   artifactService: ArtifactClient;
   memoryMirror: MemoryMirror;
+  /** Tasks and boards on the User's server, and the windows told of changes. */
+  desktopTasks: DesktopTasks;
   cliMemorySync: CliMemorySync;
   serverChatLink: ServerChatLink;
   /** Members' urgent alerts its server has not taken yet (their cards here). */

@@ -351,6 +351,12 @@ export interface AppBridge {
   listMemoryNotes(request: import("../memory").MemorySettingsListRequest): Promise<import("../memory").MemorySettingsListResult>;
   readMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
   deleteMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<{ deleted: boolean }>>;
+  // Tasks and boards on the User's server (shared/tasks.ts), as the User.
+  tasksRequest<T>(request: import("../tasks").HubTasksRequest): Promise<import("../tasks").TaskResult<T>>;
+  getTasksState(): Promise<import("../tasks").TasksUpdatedEvent>;
+  /** This window shows tasks (or stopped): changes are looked for more often. */
+  watchTasks(watching: boolean): Promise<void>;
+  onTasksUpdated(callback: (event: import("../tasks").TasksUpdatedEvent) => void): () => void;
   // Search by meaning (Settings → General): the User's OpenAI key, kept on her server.
   getSemanticSearchSettings(): Promise<import("../memory").SemanticSettingsResult>;
   setSemanticSearchKey(request: { key: string }): Promise<import("../memory").MemoryResult<import("../memory").SemanticSettingsView>>;

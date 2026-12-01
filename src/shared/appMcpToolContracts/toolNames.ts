@@ -52,6 +52,11 @@ export const APP_TOOL_PERMISSION_WAIT_MS = 30 * 60_000;
 export const APP_SCRIPTS_REQUEST_CHANGE_TOOL = "app_scripts_request_change";
 export const APP_SCRIPTS_LIST_TOOL = "app_scripts_list";
 export const APP_SCRIPTS_READ_RUNS_TOOL = "app_scripts_read_runs";
+export const APP_TASKS_LIST_TOOL = "app_tasks_list";
+export const APP_TASKS_READ_TOOL = "app_tasks_read";
+export const APP_TASKS_CREATE_TOOL = "app_tasks_create";
+export const APP_TASKS_UPDATE_TOOL = "app_tasks_update";
+export const APP_TASKS_BOARD_TOOL = "app_tasks_board";
 export const APP_MEMORY_SEARCH_TOOL = "app_memory_search";
 export const APP_MEMORY_READ_TOOL = "app_memory_read";
 export const APP_MEMORY_WRITE_TOOL = "app_memory_write";
@@ -72,6 +77,15 @@ export const APP_MEMORY_TOOL_NAMES = [
   APP_MEMORY_WRITE_TOOL,
   APP_MEMORY_ARCHIVE_TOOL,
   APP_CHAT_SEARCH_TOOL
+] as const;
+
+/** Tasks and their project's board, on the User's server (shared/tasks.ts). */
+export const APP_TASK_TOOL_NAMES = [
+  APP_TASKS_LIST_TOOL,
+  APP_TASKS_READ_TOOL,
+  APP_TASKS_CREATE_TOOL,
+  APP_TASKS_UPDATE_TOOL,
+  APP_TASKS_BOARD_TOOL
 ] as const;
 
 export const APP_SCRIPT_TOOL_NAMES = [

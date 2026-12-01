@@ -8,7 +8,7 @@ import {
   APP_CHAT_LIST_ATTACHMENTS_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_EXPORT_ATTACHMENT_TOOL, APP_CHAT_REACT_TOOL,
   APP_CHAT_SEND_MESSAGE_TOOL, APP_CHAT_SET_TITLE_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL,
   APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_ASK_USER_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
-  APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS
+  APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_TASK_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS
 } from "../../../shared/appMcpToolContracts";
 import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolTextResult } from "./toolResults";
 import type { AppMcpActor } from "./types";
@@ -98,6 +98,12 @@ export class ToolCalls {
         throw new Error("Memory is not available on this host yet.");
       }
       return toolTextResult(await this.mcp.toolHandlers.memoryToolHandler(actor, record.name, record.arguments));
+    }
+    if (typeof record.name === "string" && (APP_TASK_TOOL_NAMES as readonly string[]).includes(record.name)) {
+      if (!this.mcp.toolHandlers.taskToolHandler) {
+        throw new Error("Tasks are not available on this host yet.");
+      }
+      return toolTextResult(await this.mcp.toolHandlers.taskToolHandler(actor, record.name, record.arguments));
     }
     if (typeof record.name === "string" && (APP_SCRIPT_TOOL_NAMES as readonly string[]).includes(record.name)) {
       if (!this.mcp.toolHandlers.scriptToolHandler) {

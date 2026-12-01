@@ -13,6 +13,7 @@ import { HUB_PHONE_PATHS } from "../hubPhone";
 import { HUB_MEMBER_RULES_DOCUMENT, HubOpsRequestError } from "../hubOps";
 import { HUB_ALERTS_PATH, HUB_ALERTS_TWILIO_PATH } from "../../shared/urgentAlerts";
 import { HUB_MEMORY_PATH } from "../../shared/memory";
+import { HUB_TASKS_PATH } from "../../shared/tasks";
 import { HUB_FEED_PATH, HUB_MACHINE_SETTINGS_PATH, HUB_ME_PATH, HUB_OPS_PATH, type HubMe } from "../../shared/hubOps";
 import {
   BLOB_PATH, CONTROL_CHARACTER, ENROLL_MAX_BODY_BYTES, PHONE_UPLOAD_PIN_MS, SLOW_REQUEST_MS, TWILIO_MAX_BODY_BYTES, UPLOAD_PIN_MS
@@ -109,6 +110,10 @@ export class RequestRouter {
       }
       if (this.deps.options.memory && url.pathname === HUB_MEMORY_PATH) {
         status = await this.server.deviceRequests.handleMemory(request, response, url, device, body);
+        return;
+      }
+      if (this.deps.options.tasks && url.pathname === HUB_TASKS_PATH) {
+        status = await this.server.deviceRequests.handleTasks(request, response, url, device, body);
         return;
       }
       if (this.deps.options.alerts && url.pathname === HUB_ALERTS_PATH) {

@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { app } from "electron";
 import { NATIVE_PROCESS_REGISTRY_FILE, usesNativeProcessRegistry } from "../services/nativeProcessRegistry";
 import { quitStep } from "../terminal/quitConfirmation";
-import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
+import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
+import { DesktopTasks } from "../services/desktopTasks";
 import type { MemoryOwnerListValue, MemorySettingsListRequest, MemorySettingsListResult } from "../../shared/memory";
 import { MachineApprovalExecutor } from "../services/machineApprovalExecutor";
 import { readOwnProcessIdentity } from "../services/processTermination";
@@ -11,7 +12,7 @@ import { MachineChoiceExecutor, MachineMentionExecutor } from "../services/chatA
 import type { ChatCardAppliers } from "../services/chatCards";
 import { AvatarStudioService } from "../services/avatarStudio";
 import { emitReviewProgress } from "./chatServices";
-import { sendToMainWindow } from "./windowState";
+import { sendToAppWindows, sendToMainWindow } from "./windowState";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
 
@@ -42,6 +43,15 @@ export function wireAppTools(desktopApp: DesktopApp): void {
 
   // Members' memory lives on the User's server only (shared/memory.ts).
   wireMemoryToolHandler(desktopApp.appMcpService, desktopApp.chatService, () => desktopApp.serverChatLink, () => desktopApp.usageMilestones?.reach("memory_note_written"));
+
+  // Tasks and boards live on the User's server only (shared/tasks.ts); the
+  // windows showing them are told when they change.
+  desktopApp.desktopTasks = new DesktopTasks({
+    access: () => desktopApp.serverChatLink,
+    broadcast: (event) => sendToAppWindows(desktopApp, "tasks:updated", event),
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
+  });
+  wireTaskToolHandler(desktopApp.appMcpService, () => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
 
   // Urgent alerts go through the User's server; while it cannot take one,
   // its card stands in the chat here and the alert waits to go there.
