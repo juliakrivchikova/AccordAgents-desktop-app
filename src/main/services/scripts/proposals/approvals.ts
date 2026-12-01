@@ -108,6 +108,23 @@ export class Approvals {
     return `${request.op === "create" ? "Added" : "Updated"} the scheduled task "${record.name}": ${describeScriptSchedule(record.schedule).toLowerCase()}, first run ${when}.`;
   }
 
+  /** A waiting change whose card a newer card or change replaced: its
+   *  proposed version is dropped, so the task no longer holds it (its keys
+   *  no longer listed). Never touches a version already applied, nor a task
+   *  that was never approved (that is the create card's to decide). */
+  async dropReplaced(request: ChatScriptChangeRequest): Promise<void> {
+    if (request.op !== "update" || !request.revisionId) return;
+    let dropped = false;
+    await this.deps.options.store.withScript(request.scriptId, async () => {
+      const record = await this.deps.options.store.readRecord(request.scriptId);
+      if (!record?.approvedHash || record.pendingRevisionId !== request.revisionId) return;
+      await this.deps.options.store.deleteRevision(record.id, request.revisionId!);
+      await this.deps.options.store.writeRecord({ ...record, pendingRevisionId: undefined, pendingApprovalId: undefined });
+      dropped = true;
+    });
+    if (dropped) this.scripts.scriptHost.changed();
+  }
+
   /** The User declined the card: drop the proposal; a script that was never
    *  approved is removed with its keys. If the proposal had in fact been
    *  applied (its card could not be saved), declining undoes it as far as

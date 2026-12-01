@@ -17,10 +17,11 @@ const REQUEST = {
 } as unknown as ChatScriptChangeRequest;
 const APPROVAL = { id: "a1", status: "pending", requesterParticipantId: "p1", requesterHandle: "gera", createdAt: "2026-11-25T13:15:00.000Z" } as unknown as ChatAppToolApproval;
 
-async function rendered(setScriptSecret: (request: unknown) => Promise<{ savedSecretNames: string[] }>, request: ChatScriptChangeRequest = REQUEST) {
+async function rendered(setScriptSecret: (request: unknown) => Promise<{ savedSecretNames: string[] }>, request: ChatScriptChangeRequest = REQUEST,
+  scripts: Array<{ id: string; savedSecretNames: string[] }> = []) {
   const answers: unknown[][] = [];
   (window as unknown as { consensus: unknown }).consensus = {
-    listScripts: async () => [], onScriptsUpdated: () => () => undefined, setScriptSecret,
+    listScripts: async () => scripts, onScriptsUpdated: () => () => undefined, setScriptSecret,
     getScriptRevision: async () => ({ entry: "main.mjs", files: [{ path: "main.mjs", content: "run()" }] })
   };
   let renderer: ReturnType<typeof create> | undefined;
@@ -90,6 +91,14 @@ test("switching on a task asks for its missing key on the card and saves it as s
   const saved2 = await rendered(async () => ({ savedSecretNames: [] }), { ...switchOn, keysToEnter: undefined } as ChatScriptChangeRequest);
   assert.equal(saved2.root.findAll((node) => node.type === "input").length, 0);
   assert.equal(saved2.button("Switch on").props.disabled, false);
+  // The computer says what is saved now: a key deleted after the card was
+  // raised is asked for; one saved since is not.
+  const deletedSince = await rendered(async () => ({ savedSecretNames: [] }), { ...switchOn, keysToEnter: undefined } as ChatScriptChangeRequest, [{ id: "s1", savedSecretNames: [] }]);
+  assert.equal(deletedSince.root.findAll((node) => node.type === "input").length, 1);
+  assert.equal(deletedSince.button("Switch on").props.disabled, true);
+  const savedSince = await rendered(async () => ({ savedSecretNames: [] }), switchOn, [{ id: "s1", savedSecretNames: ["SLACK_TOKEN"] }]);
+  assert.equal(savedSince.root.findAll((node) => node.type === "input").length, 0);
+  assert.equal(savedSince.button("Switch on").props.disabled, false);
 });
 
 test("a change made without a card ends its line with what was done, a task that runs with its schedule", async () => {

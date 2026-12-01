@@ -377,19 +377,23 @@ export function scriptChangeKind(op: ChatScriptChangeRequest["op"]): "version" |
 }
 
 /** Cancels the cards still waiting about a scheduled task that `reasonFor`
- *  gives a reason for, besides `keepId`. */
+ *  gives a reason for, besides `keepId`; returns what they proposed. */
 export function cancelWaitingScriptCards(
   conversation: Conversation,
   scriptId: string,
   keepId: string,
   reasonFor: (older: ChatScriptChangeRequest) => string | undefined
-): void {
+): ChatScriptChangeRequest[] {
+  const cancelled: ChatScriptChangeRequest[] = [];
   for (const older of chatAppToolApprovals(conversation)) {
     if (older.id === keepId || older.status !== "pending" || older.toolName !== APP_SCRIPTS_REQUEST_CHANGE_TOOL ||
       !isScriptChangeRequest(older.request) || older.request.scriptId !== scriptId) continue;
     const reason = reasonFor(older.request);
-    if (reason) upsertAppToolApproval(conversation, { ...older, status: "cancelled", error: reason, updatedAt: new Date().toISOString() });
+    if (!reason) continue;
+    upsertAppToolApproval(conversation, { ...older, status: "cancelled", error: reason, updatedAt: new Date().toISOString() });
+    cancelled.push(older.request);
   }
+  return cancelled;
 }
 
 export function isCodexApprovalRequest(request: unknown): request is ChatCodexApprovalRequest {

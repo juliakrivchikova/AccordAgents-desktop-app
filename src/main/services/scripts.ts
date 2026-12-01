@@ -102,6 +102,12 @@ export class ScriptService {
     return this.modules.approvals.rejectPending(request);
   }
 
+  /** A waiting change replaced by a newer card or change: its proposed
+   *  version is dropped. */
+  dropReplacedProposal(request: ChatScriptChangeRequest): Promise<void> {
+    return this.modules.approvals.dropReplaced(request);
+  }
+
   // ------------------------------------------------------- direct controls
 
   setEnabled(id: string, enabled: boolean): Promise<void> {

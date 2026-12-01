@@ -607,6 +607,32 @@ test("switching on a task whose key is missing asks for it and is approved only 
   assert.notEqual(summary.health, "waiting-for-keys", "its next run is not waiting for keys");
 });
 
+test("a waiting change replaced by a newer card drops its proposed version, and never touches an applied one or a task never approved", async (t) => {
+  const h = await harness(t);
+  const request = await approvedScript(h);
+  const update = await h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
+    request: { op: "update", scriptId: request.scriptId, secretNames: ["ALERT_KEY", "NEW_KEY"] }
+  });
+  if (update.kind !== "approval") throw new Error("unreachable");
+  assert.deepEqual((await h.service.summary(request.scriptId)).secretNames, ["ALERT_KEY", "NEW_KEY"], "the waiting version's key is listed");
+  await h.service.dropReplacedProposal(update.request);
+  const after = await h.service.summary(request.scriptId);
+  assert.deepEqual(after.secretNames, ["ALERT_KEY"], "the replaced version is gone with its key");
+  assert.equal(after.pendingApprovalId, undefined);
+  await assert.rejects(h.service.assertApprovable(update.request), /replaced by a newer one/);
+  // An applied version, and a never-approved task's create, stay as they are.
+  await h.service.dropReplacedProposal(request);
+  assert.equal((await h.service.summary(request.scriptId)).enabled, true);
+  const fresh = await h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
+    request: { op: "create", name: "W", description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 3600 } }
+  });
+  if (fresh.kind !== "approval") throw new Error("unreachable");
+  await h.service.dropReplacedProposal(fresh.request);
+  await h.service.assertApprovable(fresh.request);
+});
+
 test("approving a proposal that was already applied succeeds, and declining it then removes the new script", async (t) => {
   const h = await harness(t);
   const request = await approvedScript(h, {}, {});
