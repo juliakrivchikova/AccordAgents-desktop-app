@@ -228,25 +228,24 @@ export class ToolPermissions {
       return { behavior: "deny", message: decision.reason ?? "Tool permission request did not receive approval." };
     }
     // A question card's close may send on an answer its call missed and
-    // start the member's turn, under the chat's run lock: done after the CLI
-    // has its reply, which never waits on it.
+    // start the member's turn, so it holds the chat's run lock (the call
+    // knows from its own request which card it is).
     const question = Boolean(outcome.prepared.request.userQuestion);
-    const close = (pending: Promise<void>) => question ? void pending.catch(() => undefined) : pending;
     if (!decision.approve && decision.source === "abort" && abandoned?.aborted) {
       // Claude Code stopped waiting for this answer: the card can no longer
       // be answered, so it says so instead of taking a click that does nothing.
-      await close(this.expirePendingToolPermissionApproval(actor.conversationId, approval.id, TOOL_PERMISSION_ABANDONED, question));
+      await this.expirePendingToolPermissionApproval(actor.conversationId, approval.id, TOOL_PERMISSION_ABANDONED, question);
       this.logToolPermissionResolution(actor, outcome, { ...decision, reason: TOOL_PERMISSION_ABANDONED });
       return { behavior: "deny", message: TOOL_PERMISSION_ABANDONED };
     }
     if (!decision.approve) {
       if (decision.source !== "user") {
-        await close(this.denyPendingToolPermissionApproval(
+        await this.denyPendingToolPermissionApproval(
           actor.conversationId,
           approval.id,
           decision.reason ?? "Tool permission request did not receive approval.",
           question
-        ));
+        );
       }
       this.logToolPermissionResolution(actor, outcome, decision);
       return {
@@ -517,7 +516,13 @@ export class ToolPermissions {
         : { ...approval, status: "expired", error: reason, updatedAt: now });
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
-    })).catch(() => undefined);
+    })).catch((error) => {
+      if (question) {
+        void this.deps.debugLogs.write("chat.question.close-failed", {
+          conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
+        });
+      }
+    });
     if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
   }
 

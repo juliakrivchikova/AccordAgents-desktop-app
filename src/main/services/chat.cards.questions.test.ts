@@ -448,6 +448,7 @@ test("an answer its call missed starts the member's turn under the chat's run lo
   const card = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_l1");
   parts.toolPermissions.resolveToolPermissionApproval(card.id, { approve: false, source: "abort", reason: "test" });
   await call;
+  await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => Boolean(item?.questionDetachedAt));
   const current = (await h.desktopStorage.getConversation(conversationId))!;
   await store.withChatMutation(current, async () => {
     current.metadata = { ...current.metadata, pendingAppToolApprovals: (current.metadata.pendingAppToolApprovals as ChatAppToolApproval[])

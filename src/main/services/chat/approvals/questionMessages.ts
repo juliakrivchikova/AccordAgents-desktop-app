@@ -232,9 +232,6 @@ export class QuestionMessages {
       await this.chat.store.saveConversation(conversation);
     } catch (error) {
       if (turn) this.chat.activeRuns.forgetActiveChatRun(conversation.id, turn.runId);
-      void this.deps.debugLogs.write("chat.question-message.forward-error", {
-        conversationId: conversation.id, approvalId, message: error instanceof Error ? error.message : String(error)
-      });
       throw error;
     }
     return turn;
@@ -247,7 +244,6 @@ export class QuestionMessages {
     if (!conversation || conversation.kind !== "chat") return;
     const turn = await this.chat.activeRuns.withChatRunLock(conversationId, () => this.chat.store.withChatMutation(conversation,
       () => this.saveMissedAnswer(conversation, approvalId, new Date().toISOString()))).catch((error) => {
-      // saveMissedAnswer logs its own save's failure; this is any other.
       void this.deps.debugLogs.write("chat.question-message.forward-failed", {
         conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
       });
