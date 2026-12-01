@@ -149,7 +149,7 @@ export interface WantedHubCard {
 
 /** Fields only one device keeps on an approval (the desktop's view of a
  *  machine's card): never part of what a card shows. */
-const LOCAL_APPROVAL_KEYS = ["machineDecisionPending", "machineDecisionReceiptId", "machineAppliedDecisionId", "rosterChangeSettledAt", "cardRefusals"] as const;
+const LOCAL_APPROVAL_KEYS = ["machineDecisionPending", "machineDecisionReceiptId", "machineAppliedDecisionId", "rosterChangeSettledAt", "cardRefusals", "questionUndeliveredAt"] as const;
 
 export function approvalForCard(approval: ChatAppToolApproval): ChatAppToolApproval {
   const copy = { ...approval } as Record<string, unknown>;

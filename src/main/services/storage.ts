@@ -394,7 +394,8 @@ export class StorageService {
   }
 
   /** Chats that may hold a card a member waits on: an approval waiting (or
-   *  an approved roster change not made yet), a member's choice waiting, its
+   *  an approved roster change not made yet, or an answer to a question its
+   *  call did not take), a member's choice waiting, its
    *  mentions waiting for approval, or another device's card answered and
    *  shown here as waiting. Read at a start and a reconnect, so the cards on
    *  the User's server match them (ChatService.resumeServerCards). Without
@@ -402,6 +403,12 @@ export class StorageService {
    *  row is read only at a start. */
   conversationIdsWithOpenCards(options: { messages?: boolean } = {}): Promise<string[]> {
     return this.modules.conversationLists.conversationIdsWithOpenCards(options);
+  }
+
+  /** The chats holding her answer to a question its member's call has not
+   *  taken (ChatService.resendUndeliveredAnswersAtStart). */
+  conversationIdsWithUndeliveredAnswers(): Promise<string[]> {
+    return this.modules.conversationLists.conversationIdsWithUndeliveredAnswers();
   }
 
   /** The chats holding a member's choice that still waits for the User

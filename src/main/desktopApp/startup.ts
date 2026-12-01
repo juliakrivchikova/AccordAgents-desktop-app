@@ -247,6 +247,9 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       await startHubLink(desktopApp).catch((error: unknown) => {
         void desktopApp.debugLogService.write("hub.link.start-error", { message: error instanceof Error ? error.message : String(error) });
       });
+      // Her answers members' calls did not take before the app quit go to
+      // them as messages, with or without the server.
+      void desktopApp.chatService.resendUndeliveredAnswersAtStart();
       // A saved setting (an environment value, a role, a rule, a prompt, a
       // member preset) reaches the machines at once, not only on their next
       // connection. Bursts of writes are sent once.

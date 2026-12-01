@@ -4,7 +4,7 @@ import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../.
 import { controlCardFromHubCard } from "../../shared/mobileControlCards";
 import type { ChatAppToolApproval, ChatParticipant, ChatParticipantSession } from "../../shared/types";
 import { chatParts } from "./chat/test/chatParts";
-import { approvalOf, at, chat, desk, linkedDesktop, until } from "./chat/test/cardFixtures";
+import { approvalOf, at, chat, chatService, desk, linkedDesktop, until } from "./chat/test/cardFixtures";
 import { toolPermissionActor } from "./chat/test/permissionFixtures";
 
 /**
@@ -87,7 +87,8 @@ test("a CLI's own questions answered from the phone reach it in its own shape; a
   assert.equal(sent.result.status, "accepted");
   assert.deepEqual(await codexAnswer, { answers: { db: { answers: ["SQLite", "user_note: keep it local"] }, token: { answers: ["sk-123"] } } });
   await until(() => h.card(codexCard.id), (item) => item?.state === "settled");
-  const codexAnswered = (await approvalOf(h.desktopStorage, conversationId, codexCard.id))!;
+  // Taken by its call: the card no longer marks it as not taken.
+  const codexAnswered = (await until(() => approvalOf(h.desktopStorage, conversationId, codexCard.id), (item) => !item?.questionUndeliveredAt))!;
   assert.equal(codexAnswered.status, "approved");
   assert.deepEqual(codexAnswered.questionAnswers, { db: { selected: ["SQLite"], note: "keep it local" }, token: { selected: [], hidden: true } });
   assert.ok(!JSON.stringify(await h.desktopStorage.getConversation(conversationId)).includes("sk-123"), "the secret is nowhere in the chat");
@@ -403,7 +404,7 @@ test("an answer never waits nowhere: a call that waits when it goes as a message
   const current = (await h.desktopStorage.getConversation(conversationId))!;
   await store.withChatMutation(current, async () => {
     current.metadata = { ...current.metadata, pendingAppToolApprovals: (current.metadata.pendingAppToolApprovals as ChatAppToolApproval[])
-      .map((item) => item.id === second.id ? { ...item, status: "approved" as const, questionAnswers: { q1: { selected: ["Red"] } } } : item) };
+      .map((item) => item.id === second.id ? { ...item, status: "approved" as const, questionAnswers: { q1: { selected: ["Red"] } }, questionUndeliveredAt: at } : item) };
     await store.saveConversation(current);
   });
   before = h.turns.length;
@@ -427,9 +428,22 @@ test("an answer never waits nowhere: a call that waits when it goes as a message
   await h.phoneAnswers(conversationId, codexCard.id, { approve: true, questionAnswers: { db: { selected: ["Postgres"] } } });
   await sentAsMessage(before, CODEX.id, "Postgres");
 
+  // A secret answer it could not receive: a message never carries it, and the card says so.
+  const secretAsk = parts.codexApprovals.requestCodexApprovalFromCli((await h.desktopStorage.getConversation(conversationId))!, CODEX, session(CODEX), "run-codex-secret",
+    `${conversationId}-start`, { id: 602, method: "item/tool/requestUserInput", params: { ...CODEX_PARAMS, itemId: "item-s" },
+      signal: new AbortController().signal, responseDelivered: lost } as never);
+  void secretAsk.catch(() => undefined);
+  const secretCard = await pendingCard(h, conversationId, (item) => (item.request as { requestId?: unknown }).requestId === 602);
+  before = h.turns.length;
+  await h.phoneAnswers(conversationId, secretCard.id, { approve: true, questionAnswers: { db: { selected: ["SQLite"] }, token: { selected: [], other: "sk-999" } } });
+  await sentAsMessage(before, CODEX.id, "SQLite");
+  const secretSent = (await until(() => approvalOf(h.desktopStorage, conversationId, secretCard.id), (item) => Boolean(item?.questionDetachedAt)))!;
+  assert.equal(secretSent.error, "Your secret answer did not reach @codex: a message never carries a secret.");
+  assert.ok(!JSON.stringify(await h.desktopStorage.getConversation(conversationId)).includes("sk-999"));
+
   // Where it cannot go (the chat archived meanwhile), the chat says so.
   const archived = (await h.desktopStorage.getConversation(conversationId))!;
-  const late = { ...first, id: "late-answer", status: "approved" as const, questionDetachedAt: undefined, questionAnswers: { q1: { selected: ["Red"] } } };
+  const late = { ...first, id: "late-answer", status: "approved" as const, questionDetachedAt: undefined, questionAnswers: { q1: { selected: ["Red"] } }, questionUndeliveredAt: at };
   await store.withChatMutation(archived, async () => {
     archived.metadata = { ...archived.metadata, archived: true, pendingAppToolApprovals: [...(archived.metadata.pendingAppToolApprovals as ChatAppToolApproval[]), late] };
     await store.saveConversation(archived);
@@ -452,7 +466,7 @@ test("an answer its call missed starts the member's turn under the chat's run lo
   const current = (await h.desktopStorage.getConversation(conversationId))!;
   await store.withChatMutation(current, async () => {
     current.metadata = { ...current.metadata, pendingAppToolApprovals: (current.metadata.pendingAppToolApprovals as ChatAppToolApproval[])
-      .map((item) => item.id === card.id ? { ...item, status: "approved" as const, questionDetachedAt: undefined, questionAnswers: { q1: { selected: ["Blue"] } } } : item) };
+      .map((item) => item.id === card.id ? { ...item, status: "approved" as const, questionDetachedAt: undefined, questionAnswers: { q1: { selected: ["Blue"] } }, questionUndeliveredAt: at } : item) };
     await store.saveConversation(current);
   });
   let release!: () => void;
@@ -466,4 +480,112 @@ test("an answer its call missed starts the member's turn under the chat's run lo
   await held;
   await forwarded;
   await until(async () => h.turns.slice(before).find((item) => item.participantId === desk.id), Boolean);
+});
+
+test("an answer recorded for a call that ended with the app goes as a message at the next start, once; one its call took is not sent again", async (t) => {
+  const conversationId = "cards-question-quit";
+  const h = await linkedDesktop(t, chat(conversationId));
+  const parts = chatParts(h.desktopChat);
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const actor = toolPermissionActor(desk, conversation, "run-quit");
+
+  // Taken by its call: the card no longer marks it as not taken.
+  const taken = h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_q1" });
+  const takenCard = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_q1");
+  await h.phoneAnswers(conversationId, takenCard.id, { approve: true, questionAnswers: { q1: { selected: ["Red"] } } });
+  assert.equal((await taken).behavior, "allow");
+  await until(() => approvalOf(h.desktopStorage, conversationId, takenCard.id), (item) => item?.status === "approved" && !item.questionUndeliveredAt);
+
+  // Recorded for its call, and the app quit before the call took it (the
+  // call never hears it here) and before anything else was saved.
+  const quit = new AbortController();
+  t.after(() => quit.abort());
+  const resolve = parts.toolPermissions.resolveToolPermissionApproval.bind(parts.toolPermissions);
+  parts.toolPermissions.resolveToolPermissionApproval = () => undefined;
+  const lost = h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_q2" }, quit.signal);
+  const lostCard = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_q2");
+  await h.phoneAnswers(conversationId, lostCard.id, { approve: true, questionAnswers: { q1: { selected: ["Blue"] } } });
+  const recorded = (await until(() => approvalOf(h.desktopStorage, conversationId, lostCard.id), (item) => item?.status === "approved"))!;
+  assert.equal(typeof recorded.questionUndeliveredAt, "string", "recorded with what its call has not taken, in one save");
+  const onServer = await until(() => h.card(lostCard.id), (item) => item?.state === "settled");
+  assert.ok(!JSON.stringify(onServer).includes("questionUndeliveredAt"), "this device's own mark, not other devices'");
+  const before = h.turns.length;
+  // Before a start, a call of this run may still take it: not sent on.
+  await h.desktopChat.hydrateContextUsage((await h.desktopStorage.getConversation(conversationId))!);
+  await new Promise((done) => setTimeout(done, 200));
+  assert.equal(h.turns.length, before);
+
+  // The next start (with or without the server): her answer goes to the
+  // member as a message, once, whichever reads the chat first.
+  const restarted = chatService(h.desktopStorage, h.turns, "desktop");
+  await restarted.resendUndeliveredAnswersAtStart();
+  const turn = await until(async () => h.turns.slice(before).find((item) => item.participantId === desk.id), Boolean);
+  const message = (await h.desktopStorage.getConversation(conversationId))!.messages.find((item) => item.id === turn!.triggerId)!;
+  assert.match(message.content, /\n  Blue/);
+  assert.doesNotMatch(message.content, /Red/, "the answer its call took is not sent again");
+  const sent = (await until(() => approvalOf(h.desktopStorage, conversationId, lostCard.id), (item) => Boolean(item?.questionDetachedAt)))!;
+  assert.equal(sent.questionUndeliveredAt, undefined);
+  await restarted.hydrateContextUsage((await h.desktopStorage.getConversation(conversationId))!);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(h.turns.slice(before).length, 1, "sent once");
+  assert.equal((await approvalOf(h.desktopStorage, conversationId, takenCard.id))!.questionDetachedAt, undefined);
+
+  // The old call's end (the quit) finds it sent: nothing more.
+  parts.toolPermissions.resolveToolPermissionApproval = resolve;
+  quit.abort();
+  assert.equal((await lost).behavior, "deny");
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(h.turns.slice(before).length, 1);
+});
+
+test("an answer whose call ended without it, and whose close failed to save, goes as a message at the next read of the chat", async (t) => {
+  const conversationId = "cards-question-close-failed";
+  const h = await linkedDesktop(t, chat(conversationId));
+  const parts = chatParts(h.desktopChat);
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const ended = new AbortController();
+  t.after(() => ended.abort());
+  const resolve = parts.toolPermissions.resolveToolPermissionApproval.bind(parts.toolPermissions);
+  parts.toolPermissions.resolveToolPermissionApproval = () => undefined;
+  const call = h.desktopChat.requestToolPermissionFromTool(toolPermissionActor(desk, conversation, "run-close-failed"),
+    { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_f1" }, ended.signal);
+  const card = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_f1");
+  await h.phoneAnswers(conversationId, card.id, { approve: true, questionAnswers: { q1: { selected: ["Red"] } } });
+  await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => item?.status === "approved");
+  parts.toolPermissions.resolveToolPermissionApproval = resolve;
+  const save = parts.questionMessages.saveMissedAnswer.bind(parts.questionMessages);
+  parts.questionMessages.saveMissedAnswer = async () => { throw new Error("disk full"); };
+  const before = h.turns.length;
+  ended.abort();
+  assert.equal((await call).behavior, "deny");
+  parts.questionMessages.saveMissedAnswer = save;
+  assert.equal(typeof (await approvalOf(h.desktopStorage, conversationId, card.id))!.questionUndeliveredAt, "string", "still marked");
+  // Never into a chat she deleted.
+  parts.deletion.deletedConversationIds.add(conversationId);
+  await parts.questionMessages.forwardAnswer(conversationId, card.id);
+  assert.equal(h.turns.length, before);
+  parts.deletion.deletedConversationIds.delete(conversationId);
+  await h.desktopChat.hydrateContextUsage((await h.desktopStorage.getConversation(conversationId))!);
+  const turn = await until(async () => h.turns.slice(before).find((item) => item.participantId === desk.id), Boolean);
+  assert.match((await h.desktopStorage.getConversation(conversationId))!.messages.find((item) => item.id === turn!.triggerId)!.content, /\n  Red/);
+});
+
+test("an answer given to Claude Code's call whose connection had closed goes as a message", async (t) => {
+  const conversationId = "cards-question-connection-closed";
+  const h = await linkedDesktop(t, chat(conversationId));
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const connection = new AbortController();
+  const call = h.desktopChat.requestToolPermissionFromTool(toolPermissionActor(desk, conversation, "run-connection"),
+    { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_k1" }, connection.signal);
+  const card = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_k1");
+  const before = h.turns.length;
+  await h.phoneAnswers(conversationId, card.id, { approve: true, questionAnswers: { q1: { selected: ["Blue"] } } });
+  assert.equal((await call).behavior, "allow");
+  // Its connection closed before the reply was written: it reached nobody.
+  connection.abort();
+  const turn = await until(async () => h.turns.slice(before).find((item) => item.participantId === desk.id), Boolean);
+  assert.match((await h.desktopStorage.getConversation(conversationId))!.messages.find((item) => item.id === turn!.triggerId)!.content, /\n  Blue/);
+  const sent = (await approvalOf(h.desktopStorage, conversationId, card.id))!;
+  assert.equal(typeof sent.questionDetachedAt, "string");
+  assert.equal(sent.questionUndeliveredAt, undefined);
 });

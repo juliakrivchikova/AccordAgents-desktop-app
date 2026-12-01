@@ -295,7 +295,8 @@ export class CodexApprovals {
       const completed: ChatAppToolApproval = {
         ...approval,
         status,
-        ...(question && answers ? { questionAnswers: keptUserQuestionAnswers(question, answers) } : {}),
+        // Recorded with what the call has not taken yet (questionUndeliveredAt).
+        ...(question && answers ? { questionAnswers: keptUserQuestionAnswers(question, answers), questionUndeliveredAt: now } : {}),
         ...(question && request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
         ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}),
         updatedAt: now
@@ -303,6 +304,8 @@ export class CodexApprovals {
       upsertAppToolApproval(conversation, completed);
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
+      // Recorded for the call waiting on it, which may still take it.
+      if (completed.questionUndeliveredAt) this.chat.questionMessages.noteAnswerRecorded(completed.id);
       return { approval: completed, option, response, resolver, method: approval.request.method, forMessage: Boolean(request.declinedByMessageId) };
     });
     if (!selected) return (await this.chat.questionMessages.respond(request, progress, execution, false)) ?? conversation;
@@ -355,6 +358,7 @@ export class CodexApprovals {
       // (its turn stopped at that moment): it goes as a message instead.
       const forwarded = outcome === "approve" && chatUserQuestionSet(approval.request) !== undefined;
       if (forwarded) {
+        this.chat.questionMessages.noteCallEnded(approval.id);
         await this.chat.questionMessages.forwardAnswer(conversationId, approval.id, progress);
       } else if (isGuardianDeniedApproval(approval)) {
         await this.appendCodexContinuationStartFailure(conversationId, approval, message);
@@ -371,6 +375,8 @@ export class CodexApprovals {
       return;
     }
     resolver.cleanup();
+    // Her answer reached its call: the card no longer marks it as not taken.
+    if (outcome === "approve" && approval.questionUndeliveredAt) await this.chat.questionMessages.noteAnswerTaken(conversationId, approval.id);
     if (!isGuardianDeniedApproval(approval) || (outcome !== "approve" && outcome !== "deny")) {
       return;
     }

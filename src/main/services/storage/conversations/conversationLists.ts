@@ -235,6 +235,7 @@ export class ConversationLists {
               or json_extract(approval.value, '$.memberRemovalQueuedAt') is not null
               or json_extract(approval.value, '$.memberAdditionQueuedAt') is not null
               or json_extract(approval.value, '$.machineDecisionPending') is not null
+              or json_extract(approval.value, '$.questionUndeliveredAt') is not null
           )`;
     const rows = await this.storage.sqlite.queryJson<{ id: string }>(`${bodies}${messages ? `
       union
@@ -250,6 +251,22 @@ export class ConversationLists {
             )
           )` : ""};`);
     return rows.flatMap((row) => typeof row.id === "string" && row.id.trim() ? [row.id] : []);
+  }
+
+  /** The chats holding her answer to a question that its member's call
+   *  has not taken (questionUndeliveredAt): read at a start. */
+  async conversationIdsWithUndeliveredAnswers(): Promise<string[]> {
+    await this.storage.schema.init();
+    const rows = await this.storage.sqlite.queryJson<{ id: string }>(`
+      select id from conversations
+        where kind = 'chat'
+          and coalesce(nullif(body_json, ''), payload_json) like '%"questionUndeliveredAt":%'
+          and json_valid(coalesce(nullif(body_json, ''), payload_json))
+          and exists (
+            select 1 from json_each(coalesce(nullif(body_json, ''), payload_json), '$.metadata.pendingAppToolApprovals') as approval
+            where json_extract(approval.value, '$.questionUndeliveredAt') is not null
+          )`);
+    return rows.map((row) => row.id);
   }
 
   /** The chats holding a member's choice that still waits for the User

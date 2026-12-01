@@ -771,15 +771,14 @@ export class ChatService {
     return this.modules.store.recordConversationWarning(conversationId, warning);
   }
 
-  /**
-   * After the server's open cards were first read (resumeServerCards): the
-   * choices the User went on past while this device was off are closed.
-   * `conversationIds` are the chats that
-   * read named; only those holding a waiting choice are opened.
-   */
+  /** After the server's open cards were first read (resumeServerCards): the choices the User went on past
+   *  while this device was off are closed; only the named chats holding a waiting choice are opened. */
   resumeChoiceExpiry(conversationIds: string[]): Promise<void> {
     return this.modules.choiceExpiry.resumeChoiceExpiry(conversationIds);
   }
+
+  /** At a start: her answers members' calls did not take before a quit go to them as messages. */
+  resendUndeliveredAnswersAtStart(): Promise<void> { return this.modules.questionMessages.resendUndeliveredAnswersAtStart(); }
 
   /**
    * Puts on the User's server the pictures these operations name that this

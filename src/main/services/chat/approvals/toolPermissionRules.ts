@@ -186,6 +186,9 @@ export function toolPermissionApprovalForOccurrence(
 }
 
 /** What a call asking again a question answered as a message is told. */
+/** How the chat and the card begin when her answer could not go to its
+ *  member at all (the chat archived, the member removed). */
+export const ANSWER_DID_NOT_REACH = "Your answer did not reach";
 const QUESTION_ANSWERED_AS_MESSAGE = "User answered this question after you stopped waiting on it: her answer comes as your next message.";
 
 export function toolPermissionDecisionForApproval(approval: ChatAppToolApproval): ToolPermissionDecision | undefined {
@@ -197,7 +200,7 @@ export function toolPermissionDecisionForApproval(approval: ChatAppToolApproval)
     return {
       approve: false, source: "user",
       // Otherwise closed: the CLI's own rejection, as its Esc.
-      reason: approval.status === "approved" && !approval.error ? QUESTION_ANSWERED_AS_MESSAGE : CLAUDE_REJECT_STOP
+      reason: approval.status === "approved" && !approval.error?.startsWith(ANSWER_DID_NOT_REACH) ? QUESTION_ANSWERED_AS_MESSAGE : CLAUDE_REJECT_STOP
     };
   }
   if (approval.status === "approved" || approval.status === "auto-applied") {

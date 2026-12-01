@@ -57,6 +57,10 @@ interface ToolPermissionRequestOutcome {
   decision?: ToolPermissionDecision;
 }
 
+/** How long after Claude Code's call was given her answer its connection
+ *  is checked: closed by then, the reply reached nobody. */
+const QUESTION_TAKEN_CHECK_MS = 1_000;
+
 /** Permission prompts a member's CLI waits on while it works. */
 export class ToolPermissions {
   private readonly toolPermissionResolvers = new Map<string, Set<(decision: ToolPermissionDecision) => void>>();
@@ -198,6 +202,8 @@ export class ToolPermissions {
 
     if (outcome.decision?.approve) {
       this.logToolPermissionResolution(actor, outcome, outcome.decision);
+      // The same call asking again, given her answer it has not taken yet.
+      if (outcome.approval?.questionUndeliveredAt) this.noteQuestionAnswerTaken(actor.conversationId, outcome.approval.id, outcome.decision, abandoned);
       return toolPermissionAllowed(outcome.prepared, outcome.decision);
     }
     if (outcome.decision) {
@@ -254,7 +260,26 @@ export class ToolPermissions {
       };
     }
     this.logToolPermissionResolution(actor, outcome, decision);
+    this.noteQuestionAnswerTaken(actor.conversationId, approval.id, decision, abandoned);
     return toolPermissionAllowed(outcome.prepared, decision);
+  }
+
+  /** Her answer goes to the call now. A moment after its reply was written,
+   *  the card no longer marks it as not taken; if Claude Code's connection
+   *  had closed first (`abandoned`), the reply reached nobody and her answer
+   *  goes as a message. A quit before the check leaves the mark: the answer
+   *  goes again as a message at the next start rather than never. */
+  private noteQuestionAnswerTaken(conversationId: string, approvalId: string, decision: ToolPermissionDecision, abandoned?: AbortSignal): void {
+    if (!decision.questionAnswers) return;
+    const check = setTimeout(() => {
+      if (!abandoned?.aborted) {
+        void this.chat.questionMessages.noteAnswerTaken(conversationId, approvalId);
+        return;
+      }
+      this.chat.questionMessages.noteCallEnded(approvalId);
+      void this.chat.questionMessages.forwardAnswer(conversationId, approvalId);
+    }, QUESTION_TAKEN_CHECK_MS);
+    check.unref?.();
   }
 
   /** Claude Code's ExitPlanMode, from a member in its CLI's own mode: the
@@ -342,7 +367,8 @@ export class ToolPermissions {
         decidedApproval = {
           ...open,
           status: answers ? "approved" : "denied",
-          ...(answers ? { approvalScope: "once" as const, questionAnswers: keptUserQuestionAnswers(question, answers) } : {}),
+          // Recorded with what the call has not taken yet (questionUndeliveredAt).
+          ...(answers ? { approvalScope: "once" as const, questionAnswers: keptUserQuestionAnswers(question, answers), questionUndeliveredAt: now } : {}),
           // She wrote to the member instead: declined as its Esc, and her
           // message reaches it in its queue (the User, 2026-12-01).
           ...(request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
@@ -459,6 +485,8 @@ export class ToolPermissions {
       upsertAppToolApproval(conversation, decidedApproval);
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
+      // Recorded for the call waiting on it, which may still take it.
+      if (decidedApproval.questionUndeliveredAt) this.chat.questionMessages.noteAnswerRecorded(decidedApproval.id);
     });
 
     if (asMessage) return this.chat.questionMessages.respond(request, progress, execution, false);
@@ -502,10 +530,12 @@ export class ToolPermissions {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") return;
     let turn: AnswerTurn | undefined;
+    let closed = false;
     await this.questionRunLock(conversation.id, question, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       // A call that joined meanwhile (the same tool call asked again) keeps it open.
       if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
+      closed = true;
       const now = new Date().toISOString();
       if (approval.status !== "pending") {
         turn = await this.chat.questionMessages.saveMissedAnswer(conversation, approvalId, now);
@@ -524,6 +554,7 @@ export class ToolPermissions {
         });
       }
     });
+    if (closed) this.chat.questionMessages.noteCallEnded(approvalId);
     if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
   }
 
@@ -666,9 +697,11 @@ export class ToolPermissions {
       return;
     }
     let turn: AnswerTurn | undefined;
+    let closed = false;
     await this.questionRunLock(conversation.id, question, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
+      closed = true;
       const now = new Date().toISOString();
       if (approval.status !== "pending") {
         turn = await this.chat.questionMessages.saveMissedAnswer(conversation, approvalId, now);
@@ -701,6 +734,8 @@ export class ToolPermissions {
         });
       }
       throw error;
+    }).finally(() => {
+      if (closed) this.chat.questionMessages.noteCallEnded(approvalId);
     });
     if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
   }

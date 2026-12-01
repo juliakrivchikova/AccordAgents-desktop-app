@@ -337,6 +337,12 @@ export interface ChatAppToolApproval {
    *  it stays open, and her answer goes to the member as a message with the
    *  questions and her answers (the User, 2026-12-01). */
   questionDetachedAt?: string;
+  /** A question card answered into the CLI call waiting on it, which has not
+   *  taken her answer yet: set in the save that records her answer, dropped
+   *  once the call takes it. Still set when its device starts again (the app
+   *  quit between the two): her answer goes to the member as a message then,
+   *  so a card never says Answered for an answer the member did not get. */
+  questionUndeliveredAt?: string;
   /** Answered by the chat's main session rather than the User
    *  (app_chat_answer_approval), or declined for a request of its delivered
    *  now: the card says who answered it. */

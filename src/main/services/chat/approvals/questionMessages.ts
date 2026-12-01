@@ -15,7 +15,7 @@ import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
 import type { ParticipantRunResult } from "../../providers";
-import { toolPermissionDecisionForApproval } from "./toolPermissionRules";
+import { ANSWER_DID_NOT_REACH, toolPermissionDecisionForApproval } from "./toolPermissionRules";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -39,11 +39,29 @@ export class QuestionMessages {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "approvalDecisions" | "choiceAnswers" | "codexApprovals" | "host" | "members" | "promptSuggestions" | "serverCards" | "serverLink"
+      | "activeRuns" | "approvalDecisions" | "choiceAnswers" | "codexApprovals" | "deletion" | "host" | "members" | "promptSuggestions" | "serverCards" | "serverLink"
       | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "storage">
   ) {}
+
+  /** Answers recorded for calls by this run of the app: their calls may
+   *  still take them. One recorded before this start (questionUndeliveredAt
+   *  on a card not named here) can no longer be: its call ended with the app.
+   *  Kept by id, not by time, so a clock set back never takes one for the
+   *  other. */
+  private readonly answersRecordedHere = new Set<string>();
+
+  /** Her answer is being recorded for the call waiting on this card. */
+  noteAnswerRecorded(approvalId: string): void {
+    this.answersRecordedHere.add(approvalId);
+  }
+
+  /** The call ended without taking her answer, and its close sent it on
+   *  (or failed to: then the next read of the chat sends it). */
+  noteCallEnded(approvalId: string): void {
+    this.answersRecordedHere.delete(approvalId);
+  }
 
   /** app_chat_ask_user: raises the card and returns at once. */
   async askUserFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -207,14 +225,18 @@ export class QuestionMessages {
     const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
     const archived = conversation.metadata.archived === true;
     if (!requester || archived) {
-      const undelivered = `Your answer did not reach @${approval.requesterHandle}: ${archived ? "the chat was archived" : "it is no longer in this chat"}.`;
-      upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: now, error: undelivered, updatedAt: now });
+      const undelivered = `${ANSWER_DID_NOT_REACH} @${approval.requesterHandle}: ${archived ? "the chat was archived" : "it is no longer in this chat"}.`;
+      const { questionUndeliveredAt: _untaken, ...kept } = approval;
+      upsertAppToolApproval(conversation, { ...kept, questionDetachedAt: now, error: undelivered, updatedAt: now });
       conversation.messages.push(createChatMessage("system", undelivered, undefined, { threadId: "system" }));
       void this.deps.debugLogs.write("chat.question-message.forwarded", { conversationId: conversation.id, approvalId, sent: false });
       return undefined;
     }
-    const { error: _earlier, ...open } = approval;
-    const sent = { ...open, questionDetachedAt: now, updatedAt: now };
+    const { error: _earlier, questionUndeliveredAt: _untaken, ...open } = approval;
+    // A secret answer is never kept, so a message cannot carry it: the card says so.
+    const secret = Object.values(approval.questionAnswers ?? {}).some((answer) => answer.hidden);
+    const sent = { ...open, questionDetachedAt: now, updatedAt: now,
+      ...(secret ? { error: `Your secret answer did not reach @${approval.requesterHandle}: a message never carries a secret.` } : {}) };
     upsertAppToolApproval(conversation, sent);
     void this.deps.debugLogs.write("chat.question-message.forwarded", { conversationId: conversation.id, approvalId, sent: true });
     return { requester, answer: this.answerMessage(conversation, sent, set, requester, runId), runId };
@@ -240,16 +262,84 @@ export class QuestionMessages {
   /** saveMissedAnswer in a save of its own (Codex's answer it could not
    *  receive), then the member's turn. */
   async forwardAnswer(conversationId: string, approvalId: string, progress?: ProgressCallback): Promise<void> {
-    const conversation = await this.deps.storage.getConversation(conversationId);
-    if (!conversation || conversation.kind !== "chat") return;
-    const turn = await this.chat.activeRuns.withChatRunLock(conversationId, () => this.chat.store.withChatMutation(conversation,
-      () => this.saveMissedAnswer(conversation, approvalId, new Date().toISOString()))).catch((error) => {
+    let conversation: Conversation | undefined;
+    let turn: AnswerTurn | undefined;
+    try {
+      // Never into a chat she deleted.
+      if (this.chat.deletion.deletedConversationIds.has(conversationId) || await this.deps.storage.conversationTombstones?.().isDeleted(conversationId)) return;
+      conversation = await this.deps.storage.getConversation(conversationId);
+      if (!conversation || conversation.kind !== "chat") return;
+      const read = conversation;
+      turn = await this.chat.activeRuns.withChatRunLock(conversationId, () => this.chat.store.withChatMutation(read,
+        () => this.saveMissedAnswer(read, approvalId, new Date().toISOString())));
+    } catch (error) {
       void this.deps.debugLogs.write("chat.question-message.forward-error", {
         conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
       });
-      return undefined;
-    });
+      return;
+    }
     if (turn) this.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId, progress);
+  }
+
+  /** Her answer was taken by the call that waited on it: the card no longer
+   *  marks it as not taken (questionUndeliveredAt). Run after the call got
+   *  it, so a quit in between sends it again as a message rather than
+   *  losing it. */
+  async noteAnswerTaken(conversationId: string, approvalId: string): Promise<void> {
+    try {
+      const conversation = await this.deps.storage.getConversation(conversationId);
+      if (!conversation || conversation.kind !== "chat") return;
+      await this.chat.store.withChatMutation(conversation, async () => {
+        const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
+        if (!approval?.questionUndeliveredAt) return;
+        const { questionUndeliveredAt: _taken, ...taken } = approval;
+        // Later than the copy a turn may hold, so that copy never puts it back.
+        upsertAppToolApproval(conversation, { ...taken, updatedAt: laterThan(approval.updatedAt) });
+        await this.chat.store.saveConversation(conversation);
+      });
+      this.answersRecordedHere.delete(approvalId);
+    } catch (error) {
+      // Left marked: at the next start her answer goes again as a message,
+      // which the member may get twice, rather than never.
+      void this.deps.debugLogs.write("chat.question.taken-mark-failed", {
+        conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+
+  /**
+   * At a start of this device (its first read of a chat): her answers
+   * recorded for its members' calls that ended with the app before taking
+   * them (questionUndeliveredAt from before this start) go to the members as
+   * messages, once each (forwardAnswer marks the card in the same save).
+   */
+  resendUndeliveredAnswers(conversation: Conversation): void {
+    for (const approval of chatAppToolApprovals(conversation)) {
+      if (!approval.questionUndeliveredAt || this.answersRecordedHere.has(approval.id) || !answerTheCallMissed(approval) ||
+        !this.ownsAnswer(conversation, approval)) continue;
+      void this.forwardAnswer(conversation.id, approval.id);
+    }
+  }
+
+  /** resendUndeliveredAnswers over every chat holding such an answer, once
+   *  at a start of the computer, linked to the User's server or not. */
+  async resendUndeliveredAnswersAtStart(): Promise<void> {
+    try {
+      for (const conversationId of await this.deps.storage.conversationIdsWithUndeliveredAnswers()) {
+        const conversation = await this.deps.storage.getConversation(conversationId);
+        if (conversation?.kind === "chat") this.resendUndeliveredAnswers(conversation);
+      }
+    } catch (error) {
+      void this.deps.debugLogs.write("chat.question-message.resend-error", { message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /** This device's member's question; one whose member was removed is the
+   *  device's it was raised on (the computer when no machine is named). */
+  private ownsAnswer(conversation: Conversation, approval: ChatAppToolApproval): boolean {
+    if (approval.homeMachineId) return approval.homeMachineId === this.chat.host.hostMachineId;
+    const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
+    return requester ? this.chat.host.ownsParticipant(requester) : !this.chat.host.machineRuntime;
   }
 
   /** Her answers as the member's next message, in the thread it asked in,
@@ -360,6 +450,12 @@ export class QuestionMessages {
   }
 }
 
+/** Now, or just after `stamp` when the clock is behind it. */
+function laterThan(stamp: string): string {
+  const before = Date.parse(stamp);
+  return new Date(Number.isFinite(before) ? Math.max(Date.now(), before + 1) : Date.now()).toISOString();
+}
+
 /** A member's turn its answer message starts, once saved. */
 export interface AnswerTurn {
   requester: ChatParticipant;
@@ -368,9 +464,10 @@ export interface AnswerTurn {
 }
 
 /** Her answer to a CLI's question, recorded for its call, which ended
- *  without getting it (not yet sent on as a message: questionDetachedAt). */
+ *  without taking it (questionUndeliveredAt; not yet sent on as a message:
+ *  questionDetachedAt). */
 export function answerTheCallMissed(approval: ChatAppToolApproval): boolean {
-  return approval.status === "approved" && !approval.questionDetachedAt && Boolean(approval.questionAnswers) &&
+  return approval.status === "approved" && Boolean(approval.questionUndeliveredAt) && !approval.questionDetachedAt && Boolean(approval.questionAnswers) &&
     approval.toolName !== APP_CHAT_ASK_USER_TOOL && chatUserQuestionSet(approval.request) !== undefined;
 }
 
