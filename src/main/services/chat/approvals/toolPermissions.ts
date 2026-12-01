@@ -338,8 +338,9 @@ export class ToolPermissions {
         }
         const answers = request.approve ? normalizeUserQuestionAnswers(question, request.questionAnswers) : undefined;
         await execution?.beforeApply(approval);
+        const { error: _earlier, ...open } = approval;
         decidedApproval = {
-          ...approval,
+          ...open,
           status: answers ? "approved" : "denied",
           ...(answers ? { approvalScope: "once" as const, questionAnswers: keptUserQuestionAnswers(question, answers) } : {}),
           // She wrote to the member instead: declined as its Esc, and her
@@ -693,7 +694,14 @@ export class ToolPermissions {
       }));
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
-    }));
+    })).catch((error) => {
+      if (question) {
+        void this.deps.debugLogs.write("chat.question.close-failed", {
+          conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
+        });
+      }
+      throw error;
+    });
     if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
   }
 }

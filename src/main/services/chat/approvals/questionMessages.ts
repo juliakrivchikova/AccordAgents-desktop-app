@@ -244,7 +244,7 @@ export class QuestionMessages {
     if (!conversation || conversation.kind !== "chat") return;
     const turn = await this.chat.activeRuns.withChatRunLock(conversationId, () => this.chat.store.withChatMutation(conversation,
       () => this.saveMissedAnswer(conversation, approvalId, new Date().toISOString()))).catch((error) => {
-      void this.deps.debugLogs.write("chat.question-message.forward-failed", {
+      void this.deps.debugLogs.write("chat.question-message.forward-error", {
         conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
       });
       return undefined;
