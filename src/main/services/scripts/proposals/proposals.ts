@@ -108,6 +108,7 @@ export class Proposals {
             createdByParticipantId: input.requesterParticipantId,
             createdByLabel: input.requesterLabel,
             createdInChatId: input.conversationId,
+            ...(input.servesRequestMessageId ? { createdForRequestMessageId: input.servesRequestMessageId } : {}),
             createdAt: nowIso,
             updatedAt: nowIso
           };

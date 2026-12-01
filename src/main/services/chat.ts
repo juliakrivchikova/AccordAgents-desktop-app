@@ -18,7 +18,7 @@ import type {
   SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
   StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest,
-  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest
+  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest, ChatScriptFollowUpLink
 } from "../../shared/types";
 import type { ArtifactNoteLinks } from "./artifactClient";
 import type { DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
@@ -508,6 +508,7 @@ export class ChatService {
     scriptName: string;
     content: string;
     participantIds: string[];
+    followUpOf?: ChatScriptFollowUpLink;
     progress?: ProgressCallback;
   }): Promise<{ messageId: string; runIds: string[] }> {
     return this.modules.scheduledTasks.postScriptMessage(input);

@@ -74,6 +74,14 @@ export interface ChatSelfCompactionMark {
   error?: string;
 }
 
+/** A scheduled task's link to the request its creator made it for
+ *  (ChatMessageMetadata.scriptFollowUpOf). */
+export interface ChatScriptFollowUpLink {
+  requestMessageId: string;
+  /** The member that created the task: only its replies follow it up. */
+  participantId: string;
+}
+
 export interface ChatMessageMetadata {
   /** The launch of an Accord the chat's main session started
    *  (app_chat_start_accord, docs/main-session.md): written as its message,
@@ -233,6 +241,11 @@ export interface ChatMessageMetadata {
   /** Set on messages a scheduled script posted. */
   scriptId?: string;
   scriptName?: string;
+  /** On a scheduled task's message that wakes the member which created the
+   *  task while it answered a request: that request. Every reply of a turn
+   *  it wakes that member in is a follow-up of it, as a background command's
+   *  result is (requests/requestAnswers.ts, addedAnswerFor). */
+  scriptFollowUpOf?: ChatScriptFollowUpLink;
   artifactEventId?: string;
   /** An artifact note: the Accord launch message its document belongs to, so
    *  that Accord's card shows the step instead of a card of its own. */

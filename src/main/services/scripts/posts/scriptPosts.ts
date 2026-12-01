@@ -3,6 +3,7 @@ import {
   SCRIPT_MAX_HELD_MESSAGES, SCRIPT_MAX_MESSAGES_PER_HOUR, SCRIPT_MAX_MESSAGES_PER_RUN, SCRIPT_MESSAGE_MAX_CHARS,
   type ScriptApiPostMessageRequest, type ScriptApiPostMessageResult
 } from "../../../../shared/scripts";
+import type { ChatScriptFollowUpLink } from "../../../../shared/types";
 import type { ScriptRecord } from "../../scriptStore";
 import { DAY_MS, MAX_MENTIONS } from "../constants";
 import { pruneRate } from "../records/scriptRules";
@@ -10,6 +11,14 @@ import { errorMessage, iso, redactScriptOutput } from "../scriptText";
 import { type RunningScript, ScriptApiError, type ScriptChatInfo } from "../types";
 import type { ScriptModules } from "../modules";
 import type { ScriptDependencies } from "../dependencies";
+
+/** A message of a task its creator made answering a request, that wakes the
+ *  creator in the chat it was made in: its replies follow that request up. */
+function followUpOfTask(record: ScriptRecord, chatId: string, participantIds: readonly string[]): { followUpOf?: ChatScriptFollowUpLink } {
+  return record.createdForRequestMessageId && chatId === record.createdInChatId && participantIds.includes(record.createdByParticipantId)
+    ? { followUpOf: { requestMessageId: record.createdForRequestMessageId, participantId: record.createdByParticipantId } }
+    : {};
+}
 
 /** Messages a script posts into its chat. */
 export class ScriptPosts {
@@ -127,7 +136,8 @@ export class ScriptPosts {
         scriptId: record.id,
         scriptName: record.name,
         content: text,
-        participantIds
+        participantIds,
+        ...followUpOfTask(record, chat.id, participantIds)
       });
     } catch (error) {
       // Undo the reservation, so a retry is not refused as a duplicate.
@@ -197,7 +207,8 @@ export class ScriptPosts {
             scriptId: id,
             scriptName: record.name,
             content: item.text,
-            participantIds: item.participantIds
+            participantIds: item.participantIds,
+            ...followUpOfTask(record, item.chatId, item.participantIds)
           });
         } catch (error) {
           failures.push(errorMessage(error));

@@ -330,7 +330,36 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
 - **A background command's result reaches the requester** (the User,
   2026-11-28, as Claude Code notifies a parent again when a background task
   ends). A member's reply its CLI writes on its own after answering a
-  request (`SelfResumedTurns`) is marked `follow-up`; the device that wrote
+  request (`SelfResumedTurns`) is marked `follow-up` (`followUpAnswerFor`).
+  The CLI names the reply that started the work as the origin, never a
+  reply it wrote on its own, so work started again in a follow-up's turn is
+  a follow-up of the same request. Work started in an `interim` reply (a
+  watch the member left running before it asked someone and ended its turn
+  to wait) is a follow-up once the member's `final` answer to that request
+  came; while that answer is still to come it is none, since the answer that
+  comes is (the User's report of 2026-12-01, Pythia #166: such a result
+  woke nobody). A scheduled task is background work too (the User,
+  2026-12-01): one a member creates while it works for a request (the turn
+  answers it, or adds to its answer) keeps that request on its record
+  (`ScriptRecord.createdForRequestMessageId`) for as long as the task exists;
+  its messages that wake that member carry it (`scriptFollowUpOf`), and
+  every reply of a turn such a message wakes is a `follow-up` of the request
+  (`addedAnswerFor`), whatever the member works on by then, once its answer
+  to that request came (before, the answer that comes is; a request that
+  ended without one, stopped or failed, gets no follow-ups, as with a
+  background command). A turn adds to an
+  answer when its start leads there (`requestAddedTo`: through resume lines
+  and the member's own requests to such a task's message, or to its reply
+  whose background work its CLI went on with). What it asks in such a turn
+  serves no request (its end closes nothing); the line it ended to wait with
+  adds nothing, and the turn those answers resume it in adds to the answer
+  instead; work it starts there follows the request up too. A task
+  made on the User's own ask, or outside any request, keeps none; a disabled
+  task posts nothing, a deleted one is gone. A cloud member's task runs on
+  its machine, as its turns do; the task's message goes through her server
+  with its metadata like any message, so the member's device marks the
+  reply wherever the member runs, and the requester's device wakes it as
+  for any follow-up. The device that wrote
   the request records it on the item (`followUpReplyMessageIds`) and wakes
   the requester once with it, whether it had waited in its tool call or not.
   The line that wakes it carries `followUpWake`, and says `ran` once that

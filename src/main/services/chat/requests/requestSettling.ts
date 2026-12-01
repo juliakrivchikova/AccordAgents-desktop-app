@@ -8,7 +8,7 @@ import { emitChatRunFailure } from "../turns/replyMessages";
 import { participantRequestBatchRequesterDepth } from "./requestRecords";
 import {
   ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, followUpsNotWoken, markFollowUpUnwoken, type QuestionCloseReason, requestAnswerFor, requestView,
-  servedRequestId, settleWaitingItems, stopWaitingItem, waitingItems
+  addedAnswerFor, addsToAnswer, servedRequestId, settleWaitingItems, stopWaitingItem, waitingItems
 } from "./requestAnswers";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -178,7 +178,22 @@ export class RequestSettling {
    *  read on the chat as saved now: the requests the member made in this
    *  turn were saved on another copy. */
   private async markRequestAnswer(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage, endedByQuit: boolean): Promise<void> {
-    if (!servedRequestId(conversation, trigger, participant.id)) return;
+    const served = servedRequestId(conversation, trigger, participant.id);
+    if (!served) {
+      if (!addsToAnswer(conversation, trigger, participant.id)) return;
+      // It adds to a request's answer (its own scheduled task woke it): a
+      // follow-up of that request, as a background command's result is.
+      // Read on the chat as saved now: what it asked in this turn was saved
+      // on another copy, so this copy could mark its waiting line.
+      try {
+        const stored = (await this.chat.store.readStoredChatStateForRefresh(conversation.id)).stored;
+        const followUp = addedAnswerFor(stored?.kind === "chat" ? stored : conversation, participant.id, trigger, reply);
+        if (followUp) reply.metadata = { ...reply.metadata, requestAnswer: followUp };
+      } catch (error) {
+        void this.deps.debugLogs.write("chat.request-answer.mark-failed", { conversationId: conversation.id, messageId: reply.id, message: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
     try {
       const stored = (await this.chat.store.readStoredChatStateForRefresh(conversation.id)).stored;
       const view = stored?.kind === "chat" ? stored : conversation;
