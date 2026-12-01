@@ -66,6 +66,14 @@ export interface ChatTurnFinishedNoteMetadata {
 /** Where the work a reply stopped for its member's own compaction stands:
  *  waiting for the User's card, compacting (or behind another turn), gone on,
  *  or ended there, with why. It only moves down this list. */
+/** A scheduled task's link to the request its creator made it for
+ *  (ChatMessageMetadata.scriptFollowUpOf). */
+export interface ChatScriptFollowUpLink {
+  requestMessageId: string;
+  /** The member that created the task: only its replies follow it up. */
+  participantId: string;
+}
+
 export interface ChatSelfCompactionMark {
   state: "card" | "waiting" | "ended" | "resumed";
   /** ended: a Stop; cut short (a quit, a restart); its next turn could not
@@ -237,7 +245,7 @@ export interface ChatMessageMetadata {
    *  task while it answered a request: that request. Every reply of a turn
    *  it wakes that member in is a follow-up of it, as a background command's
    *  result is (requests/requestAnswers.ts, scriptFollowUpAnswerFor). */
-  scriptFollowUpOf?: { requestMessageId: string; participantId: string };
+  scriptFollowUpOf?: ChatScriptFollowUpLink;
   artifactEventId?: string;
   /** An artifact note: the Accord launch message its document belongs to, so
    *  that Accord's card shows the step instead of a card of its own. */

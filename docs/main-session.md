@@ -344,7 +344,13 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   (`ScriptRecord.createdForRequestMessageId`) for as long as the task exists;
   its messages that wake that member carry it (`scriptFollowUpOf`), and
   every reply of a turn such a message wakes is a `follow-up` of the request
-  (`scriptFollowUpAnswerFor`), whatever the member works on by then. A task
+  (`scriptFollowUpAnswerFor`), whatever the member works on by then, once
+  its answer to that request came (before, the answer that comes is).
+  Requests a member makes in a turn that adds to an answer (its background
+  work or such a task woke it) serve that request (`requestWorkedFor`), so
+  the turn they resume it in is marked as any (its `final` after the answer
+  is a follow-up) and the line it ended to wait with is not; work it starts
+  in such a turn follows the request up as well. A task
   made on the User's own ask, or outside any request, keeps none; a disabled
   task posts nothing, a deleted one is gone. A cloud member's task runs on
   its machine, as its turns do; the task's message goes through her server

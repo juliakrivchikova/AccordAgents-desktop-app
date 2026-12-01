@@ -1,4 +1,5 @@
 import type { ChatScriptChangeRequest } from "../../../shared/scripts";
+import type { ChatScriptFollowUpLink } from "../../../shared/types";
 import type { MachineHostAdmission } from "../machineHostPower";
 import type { ScriptSecretStore, ScriptStore } from "../scriptStore";
 
@@ -33,7 +34,7 @@ export interface ScriptChatGateway {
     content: string;
     participantIds: string[];
     /** The request its creator's replies to this message follow up. */
-    followUpOf?: { requestMessageId: string; participantId: string };
+    followUpOf?: ChatScriptFollowUpLink;
   }): Promise<{ messageId: string }>;
 }
 

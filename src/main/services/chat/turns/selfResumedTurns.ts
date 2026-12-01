@@ -245,7 +245,13 @@ export class SelfResumedTurns {
       // Written on its own after it answered a request (a background command
       // finished): a follow-up of that request, whose requester is woken
       // with it as Claude Code notifies a parent again (RequestSettling).
-      const stored = origin ? (await this.chat.store.readStoredChatStateForRefresh(conversation.id).catch(() => undefined))?.stored : undefined;
+      const stored = origin ? (await this.chat.store.readStoredChatStateForRefresh(conversation.id).catch((error) => {
+        // This copy may lack the member's later answer: its mark may be missed.
+        void this.deps.debugLogs.write("chat.self-resumed-turn.saved-read-failed", {
+          conversationId, participantId, message: error instanceof Error ? error.message : String(error)
+        });
+        return undefined;
+      }))?.stored : undefined;
       const savedNow = stored?.kind === "chat" ? stored : conversation;
       const originNow = origin ? savedNow.messages.find((message) => message.id === origin.id) ?? origin : undefined;
       const followUp = followUpAnswerFor(savedNow, originNow, pendingMessage);

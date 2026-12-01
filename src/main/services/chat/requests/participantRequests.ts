@@ -24,7 +24,7 @@ import {
   updateParticipantRequestBatch
 } from "./requestRecords";
 import type { ParticipantRequestRunResult, PreparedParticipantRequest } from "./types";
-import { requestStopText, servedRequestId } from "./requestAnswers";
+import { requestStopText, requestWorkedFor } from "./requestAnswers";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
@@ -279,10 +279,11 @@ export class ParticipantRequests {
     const requesterDepth = actor.participantRequestDepth ?? 0;
     const depth = requesterDepth + 1;
     const chainRootId = actor.chainRootId ?? actor.triggerMessageId ?? batchId;
-    // The request it answers now, if any: these answers resume it on that
-    // one (requestAnswers), and its end closes this one.
-    const trigger = actor.triggerMessageId ? conversation.messages.find((message) => message.id === actor.triggerMessageId) : undefined;
-    const servesRequestId = source === "mcp" && normalized.resumeRequester ? servedRequestId(conversation, trigger, requester.id) : undefined;
+    // The request it works for now, if any (it answers it, or adds to its
+    // answer in a turn its background work or own scheduled task started):
+    // these answers resume it on that one (requestAnswers), and its end
+    // closes this one.
+    const servesRequestId = source === "mcp" && normalized.resumeRequester ? requestWorkedFor(conversation, actor.triggerMessageId, requester.id) : undefined;
     const maxDepth = await this.chatParticipantRequestMaxDepth();
     // A member asking the main session (and only it) is not held to the
     // chain limit: members ask the main session, not User, as often as they

@@ -3,6 +3,7 @@ import {
   SCRIPT_MAX_HELD_MESSAGES, SCRIPT_MAX_MESSAGES_PER_HOUR, SCRIPT_MAX_MESSAGES_PER_RUN, SCRIPT_MESSAGE_MAX_CHARS,
   type ScriptApiPostMessageRequest, type ScriptApiPostMessageResult
 } from "../../../../shared/scripts";
+import type { ChatScriptFollowUpLink } from "../../../../shared/types";
 import type { ScriptRecord } from "../../scriptStore";
 import { DAY_MS, MAX_MENTIONS } from "../constants";
 import { pruneRate } from "../records/scriptRules";
@@ -13,7 +14,7 @@ import type { ScriptDependencies } from "../dependencies";
 
 /** A message of a task its creator made answering a request, that wakes the
  *  creator in the chat it was made in: its replies follow that request up. */
-function followUpOfTask(record: ScriptRecord, chatId: string, participantIds: readonly string[]): { followUpOf?: { requestMessageId: string; participantId: string } } {
+function followUpOfTask(record: ScriptRecord, chatId: string, participantIds: readonly string[]): { followUpOf?: ChatScriptFollowUpLink } {
   return record.createdForRequestMessageId && chatId === record.createdInChatId && participantIds.includes(record.createdByParticipantId)
     ? { followUpOf: { requestMessageId: record.createdForRequestMessageId, participantId: record.createdByParticipantId } }
     : {};
