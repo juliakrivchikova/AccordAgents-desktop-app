@@ -9,6 +9,7 @@ import { measureRowAndRemember } from "./chat-timeline-row-clip";
 import { followsLatestAfterScroll, SUBPIXEL_PX } from "./chat-timeline-follow";
 import { useAnchoredVirtualItems, useOlderMessagesTopUp } from "./chat-timeline-scroll";
 import { useChatFocusNavigation } from "./use-chat-focus-navigation";
+import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
 import type { ChatThreadSummary } from "./chat-thread-data";
 
 type ThreadSummaryMap = Map<string, Pick<ChatThreadSummary, "replies" | "latestReplyAt">>;
@@ -73,6 +74,9 @@ export function useChatConversationViewport(props: {
     lastScrollTopRef.current = scrollTop;
   };
   const scrollScheduleIdRef = useRef(0);
+  // The frames a scroll to the bottom runs in again (scheduleScrollToChatBottom).
+  const [scrollFrames] = useState(createTrailingFrames);
+  useEffect(() => () => cancelTrailingFrames(scrollFrames), [scrollFrames]);
   const handledFocusNonceRef = useRef(0);
   const userScrollIntentUntilRef = useRef(0);
   const focusAttemptGenerationRef = useRef(0);
@@ -205,10 +209,10 @@ export function useChatConversationViewport(props: {
     };
 
     scrollIfCurrent();
-    window.requestAnimationFrame(() => {
-      scrollIfCurrent();
-      window.requestAnimationFrame(scrollIfCurrent);
-    });
+    // The next two frames scroll again, for the newest schedule only (an older
+    // one's check does nothing once a newer exists): one frame waits at a time,
+    // however many updates arrive while the window draws none.
+    runInNextFrames(scrollFrames, scrollIfCurrent, 2);
     window.setTimeout(scrollIfCurrent, 80);
     window.setTimeout(scrollIfCurrent, 180);
   }
