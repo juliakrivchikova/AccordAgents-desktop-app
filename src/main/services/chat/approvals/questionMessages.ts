@@ -152,8 +152,9 @@ export class QuestionMessages {
       const now = new Date().toISOString();
       const by = request.answeredBy;
       const byPrefix = by ? `@${by.handle} (the chat's main session): ` : "";
+      const { error: _earlier, ...open } = approval;
       const decided: ChatAppToolApproval = {
-        ...approval,
+        ...open,
         // A CLI's question settled here was settled with no call waiting on
         // it: its call asking again is told so (toolPermissionDecisionForApproval).
         ...(approval.toolName !== APP_CHAT_ASK_USER_TOOL ? { questionDetachedAt: approval.questionDetachedAt ?? now } : {}),
@@ -201,10 +202,8 @@ export class QuestionMessages {
    * Where it cannot go (the chat archived, the member gone) the chat says so.
    * Returns the turn to run once saved (runAnswerTurn).
    */
-  sendOnMissedAnswer(conversation: Conversation, approvalId: string, runId: string, now: string): AnswerTurn | undefined {
-    const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
-    const set = approval ? chatUserQuestionSet(approval.request) : undefined;
-    if (!approval || !set || !answerTheCallMissed(approval)) return undefined;
+  private sendOnMissedAnswer(conversation: Conversation, approval: ChatAppToolApproval, set: ChatUserQuestionSet, runId: string, now: string): AnswerTurn | undefined {
+    const approvalId = approval.id;
     const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
     const archived = conversation.metadata.archived === true;
     if (!requester || archived) {
@@ -214,7 +213,8 @@ export class QuestionMessages {
       void this.deps.debugLogs.write("chat.question-message.forwarded", { conversationId: conversation.id, approvalId, sent: false });
       return undefined;
     }
-    const sent = { ...approval, questionDetachedAt: now, updatedAt: now };
+    const { error: _earlier, ...open } = approval;
+    const sent = { ...open, questionDetachedAt: now, updatedAt: now };
     upsertAppToolApproval(conversation, sent);
     void this.deps.debugLogs.write("chat.question-message.forwarded", { conversationId: conversation.id, approvalId, sent: true });
     return { requester, answer: this.answerMessage(conversation, sent, set, requester, runId), runId };
@@ -224,8 +224,9 @@ export class QuestionMessages {
    *  turn it claimed is let go when the save fails, as a choice's is. */
   async saveMissedAnswer(conversation: Conversation, approvalId: string, now: string): Promise<AnswerTurn | undefined> {
     const card = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
-    if (!card || !answerTheCallMissed(card)) return undefined;
-    const turn = this.sendOnMissedAnswer(conversation, approvalId, randomUUID(), now);
+    const set = card ? chatUserQuestionSet(card.request) : undefined;
+    if (!card || !set || !answerTheCallMissed(card)) return undefined;
+    const turn = this.sendOnMissedAnswer(conversation, card, set, randomUUID(), now);
     conversation.updatedAt = now;
     try {
       await this.chat.store.saveConversation(conversation);
@@ -245,7 +246,13 @@ export class QuestionMessages {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") return;
     const turn = await this.chat.activeRuns.withChatRunLock(conversationId, () => this.chat.store.withChatMutation(conversation,
-      () => this.saveMissedAnswer(conversation, approvalId, new Date().toISOString()))).catch(() => undefined);
+      () => this.saveMissedAnswer(conversation, approvalId, new Date().toISOString()))).catch((error) => {
+      // saveMissedAnswer logs its own save's failure; this is any other.
+      void this.deps.debugLogs.write("chat.question-message.forward-failed", {
+        conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
+      });
+      return undefined;
+    });
     if (turn) this.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId, progress);
   }
 

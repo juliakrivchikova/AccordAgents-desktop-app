@@ -437,3 +437,32 @@ test("an answer never waits nowhere: a call that waits when it goes as a message
   await parts.questionMessages.forwardAnswer(conversationId, "late-answer");
   assert.ok((await h.desktopStorage.getConversation(conversationId))!.messages.some((message) => message.content === "Your answer did not reach @taylor: the chat was archived."));
 });
+
+test("an answer its call missed starts the member's turn under the chat's run lock, as every turn's start does", async (t) => {
+  const conversationId = "cards-question-run-lock";
+  const h = await linkedDesktop(t, chat(conversationId));
+  const parts = chatParts(h.desktopChat);
+  const store = parts.store as unknown as { withChatMutation(c: unknown, f: () => Promise<void>): Promise<void>; saveConversation(c: unknown): Promise<void> };
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const call = h.desktopChat.requestToolPermissionFromTool(toolPermissionActor(desk, conversation, "run-lock"), { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_l1" });
+  const card = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_l1");
+  parts.toolPermissions.resolveToolPermissionApproval(card.id, { approve: false, source: "abort", reason: "test" });
+  await call;
+  const current = (await h.desktopStorage.getConversation(conversationId))!;
+  await store.withChatMutation(current, async () => {
+    current.metadata = { ...current.metadata, pendingAppToolApprovals: (current.metadata.pendingAppToolApprovals as ChatAppToolApproval[])
+      .map((item) => item.id === card.id ? { ...item, status: "approved" as const, questionDetachedAt: undefined, questionAnswers: { q1: { selected: ["Blue"] } } } : item) };
+    await store.saveConversation(current);
+  });
+  let release!: () => void;
+  const held = parts.activeRuns.withChatRunLock(conversationId, () => new Promise<void>((resolve) => { release = resolve; }));
+  const before = h.turns.length;
+  const forwarded = parts.questionMessages.forwardAnswer(conversationId, card.id);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(h.turns.slice(before).length, 0, "waits for the run lock");
+  assert.equal((await approvalOf(h.desktopStorage, conversationId, card.id))!.questionDetachedAt, undefined);
+  release();
+  await held;
+  await forwarded;
+  await until(async () => h.turns.slice(before).find((item) => item.participantId === desk.id), Boolean);
+});

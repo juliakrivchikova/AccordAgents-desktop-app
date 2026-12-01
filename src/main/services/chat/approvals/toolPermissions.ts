@@ -28,7 +28,7 @@ import type { PreparedToolPermission, ToolPermissionDecision } from "./types";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
-import { answerTheCallMissed, type AnswerTurn } from "./questionMessages";
+import type { AnswerTurn } from "./questionMessages";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -227,20 +227,26 @@ export class ToolPermissions {
       this.logToolPermissionResolution(actor, outcome, decision);
       return { behavior: "deny", message: decision.reason ?? "Tool permission request did not receive approval." };
     }
+    // A question card's close may send on an answer its call missed and
+    // start the member's turn, under the chat's run lock: done after the CLI
+    // has its reply, which never waits on it.
+    const question = Boolean(outcome.prepared.request.userQuestion);
+    const close = (pending: Promise<void>) => question ? void pending.catch(() => undefined) : pending;
     if (!decision.approve && decision.source === "abort" && abandoned?.aborted) {
       // Claude Code stopped waiting for this answer: the card can no longer
       // be answered, so it says so instead of taking a click that does nothing.
-      await this.expirePendingToolPermissionApproval(actor.conversationId, approval.id, TOOL_PERMISSION_ABANDONED);
+      await close(this.expirePendingToolPermissionApproval(actor.conversationId, approval.id, TOOL_PERMISSION_ABANDONED, question));
       this.logToolPermissionResolution(actor, outcome, { ...decision, reason: TOOL_PERMISSION_ABANDONED });
       return { behavior: "deny", message: TOOL_PERMISSION_ABANDONED };
     }
     if (!decision.approve) {
       if (decision.source !== "user") {
-        await this.denyPendingToolPermissionApproval(
+        await close(this.denyPendingToolPermissionApproval(
           actor.conversationId,
           approval.id,
-          decision.reason ?? "Tool permission request did not receive approval."
-        );
+          decision.reason ?? "Tool permission request did not receive approval.",
+          question
+        ));
       }
       this.logToolPermissionResolution(actor, outcome, decision);
       return {
@@ -492,17 +498,17 @@ export class ToolPermissions {
   }
 
   /** A permission card whose call ended unanswered: closed as expired. */
-  private async expirePendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string): Promise<void> {
+  private async expirePendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string, question = false): Promise<void> {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") return;
     let turn: AnswerTurn | undefined;
-    await this.questionRunLock(conversation, approvalId, () => this.chat.store.withChatMutation(conversation, async () => {
+    await this.questionRunLock(conversation.id, question, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       // A call that joined meanwhile (the same tool call asked again) keeps it open.
       if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
       const now = new Date().toISOString();
       if (approval.status !== "pending") {
-        if (answerTheCallMissed(approval)) turn = await this.chat.questionMessages.saveMissedAnswer(conversation, approvalId, now);
+        turn = await this.chat.questionMessages.saveMissedAnswer(conversation, approvalId, now);
         return;
       }
       // A question stays open: her answer goes to the member as a message.
@@ -517,10 +523,10 @@ export class ToolPermissions {
 
   /** A question card's call-side close may start its member's turn (a
    *  missed answer sent on), so it holds the chat's run lock, as every flow
-   *  starting a member's turn does; other cards' closes do not wait on it. */
-  private questionRunLock<T>(conversation: Conversation, approvalId: string, run: () => Promise<T>): Promise<T> {
-    const card = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
-    return card && chatUserQuestionSet(card.request) ? this.chat.activeRuns.withChatRunLock(conversation.id, run) : run();
+   *  starting a member's turn does; other cards' closes do not wait on it.
+   *  Which it is, the call knows from its own request. */
+  private questionRunLock<T>(conversationId: string, question: boolean, run: () => Promise<T>): Promise<T> {
+    return question ? this.chat.activeRuns.withChatRunLock(conversationId, run) : run();
   }
 
   /** Permission cards of this device's members that no call waits on any
@@ -648,18 +654,18 @@ export class ToolPermissions {
     }
   }
 
-  private async denyPendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string): Promise<void> {
+  private async denyPendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string, question = false): Promise<void> {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") {
       return;
     }
     let turn: AnswerTurn | undefined;
-    await this.questionRunLock(conversation, approvalId, () => this.chat.store.withChatMutation(conversation, async () => {
+    await this.questionRunLock(conversation.id, question, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
       const now = new Date().toISOString();
       if (approval.status !== "pending") {
-        if (answerTheCallMissed(approval)) turn = await this.chat.questionMessages.saveMissedAnswer(conversation, approvalId, now);
+        turn = await this.chat.questionMessages.saveMissedAnswer(conversation, approvalId, now);
         return;
       }
       // A question its CLI stopped waiting on (Stop, the turn's time limit)
