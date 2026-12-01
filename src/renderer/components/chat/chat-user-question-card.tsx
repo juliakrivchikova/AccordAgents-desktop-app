@@ -54,7 +54,8 @@ function questionEnding(approval: ChatAppToolApproval, set: ChatUserQuestionSet)
     // Recorded, but its call ended and it could not be sent on (the chat
     // archived, the member gone): the card says so, as the chat does.
     const answered = userQuestionAnswersSummary(set, approval.questionAnswers);
-    return { ended: "Answered", detail: approval.error ? [answered, approval.error].filter(Boolean).join(" · ") : answered || undefined };
+    const undelivered = approval.questionDetachedAt ? approval.error : undefined;
+    return { ended: "Answered", detail: undelivered ? [answered, undelivered].filter(Boolean).join(" · ") : answered || undefined };
   }
   // She wrote to the member instead (the User, 2026-12-01).
   if (approval.declinedByMessageId) return { ended: "Declined", detail: `You wrote to @${approval.requesterHandle} instead.` };

@@ -496,7 +496,7 @@ export class ToolPermissions {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") return;
     let turn: AnswerTurn | undefined;
-    await this.chat.store.withChatMutation(conversation, async () => {
+    await this.questionRunLock(conversation, approvalId, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       // A call that joined meanwhile (the same tool call asked again) keeps it open.
       if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
@@ -511,8 +511,16 @@ export class ToolPermissions {
         : { ...approval, status: "expired", error: reason, updatedAt: now });
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
-    }).catch(() => undefined);
+    })).catch(() => undefined);
     if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
+  }
+
+  /** A question card's call-side close may start its member's turn (a
+   *  missed answer sent on), so it holds the chat's run lock, as every flow
+   *  starting a member's turn does; other cards' closes do not wait on it. */
+  private questionRunLock<T>(conversation: Conversation, approvalId: string, run: () => Promise<T>): Promise<T> {
+    const card = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
+    return card && chatUserQuestionSet(card.request) ? this.chat.activeRuns.withChatRunLock(conversation.id, run) : run();
   }
 
   /** Permission cards of this device's members that no call waits on any
@@ -646,7 +654,7 @@ export class ToolPermissions {
       return;
     }
     let turn: AnswerTurn | undefined;
-    await this.chat.store.withChatMutation(conversation, async () => {
+    await this.questionRunLock(conversation, approvalId, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
       const now = new Date().toISOString();
@@ -674,7 +682,7 @@ export class ToolPermissions {
       }));
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
-    });
+    }));
     if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
   }
 }
