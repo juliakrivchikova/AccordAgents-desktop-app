@@ -92,6 +92,11 @@ interface SerializedTurnOptions {
   existingPendingMessage?: ChatMessage;
   turnReservation?: ParticipantTurnReservation;
   writeGate?: ClaudeWriteGate;
+  /** A Claude Code member's write gate is opened as the turn takes its place
+   *  (the turn a member goes on in after its own compaction, which takes it
+   *  only as it runs): her message sent as it starts is written to the CLI
+   *  after it, and nothing queued behind it holds it. */
+  writeGateWhenPlaced?: boolean;
   /** A turn of its own on the server, named after this run, even when its
    *  trigger is a User's message to this member, whose own turn is over
    *  (a permission approval's resume). */
@@ -152,7 +157,7 @@ export class TurnQueue {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "delegation" | "host" | "participantBatch" | "participantTurn" | "promptSuggestions" | "remoteTurns"
+      | "activeRuns" | "delegation" | "host" | "participantBatch" | "participantTurn" | "promptContext" | "promptSuggestions" | "remoteTurns"
       | "requesterResumes" | "runCancel" | "serverLink" | "serverTurns"
     >
   ) {}
@@ -217,11 +222,13 @@ export class TurnQueue {
     // Whether the turn this run took on the server was ended there.
     let serverTurnEnded = false;
     let runningHere = false;
+    let placedGate: ClaudeWriteGate | undefined;
     try {
       turnController = this.chat.participantBatch.ensureChatTurnController(conversation, participant, runId, signal);
-      // While the member compacts its own context nothing runs to cut: this
-      // request runs right after the compaction, before the turn it goes on in.
-      if (delivery === "next" && !turnController.signal.aborted && !this.memberActivity(conversation.id, participant.id).compacting) {
+      // The running turn is cut, the one that asked for the member's own
+      // compaction too (it was told to end): this request runs right after
+      // that compaction, before the turn the member goes on in.
+      if (delivery === "next" && !turnController.signal.aborted) {
         void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, "interrupt-and-restart", triggerMessage.id).catch(() => undefined);
       }
       await waitForParticipantTurnReservation(reservation, turnController.signal);
@@ -246,6 +253,10 @@ export class TurnQueue {
       }
       setOf(this.runningTurnRuns, runKey).add(runId);
       runningHere = true;
+      if (options.writeGateWhenPlaced && participant.kind === "claude-code") {
+        placedGate = this.chat.promptContext.openClaudeWriteGate(conversation.id, participant.id);
+        options = { ...options, writeGate: placedGate };
+      }
       if (options.combine && !options.combinedTriggers) {
         const result = new Promise<CombinedReply>((resolve) => { settleCombined = resolve; });
         combinedTriggers = this.takeCombinableTurns(reservation, conversation.id, participant.id, result, options.combine.maxChars);
@@ -345,6 +356,7 @@ export class TurnQueue {
       // not run) they run on their own.
       const stoppedByUser = Boolean(turnController?.signal.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId);
       settleCombined?.(stoppedByUser && !answered?.length ? "stopped" : answered ?? []);
+      placedGate?.markWritten();
       if (runningHere) {
         this.runningTurnRuns.get(runKey)?.delete(runId);
         if (this.runningTurnRuns.get(runKey)?.size === 0) this.runningTurnRuns.delete(runKey);

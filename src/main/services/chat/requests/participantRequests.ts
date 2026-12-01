@@ -193,13 +193,17 @@ export class ParticipantRequests {
       const target = participants.find((participant) => participant.id === item.targetParticipantId);
       if (!target) return [];
       const activity = this.chat.turnQueue.memberActivity(conversation.id, target.id);
-      const busyElsewhere = !this.chat.host.runsHere(target) && [...this.chat.serverTurns.serverTurnStates.values()].some((turn) =>
-        turn.conversationId === conversation.id && turn.participantId === target.id && turn.state === "claimed");
+      const elsewhere = this.chat.host.runsHere(target) ? [] : [...this.chat.serverTurns.serverTurnStates.values()].filter((turn) =>
+        turn.conversationId === conversation.id && turn.participantId === target.id);
+      const busyElsewhere = elsewhere.some((turn) => turn.state === "claimed");
+      // A member on another device compacts there (its device orders its
+      // turns as this one does): said as for a member here.
+      const compactingElsewhere = elsewhere.some((turn) => turn.request?.kind === "compaction" && (turn.state === "requested" || turn.state === "claimed"));
       const handle = `@${target.handle}`;
       // Its own compaction waits or runs: the request runs right after it,
       // before the turn it goes on in (TurnQueue). Once that turn runs, it
       // works as in any turn: a request delivered now goes into it or cuts it.
-      if (activity.compacting) {
+      if (activity.compacting || compactingElsewhere) {
         return [{ target: handle, way: "after-operation", note: `${handle} is compacting its context: it takes the request as soon as that is done, before anything else waiting for it.` }];
       }
       if (activity.running === "operation") {

@@ -132,3 +132,70 @@ test("a Stop of a member's own compaction while it waits for its place ends it a
   await waitFor(() => asked()?.metadata?.selfCompaction !== undefined, 3_000);
   assert.deepEqual(asked()?.metadata?.selfCompaction, { state: "ended", reason: "stopped" }, "the reply that asked ends with the mark of a stopped compaction");
 });
+
+test("a request delivered now while a member's own compaction waits behind the turn that asked for it cuts that turn: the compaction runs, then the request, then the turn it goes on in (a CLI that cannot take it mid-turn)", async () => {
+  const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
+  const results: Record<string, any> = {};
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind: "gemini-cli", ...ALLOWED },
+    others: [urgent],
+    turn: async ({ participantId, prompt, actor, service, call, signal }) => {
+      if (participantId === "asker-urgent") {
+        if (call === 1) results.urgent = await service.requestParticipantsFromTool(actor, { requests: [{ target: "worker", prompt: "Urgent correction" }], deliver: "now" });
+        return call === 1 ? "Asked now." : "Noted.";
+      }
+      if (call === 1) {
+        results.compaction = await service.requestSelfCompactionFromTool(actor, { instructions: "Stage two." });
+        // It does not end its reply as it was told: it works on until cut.
+        await new Promise<void>((resolve) => {
+          if (signal?.aborted) resolve();
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return "Stage one, and more.";
+      }
+      return GO_ON.test(prompt) ? "Stage two is done." : /Urgent correction/.test(prompt) ? "Took the correction." : "Other.";
+    }
+  });
+  chat.storage.current.metadata.mainSessionParticipantId = "asker-urgent";
+  const workerPrompts = () => chat.prompts.filter((item) => item.participantId === "worker").map((item) => item.prompt);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@worker do both stages" });
+  await waitFor(() => results.compaction?.status === "queued", 5_000);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "urgent-run", content: "@urgent tell worker now" });
+  await waitFor(() => results.urgent?.status === "running", 5_000);
+  assert.equal(results.urgent.delivery[0].way, "after-operation");
+  await waitFor(() => workerPrompts().length === 3, 8_000);
+  assert.equal(chat.order.indexOf("compact worker") < chat.order.lastIndexOf("turn worker"), true);
+  assert.match(workerPrompts()[1], /Urgent correction/, "the request runs right after the compaction");
+  assert.match(workerPrompts()[2], GO_ON);
+  await waitFor(() => chat.storage.current.metadata.running === false && !(chat.storage.current.metadata.activeRunIds?.length), 8_000);
+  const asked = chat.storage.current.messages.find((message: any) => message.content === "Stage one, and more.");
+  assert.equal(asked?.metadata?.turnContinues, true, "cut for the request, never stopped by user");
+  assert.equal(asked?.metadata?.selfCompaction?.state, "resumed", "the member went on after its compaction");
+  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Stage two is done."), true);
+});
+
+test("a member on a machine compacting there is said to be compacting, as one here is", async () => {
+  const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
+  const results: Record<string, any> = {};
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind: "claude-code", homeMachineId: "machine-1" },
+    others: [urgent],
+    turn: async ({ participantId, actor, service, call }) => {
+      if (participantId === "asker-urgent" && call === 1) {
+        results.urgent = await service.requestParticipantsFromTool(actor, { requests: [{ target: "worker", prompt: "Urgent correction" }], deliver: "now" });
+      }
+      return "Asked now.";
+    }
+  });
+  chat.storage.current.metadata.mainSessionParticipantId = "asker-urgent";
+  chatParts(chat.service).serverTurns.serverTurnStates.set("turn-compaction-1", {
+    runId: "turn-compaction-1", conversationId: chat.conversation.id, participantId: "worker", state: "claimed", request: { kind: "compaction" }
+  } as any);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "urgent-run", content: "@urgent tell worker now" });
+  await waitFor(() => results.urgent !== undefined, 5_000);
+  assert.deepEqual(results.urgent.delivery, [{
+    target: "@worker",
+    way: "after-operation",
+    note: "@worker is compacting its context: it takes the request as soon as that is done, before anything else waiting for it."
+  }]);
+});
