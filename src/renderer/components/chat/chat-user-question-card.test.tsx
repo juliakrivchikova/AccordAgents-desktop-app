@@ -92,6 +92,12 @@ test("an answered question card folds to one line: what she answered, a secret h
   assert.match(answered.text(), /Answered/);
   assert.doesNotMatch(answered.text(), /Submit/);
   answered.unmount();
+  // Recorded, but its call ended and it could not be sent on: said on the card.
+  const undelivered = render(questionCard({ status: "approved", questionAnswers: { q1: { selected: ["Blue"] } }, questionDetachedAt: "2026-12-01T00:00:00.000Z",
+    error: "Your answer did not reach @drew: the chat was archived." }));
+  const row = undelivered.root.find((node) => node.props.className === "chat-card-row");
+  assert.match(String(row.props.title), /did not reach @drew: the chat was archived/, "in the line's tooltip, as every folded card's detail");
+  undelivered.unmount();
   const closed = render(questionCard({ status: "expired", error: "Claude Code stopped waiting for this answer before it was given." }));
   assert.match(closed.text(), /Not answered/);
   closed.unmount();

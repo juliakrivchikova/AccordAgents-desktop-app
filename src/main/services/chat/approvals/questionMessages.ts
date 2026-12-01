@@ -171,7 +171,12 @@ export class QuestionMessages {
       undefined, { threadId: "system" }));
       const answer = answers && requester ? this.answerMessage(conversation, decided, set, requester, runId) : undefined;
       conversation.updatedAt = now;
-      await this.chat.store.saveConversation(conversation);
+      try {
+        await this.chat.store.saveConversation(conversation);
+      } catch (error) {
+        if (answer) this.chat.activeRuns.forgetActiveChatRun(conversation.id, runId);
+        throw error;
+      }
       return answer && requester ? { requester, answer } : undefined;
     }));
     if (toCall) return this.chat.approvalDecisions.respondToAppToolApproval(request, progress, execution);
@@ -214,18 +219,29 @@ export class QuestionMessages {
     return { requester, answer: this.answerMessage(conversation, sent, set, requester, runId), runId };
   }
 
-  /** sendOnMissedAnswer in a save of its own (Codex's answer it could not
+  /** sendOnMissedAnswer and its save, inside the caller's chat mutation: a
+   *  turn it claimed is let go when the save fails, as a choice's is. */
+  async saveMissedAnswer(conversation: Conversation, approvalId: string, now: string): Promise<AnswerTurn | undefined> {
+    const turn = this.sendOnMissedAnswer(conversation, approvalId, randomUUID(), now);
+    conversation.updatedAt = now;
+    try {
+      await this.chat.store.saveConversation(conversation);
+    } catch (error) {
+      if (turn) this.chat.activeRuns.forgetActiveChatRun(conversation.id, turn.runId);
+      void this.deps.debugLogs.write("chat.question-message.forward-error", {
+        conversationId: conversation.id, approvalId, message: error instanceof Error ? error.message : String(error)
+      });
+      throw error;
+    }
+    return turn;
+  }
+
+  /** saveMissedAnswer in a save of its own (Codex's answer it could not
    *  receive), then the member's turn. */
   async forwardAnswer(conversationId: string, approvalId: string, progress?: ProgressCallback): Promise<void> {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") return;
-    const turn = await this.chat.activeRuns.withChatRunLock(conversation.id, () => this.chat.store.withChatMutation(conversation, async () => {
-      const now = new Date().toISOString();
-      const found = this.sendOnMissedAnswer(conversation, approvalId, randomUUID(), now);
-      conversation.updatedAt = now;
-      await this.chat.store.saveConversation(conversation);
-      return found;
-    })).catch((error) => {
+    const turn = await this.chat.store.withChatMutation(conversation, () => this.saveMissedAnswer(conversation, approvalId, new Date().toISOString())).catch((error) => {
       void this.deps.debugLogs.write("chat.question-message.forward-error", {
         conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
       });

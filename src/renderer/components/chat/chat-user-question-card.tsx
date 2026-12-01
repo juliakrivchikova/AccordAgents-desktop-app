@@ -51,7 +51,10 @@ export function userQuestionDraftAnswers(set: ChatUserQuestionSet, drafts: Recor
 /** How an answered question card ended, for its one line. */
 function questionEnding(approval: ChatAppToolApproval, set: ChatUserQuestionSet): { ended: string; detail?: string } {
   if (approval.status === "approved") {
-    return { ended: "Answered", detail: userQuestionAnswersSummary(set, approval.questionAnswers) || undefined };
+    // Recorded, but its call ended and it could not be sent on (the chat
+    // archived, the member gone): the card says so, as the chat does.
+    const answered = userQuestionAnswersSummary(set, approval.questionAnswers);
+    return { ended: "Answered", detail: approval.error ? [answered, approval.error].filter(Boolean).join(" · ") : answered || undefined };
   }
   // She wrote to the member instead (the User, 2026-12-01).
   if (approval.declinedByMessageId) return { ended: "Declined", detail: `You wrote to @${approval.requesterHandle} instead.` };

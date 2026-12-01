@@ -495,18 +495,23 @@ export class ToolPermissions {
   private async expirePendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string): Promise<void> {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") return;
-    const turn = await this.chat.activeRuns.withChatRunLock(conversationId, () => this.chat.store.saveChatChange(conversation, () => {
+    let turn: AnswerTurn | undefined;
+    await this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       // A call that joined meanwhile (the same tool call asked again) keeps it open.
-      if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return undefined;
+      if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
       const now = new Date().toISOString();
-      if (approval.status !== "pending") return this.chat.questionMessages.sendOnMissedAnswer(conversation, approvalId, randomUUID(), now);
+      if (approval.status !== "pending") {
+        if (answerTheCallMissed(approval)) turn = await this.chat.questionMessages.saveMissedAnswer(conversation, approvalId, now);
+        return;
+      }
       // A question stays open: her answer goes to the member as a message.
       upsertAppToolApproval(conversation, chatUserQuestionSet(approval.request)
         ? questionLeftOpen(conversation, approval, now)
         : { ...approval, status: "expired", error: reason, updatedAt: now });
-      return undefined;
-    })).catch(() => undefined);
+      conversation.updatedAt = now;
+      await this.chat.store.saveConversation(conversation);
+    }).catch(() => undefined);
     if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
   }
 
@@ -641,15 +646,12 @@ export class ToolPermissions {
       return;
     }
     let turn: AnswerTurn | undefined;
-    await this.chat.activeRuns.withChatRunLock(conversationId, () => this.chat.store.withChatMutation(conversation, async () => {
+    await this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
       const now = new Date().toISOString();
       if (approval.status !== "pending") {
-        if (!answerTheCallMissed(approval)) return;
-        turn = this.chat.questionMessages.sendOnMissedAnswer(conversation, approvalId, randomUUID(), now);
-        conversation.updatedAt = now;
-        await this.chat.store.saveConversation(conversation);
+        if (answerTheCallMissed(approval)) turn = await this.chat.questionMessages.saveMissedAnswer(conversation, approvalId, now);
         return;
       }
       // A question its CLI stopped waiting on (Stop, the turn's time limit)
@@ -672,7 +674,7 @@ export class ToolPermissions {
       }));
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
-    }));
+    });
     if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
   }
 }
