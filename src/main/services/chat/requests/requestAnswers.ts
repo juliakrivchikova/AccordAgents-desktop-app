@@ -119,42 +119,57 @@ export function servedRequestId(conversation: Pick<Conversation, "messages">, tr
   return batch.requesterParticipantId === participantId ? batch.servesRequestId : undefined;
 }
 
-/** A turn a scheduled task's message started, or a line that went on from
- *  one (a resume, a go-on after its own compaction): the request that task
- *  is background work of, when it woke `participantId`, the member that
- *  created it answering that request (ScriptRecord.createdForRequestMessageId). */
-function scriptFollowUpOf(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): string | undefined {
+/** The request a turn that answers none adds to (the User, 2026-12-01: a
+ *  scheduled task is background work of the request it was made for): its
+ *  start leads, through the lines that resumed or continued the member and
+ *  the requests it made itself, to a scheduled task's message that woke the
+ *  member which created the task answering that request
+ *  (ScriptRecord.createdForRequestMessageId), or to the member's own reply
+ *  to it, whose background work its CLI went on with. None through a line
+ *  that woke a requester with a follow-up, a request asked of the member
+ *  (servedRequestId reads those), another member's reply or task. */
+function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): string | undefined {
   let message = trigger;
   for (let hops = 0; message && hops < 8; hops += 1) {
+    const metadata = message.metadata;
     if (message.role === "script") {
-      const link = message.metadata?.scriptFollowUpOf;
-      return link?.participantId === participantId ? link.requestMessageId : undefined;
+      return metadata?.scriptFollowUpOf?.participantId === participantId ? metadata.scriptFollowUpOf.requestMessageId : undefined;
     }
-    if (message.role !== "system" || message.metadata?.followUpWake || message.metadata?.participantRequest) return undefined;
-    message = messageById(conversation, message.metadata?.sourceMessageId);
+    if (metadata?.participantRequest) {
+      // A request it made: on to the start of the turn that made it.
+      if (metadata.participantRequest.requesterParticipantId !== participantId) return undefined;
+    } else if (message.role === "participant") {
+      const answer = message.participantId === participantId ? metadata?.requestAnswer : undefined;
+      return answer && answer.state !== "ended" ? answer.requestMessageId : undefined;
+    } else if (message.role !== "system" || metadata?.followUpWake) {
+      return undefined;
+    }
+    message = messageById(conversation, metadata?.sourceMessageId);
   }
   return undefined;
 }
 
-/** Whether a scheduled task `participantId` created answering a request
- *  started this turn (scriptFollowUpOf). */
-export function wokenByOwnTask(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): boolean {
-  return Boolean(scriptFollowUpOf(conversation, trigger, participantId));
+/** Whether this turn adds to a request's answer (requestAddedTo). */
+export function addsToAnswer(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): boolean {
+  return Boolean(requestAddedTo(conversation, trigger, participantId));
 }
 
 /** The request a member works for in a turn, kept by a scheduled task it
- *  creates there (the User, 2026-12-01: the task is that request's
- *  background work): the request the turn answers, or the one whose answer
- *  the turn adds to (its CLI went on after background work finished, or its
- *  own such task woke it). None in a turn that works for no request. */
+ *  creates there: the request the turn answers, or the one whose answer the
+ *  turn adds to (requestAddedTo). None in a turn that works for no request. */
 export function requestWorkedFor(conversation: Pick<Conversation, "messages">, triggerMessageId: string | undefined, participantId: string): string | undefined {
   const trigger = messageById(conversation, triggerMessageId);
-  const served = servedRequestId(conversation, trigger, participantId);
-  if (served) return served;
-  // A reply its CLI started on its own acts for the reply whose work finished.
-  const answered = trigger?.role === "participant" && trigger.participantId === participantId ? trigger.metadata?.requestAnswer : undefined;
-  if (answered && answered.state !== "ended") return answered.requestMessageId;
-  return scriptFollowUpOf(conversation, trigger, participantId);
+  return servedRequestId(conversation, trigger, participantId) ?? requestAddedTo(conversation, trigger, participantId);
+}
+
+/** Whether the member asked someone in the run `runId` and those answers
+ *  are still to resume it: the turn they resume says what it adds. */
+function asksInRun(conversation: Pick<Conversation, "messages">, participantId: string, runId: string | undefined): boolean {
+  if (!runId) return false;
+  return conversation.messages.some((message) => {
+    const batch = message.metadata?.participantRequest;
+    return Boolean(batch) && batch!.requesterParticipantId === participantId && batch!.requesterRunId === runId && resumesItsRequester(batch!);
+  });
 }
 
 /** Whether the requester of `batch` is still to be resumed with its answers. */
@@ -218,29 +233,29 @@ export function requestAnswerNotContinued(conversation: Conversation, reply: Cha
   const requestMessageId = servedRequestId(conversation, trigger, reply.participantId);
   const stopped = mark.reason === "stopped" || mark.reason === "failed" || mark.reason === "interrupted";
   const { selfCompaction: _ended, ...metadata } = reply.metadata!;
-  // A turn its own scheduled task woke: what it wrote follows the request up.
-  if (!requestMessageId) return stopped ? undefined : scriptFollowUpAnswerFor(conversation, reply.participantId, trigger, { ...reply, metadata });
+  // A turn that adds to an answer (its own scheduled task woke it): what it
+  // wrote follows that request up.
+  if (!requestMessageId) return stopped ? undefined : addedAnswerFor(conversation, reply.participantId, trigger, { ...reply, metadata });
   if (stopped) return { requestMessageId, state: "ended", reason: mark.reason as "stopped" | "failed" | "interrupted" };
   return requestAnswerFor(conversation, reply.participantId, trigger, { ...reply, metadata });
 }
 
-/** The mark of a reply in a turn that a scheduled task its member created
- *  answering a request woke (scriptFollowUpOf): a follow-up of that request,
- *  as a background command's result is, whatever the member does meanwhile.
+/** The mark of a reply in a turn that adds to a request's answer
+ *  (requestAddedTo: its own scheduled task woke it, or the answers to what
+ *  it asked in such a turn resumed it): a follow-up of that request, as a
+ *  background command's result is, whatever the member works on by then.
  *  None for a reply that failed, was stopped or goes on (in the next
  *  message's reply, or after its own compaction: the reply it goes on in is
  *  marked); none while the member's answer to that request is still to come
- *  (the answer that comes is), nor while requests the member made in this
- *  turn will resume it (they serve that request: the turn they resume is
- *  marked, its `final` after the answer a follow-up). `conversation` is the
+ *  (the answer that comes is), nor while what it asked in this run is still
+ *  to resume it (the turn that resumes is marked). `conversation` is the
  *  chat as saved now. */
-export function scriptFollowUpAnswerFor(conversation: Pick<Conversation, "messages">, participantId: string, trigger: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
-  const requestMessageId = scriptFollowUpOf(conversation, trigger, participantId);
+export function addedAnswerFor(conversation: Pick<Conversation, "messages">, participantId: string, trigger: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
+  const requestMessageId = requestAddedTo(conversation, trigger, participantId);
   const metadata = reply.metadata;
   if (!requestMessageId || reply.status !== "done" || metadata?.turnContinues || metadata?.terminalReason) return undefined;
   if (metadata?.selfCompaction && metadata.selfCompaction.state !== "ended") return undefined;
-  if (!answeredBy(conversation, participantId, requestMessageId)) return undefined;
-  if (openOwnQuestions(conversation, participantId, requestMessageId, trigger).length > 0) return undefined;
+  if (!answeredBy(conversation, participantId, requestMessageId) || asksInRun(conversation, participantId, metadata?.runId)) return undefined;
   return { requestMessageId, state: "follow-up" };
 }
 
@@ -257,9 +272,10 @@ function answeredBy(conversation: Pick<Conversation, "messages">, participantId:
  *  it came: the work was started while the member waited on its own
  *  questions and finished after it answered (as a watch started before
  *  asking someone does). Not while that answer is still to come: the answer
- *  that comes is; nor while requests the member made in this reply's turn
- *  will resume it (the turn they resume is marked). `conversation` is the
- *  chat as saved now, where that answer and those requests are. */
+ *  that comes is; nor while what the member asked in this reply's run is
+ *  still to resume it (the turn that resumes is marked, requestAddedTo).
+ *  `conversation` is the chat as saved now, where that answer and those
+ *  requests are. */
 export function followUpAnswerFor(conversation: Pick<Conversation, "messages"> | undefined, origin: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
   const answered = origin?.metadata?.requestAnswer;
   if (!origin || !answered || reply.status !== "done" || reply.metadata?.turnContinues || reply.metadata?.terminalReason) return undefined;
@@ -268,7 +284,7 @@ export function followUpAnswerFor(conversation: Pick<Conversation, "messages"> |
     (answered.state === "interim" && Boolean(conversation) && answeredAfter(conversation!, origin, requestMessageId));
   if (!counts) return undefined;
   const participantId = reply.participantId ?? origin.participantId;
-  if (conversation && participantId && openOwnQuestions(conversation, participantId, requestMessageId, undefined).length > 0) return undefined;
+  if (conversation && participantId && asksInRun(conversation, participantId, reply.metadata?.runId)) return undefined;
   return { requestMessageId, state: "follow-up" };
 }
 

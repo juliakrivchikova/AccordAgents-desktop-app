@@ -5,7 +5,7 @@ import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel, sessi
 import type { ChatMessage, ChatParticipantRequestBatch, Conversation } from "../../shared/types";
 import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "./chat/constants";
 import { mainActor, resumesOf, waitFor } from "./chat/test/mainSessionFixtures";
-import { closeEndedQuestions, followUpAnswerFor, requestAnswerFor, requestWorkedFor, scriptFollowUpAnswerFor, servedRequestId, settleWaitingItems } from "./chat/requests/requestAnswers";
+import { closeEndedQuestions, followUpAnswerFor, requestAnswerFor, requestWorkedFor, addedAnswerFor, servedRequestId, settleWaitingItems } from "./chat/requests/requestAnswers";
 import { asksMainThenAnswers, batches, itemOf, machineMemberChat, replyText, requestBy, scenario, settle, taskEnded, type Reply } from "./chat/test/ownRequestFixtures";
 
 // A member's final result (the User, 2026-11-28): a member that asks someone
@@ -203,8 +203,8 @@ test("a member its scheduled task woke that asks someone and waits adds the answ
   const waiting = workerReplies(storage.current).find((reply) => reply.content === "Asked @main; waiting.")!;
   const shipped = workerReplies(storage.current).find((reply) => reply.content === "Shipped after main said blue.")!;
   assert.equal(waiting.metadata?.requestAnswer, undefined, "its waiting line adds nothing");
-  assert.equal(requestBy(storage.current, "worker-id")!.batch.servesRequestId, task.id, "what it asked serves the task the scheduled task is for");
-  assert.deepEqual(shipped.metadata?.requestAnswer, { requestMessageId: task.id, state: "final" });
+  assert.equal(requestBy(storage.current, "worker-id")!.batch.servesRequestId, undefined, "what it asked serves no request: its own end closes nothing");
+  assert.deepEqual(shipped.metadata?.requestAnswer, { requestMessageId: task.id, state: "follow-up" }, "the turn its answers resume adds to the task's answer");
   assert.deepEqual(itemOf(storage.current, "main-id")!.followUpReplyMessageIds, [shipped.id]);
   assert.equal(woken().length, 1);
 });
@@ -232,30 +232,38 @@ test("what a scheduled task keeps: the request its member works for in the turn 
   assert.equal(requestWorkedFor(conversation, undefined, member), undefined);
 
   const reply = (metadata: ChatMessage["metadata"] = {}, status: ChatMessage["status"] = "done") => ({ id: "r", role: "participant", participantId: member, content: "x", createdAt: "", status, metadata }) as ChatMessage;
-  assert.deepEqual(scriptFollowUpAnswerFor(conversation, member, wake, reply()), { requestMessageId: "task", state: "follow-up" });
-  assert.deepEqual(scriptFollowUpAnswerFor(conversation, member, goOn, reply()), { requestMessageId: "task", state: "follow-up" }, "the turn it goes on in after its own compaction");
-  assert.equal(scriptFollowUpAnswerFor(conversation, member, plain, reply()), undefined);
-  assert.equal(scriptFollowUpAnswerFor(conversation, "someone-else", wake, reply()), undefined);
-  assert.equal(scriptFollowUpAnswerFor(conversation, member, wake, reply({}, "error")), undefined);
-  assert.equal(scriptFollowUpAnswerFor(conversation, member, wake, reply({ terminalReason: "user-stopped" })), undefined);
-  assert.equal(scriptFollowUpAnswerFor(conversation, member, wake, reply({ turnContinues: true })), undefined);
-  assert.equal(scriptFollowUpAnswerFor(conversation, member, wake, reply({ selfCompaction: { state: "waiting" } })), undefined, "marked once nobody goes on from it");
+  assert.deepEqual(addedAnswerFor(conversation, member, wake, reply()), { requestMessageId: "task", state: "follow-up" });
+  assert.deepEqual(addedAnswerFor(conversation, member, goOn, reply()), { requestMessageId: "task", state: "follow-up" }, "the turn it goes on in after its own compaction");
+  assert.equal(addedAnswerFor(conversation, member, plain, reply()), undefined);
+  assert.equal(addedAnswerFor(conversation, "someone-else", wake, reply()), undefined);
+  assert.equal(addedAnswerFor(conversation, member, wake, reply({}, "error")), undefined);
+  assert.equal(addedAnswerFor(conversation, member, wake, reply({ terminalReason: "user-stopped" })), undefined);
+  assert.equal(addedAnswerFor(conversation, member, wake, reply({ turnContinues: true })), undefined);
+  assert.equal(addedAnswerFor(conversation, member, wake, reply({ selfCompaction: { state: "waiting" } })), undefined, "marked once nobody goes on from it");
   // Background work started in such a turn follows the request up too.
   const wokenReply = { ...reply({ sourceMessageId: "wake", requestAnswer: { requestMessageId: "task", state: "follow-up" } }), id: "woken-reply" } as ChatMessage;
   conversation.messages.push(wokenReply);
   assert.deepEqual(followUpAnswerFor(conversation, wokenReply, reply()), { requestMessageId: "task", state: "follow-up" });
   assert.equal(requestWorkedFor(conversation, "woken-reply", member), "task");
-  // While a request the member made for it will resume it, neither is one:
-  // the turn that request resumes is marked.
-  conversation.messages.push({ id: "asked", role: "participant", participantId: member, content: "@main ship?", createdAt: "", status: "done",
-    metadata: { participantRequest: { id: "asked-batch", requesterParticipantId: member, requesterHandle: "remote", source: "mcp", resumeRequester: true, servesRequestId: "task",
-      status: "running", depth: 2, requesterDepth: 1, chainRootId: "x", createdAt: "", updatedAt: "", items: [] } } } as unknown as ChatMessage);
-  assert.equal(scriptFollowUpAnswerFor(conversation, member, wake, reply()), undefined);
-  assert.equal(followUpAnswerFor(conversation, wokenReply, reply()), undefined);
-  conversation.messages.pop();
+  // While what the member asked in this run will resume it, neither is one:
+  // the turn its answers resume is marked, as adding to the answer.
+  const asked = { id: "asked", role: "participant", participantId: member, content: "@main ship?", createdAt: "", status: "done",
+    metadata: { sourceMessageId: "wake", participantRequest: { id: "asked-batch", requesterParticipantId: member, requesterHandle: "remote", source: "mcp", resumeRequester: true,
+      requesterRunId: "run-x", status: "running", depth: 2, requesterDepth: 1, chainRootId: "x", createdAt: "", updatedAt: "", items: [] } } } as unknown as ChatMessage;
+  conversation.messages.push(asked);
+  assert.equal(addedAnswerFor(conversation, member, wake, reply({ runId: "run-x" })), undefined);
+  assert.equal(followUpAnswerFor(conversation, wokenReply, reply({ runId: "run-x" })), undefined);
+  // A question of another run does not hold this one back.
+  assert.deepEqual(addedAnswerFor(conversation, member, wake, reply({ runId: "run-y" })), { requestMessageId: "task", state: "follow-up" });
+  assert.deepEqual(followUpAnswerFor(conversation, wokenReply, reply({ runId: "run-y" })), { requestMessageId: "task", state: "follow-up" });
+  const resumeLine = { id: "resume-asked", role: "system", content: "Auto-resumed", createdAt: "", status: "done", metadata: { sourceMessageId: "asked" } } as ChatMessage;
+  conversation.messages.push(resumeLine);
+  assert.equal(servedRequestId(conversation, resumeLine, member), undefined, "what it asked serves no request");
+  assert.deepEqual(addedAnswerFor(conversation, member, resumeLine, reply({ runId: "run-z" })), { requestMessageId: "task", state: "follow-up" });
+  conversation.messages.splice(conversation.messages.indexOf(asked), 2);
   // Its answer to the request is still to come: the answer that comes is.
   const unanswered = { messages: conversation.messages.filter((message) => message.id !== "answer") };
-  assert.equal(scriptFollowUpAnswerFor(unanswered, member, wake, reply()), undefined);
+  assert.equal(addedAnswerFor(unanswered, member, wake, reply()), undefined);
 });
 
 test("a restart leaves a task waiting on its member's question alone, and the member's later answer from its machine ends it", async () => {

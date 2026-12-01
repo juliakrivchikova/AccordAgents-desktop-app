@@ -8,7 +8,7 @@ import { emitChatRunFailure } from "../turns/replyMessages";
 import { participantRequestBatchRequesterDepth } from "./requestRecords";
 import {
   ARCHIVE_STOP, closeEndedQuestions, closeQuestion, type FollowUp, followUpsNotWoken, markFollowUpUnwoken, type QuestionCloseReason, requestAnswerFor, requestView,
-  scriptFollowUpAnswerFor, servedRequestId, settleWaitingItems, stopWaitingItem, waitingItems, wokenByOwnTask
+  addedAnswerFor, addsToAnswer, servedRequestId, settleWaitingItems, stopWaitingItem, waitingItems
 } from "./requestAnswers";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -179,17 +179,23 @@ export class RequestSettling {
    *  turn were saved on another copy. */
   private async markRequestAnswer(conversation: Conversation, participant: ChatParticipant, trigger: ChatMessage, reply: ChatMessage, endedByQuit: boolean): Promise<void> {
     const served = servedRequestId(conversation, trigger, participant.id);
-    if (!served && !wokenByOwnTask(conversation, trigger, participant.id)) return;
+    if (!served) {
+      if (!addsToAnswer(conversation, trigger, participant.id)) return;
+      // It adds to a request's answer (its own scheduled task woke it): a
+      // follow-up of that request, as a background command's result is.
+      // Read on the chat as saved now (its answer, what it asked), else on
+      // this copy.
+      const stored = (await this.chat.store.readStoredChatStateForRefresh(conversation.id).catch((error) => {
+        void this.deps.debugLogs.write("chat.request-answer.saved-read-failed", { conversationId: conversation.id, messageId: reply.id, message: error instanceof Error ? error.message : String(error) });
+        return undefined;
+      }))?.stored;
+      const followUp = addedAnswerFor(stored?.kind === "chat" ? stored : conversation, participant.id, trigger, reply);
+      if (followUp) reply.metadata = { ...reply.metadata, requestAnswer: followUp };
+      return;
+    }
     try {
       const stored = (await this.chat.store.readStoredChatStateForRefresh(conversation.id)).stored;
       const view = stored?.kind === "chat" ? stored : conversation;
-      if (!served) {
-        // Woken by a scheduled task it created answering a request: a
-        // follow-up of that request, as a background command's result is.
-        const followUp = scriptFollowUpAnswerFor(view, participant.id, trigger, reply);
-        if (followUp) reply.metadata = { ...reply.metadata, requestAnswer: followUp };
-        return;
-      }
       const marked = requestAnswerFor(view, participant.id, trigger, reply);
       // A turn the User's quit cut (markStoppedByQuit says "user-stopped"
       // too) was interrupted, not stopped by her: its task says so.
