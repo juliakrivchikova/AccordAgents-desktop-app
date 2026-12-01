@@ -1,4 +1,5 @@
 import { isClaudePlanApprovalRequest } from "../../../../shared/claudePlanApproval";
+import { chatUserQuestionSet, userQuestionSummary } from "../../../../shared/userQuestions";
 import { createHash, randomUUID } from "node:crypto";
 import { isHubTurnRunId } from "../../../../shared/hubOps";
 import type {
@@ -9,7 +10,9 @@ import type {
   ChatToolPermissionRequest, Conversation
 } from "../../../../shared/types";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
-import { acpApprovalCli, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod } from "../../../../shared/codexApproval";
+import {
+  CODEX_USER_INPUT_METHOD, acpApprovalCli, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod
+} from "../../../../shared/codexApproval";
 import {
   APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL,
@@ -68,6 +71,7 @@ export function isGuardianDeniedApproval(approval: ChatAppToolApproval): boolean
 }
 
 export function codexApprovalSummary(request: ChatCodexApprovalRequest): string {
+  if (request.userQuestion) return userQuestionSummary(request.userQuestion);
   const acpCli = acpApprovalCli(request.method);
   if (acpCli) {
     if (request.action === "plan") return `${acpCli} has a plan ready for your review.`;
@@ -386,6 +390,7 @@ export function isCodexApprovalRequest(request: unknown): request is ChatCodexAp
       isCodexGuardianTimedOutApprovalMethod(method) ||
       method === "applyPatchApproval" ||
       method === "execCommandApproval" ||
+      method === CODEX_USER_INPUT_METHOD ||
       acpApprovalCli(method) !== undefined
     ) &&
     (typeof candidate.requestId === "string" || typeof candidate.requestId === "number") &&
@@ -395,7 +400,8 @@ export function isCodexApprovalRequest(request: unknown): request is ChatCodexAp
       candidate.action === "permissions" ||
       candidate.action === "network" ||
       candidate.action === "mcpToolCall" ||
-      candidate.action === "plan"
+      candidate.action === "plan" ||
+      (candidate.action === "question" && chatUserQuestionSet(candidate) !== undefined)
     ) &&
     Array.isArray(candidate.options) &&
     (isCodexGuardianTimedOutApprovalMethod(method) ? candidate.options.length === 0 : candidate.options.length > 0) &&

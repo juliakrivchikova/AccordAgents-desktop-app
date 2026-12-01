@@ -1,3 +1,5 @@
+import type { ChatUserQuestionSet } from "./cards";
+
 export type ChatCodexApprovalMethod =
   | "item/commandExecution/requestApproval"
   | "item/fileChange/requestApproval"
@@ -13,7 +15,11 @@ export type ChatCodexApprovalMethod =
   | "grok/exit_plan_mode"
   /** Antigravity's permission prompt (`agy acp`'s `session/request_permission`),
    *  with agy's own choices. */
-  | "antigravity/session/request_permission";
+  | "antigravity/session/request_permission"
+  /** Codex's own question tool (request_user_input, Plan mode). */
+  | "item/tool/requestUserInput"
+  /** Grok Build's own question tool (its `ask_user_question`). */
+  | "grok/ask_user_question";
 
 export interface ChatCodexApprovalOption {
   id: string;
@@ -49,11 +55,14 @@ export interface ChatCodexApprovalRequest {
   turnId?: string;
   itemId?: string;
   approvalId?: string;
-  action: "command" | "fileChange" | "permissions" | "network" | "mcpToolCall" | "plan";
+  action: "command" | "fileChange" | "permissions" | "network" | "mcpToolCall" | "plan" | "question";
   /** The CLI's own line for the action (Grok: its tool call's title). */
   title?: string;
   /** Grok's plan, for its plan approval. */
   plan?: string;
+  /** The CLI's own question tool: its questions, as a question card
+   *  (src/shared/userQuestions.ts). */
+  userQuestion?: ChatUserQuestionSet;
   command?: string;
   commandActions?: ChatCodexCommandActionSummary[];
   cwd?: string;

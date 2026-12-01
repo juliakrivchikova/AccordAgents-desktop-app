@@ -5,6 +5,7 @@ import type { ChatParticipant, ChatParticipantSession, Conversation } from "../.
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
+import { ownQuestionToolName } from "../../../../shared/userQuestions";
 import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
 import { APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL } from "../../appMcp";
 import type { MemoryServerAccess } from "../../memoryTools";
@@ -166,6 +167,7 @@ export class MemberSessions {
      *  session itself. */
     mainSessionHandle?: string
   ): string {
+    const ownQuestionTool = ownQuestionToolName(session.participantKind);
     return [
       "Chat participant boundaries:",
       "- You are one participant in a multi-participant chat.",
@@ -202,9 +204,14 @@ export class MemberSessions {
       "- Do not emit `Participant requests:` or `Return to requester after replies:` protocol blocks. They are legacy text and are not the current dispatch mechanism.",
       "- When a participant request MCP call returns `pending_approval` or `running`, end your turn unless User explicitly asked you to continue without that answer or an active skill gives you work that does not need it. The app will return control to you when replies or errors arrive.",
       "- Do not repeatedly poll participant request status in the same turn. Use the status tool only to recover a previous request after a timeout, interruption, approval delay, or resumed session.",
-      ...(session.participantKind === "claude-code" ? ["- Claude Code only: do not use provider-native interactive question, user-input, or structured-question tools to ask User to choose. In AccordAgents Chat, ask choices only by emitting the `User choice:` block format described below."] : []),
-      `- ${mainSessionHandle ? `Only when @${mainSessionHandle} asked you to put a question to User and User` : "When User"} must pick one option before you can continue, include one dedicated \`User choice:\` block after your explanation. Format it as lines \`T: short title\`, \`Q: question\`, \`O1: option label | optional description\`, \`O2: option label | optional description\`, and optionally \`R: O1\`. Use at least two options. Ask at most one user choice in a message.`,
-      "- The UI also lets User write a custom answer instead of choosing your suggestions. After User confirms, the app will send the selected option or custom answer back to you in this chat.",
+      ...(ownQuestionTool
+        ? [
+            `- ${mainSessionHandle ? `Only when @${mainSessionHandle} asked you to put a question to User and User` : "When User"} must decide something before you can continue, ask with your CLI's own question tool (${ownQuestionTool}), as in its terminal: User gets your questions as one card in this chat and on her phone, and your turn waits for her answer and goes on with it. Do not write a \`User choice:\` block.`
+          ]
+        : [
+            `- ${mainSessionHandle ? `Only when @${mainSessionHandle} asked you to put a question to User and User` : "When User"} must pick one option before you can continue, include one dedicated \`User choice:\` block after your explanation. Format it as lines \`T: short title\`, \`Q: question\`, \`O1: option label | optional description\`, \`O2: option label | optional description\`, and optionally \`R: O1\`. Use at least two options. Ask at most one user choice in a message.`,
+            "- The UI also lets User write a custom answer instead of choosing your suggestions. After User confirms, the app will send the selected option or custom answer back to you in this chat."
+          ]),
       "- Answer in the active thread. Do not assume a mentioned participant has answered until their reply appears in the transcript.",
       "- Answer only in this chat message. Do not mention ExitPlanMode, plan files, tool availability, or recording/writing outside the chat unless User directly asks about those mechanics.",
       "- If you make a decision, arbitration, plan, or summary, include it in this reply. Do not say it is posted above or recorded elsewhere unless you cite the exact existing chat message.",

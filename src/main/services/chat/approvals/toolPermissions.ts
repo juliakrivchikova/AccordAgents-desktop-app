@@ -2,6 +2,10 @@ import {
   CLAUDE_EXIT_PLAN_MODE_TOOL, CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_KEEP_PLANNING_ID, CLAUDE_REJECT_STOP, claudePlanApprovalFromToolInput,
   claudePlanApprovalOption, claudePlanRejectionMessage, isClaudePlanApprovalRequest
 } from "../../../../shared/claudePlanApproval";
+import {
+  CLAUDE_ASK_USER_QUESTION_TOOL, chatUserQuestionSet, claudeUserQuestionFromToolInput, keptUserQuestionAnswers, normalizeUserQuestionAnswers,
+  userQuestionAnswersSummary, userQuestionSummary
+} from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type { ChatAppToolApproval, ChatParticipant, Conversation, RespondToChatAppToolApprovalRequest } from "../../../../shared/types";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
@@ -29,6 +33,10 @@ import type { ChatDependencies } from "../dependencies";
 /** Why a plan approval answered without one of its rows (an older phone
  *  app's Allow or Deny) is refused. */
 const CLAUDE_PLAN_ANSWER_NEEDS_UPDATE = "Update the phone app to answer this card.";
+
+/** Why a question card answered without her answers (an older phone app's
+ *  Allow) is refused. */
+const USER_QUESTION_ANSWER_NEEDS_UPDATE = "Update the phone app to answer this question.";
 
 /** A permission card whose call ended before the User answered it. */
 const TOOL_PERMISSION_ABANDONED = "Claude Code stopped waiting for this answer before it was given.";
@@ -85,6 +93,7 @@ export class ToolPermissions {
           : normalizeChatAgentMode(requester.agentMode);
         const prepared = prepareToolPermissionRequest(rawRequest, agentMode, chatWorkingDirectory(conversation));
         this.withClaudePlanApproval(prepared, conversation, requester);
+        this.withClaudeUserQuestion(prepared, requester);
         const existing = toolPermissionApprovalForOccurrence(
           conversation,
           requester.id,
@@ -101,8 +110,10 @@ export class ToolPermissions {
           };
         }
 
-        // Claude Code asks about its plan every time: no rule answers it.
-        const policy = prepared.request.agentMode === "auto" || prepared.request.planApproval
+        // Claude Code asks about its plan and its questions every time: no
+        // rule answers them.
+        const asksUser = Boolean(prepared.request.planApproval || prepared.request.userQuestion);
+        const policy = prepared.request.agentMode === "auto" || asksUser
           ? undefined
           : toolPermissionPolicyFor(conversation, requester, prepared.request.toolName, prepared.toolInput);
         if (policy) {
@@ -114,7 +125,7 @@ export class ToolPermissions {
         }
         // A once-only grant of file edits for this run: its next file edit
         // no rule answered, once (Claude Code's own modes; claudeOnceEditGrants).
-        if (!prepared.request.planApproval && this.chat.claudeModes.takeClaudeOnceEdit(actor.runId, requester, prepared.request.toolName)) {
+        if (!asksUser && this.chat.claudeModes.takeClaudeOnceEdit(actor.runId, requester, prepared.request.toolName)) {
           return {
             prepared,
             route: "policy",
@@ -141,7 +152,9 @@ export class ToolPermissions {
         upsertAppToolApproval(conversation, approval);
         conversation.messages.push(createChatMessage(
           "system",
-          `Tool approval needed for @${requester.handle}: ${prepared.summary}${/[.?!]$/.test(prepared.summary) ? "" : "."}`,
+          prepared.request.userQuestion
+            ? `@${requester.handle} asks: ${prepared.summary}`
+            : `Tool approval needed for @${requester.handle}: ${prepared.summary}${/[.?!]$/.test(prepared.summary) ? "" : "."}`,
           undefined,
           { threadId: "system" }
         ));
@@ -173,7 +186,7 @@ export class ToolPermissions {
 
     if (outcome.decision?.approve) {
       this.logToolPermissionResolution(actor, outcome, outcome.decision);
-      return toolPermissionAllowed(outcome.prepared.toolInput, outcome.decision);
+      return toolPermissionAllowed(outcome.prepared, outcome.decision);
     }
     if (outcome.decision) {
       this.logToolPermissionResolution(actor, outcome, outcome.decision);
@@ -224,7 +237,7 @@ export class ToolPermissions {
       };
     }
     this.logToolPermissionResolution(actor, outcome, decision);
-    return toolPermissionAllowed(outcome.prepared.toolInput, decision);
+    return toolPermissionAllowed(outcome.prepared, decision);
   }
 
   /** Claude Code's ExitPlanMode, from a member in its CLI's own mode: the
@@ -241,6 +254,18 @@ export class ToolPermissions {
     const { toolInput: _preview, chatScope: _scope, ...request } = prepared.request;
     prepared.request = { ...request, planApproval: claudePlanApprovalFromToolInput(prepared.toolInput, autoModeAvailable) };
     prepared.summary = CLAUDE_PLAN_APPROVAL_TITLE;
+  }
+
+  /** Claude Code's AskUserQuestion: its questions as a question card
+   *  (src/shared/userQuestions.ts) in place of a tool permission card, in
+   *  every mode, as the CLI always asks them. Questions it cannot have
+   *  asked (it checks its input first) are refused back to it. */
+  private withClaudeUserQuestion(prepared: PreparedToolPermission, requester: ChatParticipant): void {
+    if (prepared.request.toolName !== CLAUDE_ASK_USER_QUESTION_TOOL || requester.kind !== "claude-code") return;
+    const userQuestion = claudeUserQuestionFromToolInput(prepared.toolInput);
+    const { toolInput: _preview, chatScope: _scope, ...request } = prepared.request;
+    prepared.request = { ...request, userQuestion };
+    prepared.summary = userQuestionSummary(userQuestion);
   }
 
   async respondToToolPermissionApproval(
@@ -279,7 +304,34 @@ export class ToolPermissions {
         return;
       }
       const plan = isClaudePlanApprovalRequest(approval.request) ? approval.request.planApproval : undefined;
-      if (plan) {
+      const question = chatUserQuestionSet(approval.request);
+      if (question) {
+        // A question card takes her answers, or a Cancel, which is the
+        // CLI's Esc: the call is rejected and Claude stops and waits.
+        if (request.approve && !request.questionAnswers) {
+          throw new Error(USER_QUESTION_ANSWER_NEEDS_UPDATE);
+        }
+        const answers = request.approve ? normalizeUserQuestionAnswers(question, request.questionAnswers) : undefined;
+        await execution?.beforeApply(approval);
+        decidedApproval = {
+          ...approval,
+          status: answers ? "approved" : "denied",
+          ...(answers ? { approvalScope: "once" as const, questionAnswers: keptUserQuestionAnswers(question, answers) } : {}),
+          ...(by ? { answeredBy: by } : {}),
+          updatedAt: now
+        };
+        decision = answers
+          ? { approve: true, scope: "once", source: "user", questionAnswers: answers }
+          : { approve: false, source: "user", reason: CLAUDE_REJECT_STOP };
+        conversation.messages.push(createChatMessage(
+          "system",
+          answers
+            ? `${byPrefix}Answered @${approval.requesterHandle}: ${userQuestionAnswersSummary(question, decidedApproval.questionAnswers)}.`
+            : `${byPrefix}Declined @${approval.requesterHandle}'s question.`,
+          undefined,
+          { threadId: "system" }
+        ));
+      } else if (plan) {
         // Claude Code's plan approval takes one of the rows it offered, as
         // the CLI's own dialog does. A Deny without one (Activity's Cancel,
         // an older phone's Deny) is "No, keep planning" with nothing typed,
@@ -547,7 +599,9 @@ export class ToolPermissions {
         error: reason,
         updatedAt: now
       });
-      conversation.messages.push(createChatMessage("system", `Denied tool request from @${approval.requesterHandle}: ${reason}`, undefined, {
+      conversation.messages.push(createChatMessage("system", chatUserQuestionSet(approval.request)
+        ? `@${approval.requesterHandle}'s question was not answered: ${reason}`
+        : `Denied tool request from @${approval.requesterHandle}: ${reason}`, undefined, {
         threadId: "system"
       }));
       conversation.updatedAt = now;

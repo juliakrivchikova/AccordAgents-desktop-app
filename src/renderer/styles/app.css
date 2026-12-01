@@ -40,6 +40,7 @@
 @import "./views/chat-scripts.css" layer(components);
 @import "./views/chat-connector-sign-in.css" layer(components);
 @import "./views/chat-plan-approval.css" layer(components);
+@import "./views/chat-question-card.css" layer(components);
 @import "./views/chat-urgent-alert.css" layer(components);
 @import "./views/chat-compaction-card.css" layer(components);
 @import "./views/artifacts/panel.css" layer(components);

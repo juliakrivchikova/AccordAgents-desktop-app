@@ -354,17 +354,7 @@ export abstract class AcpAgentProcess {
       return;
     }
     if (this.handleOwnRequest(id, method, params)) return;
-    // ask_user_question and the rest: members ask the User in their reply
-    // (a `User choice:` block), so the question tool reports it cannot reach her.
-    void this.write({
-      id,
-      error: {
-        code: -32601,
-        message: method.includes("ask_user_question")
-          ? "The User is not asked from a question card here: ask in your reply instead."
-          : `${method} is not supported by this client.`
-      }
-    }).catch(() => undefined);
+    void this.write({ id, error: { code: -32601, message: `${method} is not supported by this client.` } }).catch(() => undefined);
   }
 
   /** What the member's rights answer by themselves (autoAnswer): the CLI's
@@ -395,10 +385,20 @@ export abstract class AcpAgentProcess {
     return true;
   }
 
-  protected async askUser(id: number | string, method: string, params: Record<string, unknown>, refusal: () => unknown): Promise<void> {
+  /** Asks the User on a card and answers the CLI with what she decided;
+   *  `refusal` when she cannot be asked or the card failed, `cancelled`
+   *  (ACP's own cancelled permission outcome by default) once Stop ended
+   *  the turn. */
+  protected async askUser(
+    id: number | string,
+    method: string,
+    params: Record<string, unknown>,
+    refusal: () => unknown,
+    cancelled: () => unknown = () => ({ outcome: { outcome: "cancelled" } })
+  ): Promise<void> {
     const turn = this.turn;
     if (!turn || !turn.onRequest || turn.cancelled) {
-      await this.write({ id, result: turn?.cancelled ? { outcome: { outcome: "cancelled" } } : refusal() }).catch(() => undefined);
+      await this.write({ id, result: turn?.cancelled ? cancelled() : refusal() }).catch(() => undefined);
       return;
     }
     const key = `${typeof id}:${String(id)}`;
@@ -413,7 +413,7 @@ export abstract class AcpAgentProcess {
     try {
       result = await turn.onRequest({ id, method, params, signal: controller.signal, responseDelivered });
     } catch {
-      result = controller.signal.aborted && turn.cancelled ? { outcome: { outcome: "cancelled" } } : refusal();
+      result = controller.signal.aborted && turn.cancelled ? cancelled() : refusal();
     }
     // The turn ended meanwhile (Stop answered it as cancelled): this answer
     // reaches nobody, and whoever waits on it hears so.

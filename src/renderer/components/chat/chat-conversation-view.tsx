@@ -8,6 +8,7 @@ import { ArrowDownIcon } from "@phosphor-icons/react";
 import type {
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
+  ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
   ChatImageInput,
   ChatSkillMention,
@@ -349,11 +350,12 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     scope?: ChatAppToolApprovalScope,
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers
   ): Promise<void> {
     return approvalSubmission.runWithSubmittingId(
       approvalId,
-      () => props.onRespondToAppToolApproval(approvalId, approve, scope, draftOverride, codexDecisionId, planDecision)
+      () => props.onRespondToAppToolApproval(approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers)
     );
   }
 

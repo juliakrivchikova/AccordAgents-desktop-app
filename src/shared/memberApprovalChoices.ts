@@ -2,7 +2,10 @@ import { APP_TOOL_PERMISSION_TOOL } from "./appMcpToolContracts/toolNames";
 import { CLAUDE_PLAN_KEEP_PLANNING_ID, claudePlanApprovalOptions, isClaudePlanApprovalRequest } from "./claudePlanApproval";
 import { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, GROK_PLAN_APPROVAL_METHOD, isCodexGuardianDeniedApprovalMethod } from "./codexApproval";
 import { chatToolPermissionIsScoped, chatToolPermissionScopeOptionLabel } from "./toolPermissionScope";
-import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatCodexApprovalRequest, ChatToolPermissionRequest } from "./types";
+import type {
+  ChatAppToolApproval, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatCodexApprovalRequest, ChatToolPermissionRequest, ChatUserQuestionAnswers
+} from "./types";
+import { chatUserQuestionSet } from "./userQuestions";
 
 /**
  * The approval cards a member's CLI raises while it works (Claude Code's
@@ -31,7 +34,16 @@ export interface MemberApprovalChoice {
   /** "No, and tell it what to do differently": what a request delivered now
    *  answers the card with. */
   declinesForInstead?: boolean;
+  /** A question card's answer: it takes her answers to its questions. */
+  takesAnswers?: boolean;
 }
+
+/** A question card's two choices: answer its questions, or Cancel (the
+ *  CLI's Esc), which a request delivered now answers it with. */
+const QUESTION_CHOICES: MemberApprovalChoice[] = [
+  { id: "answer", label: "Answer the questions", approve: true, takesAnswers: true },
+  { id: "cancel", label: "Cancel", approve: false, declinesForInstead: true }
+];
 
 export function isMemberCliApproval(approval: Pick<ChatAppToolApproval, "toolName" | "request">): boolean {
   if (approval.toolName === APP_TOOL_PERMISSION_TOOL) return isToolPermission(approval.request);
@@ -41,6 +53,7 @@ export function isMemberCliApproval(approval: Pick<ChatAppToolApproval, "toolNam
 /** The choices a member's approval card offers, in its order; undefined for
  *  a card that is not a member's CLI approval. */
 export function memberApprovalChoices(approval: Pick<ChatAppToolApproval, "toolName" | "request">): MemberApprovalChoice[] | undefined {
+  if (isMemberCliApproval(approval) && chatUserQuestionSet(approval.request)) return QUESTION_CHOICES;
   if (approval.toolName === MEMBER_CLI_CODEX_APPROVAL_TOOL && isCodexApproval(approval.request)) {
     const request = approval.request;
     const choices: MemberApprovalChoice[] = request.options.map((option) => ({
@@ -87,15 +100,16 @@ export function memberApprovalDeclineChoice(approval: Pick<ChatAppToolApproval, 
 }
 
 /** The answer a choice gives, as a card's answer carries it. */
-export function memberApprovalAnswer(choice: MemberApprovalChoice, feedback?: string): {
-  approve: boolean; scope?: ChatAppToolApprovalScope; codexDecisionId?: string; planDecision?: ChatClaudePlanDecision;
+export function memberApprovalAnswer(choice: MemberApprovalChoice, feedback?: string, answers?: ChatUserQuestionAnswers): {
+  approve: boolean; scope?: ChatAppToolApprovalScope; codexDecisionId?: string; planDecision?: ChatClaudePlanDecision; questionAnswers?: ChatUserQuestionAnswers;
 } {
   const words = choice.takesFeedback ? feedback?.trim() : undefined;
   return {
     approve: choice.approve,
     ...(choice.scope ? { scope: choice.scope } : {}),
     ...(choice.codexDecisionId ? { codexDecisionId: choice.codexDecisionId } : {}),
-    ...(choice.planOptionId ? { planDecision: { optionId: choice.planOptionId, ...(words ? { feedback: words } : {}) } } : {})
+    ...(choice.planOptionId ? { planDecision: { optionId: choice.planOptionId, ...(words ? { feedback: words } : {}) } } : {}),
+    ...(choice.takesAnswers && answers ? { questionAnswers: answers } : {})
   };
 }
 

@@ -26,6 +26,7 @@ import type {
   ChatMessage,
   ChatPendingChoice,
   ChatPendingMention,
+  ChatUserQuestionAnswers,
   Conversation
 } from "./types";
 
@@ -72,6 +73,9 @@ export interface HubApprovalCardAnswer {
   /** Claude Code's plan approval: the row she picked (the CLI's own value)
    *  and her words for "No, keep planning". */
   planDecision?: ChatClaudePlanDecision;
+  /** A question card: her answers, by question id (checked against its
+   *  questions by the member's device). */
+  questionAnswers?: ChatUserQuestionAnswers;
   auto?: boolean;
   /** The chat's main session answered, not the User
    *  (app_chat_answer_approval): the server takes it only from the device
@@ -273,6 +277,7 @@ export function isHubApprovalCardAnswer(value: unknown): value is HubApprovalCar
     (answer!.scope === undefined || answer!.scope === "once" || answer!.scope === "chat") &&
     (answer!.codexDecisionId === undefined || typeof answer!.codexDecisionId === "string") &&
     (answer!.planDecision === undefined || isClaudePlanDecision(answer!.planDecision)) &&
+    (answer!.questionAnswers === undefined || isQuestionAnswers(answer!.questionAnswers)) &&
     (answer!.answeredBy === undefined || isApprovalAnsweredBy(answer!.answeredBy));
 }
 
@@ -281,6 +286,20 @@ export function isApprovalAnsweredBy(value: unknown): value is ChatApprovalAnswe
   return Boolean(by) && typeof by === "object" && typeof by!.participantId === "string" && by!.participantId.length > 0 && by!.participantId.length <= 128 &&
     typeof by!.handle === "string" && by!.handle.length > 0 && by!.handle.length <= 64 &&
     (by!.forRequestMessageId === undefined || (typeof by!.forRequestMessageId === "string" && by!.forRequestMessageId.length <= 128));
+}
+
+/** Answers by question id, each `{ selected: string[], other?, note? }`: the
+ *  shape only; the member's device checks them against its questions. */
+function isQuestionAnswers(value: unknown): value is ChatUserQuestionAnswers {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const entries = Object.entries(value as Record<string, unknown>);
+  return entries.length > 0 && entries.length <= 16 && entries.every(([, item]) => {
+    const answer = item as Record<string, unknown> | null;
+    return Boolean(answer) && typeof answer === "object" && !Array.isArray(answer) &&
+      Array.isArray(answer!.selected) && answer!.selected.every((label) => typeof label === "string") &&
+      (answer!.other === undefined || typeof answer!.other === "string") &&
+      (answer!.note === undefined || typeof answer!.note === "string");
+  });
 }
 
 function isClaudePlanDecision(value: unknown): value is ChatClaudePlanDecision {

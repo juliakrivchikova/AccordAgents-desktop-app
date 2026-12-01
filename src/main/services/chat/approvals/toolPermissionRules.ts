@@ -1,6 +1,7 @@
 import {
-  claudePlanApprovalOption, claudePlanRejectionMessage, claudePlanSetMode, isClaudePlanApprovalRequest
+  CLAUDE_REJECT_STOP, claudePlanApprovalOption, claudePlanRejectionMessage, claudePlanSetMode, isClaudePlanApprovalRequest
 } from "../../../../shared/claudePlanApproval";
+import { chatUserQuestionSet, claudeAnsweredToolInput } from "../../../../shared/userQuestions";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import type {
@@ -18,11 +19,15 @@ import { chatUserDataPath } from "../members/identity";
 
 /** The permission prompt tool's allow: on a plan she approved, with the
  *  mode the CLI moves to, as its own dialog applies it (`setMode` for the
- *  session). */
-export function toolPermissionAllowed(toolInput: unknown, decision: ToolPermissionDecision): Record<string, unknown> {
+ *  session); on a question she answered, with her answers in its input, as
+ *  its own dialog gives them. */
+export function toolPermissionAllowed(prepared: Pick<PreparedToolPermission, "request" | "toolInput">, decision: ToolPermissionDecision): Record<string, unknown> {
+  const question = prepared.request.userQuestion;
   return {
     behavior: "allow",
-    updatedInput: toolInput,
+    updatedInput: question && decision.questionAnswers
+      ? claudeAnsweredToolInput(prepared.toolInput, question, decision.questionAnswers)
+      : prepared.toolInput,
     ...(decision.planMode ? { updatedPermissions: claudePlanSetMode(decision.planMode) } : {})
   };
 }
@@ -182,20 +187,24 @@ export function toolPermissionApprovalForOccurrence(
 
 export function toolPermissionDecisionForApproval(approval: ChatAppToolApproval): ToolPermissionDecision | undefined {
   const plan = isClaudePlanApprovalRequest(approval.request) ? approval.request.planApproval : undefined;
+  const question = chatUserQuestionSet(approval.request);
   if (approval.status === "approved" || approval.status === "auto-applied") {
     const planMode = plan ? claudePlanApprovalOption(plan, approval.planDecision?.optionId)?.mode : undefined;
     return {
       approve: true,
       scope: approval.approvalScope,
       source: approval.status === "auto-applied" ? "policy" : "user",
-      ...(planMode ? { planMode } : {})
+      ...(planMode ? { planMode } : {}),
+      ...(question && approval.questionAnswers ? { questionAnswers: approval.questionAnswers } : {})
     };
   }
   if (approval.status === "denied" || approval.status === "cancelled" || approval.status === "expired") {
     return {
       approve: false,
       source: "user",
-      reason: approval.error ?? (plan && approval.status === "denied" ? claudePlanRejectionMessage(approval.planDecision?.feedback) : "User denied this tool request.")
+      reason: approval.error ?? (plan && approval.status === "denied"
+        ? claudePlanRejectionMessage(approval.planDecision?.feedback)
+        : question && approval.status === "denied" ? CLAUDE_REJECT_STOP : "User denied this tool request.")
     };
   }
   return undefined;

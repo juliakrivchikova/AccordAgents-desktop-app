@@ -1,0 +1,205 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
+import { controlCardFromHubCard } from "../../shared/mobileControlCards";
+import type { ChatAppToolApproval, ChatParticipant, ChatParticipantSession } from "../../shared/types";
+import { chatParts } from "./chat/test/chatParts";
+import { approvalOf, at, chat, desk, linkedDesktop, until } from "./chat/test/cardFixtures";
+import { toolPermissionActor } from "./chat/test/permissionFixtures";
+
+/**
+ * A member's CLI asking with its own question tool (Claude Code's
+ * AskUserQuestion, Codex's request_user_input, Grok's ask_user_question):
+ * the card its desktop raises on the User's server, read the way the server
+ * shows it to the phone, and answered from the phone, reaches the CLI in
+ * the CLI's own answer shape; Cancel is the CLI's own; an older phone's
+ * plain Allow is refused and the card asked again. The CLIs are played by
+ * the test, in the shapes they send (probed 2026-12-01).
+ */
+
+const member = (id: string, handle: string, kind: ChatParticipant["kind"]): ChatParticipant => ({
+  id, handle, kind, roleConfigId: "software-engineer", permissions: normalizeChatAgentPermissions(defaultChatAgentPermissions())
+});
+const CODEX = member("33333333-3333-4333-8333-333333333333", "codex", "codex-cli");
+const GROK = member("44444444-4444-4444-8444-444444444444", "grok", "grok-cli");
+
+function session(participant: ChatParticipant): ChatParticipantSession {
+  return {
+    participantId: participant.id, sessionId: `${participant.handle}-session`, roleConfigId: "software-engineer", roleConfigVersion: 1,
+    roleLabel: "Software engineer", roleInstructions: "", roleAppToolCapabilities: [], participantKind: participant.kind,
+    participantAgentMode: "default", participantPermissions: participant.permissions, updatedAt: at
+  } as ChatParticipantSession;
+}
+
+const CODEX_PARAMS = {
+  threadId: "codex-thread", turnId: "turn-1", itemId: "item-1", isBlocking: true,
+  questions: [
+    { id: "db", header: "Database", question: "Which database?", options: [{ label: "SQLite", description: "File" }, { label: "Postgres", description: "Server" }], isOther: true, isSecret: false },
+    { id: "token", header: "Token", question: "Paste the API token", options: null, isOther: false, isSecret: true }
+  ]
+};
+const GROK_PARAMS = {
+  sessionId: "s", toolCallId: "call-q", mode: "default",
+  questions: [{ question: "Which framework?", options: [{ label: "React" }, { label: "Vue", description: "Lighter" }] }]
+};
+const CLAUDE_INPUT = {
+  questions: [{ question: "Which color do you prefer?", header: "Color", options: [{ label: "Blue", description: "Calm" }, { label: "Red", description: "Bold" }], multiSelect: false }]
+};
+
+async function pendingCard(h: Awaited<ReturnType<typeof linkedDesktop>>, conversationId: string, match: (approval: ChatAppToolApproval) => boolean): Promise<ChatAppToolApproval> {
+  const approval = (await until(async () => ((await h.desktopStorage.getConversation(conversationId))?.metadata.pendingAppToolApprovals as ChatAppToolApproval[] | undefined)
+    ?.find((item) => item.status === "pending" && match(item)), Boolean))!;
+  await until(() => h.card(approval.id), (item) => item?.state === "pending");
+  return approval;
+}
+
+test("a CLI's own questions answered from the phone reach it in its own shape; a secret is not kept; Cancel is the CLI's own", async (t) => {
+  const conversationId = "cards-questions";
+  const h = await linkedDesktop(t, chat(conversationId, { participants: [desk, CODEX, GROK] } as never));
+  const parts = chatParts(h.desktopChat);
+  parts.codexApprovals.setCodexApprovalWaitMsForTests(10_000);
+  const cancelled: string[] = [];
+  const cancelRun = parts.runCancel.cancelRun.bind(parts.runCancel);
+  parts.runCancel.cancelRun = (runId: string, reason?: string) => {
+    cancelled.push(runId);
+    return cancelRun(runId, reason);
+  };
+  const ask = (participant: ChatParticipant, method: string, params: Record<string, unknown>, requestId: number) => {
+    const conversation = h.desktopStorage.getConversation(conversationId);
+    return conversation.then((current) => parts.codexApprovals.requestCodexApprovalFromCli(current!, participant, session(participant), `run-${requestId}`,
+      `${conversationId}-start`, { id: requestId, method, params, signal: new AbortController().signal, responseDelivered: Promise.resolve({ turnActive: true }) } as never));
+  };
+
+  // Codex: its ids, a note as user_note, the secret's words reach it only.
+  const codexAnswer = ask(CODEX, "item/tool/requestUserInput", CODEX_PARAMS, 201);
+  void codexAnswer.catch((error) => console.error("codex ask failed", error));
+  const codexCard = await pendingCard(h, conversationId, (item) => (item.request as { requestId?: unknown }).requestId === 201);
+  const shown = controlCardFromHubCard((await h.card(codexCard.id))!)!;
+  assert.deepEqual(shown.questions?.map((question) => question.id), ["db", "token"], "the phone gets the questions");
+  // An older phone's Submit without answers: refused, asked again.
+  const old = await h.phoneAnswers(conversationId, codexCard.id, { approve: true, codexDecisionId: "submit" });
+  assert.equal(old.result.status, "accepted");
+  const askedAgain = await until(() => h.card(codexCard.id), (item) => item?.state === "pending" && Boolean((item.card as { refusals?: unknown[] }).refusals?.length));
+  assert.match(JSON.stringify((askedAgain!.card as { refusals?: unknown[] }).refusals), /Update the phone app to answer this question/);
+  const sent = await h.phoneAnswers(conversationId, codexCard.id, {
+    approve: true, questionAnswers: { db: { selected: ["SQLite"], note: "keep it local" }, token: { selected: [], other: "sk-123" } }
+  });
+  assert.equal(sent.result.status, "accepted");
+  assert.deepEqual(await codexAnswer, { answers: { db: { answers: ["SQLite", "user_note: keep it local"] }, token: { answers: ["sk-123"] } } });
+  await until(() => h.card(codexCard.id), (item) => item?.state === "settled");
+  const codexAnswered = (await approvalOf(h.desktopStorage, conversationId, codexCard.id))!;
+  assert.equal(codexAnswered.status, "approved");
+  assert.deepEqual(codexAnswered.questionAnswers, { db: { selected: ["SQLite"], note: "keep it local" }, token: { selected: [], hidden: true } });
+  assert.ok(!JSON.stringify(await h.desktopStorage.getConversation(conversationId)).includes("sk-123"), "the secret is nowhere in the chat");
+  assert.equal(cancelled.length, 0, "an answer does not stop the turn");
+
+  // Codex's Cancel: no answers, and its turn stops, as its Esc interrupts.
+  const codexCancel = ask(CODEX, "item/tool/requestUserInput", { ...CODEX_PARAMS, itemId: "item-2" }, 202);
+  void codexCancel.catch(() => undefined);
+  const cancelCard = await pendingCard(h, conversationId, (item) => (item.request as { requestId?: unknown }).requestId === 202);
+  await h.phoneAnswers(conversationId, cancelCard.id, { approve: false });
+  assert.deepEqual(await codexCancel, { answers: {} });
+  await until(async () => cancelled, (runs) => runs.includes("run-202"));
+  assert.equal((await approvalOf(h.desktopStorage, conversationId, cancelCard.id))?.status, "cancelled");
+
+  // Grok: by question text; her own words as its Other with notes.
+  const grokAnswer = ask(GROK, "grok/ask_user_question", GROK_PARAMS, 203);
+  void grokAnswer.catch(() => undefined);
+  const grokCard = await pendingCard(h, conversationId, (item) => (item.request as { requestId?: unknown }).requestId === 203);
+  assert.equal(grokCard.summary, "Which framework?");
+  await h.phoneAnswers(conversationId, grokCard.id, { approve: true, questionAnswers: { q1: { selected: [], other: "Svelte" } } });
+  assert.deepEqual(await grokAnswer, { outcome: "accepted", answers: { "Which framework?": ["Other"] }, annotations: { "Which framework?": { notes: "Svelte" } } });
+  const grokCancel = ask(GROK, "grok/ask_user_question", { ...GROK_PARAMS, toolCallId: "call-q2" }, 204);
+  void grokCancel.catch(() => undefined);
+  const grokCancelCard = await pendingCard(h, conversationId, (item) => (item.request as { requestId?: unknown }).requestId === 204);
+  await h.phoneAnswers(conversationId, grokCancelCard.id, { approve: false });
+  assert.deepEqual(await grokCancel, { outcome: "cancelled" });
+  assert.ok(!cancelled.includes("run-204"), "Grok decides itself what its cancelled question means");
+
+  // Claude Code: AskUserQuestion through its permission prompt, answered
+  // into its own input, the turn goes on with it.
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const actor = toolPermissionActor(desk, conversation, "run-205");
+  const claudeAnswer = h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_q1" });
+  const claudeCard = await pendingCard(h, conversationId, (item) => (item.request as { toolName?: unknown }).toolName === "AskUserQuestion");
+  assert.deepEqual(controlCardFromHubCard((await h.card(claudeCard.id))!)!.questions?.map((question) => question.question), ["Which color do you prefer?"]);
+  await h.phoneAnswers(conversationId, claudeCard.id, { approve: true, questionAnswers: { q1: { selected: ["Red"], note: "darker" } } });
+  assert.deepEqual(await claudeAnswer, {
+    behavior: "allow",
+    updatedInput: { ...CLAUDE_INPUT, answers: { "Which color do you prefer?": "Red" }, annotations: { "Which color do you prefer?": { notes: "darker" } } }
+  });
+  const claudeAnswered = (await until(() => approvalOf(h.desktopStorage, conversationId, claudeCard.id), (item) => item?.status === "approved"))!;
+  assert.deepEqual(claudeAnswered.questionAnswers, { q1: { selected: ["Red"], note: "darker" } });
+  const messages = (await h.desktopStorage.getConversation(conversationId))!.messages.map((message) => message.content);
+  assert.ok(messages.includes("@taylor asks: Which color do you prefer?"), "the question is said in the chat");
+  assert.ok(messages.includes("Answered @taylor: Color: Red (note: darker)."), "and its answer");
+});
+
+test("Claude Code's AskUserQuestion: Cancel is its Esc, a wrong answer is refused, a rule never answers it, the same call asked again gets her answer", async (t) => {
+  const conversationId = "cards-claude-questions";
+  const h = await linkedDesktop(t, chat(conversationId));
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  // A rule "for this chat" for the tool does not answer a question.
+  conversation.metadata = { ...conversation.metadata, appToolApprovalPolicies: [{ id: "p1", participantId: desk.id, roleConfigId: desk.roleConfigId,
+    toolName: "app_tool_permission", capability: "permissions.request", targetToolName: "AskUserQuestion", scope: "chat", createdAt: at, updatedAt: at }] };
+  await (chatParts(h.desktopChat).store as unknown as { saveConversation(c: unknown): Promise<void> }).saveConversation(conversation);
+
+  const actor = toolPermissionActor(desk, conversation, "run-301");
+  const cancelled = h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_c1" });
+  const card = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_c1");
+  // An answer that is not one of its options: refused, asked again.
+  await h.phoneAnswers(conversationId, card.id, { approve: true, questionAnswers: { q1: { selected: ["Green"] } } });
+  const again = await until(() => h.card(card.id), (item) => item?.state === "pending" && Boolean((item.card as { refusals?: unknown[] }).refusals?.length));
+  assert.match(JSON.stringify((again!.card as { refusals?: unknown[] }).refusals), /has no such option/);
+  await h.phoneAnswers(conversationId, card.id, { approve: false });
+  assert.deepEqual(await cancelled, {
+    behavior: "deny",
+    message: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
+  });
+  assert.equal((await approvalOf(h.desktopStorage, conversationId, card.id))?.status, "denied");
+
+  // Answered, then the same call asked again (the CLI's retry): her answer.
+  const first = h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_c2" });
+  const second = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_c2");
+  await h.phoneAnswers(conversationId, second.id, { approve: true, questionAnswers: { q1: { selected: ["Blue"] } } });
+  const answered = await first;
+  assert.deepEqual((answered.updatedInput as { answers?: unknown }).answers, { "Which color do you prefer?": "Blue" });
+  await until(() => approvalOf(h.desktopStorage, conversationId, second.id), (item) => item?.status === "approved");
+  assert.deepEqual(await h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_c2" }), answered);
+
+  // Questions it cannot have asked are refused back to it.
+  const broken = await h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: { questions: [] }, tool_use_id: "toolu_c3" });
+  assert.deepEqual(broken, { behavior: "deny", message: "The question tool asked no question." });
+});
+
+test("the main session answers a member's question card with answers to its questions, or cancels it; a wrong answer is said with the questions", async (t) => {
+  const main: ChatParticipant = {
+    id: "66666666-6666-4666-8666-666666666666", handle: "main", roleConfigId: "main-session", kind: "claude-code",
+    permissions: normalizeChatAgentPermissions(defaultChatAgentPermissions())
+  };
+  const conversationId = "cards-main-questions";
+  const h = await linkedDesktop(t, chat(conversationId, { participants: [main, desk], mainSessionParticipantId: main.id } as never));
+  const mainActor = { conversationId, participantId: main.id, roleConfigId: main.roleConfigId, roleConfigVersion: 0, capabilities: ["participants.control"] } as never;
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const actor = toolPermissionActor(desk, conversation, "run-401");
+
+  const call = h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_m1" });
+  const card = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_m1");
+  const noAnswers = await h.desktopChat.memberControlFromTool("answer", mainActor, { approvalId: card.id, choice: "answer" });
+  assert.equal(noAnswers.status, "invalid_request");
+  assert.match(String(noAnswers.error), /q1 = "Which color do you prefer\?" options "Blue", "Red" \(one answer, own words\)/, "the questions are listed");
+  const wrong = await h.desktopChat.memberControlFromTool("answer", mainActor, { approvalId: card.id, choice: "answer", answers: { q1: { selected: ["Teal"] } } });
+  assert.match(String(wrong.error), /has no such option/);
+  const withAnswersOnCancel = await h.desktopChat.memberControlFromTool("answer", mainActor, { approvalId: card.id, choice: "cancel", answers: { q1: { selected: ["Blue"] } } });
+  assert.match(String(withAnswersOnCancel.error), /takes no answers/);
+  const answered = await h.desktopChat.memberControlFromTool("answer", mainActor, { approvalId: card.id, choice: "answer", answers: { q1: { selected: ["Blue"] } } });
+  assert.equal(answered.ok, true, JSON.stringify(answered));
+  assert.deepEqual((await call).updatedInput, { ...CLAUDE_INPUT, answers: { "Which color do you prefer?": "Blue" } });
+  const approval = await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => item?.status === "approved");
+  assert.deepEqual(approval?.answeredBy, { participantId: main.id, handle: "main" }, "the card says the main session answered it");
+
+  const second = h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_m2" });
+  const secondCard = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_m2");
+  await h.desktopChat.memberControlFromTool("answer", mainActor, { approvalId: secondCard.id, choice: "cancel" });
+  assert.equal((await second).behavior, "deny");
+});

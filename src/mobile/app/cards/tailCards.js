@@ -74,7 +74,8 @@ export function controlCardSignature(card) {
     isCardLocked(card.id) || controlCardAnswering.has(card.id), controlCardErrors.get(card.id) || "",
     cardSentText(card.id), cardOutcome(card.id) || "", card.signInUrl || "",
     card.meter || null, card.keeps || null, card.chatScopeLabel || "", card.primaryOptionId || "",
-    card.plan ? [card.plan.text.length, card.plan.isPlan, card.plan.feedbackOptionId] : 0]);
+    card.plan ? [card.plan.text.length, card.plan.isPlan, card.plan.feedbackOptionId] : 0,
+    Array.isArray(card.questions) ? card.questions : 0]);
 }
 
 // A card's "for the rest of the chat" box, by card, outside the card: the

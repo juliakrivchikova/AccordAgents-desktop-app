@@ -1,4 +1,6 @@
-import type { ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatApprovalAnsweredBy, ChatClaudePlanDecision } from "./cards";
+import type {
+  ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatApprovalAnsweredBy, ChatClaudePlanDecision, ChatUserQuestionAnswers
+} from "./cards";
 import type { CloudRunRemoteExecutionMode } from "./cloudRuns";
 import type { ChatAgentMode, ChatAgentPermissions, ChatParticipantInput, ChatReasoningEffort } from "./members";
 import type { ChatImageAttachment, ChatImageInput } from "./messages";
@@ -223,6 +225,9 @@ export interface RespondToChatAppToolApprovalRequest {
   codexDecisionId?: string;
   /** Claude Code's plan approval: the row she picked and her words. */
   planDecision?: ChatClaudePlanDecision;
+  /** A question card: her answers, by question id (unchecked here; the
+   *  card's owner checks them against its questions). */
+  questionAnswers?: ChatUserQuestionAnswers;
   /** The chat's main session answers, not the User (app_chat_answer_approval). */
   answeredBy?: ChatApprovalAnsweredBy;
 }

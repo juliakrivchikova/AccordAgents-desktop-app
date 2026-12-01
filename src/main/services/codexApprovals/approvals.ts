@@ -1,7 +1,10 @@
 import type { ChatCodexApprovalMethod, ChatCodexApprovalOption } from "../../../shared/types";
 import {
-  ANTIGRAVITY_PERMISSION_APPROVAL_METHOD, GROK_PERMISSION_APPROVAL_METHOD, GROK_PLAN_APPROVAL_METHOD, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod
+  ANTIGRAVITY_PERMISSION_APPROVAL_METHOD, CODEX_USER_INPUT_METHOD, GROK_PERMISSION_APPROVAL_METHOD, GROK_PLAN_APPROVAL_METHOD, GROK_USER_QUESTION_METHOD,
+  isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod
 } from "../../../shared/codexApproval";
+import { CODEX_USER_INPUT_UNANSWERED, GROK_ASK_USER_QUESTION_CANCELLED } from "../../../shared/userQuestions";
+import { prepareCodexUserInputQuestion, prepareGrokUserQuestion } from "./userQuestions";
 import { prepareGrokPermissionApproval, prepareGrokPlanApproval } from "./grok";
 import { prepareAntigravityPermissionApproval } from "./antigravity";
 import { MAX_DISPLAY_PATH, MAX_DISPLAY_TEXT } from "./constants";
@@ -24,13 +27,17 @@ export function isCodexApprovalMethod(method: string): method is ChatCodexApprov
     method === "item/fileChange/requestApproval" ||
     method === "item/permissions/requestApproval" ||
     method === "applyPatchApproval" ||
-    method === "execCommandApproval";
+    method === "execCommandApproval" ||
+    method === CODEX_USER_INPUT_METHOD;
 }
 
 export function codexApprovalCancellationResult(method: ChatCodexApprovalMethod): unknown {
   // Grok and Antigravity: the prompt withdrawn (ACP's cancelled outcome), Grok's plan sent back.
   if (method === GROK_PERMISSION_APPROVAL_METHOD || method === ANTIGRAVITY_PERMISSION_APPROVAL_METHOD) return { outcome: { outcome: "cancelled" } };
   if (method === GROK_PLAN_APPROVAL_METHOD) return { outcome: "request_changes" };
+  // A question nobody answered: Codex hears no answers, Grok its cancelled outcome.
+  if (method === CODEX_USER_INPUT_METHOD) return CODEX_USER_INPUT_UNANSWERED;
+  if (method === GROK_USER_QUESTION_METHOD) return GROK_ASK_USER_QUESTION_CANCELLED;
   if (isCodexGuardianDeniedApprovalMethod(method) || isCodexGuardianTimedOutApprovalMethod(method)) {
     return { decision: "keepDenied" };
   }
@@ -58,6 +65,12 @@ export function prepareCodexApproval(input: Pick<CodexInboundServerRequest, "id"
   }
   if (input.method === ANTIGRAVITY_PERMISSION_APPROVAL_METHOD) {
     return prepareAntigravityPermissionApproval(input.id, input.params);
+  }
+  if (input.method === GROK_USER_QUESTION_METHOD) {
+    return prepareGrokUserQuestion(input.id, input.params);
+  }
+  if (input.method === CODEX_USER_INPUT_METHOD) {
+    return prepareCodexUserInputQuestion(input.id, input.params);
   }
   if (!isCodexApprovalMethod(input.method)) {
     throw new Error(`Unsupported Codex approval method: ${input.method}`);

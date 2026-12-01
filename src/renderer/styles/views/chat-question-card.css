@@ -1,0 +1,48 @@
+/* A member's CLI asking with its own question tool (chat-user-question-card.tsx):
+   laid out as a permission card is, each question with the choice card's rows,
+   one Cancel and one Submit at the foot. */
+
+.chat-question-card .chat-question {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-question-card .chat-question + .chat-question {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--app-border);
+}
+
+.chat-question-card .chat-question-header {
+  color: var(--app-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.chat-question-card .chat-question-text {
+  color: var(--app-text);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.chat-question-card .chat-question-field {
+  min-height: 32px;
+  font-size: 13px;
+}
+
+.chat-question-card .chat-question-secret {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--app-text);
+}
+
+.chat-question-card .chat-question-actions {
+  margin-top: 4px;
+}

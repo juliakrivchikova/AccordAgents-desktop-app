@@ -614,6 +614,7 @@ export class ApprovalDecisions {
       ...(request.codexDecisionId ? { codexDecisionId: request.codexDecisionId } : {}),
       ...(request.draftOverride ? { draftOverride: request.draftOverride } : {}),
       ...(planDecision ? { planDecision: { optionId: planDecision.optionId, ...(planDecision.feedback ? { feedback: planDecision.feedback } : {}) } } : {}),
+      ...(request.questionAnswers ? { questionAnswers: request.questionAnswers } : {}),
       ...(request.answeredBy ? { answeredBy: request.answeredBy } : {})
     };
     await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId: approval.id, answer: answer as unknown as Record<string, unknown>,

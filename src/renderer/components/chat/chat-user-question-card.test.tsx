@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { act, create, type ReactTestInstance } from "react-test-renderer";
+
+import type { ChatAppToolApproval, ChatParticipant, ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../shared/types";
+import { ChatAppToolApprovalCard } from "./chat-app-tool-approval-card";
+
+const participants = [{ id: "p-drew", handle: "drew", roleConfigId: "software-engineer", kind: "claude-code" }] as unknown as ChatParticipant[];
+const textOf = (node: ReactTestInstance | string): string => typeof node === "string" ? node : node.children.map(textOf).join("");
+
+const QUESTIONS: ChatUserQuestionSet = {
+  questions: [
+    { id: "q1", header: "Color", question: "Which color do you prefer?", options: [{ label: "Blue", description: "Calm" }, { label: "Red" }], multiSelect: false, allowsOther: true },
+    { id: "q2", header: "Fruits", question: "Which fruits do you like?", options: [{ label: "Apple" }, { label: "Banana" }], multiSelect: true, allowsOther: true },
+    { id: "token", header: "Token", question: "Paste the API token", options: [], multiSelect: false, allowsOther: true, secret: true }
+  ]
+};
+
+function questionCard(patch: Partial<ChatAppToolApproval> = {}): ChatAppToolApproval {
+  return {
+    id: "question-1", conversationId: "chat-1", requesterParticipantId: "p-drew", requesterHandle: "drew", requesterRoleConfigId: "software-engineer",
+    toolName: "app_tool_permission", capability: "permissions.request", status: "pending", summary: "Which color do you prefer? (+2 more)",
+    request: { kind: "toolPermission", agentMode: "default", toolName: "AskUserQuestion", userQuestion: QUESTIONS },
+    createdAt: "2026-12-01T09:00:00.000Z", updatedAt: "2026-12-01T09:00:00.000Z", ...patch
+  } as ChatAppToolApproval;
+}
+
+function render(approval: ChatAppToolApproval) {
+  const answers: Array<{ approve: boolean; questionAnswers?: ChatUserQuestionAnswers }> = [];
+  let renderer!: ReturnType<typeof create>;
+  act(() => {
+    renderer = create(
+      <ChatAppToolApprovalCard approval={approval} participants={participants} savedParticipants={[]} roles={[]} submitting={false}
+        onRespond={async (_id, approve, _scope, _draft, _codex, _plan, questionAnswers) => { answers.push({ approve, questionAnswers }); }} />
+    );
+  });
+  const root = renderer.root;
+  const block = (id: string) => root.find((node) => node.props["data-question-id"] === id);
+  const input = (id: string, label: string) => block(id).findAll((node) => node.type === "input" && node.props.type !== "password")
+    .find((node) => textOf(node.parent!).includes(label))!;
+  const field = (id: string, name: string) => block(id).find((node) => (node.type === "textarea" || node.type === "input") && node.props["aria-label"] === name);
+  const type = (id: string, name: string, value: string) => act(() => { field(id, name).props.onChange({ target: { value } }); });
+  const pick = (id: string, label: string) => act(() => { input(id, label).props.onChange(); });
+  const submitButton = () => root.find((node) => node.type === "button" && /chat-approval-submit/.test(String(node.props.className)));
+  const submit = () => act(() => { submitButton().props.onClick(); });
+  const cancel = () => act(() => { root.find((node) => node.type === "button" && node.props.className === "chat-choice-cancel").props.onClick(); });
+  return { root, answers, pick, type, field, submit, cancel, submitButton, text: () => textOf(root), unmount: () => renderer.unmount() };
+}
+
+test("a CLI's questions are one card: every question with its options, own words where it takes them, one Submit and one Cancel", () => {
+  const card = render(questionCard());
+  const text = card.text();
+  for (const words of ["Question", "Color", "Which color do you prefer?", "Calm", "Fruits", "Which fruits do you like?", "Token", "Paste the API token", "Write your own answer"]) {
+    assert.ok(text.includes(words), words);
+  }
+  assert.deepEqual(card.root.findAll((node) => node.type === "input" && node.props.name === "question-1:q1").map((node) => node.props.type), ["radio", "radio", "radio"]);
+  assert.deepEqual(card.root.findAll((node) => node.type === "input" && node.props.name === "question-1:q2").map((node) => node.props.type), ["checkbox", "checkbox", "checkbox"]);
+  assert.equal(card.field("token", "Your answer").props.type, "password", "a secret is hidden as she types");
+  assert.equal(card.submitButton().props.disabled, true, "nothing answered yet");
+
+  card.pick("q1", "Blue");
+  card.type("q1", "Add a note", "navy if possible");
+  card.pick("q2", "Apple");
+  card.pick("q2", "Banana");
+  card.pick("q2", "Write your own answer");
+  card.type("q2", "Your answer", "Mango");
+  card.type("token", "Your answer", "sk-1");
+  assert.equal(card.submitButton().props.disabled, false);
+  card.submit();
+  assert.deepEqual(card.answers, [{ approve: true, questionAnswers: {
+    q1: { selected: ["Blue"], note: "navy if possible" },
+    q2: { selected: ["Apple", "Banana"], other: "Mango" },
+    token: { selected: [], other: "sk-1" }
+  } }]);
+  card.unmount();
+
+  // One answer for a single-choice question: her own words replace the pick.
+  const single = render(questionCard());
+  single.pick("q1", "Red");
+  single.pick("q1", "Write your own answer");
+  single.type("q1", "Your answer", "Green");
+  single.submit();
+  assert.deepEqual(single.answers[0]!.questionAnswers, { q1: { selected: [], other: "Green" } }, "a question she did not answer is left out");
+  single.cancel();
+  assert.deepEqual(single.answers[1], { approve: false, questionAnswers: undefined }, "Cancel answers nothing");
+  single.unmount();
+});
+
+test("an answered question card folds to one line: what she answered, a secret hidden; a closed one says it was not answered", () => {
+  const answered = render(questionCard({ status: "approved", questionAnswers: { q1: { selected: ["Blue"] }, token: { selected: [], hidden: true } } }));
+  assert.match(answered.text(), /Answered/);
+  assert.doesNotMatch(answered.text(), /Submit/);
+  answered.unmount();
+  const closed = render(questionCard({ status: "expired", error: "Claude Code stopped waiting for this answer before it was given." }));
+  assert.match(closed.text(), /Not answered/);
+  closed.unmount();
+  const cancelled = render(questionCard({ status: "denied" }));
+  assert.match(cancelled.text(), /Cancelled/);
+  cancelled.unmount();
+  // Codex's Cancel is its own cancelled outcome; a turn that stopped closes it with why.
+  const codexCancel = render(questionCard({ status: "cancelled" }));
+  assert.match(codexCancel.text(), /Cancelled/);
+  codexCancel.unmount();
+  const stopped = render(questionCard({ status: "denied", error: "Tool permission request was cancelled because the chat run stopped." }));
+  assert.match(stopped.text(), /Not answered/);
+  stopped.unmount();
+});

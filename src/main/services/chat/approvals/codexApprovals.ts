@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type {
-  ChatAppToolApproval, ChatCodexApprovalOption, ChatMessage, ChatParticipant, ChatParticipantSession, Conversation,
+  ChatAppToolApproval, ChatCodexApprovalOption, ChatMessage, ChatParticipant, ChatParticipantSession, ChatUserQuestionAnswers, Conversation,
   RespondToChatAppToolApprovalRequest
 } from "../../../../shared/types";
+import { chatUserQuestionSet, keptUserQuestionAnswers, normalizeUserQuestionAnswers } from "../../../../shared/userQuestions";
 import {
   CODEX_APPROVAL_TOOL_NAME, codexApprovalCancellationResult, prepareCodexApproval, type CodexServerRequestDelivery
 } from "../../codexApprovals";
-import { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, isCodexGuardianTimedOutApprovalMethod } from "../../../../shared/codexApproval";
+import { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, CODEX_USER_INPUT_METHOD, isCodexGuardianTimedOutApprovalMethod } from "../../../../shared/codexApproval";
 import type { CliAgentCodexServerRequest } from "../../cliAgents";
 import { sanitizeWarningText } from "../../../../shared/warnings";
 import {
@@ -31,12 +32,22 @@ interface CodexApprovalResolver {
   conversationId: string;
   runId: string;
   responseByOptionId: ReadonlyMap<string, unknown>;
+  /** A question card: the CLI's response for her answers. */
+  responseForAnswers?: (answers: ChatUserQuestionAnswers) => unknown;
   responseDelivered: Promise<CodexServerRequestDelivery>;
   submitted: boolean;
   timer?: NodeJS.Timeout;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
   cleanup: () => void;
+}
+
+/** A question card's answers: hers, checked against its questions, or none
+ *  for a Cancel. An answer without them (an older phone app's) is refused. */
+function questionCardAnswers(question: NonNullable<ReturnType<typeof chatUserQuestionSet>>, request: RespondToChatAppToolApprovalRequest): ChatUserQuestionAnswers | undefined {
+  if (!request.approve) return undefined;
+  if (!request.questionAnswers) throw new Error("Update the phone app to answer this question.");
+  return normalizeUserQuestionAnswers(question, request.questionAnswers);
 }
 
 /** Codex's own approval prompts and its Guardian's decisions. */
@@ -48,7 +59,7 @@ export class CodexApprovals {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "chatHistory" | "participantRequests" | "pendingReplies" | "store" | "turnQueue"
+      | "activeRuns" | "chatHistory" | "participantRequests" | "pendingReplies" | "runCancel" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
@@ -141,6 +152,7 @@ export class CodexApprovals {
       conversationId: conversation.id,
       runId,
       responseByOptionId: prepared.responseByOptionId,
+      ...(prepared.responseForAnswers ? { responseForAnswers: prepared.responseForAnswers } : {}),
       responseDelivered: request.responseDelivered,
       submitted: false,
       resolve: resolveDecision,
@@ -225,7 +237,9 @@ export class CodexApprovals {
       if (resolver.submitted) {
         throw new Error("Codex approval request has already been answered.");
       }
-      const decisionId = request.codexDecisionId?.trim();
+      const question = chatUserQuestionSet(approval.request);
+      const answers = question ? questionCardAnswers(question, request) : undefined;
+      const decisionId = question ? (answers ? "submit" : "cancel") : request.codexDecisionId?.trim();
       const cancelGuardian = decisionId === CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID &&
         !request.approve &&
         isGuardianDeniedApproval(approval);
@@ -234,9 +248,11 @@ export class CodexApprovals {
         : approval.request.options.find((item) => item.id === decisionId);
       const response = cancelGuardian
         ? codexApprovalCancellationResult(approval.request.method)
-        : decisionId
-          ? resolver.responseByOptionId.get(decisionId)
-          : undefined;
+        : answers
+          ? resolver.responseForAnswers?.(answers)
+          : decisionId
+            ? resolver.responseByOptionId.get(decisionId)
+            : undefined;
       if (!option || response === undefined) {
         throw new Error("Select one of the decisions offered by this Codex approval request.");
       }
@@ -258,13 +274,23 @@ export class CodexApprovals {
         resolver.timer = undefined;
       }
       const now = new Date().toISOString();
-      const completed: ChatAppToolApproval = { ...approval, status, ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}), updatedAt: now };
+      const completed: ChatAppToolApproval = {
+        ...approval,
+        status,
+        ...(question && answers ? { questionAnswers: keptUserQuestionAnswers(question, answers) } : {}),
+        ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}),
+        updatedAt: now
+      };
       upsertAppToolApproval(conversation, completed);
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
       return { approval: completed, option, response, resolver, method: approval.request.method };
     });
     selected.resolver.resolve(selected.response);
+    // Codex's Esc on its question interrupts the turn: Cancel does too.
+    if (selected.method === CODEX_USER_INPUT_METHOD && selected.option.outcome === "cancel") {
+      void selected.resolver.responseDelivered.catch(() => undefined).finally(() => this.chat.runCancel.cancelRun(selected.resolver.runId));
+    }
     void this.finishCodexApprovalDecision(
       conversation.id,
       selected.approval,

@@ -193,7 +193,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     capability: "participants.control",
     desktop: {
       "title": "Answer a Member's Approval Card",
-      "description": "Answer an approval card a member's CLI is waiting on (it asks to run a command, edit files, use a tool or approve its plan) with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one. Only cards a member's CLI raised, not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
+      "description": "Answer an approval card a member's CLI is waiting on (it asks to run a command, edit files, use a tool, approve its plan, or asks User questions with its own question tool) with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one. Only cards a member's CLI raised, not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -209,6 +209,20 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           "feedback": {
             "type": "string",
             "description": "Optional: what to do instead, only for a choice that takes words (takesFeedback, such as Claude Code's \"No, keep planning\")."
+          },
+          "answers": {
+            "type": "object",
+            "description": "Only for a question card's \"answer\" choice (takesAnswers): the answer to each question you answer, by its id (the questions are listed with the card): { \"<question id>\": { \"selected\": [option labels, exactly as listed], \"other\": \"own words, where the question takes them\", \"note\": \"optional\" } }. A question that takes one answer takes one option or own words.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "selected": { "type": "array", "items": { "type": "string" } },
+                "other": { "type": "string" },
+                "note": { "type": "string" }
+              },
+              "required": ["selected"]
+            }
           }
         },
         "required": ["approvalId", "choice"]

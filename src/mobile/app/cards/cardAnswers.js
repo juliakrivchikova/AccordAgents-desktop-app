@@ -19,6 +19,14 @@ import { MARK_REFUSED } from "../sync/connectionStatus.js";
  *  with the decision the CLI takes back; a choice says what was picked or
  *  written, or that it was cancelled. */
 function answerForCard(card, answer) {
+  if (card.kind === "permission" && Array.isArray(card.questions)) {
+    // A member's CLI's own questions: her answers by question id, or Cancel.
+    return {
+      cardId: card.id,
+      cardKind: "permission",
+      answer: answer.cancel ? { approve: false } : { approve: true, questionAnswers: answer.questionAnswers }
+    };
+  }
   if (card.kind === "permission" && card.plan) {
     // Claude Code's plan approval: the row picked, by the CLI's own value,
     // and her words for "No, keep planning" (claudePlanApproval.ts).
@@ -188,6 +196,7 @@ function foldDrawnCard(card) {
 /** How an answer given on this phone reads once its card is folded away. */
 function answerOutcomeText(card, answer) {
   if (answer && answer.cancel) return "Cancelled";
+  if (answer && answer.questionAnswers) return "Answered";
   if (answer && typeof answer.customAnswer === "string") return answer.customAnswer;
   const options = Array.isArray(card.options) ? card.options : [];
   const option = options.find(function (item) { return answer && item.id === answer.optionId; });

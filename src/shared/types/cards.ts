@@ -113,7 +113,57 @@ export interface ChatToolPermissionRequest {
   /** Claude Code's ExitPlanMode: its own plan approval ("Ready to code?",
    *  src/shared/claudePlanApproval.ts) instead of a tool permission card. */
   planApproval?: ChatClaudePlanApproval;
+  /** Claude Code's AskUserQuestion: its questions, as a question card
+   *  (src/shared/userQuestions.ts) instead of a tool permission card. */
+  userQuestion?: ChatUserQuestionSet;
 }
+
+/** One option of a question a member's CLI asks. */
+export interface ChatUserQuestionOption {
+  label: string;
+  description?: string;
+}
+
+/** One question a member's CLI asks the User with its own question tool
+ *  (Claude Code's AskUserQuestion, Codex's request_user_input, Grok's
+ *  ask_user_question; src/shared/userQuestions.ts). */
+export interface ChatUserQuestion {
+  /** The CLI's id for the question (Codex's), else its text. */
+  id: string;
+  /** The short chip above it (Claude Code, Codex). */
+  header?: string;
+  question: string;
+  /** None: she answers in her own words only. */
+  options: ChatUserQuestionOption[];
+  multiSelect: boolean;
+  /** She may type her own answer instead of (or, with several, beside) the
+   *  options, as the CLI offers it. */
+  allowsOther: boolean;
+  /** Codex's secret question: her words are hidden as she types and never
+   *  kept on the card. */
+  secret?: boolean;
+}
+
+/** What a question card asks: one or more questions, answered together. */
+export interface ChatUserQuestionSet {
+  /** Claude Code's optional heading above the questions. */
+  title?: string;
+  questions: ChatUserQuestion[];
+}
+
+/** Her answer to one question: the options she picked, in the card's
+ *  order, her own words, and a note. An unanswered question has none. */
+export interface ChatUserQuestionAnswer {
+  selected: string[];
+  other?: string;
+  note?: string;
+  /** A secret question answered in her own words: the words reached the
+   *  member and are not kept. */
+  hidden?: boolean;
+}
+
+/** Her answers to a question card, by question id. */
+export type ChatUserQuestionAnswers = Record<string, ChatUserQuestionAnswer>;
 
 /** What Claude Code's plan approval shows and offers. Only a pending card
  *  holds the plan: it is dropped once the User answered. */
@@ -261,6 +311,9 @@ export interface ChatAppToolApproval {
   cardRefusals?: ChatCardRefusal[];
   /** Claude Code's plan approval, answered: the row she picked. */
   planDecision?: ChatClaudePlanDecision;
+  /** A question card, answered: her answers (a secret question's words
+   *  are never kept). */
+  questionAnswers?: ChatUserQuestionAnswers;
   /** Answered by the chat's main session rather than the User
    *  (app_chat_answer_approval), or declined for a request of its delivered
    *  now: the card says who answered it. */
