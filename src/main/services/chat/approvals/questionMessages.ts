@@ -15,6 +15,7 @@ import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
 import type { ParticipantRunResult } from "../../providers";
+import { toolPermissionDecisionForApproval } from "./toolPermissionRules";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -128,6 +129,7 @@ export class QuestionMessages {
     if (!conversation || conversation.kind !== "chat") return conversation;
     const runId = randomUUID();
     let toCall = false;
+    let settledCard: ChatAppToolApproval | undefined;
     const started = await this.chat.activeRuns.withChatRunLock(conversation.id, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === request.approvalId);
       const set = approval ? chatUserQuestionSet(approval.request) : undefined;
@@ -162,45 +164,88 @@ export class QuestionMessages {
         updatedAt: now
       };
       upsertAppToolApproval(conversation, decided);
+      settledCard = decided;
       conversation.messages.push(createChatMessage("system", answers
         ? `${byPrefix}Answered @${approval.requesterHandle}: ${userQuestionAnswersSummary(set, decided.questionAnswers)}.`
         : request.declinedByMessageId ? `Declined @${approval.requesterHandle}'s question: User wrote to it instead.` : `${byPrefix}Declined @${approval.requesterHandle}'s question.`,
       undefined, { threadId: "system" }));
-      let answer: ChatMessage | undefined;
-      if (answers && requester) {
-        // In the thread it asked in, as a choice's answer is: hidden there,
-        // the card shows what she answered.
-        const trigger = conversation.messages.find((message) => message.id === approval.resumeContext?.triggerMessageId);
-        answer = createChatMessage("user", userQuestionAnswerMessage(set, keptUserQuestionAnswers(set, answers), by?.handle), undefined, {
-          threadId: trigger?.metadata?.threadId ?? trigger?.id ?? "main",
-          ...(trigger ? { parentMessageId: trigger.id, sourceMessageId: trigger.id } : {}),
-          ...(trigger?.metadata?.chatThreadRootId ? { chatThreadRootId: trigger.metadata.chatThreadRootId } : {}),
-          hiddenFromTimeline: true
-        });
-        conversation.messages.push(answer);
-        this.chat.promptSuggestions.suggestions.userMessageSent(conversation.id);
-        this.chat.activeRuns.rememberActiveChatRun(conversation.id, runId);
-        this.chat.members.claimMembersForRun(conversation.id, runId, [requester.id]);
-        conversation.metadata = this.chat.activeRuns.metadataWithLiveRunState(conversation.id, { ...conversation.metadata, runId }, undefined, runId);
-      }
+      const answer = answers && requester ? this.answerMessage(conversation, decided, set, requester, runId) : undefined;
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
       return answer && requester ? { requester, answer } : undefined;
     }));
     if (toCall) return this.chat.approvalDecisions.respondToAppToolApproval(request, progress, execution);
-    if (started) {
-      const warnings: string[] = [];
-      void this.chat.choiceAnswers.runChoiceResponseFlow(conversation, started.requester, started.answer, runId, undefined, progress, warnings)
-        .catch((error) => {
-          void this.deps.debugLogs.write("chat.question-message.turn-error", {
-            conversationId: conversation.id, runId, message: error instanceof Error ? error.message : String(error)
-          });
-        })
-        .finally(async () => {
-          if (warnings.length > 0) await this.chat.store.appendConversationWarnings(conversation, warnings);
-        });
+    // A call that asked it again after it was settled here hears so (her
+    // answer comes as its next message), and never waits on it.
+    if (settledCard?.toolName === APP_TOOL_PERMISSION_TOOL) {
+      const told = toolPermissionDecisionForApproval(settledCard);
+      if (told) this.chat.toolPermissions.resolveToolPermissionApproval(settledCard.id, told);
     }
+    if (started) this.runAnswerTurn(conversation, started.requester, started.answer, runId, progress);
     return conversation;
+  }
+
+  /**
+   * Her answer recorded for a call that ended before it got it (its turn
+   * stopped, its time ran out or its CLI dropped it at that moment): it goes
+   * to the member as a message, as to a question no call waits on.
+   */
+  async forwardAnswer(conversationId: string, approvalId: string, progress?: ProgressCallback): Promise<void> {
+    const conversation = await this.deps.storage.getConversation(conversationId);
+    if (!conversation || conversation.kind !== "chat") return;
+    const runId = randomUUID();
+    const started = await this.chat.activeRuns.withChatRunLock(conversation.id, () => this.chat.store.withChatMutation(conversation, async () => {
+      const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
+      const set = approval ? chatUserQuestionSet(approval.request) : undefined;
+      if (!approval || !set || approval.status !== "approved" || approval.questionDetachedAt || !approval.questionAnswers) return undefined;
+      const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
+      const now = new Date().toISOString();
+      upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: now, updatedAt: now });
+      const answer = requester && conversation.metadata.archived !== true
+        ? this.answerMessage(conversation, approval, set, requester, runId) : undefined;
+      conversation.updatedAt = now;
+      await this.chat.store.saveConversation(conversation);
+      void this.deps.debugLogs.write("chat.question-message.forwarded", { conversationId, approvalId, sent: Boolean(answer) });
+      return answer && requester ? { requester, answer } : undefined;
+    })).catch((error) => {
+      void this.deps.debugLogs.write("chat.question-message.forward-error", {
+        conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
+      });
+      return undefined;
+    });
+    if (started) this.runAnswerTurn(conversation, started.requester, started.answer, runId, progress);
+  }
+
+  /** Her answers as the member's next message, in the thread it asked in,
+   *  as a choice's answer is: hidden there, the card shows what she
+   *  answered. Its turn is claimed here; runAnswerTurn runs it. */
+  private answerMessage(conversation: Conversation, approval: ChatAppToolApproval, set: ChatUserQuestionSet, requester: ChatParticipant, runId: string): ChatMessage {
+    const trigger = conversation.messages.find((message) => message.id === approval.resumeContext?.triggerMessageId);
+    const answer = createChatMessage("user", userQuestionAnswerMessage(set, approval.questionAnswers ?? {}, approval.answeredBy?.handle), undefined, {
+      threadId: trigger?.metadata?.threadId ?? trigger?.id ?? "main",
+      ...(trigger ? { parentMessageId: trigger.id, sourceMessageId: trigger.id } : {}),
+      ...(trigger?.metadata?.chatThreadRootId ? { chatThreadRootId: trigger.metadata.chatThreadRootId } : {}),
+      hiddenFromTimeline: true
+    });
+    conversation.messages.push(answer);
+    this.chat.promptSuggestions.suggestions.userMessageSent(conversation.id);
+    this.chat.activeRuns.rememberActiveChatRun(conversation.id, runId);
+    this.chat.members.claimMembersForRun(conversation.id, runId, [requester.id]);
+    conversation.metadata = this.chat.activeRuns.metadataWithLiveRunState(conversation.id, { ...conversation.metadata, runId }, undefined, runId);
+    return answer;
+  }
+
+  private runAnswerTurn(conversation: Conversation, requester: ChatParticipant, answer: ChatMessage, runId: string, progress?: ProgressCallback): void {
+    const warnings: string[] = [];
+    void this.chat.choiceAnswers.runChoiceResponseFlow(conversation, requester, answer, runId, undefined, progress, warnings)
+      .catch((error) => {
+        void this.deps.debugLogs.write("chat.question-message.turn-error", {
+          conversationId: conversation.id, runId, message: error instanceof Error ? error.message : String(error)
+        });
+      })
+      .finally(async () => {
+        if (warnings.length > 0) await this.chat.store.appendConversationWarnings(conversation, warnings);
+      });
   }
 
   /** Whether a CLI's call waits on this question card now. */

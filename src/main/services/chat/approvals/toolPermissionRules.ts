@@ -196,7 +196,8 @@ export function toolPermissionDecisionForApproval(approval: ChatAppToolApproval)
   if (question && approval.questionDetachedAt && approval.status !== "pending") {
     return {
       approve: false, source: "user",
-      reason: approval.status === "approved" ? QUESTION_ANSWERED_AS_MESSAGE : approval.error === QUESTION_CLOSED_ON_ARCHIVE ? approval.error : CLAUDE_REJECT_STOP
+      reason: approval.status === "approved" ? QUESTION_ANSWERED_AS_MESSAGE
+        : approval.status === "expired" || approval.error === QUESTION_CLOSED_ON_ARCHIVE ? approval.error ?? CLAUDE_REJECT_STOP : CLAUDE_REJECT_STOP
     };
   }
   if (approval.status === "approved" || approval.status === "auto-applied") {

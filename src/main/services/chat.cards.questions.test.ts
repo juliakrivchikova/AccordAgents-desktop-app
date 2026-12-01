@@ -372,3 +372,55 @@ test("an answer routed as a message while its call waits on the question again g
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(h.turns.slice(before).filter((item) => item.participantId === desk.id).length, 0, "not also sent as a message");
 });
+
+test("an answer never waits nowhere: a call that waits when it goes as a message hears so, and one recorded for a call that ended goes as a message", async (t) => {
+  const conversationId = "cards-question-never-lost";
+  const h = await linkedDesktop(t, chat(conversationId, { participants: [desk, CODEX] } as never));
+  const parts = chatParts(h.desktopChat);
+  parts.codexApprovals.setCodexApprovalWaitMsForTests(10_000);
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const actor = toolPermissionActor(desk, conversation, "run-never-lost");
+  const sentAsMessage = async (before: number, participantId: string, answer: string) => {
+    const turn = await until(async () => h.turns.slice(before).find((item) => item.participantId === participantId), Boolean);
+    const message = (await h.desktopStorage.getConversation(conversationId))!.messages.find((item) => item.id === turn!.triggerId)!;
+    assert.match(message.content, new RegExp(`\\n  ${answer}`));
+  };
+
+  // Settled as a message while a call waits on it (it asked again at that
+  // moment): the call is told her answer comes as its next message.
+  const waiting = h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_n1" });
+  const first = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_n1");
+  let before = h.turns.length;
+  await parts.questionMessages.respond({ conversationId, approvalId: first.id, approve: true, questionAnswers: { q1: { selected: ["Blue"] } } } as never, undefined, undefined, false);
+  assert.deepEqual(await waiting, { behavior: "deny", message: "User answered this question after you stopped waiting on it: her answer comes as your next message." });
+  await sentAsMessage(before, desk.id, "Blue");
+
+  // Recorded for its call, which then ended before getting it: sent as a message.
+  const dropped = new AbortController();
+  const ended = h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_n2" }, dropped.signal);
+  const second = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_n2");
+  const store = parts.store as unknown as { withChatMutation(c: unknown, f: () => Promise<void>): Promise<void>; saveConversation(c: unknown): Promise<void> };
+  const current = (await h.desktopStorage.getConversation(conversationId))!;
+  await store.withChatMutation(current, async () => {
+    current.metadata = { ...current.metadata, pendingAppToolApprovals: (current.metadata.pendingAppToolApprovals as ChatAppToolApproval[])
+      .map((item) => item.id === second.id ? { ...item, status: "approved" as const, questionAnswers: { q1: { selected: ["Red"] } } } : item) };
+    await store.saveConversation(current);
+  });
+  before = h.turns.length;
+  dropped.abort();
+  assert.equal((await ended).behavior, "deny");
+  await sentAsMessage(before, desk.id, "Red");
+  assert.equal(typeof (await approvalOf(h.desktopStorage, conversationId, second.id))!.questionDetachedAt, "string");
+
+  // Codex: its answer could not be delivered (its turn stopped at that moment).
+  const lost = Promise.reject(new Error("connection closed"));
+  lost.catch(() => undefined);
+  const codexAsk = parts.codexApprovals.requestCodexApprovalFromCli((await h.desktopStorage.getConversation(conversationId))!, CODEX, session(CODEX), "run-codex-lost",
+    `${conversationId}-start`, { id: 601, method: "item/tool/requestUserInput", params: { ...CODEX_PARAMS, questions: [CODEX_PARAMS.questions[0]] },
+      signal: new AbortController().signal, responseDelivered: lost } as never);
+  void codexAsk.catch(() => undefined);
+  const codexCard = await pendingCard(h, conversationId, (item) => (item.request as { requestId?: unknown }).requestId === 601);
+  before = h.turns.length;
+  await h.phoneAnswers(conversationId, codexCard.id, { approve: true, questionAnswers: { db: { selected: ["Postgres"] } } });
+  await sentAsMessage(before, CODEX.id, "Postgres");
+});
