@@ -44,7 +44,8 @@ export interface ChatEnvironmentSaveRequest {
   deleteFile?: boolean;
   /** Where the name stood in Settings → Environment when it was asked. */
   state: EnvironmentNameState;
-  /** The name changes how programs start (PATH, NODE_OPTIONS, DYLD_*...). */
+  /** The name changes how programs start or which account or backend they
+   *  use (PATH, NODE_OPTIONS, DYLD_*, ANTHROPIC_*, AWS_*...). */
   changesHowProgramsStart: boolean;
   reason?: string;
 }
@@ -70,7 +71,7 @@ export function environmentSaveSummary(request: Pick<ChatEnvironmentSaveRequest,
       : request.state === "deleted" ? `Save ${request.name} to Settings → Environment again; it was deleted there`
         : `Save ${request.name} to Settings → Environment`;
   return request.changesHowProgramsStart
-    ? `${what}. ${request.name} changes how programs start, so it is asked first; the value is not shown`
+    ? `${what}. ${request.name} changes how programs start or which account they use, so it is asked first; the value is not shown`
     : `${what}; the value is not shown`;
 }
 
