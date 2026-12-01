@@ -1084,8 +1084,8 @@ name no main session.
   be (a new task removed, a changed one switched off, a switch put back as
   it was; a deletion stays) and the member's tool error says where the task
   stands. A task that needs keys (a new
-  one, or a change that names a key not saved yet) still waits on its card
-  for them; every mode that asks before a command (Manual, Accept edits, Ask
+  one, a change that names a key not saved yet, or switching on one whose
+  key is no longer saved) still waits on its card, where she enters them; every mode that asks before a command (Manual, Accept edits, Ask
   for approval, Default, Normal), Plan (Codex's too), Read Only and a member
   with a deny rule for commands (which the task would get around) ask.
   Turned off, every chat asks again, on every device. A member

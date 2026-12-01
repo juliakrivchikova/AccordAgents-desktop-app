@@ -17,6 +17,8 @@ export class Approvals {
    *  now; the approval stays pending. */
   async assertApprovable(request: ChatScriptChangeRequest): Promise<void> {
     const record = await this.scripts.scriptRecords.requireRecord(request.scriptId);
+    // Switched on, it runs with the keys it has now: every one saved first.
+    if (request.op === "enable") return this.assertKeysSaved(record.id, record.secretNames);
     if (request.op !== "create" && request.op !== "update") return;
     if (alreadyApplied(record, request)) return;
     if (!request.revisionId || record.pendingRevisionId !== request.revisionId) {
@@ -26,8 +28,12 @@ export class Approvals {
     if (!revision || revision.contentHash !== request.contentHash) {
       throw new Error("The proposed files are no longer what the card shows; ask the member to propose it again.");
     }
-    const saved = await this.deps.options.secrets.savedNames(record.id);
-    const missing = revision.secretNames.filter((name) => !saved.includes(name));
+    await this.assertKeysSaved(record.id, revision.secretNames);
+  }
+
+  private async assertKeysSaved(scriptId: string, secretNames: string[]): Promise<void> {
+    const saved = await this.deps.options.secrets.savedNames(scriptId);
+    const missing = secretNames.filter((name) => !saved.includes(name));
     if (missing.length > 0) {
       throw new Error(`Enter the ${missing.length === 1 ? "key" : "keys"} ${missing.join(", ")} on the desktop first.`);
     }

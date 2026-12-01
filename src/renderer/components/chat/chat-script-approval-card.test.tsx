@@ -17,7 +17,7 @@ const REQUEST = {
 } as unknown as ChatScriptChangeRequest;
 const APPROVAL = { id: "a1", status: "pending", requesterParticipantId: "p1", requesterHandle: "gera", createdAt: "2026-11-25T13:15:00.000Z" } as unknown as ChatAppToolApproval;
 
-async function rendered(setScriptSecret: (request: unknown) => Promise<{ savedSecretNames: string[] }>) {
+async function rendered(setScriptSecret: (request: unknown) => Promise<{ savedSecretNames: string[] }>, request: ChatScriptChangeRequest = REQUEST) {
   const answers: unknown[][] = [];
   (window as unknown as { consensus: unknown }).consensus = {
     listScripts: async () => [], onScriptsUpdated: () => () => undefined, setScriptSecret,
@@ -25,7 +25,7 @@ async function rendered(setScriptSecret: (request: unknown) => Promise<{ savedSe
   };
   let renderer: ReturnType<typeof create> | undefined;
   await act(async () => {
-    renderer = create(<ChatScriptApprovalCard approval={APPROVAL} request={REQUEST} participants={[]} submitting={false}
+    renderer = create(<ChatScriptApprovalCard approval={APPROVAL} request={request} participants={[]} submitting={false}
       onRespond={async (...args) => { answers.push(args); }} />);
   });
   const root = renderer!.root;
@@ -64,6 +64,27 @@ test("the key is saved as she approves, on the computer that runs the task, and 
   assert.match(textOf(refused.root), /The keychain is locked\./);
   await refused.press("Decline");
   assert.deepEqual(refused.answers, [["a1", false]]);
+});
+
+test("switching on a task asks for its missing key on the card and saves it as she approves; switching off and deleting ask for none", async () => {
+  const switchOn = { ...REQUEST, op: "enable", revisionId: undefined, fileCount: 0, totalBytes: 0 } as unknown as ChatScriptChangeRequest;
+  const saved: unknown[] = [];
+  const card = await rendered(async (request) => { saved.push(request); return { savedSecretNames: ["SLACK_TOKEN"] }; }, switchOn);
+  assert.equal(textOf(card.root.findByProps({ className: "chat-script-approval-content" })), "My PRs auto-reviewEvery minute on this MacSLACK_TOKENDetails");
+  assert.equal(card.button("Switch on").props.disabled, true, "no key yet");
+  await act(async () => { card.root.find((node) => node.type === "input").props.onChange({ target: { value: "xoxp-2" } }); });
+  await card.press("Switch on");
+  assert.deepEqual(saved, [{ scriptId: "s1", name: "SLACK_TOKEN", value: "xoxp-2" }]);
+  assert.deepEqual(card.answers, [["a1", true, "once"]]);
+  await card.press("Details");
+  const details = textOf(card.root.findByProps({ className: "chat-script-approval-details" }));
+  assert.ok(details.includes("agents never see them"), "where its keys are kept");
+  assert.ok(!details.includes("full permissions"), "nothing is installed");
+
+  for (const op of ["disable", "delete"]) {
+    const other = await rendered(async () => ({ savedSecretNames: [] }), { ...switchOn, op } as ChatScriptChangeRequest);
+    assert.equal(other.root.findAll((node) => node.type === "input").length, 0, op);
+  }
 });
 
 test("a change made without a card ends its line with what was done, a task that runs with its schedule", async () => {

@@ -4,7 +4,9 @@ import { managesScheduledTasksItself, normalizeChatAgentMode, normalizeChatAgent
 import { APP_SCRIPTS_LIST_TOOL, APP_SCRIPTS_READ_RUNS_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import type { ChatScriptChangeRequest, ScriptRunRow } from "../../../../shared/scripts";
 import type { ProposeScriptChangeInput, ProposeScriptChangeResult, ScriptChatInfo } from "../../scripts";
-import { chatAppToolApprovals, isScriptChangeRequest, newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
+import {
+  cancelWaitingScriptCards, chatAppToolApprovals, newAppToolApproval, scriptChangeKind, upsertAppToolApproval
+} from "../approvals/approvalRecords";
 import { assertParticipantProvidersEnabled, chatParticipants, participantForRun } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import { emitChatRunFailure } from "../turns/replyMessages";
@@ -93,19 +95,13 @@ export class ScheduledTasks {
           "pending"
         );
         upsertAppToolApproval(conversation, approval);
-        // An older card for the same script is replaced by this proposal.
-        for (const older of chatAppToolApprovals(conversation)) {
-          if (
-            older.id !== approval.id &&
-            older.status === "pending" &&
-            older.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL &&
-            isScriptChangeRequest(older.request) &&
-            older.request.scriptId === proposal.request.scriptId &&
-            (older.request.op === "create" || older.request.op === "update")
-          ) {
-            upsertAppToolApproval(conversation, { ...older, status: "cancelled", error: "Replaced by a newer proposal.", updatedAt: new Date().toISOString() });
-          }
-        }
+        // An older card for the same script asking the same kind of thing is
+        // replaced by this proposal: a version by a newer version, a switch
+        // by a newer switch. A deletion replaces nothing while it waits (she
+        // may decline it); approved, it ends them all (approvalDecisions).
+        const op = proposal.request.op;
+        cancelWaitingScriptCards(conversation, proposal.request.scriptId, approval.id, (older) =>
+          op !== "delete" && scriptChangeKind(older.op) === scriptChangeKind(op) ? "Replaced by a newer proposal." : undefined);
         conversation.messages.push(createChatMessage("system", `Scheduled task approval needed from @${requester.handle}: ${proposal.summary}.`, undefined, {
           threadId: "system"
         }));
@@ -181,13 +177,8 @@ export class ScheduledTasks {
         // A card still waiting for this task asks about what no longer is:
         // an older version of it or an older switch (this change replaced
         // it), or anything about a task that is gone.
-        for (const older of chatAppToolApprovals(conversation)) {
-          if (older.id === approval.id || older.status !== "pending" || older.toolName !== APP_SCRIPTS_REQUEST_CHANGE_TOOL ||
-            !isScriptChangeRequest(older.request) || older.request.scriptId !== request.scriptId) continue;
-          const replaced = request.op === "delete" ? "The task was deleted." :
-            scriptChangeKind(older.request.op) === scriptChangeKind(request.op) ? "Replaced by a newer change." : undefined;
-          if (replaced) upsertAppToolApproval(conversation, { ...older, status: "cancelled", error: replaced, updatedAt: new Date().toISOString() });
-        }
+        cancelWaitingScriptCards(conversation, request.scriptId, approval.id, (older) => request.op === "delete" ? "The task was deleted." :
+          scriptChangeKind(older.op) === scriptChangeKind(request.op) ? "Replaced by a newer change." : undefined);
         conversation.messages.push(createChatMessage("system", summary, undefined, { threadId: "system" }));
         conversation.updatedAt = new Date().toISOString();
         await this.chat.store.saveConversation(conversation);
@@ -307,10 +298,6 @@ export class ScheduledTasks {
   }
 }
 
-/** What a change does to a task: its code and schedule, or its switch. */
-function scriptChangeKind(op: ChatScriptChangeRequest["op"]): "version" | "switch" | "delete" {
-  return op === "create" || op === "update" ? "version" : op === "delete" ? "delete" : "switch";
-}
 
 /** Whether a task of this chat is switched on now; undefined when unknown. */
 async function scheduledTaskOn(host: ChatScriptHost, conversationId: string, scriptId: string): Promise<boolean | undefined> {

@@ -35,7 +35,13 @@ export class Proposals {
       if (!record.approvedHash && op !== "delete") throw new Error("The task has not been approved yet.");
       const changeRequest = this.changeRequestFromRecord(record, op, reason);
       const verb = op === "delete" ? "Delete" : op === "enable" ? "Switch on" : "Switch off";
-      return { kind: "approval", request: changeRequest, summary: `${verb} the scheduled task "${record.name}"`, missingSecretNames: [] };
+      // Switched on, a task runs: one whose keys are missing asks the User
+      // for them on its card, as a new one does (the User, 2026-12-01: a
+      // card only when the task needs keys). Off and deleted need none.
+      const saved = op === "enable" ? await this.deps.options.secrets.savedNames(record.id) : [];
+      const missingSecretNames = op === "enable" ? record.secretNames.filter((name) => !saved.includes(name)) : [];
+      const summary = `${verb} the scheduled task "${record.name}"` + (missingSecretNames.length > 0 ? `; needs keys ${missingSecretNames.join(", ")}` : "");
+      return { kind: "approval", request: changeRequest, summary, missingSecretNames };
     }
     throw new Error("op must be create, update, delete, enable, disable or run_now.");
   }

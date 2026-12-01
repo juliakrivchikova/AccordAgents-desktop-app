@@ -573,6 +573,37 @@ test("a recorded pid whose process started at another time is never signalled", 
   assert.equal(alive(bystander.pid!), true, "an unrelated process with a reused pid survives");
 });
 
+test("switching on a task whose key is missing asks for it and is approved only once it is saved; switching off and deleting ask for none", async (t) => {
+  const h = await harness(t);
+  const request = await approvedScript(h);
+  await h.service.setEnabled(request.scriptId, false);
+  await h.service.deleteSecret(request.scriptId, "ALERT_KEY");
+  const propose = (op: string) => h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor", request: { op, scriptId: request.scriptId }
+  });
+  const switchOn = await propose("enable");
+  if (switchOn.kind !== "approval") throw new Error("unreachable");
+  assert.deepEqual(switchOn.missingSecretNames, ["ALERT_KEY"]);
+  assert.match(switchOn.summary, /needs keys ALERT_KEY/);
+  await assert.rejects(h.service.assertApprovable(switchOn.request), /Enter the key ALERT_KEY/);
+  await assert.rejects(h.service.applyApproved(switchOn.request), /Enter the key ALERT_KEY/);
+  assert.equal((await h.service.summary(request.scriptId)).enabled, false, "nothing switched on without its key");
+  for (const op of ["disable", "delete"]) {
+    const other = await propose(op);
+    if (other.kind !== "approval") throw new Error("unreachable");
+    assert.deepEqual(other.missingSecretNames, [], op);
+    await h.service.assertApprovable(other.request);
+  }
+  await h.service.setSecret(request.scriptId, "ALERT_KEY", "sekret-value-456");
+  assert.deepEqual((await propose("enable") as { missingSecretNames: string[] }).missingSecretNames, []);
+  await h.service.assertApprovable(switchOn.request);
+  assert.match(await h.service.applyApproved(switchOn.request), /Switched on/);
+  const summary = await h.service.summary(request.scriptId);
+  assert.equal(summary.enabled, true);
+  assert.ok(summary.nextRunAt, "it is scheduled to run");
+  assert.notEqual(summary.health, "waiting-for-keys", "its next run is not waiting for keys");
+});
+
 test("approving a proposal that was already applied succeeds, and declining it then removes the new script", async (t) => {
   const h = await harness(t);
   const request = await approvedScript(h, {}, {});

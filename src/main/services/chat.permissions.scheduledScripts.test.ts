@@ -140,7 +140,7 @@ test("while the User's switch is on, a member whose mode runs commands without a
     if (failing === "save") chatParts(service).store.saveConversation = () => { throw new Error("Could not save."); };
     const actor = { conversationId: conversation.id, participantId: claude.id, roleConfigId: claude.roleConfigId, roleConfigVersion: 1, capabilities: [] };
     const run = service.scriptToolFromApp(actor as any, "app_scripts_request_change", { op });
-    return { run, calls, approvals: () => (storage.current.metadata.pendingAppToolApprovals ?? []) as any[], storage };
+    return { run, calls, approvals: () => (storage.current.metadata.pendingAppToolApprovals ?? []) as any[], storage, service, conversationId: conversation.id };
   };
 
   const created = await propose(auto);
@@ -169,13 +169,16 @@ test("while the User's switch is on, a member whose mode runs commands without a
     ["a command it may not run", { agentMode: "auto", permissions: { ...shell, shell: { enabled: true, rules: [{ action: "deny", match: "prefix", pattern: "rm" }] } } }, "create", []],
     ["needs a key", auto, "create", ["SLACK_BOT_TOKEN"]],
     ["a change that needs a new key", auto, "update", ["SLACK_BOT_TOKEN"]],
+    ["switching on one whose key is missing", auto, "enable", ["SLACK_BOT_TOKEN"]],
     ["deleting one in a mode that asks", { permissions: own }, "delete", []],
     ["switching one off in Plan", { agentMode: "plan" }, "disable", []],
     ["Plan", { agentMode: "plan" }, "create", []],
     ["Codex's Plan", { kind: "codex-cli", agentMode: "auto", permissions: { ...own, workspaceWrite: true, codexPlanMode: true as const } }, "create", []]
   ] as Array<[string, Partial<ChatParticipant>, string, string[]]>) {
     const asked = await propose(patch, op, { keys });
-    assert.equal((await asked.run).status, "pending_user_approval", label);
+    const answer = await asked.run;
+    assert.equal(answer.status, "pending_user_approval", label);
+    assert.deepEqual(answer.keysTheUserMustEnter, keys.length > 0 ? keys : undefined, label);
     assert.deepEqual(asked.calls, ["attach"], label);
   }
 
@@ -209,6 +212,25 @@ test("while the User's switch is on, a member whose mode runs commands without a
   await switchedBack.run;
   assert.equal(switchedBack.approvals().find((item) => item.id === "older-card").status, "cancelled");
   assert.equal(switchedBack.approvals().find((item) => item.id === "older-card").error, "Replaced by a newer change.");
+
+  // Asked on a card (her switch off): a version replaces a waiting version
+  // and a switch a waiting switch; a switch leaves a waiting version, and a
+  // deletion leaves every card standing while it waits (she may decline it).
+  for (const [op, waiting, status] of [
+    ["update", "update", "cancelled"], ["disable", "enable", "cancelled"], ["enable", "update", "pending"],
+    ["disable", "update", "pending"], ["delete", "update", "pending"], ["delete", "enable", "pending"]
+  ] as Array<[string, string, string]>) {
+    const asked = await propose(auto, op, { switchedOn: false, waiting });
+    assert.equal((await asked.run).status, "pending_user_approval");
+    assert.equal(asked.approvals().find((item) => item.id === "older-card").status, status, `a waiting ${waiting} card, then ${op}`);
+  }
+  // Approved, a deletion ends every card still waiting for the task.
+  const deleting = await propose(auto, "delete", { switchedOn: false, waiting: "update" });
+  const deletionCard = await deleting.run;
+  await deleting.service.respondToAppToolApproval({ conversationId: deleting.conversationId, approvalId: String(deletionCard.approvalId), approve: true });
+  assert.deepEqual(deleting.calls, ["attach", "apply delete"]);
+  const ended = deleting.approvals().find((item) => item.id === "older-card");
+  assert.deepEqual([ended.status, ended.error], ["cancelled", "The task was deleted."]);
 
   const off = await propose(auto, "create", { switchedOn: false });
   assert.equal((await off.run).status, "pending_user_approval", "her switch is off now: a chat made while it was on asks too");

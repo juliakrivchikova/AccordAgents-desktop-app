@@ -82,8 +82,10 @@ export function ChatScriptApprovalCard(props: {
   // A member on a machine proposed it: the script, its code and its keys
   // live on that machine.
   const hostId = approval.homeMachineId;
-  const needsKeys = request.op === "create" || request.op === "update";
-  const keys = useScriptApprovalKeys(request, hostId, pending && needsKeys);
+  // Added or changed, its code and keys are installed; switched on, it runs
+  // with the keys it has: both ask for the missing ones here.
+  const installs = request.op === "create" || request.op === "update";
+  const keys = useScriptApprovalKeys(request, hostId, pending && (installs || request.op === "enable"));
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   async function approve(): Promise<void> {
@@ -159,7 +161,7 @@ export function ChatScriptApprovalCard(props: {
               {detailsOpen ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
               Details
             </button>
-            {detailsOpen && <ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={needsKeys} />}
+            {detailsOpen && <ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={installs} />}
           </div>
           <ChatAppToolReviewFooter
             primaryLabel={scriptApprovalPrimaryLabel(request)}
