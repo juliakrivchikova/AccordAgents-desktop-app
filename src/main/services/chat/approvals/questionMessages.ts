@@ -38,7 +38,8 @@ export class QuestionMessages {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      "activeRuns" | "approvalDecisions" | "choiceAnswers" | "host" | "members" | "promptSuggestions" | "serverCards" | "serverLink" | "store"
+      | "activeRuns" | "approvalDecisions" | "choiceAnswers" | "codexApprovals" | "host" | "members" | "promptSuggestions" | "serverCards" | "serverLink"
+      | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "storage">
   ) {}
@@ -120,6 +121,7 @@ export class QuestionMessages {
     const conversation = await this.deps.storage.getConversation(request.conversationId);
     if (!conversation || conversation.kind !== "chat") return conversation;
     const runId = randomUUID();
+    let toCall = false;
     const started = await this.chat.activeRuns.withChatRunLock(conversation.id, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === request.approvalId);
       const set = approval ? chatUserQuestionSet(approval.request) : undefined;
@@ -127,6 +129,12 @@ export class QuestionMessages {
       // turn no longer waits on (the caller routes only those here).
       if (!approval || !set) throw new Error("App tool approval request was not found.");
       if (approval.status !== "pending") throw new Error("App tool approval request has already been answered.");
+      // Its call asked it again after her answer was routed here: the
+      // answer goes into that call (the router sends it there now).
+      if (!approval.questionDetachedAt && this.callWaits(approval)) {
+        toCall = true;
+        return undefined;
+      }
       const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
       if (request.approve && !request.questionAnswers) throw new Error("Update the phone app to answer this question.");
       const answers = request.approve ? normalizeUserQuestionAnswers(set, request.questionAnswers) : undefined;
@@ -173,6 +181,7 @@ export class QuestionMessages {
       await this.chat.store.saveConversation(conversation);
       return answer && requester ? { requester, answer } : undefined;
     }));
+    if (toCall) return this.chat.approvalDecisions.respondToAppToolApproval(request, progress, execution);
     if (started) {
       const warnings: string[] = [];
       void this.chat.choiceAnswers.runChoiceResponseFlow(conversation, started.requester, started.answer, runId, undefined, progress, warnings)
@@ -186,6 +195,14 @@ export class QuestionMessages {
         });
     }
     return conversation;
+  }
+
+  /** Whether a CLI's call waits on this question card now. */
+  private callWaits(approval: ChatAppToolApproval): boolean {
+    if (approval.toolName === APP_TOOL_PERMISSION_TOOL) return this.chat.toolPermissions.callWaitsOn(approval.id);
+    if (approval.toolName !== CODEX_APPROVAL_TOOL_NAME) return false;
+    const resolver = this.chat.codexApprovals.codexApprovalResolvers.get(approval.id);
+    return Boolean(resolver) && !resolver!.submitted && resolver!.conversationId === approval.conversationId;
   }
 
   /** The chat was archived: its questions answered as a message close, as

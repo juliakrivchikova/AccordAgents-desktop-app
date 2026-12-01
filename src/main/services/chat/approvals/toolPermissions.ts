@@ -27,7 +27,7 @@ import {
 import type { PreparedToolPermission, ToolPermissionDecision } from "./types";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
-import type { ChatAppMcpActor, ChatApprovalExecutionGuard } from "../types";
+import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
@@ -281,7 +281,8 @@ export class ToolPermissions {
 
   async respondToToolPermissionApproval(
     request: RespondToChatAppToolApprovalRequest,
-    execution?: ChatApprovalExecutionGuard
+    execution?: ChatApprovalExecutionGuard,
+    progress?: ProgressCallback
   ): Promise<Conversation | undefined> {
     const conversation = await this.deps.storage.getConversation(request.conversationId);
     if (!conversation || conversation.kind !== "chat") {
@@ -305,9 +306,9 @@ export class ToolPermissions {
       // The chat's main session answered (app_chat_answer_approval).
       const by = request.answeredBy;
       const byPrefix = by ? `@${by.handle} (the chat's main session): ` : "";
-      if (!this.toolPermissionWaiters.has(approval.id) && chatUserQuestionSet(approval.request)) {
-        // Its call stopped waiting after her answer was routed here: the
-        // question stays open, and her answer goes as a message.
+      if (chatUserQuestionSet(approval.request) && (approval.questionDetachedAt || !this.callWaitsOn(approval.id))) {
+        // Its call stopped waiting after her answer was routed here (its
+        // turn ended, or its CLI dropped it): her answer goes as a message.
         asMessage = true;
         return;
       }
@@ -453,7 +454,7 @@ export class ToolPermissions {
       await this.chat.store.saveConversation(conversation);
     });
 
-    if (asMessage) return this.chat.questionMessages.respond(request, undefined, execution);
+    if (asMessage) return this.chat.questionMessages.respond(request, progress, execution);
     if (expired) {
       throw new Error(TOOL_PERMISSION_ORPHANED);
     }
@@ -476,9 +477,10 @@ export class ToolPermissions {
     return conversation;
   }
 
-  /** Whether a member's CLI call waits on this card now. */
+  /** Whether a member's CLI call waits on this card now and takes an
+   *  answer given to it: counted as waiting, and its wait not ended. */
   callWaitsOn(approvalId: string): boolean {
-    return this.toolPermissionWaiters.has(approvalId);
+    return this.toolPermissionWaiters.has(approvalId) && (this.toolPermissionResolvers.get(approvalId)?.size ?? 0) > 0;
   }
 
   private noteToolPermissionWaiter(approvalId: string, change: 1 | -1): void {

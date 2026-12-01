@@ -239,7 +239,7 @@ export class CodexApprovals {
       // A question its call no longer waits on (it ended, or its time ran
       // out and Codex is being told so) after her answer was routed here:
       // it stays open, and her answer goes as a message.
-      if (chatUserQuestionSet(approval.request) && (!resolver || resolver.conversationId !== conversation.id || resolver.submitted)) return undefined;
+      if (chatUserQuestionSet(approval.request) && (approval.questionDetachedAt || !resolver || resolver.conversationId !== conversation.id || resolver.submitted)) return undefined;
       if (!resolver || resolver.conversationId !== conversation.id) {
         const now = new Date().toISOString();
         upsertAppToolApproval(conversation, {
@@ -660,9 +660,11 @@ export class CodexApprovals {
     return true;
   }
 
+  /** Not another device's member's (one no longer in the chat is this
+   *  device's to settle). */
   private ownsQuestion(conversation: Conversation, approval: ChatAppToolApproval): boolean {
     if (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId) return false;
     const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
-    return Boolean(requester) && this.chat.host.ownsParticipant(requester!);
+    return !requester || this.chat.host.ownsParticipant(requester);
   }
 }

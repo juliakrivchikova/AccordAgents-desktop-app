@@ -101,13 +101,13 @@ export class ApprovalDecisions {
     const approvalOwner = chatParticipants(conversation).find(item => item.id === approval.requesterParticipantId);
     if (approvalOwner) this.chat.host.assertOwnsParticipant(approvalOwner);
     // A question answered as a message: the app's own tool's, Antigravity's,
-    // and a CLI's whose call no longer waits (its turn is gone). One a call
-    // waits on again (the same call asked it again) is answered into it.
-    if (chatUserQuestionSet(approval.request) && (approval.toolName === APP_ASK_USER_TOOL || !this.questionCallWaits(approval))) {
+    // and a CLI's no call waits on (its turn is gone: questionDetachedAt).
+    // One its call asks again is waited on again and answered into it.
+    if (chatUserQuestionSet(approval.request) && (approval.toolName === APP_ASK_USER_TOOL || approval.questionDetachedAt || !this.questionCallWaits(approval))) {
       return this.chat.questionMessages.respond(request, progress, execution);
     }
     if (approval.toolName === APP_TOOL_PERMISSION_TOOL && isToolPermissionRequest(approval.request)) {
-      return this.chat.toolPermissions.respondToToolPermissionApproval(request, execution);
+      return this.chat.toolPermissions.respondToToolPermissionApproval(request, execution, progress);
     }
     if (approval.toolName === APP_CONNECTOR_SIGN_IN_TOOL && isConnectorSignInRequest(approval.request)) {
       return this.chat.connectorSignIns.respondToConnectorSignInApproval(request, execution);

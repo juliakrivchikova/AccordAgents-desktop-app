@@ -28,12 +28,13 @@
 import type {
   ChatProviderKind, ChatUserQuestion, ChatUserQuestionAnswer, ChatUserQuestionAnswers, ChatUserQuestionOption, ChatUserQuestionSet
 } from "./types";
+import { APP_CHAT_ASK_USER_TOOL } from "./appMcpToolContracts/toolNames";
 
 /** Claude Code's question tool. */
 export const CLAUDE_ASK_USER_QUESTION_TOOL = "AskUserQuestion";
 
 /** The app's own question tool, for a member whose CLI has none here. */
-export const APP_ASK_USER_TOOL = "app_chat_ask_user";
+export const APP_ASK_USER_TOOL = APP_CHAT_ASK_USER_TOOL;
 
 /** A member, as far as how it asks the User depends on it. */
 export interface QuestionAsker {

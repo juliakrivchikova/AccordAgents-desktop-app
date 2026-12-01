@@ -353,3 +353,20 @@ test("an answer whose call stopped waiting while it was routed goes as a message
   assert.equal(archivedCard.status, "cancelled");
   assert.equal(archivedCard.error, "The chat was archived.");
 });
+
+test("an answer routed as a message while its call waits on the question again goes into that call", async (t) => {
+  const conversationId = "cards-question-handover";
+  const h = await linkedDesktop(t, chat(conversationId));
+  const parts = chatParts(h.desktopChat);
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const call = h.desktopChat.requestToolPermissionFromTool(toolPermissionActor(desk, conversation, "run-handover"), { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_h1" });
+  const card = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_h1");
+  const before = h.turns.length;
+  // Routed to the message path when no call waited; its call asks again
+  // before the answer is applied.
+  await parts.questionMessages.respond({ conversationId, approvalId: card.id, approve: true, questionAnswers: { q1: { selected: ["Red"] } } } as never);
+  assert.deepEqual(((await call).updatedInput as { answers?: unknown }).answers, { "Which color do you prefer?": "Red" });
+  await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => item?.status === "approved");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(h.turns.slice(before).filter((item) => item.participantId === desk.id).length, 0, "not also sent as a message");
+});

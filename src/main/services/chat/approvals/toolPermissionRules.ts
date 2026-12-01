@@ -194,7 +194,7 @@ export function toolPermissionDecisionForApproval(approval: ChatAppToolApproval)
   // Settled once no call waited on it: her answer went as a message, so the
   // same call asking again is told so and never gets it a second time.
   if (question && approval.questionDetachedAt && approval.status !== "pending") {
-    return { approve: false, source: "user", reason: approval.status === "approved" ? QUESTION_ANSWERED_AS_MESSAGE : CLAUDE_REJECT_STOP };
+    return { approve: false, source: "user", reason: approval.status === "approved" ? QUESTION_ANSWERED_AS_MESSAGE : approval.error ?? CLAUDE_REJECT_STOP };
   }
   if (approval.status === "approved" || approval.status === "auto-applied") {
     const planMode = plan ? claudePlanApprovalOption(plan, approval.planDecision?.optionId)?.mode : undefined;
