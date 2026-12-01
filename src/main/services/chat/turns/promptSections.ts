@@ -154,9 +154,10 @@ export function claudeExecutionModelInstructions(): string[] {
   ];
 }
 
-/** How a member's messages reach it, said once in its instructions. */
-export function messageDeliveryInstructions(session: ChatParticipantSession): string[] {
-  const imagesAsImages = session.participantKind === "claude-code" || session.participantKind === "codex-cli";
+/** How a member's messages reach it, said once in its instructions. Every
+ *  CLI but Antigravity in print mode gets pictures as images (turnImagesForCli). */
+export function messageDeliveryInstructions(participant: Pick<ChatParticipant, "kind" | "hostId">): string[] {
+  const imagesAsImages = !antigravityPrintMode(participant);
   return [
     "How messages reach you:",
     imagesAsImages

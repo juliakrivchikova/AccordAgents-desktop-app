@@ -111,7 +111,7 @@ test("static chat instructions include structured participant request and reply 
   const { service } = testService();
   const instructions = chatParts(service).memberSessions.staticChatInstructions({
     roleAppToolCapabilities: ["participants.request", "permissions.request"]
-  });
+  }, { kind: "codex-cli" });
 
   assert.match(instructions, /use `app_chat_request_participants` rather than plain `@mentions`/);
   assert.match(instructions, /Reaction MCP tool: `app_chat_react` adds or toggles an emoji reaction on a specific message/);

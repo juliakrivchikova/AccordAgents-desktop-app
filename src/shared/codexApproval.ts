@@ -1,4 +1,4 @@
-import type { ChatCodexApprovalMethod } from "./types";
+import type { ChatCodexApprovalMethod, ChatCodexApprovalRequest } from "./types";
 
 export const CODEX_GUARDIAN_DENIED_APPROVAL_METHOD = "item/autoApprovalReview/denied";
 export const CODEX_GUARDIAN_TIMED_OUT_APPROVAL_METHOD = "item/autoApprovalReview/timedOut";
@@ -27,4 +27,27 @@ export function acpApprovalCli(method: ChatCodexApprovalMethod | string | undefi
   if (method === GROK_PERMISSION_APPROVAL_METHOD || method === GROK_PLAN_APPROVAL_METHOD) return "Grok";
   if (method === ANTIGRAVITY_PERMISSION_APPROVAL_METHOD) return "Antigravity";
   return undefined;
+}
+
+/** What a Codex, Grok or Antigravity approval card says about its action, in
+ *  the desktop card's labels (its working directory, reason, the access it
+ *  asks for): every device's card shows the same facts. */
+export function codexApprovalFacts(request: ChatCodexApprovalRequest): Array<{ label: string; value: string }> {
+  const permissions = request.permissions;
+  const facts: Array<[string, string | undefined]> = [
+    ["Working directory", request.cwd],
+    ["Requested write root", request.grantRoot !== request.cwd ? request.grantRoot : undefined],
+    ["Reason", request.reason],
+    ["Risk", request.guardianRiskLevel],
+    ["User authorization", request.guardianUserAuthorization],
+    ["Decision source", request.guardianDecisionSource],
+    ["Network target", request.networkTarget],
+    ["Protocol", request.networkProtocol],
+    ["MCP server", request.mcpServer],
+    ["MCP tool", request.mcpToolName],
+    ["Network", permissions?.network ? "Additional network access requested" : undefined],
+    ["Read access", permissions?.readPaths?.length ? permissions.readPaths.join(", ") : undefined],
+    ["Write access", permissions?.writePaths?.length ? permissions.writePaths.join(", ") : undefined]
+  ];
+  return facts.flatMap(([label, value]) => value ? [{ label, value }] : []);
 }

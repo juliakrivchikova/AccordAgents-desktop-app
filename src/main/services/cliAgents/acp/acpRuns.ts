@@ -180,8 +180,9 @@ export class AcpRuns {
       detached: process.platform !== "win32",
       stdio: ["pipe", "pipe", "pipe"]
     });
+    // A turn's pictures go with that turn (entry.run): the process does not keep them.
     return this.provider.create({
-      cli: this.cli, debugLogs: this.deps.debugLogs, child, key, scopeKey, participant, repoPath, kind, options
+      cli: this.cli, debugLogs: this.deps.debugLogs, child, key, scopeKey, participant, repoPath, kind, options: { ...options, images: undefined }
     }).start();
   }
 

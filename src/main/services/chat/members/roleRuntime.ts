@@ -34,8 +34,10 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  a Claude Code member's live session (claudeMemberSessionsInstructions). 29:
  *  the main session answers members' approval cards and stops members
  *  (app_chat_answer_approval, app_chat_stop_participant), and deliver now
- *  answers a waiting card No. */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 29;
+ *  answers a waiting card No. 30: Antigravity over ACP (and Grok) is told
+ *  that pictures come as images; only Antigravity in print mode gets them
+ *  by attachment ID (messageDeliveryInstructions). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 30;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;

@@ -8,7 +8,7 @@ import { chatDependencies, chatParts } from "./chat/test/chatParts";
 import { agentModeForSession, refreshExistingSessionForParticipant } from "./chat/members/roleRuntime";
 import { mergeStoredChatMetadata } from "./chat/store/mergeStoredMetadata";
 import { commitPromptContextPointerAdvance, forgetPromptContextPointers, mergePromptContextPointers, promptContextBlock } from "./chat/turns/promptContextRecords";
-import { triggerPromptText } from "./chat/turns/promptSections";
+import { messageDeliveryInstructions, triggerPromptText } from "./chat/turns/promptSections";
 import { CliAgentRunner } from "./cliAgents";
 import { claudeWarmUserMessage } from "./cliAgents/claude/launch";
 import { codexAppServerTurnInput } from "./cliAgents/codex/appServerParams";
@@ -92,7 +92,7 @@ function currentSession(participant: ChatParticipant, sessionId: string, role: C
     participantBehaviorRules: [],
     roleLabel: role.label,
     roleInstructions: role.instructions,
-    runtimeConfigVersion: 29,
+    runtimeConfigVersion: 30,
     updatedAt: NOW,
     ...patch
   };
@@ -259,7 +259,7 @@ test("a session made before the instructions moved into the CLI is told them onc
 
   const first = await send(service, storage, runs, "Where were we?");
   const stored = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((session) => session.participantId === main.id)!;
-  assert.equal(stored.runtimeConfigVersion, 29, JSON.stringify(stored));
+  assert.equal(stored.runtimeConfigVersion, 30, JSON.stringify(stored));
   assert.match(first.prompt, /^<<<APP ([0-9a-f]{8})>>>\nAccordAgents session instructions \(from now on they apply instead of any given earlier\):\nYou are @main in AccordAgents Chat\.[\s\S]*\n<<<END APP \1>>>\n\n<<<MEMORY \1>>>\nLong-term memory [\s\S]*\n<<<END MEMORY \1>>>\n\nWhere were we\?$/, "the memory list is members' text, in a block of its own");
   assert.ok(first.prompt.endsWith("\n\nWhere were we?"));
   assert.equal((first.prompt.match(/How messages reach you:/g) ?? []).length, 1);
@@ -462,7 +462,9 @@ test("an Antigravity member (no instruction mechanism of its own) gets its instr
   });
   const first = await send(service, storage, runs, "Hello.");
   assert.equal(first.options.role, undefined);
-  assert.match(first.prompt, /AccordAgents session instructions[\s\S]*How messages reach you:[\s\S]*pictures she attached are listed after it with their attachment IDs/);
+  // Over ACP (agy's own sign-in) pictures come as images; only print mode (a Gemini API key) names them.
+  assert.match(first.prompt, /AccordAgents session instructions[\s\S]*How messages reach you:\n- What User writes to you arrives as plain text, exactly as she typed it, with the pictures she attached as images\./);
+  assert.match(messageDeliveryInstructions({ kind: "gemini-cli", hostId: "host-google" })[1] ?? "", /pictures she attached are listed after it with their attachment IDs/);
   assert.ok(first.prompt.endsWith("\n\nHello."));
   await waitFor(() => (storage.current.metadata.participantSessions as ChatParticipantSession[] | undefined)?.some((session) => session.sessionId === "agy-conversation") === true);
   assert.equal((await send(service, storage, runs, "Next.")).prompt, "Next.");
@@ -558,9 +560,9 @@ test("a Claude Code or Codex session that fell back to instructions in its messa
   for (const [kind, expected] of [["claude-code", "claude-agent"], ["codex-cli", "codex-developer-instructions"], ["gemini-cli", "prompt-fallback"]] as const) {
     const participant = member(`${kind}-id`, kind.split("-")[0]!, { kind });
     const stale = currentSession(participant, "s", GENERIC_ROLE, { roleRuntime: "prompt-fallback", runtimeConfigVersion: 23 });
-    assert.equal(refreshExistingSessionForParticipant(stale, participant, undefined, 29).roleRuntime, expected, kind);
-    const current = { ...stale, runtimeConfigVersion: 29 };
-    assert.equal(refreshExistingSessionForParticipant(current, participant, undefined, 29).roleRuntime, "prompt-fallback", `${kind} at the current version`);
+    assert.equal(refreshExistingSessionForParticipant(stale, participant, undefined, 30).roleRuntime, expected, kind);
+    const current = { ...stale, runtimeConfigVersion: 30 };
+    assert.equal(refreshExistingSessionForParticipant(current, participant, undefined, 30).roleRuntime, "prompt-fallback", `${kind} at the current version`);
   }
 });
 

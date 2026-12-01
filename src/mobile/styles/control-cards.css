@@ -31,6 +31,14 @@
   white-space: pre-wrap;
 }
 
+.control-card-details {
+  margin: 8px 0 0;
+  color: var(--fg);
+  font: 400 12px/1.45 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .control-card-options {
   display: flex;
   flex-wrap: wrap;
@@ -49,6 +57,20 @@
 
 .control-card-option[disabled] {
   opacity: 0.5;
+}
+
+/* A choice with a second line (what it allows beyond this once) reads as a
+   row, not a pill. */
+.control-card-option:has(.control-card-option-detail) {
+  border-radius: 14px;
+  text-align: left;
+}
+
+.control-card-option-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--fg);
+  font-size: 12px;
 }
 
 /* A connector sign-in card's link to the sign-in page, above its answers. */

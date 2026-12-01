@@ -127,6 +127,7 @@ export class MemberSessions {
       "",
       this.staticChatInstructions(
         session,
+        participant,
         preservedRemoteExecution(participant.remoteExecution) !== "remote",
         mainSessionHandleForMember(conversation, participant)
       ),
@@ -159,6 +160,7 @@ export class MemberSessions {
 
   private staticChatInstructions(
     session: ChatParticipantSession,
+    participant: ChatParticipant,
     includeParticipantActivityTool = true,
     /** Set for a member of a chat with a main session other than the main
      *  session itself. */
@@ -179,7 +181,7 @@ export class MemberSessions {
       // (decided by the User 2026-10-30, file panel design).
       ...(this.chat.host.machineRuntime ? ["- You run on a cloud machine, not on User's computer. Files on this machine are not reachable by User: a file path you write will not open for them. To show User a file, publish it as an artifact or attach an image to a message."] : []),
       "",
-      ...messageDeliveryInstructions(session),
+      ...messageDeliveryInstructions(participant),
       ...(session.participantKind === "claude-code"
         ? ["", ...claudeExecutionModelInstructions(), ...(session.roleConfigId === MAIN_SESSION_ROLE_ID ? claudeMemberSessionsInstructions() : [])]
         : []),

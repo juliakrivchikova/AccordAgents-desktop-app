@@ -40,6 +40,14 @@ export function controlCardElement(card) {
     summary.textContent = cardAppText(card, card.summary, true);
     wrap.append(summary);
   }
+  if (card.details) {
+    // What a CLI's approval asks for, as the desktop card lists it: read
+    // before it is allowed.
+    const details = document.createElement("pre");
+    details.className = "control-card-details";
+    details.textContent = card.details;
+    wrap.append(details);
+  }
 
   // A connector sign-in: the page the member's CLI gave, opened here.
   if (typeof card.signInUrl === "string" && /^https?:\/\//i.test(card.signInUrl)) {
@@ -76,6 +84,13 @@ export function controlCardElement(card) {
     button.className = "control-card-option";
     button.dataset.optionId = option.id;
     button.textContent = cardAppText(card, option.label) || option.id;
+    if (option.description) {
+      // What the choice allows beyond this once (a CLI's command policy).
+      const detail = document.createElement("span");
+      detail.className = "control-card-option-detail";
+      detail.textContent = option.description;
+      button.append(detail);
+    }
     button.disabled = sent;
     button.addEventListener("click", function () {
       void answerControlCard(card, { optionId: option.id });
