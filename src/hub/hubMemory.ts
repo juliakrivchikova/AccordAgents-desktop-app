@@ -134,6 +134,12 @@ const SHORT_INDEX_STALE_DAYS = 60;
 const PROJECTS_LISTED = 40;
 const NOTE_ID = /^[A-Za-z0-9-]{8,64}$/;
 
+/** A request without a usable note id is told the field to pass (members
+ *  sent `id` or a title and were told only "by its id"; 2026-12-01). */
+function noteIdMissing(purpose: string): string {
+  return `Pass the id of the note ${purpose} as noteId (the id app_memory_search and the notes list give, not its title).`;
+}
+
 /** The member a request is for, as the server's copy of the chat has it. */
 export interface MemberContext {
   conversationId: string;
@@ -565,7 +571,7 @@ export class HubMemory {
   }
 
   private async readNote(noteId: unknown, member: MemberContext | undefined): Promise<MemoryResult<MemoryNote>> {
-    if (typeof noteId !== "string" || !NOTE_ID.test(noteId)) return invalid("Name the note by its id.");
+    if (typeof noteId !== "string" || !NOTE_ID.test(noteId)) return invalid(noteIdMissing("to read"));
     const where = member ? ` and ${this.visibleSql(member)}` : "";
     const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS}, body from member_memory_notes where id = ${quote(noteId)}${where};`);
     const row = rows[0];
@@ -622,7 +628,7 @@ export class HubMemory {
   }
 
   private async update(member: MemberContext, request: Extract<HubMemoryRequest, { action: "write" }>, device: HubDevice): Promise<MemoryResult<MemoryNote>> {
-    if (typeof request.noteId !== "string" || !NOTE_ID.test(request.noteId)) return invalid("Name the note to change by its id.");
+    if (typeof request.noteId !== "string" || !NOTE_ID.test(request.noteId)) return invalid(`${noteIdMissing("to change")} Omit noteId to write a new note.`);
     const key = requestKey(member, request.requestId);
     const done = `${key}:${requestHash(request)}`;
     // A note this member sees; one it no longer sees only when this very
@@ -676,7 +682,7 @@ export class HubMemory {
 
   private async archive(member: MemberContext, request: Extract<HubMemoryRequest, { action: "archive" }>, device: HubDevice): Promise<MemoryResult<MemoryNoteSummary>> {
     if (typeof request.requestId !== "string" || !REQUEST_ID.test(request.requestId)) return invalid("An archive carries a requestId of letters, digits and .:_- only.");
-    if (typeof request.noteId !== "string" || !NOTE_ID.test(request.noteId)) return invalid("Name the note by its id.");
+    if (typeof request.noteId !== "string" || !NOTE_ID.test(request.noteId)) return invalid(noteIdMissing("to archive"));
     const done = `${requestKey(member, request.requestId)}:${requestHash({ noteId: request.noteId })}`;
     // A note this member sees; an archived one only when this very archive
     // made it so (a retry).
@@ -818,7 +824,7 @@ export class HubMemory {
   }
 
   private async deleteNote(noteId: unknown, device: HubDevice): Promise<MemoryResult<{ deleted: boolean }>> {
-    if (typeof noteId !== "string" || !NOTE_ID.test(noteId)) return invalid("Name the note by its id.");
+    if (typeof noteId !== "string" || !NOTE_ID.test(noteId)) return invalid(noteIdMissing("to delete"));
     const rows = await this.query<{ id: string }>(`select id from member_memory_notes where id = ${quote(noteId)};`);
     // The deletion keeps its place in the order: the owner's copy drops the
     // note too (and never brings it back to another server).

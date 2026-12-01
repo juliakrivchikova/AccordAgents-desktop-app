@@ -7,7 +7,7 @@ import { isAdministratorSession } from "../members/identity";
 import { memoryIndexKey } from "../members/roleRuntime";
 import {
   ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityPrintMode, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
-  combinedRequestsNote, compactionAccessLines, handleWritingLines, idleLargeMembersNote, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand,
+  combinedRequestsNote, compactionAccessLines, handleWritingLines, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand,
   participantPermissionPolicy, participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines,
   skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
 } from "./promptSections";
@@ -25,7 +25,6 @@ interface ChatPromptSectionSizes {
   promptContext: number;
   closedChoices: number;
   /** The main session's note of members idle long with a large context. */
-  idleLargeMembers: number;
   trigger: number;
   skills: number;
   mentions: number;
@@ -124,7 +123,6 @@ export class TurnPrompt {
     const memoryIndexBlock = options.memoryIndexBlock ?? "";
     const promptContextBlock = options.promptContextBlock ?? "";
     const closedChoicesNote = this.closedChoicesPromptSection(conversation, participant, triggerMessage);
-    const idleLargeNote = idleLargeMembersNote(conversation, participant, options.permissions);
     const autoTitleBlock = initialAutoTitlePromptSection(conversation, participant, triggerMessage);
     const combined = options.combinedTriggers ?? [];
     const triggerBlock = [triggerMessage, ...combined].map((message) => triggerPromptText(participant, message, nonce)).join("\n\n");
@@ -166,7 +164,7 @@ export class TurnPrompt {
       appNotesBlock(nonce, [identityNote, staticEnvelope, accessNote, moveNote]),
       memoryBlock,
       promptContextBlock,
-      appNotesBlock(nonce, [closedChoicesNote, idleLargeNote, autoTitleBlock, combinedNote]),
+      appNotesBlock(nonce, [closedChoicesNote, autoTitleBlock, combinedNote]),
       triggerBlock,
       appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote])
     ].filter(Boolean);
@@ -181,7 +179,6 @@ export class TurnPrompt {
         moveNote: moveNote.length,
         promptContext: promptContextBlock.length,
         closedChoices: closedChoicesNote.length,
-        idleLargeMembers: idleLargeNote.length,
         trigger: triggerBlock.length,
         skills: skillsBlock.length,
         mentions: mentionsBlock.length,

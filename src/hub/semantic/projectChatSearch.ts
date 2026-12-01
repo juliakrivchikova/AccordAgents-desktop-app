@@ -25,10 +25,12 @@ export interface ProjectChatSearchDeps {
 }
 
 /**
- * A member's search of the messages in the other chats of its chat's project
+ * A member's search of the messages in the chats of its chat's project
  * (the User, 2026-11-26: only that project's chats; a chat with no project
- * searches the other chats with no project). Its own chat is left out: what
- * it holds is in the member's context already. With the User's OpenAI key
+ * searches the chats with no project). Its own chat is searched too (the
+ * User, 2026-12-01): after a compaction its older messages are no longer in
+ * the member's context, and paging back through them is the only other way;
+ * a hit there is marked thisChat. With the User's OpenAI key
  * the closest in meaning and the best by words take turns; without it (or
  * when OpenAI does not answer), by words alone.
  */
@@ -45,13 +47,13 @@ export async function searchProjectChats(
     ? Math.max(1, Math.min(CHAT_SEARCH_MAX_LIMIT, Math.floor(request.limit)))
     : CHAT_SEARCH_DEFAULT_LIMIT;
   const chats = await deps.storage.sqlExecutor().queryJson<{ id: string; title: string }>(
-    `select id, title from conversations where kind = 'chat' and coalesce(repo_path, '') = ${quote(member.projectPath ?? "")} and id <> ${quote(member.conversationId)};`);
+    `select id, title from conversations where kind = 'chat' and coalesce(repo_path, '') = ${quote(member.projectPath ?? "")};`);
   const titles = new Map(chats.map((chat) => [chat.id, chat.title]));
   const words = searchWords(query);
 
   // Both at once: a member waits for the slower, not for the two in turn.
   const [byMeaning, byWords] = await Promise.all([
-    meaningHits(deps, titles, query, words, limit).catch((error: unknown) => {
+    meaningHits(deps, member, titles, query, words, limit).catch((error: unknown) => {
       deps.log("hub.chat-search.meaning-failed", { message: error instanceof Error ? error.message : String(error) });
       return undefined;
     }),
@@ -72,6 +74,7 @@ export async function searchProjectChats(
  *  without the key or when OpenAI did not answer. */
 async function meaningHits(
   deps: ProjectChatSearchDeps,
+  member: { conversationId: string },
   titles: Map<string, string>,
   query: string,
   words: ReturnType<typeof searchWords>,
@@ -97,7 +100,8 @@ async function meaningHits(
       messageId: item.messageId,
       author: row.role === "user" ? "User" : row.label?.trim() || "member",
       createdAt: row.createdAt,
-      snippet: snippetOf(passage, words, SNIPPET_CHARS)
+      snippet: snippetOf(passage, words, SNIPPET_CHARS),
+      ...(item.conversationId === member.conversationId ? { thisChat: true as const } : {})
     });
     if (hits.length >= limit) break;
   }
@@ -114,19 +118,20 @@ async function wordHits(
 ): Promise<ChatSearchHit[] | undefined> {
   if (!deps.chatSearch) return undefined;
   const byWords = await withinBudget(deps.chatSearch.search({
-    requester: { kind: "user" }, query, anyWord: true, repoPath: member.projectPath ?? null, excludeConversationId: member.conversationId, limit
+    requester: { kind: "user" }, query, anyWord: true, repoPath: member.projectPath ?? null, limit
   }), WORD_SEARCH_BUDGET_MS).catch((error: unknown) => {
     deps.log("hub.chat-search.words-failed", { message: error instanceof Error ? error.message : String(error) });
     return undefined;
   });
   if (byWords?.status !== "ok") return undefined;
-  return byWords.matches.flatMap((match): ChatSearchHit[] => match.kind !== "message" || match.conversationId === member.conversationId ? [] : [{
+  return byWords.matches.flatMap((match): ChatSearchHit[] => match.kind !== "message" ? [] : [{
     conversationId: match.conversationId,
     chatTitle: match.conversationTitle,
     messageId: match.messageId,
     author: match.role === "user" ? "User" : match.authorLabel,
     createdAt: match.createdAt,
-    snippet: cut(match.snippetText.replace(/\s+/g, " ").trim(), SNIPPET_CHARS)
+    snippet: cut(match.snippetText.replace(/\s+/g, " ").trim(), SNIPPET_CHARS),
+    ...(match.conversationId === member.conversationId ? { thisChat: true as const } : {})
   }]);
 }
 

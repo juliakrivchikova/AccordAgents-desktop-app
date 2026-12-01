@@ -154,11 +154,17 @@ test("with the User's key the server finds notes and messages by meaning and pic
   assert.equal(listed.picks, undefined);
   const byWords = await h.ok<ChatSearchValue>({ action: "chat-search", ...h.member, query: "deployment beta" });
   assert.equal(byWords.ranking, "any-word");
-  // Only the other chats of this project: neither the member's own chat (in
-  // its context already) nor the other project's.
-  assert.deepEqual(byWords.hits.map((hit) => hit.chatTitle), ["Releases"]);
-  assert.equal(byWords.hits[0]?.author, "taylor");
-  assert.match(byWords.hits[0]?.snippet ?? "", /beta release went out/);
+  // Only this project's chats, the member's own included and marked (the
+  // User, 2026-12-01: after a compaction its older messages are out of its
+  // context); not the other project's.
+  assert.deepEqual(byWords.hits.map((hit) => hit.chatTitle).sort(), ["Plans", "Releases"]);
+  const own = byWords.hits.find((hit) => hit.chatTitle === "Plans")!;
+  const other = byWords.hits.find((hit) => hit.chatTitle === "Releases")!;
+  assert.equal(own.thisChat, true);
+  assert.match(own.snippet, /deploy the beta tonight/);
+  assert.equal(other.thisChat, undefined);
+  assert.equal(other.author, "taylor");
+  assert.match(other.snippet, /beta release went out/);
   assert.match(JSON.stringify(await h.memory({ action: "chat-search", ...h.member })), /Give query: what to look for/);
 
   // The key: checked with OpenAI first, kept on the server, never given back.
@@ -201,10 +207,11 @@ test("with the User's key the server finds notes and messages by meaning and pic
   const full = await h.ok<MemoryIndexValue>({ action: "index", ...h.member, picks: true, full: true });
   assert.deepEqual([full.notes.length, full.more, full.picks, full.full], [3, 0, true, true]);
 
-  // Chats by meaning: Russian finds the English messages, only in this project.
+  // Chats by meaning: Russian finds the English messages, only in this project, this chat's marked.
   const chats = await h.ok<ChatSearchValue>({ action: "chat-search", ...h.member, query: "выкатка" });
   assert.equal(chats.ranking, "meaning");
-  assert.deepEqual(chats.hits.map((hit) => hit.chatTitle), ["Releases"]);
+  assert.deepEqual(chats.hits.map((hit) => hit.chatTitle).sort(), ["Plans", "Releases"]);
+  assert.deepEqual(chats.hits.map((hit) => [hit.chatTitle, hit.thisChat === true]).sort(), [["Plans", true], ["Releases", false]]);
 
   // A chat moved to the server is found; a message removed, or a chat
   // deleted, is not.

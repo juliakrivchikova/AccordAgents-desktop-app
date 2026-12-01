@@ -170,6 +170,35 @@ test("in a chat with a main session the member tool adds no one, for the main se
   assert.equal(editor.delegatedByParticipantId, undefined, "hers: not held to the main session's rights");
 });
 
+// A main session sent operations as JSON text and was told only that roles
+// are not used here (2026-12-01): the answer names what is wrong instead.
+test("in a chat with a main session a malformed member change is told what is wrong in it, and changes nothing", async () => {
+  const main = mainSession();
+  const { service, storage } = testService({ conversation: mainSessionChat([main, delegatedManager()]) });
+  const actor = mainActor(["participants.manage"]);
+  const said = async (request: unknown, expected: RegExp) => {
+    await assert.rejects(() => service.requestParticipantChangeFromTool(actor, request), (error: Error) => {
+      assert.match(error.message, expected);
+      assert.doesNotMatch(error.message, /Roles and saved members/, "not the roles answer");
+      assert.match(error.message, /only removes members: send operations as an array, for example \[\{ "type": "remove_participant_from_chat", "handle": "<member>" \}\]/);
+      return true;
+    });
+  };
+  await said({ operations: JSON.stringify([{ type: "remove_participant_from_chat", handle: "manager" }]) }, /^operations is text, not an array: send the array itself, not JSON written as a string\./);
+  await said({ type: "remove_participant_from_chat", handle: "manager" }, /^operations is missing: the removal goes inside operations, not at the top level/);
+  await said({}, /^operations is missing\./);
+  await said({ operations: { type: "remove_participant_from_chat", handle: "manager" } }, /^operations is an object, not an array\./);
+  await said({ operations: [] }, /^operations is empty\./);
+  await said({ operations: [{ type: "remove_participant", handle: "manager" }] }, /^Operation 1 has type "remove_participant", not remove_participant_from_chat\./);
+  await said({ operations: [{ handle: "manager" }] }, /^Operation 1 has no type\./);
+  await said({ operations: [{ type: "remove_participant_from_chat", handle: "manager" }, { type: "add_new_participant_to_chat", participant: { handle: "web" } }] },
+    /^Operation 2 \(add_new_participant_to_chat\) adds a member, and members are not added with this tool here: give the work to a new member with app_chat_delegate_task\./);
+  // Additions alone still get the answer about roles.
+  await assert.rejects(() => service.requestParticipantChangeFromTool(actor, { operations: [{ type: "add_existing_participant_to_chat", participantConfigId: "x" }] }),
+    /Roles and saved members are not used in a chat with a main session/);
+  assert.equal(participantsOf(storage.current).length, 2, "nobody added or removed");
+});
+
 test("a member added to a chat without a main session keeps the rights it was given", async () => {
   const conversation = { ...mainSessionChat([member("worker-id", "worker")]), metadata: { participants: [member("worker-id", "worker")] } } as Conversation;
   const { service, storage } = testService({ conversation });
