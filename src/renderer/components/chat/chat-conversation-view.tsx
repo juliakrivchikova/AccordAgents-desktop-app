@@ -18,6 +18,7 @@ import type {
 import type { ChatThreadSummary } from "./chat-thread-data";
 import { ACCORD_NEEDS_AGENT_TOOLTIP } from "../../../shared/accordCandidates";
 import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
+import { chatUserQuestionSet } from "../../../shared/userQuestions";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { LocalFileLinkContext, LocalFileOpenChooser } from "../content/local-file-link";
 import { MessageLinkContext } from "../content/markdown-text";
@@ -104,8 +105,9 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             approval.toolName === "codex_auto_review_approval" ||
             approval.toolName === "app_chat_ask_user" ||
             // A Claude Code permission the main session answered: the User
-            // sees what it decided for her member.
-            (approval.toolName === "app_tool_permission" && Boolean(approval.answeredBy))
+            // sees what it decided for her member. A question card of any
+            // CLI keeps its one line, whoever answered it.
+            (approval.toolName === "app_tool_permission" && (Boolean(approval.answeredBy) || chatUserQuestionSet(approval.request) !== undefined))
           )
       ),
     [props.conversation.metadata]

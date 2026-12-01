@@ -15,7 +15,7 @@
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROSTER_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts";
 import type { HubCardKind } from "./hubOps";
 import { approvalHasCard } from "./mobileControlCards";
-import { USER_QUESTION_ANSWER_MAX_CHARS, USER_QUESTION_LABEL_MAX_CHARS } from "./userQuestions";
+import { USER_QUESTION_ANSWER_MAX_CHARS, USER_QUESTION_ID_MAX_CHARS, USER_QUESTION_LABEL_MAX_CHARS } from "./userQuestions";
 import { stableJson } from "./stableJson";
 import type {
   ChatAppToolApproval,
@@ -301,7 +301,7 @@ function isQuestionAnswers(value: unknown): value is ChatUserQuestionAnswers {
   const words = (value: unknown): boolean => value === undefined || (typeof value === "string" && value.length <= USER_QUESTION_ANSWER_MAX_CHARS);
   return entries.length > 0 && entries.length <= 16 && entries.every(([id, item]) => {
     const answer = item as Record<string, unknown> | null;
-    return id.length <= 600 && Boolean(answer) && typeof answer === "object" && !Array.isArray(answer) &&
+    return id.length <= USER_QUESTION_ID_MAX_CHARS && Boolean(answer) && typeof answer === "object" && !Array.isArray(answer) &&
       Array.isArray(answer!.selected) && answer!.selected.length <= 32 &&
       answer!.selected.every((label) => typeof label === "string" && label.length <= USER_QUESTION_LABEL_MAX_CHARS) &&
       words(answer!.other) && words(answer!.note);

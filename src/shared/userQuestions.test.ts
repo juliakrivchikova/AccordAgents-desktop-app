@@ -69,8 +69,8 @@ test("her answers are checked against what the card asked", () => {
   for (const [raw, error] of bad) assert.throws(() => normalizeUserQuestionAnswers(set, raw), error, JSON.stringify(raw));
   const codex = codexUserQuestionFromParams({ questions: [{ id: "mode", header: "Mode", question: "Which mode?", options: [{ label: "Fast", description: "f" }, { label: "Safe", description: "s" }], isOther: false }] });
   assert.throws(() => normalizeUserQuestionAnswers(codex, { mode: { selected: [], other: "Both" } }), /takes one of its options only/);
-  // A note alone answers a question (Claude Code's "(no option selected)").
-  assert.deepEqual(normalizeUserQuestionAnswers(set, { q1: { selected: [], note: "Ask me later" } }), { q1: { selected: [], note: "Ask me later" } });
+  // A note goes with an answer, as on the cards: alone it answers nothing.
+  assert.throws(() => normalizeUserQuestionAnswers(set, { q1: { selected: [], note: "Ask me later" } }), /pick an option or write an answer; a note goes with one/);
 });
 
 test("Codex's request_user_input: ids are its own, a note as user_note, a secret never kept", () => {
@@ -178,9 +178,12 @@ test("an option's label goes back exactly as the CLI gave it; a note alone is no
   assert.deepEqual(claudeAnsweredToolInput(input, set, answers).answers, { "Pick one?": " Spaced " });
 
   const grok = grokUserQuestionFromParams({ questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }, { question: "And?", options: [{ label: "C" }] }] });
-  const noteOnly = normalizeUserQuestionAnswers(grok, { q1: { selected: [], note: "prefer the fast path" }, q2: { selected: ["C"] } });
-  assert.deepEqual(grokAskUserQuestionResponse({ questions: [{ question: "Which?" }, { question: "And?" }] }, grok, noteOnly),
-    { outcome: "accepted", answers: { "And?": ["C"] } }, "a note alone is left unanswered, never made her own words");
+  assert.throws(() => normalizeUserQuestionAnswers(grok, { q1: { selected: [], note: "prefer the fast path" }, q2: { selected: ["C"] } }),
+    /a note goes with one/, "a note alone is never made her own words for Grok");
+  // An option the card cannot show as given makes the question unreadable, never a dropped choice;
+  // a Codex id too long for the server is refused, never cut.
+  assert.throws(() => claudeUserQuestionFromToolInput({ questions: [{ question: "Q?", options: [{ label: "x".repeat(2_001) }, { label: "y" }] }] }), /could not|too long/);
+  assert.throws(() => codexUserQuestionFromParams({ questions: [{ id: "i".repeat(601), header: "H", question: "Q?", options: null }] }), /could not be read/);
 
   assert.equal(isHubApprovalCardAnswer({ approve: true, questionAnswers: { q1: { selected: [], other: "x".repeat(20_001) } } }), false, "her words are bounded");
   assert.equal(isHubApprovalCardAnswer({ approve: true, questionAnswers: { q1: { selected: Array.from({ length: 33 }, (_, index) => `o${index}`) } } }), false);

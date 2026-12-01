@@ -14,6 +14,7 @@ import { applyDockAfterTap, applyDockKeepingReader } from "../shell/home.js";
  */
 
 const OTHER_ID = "__other__";
+const ANSWER_MAX_CHARS = 20000;
 
 // What was picked and typed and not sent yet, by card: the same card is
 // drawn in the chat and on Activity, and drawn again when it changes.
@@ -41,8 +42,9 @@ export function questionAnswersOf(card, draft) {
   for (const question of card.questions) {
     const entry = draft.answers[question.id];
     if (!entry) continue;
-    const other = entry.otherOn ? entry.other.trim() : "";
-    const note = entry.note.trim();
+    // Cut to what the member's device takes (USER_QUESTION_ANSWER_MAX_CHARS).
+    const other = entry.otherOn ? entry.other.trim().slice(0, ANSWER_MAX_CHARS) : "";
+    const note = entry.note.trim().slice(0, ANSWER_MAX_CHARS);
     const selected = question.options.map(function (option) { return option.label; })
       .filter(function (label) { return entry.selected.includes(label); });
     if (selected.length === 0 && !other) continue;

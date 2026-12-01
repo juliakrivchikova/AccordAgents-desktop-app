@@ -107,6 +107,9 @@ const MAX_QUESTION = 4_000;
 export const USER_QUESTION_LABEL_MAX_CHARS = 2_000;
 const MAX_LABEL = USER_QUESTION_LABEL_MAX_CHARS;
 const MAX_DESCRIPTION = 2_000;
+/** The longest question id the card takes (Codex's own; the others are
+ *  `q1`, `q2`, ...): the User's server takes answers by it. */
+export const USER_QUESTION_ID_MAX_CHARS = 600;
 /** The longest answer or note kept and sent. */
 export const USER_QUESTION_ANSWER_MAX_CHARS = 20_000;
 
@@ -187,6 +190,10 @@ function options(value: unknown): ChatUserQuestionOption[] {
   const seen = new Set<string>();
   const result: ChatUserQuestionOption[] = [];
   for (const item of value.slice(0, MAX_OPTIONS)) {
+    // An option the card cannot show as given is not dropped quietly: the
+    // question cannot be asked, and the CLI is told.
+    const raw = typeof item === "string" ? item : record(item)?.label;
+    if (typeof raw === "string" && raw.length > MAX_LABEL) throw new Error("An option is too long to show on the card.");
     const parsed = option(item);
     if (!parsed || seen.has(parsed.label)) continue;
     seen.add(parsed.label);
@@ -271,7 +278,8 @@ export function antigravityUserQuestionFromInput(input: unknown): ChatUserQuesti
 export function codexUserQuestionFromParams(params: unknown): ChatUserQuestionSet {
   return questionSet(record(params)?.questions, (item) => {
     const question = text(item.question, MAX_QUESTION);
-    const id = typeof item.id === "string" && item.id.trim() ? item.id.slice(0, MAX_LABEL) : undefined;
+    // Codex's own id goes back with her answer: kept exactly, never cut.
+    const id = typeof item.id === "string" && item.id.trim() && item.id.length <= USER_QUESTION_ID_MAX_CHARS ? item.id : undefined;
     if (!question || !id) return undefined;
     const header = text(item.header, MAX_HEADER);
     const offered = options(item.options);
@@ -377,7 +385,12 @@ export function normalizeUserQuestionAnswers(set: ChatUserQuestionSet, raw: unkn
     const note = answerText(answer.note);
     if (other && !question.allowsOther) throw new Error(`"${question.question.slice(0, 80)}" takes one of its options only.`);
     if (!question.multiSelect && selected.length + (other ? 1 : 0) > 1) throw new Error(`"${question.question.slice(0, 80)}" takes one answer.`);
-    if (selected.length === 0 && !other && !note) continue;
+    // A note goes with an answer, as on the cards: alone it answers nothing
+    // (Grok's and Codex's shapes have no place for it).
+    if (selected.length === 0 && !other) {
+      if (note) throw new Error(`"${question.question.slice(0, 80)}": pick an option or write an answer; a note goes with one.`);
+      continue;
+    }
     result[id] = { selected, ...(other ? { other } : {}), ...(note ? { note } : {}) };
   }
   if (Object.keys(result).length === 0) throw new Error("Answer at least one question.");

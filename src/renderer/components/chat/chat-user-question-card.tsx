@@ -13,7 +13,7 @@ import type {
   ChatUserQuestionAnswers,
   ChatUserQuestionSet
 } from "../../../shared/types";
-import { userQuestionAnswersSummary, userQuestionCardTitle } from "../../../shared/userQuestions";
+import { USER_QUESTION_ANSWER_MAX_CHARS, userQuestionAnswersSummary, userQuestionCardTitle } from "../../../shared/userQuestions";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
@@ -38,8 +38,9 @@ export function userQuestionDraftAnswers(set: ChatUserQuestionSet, drafts: Recor
   const answers: ChatUserQuestionAnswers = {};
   for (const question of set.questions) {
     const draft = drafts[question.id] ?? EMPTY_DRAFT;
-    const other = draft.otherOn || question.options.length === 0 ? draft.other.trim() : "";
-    const note = draft.note.trim();
+    // Cut to what the member's device takes, as it cuts an answer it gets.
+    const other = draft.otherOn || question.options.length === 0 ? draft.other.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS) : "";
+    const note = draft.note.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS);
     const selected = question.options.map((option) => option.label).filter((label) => draft.selected.includes(label));
     if (selected.length === 0 && !other) continue;
     answers[question.id] = { selected, ...(other ? { other } : {}), ...(note ? { note } : {}) };
