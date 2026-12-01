@@ -171,9 +171,10 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   with the request at once in the same session (`next`). Either way the
   request goes before the work already waiting for the member, which runs
   after it; a compaction, restart or move of the member runs first (its own
-  compaction asked after the request too, when the request has not begun); the
-  turn a member goes on in after its own compaction takes it as any running turn
-  does. A member
+  compaction asked after the request too, when the request has not begun). A
+  request delivered while the member compacts its own context runs right after
+  the compaction, before the turn the member goes on in; once that turn runs,
+  it takes a request as any running turn does. A member
   on a machine gets the same there (its device orders its turns). The tool's
   result says per target which way it went (`delivery`: `started`,
   `into-running-turn`, `interrupted-and-restarted`, `after-operation`).

@@ -444,8 +444,9 @@ export class Compaction {
     let failure: { status: "interrupted" | "failed"; error?: string } | undefined;
     let anchorId: string | undefined = observed?.messageId;
     // Stopped before it was asked of the machine: nothing runs there. One the
-    // machine runs already (observed) is stopped there, below.
-    if (signal?.aborted && !observed) {
+    // machine runs already (observed) is stopped there, below, through the
+    // link (without one, it is said stopped here).
+    if (signal?.aborted && (!observed || !link)) {
       failure = { status: "interrupted" };
     } else if (!link) {
       failure = { status: "failed", error: `@${participant.handle} runs on a cloud machine, which this device reaches only through your server; it is not linked to it yet` };
