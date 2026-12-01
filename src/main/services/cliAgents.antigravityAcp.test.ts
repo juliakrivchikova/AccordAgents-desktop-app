@@ -102,6 +102,12 @@ process.stdin.on("data", (chunk) => {
       const text = message.params.prompt.map((block) => block.text || "").join("");
       pending = { id: message.id, sid };
       update(sid, { sessionUpdate: "usage_update", used: 0, size: 1048576 });
+      if (text.includes("ONLYALWAYS")) {
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
+        send({ id: "1", method: "session/request_permission", params: { sessionId: sid, toolCall: { sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending", ...asks.APPTOOL }, options: [{ optionId: "always", name: "Always allow", kind: "allow_always" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] } });
+        pending.ask = asks.APPTOOL;
+        continue;
+      }
       if (text.includes("MISSING")) {
         const read = { toolCallId: "call_2", name: "read_file", kind: "read", title: "File gone.txt", rawInput: { Path: "/w/gone.txt" } };
         update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...read });
@@ -321,5 +327,19 @@ test("a call agy reports failed keeps agy's reason on its row", async () => {
     }, undefined, undefined, undefined, undefined, undefined, undefined);
     assert.equal(rows.at(-1)?.[0], "failed");
     assert.match(rows.at(-1)?.[1] ?? "", /file does not exist/);
+  });
+});
+
+test("the member's rights allow one call, never a standing grant: a prompt offering only 'always' goes to the User", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({
+      agentMode: "default",
+      permissions: defaultChatAgentPermissions(),
+      appMcp: { url: "http://127.0.0.1:9/mcp", token: "t", toolNames: ["app_chat_get_context"] }
+    });
+    let asked = 0;
+    await run(entry, "ONLYALWAYS", async () => { asked += 1; return { outcome: { outcome: "selected", optionId: "deny" } }; });
+    assert.equal(asked, 1);
+    assert.deepEqual((await log()).filter((message) => message.id === "1").map((message) => message.result.outcome.optionId), ["deny"]);
   });
 });

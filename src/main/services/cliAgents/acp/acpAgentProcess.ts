@@ -367,7 +367,9 @@ export abstract class AcpAgentProcess {
       auto = undefined;
     }
     if (!auto) return false;
-    const optionId = acpOptionId(params, auto.decision === "allow" ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"]);
+    // Rights allow this one call, never a standing grant the CLI would keep
+    // after they change: without a once choice the User decides.
+    const optionId = acpOptionId(params, auto.decision === "allow" ? ["allow_once"] : ["reject_once", "reject_always"]);
     if (!optionId) return false;
     void this.launch.debugLogs?.write(`${this.names.log}.permission-answered-by-rights`, {
       sessionId: turn.sessionId,
