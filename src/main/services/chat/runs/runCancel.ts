@@ -93,8 +93,31 @@ export class RunCancel {
     if (outcome !== "unsupported" && outcome !== "not_at_cli") return;
     // A reply is cut only for a message that really waits behind it.
     if (!stillWanted() || !waits()) return;
-    this.chat.activeRuns.sentNowRunIds.add(targetRunId);
-    this.cancelRun(targetRunId);
+    this.cutForMessageTakenNow(targetRunId, () => stillWanted() && waits());
+  }
+
+  /**
+   * Cuts a member's running turn for a message it takes now (Send now, a
+   * request delivered now): it keeps what it wrote and goes on in that
+   * message's reply (ActiveRuns.sentNowRunIds). A turn whose prompt has not
+   * gone to its CLI yet is cut as it goes, never before: an interrupt in the
+   * member's own CLI never takes back a message it was not given, and a cut
+   * then would leave the member without it. `stillWanted`: asked again then.
+   */
+  private cutForMessageTakenNow(runId: string, stillWanted: () => boolean): "cut" | "when-sent" {
+    const cut = (): void => {
+      if (!stillWanted() || ![...(this.chat.activeRuns.chatRunControllers.get(runId) ?? [])].some((controller) => !controller.signal.aborted)) return;
+      this.chat.activeRuns.sentNowRunIds.add(runId);
+      this.cancelRun(runId);
+    };
+    if (this.chat.activeRuns.promptSentRunIds.has(runId)) {
+      cut();
+      return "cut";
+    }
+    // Each message asked for it: the first still waiting cuts it.
+    const earlier = this.chat.activeRuns.cutsWhenSent.get(runId);
+    this.chat.activeRuns.cutsWhenSent.set(runId, earlier ? () => { earlier(); cut(); } : cut);
+    return "when-sent";
   }
 
   /**
@@ -154,16 +177,18 @@ export class RunCancel {
       return;
     }
     const cut: string[] = [];
+    const cutWhenSent: string[] = [];
+    const requestWaits = (): boolean => [...(this.chat.activeRuns.chatRunControllers.get(waitingRunId) ?? [])].some((controller) => !controller.signal.aborted);
     for (const runId of this.chat.turnQueue.runningTurnRunIds(conversationId, participantId)) {
       // A turn whose CLI has answered already is finished, not cut.
       if (runId === waitingRunId || this.chat.activeRuns.cliReturnedRunIds.has(runId)) continue;
       const controllers = this.chat.activeRuns.chatRunControllers.get(runId);
       if (!controllers || [...controllers].every((controller) => controller.signal.aborted)) continue;
-      this.chat.activeRuns.sentNowRunIds.add(runId);
-      this.cancelRun(runId);
-      cut.push(runId);
+      (this.cutForMessageTakenNow(runId, requestWaits) === "cut" ? cut : cutWhenSent).push(runId);
     }
-    void this.deps.debugLogs.write("chat.deliver-now", { conversationId, participantId, runId: waitingRunId, way, cutRunIds: cut });
+    void this.deps.debugLogs.write("chat.deliver-now", {
+      conversationId, participantId, runId: waitingRunId, way, cutRunIds: cut, ...(cutWhenSent.length > 0 ? { cutWhenSentRunIds: cutWhenSent } : {})
+    });
   }
 
   /** `reason`: why it stops, as its run reads it (ARCHIVE_STOP: the

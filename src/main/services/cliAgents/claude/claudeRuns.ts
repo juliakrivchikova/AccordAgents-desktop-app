@@ -307,6 +307,8 @@ export class ClaudeRuns {
           envOptions: CLAUDE_CODE_COMMAND_ENV_OPTIONS,
           killProcessGroup: true,
           signal,
+          // Its prompt is its input, written as it starts.
+          onSpawn: () => options.onPromptSent?.(),
           onStdout: (chunk) => {
             options.onProviderActivity?.();
             if (streamState) {

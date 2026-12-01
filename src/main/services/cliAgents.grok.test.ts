@@ -439,6 +439,20 @@ test("Stop cancels the Grok turn as Ctrl+C does and the session goes on", async 
   });
 });
 
+test("Grok's runner says its prompt went to the CLI as session/prompt is sent: a cut made then keeps the prompt in the session, cancelled after it", async () => {
+  await withFakeGrok(async (start) => {
+    const controller = new AbortController();
+    // A cut asked while the turn was still preparing is made as the prompt goes.
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session", onPromptSent: () => controller.abort() });
+    await assert.rejects(entry.run("SLOW", controller.signal, undefined, undefined, undefined, undefined, undefined), /cancelled/);
+    const sent = await log();
+    const prompt = sent.findIndex((message) => message.method === "session/prompt");
+    const cancel = sent.findIndex((message) => message.method === "session/cancel");
+    assert.notEqual(prompt, -1, "the CLI was given the prompt");
+    assert.equal(cancel > prompt, true, "and cancelled after it, as an interrupt in its terminal");
+  });
+});
+
 test("a Stop Grok never answers leaves the process unusable for the next turn", async () => {
   await withFakeGrok(async (start) => {
     const { entry } = start({ ...access("default"), sessionId: "known-session" }, { FAKE_IGNORE_CANCEL: "1" });

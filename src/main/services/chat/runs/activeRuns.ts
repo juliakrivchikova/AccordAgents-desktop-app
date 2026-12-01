@@ -40,6 +40,14 @@ export class ActiveRuns {
   /** Runs whose CLI has answered (its reply is in, the turn only settles):
    *  a request delivered now cuts none of them (RunCancel.deliverNow). */
   readonly cliReturnedRunIds = new Set<string>();
+  /** Runs whose prompt went to their CLI: a cut from then on keeps it in
+   *  the member's session, as an interrupt in its own CLI does. Until the run
+   *  unregisters. */
+  readonly promptSentRunIds = new Set<string>();
+  /** Cuts asked for a message the member takes now while the run's prompt
+   *  had not gone to its CLI yet: made as it goes (RunCancel.cutForMessageTakenNow),
+   *  never before, so the member is never cut out of a prompt it was not given. */
+  readonly cutsWhenSent = new Map<string, () => void>();
 
   constructor(
     private readonly chat: Pick<
@@ -158,6 +166,15 @@ export class ActiveRuns {
     }
   }
 
+  /** The run's prompt went to its CLI: a cut asked before is made now. */
+  promptSent(runId: string): void {
+    if (this.promptSentRunIds.has(runId) || !this.chatRunControllers.has(runId)) return;
+    this.promptSentRunIds.add(runId);
+    const cut = this.cutsWhenSent.get(runId);
+    this.cutsWhenSent.delete(runId);
+    cut?.();
+  }
+
   unregisterTargetRun(runId: string, controller?: AbortController): void {
     const meta = this.chatRunMeta.get(runId);
     const aborted = controller?.signal.aborted ?? this.firstChatRunController(runId)?.signal.aborted;
@@ -167,6 +184,8 @@ export class ActiveRuns {
     this.chatRunMeta.delete(runId);
     this.sentNowRunIds.delete(runId);
     this.cliReturnedRunIds.delete(runId);
+    this.promptSentRunIds.delete(runId);
+    this.cutsWhenSent.delete(runId);
     this.chat.chatPostTools.appSendMessageCountsByRun.delete(runId);
     this.chat.chatPostTools.appSendMessageImageBytesByRun.delete(runId);
     if (meta) {

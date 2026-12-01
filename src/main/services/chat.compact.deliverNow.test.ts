@@ -199,3 +199,132 @@ test("a member on a machine compacting there is said to be compacting, as one he
     note: "@worker is compacting its context: it takes the request as soon as that is done, before anything else waiting for it."
   }]);
 });
+
+/** A worker whose turn asked to compact its own context and works on (it does
+ *  not end its reply as it was told) until the test lets it end. */
+function askingTurnWorksOnChat(kind: "claude-code" | "codex-cli") {
+  const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
+  let releaseAsking!: () => void;
+  const asking = new Promise<void>((resolve) => { releaseAsking = resolve; });
+  const results: Record<string, any> = {};
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind, ...ALLOWED },
+    others: [urgent],
+    turn: async ({ participantId, prompt, actor, service, call, options }) => {
+      if (participantId === "asker-urgent") {
+        if (call === 1) results.urgent = await service.requestParticipantsFromTool(actor, { requests: [{ target: "worker", prompt: "Urgent correction" }], deliver: "now" });
+        return call === 1 ? "Asked now." : "Noted.";
+      }
+      // Its message is in the CLI's queue, as a Claude Code process writes it.
+      ((options.warm as { onMessageWritten?: () => void } | undefined)?.onMessageWritten)?.();
+      if (call === 1) {
+        results.compaction = await service.requestSelfCompactionFromTool(actor, { instructions: "Stage two." });
+        await asking;
+        return "Stage one, and more.";
+      }
+      // Codex's runner steers the running turn with a request delivered now.
+      (options.steerIntoRunningTurn as ((outcome: "steered") => void) | undefined)?.("steered");
+      return GO_ON.test(prompt) ? "Stage two is done." : /Urgent correction/.test(prompt) ? "Took the correction." : /Also this/.test(prompt) ? "Took her note." : "Other.";
+    }
+  });
+  chat.storage.current.metadata.mainSessionParticipantId = "asker-urgent";
+  const workerPrompts = () => chat.prompts.filter((item) => item.participantId === "worker").map((item) => item.prompt);
+  return { chat, results, releaseAsking, workerPrompts };
+}
+
+for (const kind of ["claude-code", "codex-cli"] as const) {
+  test(`a request delivered now while the turn that asked for the member's own compaction works on goes into that turn, as into any running turn; the compaction comes after (${kind})`, async () => {
+    const { chat, results, releaseAsking, workerPrompts } = askingTurnWorksOnChat(kind);
+    await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@worker do both stages" });
+    await waitFor(() => results.compaction?.status === "queued", 5_000);
+    await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "urgent-run", content: "@urgent tell worker now" });
+    await waitFor(() => results.urgent?.status === "running", 5_000);
+    assert.equal(results.urgent.delivery[0].way, "into-running-turn", "not held as compacting while the member works");
+    // In the member's CLI now, while the turn that asked still runs and before
+    // the compaction.
+    await waitFor(() => workerPrompts().length === 2, 5_000);
+    assert.match(workerPrompts()[1], /Urgent correction/);
+    assert.equal(chat.order.includes("compact worker"), false, "the compaction waits for the turn the request went into");
+    await waitFor(() => chat.storage.current.messages.some((message: any) => message.content === "Took the correction."), 5_000);
+
+    releaseAsking();
+    await waitFor(() => workerPrompts().length === 3, 8_000);
+    assert.match(workerPrompts()[2], GO_ON, "the member goes on after its compaction");
+    assert.equal(chat.order.indexOf("compact worker") > chat.order.indexOf("turn worker"), true);
+    await waitFor(() => chat.storage.current.metadata.running === false && !(chat.storage.current.metadata.activeRunIds?.length), 8_000);
+    assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Stage two is done."), true);
+    assert.equal(chatParts(chat.service).turnQueue.memberActivity(chat.conversation.id, "worker").compacting, false);
+    assert.equal(readParticipantCompactions(chat.storage.current.metadata).worker, undefined, "not left compacting");
+  });
+}
+
+test("the User's message to a Claude Code member whose turn asked for its own compaction and works on goes into that turn; the compaction comes after", async () => {
+  const { chat, results, releaseAsking, workerPrompts } = askingTurnWorksOnChat("claude-code");
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@worker do both stages" });
+  await waitFor(() => results.compaction?.status === "queued", 5_000);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run-2", content: "@worker Also this" });
+  await waitFor(() => workerPrompts().length === 2, 5_000);
+  assert.match(workerPrompts()[1], /Also this/, "her message is in the member's CLI while its turn runs");
+  assert.equal(chat.order.includes("compact worker"), false);
+  releaseAsking();
+  await waitFor(() => workerPrompts().length === 3, 8_000);
+  assert.match(workerPrompts()[2], GO_ON);
+  assert.equal(chat.order.indexOf("compact worker") > 1, true);
+  await waitFor(() => chat.storage.current.metadata.running === false && !(chat.storage.current.metadata.activeRunIds?.length), 8_000);
+  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Took her note."), true);
+});
+
+test("the turn a Claude Code member goes on in after its own compaction, answering another member's request, is not held by the User's message that waits for it", async () => {
+  const boss = chatParticipant({ id: "asker-boss", handle: "boss", ...ASKS });
+  let releaseCompaction!: () => void;
+  const compactionGate = new Promise<void>((resolve) => { releaseCompaction = resolve; });
+  const results: Record<string, any> = {};
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind: "claude-code", ...ALLOWED },
+    others: [boss],
+    compactSession: async () => {
+      await compactionGate;
+      return { ok: true, sessionId: "session-worker" };
+    },
+    turn: async ({ participantId, prompt, actor, service, call }) => {
+      if (participantId === "asker-boss") {
+        if (call === 1) results.boss = await service.requestParticipantsFromTool(actor, { requests: [{ target: "worker", prompt: "Build both stages" }] });
+        return call === 1 ? "Asked." : "Noted.";
+      }
+      if (call === 1) {
+        results.compaction = await service.requestSelfCompactionFromTool(actor, { instructions: "Stage two." });
+        return "Stage one is done.";
+      }
+      return GO_ON.test(prompt) ? "Stage two is done." : /Also this/.test(prompt) ? "Took her note." : "Other.";
+    }
+  });
+  const parts = chatParts(chat.service);
+  // Her message's send opens its place in the CLI's write order at once,
+  // then prepares (the chat's history files) before it takes its turn.
+  let holdHistory: Promise<void> | undefined;
+  let releaseHistory!: () => void;
+  const historyFiles = parts.chatHistory.ensureHistoryFiles;
+  parts.chatHistory.ensureHistoryFiles = async (conversation: any) => {
+    const hold = holdHistory;
+    holdHistory = undefined;
+    if (hold) await hold;
+    return historyFiles(conversation);
+  };
+  const workerPrompts = () => chat.prompts.filter((item) => item.participantId === "worker").map((item) => item.prompt);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "boss-run", content: "@boss have worker build both stages" });
+  await waitFor(() => chat.order.includes("compact worker"), 5_000);
+  holdHistory = new Promise<void>((resolve) => { releaseHistory = resolve; });
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run-2", content: "@worker Also this" });
+  await waitFor(() => holdHistory === undefined, 5_000);
+  // The compaction ends: the member goes on (in the request's turn) before
+  // her message has taken its turn.
+  releaseCompaction();
+  await waitFor(() => workerPrompts().length === 2, 5_000);
+  assert.match(workerPrompts()[1], GO_ON, "the member goes on: its turn is not held by her message's place in the write order");
+  releaseHistory();
+  await waitFor(() => workerPrompts().length === 3, 8_000);
+  assert.match(workerPrompts()[2], /Also this/, "her message runs after it");
+  await waitFor(() => chat.storage.current.metadata.running === false && !(chat.storage.current.metadata.activeRunIds?.length), 8_000);
+  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Stage two is done."), true);
+  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Took her note."), true);
+});

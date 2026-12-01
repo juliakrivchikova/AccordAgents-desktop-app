@@ -600,6 +600,10 @@ export class ParticipantTurn {
         permissions: cliPermissions,
         nativeGoal,
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
+        // Its prompt went to the CLI, as its runner tells (a Claude Code
+        // member's: as its message is written, onMessageWritten below): a cut
+        // asked before is made only now (RunCancel.cutForMessageTakenNow).
+        onPromptSent: () => this.chat.activeRuns.promptSent(runId),
         onOutput: progressSink.emit,
         onSessionId: persistSessionId,
         onCodexServerRequest: (request) => this.chat.codexApprovals.requestCodexApprovalFromCli(
@@ -624,12 +628,11 @@ export class ParticipantTurn {
           onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
           onBackgroundTasksChanged: (tasks, environmentPending) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending),
           onReplyStarted: grantAtReplyStart || sharedClaudeTurn ? onReplyStarted : undefined,
-          onMessageWritten: options.writeGate || options.onCliMessageWritten
-            ? () => {
-                options.writeGate?.markWritten();
-                options.onCliMessageWritten?.();
-              }
-            : undefined,
+          onMessageWritten: () => {
+            this.chat.activeRuns.promptSent(runId);
+            options.writeGate?.markWritten();
+            options.onCliMessageWritten?.();
+          },
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,

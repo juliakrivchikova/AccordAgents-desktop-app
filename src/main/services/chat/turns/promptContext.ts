@@ -153,12 +153,19 @@ export class PromptContext {
     this.inFlightPromptContext.set(key, [...entries, { runId, entry: advance.entry }]);
   }
 
-  openClaudeWriteGate(conversationId: string, participantId: string): ClaudeWriteGate {
+  /** A Claude Code member's messages are written to its CLI in the order
+   *  their gates were opened. `afterEarlier` false: this one is written
+   *  without waiting for the messages whose gates were opened before it (the
+   *  turn a member goes on in after its own compaction, whose place came
+   *  before theirs: one of them may wait for it in the member's queue), and
+   *  those after it still wait for it. */
+  openClaudeWriteGate(conversationId: string, participantId: string, afterEarlier = true): ClaudeWriteGate {
     const key = `${conversationId}:${participantId}`;
-    const previous = this.claudeMessageWriteOrder.get(key) ?? Promise.resolve();
+    const earlier = this.claudeMessageWriteOrder.get(key) ?? Promise.resolve();
+    const previous = afterEarlier ? earlier : Promise.resolve();
     let markWritten!: () => void;
     const written = new Promise<void>((resolve) => { markWritten = resolve; });
-    const tail = Promise.all([previous, written]).then(() => undefined);
+    const tail = Promise.all([earlier, written]).then(() => undefined);
     this.claudeMessageWriteOrder.set(key, tail);
     void tail.then(() => {
       if (this.claudeMessageWriteOrder.get(key) === tail) {
