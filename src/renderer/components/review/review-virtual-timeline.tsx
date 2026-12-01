@@ -1,6 +1,7 @@
-import React, { useLayoutEffect, useMemo, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
+import { cancelTrailingFrames, createTrailingFrames, runInNextFrames } from "../../lib/trailing-frames";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import type {
   SlackTimelineRow,
@@ -17,6 +18,8 @@ export function VirtualSlackTimeline(props: {
 }): JSX.Element {
   const timelineRef = useRef<HTMLElement>(null);
   const stickToBottomRef = useRef(true);
+  const [scrollFrames] = useState(createTrailingFrames);
+  useEffect(() => () => cancelTrailingFrames(scrollFrames), [scrollFrames]);
   const previousLastRowIdRef = useRef<string | undefined>();
   const rows = useMemo<SlackTimelineRow[]>(() => {
     return props.hasOlderMessages || props.olderMessagesLoading
@@ -50,10 +53,9 @@ export function VirtualSlackTimeline(props: {
 
   function scheduleScrollToBottom(): void {
     scrollToBottom();
-    window.requestAnimationFrame(() => {
-      scrollToBottom();
-      window.requestAnimationFrame(scrollToBottom);
-    });
+    // One frame waits at a time, however many rows arrive while the window
+    // draws none (trailing-frames.ts).
+    runInNextFrames(scrollFrames, scrollToBottom, 2);
     window.setTimeout(scrollToBottom, 80);
     window.setTimeout(scrollToBottom, 180);
   }
