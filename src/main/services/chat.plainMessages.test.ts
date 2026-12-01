@@ -8,7 +8,7 @@ import { chatDependencies, chatParts } from "./chat/test/chatParts";
 import { agentModeForSession, refreshExistingSessionForParticipant } from "./chat/members/roleRuntime";
 import { mergeStoredChatMetadata } from "./chat/store/mergeStoredMetadata";
 import { commitPromptContextPointerAdvance, forgetPromptContextPointers, mergePromptContextPointers, promptContextBlock } from "./chat/turns/promptContextRecords";
-import { triggerPromptText } from "./chat/turns/promptSections";
+import { messageDeliveryInstructions, triggerPromptText } from "./chat/turns/promptSections";
 import { CliAgentRunner } from "./cliAgents";
 import { claudeWarmUserMessage } from "./cliAgents/claude/launch";
 import { codexAppServerTurnInput } from "./cliAgents/codex/appServerParams";
@@ -92,7 +92,7 @@ function currentSession(participant: ChatParticipant, sessionId: string, role: C
     participantBehaviorRules: [],
     roleLabel: role.label,
     roleInstructions: role.instructions,
-    runtimeConfigVersion: 29,
+    runtimeConfigVersion: 30,
     updatedAt: NOW,
     ...patch
   };
@@ -259,7 +259,7 @@ test("a session made before the instructions moved into the CLI is told them onc
 
   const first = await send(service, storage, runs, "Where were we?");
   const stored = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((session) => session.participantId === main.id)!;
-  assert.equal(stored.runtimeConfigVersion, 29, JSON.stringify(stored));
+  assert.equal(stored.runtimeConfigVersion, 30, JSON.stringify(stored));
   assert.match(first.prompt, /^<<<APP ([0-9a-f]{8})>>>\nAccordAgents session instructions \(from now on they apply instead of any given earlier\):\nYou are @main in AccordAgents Chat\.[\s\S]*\n<<<END APP \1>>>\n\n<<<MEMORY \1>>>\nLong-term memory [\s\S]*\n<<<END MEMORY \1>>>\n\nWhere were we\?$/, "the memory list is members' text, in a block of its own");
   assert.ok(first.prompt.endsWith("\n\nWhere were we?"));
   assert.equal((first.prompt.match(/How messages reach you:/g) ?? []).length, 1);
@@ -403,7 +403,7 @@ test("pictures of the message go to the CLI as images; a transport without image
   try {
     const attachment = (id: string) => ({ id, filename: `${id}.png`, mimeType: "image/png" as const, sizeBytes: 68, width: 1, height: 1, storageKey: `attachments/${id}.png`, createdAt: NOW });
     const message: ChatMessage = { id: "u", role: "user", content: "What is on these?", createdAt: NOW, status: "done", metadata: { imageAttachments: [attachment("img-ok"), attachment("img-gone")] } };
-    const result = await chatParts(internals).attachments.turnImagesForCli(conversation.id, message, "claude-code");
+    const result = await chatParts(internals).attachments.turnImagesForCli(conversation.id, message, { kind: "claude-code" });
     assert.deepEqual(result.images.items, [{ mimeType: "image/png", dataBase64: PNG_1X1, path: stored }]);
     // Words a transport without image input adds after the message: the app's, in its block.
     assert.match(result.images.fallbackText, /^<<<APP ([0-9a-f]{8})>>>\nAttached pictures \(look at them with `app_chat_read_attachment`\):\n- img-ok\.png \(image\/png, 1x1, attachment ID img-ok\)\n<<<END APP \1>>>$/);
@@ -411,11 +411,14 @@ test("pictures of the message go to the CLI as images; a transport without image
 
     // A big picture goes as it is: Claude Code 2.1.330 downsizes stream-json images itself (6.6 MB PNG sent as a 482 KB JPEG).
     const big = { ...attachment("img-ok"), sizeBytes: 9 * 1024 * 1024 };
-    assert.equal((await chatParts(internals).attachments.turnImagesForCli(conversation.id, { ...message, metadata: { imageAttachments: [big] } }, "claude-code")).images.items.length, 1);
-    // Antigravity takes no pictures: named for the attachment tool, never loaded.
-    const forAgy = await chatParts(internals).attachments.turnImagesForCli(conversation.id, message, "gemini-cli");
-    assert.equal(forAgy.images, undefined);
-    assert.match(forAgy.picturesNote, /^Attached pictures \(look at them with `app_chat_read_attachment`\):\n- img-ok\.png \(image\/png, 1x1, attachment ID img-ok\)\n- img-gone\.png/);
+    assert.equal((await chatParts(internals).attachments.turnImagesForCli(conversation.id, { ...message, metadata: { imageAttachments: [big] } }, { kind: "claude-code" })).images.items.length, 1);
+    // Antigravity over ACP (on agy's own sign-in) gets them as images, as a picture pasted into agy.
+    const overAcp = await chatParts(internals).attachments.turnImagesForCli(conversation.id, message, { kind: "gemini-cli" });
+    assert.deepEqual([overAcp.images.items.length, overAcp.picturesNote], [1, undefined]);
+    // In print mode (on a Gemini API key) it takes no pictures: named for the attachment tool, never loaded.
+    const printMode = await chatParts(internals).attachments.turnImagesForCli(conversation.id, message, { kind: "gemini-cli", hostId: "host-google" });
+    assert.equal(printMode.images, undefined);
+    assert.match(printMode.picturesNote, /^Attached pictures \(look at them with `app_chat_read_attachment`\):\n- img-ok\.png \(image\/png, 1x1, attachment ID img-ok\)\n- img-gone\.png/);
 
     // The message text carries no "open it with a tool" hint for its own pictures.
     const parts = chatParts(internals).turnPrompt.buildPromptParts(conversation, main, currentSession(main, "s"), message, "/tmp/ws", false, {
@@ -459,7 +462,9 @@ test("an Antigravity member (no instruction mechanism of its own) gets its instr
   });
   const first = await send(service, storage, runs, "Hello.");
   assert.equal(first.options.role, undefined);
-  assert.match(first.prompt, /AccordAgents session instructions[\s\S]*How messages reach you:[\s\S]*pictures she attached are listed after it with their attachment IDs/);
+  // Over ACP (agy's own sign-in) pictures come as images; only print mode (a Gemini API key) names them.
+  assert.match(first.prompt, /AccordAgents session instructions[\s\S]*How messages reach you:\n- What User writes to you arrives as plain text, exactly as she typed it, with the pictures she attached as images\./);
+  assert.match(messageDeliveryInstructions({ kind: "gemini-cli", hostId: "host-google" })[1] ?? "", /pictures she attached are listed after it with their attachment IDs/);
   assert.ok(first.prompt.endsWith("\n\nHello."));
   await waitFor(() => (storage.current.metadata.participantSessions as ChatParticipantSession[] | undefined)?.some((session) => session.sessionId === "agy-conversation") === true);
   assert.equal((await send(service, storage, runs, "Next.")).prompt, "Next.");
@@ -555,9 +560,9 @@ test("a Claude Code or Codex session that fell back to instructions in its messa
   for (const [kind, expected] of [["claude-code", "claude-agent"], ["codex-cli", "codex-developer-instructions"], ["gemini-cli", "prompt-fallback"]] as const) {
     const participant = member(`${kind}-id`, kind.split("-")[0]!, { kind });
     const stale = currentSession(participant, "s", GENERIC_ROLE, { roleRuntime: "prompt-fallback", runtimeConfigVersion: 23 });
-    assert.equal(refreshExistingSessionForParticipant(stale, participant, undefined, 29).roleRuntime, expected, kind);
-    const current = { ...stale, runtimeConfigVersion: 29 };
-    assert.equal(refreshExistingSessionForParticipant(current, participant, undefined, 29).roleRuntime, "prompt-fallback", `${kind} at the current version`);
+    assert.equal(refreshExistingSessionForParticipant(stale, participant, undefined, 30).roleRuntime, expected, kind);
+    const current = { ...stale, runtimeConfigVersion: 30 };
+    assert.equal(refreshExistingSessionForParticipant(current, participant, undefined, 30).roleRuntime, "prompt-fallback", `${kind} at the current version`);
   }
 });
 
@@ -654,18 +659,23 @@ test("a message that starts with \"/\" reaches the CLI with a zero-width space b
   assert.equal(build("plain"), "plain");
 });
 
-test("an Antigravity member is told once, with its access, what its print mode cannot ask and where it may write; its turns carry none of it", () => {
-  const agy = member("agy-id", "agy", { kind: "gemini-cli" });
+test("an Antigravity member on a Gemini API key is told once, with its access, what its print mode cannot ask and where it may write; one over ACP is told only where; its turns carry none of it", () => {
+  const agy = member("agy-id", "agy", { kind: "gemini-cli", hostId: "host-google" });
   const conversation = chat([mainSession(), agy]);
   const { service } = testService(conversation);
   const internals = service as any;
-  const header = (agentMode: string, patch: Partial<ChatAgentPermissions>) =>
-    chatParts(internals).turnPrompt.participantDynamicHeader(conversation, agy, currentSession(agy, "s", GENERIC_ROLE), { agentMode, permissions: permissions(patch) }) as string;
+  const header = (agentMode: string, patch: Partial<ChatAgentPermissions>, who: ChatParticipant = agy) =>
+    chatParts(internals).turnPrompt.participantDynamicHeader(conversation, who, currentSession(who, "s", GENERIC_ROLE), { agentMode, permissions: permissions(patch) }) as string;
   assert.match(header("default", { workspaceWrite: true }), /File modifications are limited to the selected repository workspace \(\/repo\)/);
   assert.match(header("default", { workspaceWrite: false }), /You are read-only: do not create, modify, or delete files/);
   const ownMode = header("default", { workspaceWrite: true, cliApprovals: true });
   assert.match(ownMode, /cannot ask User for approval/);
   assert.doesNotMatch(ownMode, /You are read-only/);
+  // Over ACP agy asks through the app's cards and the app's rights refuse what is not granted.
+  const overAcp = { ...agy, hostId: undefined };
+  assert.match(header("default", { workspaceWrite: true }, overAcp), /File modifications are limited to the selected repository workspace/);
+  assert.doesNotMatch(header("default", { workspaceWrite: false }, overAcp), /You are read-only|cannot ask User/);
+  assert.match(header("default", { workspaceWrite: false, cliApprovals: true }, overAcp), /Antigravity asks User to approve each edit/);
   // A Claude or Codex member's access says none of it.
   assert.doesNotMatch(chatParts(internals).turnPrompt.participantDynamicHeader(conversation, mainSession(), currentSession(mainSession(), "s"), { agentMode: "default", permissions: permissions() }), /File modifications are limited|cannot ask User/);
 });
@@ -815,8 +825,8 @@ test("every block of one message carries its one nonce, and the next message has
   assert.notDeepEqual([...nonces(a)], [...nonces(b)], "a new nonce for every message");
 });
 
-test("a read-only Antigravity member is reminded it is read-only with every message (agy has no read-only sandbox); one that may edit is not", () => {
-  const agy = mainSession("gemini-cli", { permissions: permissions({ workspaceWrite: false }) });
+test("a read-only Antigravity member in print mode (a Gemini API key) is reminded it is read-only with every message; one that may edit, or runs over ACP, is not", () => {
+  const agy = mainSession("gemini-cli", { permissions: permissions({ workspaceWrite: false }), hostId: "host-google" });
   const conversation = chat([agy], { participantSessions: [currentSession(agy, "agy-conversation")] });
   const { service } = testService(conversation);
   const internals = service as any;
@@ -837,6 +847,8 @@ test("a read-only Antigravity member is reminded it is read-only with every mess
   assert.equal(chatParts(internals).turnPrompt.buildPromptParts(conversation, agy, currentSession(agy, "agy-conversation"), message, "/tmp/ws", false, {
     includeRoleInstructions: false, agentMode: "auto", permissions: agy.permissions, turnNonce: "7d2e4b90"
   }).prompt, "What does math.js export?");
+  // Over ACP the member's rights answer agy's prompts: no such line.
+  assert.equal(build({ ...agy, hostId: undefined }), "What does math.js export?");
   // Claude Code and Codex have a sandbox of their own: no such line.
   assert.equal(build({ ...agy, kind: "claude-code" }), "What does math.js export?");
   assert.equal(build({ ...agy, kind: "codex-cli" }), "What does math.js export?");
@@ -847,8 +859,8 @@ test("a read-only Antigravity member is reminded it is read-only with every mess
   assert.equal(told.match(/You are read-only/g)?.length, 1, told);
 });
 
-test("a read-only Antigravity member's turn carries the reminder through the real path", async () => {
-  const agy = mainSession("gemini-cli", { permissions: permissions({ workspaceWrite: false }) });
+test("a read-only Antigravity member's turn on a Gemini API key carries the reminder through the real path", async () => {
+  const agy = mainSession("gemini-cli", { permissions: permissions({ workspaceWrite: false }), hostId: "host-google" });
   const { service, storage, runs } = testService(chat([agy], { participantSessions: [currentSession(agy, "agy-conversation")] }));
   markTold(service, storage);
   const turn = await send(service, storage, runs, "What does math.js export?");

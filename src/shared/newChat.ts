@@ -265,6 +265,14 @@ export interface NewChatProviderOffer {
    *  runs here starts in, and the effort its chip names until one is
    *  chosen. A computer from before says none. */
   start?: Pick<CliStartDefaults, "access" | "reasoningEffort">;
+  /** Settings → General → Agents overrides for this CLI's own sign-in:
+   *  applied when the phone switches to this provider (including on a remote
+   *  machine), separate from the CLI's native `start` config. */
+  defaults?: {
+    model?: string;
+    reasoningEffort?: ChatReasoningEffort;
+    access?: string;
+  };
 }
 
 function shortLabel(text: string): string {
@@ -290,6 +298,12 @@ export function newChatProviderOffer(input: {
   providerEfforts: readonly ProviderReasoningEffortOption[];
   /** Its CLI's start defaults here (an added provider's CLI's too). */
   start?: CliStartDefaults;
+  /** Per-CLI Settings overrides (Settings → General → Agents) for first-party CLIs. */
+  defaults?: {
+    model?: string;
+    reasoningEffort?: ChatReasoningEffort;
+    access?: string;
+  };
 }): NewChatProviderOffer {
   const efforts = effortList(input.providerEfforts);
   const same = (list: NewChatEffortOption[]): boolean => list.length === efforts.length && list.every((item, index) => item.id === efforts[index]?.id);
@@ -317,8 +331,22 @@ export function newChatProviderOffer(input: {
     defaultModelLabel: shortLabel(input.vendorDefaultModelLabel ?? (usual ? nameOf(usual) : input.label)),
     models,
     efforts: usualEfforts.length > 0 ? usualEfforts : efforts,
-    ...offeredStart(input.start, Boolean(input.hostVendor))
+    ...offeredStart(input.start, Boolean(input.hostVendor)),
+    ...offeredDefaults(input.defaults, Boolean(input.hostId))
   };
+}
+
+function offeredDefaults(
+  defaults: { model?: string; reasoningEffort?: ChatReasoningEffort; access?: string } | undefined,
+  hosted: boolean
+): Pick<NewChatProviderOffer, "defaults"> {
+  if (!defaults || hosted) return {};
+  const value = {
+    ...(defaults.model ? { model: defaults.model } : {}),
+    ...(defaults.reasoningEffort ? { reasoningEffort: defaults.reasoningEffort } : {}),
+    ...(defaults.access ? { access: defaults.access } : {})
+  };
+  return Object.keys(value).length > 0 ? { defaults: value } : {};
 }
 
 /** The start defaults the phone is told: the mode, and the effort for a
@@ -370,9 +398,12 @@ export function newChatMainSessionFor(
   // → New chats) stand even when the offer's list lacks them (a list not
   // read yet after a restart, the default left out of it).
   const own = provider.kind === offered.kind && !provider.hostId && !offered.hostId;
-  const model = choice.model && (provider.models.some((item) => item.id === choice.model) || (own && choice.model === offered.model)) ? choice.model : undefined;
+  const savedModel = provider.defaults?.model ?? (own ? offered.model : undefined);
+  const savedEffort = provider.defaults?.reasoningEffort ?? (own ? offered.reasoningEffort : undefined);
+  const model = choice.model && (provider.models.some((item) => item.id === choice.model) || choice.model === savedModel) ? choice.model : undefined;
   const efforts = (model ? provider.models.find((item) => item.id === model)?.efforts : undefined) ?? provider.efforts;
-  const reasoningEffort = choice.reasoningEffort && (efforts.some((item) => item.id === choice.reasoningEffort) || (own && choice.reasoningEffort === offered.reasoningEffort))
+  const effortMatchesSavedModel = model === savedModel;
+  const reasoningEffort = choice.reasoningEffort && (efforts.some((item) => item.id === choice.reasoningEffort) || (effortMatchesSavedModel && choice.reasoningEffort === savedEffort))
     ? choice.reasoningEffort : undefined;
   const { hostId: _hostId, hostLabel: _hostLabel, hostVendor: _hostVendor, model: _model, reasoningEffort: _effort, avatarId: _avatar, ...rest } = offered;
   const { homeMachineId: _home, ...placed } = rest;
@@ -396,16 +427,20 @@ export function newChatMainSessionFor(
  *  as on the computer's New chat. */
 export function newChatLeadStart(
   lead: ChatParticipant | undefined,
-  provider: { kind: ChatProviderKind; hostId?: string }
+  provider: { kind: ChatProviderKind; hostId?: string; defaults?: NewChatProviderOffer["defaults"] }
 ): Pick<NewChatMainSessionChoice, "model" | "reasoningEffort" | "access" | "homeMachineId"> {
-  if (!lead) return {};
-  const own = lead.kind === provider.kind && !provider.hostId && !lead.hostId;
-  const access = own ? selectedChatAccessOption(lead.kind, lead.agentMode, lead.permissions)?.id : undefined;
+  if (!lead && !provider.defaults) return {};
+  const own = Boolean(lead && lead.kind === provider.kind && !provider.hostId && !lead.hostId);
+  const cliDefaults = !provider.hostId ? provider.defaults : undefined;
+  const leadAccess = own && lead ? selectedChatAccessOption(lead.kind, lead.agentMode, lead.permissions)?.id : undefined;
+  const model = (own ? lead?.model : undefined) ?? cliDefaults?.model;
+  const reasoningEffort = (own ? lead?.reasoningEffort : undefined) ?? cliDefaults?.reasoningEffort;
+  const access = leadAccess ?? cliDefaults?.access;
   return {
-    ...(own && lead.model ? { model: lead.model } : {}),
-    ...(own && lead.reasoningEffort ? { reasoningEffort: lead.reasoningEffort } : {}),
+    ...(model ? { model } : {}),
+    ...(reasoningEffort ? { reasoningEffort } : {}),
     ...(access ? { access } : {}),
     // An added provider runs on this computer only (its key is the computer's).
-    ...(lead.homeMachineId && !provider.hostId ? { homeMachineId: lead.homeMachineId } : {})
+    ...(lead?.homeMachineId && !provider.hostId ? { homeMachineId: lead.homeMachineId } : {})
   };
 }

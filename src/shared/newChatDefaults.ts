@@ -11,7 +11,15 @@
 import { chatAccessModeSet, currentChatAccessId } from "./chatAccessModes";
 import { isChatProviderKind } from "./chatProviders";
 import { normalizeChatReasoningEffort } from "./reasoningEffort";
-import type { ChatAgentPermissions, ChatParticipantRequestPermission, ChatProviderKind, ChatReasoningEffort, NewChatDefaults, NewChatDefaultsUpdate } from "./types";
+import type {
+  ChatAgentPermissions,
+  ChatParticipantRequestPermission,
+  ChatProviderKind,
+  ChatReasoningEffort,
+  NewChatDefaults,
+  NewChatDefaultsUpdate,
+  SubagentProviderEntry
+} from "./types";
 
 export type { NewChatDefaults, NewChatDefaultsUpdate };
 
@@ -138,17 +146,26 @@ export function newChatMainSessionStart(
   provider: { kind: ChatProviderKind; hostId?: string },
   /** The machines set up now; a default machine no longer among them is
    *  this computer. Unknown (undefined): kept as stored. */
-  machineIds?: ReadonlyArray<string>
+  machineIds?: ReadonlyArray<string>,
+  /** Per-CLI defaults (Settings → General → Agents): model, effort and mode
+   *  for any CLI a new chat starts on, taking precedence over legacy
+   *  single-provider fields on NewChatDefaults. */
+  cliDefaults?: ReadonlyArray<SubagentProviderEntry>
 ): NewChatMainSessionStart {
   const normalized = normalizeNewChatDefaults(defaults);
-  const ownCli = !provider.hostId && normalized.kind === provider.kind;
+  const cliEntry = !provider.hostId ? cliDefaults?.find((entry) => entry.kind === provider.kind) : undefined;
+  const ownLegacy = !provider.hostId && normalized.kind === provider.kind ? normalized : undefined;
+  const model = cliEntry?.model ?? ownLegacy?.model;
+  const sameOrNoModel = !cliEntry?.model || cliEntry.model === ownLegacy?.model;
+  const reasoningEffort = cliEntry?.reasoningEffort ?? (sameOrNoModel ? ownLegacy?.reasoningEffort : undefined);
+  const access = accessFor(provider.kind, cliEntry?.access) ?? ownLegacy?.access;
   const homeMachineId = !provider.hostId && normalized.homeMachineId && (!machineIds || machineIds.includes(normalized.homeMachineId))
     ? normalized.homeMachineId
     : undefined;
   return {
-    ...(ownCli && normalized.model ? { model: normalized.model } : {}),
-    ...(ownCli && normalized.reasoningEffort ? { reasoningEffort: normalized.reasoningEffort } : {}),
-    ...(ownCli && normalized.access ? { access: normalized.access } : {}),
+    ...(model ? { model } : {}),
+    ...(reasoningEffort ? { reasoningEffort } : {}),
+    ...(access ? { access } : {}),
     ...(homeMachineId ? { homeMachineId } : {}),
     requestCompaction: newChatCompactionPermission(normalized),
     ...(normalized.scheduleWithoutAsking ? { scheduleWithoutAsking: true as const } : {})

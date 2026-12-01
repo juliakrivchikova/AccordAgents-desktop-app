@@ -167,7 +167,7 @@ export function buildGeminiInteractiveGoalInvocation(
  * the mode would ask about, print mode refuses, as `agy -p` does in a
  * terminal (agy 1.5.14, 2026-11-21). The classic controls keep the app's
  * own mapping: granted writes and Auto-review skip every confirmation, else
- * terminal restrictions and a read-only instruction.
+ * a read-only instruction.
  */
 function geminiPermissionArgs(
   kind: ConversationKind,
@@ -190,13 +190,11 @@ function geminiPermissionArgs(
     // Print mode cannot answer interactive tool confirmations, so granted-write
     // and Auto-review runs must skip the confirmation prompts entirely.
     args.push("--dangerously-skip-permissions");
-  } else {
-    // Best effort: agy has no OS-enforced read-only sandbox. `--sandbox` only
-    // restricts terminal commands; for file tools the read-only rule is in
-    // words, in the member's instructions and with every chat message
-    // (ChatService ANTIGRAVITY_READ_ONLY_NOTE).
-    args.push("--sandbox");
   }
+  // No `--sandbox` in any mode, as agy's terminal runs by default (the User,
+  // 2026-12-01). A read-only member: what agy's Default would ask about,
+  // print mode refuses, and the rule is in its instructions and with every
+  // chat message (ANTIGRAVITY_READ_ONLY_NOTE).
   const skipsConfirmations = !ownMode && (mode === "auto" || permissions.workspaceWrite);
   const appTools = skipsConfirmations ? undefined : geminiAppToolSettings(options);
   const sessionSettings = geminiSessionSettings(participant, appTools);
@@ -543,7 +541,7 @@ function parseGeminiUsage(value: unknown): GeminiExecUsage | undefined {
   };
 }
 
-function geminiPrompt(
+export function geminiPrompt(
   prompt: string,
   repoPath: string | undefined,
   kind: ConversationKind

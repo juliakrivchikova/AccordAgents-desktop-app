@@ -5,6 +5,9 @@ export interface ChatPermissionPromptLinesOptions {
   providerKind?: ChatProviderKind;
   permissions: ChatAgentPermissions;
   canRequestPermissions: boolean;
+  /** An Antigravity member on a Gemini API key: agy runs in print mode,
+   *  which cannot ask User (cliAgents antigravityRunsOverAcp). */
+  antigravityPrintMode?: boolean;
 }
 
 export interface ChatPermissionPromptLines {
@@ -40,7 +43,7 @@ export function chatPermissionSummaryLine(options: ChatPermissionPromptLinesOpti
   const codex = providerKind === "codex-cli";
   const grok = providerKind === "grok-cli";
   if (own && providerKind === "gemini-cli") {
-    return `Permissions: Antigravity's own ${permissions.workspaceWrite ? "accept-edits" : "default"} mode decides; what it would ask about is refused.`;
+    return `Permissions: Antigravity's own ${permissions.workspaceWrite ? "accept-edits" : "default"} mode decides; what it would ask about ${options.antigravityPrintMode ? "is refused" : "it asks User, as in its terminal"}.`;
   }
   return `Permissions: shell commands ${state(permissions.shell.enabled, own && (claude || codex || grok))}, workspace edits ${state(permissions.workspaceWrite, own && (claude || codex || grok))}, web access ${state(permissions.webAccess, own && (claude || grok))}.`;
 }
@@ -52,7 +55,8 @@ export function chatShellRulesText(rules: ChatShellPermissionRule[]): string {
   return rules.map((rule) => `${rule.action} ${rule.match} ${JSON.stringify(rule.pattern)}`).join("; ");
 }
 
-function chatShellPermissionLine({ agentMode, providerKind, permissions, canRequestPermissions }: ChatPermissionPromptLinesOptions): string {
+function chatShellPermissionLine(options: ChatPermissionPromptLinesOptions): string {
+  const { agentMode, providerKind, permissions, canRequestPermissions, antigravityPrintMode } = options;
   if (agentMode === "full-access" && providerKind === "codex-cli") {
     return "Codex Full Access: commands and edits run without asking, outside the workspace and with network access too, as in Codex's own Full Access preset.";
   }
@@ -66,7 +70,9 @@ function chatShellPermissionLine({ agentMode, providerKind, permissions, canRequ
     return "Codex Auto-review mode enables native command execution inside the workspace-write sandbox; eligible provider approvals are handled by Codex Auto-review.";
   }
   if (agentMode === "auto" && providerKind === "gemini-cli") {
-    return "Auto-review runs Antigravity with tool confirmations skipped (print mode cannot prompt), so only run commands that are safe and reversible.";
+    return permissions.cliApprovals === true && !antigravityPrintMode
+      ? "Antigravity's Auto mode approves edits and safe commands and asks User before irreversible actions, as in its terminal."
+      : "Auto-review runs Antigravity with tool confirmations skipped, so only run commands that are safe and reversible.";
   }
   if (agentMode === "auto") {
     return "Auto-review runs Claude under the native auto classifier: it auto-approves safe shell commands and edits without prompting and blocks dangerous ones.";
@@ -74,14 +80,17 @@ function chatShellPermissionLine({ agentMode, providerKind, permissions, canRequ
   const requestGuidance = canRequestPermissions
     ? "call `app_permissions_request_change` with a narrow `shellRules` request before refusing."
     : "explain the specific command and shell rule needed before refusing.";
-  if (asksInOwnMode({ agentMode, providerKind, permissions, canRequestPermissions })) {
+  if (asksInOwnMode(options)) {
     const denies = permissions.shell.rules.filter((rule) => rule.action === "deny");
     const denyText = denies.length > 0 ? ` Deny rules are strict hard stops: ${chatShellRulesText(denies)}.` : "";
     if (providerKind === "codex-cli") {
       return `Shell commands run in Codex's ${permissions.workspaceWrite ? "workspace-write" : "read-only"} sandbox; a command that needs more asks User for approval (escalation), as Codex does in its terminal.${denyText}`;
     }
-    if (providerKind === "gemini-cli") {
+    if (providerKind === "gemini-cli" && antigravityPrintMode) {
       return "Antigravity's own mode decides commands; one it would ask about is refused, because print mode cannot ask User.";
+    }
+    if (providerKind === "gemini-cli") {
+      return `Antigravity's own mode decides commands: one it asks about, it asks User to approve, as in its terminal, so run what the task needs instead of requesting a permission change first.${denyText}`;
     }
     if (!permissions.shell.enabled) {
       const cli = providerKind === "grok-cli" ? "Grok" : "Claude Code";
@@ -97,7 +106,7 @@ function chatShellPermissionLine({ agentMode, providerKind, permissions, canRequ
   const denyGuidance = permissions.shell.rules.some((rule) => rule.action === "deny")
     ? "Deny rules are strict hard stops for matching commands; do not request escalation for commands that match a deny rule."
     : "Deny rules are strict if configured.";
-  const askGuidance = providerKind === "gemini-cli"
+  const askGuidance = providerKind === "gemini-cli" && antigravityPrintMode
     ? "Antigravity print mode cannot prompt for approval, so treat ask rules as blocked for this turn."
     : "Ask rules require native CLI approval; allow rules may run without extra confirmation when supported.";
   return `Shell command rules: ${chatShellRulesText(permissions.shell.rules)}. ${denyGuidance} ${askGuidance} If the current task requires a shell command outside these rules, ${requestGuidance}`;
@@ -109,8 +118,9 @@ function chatWorkspacePermissionLine(options: ChatPermissionPromptLinesOptions):
     return "Workspace file edits are allowed when needed.";
   }
   if (asksInOwnMode(options)) {
-    if (providerKind === "claude-code" || providerKind === "grok-cli") {
-      return `Workspace file edits are available: ${providerKind === "grok-cli" ? "Grok" : "Claude Code"} asks User to approve each edit, as in its terminal, so make the edits the task needs instead of requesting a permission change first.`;
+    if (providerKind === "claude-code" || providerKind === "grok-cli" || (providerKind === "gemini-cli" && !options.antigravityPrintMode)) {
+      const cli = providerKind === "grok-cli" ? "Grok" : providerKind === "gemini-cli" ? "Antigravity" : "Claude Code";
+      return `Workspace file edits are available: ${cli} asks User to approve each edit, as in its terminal, so make the edits the task needs instead of requesting a permission change first.`;
     }
     if (providerKind === "codex-cli") {
       return "The sandbox is read-only: an edit asks User for approval (escalation), as Codex does in its terminal.";

@@ -260,7 +260,9 @@ export class AgentEnvironment {
   ): Promise<AgentHealth[]> {
     try {
       const request = trigger ? { trigger } : undefined;
-      return kinds ? await this.deps.cliRunner.detectAgentKinds(kinds, request) : await this.deps.cliRunner.detectAgents(request);
+      return kinds && typeof this.deps.cliRunner.detectAgentKinds === "function"
+        ? await this.deps.cliRunner.detectAgentKinds(kinds, request)
+        : await this.deps.cliRunner.detectAgents(request);
     } catch {
       throw new Error("Could not verify CLI readiness. Check again and retry.");
     }

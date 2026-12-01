@@ -355,9 +355,10 @@ function pendingActivityRow(row) {
   col.className = "act-col";
   col.append(activityRowMain(row, [activityTime(row.at), dot]));
   const sent = isCardLocked(card.id) || controlCardAnswering.has(card.id);
-  if (row.kind === "choice" || card.plan) {
+  if (row.kind === "choice" || card.plan || card.optionAnswers) {
     // A choice is read and answered in full, so the row opens it; so is a
-    // plan, read before it is approved, as in Claude Code.
+    // plan, read before it is approved, as in Claude Code, and a CLI's
+    // approval, read with what it asks for and what each choice allows.
     const chevron = document.createElement("span");
     chevron.className = "act-chevron";
     chevron.append(lineIcon(["m9 18 6-6-6-6"], 20));

@@ -7,7 +7,7 @@ import path from "node:path";
 import type { AgentContextUsage, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { commandEnvironment, resolveCommandPath, runCommand, spawnCommand } from "../../command";
 import {
-  buildGeminiExecInvocation, buildGeminiInteractiveGoalInvocation, geminiHeadlessDenial, geminiTranscriptPathForConversation,
+  buildGeminiExecInvocation, buildGeminiInteractiveGoalInvocation, geminiHeadlessDenial, geminiPrompt, geminiTranscriptPathForConversation,
   isGeminiResumeMissText, parseGeminiExecResult
 } from "../../geminiExec";
 import type { ParticipantRunResult } from "../../providers";
@@ -31,21 +31,28 @@ import type { CliAgentCompactResult, CliAgentRoleOptions, CliAgentRunOptions } f
 import { withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
+import { AcpRuns } from "../acp/acpRuns";
+import { ANTIGRAVITY_ACP, antigravityRunsOverAcp } from "./antigravityAcp";
 
 const ANTIGRAVITY_CONVERSATION_RE = /agy --conversation=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
-/** Antigravity turns, goals and compactions. */
+/** Antigravity turns, goals and compactions: over ACP (one live `agy acp`
+ *  process per member and chat, AcpRuns) for a member on agy's own sign-in,
+ *  in print mode for one on a Gemini API key (antigravityRunsOverAcp). */
 export class GeminiRuns {
   // Last-known context usage per Antigravity conversation id. agy reports usage
-  // in the print-mode result JSON only, so post-run refreshes read this cache
-  // instead of a provider session log.
+  // with its turns only, so post-run refreshes read this cache instead of a
+  // provider session log.
   readonly geminiSessionUsage = new Map<string, AgentContextUsage>();
   private geminiMcpConfigSyncing?: Promise<string | undefined>;
+  private readonly acp: AcpRuns;
 
   constructor(
-    private readonly cli: Pick<CliModules, "cliRuns">,
-    private readonly deps: Pick<CliDependencies, "electronAppPath">
-  ) {}
+    private readonly cli: Pick<CliModules, "cliRuns" | "warmAgentClose" | "warmAgents">,
+    private readonly deps: Pick<CliDependencies, "electronAppPath" | "debugLogs">
+  ) {
+    this.acp = new AcpRuns(cli, deps, ANTIGRAVITY_ACP);
+  }
 
   async runGemini(
     participant: ParticipantConfig,
@@ -55,8 +62,14 @@ export class GeminiRuns {
     signal?: AbortSignal,
     options: CliAgentRunOptions = {}
   ): Promise<ParticipantRunResult> {
-    // Antigravity print mode takes no pictures: they are named after the
-    // prompt for the app's attachment tools.
+    // agy over ACP takes the message's pictures as image blocks, a goal's
+    // too, as a picture pasted into its terminal goes (agy 1.5.21
+    // `promptCapabilities.image`, checked 2026-12-01).
+    if (antigravityRunsOverAcp(participant)) {
+      return this.runOverAcp(participant, prompt, repoPath, kind, signal, options);
+    }
+    // Print mode takes no pictures: they are named after the prompt for the
+    // app's attachment tools.
     const { images, ...withoutImages } = options;
     const promptWithImages = promptWithImageFallback(prompt, images);
     // A resume miss starts it again from the fallback prompt: named there too.
@@ -69,6 +82,39 @@ export class GeminiRuns {
     // Antigravity has no warm stdio protocol; print-mode one-shots with
     // `--conversation <id>` resume carry the session across turns.
     return this.runGeminiOneShot(participant, promptWithImages, repoPath, kind, signal, withoutWarm(rest));
+  }
+
+  /** A turn or a goal in the member's `agy acp` session. A goal is agy's
+   *  own `/goal` command, as typed in its terminal: its first message too
+   *  (the member's instructions) and the one a lost session starts over with. */
+  private async runOverAcp(
+    participant: ParticipantConfig,
+    prompt: string,
+    repoPath: string | undefined,
+    kind: ConversationKind,
+    signal: AbortSignal | undefined,
+    options: CliAgentRunOptions
+  ): Promise<ParticipantRunResult> {
+    const warnings = await this.appToolWarnings(participant, options);
+    const goal = (text: string): string => options.nativeGoal ? `/goal ${text}` : text;
+    const result = await this.acp.run(participant, goal(geminiPrompt(prompt, repoPath, kind)), repoPath, kind, signal, {
+      ...options,
+      ...(options.role ? { role: { ...options.role, promptFallbackPrompt: goal(options.role.promptFallbackPrompt) } } : {}),
+      ...(options.resumeFallbackPrompt !== undefined ? { resumeFallbackPrompt: goal(options.resumeFallbackPrompt) } : {})
+    });
+    if (result.ok && result.sessionId && result.contextUsage) this.geminiSessionUsage.set(result.sessionId, result.contextUsage);
+    // agy ends a met goal with a marker its terminal does not show.
+    const shown = options.nativeGoal && result.ok ? { ...result, content: withoutGoalMarker(result.content) } : result;
+    return warnings.length > 0 ? { ...shown, warnings: [...(shown.warnings ?? []), ...warnings] } : shown;
+  }
+
+  /** agy finds the app's tools only through its MCP config (ensureGeminiMcpConfig). */
+  private async appToolWarnings(participant: ParticipantConfig, options: CliAgentRunOptions): Promise<string[]> {
+    if (!options.appMcp) return [];
+    const mcpConfigError = await this.ensureGeminiMcpConfig();
+    return mcpConfigError
+      ? [`${participant.label}: app tools may be unavailable; failed to update the Antigravity MCP config (${mcpConfigError}).`]
+      : [];
   }
 
   private async runGeminiNativeGoal(
@@ -92,14 +138,7 @@ export class GeminiRuns {
         new Error(`Antigravity native /goal requires executable ${ANTIGRAVITY_EXPECT_PATH} on macOS. Install the system Expect tool or use the dedicated Antigravity CLI.`)
       );
     }
-    if (options.appMcp) {
-      const mcpConfigError = await this.ensureGeminiMcpConfig();
-      if (mcpConfigError) {
-        warnings.push(
-          `${participant.label}: app tools may be unavailable; failed to update the Antigravity MCP config (${mcpConfigError}).`
-        );
-      }
-    }
+    warnings.push(...await this.appToolWarnings(participant, options));
     const usesRolePromptFallback = Boolean(options.role && !options.sessionId);
     const effectivePrompt = usesRolePromptFallback ? (options.role as CliAgentRoleOptions).promptFallbackPrompt : prompt;
     let logDir: string | undefined;
@@ -330,15 +369,7 @@ export class GeminiRuns {
     options: CliAgentRunOptions = {}
   ): Promise<ParticipantRunResult> {
     const startedAt = Date.now();
-    const warnings: string[] = [];
-    if (options.appMcp) {
-      const mcpConfigError = await this.ensureGeminiMcpConfig();
-      if (mcpConfigError) {
-        warnings.push(
-          `${participant.label}: app tools may be unavailable; failed to update the Antigravity MCP config (${mcpConfigError}).`
-        );
-      }
-    }
+    const warnings = await this.appToolWarnings(participant, options);
     // agy has no native role/agent registration for print mode, so role
     // delivery always uses the prompt fallback on the session's first turn.
     const usesRolePromptFallback = Boolean(options.role && !options.sessionId);
@@ -490,6 +521,8 @@ export class GeminiRuns {
     signal: AbortSignal | undefined,
     options: CliAgentRunOptions
   ): Promise<CliAgentCompactResult> {
+    // agy's own /compact, as typed in its terminal: the session stays.
+    if (antigravityRunsOverAcp(participant)) return this.acp.compact(participant, repoPath, kind, signal, options);
     // Antigravity print mode has no native /compact. Emulate it: ask the
     // existing conversation for a handoff summary, then seed a fresh
     // conversation with that summary so the participant continues with a new
@@ -602,4 +635,9 @@ export class GeminiRuns {
       this.geminiMcpConfigSyncing = undefined;
     }
   }
+}
+
+/** A goal's reply without agy's `<!-- GOAL_COMPLETE -->` (agy 1.5.21). */
+export function withoutGoalMarker(content: string): string {
+  return content.replace(/\s*<!--\s*GOAL_COMPLETE\s*-->\s*/g, "\n\n").trim();
 }

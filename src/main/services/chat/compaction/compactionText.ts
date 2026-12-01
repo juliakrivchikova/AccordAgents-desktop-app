@@ -1,3 +1,4 @@
+import { compactCommandText } from "../../../../shared/compactCommand";
 import { firstTextLine } from "../../../../shared/mainSessionView";
 import { serverSeqOf } from "../../chatServerOps";
 import type {
@@ -8,7 +9,7 @@ import { COMPACTION_CANCELLED_BEFORE_START } from "../../cliAgents";
 import { APP_CHAT_SEND_MESSAGE_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL } from "../../appMcp";
 import { readParticipantCompactions } from "../../../../shared/chatRunState";
 import { chatAppToolApprovals } from "../approvals/approvalRecords";
-import { participantForMentionHandle, withoutFencedCode } from "../choices/mentions";
+import { participantForMentionHandle } from "../choices/mentions";
 import { runIdBase, type SelfCompactionEnd, type SelfCompactionResume } from "./selfCompactionMarks";
 import { chatParticipants } from "../members/identity";
 import { participantRequestMessageForResumeContext } from "../requests/requestRecords";
@@ -49,19 +50,13 @@ export function compactionAnchor(conversation: Conversation, request: { parentMe
 
 /** `/compact [instructions]` with no handle: the member it was written to. */
 export function bareCompactCommand(content: string): { instructions?: string } | undefined {
-  const match = withoutFencedCode(content).trim().match(/^\/compact(?:\s+([\s\S]+))?$/i);
-  return match ? { instructions: normalizeCompactInstructions(match[1]) } : undefined;
+  const command = compactCommandText(content);
+  return command && !command.handle ? { instructions: normalizeCompactInstructions(command.instructions) } : undefined;
 }
 
 export function parseCompactCommand(content: string): CompactChatCommand | undefined {
-  const match = withoutFencedCode(content).trim().match(/^@([A-Za-z0-9_-]{1,32})\s+\/compact(?:\s+([\s\S]+))?$/i);
-  if (!match) {
-    return undefined;
-  }
-  return {
-    handle: match[1],
-    instructions: normalizeCompactInstructions(match[2])
-  };
+  const command = compactCommandText(content);
+  return command?.handle ? { handle: command.handle, instructions: normalizeCompactInstructions(command.instructions) } : undefined;
 }
 
 export function normalizeCompactInstructions(value: string | undefined): string | undefined {

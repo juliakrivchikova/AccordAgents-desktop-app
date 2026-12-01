@@ -69,7 +69,7 @@ test("deliver now cuts a busy member's running turn and runs the request next, b
   assert.deepEqual(results.urgent.delivery, [{
     target: "@worker",
     way: "interrupted-and-restarted",
-    note: "@worker is working, and Antigravity cannot take a message in the middle of a turn: its running turn is interrupted (what it wrote stays, as after a Stop) and it goes on at once in the same session with this request. Work that was waiting for it runs after."
+    note: "@worker is working, and Antigravity cannot take a message in the middle of a turn: its running turn is interrupted (what it wrote stays, as after a Stop; an approval card it waits on is answered No for your request) and it goes on at once in the same session with this request. Work that was waiting for it runs after."
   }]);
   const workerPrompts = chat.prompts.filter((item) => item.participantId === "worker").map((item) => item.prompt);
   assert.match(workerPrompts[1], /Urgent correction/, "the request delivered now runs right after the cut turn");

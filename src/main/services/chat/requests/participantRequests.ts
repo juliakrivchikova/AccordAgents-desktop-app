@@ -221,7 +221,7 @@ export class ParticipantRequests {
       return [{
         target: handle,
         way: "interrupted-and-restarted",
-        note: `${handle} is working, and ${cli} cannot take a message in the middle of a turn: its running turn is interrupted (what it wrote stays, as after a Stop${target.kind === "grok-cli" ? "; an approval card it waits on is answered No for your request" : ""}) and it goes on at once in the same session with this request. Work that was waiting for it runs after.`
+        note: `${handle} is working, and ${cli} cannot take a message in the middle of a turn: its running turn is interrupted (what it wrote stays, as after a Stop${target.kind === "grok-cli" || (target.kind === "gemini-cli" && !target.hostId) ? "; an approval card it waits on is answered No for your request" : ""}) and it goes on at once in the same session with this request. Work that was waiting for it runs after.`
       }];
     });
   }

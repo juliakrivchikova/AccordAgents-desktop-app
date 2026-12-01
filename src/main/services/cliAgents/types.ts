@@ -344,6 +344,10 @@ export interface WarmAgentEntry {
   autoModeSeen?: () => boolean;
   /** Claude only: the CLI's figures for the last compaction it ran. */
   lastCompactBoundary?: () => ClaudeCompactBoundary | undefined;
+  /** ACP CLIs (Antigravity): updates the live process's turn options before
+   *  the next turn starts so a mode switch reaches `session/set_mode` without
+   *  replacing the process. */
+  setTurnOptions?: (options: CliAgentRunOptions) => void;
   queue: Promise<void>;
   /** Runs admitted on this process and not yet settled (queued ones too). */
   activeRuns?: number;

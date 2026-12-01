@@ -170,14 +170,17 @@ test("the machine takes a compaction turn asked of its member, runs it under the
   }
 });
 
-test("a /compact with no handle written to a member, asked of it on the server (the phone), compacts it as the desktop does; with a picture it is a message", async () => {
+test("a /compact written to a member (with its handle or without), asked of it on the server (the phone), compacts it as the desktop does; with a picture it is a message", async () => {
   const tempRoot = await mkdtemp(path.join(tmpdir(), "accordagents-chat-compact-bare-"));
   try {
     const participant = chatParticipant({ homeMachineId: "box" });
     const conversation = chatConversation([participant], [chatSession(participant, "session-on-box")]);
+    const picture = [{ id: "img", filename: "a.png", mimeType: "image/png" as const, sizeBytes: 10, width: 1, height: 1, storageKey: "attachments/img.png", createdAt: NOW }];
     conversation.messages.push({ ...acceptedMessage("bare"), content: "/compact keep the API notes", metadata: { ...acceptedMessage("bare").metadata, deliveryTargets: [participant.id] } });
-    conversation.messages.push({ ...acceptedMessage("pictured"), content: "/compact", metadata: { ...acceptedMessage("pictured").metadata, deliveryTargets: [participant.id],
-      imageAttachments: [{ id: "img", filename: "a.png", mimeType: "image/png", sizeBytes: 10, width: 1, height: 1, storageKey: "attachments/img.png", createdAt: NOW }] } });
+    conversation.messages.push({ ...acceptedMessage("pictured"), content: "/compact", metadata: { ...acceptedMessage("pictured").metadata, deliveryTargets: [participant.id], imageAttachments: picture } });
+    conversation.messages.push({ ...acceptedMessage("handled-pictured"), content: `@${participant.handle} /compact`, metadata: { ...acceptedMessage("handled-pictured").metadata, deliveryTargets: [participant.id], imageAttachments: picture } });
+    // The administrator's alias, as the desktop reads it (participantForMentionHandle).
+    conversation.messages.push({ ...acceptedMessage("alias"), content: "@assistant /compact", metadata: { ...acceptedMessage("alias").metadata, deliveryTargets: [participant.id] } });
     const compacted: unknown[] = [];
     const ran: string[] = [];
     const { service } = testService({
@@ -203,6 +206,15 @@ test("a /compact with no handle written to a member, asked of it on the server (
     await waitFor(() => link.ops.filter((op) => op.kind === "turn.finish").length === 2);
     assert.equal(compacted.length, 1);
     assert.equal(ran.length, 1);
+    // `@handle /compact` with a picture is a message too, as sendMessage treats it: the picture is not lost to a compaction.
+    await service.startServerTurn({ runId: "turn-handled-pictured", conversationId: conversation.id, messageId: "handled-pictured", participantId: participant.id, state: "requested" });
+    await waitFor(() => link.ops.filter((op) => op.kind === "turn.finish").length === 3);
+    assert.equal(compacted.length, 1, "no compaction");
+    assert.equal(ran.length, 2, "the message went to the member");
+    await service.startServerTurn({ runId: "turn-alias", conversationId: conversation.id, messageId: "alias", participantId: participant.id, state: "requested" });
+    await waitFor(() => link.ops.filter((op) => op.kind === "turn.finish").length === 4);
+    assert.equal(compacted.length, 2, "@assistant /compact compacts the administrator");
+    assert.equal(ran.length, 2);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }

@@ -15,8 +15,8 @@ import { MARK_REFUSED } from "../sync/connectionStatus.js";
 // --- cards a member is waiting on -----------------------------------------
 
 /** The answer a tapped card gives, as the server takes it (`card.answer`,
- *  agreement Д9): a permission says whether it is allowed, with the native
- *  identifiers the provider needs back; a choice says what was picked or
+ *  agreement Д9): a permission says whether it is allowed, a CLI's choice
+ *  with the decision the CLI takes back; a choice says what was picked or
  *  written, or that it was cancelled. */
 function answerForCard(card, answer) {
   if (card.kind === "permission" && card.plan) {
@@ -30,6 +30,12 @@ function answerForCard(card, answer) {
       answer: { approve: !keepPlanning, planDecision: { optionId: answer.optionId, ...(words ? { feedback: words } : {}) } }
     };
   }
+  const given = card.kind === "permission" && card.optionAnswers ? card.optionAnswers[answer.optionId] : undefined;
+  if (given) {
+    // A member's CLI's own choice (Codex's, Grok's, Antigravity's): the
+    // answer the server's card gives for it, as the desktop's card sends it.
+    return { cardId: card.id, cardKind: "permission", answer: { ...given } };
+  }
   if (card.kind === "permission") {
     const approve = answer.optionId === "allow";
     return {
@@ -41,7 +47,6 @@ function answerForCard(card, answer) {
         // as the desktop's card does (a compaction: Compact, or Compact
         // and don't ask again in this chat).
         ...(approve && card.chatScopeLabel ? { scope: answer.chatScope ? "chat" : "once" } : {}),
-        ...(card.codexDecisionId ? { codexDecisionId: card.codexDecisionId } : {}),
         ...(card.draftOverride ? { draftOverride: card.draftOverride } : {})
       }
     };

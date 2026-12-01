@@ -10,7 +10,10 @@ export type ChatCodexApprovalMethod =
    *  Grok's own choices. */
   | "grok/session/request_permission"
   /** Grok Build's plan approval (its `exit_plan_mode`). */
-  | "grok/exit_plan_mode";
+  | "grok/exit_plan_mode"
+  /** Antigravity's permission prompt (`agy acp`'s `session/request_permission`),
+   *  with agy's own choices. */
+  | "antigravity/session/request_permission";
 
 export interface ChatCodexApprovalOption {
   id: string;

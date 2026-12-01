@@ -164,6 +164,7 @@ export function GeneralSettingsSection(props: {
             providers={props.providers}
             agents={props.agents}
             subagentDefaults={props.subagentDefaults}
+            homeMachineId={props.newChatDefaults?.homeMachineId}
             setSubagentDefault={props.setSubagentDefault}
           />
         </div>

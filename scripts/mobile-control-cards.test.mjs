@@ -4,7 +4,7 @@
  * A permission a member is waiting on is raised exactly the way the member's
  * device raises it — a card on the User's own server, a real hub here — the
  * card is tapped in the page, and what the phone then holds and sends is
- * checked: the answer and its queue entry, the native identifiers carried
+ * checked: the answer and its queue entry, the request it approves carried
  * back, the answer taken by the server as the card's one answer, the card
  * then waiting for the member's device, and all of it surviving a reload.
  *
@@ -37,7 +37,6 @@ const approval = {
   request: { capability: "read", path: "src/index.ts" },
   summary: "@drew wants to read a file: Read src/index.ts from the project.",
   machineName: "cloud-box",
-  codexDecisionId: "native-decision-77",
   createdAt: new Date(Date.UTC(2026, 8, 7, 9, 0)).toISOString(),
   updatedAt: new Date(Date.UTC(2026, 8, 7, 9, 0)).toISOString()
 };
@@ -214,8 +213,6 @@ test("a card published by the desktop is answered on the phone and survives a re
     assert.ok(stored, "the answer was not written to the phone's queue");
     assert.equal(stored.payload.cardId, "card-qa-1");
     assert.equal(stored.payload.answer.approve, true);
-    assert.equal(stored.payload.answer.codexDecisionId, "native-decision-77",
-      "the native decision id must travel back with the answer");
     assert.deepEqual(stored.payload.answer.draftOverride, { capability: "read", path: "src/index.ts" });
 
     // The server took it as the card's one answer, under the queue entry's
@@ -226,7 +223,6 @@ test("a card published by the desktop is answered on the phone and survives a re
     assert.equal(placed[0].opId, stored.eventId, "the operation is the queue entry");
     assert.equal(placed[0].effect.card.cardId, "card-qa-1");
     assert.equal(placed[0].effect.card.state, "answered");
-    assert.equal(placed[0].effect.card.answer.codexDecisionId, "native-decision-77");
     assert.equal((await hub.card("card-qa-1")).state, "answered");
     // The phone then shows it answered, waiting for the member's device.
     await app.waitFor(`/Allowed\. Waiting for it to be applied\./.test(document.querySelector('[data-card-id="card-qa-1"]')?.innerText || "")`,
@@ -302,7 +298,7 @@ test("in a sessions-view chat a card names the main session by nothing and a mem
           items: [{ targetParticipantId: DREW.id, targetHandle: "drew", prompt: "Check it", title: longTitle, status: "running", createdAt: new Date(now - 50_000).toISOString() }] } } }
     ] });
   const bash = {
-    ...approval, conversationId: sessionsChat, toolName: "app_tool_permission", capability: "permissions.request", machineName: undefined, codexDecisionId: undefined,
+    ...approval, conversationId: sessionsChat, toolName: "app_tool_permission", capability: "permissions.request", machineName: undefined,
     request: { kind: "toolPermission", toolName: "Bash", toolInput: { command: "npm test -- --grep 'the login page keeps the session after a reload'" } },
     summary: "Use Bash: npm test -- --grep 'the login page keeps the session after a reload'"
   };

@@ -37,7 +37,7 @@ import {
   commitPromptContextPointerAdvance, forgetPromptContextPointers, promptContextScopeForTrigger, waitForEarlierClaudeMessages
 } from "./promptContextRecords";
 import {
-  appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, COMBINED_ARGUMENT_PROMPT_MAX_BYTES, combinedChainRootIds,
+  antigravityPrintMode, appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, COMBINED_ARGUMENT_PROMPT_MAX_BYTES, combinedChainRootIds,
   combinedRequestDepth, newMessageNonce, preauthorizedAppMcpToolNamesFor
 } from "./promptSections";
 import {
@@ -271,7 +271,7 @@ export class ParticipantTurn {
       ? `Your access: ${this.chat.turnPrompt.participantDynamicHeader(conversation, participant, session, access)}`
       : isResumingSession ? this.chat.memberSessions.accessChangedNote(conversation, participant, session, access) : undefined;
     // The message's pictures, as the CLI's own image input.
-    const turnImages = await this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant.kind, turnNonce);
+    const turnImages = await this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant, turnNonce);
     const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, imageCount: turnImages.images?.items.length ?? 0,
       combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined };
     const buildPrimary = () => this.chat.turnPrompt.buildPromptParts(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
@@ -313,8 +313,8 @@ export class ParticipantTurn {
         })
       : undefined;
     let [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()];
-    // Too large an argument for Antigravity with them (any prompt its CLI may get): they run on their own.
-    if (imageOptions.combinedTriggers && participant.kind === "gemini-cli" &&
+    // Too large an argument for Antigravity in print mode with them (any prompt its CLI may get): they run on their own.
+    if (imageOptions.combinedTriggers && antigravityPrintMode(participant) &&
       [primary.prompt, promptFallbackPrompt, resumeFallbackPrompt ?? ""].some((text) => Buffer.byteLength(text) > COMBINED_ARGUMENT_PROMPT_MAX_BYTES)) {
       imageOptions.combinedTriggers = undefined;
       [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()];

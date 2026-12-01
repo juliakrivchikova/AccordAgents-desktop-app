@@ -1,6 +1,6 @@
 import type { AgentContextUsage, ChatAgentActivityKind } from "../../../../shared/types";
 import { asRecord, stringField } from "../runs/records";
-import type { CliAgentImageInput } from "../types";
+import { acpContextUsage, type AcpToolActivity } from "../acp/acpAgentProcess";
 
 /** The ACP request Grok sends before a tool the mode asks about runs, and its
  *  plan approval, as the chat's approval callback receives them
@@ -15,27 +15,9 @@ export const GROK_CANCEL_META = { cancelTrigger: "ctrl_c" } as const;
  *  extension client gets them as permission prompts, as the TUI asks. */
 export const GROK_INITIALIZE_META = { clientType: "extension" } as const;
 
-export interface GrokToolActivity {
-  label: string;
-  kind: ChatAgentActivityKind;
-  detail?: string;
-  status?: "started" | "completed" | "failed";
-}
-
-/** The prompt of one ACP `session/prompt`: the text, then the pictures. */
-export function grokPromptBlocks(prompt: string, images: CliAgentImageInput[] | undefined): Array<Record<string, unknown>> {
-  const blocks: Array<Record<string, unknown>> = [];
-  if (prompt) blocks.push({ type: "text", text: prompt });
-  for (const image of images ?? []) {
-    blocks.push({ type: "image", mimeType: image.mimeType, data: image.dataBase64 });
-  }
-  if (blocks.length === 0) blocks.push({ type: "text", text: "" });
-  return blocks;
-}
-
 /** A tool call's row, in Grok's own words: ACP's `title` is the line its
  *  terminal shows ("Write `/path`", "Execute `ls`"). */
-export function grokToolActivity(update: Record<string, unknown>, previous?: GrokToolActivity): GrokToolActivity | undefined {
+export function grokToolActivity(update: Record<string, unknown>, previous?: AcpToolActivity): AcpToolActivity | undefined {
   const title = stringField(update, "title")?.trim();
   const acpKind = stringField(update, "kind");
   const raw = asRecord(update.rawInput);
@@ -59,7 +41,7 @@ function grokActivityKind(acpKind: string | undefined, toolKind: string | undefi
   return undefined;
 }
 
-function grokActivityStatus(status: string | undefined): GrokToolActivity["status"] {
+function grokActivityStatus(status: string | undefined): AcpToolActivity["status"] {
   if (status === "completed") return "completed";
   if (status === "failed") return "failed";
   if (status === "pending" || status === "in_progress") return "started";
@@ -69,16 +51,7 @@ function grokActivityStatus(status: string | undefined): GrokToolActivity["statu
 /** The context the session holds, from the token count Grok stamps on its
  *  updates (`_meta.totalTokens`) and the model's window it announced. */
 export function grokContextUsage(usedTokens: number | undefined, windowTokens: number | undefined, model: string | undefined): AgentContextUsage | undefined {
-  if (!usedTokens || usedTokens <= 0 || !windowTokens || windowTokens <= 0) return undefined;
-  return {
-    usedTokens,
-    contextWindowTokens: windowTokens,
-    percentage: Math.min(100, Math.round((usedTokens / windowTokens) * 1000) / 10),
-    source: "grok-cli",
-    updatedAt: new Date().toISOString(),
-    ...(model ? { model } : {}),
-    windowFromCli: true
-  };
+  return acpContextUsage("grok-cli", usedTokens, windowTokens, model);
 }
 
 /** The model the session runs on and its context window, from ACP's model

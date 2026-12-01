@@ -251,8 +251,8 @@ export function NewChatScreen(props: {
   // controls start from it (a machine no longer set up: this computer).
   // (useMachineList keeps the same list while nothing it reads changed.)
   const newChatStart = useMemo(
-    () => mainKind ? newChatDesktopStartFor(props.settings.newChatDefaults, { kind: mainKind, hostId: mainHostId }, machineList) : undefined,
-    [mainHostId, mainKind, machineList, props.settings.newChatDefaults]
+    () => mainKind ? newChatDesktopStartFor(props.settings.newChatDefaults, { kind: mainKind, hostId: mainHostId }, machineList, props.settings.subagentDefaults) : undefined,
+    [mainHostId, mainKind, machineList, props.settings.newChatDefaults, props.settings.subagentDefaults]
   );
   // The mode the User's own config starts its CLI in where the main session
   // runs (this computer, or the machine chosen for it): it starts there.

@@ -422,7 +422,7 @@ export function codexFileChangeActivity(
 
 /** One argument of an agy call, its JSON text read ("\"a.py\"" is a.py,
  *  "true" is true); text that is not JSON as it is. */
-function antigravityArgument(args: Record<string, unknown> | undefined, key: string): unknown {
+export function antigravityArgument(args: Record<string, unknown> | undefined, key: string): unknown {
   const value = args?.[key];
   if (typeof value !== "string") return value;
   try {

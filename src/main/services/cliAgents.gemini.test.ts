@@ -33,7 +33,7 @@ import {
   geminiTranscriptStepReader
 } from "./geminiExec";
 import { startGeminiRunTail } from "./cliAgents/gemini/runTail";
-import type { CliAgentOutputEvent } from "./cliAgents/types";
+import type { CliAgentOutputEvent, CliAgentRunOptions } from "./cliAgents/types";
 
 const participant = {
   id: "participant-gemini",
@@ -51,7 +51,7 @@ function flagValue(args: string[], flag: string): string | undefined {
 const REAL_SUCCESS_RESULT_LINE =
   "{\"conversation_id\":\"cb037093-d447-437f-ba0d-19a24a4a87f4\",\"status\":\"SUCCESS\",\"response\":\"Hello! I'm Antigravity, your AI coding assistant. \\n\\nHow can I help you today?\\n\",\"duration_seconds\":3.175147,\"num_turns\":1,\"usage\":{\"input_tokens\":16974,\"output_tokens\":245,\"thinking_tokens\":191,\"total_tokens\":17219}}";
 
-test("buildGeminiExecInvocation: new chat run is read-only sandboxed with catalog model and log file", () => {
+test("buildGeminiExecInvocation: a new read-only chat run gets the catalog model and log file, never --sandbox", () => {
   const invocation = buildGeminiExecInvocation({
     participant,
     prompt: "Say hi",
@@ -67,7 +67,7 @@ test("buildGeminiExecInvocation: new chat run is read-only sandboxed with catalo
   assert.equal(flagValue(invocation.args, "--output-format"), "json");
   assert.equal(flagValue(invocation.args, "--log-file"), "/tmp/run/run.log");
   assert.equal(flagValue(invocation.args, "--model"), "Gemini 3.5 Flash (Medium)");
-  assert.equal(invocation.args.includes("--sandbox"), true);
+  assert.equal(invocation.args.includes("--sandbox"), false);
   assert.equal(invocation.args.includes("--dangerously-skip-permissions"), false);
   const addDirIndexes = invocation.args
     .map((arg, index) => (arg === "--add-dir" ? invocation.args[index + 1] : undefined))
@@ -150,7 +150,7 @@ test("a read-only agy run allows the app's own tools, as Claude Code's --allowed
     const readOnly = build({ participant, prompt: "Hi", kind: "chat", options: { appMcp, userSettings, settingsPath: "/run/settings.json" } });
     assert.equal(flagValue(readOnly.args, "--settings"), "/run/settings.json", "her rules go in the run's file, not on the command line");
     assert.deepEqual(readOnly.settings, { permissions: { allow: ["command(npm test)", ...tools], deny: ["read_file(/secret/*)"] } });
-    assert.equal(readOnly.args.includes("--sandbox"), true);
+    assert.equal(readOnly.args.includes("--sandbox"), false);
 
     const resumed = build({ participant, prompt: "Hi", kind: "chat", options: { sessionId: "11111111-2222-4333-8444-555555555555", appMcp } });
     assert.deepEqual(JSON.parse(flagValue(resumed.args, "--settings") ?? "{}"), { permissions: { allow: tools } }, "her real case: no rules of her own");
@@ -566,8 +566,9 @@ test("geminiMcpProxyLaunchArgs: packaged and default-app launches use the dedica
   );
 });
 
-test("compactGeminiSession: aborts when resume recovery started a fresh conversation", async () => {
+test("compactGeminiSession on a Gemini API key (print mode): aborts when resume recovery started a fresh conversation", async () => {
   const runner = new CliAgentRunner();
+  const onKey = { ...participant, geminiSettings: { ...GEMINI_API_KEY_SETTINGS } };
   let calls = 0;
   cliParts(runner).geminiRuns.runGeminiOneShot = async () => {
     calls += 1;
@@ -580,7 +581,7 @@ test("compactGeminiSession: aborts when resume recovery started a fresh conversa
     };
   };
   const result = await cliParts(runner).geminiRuns.compactGeminiSession(
-    participant,
+    onKey,
     undefined,
     "chat",
     undefined,
@@ -799,4 +800,68 @@ test("buildGeminiExecInvocation: the classic controls keep the app's own agy map
   });
   assert.equal(classic.args.includes("--dangerously-skip-permissions"), true);
   assert.equal(classic.args.includes("--mode"), false);
+});
+
+// A small `agy acp`: it opens a session, answers how many pictures came with
+// the message, and logs what it was sent.
+const FAKE_AGY_ACP = String.raw`
+const fs = require("node:fs");
+const log = process.argv[2];
+let buffer = "";
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  let index;
+  while ((index = buffer.indexOf("\n")) >= 0) {
+    const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
+    if (!line.trim()) continue;
+    const message = JSON.parse(line);
+    fs.appendFileSync(log, JSON.stringify(message) + "\n");
+    if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true } } } });
+    else if (message.method === "session/new") send({ id: message.id, result: { sessionId: "new-session" } });
+    else if (message.method === "session/prompt") {
+      const pictures = message.params.prompt.filter((block) => block.type === "image").length;
+      send({ method: "session/update", params: { sessionId: message.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: pictures + " picture(s)" } } } });
+      send({ id: message.id, result: { stopReason: "end_turn" } });
+    }
+    else if (message.method) send({ id: message.id, result: {} });
+  }
+});
+`;
+
+test("a member on agy's sign-in gets the message's pictures as ACP image blocks; one on a Gemini API key (print mode) gets their names", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "agy-pictures-test-"));
+  try {
+    const script = path.join(dir, "agy.js");
+    const sentLog = path.join(dir, "sent.jsonl");
+    const agy = path.join(dir, "agy");
+    await writeFile(script, FAKE_AGY_ACP, "utf8");
+    await writeFile(agy, `#!/bin/sh\nexec "${process.execPath}" "${script}" "${sentLog}"\n`, { mode: 0o755 });
+    const runner = new CliAgentRunner();
+    cliParts(runner).cliRuns.providerExecutableForRun = async () => agy;
+    const images = {
+      items: [{ mimeType: "image/png", dataBase64: "iVBORw0KGgo=", path: "/data/shot.png" }],
+      fallbackText: "Attached pictures (look at them with `app_chat_read_attachment`):\n- shot.png (image/png, 1x1, attachment ID img-1)"
+    };
+
+    const overAcp = await runner.run(participant, "What is on it?", undefined, undefined, "chat", undefined, { images });
+    assert.equal(overAcp.content, "1 picture(s)", overAcp.error);
+    const sent = (await readFile(sentLog, "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const blocks = sent.find((message) => message.method === "session/prompt")?.params.prompt;
+    assert.deepEqual(blocks.slice(1), [{ type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }]);
+    assert.doesNotMatch(blocks[0].text, /Attached pictures/);
+
+    let printed: { prompt: string; options: CliAgentRunOptions } | undefined;
+    cliParts(runner).geminiRuns.runGeminiOneShot = async (member: ParticipantConfig, prompt: string, _repo: unknown, _kind: unknown, _signal: unknown, options: CliAgentRunOptions) => {
+      printed = { prompt, options };
+      return { participant: member, ok: true, content: "named" };
+    };
+    const onKey = { ...participant, geminiSettings: { ...GEMINI_API_KEY_SETTINGS } };
+    await runner.run(onKey, "What is on it?", undefined, undefined, "chat", undefined, { images, resumeFallbackPrompt: "Again." });
+    assert.equal(printed?.prompt, `What is on it?\n\n${images.fallbackText}`);
+    assert.equal(printed?.options.resumeFallbackPrompt, `Again.\n\n${images.fallbackText}`);
+    assert.equal(printed?.options.images, undefined);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

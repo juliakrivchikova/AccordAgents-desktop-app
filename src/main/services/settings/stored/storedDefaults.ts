@@ -73,7 +73,7 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     assistantProviderKind: normalizeChatProviderKind(settings.assistantProviderKind),
     newChatDefaults: settings.newChatDefaults === undefined ? undefined : normalizeNewChatDefaults(settings.newChatDefaults),
     // An emptied list stays ([]): a machine importing the snapshot clears its own.
-    subagentDefaults: settings.subagentDefaults === undefined ? undefined : normalizeSubagentProviderEntries(settings.subagentDefaults, false),
+    subagentDefaults: mergeLegacyNewChatDefaultsIntoSubagentDefaults(settings.subagentDefaults, settings.newChatDefaults),
     // Not read (Settings' defaults replaced the projects' lists); kept as
     // stored for a downgrade.
     ...(settings.subagentProvidersByProject !== undefined ? { subagentProvidersByProject: settings.subagentProvidersByProject } : {}),
@@ -132,6 +132,28 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     // unused machines restarted with every launch.
     machineInactivityCheckAt: typeof settings.machineInactivityCheckAt === "string" ? settings.machineInactivityCheckAt : undefined
   };
+}
+
+function mergeLegacyNewChatDefaultsIntoSubagentDefaults(
+  rawSubagentDefaults: StoredSettings["subagentDefaults"],
+  rawNewChatDefaults: StoredSettings["newChatDefaults"]
+): StoredSettings["subagentDefaults"] {
+  const normalized = rawSubagentDefaults === undefined ? undefined : normalizeSubagentProviderEntries(rawSubagentDefaults, false);
+  if (!rawNewChatDefaults) return normalized;
+  const legacy = normalizeNewChatDefaults(rawNewChatDefaults);
+  if (!legacy.kind || (!legacy.model && !legacy.reasoningEffort && !legacy.access)) return normalized;
+  const base = normalized ?? [];
+  const existing = base.find((entry) => entry.kind === legacy.kind);
+  const sameOrNoModel = !existing?.model || existing.model === legacy.model;
+  const effort = existing?.reasoningEffort ?? (sameOrNoModel ? legacy.reasoningEffort : undefined);
+  const merged = {
+    kind: legacy.kind,
+    ...(existing?.model ?? legacy.model ? { model: existing?.model ?? legacy.model } : {}),
+    ...(effort ? { reasoningEffort: effort } : {}),
+    ...(existing?.access ?? legacy.access ? { access: existing?.access ?? legacy.access } : {})
+  };
+  if (!existing) return [...base, merged];
+  return base.map((entry) => entry.kind === legacy.kind ? merged : entry);
 }
 
 export function normalizeChatProviderKind(value: unknown): ChatProviderKind | undefined {

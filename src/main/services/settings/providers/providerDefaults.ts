@@ -47,24 +47,39 @@ export class ProviderDefaults {
     });
   }
 
-  /** One CLI's model and effort for the agents a chat gives tasks to
-   *  (Settings → General → Agents, shared/subagentProviders.ts). */
+  /** One CLI's model, effort and permission mode for new chats and delegated
+   *  tasks (Settings → General → Agents, shared/subagentProviders.ts). */
   async setSubagentDefault(update: SubagentDefaultUpdate): Promise<AppSettings> {
     if (!update || typeof update !== "object" || !normalizeChatProviderKind(update.kind)) {
       throw new Error(`Unknown provider: ${String(update?.kind)}`);
     }
     const valueOk = (value: unknown): boolean => value === undefined || value === null || typeof value === "string";
-    if (!valueOk(update.model) || !valueOk(update.reasoningEffort)) {
-      throw new Error("Invalid agent model or effort.");
+    if (!valueOk(update.model) || !valueOk(update.reasoningEffort) || !valueOk(update.access)) {
+      throw new Error("Invalid agent model, effort or mode.");
     }
     return this.withAssistantProviderMutation(async () => {
       const stored = await this.settings.settingsStore.readStored();
       const current = normalizeSubagentProviderEntries(stored.subagentDefaults, false);
       const next = applySubagentDefaultUpdate(current, update);
-      if (JSON.stringify(next) === JSON.stringify(current)) {
+      const legacy = stored.newChatDefaults ? normalizeNewChatDefaults(stored.newChatDefaults) : undefined;
+      let nextLegacy = stored.newChatDefaults;
+      if (legacy?.kind === update.kind) {
+        // readStored() already migrated compatible legacy fields into `current`,
+        // so clearing all three here prevents discarded legacy fields (e.g. an
+        // effort for a different model) from resurfacing after a reset.
+        const cleared = applyNewChatDefaultsUpdate(legacy, {
+          kind: update.kind,
+          model: null,
+          reasoningEffort: null,
+          access: null
+        });
+        if (JSON.stringify(cleared) !== JSON.stringify(legacy)) nextLegacy = cleared;
+      }
+      if (JSON.stringify(next) === JSON.stringify(current) && nextLegacy === stored.newChatDefaults) {
         return this.settings.publicSettings.getPublicSettings();
       }
       stored.subagentDefaults = next;
+      stored.newChatDefaults = nextLegacy;
       await this.settings.settingsStore.writeStored(stored);
       return this.settings.publicSettings.getPublicSettings();
     });

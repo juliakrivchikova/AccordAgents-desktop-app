@@ -99,15 +99,28 @@ function explicitPhoneTargets(payload) {
   return ids.length ? Array.from(new Set(ids)) : undefined;
 }
 
+/** Who `@handle /compact` is for when nothing is attached: the desktop
+ *  compacts the member it names from any of its composers (sendMessage), a
+ *  member's session or the sessions view's main one included, and a name
+ *  that is no member compacts nobody. With a picture or a skill it is a
+ *  message like any other (undefined). */
+function compactCommandDelivery(shared, participants, payload) {
+  if (!shared || typeof shared.compactCommandText !== "function" || typeof shared.chatParticipantForMentionHandle !== "function") return undefined;
+  if ((payload && Array.isArray(payload.attachments) && payload.attachments.length) || (payload && Array.isArray(payload.skillMentions) && payload.skillMentions.length)) return undefined;
+  const command = shared.compactCommandText(String(payload && payload.content || ""));
+  if (!command || !command.handle) return undefined;
+  const member = shared.chatParticipantForMentionHandle(participants, command.handle, shared.CHAT_DELIVERY_POLICY_OPTIONS);
+  return member
+    ? { targets: [member.id], unknownHandles: [], resolved: true, explicit: true }
+    : { targets: [], unknownHandles: [command.handle], resolved: true };
+}
+
 /** The members a draft is for, by the desktop's own rules (bundled from
  *  src/shared/chatDeliveryPolicy.ts), over the chat as this phone holds it. */
 export async function resolvePhoneDelivery(conversationId, payload) {
-  const explicit = explicitPhoneTargets(payload);
-  if (explicit) return { targets: explicit, unknownHandles: [], resolved: true, explicit: true };
   const shared = mobileSharedRules();
   const chat = loadChats().find(function (item) { return item.id === conversationId; });
   const members = chat && Array.isArray(chat.members) ? chat.members : [];
-  if (!shared || typeof shared.resolveChatDeliveryTargets !== "function") return { targets: [], unknownHandles: [], resolved: false };
   const participants = members.map(function (member) {
     return {
       id: member.id,
@@ -120,6 +133,11 @@ export async function resolvePhoneDelivery(conversationId, payload) {
       ...(member.homeMachineId ? { homeMachineId: member.homeMachineId } : {})
     };
   });
+  const compact = compactCommandDelivery(shared, participants, payload);
+  if (compact) return compact;
+  const explicit = explicitPhoneTargets(payload);
+  if (explicit) return { targets: explicit, unknownHandles: [], resolved: true, explicit: true };
+  if (!shared || typeof shared.resolveChatDeliveryTargets !== "function") return { targets: [], unknownHandles: [], resolved: false };
   const rows = await listTimelineEntries(conversationId).catch(function () { return []; });
   const messages = rows.map(function (row) {
     return {

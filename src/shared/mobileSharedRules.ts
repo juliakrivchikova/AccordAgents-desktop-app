@@ -22,7 +22,9 @@ export { stripChatControlBlocks } from "./chatControlBlocks";
 // Who a message is for, by the rules the desktop resolves a typed message
 // with: the phone resolves its own message the same way, over what it showed
 // the User, and the message carries the result to every member's home.
-export { CHAT_DELIVERY_POLICY_OPTIONS, resolveChatDeliveryTargets } from "./chatDeliveryPolicy";
+export { CHAT_DELIVERY_POLICY_OPTIONS, chatParticipantForMentionHandle, resolveChatDeliveryTargets } from "./chatDeliveryPolicy";
+// `@handle /compact` from any composer is for that member: the desktop's reading.
+export { compactCommandText } from "./compactCommand";
 // `/goal` from the phone: the same parse and objective the desktop's composer
 // makes, carried on the message.
 export { nativeGoalObjective, parseNativeGoalCommand } from "./nativeGoalCommand";

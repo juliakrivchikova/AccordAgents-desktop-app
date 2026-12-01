@@ -231,14 +231,18 @@ export class NewChatOffers {
     return options.map((option) => {
       const catalog = this.cachedMainSessionModelCatalog(option, settings);
       // An added provider runs its CLI with the User's own config too: the
-      // mode that CLI starts in is the one its own list says.
+      // mode that CLI starts in is the one its own list says. Per-CLI Settings
+      // overrides travel separately in `defaults` so they never collide with
+      // native CLI/machine start defaults.
       const start = option.hostId ? this.cachedMainSessionModelCatalog({ kind: option.kind, label: option.label }, settings)?.startDefaults : catalog?.startDefaults;
+      const savedCli = !option.hostId ? settings.subagentDefaults?.find((entry) => entry.kind === option.kind) : undefined;
       return newChatProviderOffer({
         ...option,
         vendorDefaultModelLabel: option.hostVendor ? cliProviderHostDefaultModelLabel({ vendor: option.hostVendor }) : undefined,
         catalog,
         providerEfforts: reasoningEffortOptionsForProvider(option.kind),
-        ...(start ? { start } : {})
+        ...(start ? { start } : {}),
+        ...(savedCli ? { defaults: { model: savedCli.model, reasoningEffort: savedCli.reasoningEffort, access: savedCli.access } } : {})
       });
     });
   }

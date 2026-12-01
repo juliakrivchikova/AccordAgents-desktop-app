@@ -1,4 +1,5 @@
-import type { AgentDetectionRequest, PluginListRequest, UserSkillSummary } from "../../../shared/types";
+import { isChatProviderKind } from "../../../shared/chatProviders";
+import type { AgentDetectionRequest, ChatProviderKind, PluginListRequest, UserSkillSummary } from "../../../shared/types";
 import type { DesktopApp } from "../desktopApp";
 import { USER_SKILL_SEARCH_MAX_LIMIT } from "../../services/userSkills";
 
@@ -11,7 +12,10 @@ export function normalizeAgentDetectionRequest(value: unknown): AgentDetectionRe
     record.trigger === "submit" || record.trigger === "provider-enabled" || record.trigger === "service"
     ? record.trigger
     : undefined;
-  return { force: record.force === true, trigger };
+  const kinds = Array.isArray(record.kinds)
+    ? record.kinds.filter((kind): kind is ChatProviderKind => isChatProviderKind(kind))
+    : undefined;
+  return { force: record.force === true, trigger, ...(kinds && kinds.length > 0 ? { kinds } : {}) };
 }
 
 export async function resolvePluginListRequest(desktopApp: DesktopApp, request?: PluginListRequest): Promise<{

@@ -71,7 +71,7 @@ const approvalOf = (fields) => ({
 });
 const deployApproval = approvalOf({
   id: "perm-deploy", requesterParticipantId: DREW.id, requesterHandle: "drew",
-  summary: "Grant @drew shell allow prefix \"npm run deploy:mobile\"", createdAt: minutesAgo(3), codexDecisionId: "native-decision-9"
+  summary: "Grant @drew shell allow prefix \"npm run deploy:mobile\"", createdAt: minutesAgo(3)
 });
 // A permission whose summary is long and multi-line: answered in the row, so
 // every word of it has to be on screen, the end included.
@@ -225,7 +225,6 @@ test("Activity lists what the server delivered and acts on it from the bottom ba
     assert.equal(decisions[0].conversationId, CHAT_POLISH);
     assert.equal(decisions[0].payload.cardId, "perm-deploy");
     assert.equal(decisions[0].payload.answer.approve, true);
-    assert.equal(decisions[0].payload.answer.codexDecisionId, "native-decision-9");
     assert.equal((await hub.phoneOps("card.answer")).length, 1, "the one answer reached the server");
     assert.equal((await hub.card("perm-deploy")).state, "answered");
     await waitFor(`document.querySelector('[data-card-id="perm-deploy"]') ? null : true`, "the answered permission to leave Pending");

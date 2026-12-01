@@ -1,10 +1,11 @@
-import type { ChatCodexApprovalOption, ChatCodexApprovalRequest } from "../../../shared/types";
+import type { ChatCodexApprovalOption } from "../../../shared/types";
 import { GROK_PERMISSION_APPROVAL_METHOD, GROK_PLAN_APPROVAL_METHOD } from "../../../shared/codexApproval";
 import { MAX_DISPLAY_PATH, MAX_DISPLAY_TEXT } from "./constants";
 import { displayString } from "./display";
 import { record } from "./fields";
 import { prepared } from "./preparedApproval";
 import { grokMcpToolName } from "../cliAgents/grok/grokLaunch";
+import { prepareAcpPermissionApproval } from "./acpPermission";
 import type { PreparedCodexApproval } from "./types";
 
 /** The plan's text kept on the card (Grok writes it to its session's plan.md). */
@@ -17,55 +18,20 @@ const MAX_PLAN_CHARS = 20_000;
  * and tell Grok what to do differently". The answer is the chosen option.
  */
 export function prepareGrokPermissionApproval(id: string | number, value: unknown): PreparedCodexApproval {
-  const params = record(value);
-  if (!params) throw new Error("Grok's permission request had no parameters.");
-  const toolCall = record(params.toolCall) ?? {};
-  const raw = record(toolCall.rawInput) ?? {};
-  const acpKind = typeof toolCall.kind === "string" ? toolCall.kind : undefined;
-  // An MCP tool comes through Grok's `use_tool` as `server__tool`.
-  const mcpTool = grokMcpToolName(toolCall);
-  const action: ChatCodexApprovalRequest["action"] = acpKind === "edit" || acpKind === "delete" || acpKind === "move"
-    ? "fileChange"
-    : acpKind === "fetch"
-      ? "network"
-      : mcpTool
-        ? "mcpToolCall"
-        : "command";
-  const mcpSplit = mcpTool ? mcpTool.indexOf("__") : -1;
-  const path = displayString(raw.file_path ?? raw.path, MAX_DISPLAY_PATH);
-  // Its title already names the file ("Write `a.txt`"): the change is listed
-  // only when Grok's diff says what it is.
-  const fileChange = grokFileChange(acpKind, toolCall.content);
-  const responses: Array<{ option: ChatCodexApprovalOption; response: unknown }> = [];
-  for (const item of Array.isArray(params.options) ? params.options : []) {
-    const option = record(item);
-    const optionId = typeof option?.optionId === "string" ? option.optionId : undefined;
-    const label = displayString(option?.name, MAX_DISPLAY_TEXT);
-    if (!option || !optionId || !label) continue;
-    const kind = typeof option.kind === "string" ? option.kind : "";
-    responses.push({
-      option: { id: optionId, label, outcome: kind.startsWith("allow") ? "approve" : "deny" },
-      response: { outcome: { outcome: "selected", optionId } }
-    });
-  }
-  if (responses.length === 0) throw new Error("Grok's permission request offered no choices.");
-  const request: ChatCodexApprovalRequest = {
-    kind: "codexApproval",
-    method: GROK_PERMISSION_APPROVAL_METHOD,
-    requestId: id,
-    itemId: displayString(toolCall.toolCallId, MAX_DISPLAY_PATH),
-    action,
-    title: displayString(toolCall.title, MAX_DISPLAY_TEXT),
-    command: action === "command" ? displayString(raw.command, MAX_DISPLAY_TEXT) : undefined,
-    cwd: displayString(raw.current_dir, MAX_DISPLAY_PATH),
-    reason: action === "command" ? displayString(raw.description, MAX_DISPLAY_TEXT) : undefined,
-    fileChanges: action === "fileChange" && path && fileChange !== "unknown" ? [{ path, change: fileChange }] : undefined,
-    networkTarget: action === "network" ? displayString(raw.url, MAX_DISPLAY_TEXT) : undefined,
-    mcpServer: mcpTool && mcpSplit > 0 ? displayString(mcpTool.slice(0, mcpSplit), MAX_DISPLAY_TEXT) : undefined,
-    mcpToolName: mcpTool ? displayString(mcpSplit > 0 ? mcpTool.slice(mcpSplit + 2) : mcpTool, MAX_DISPLAY_TEXT) : undefined,
-    options: responses.map((item) => item.option)
-  };
-  return prepared(request, responses);
+  return prepareAcpPermissionApproval(id, value, GROK_PERMISSION_APPROVAL_METHOD, "Grok", (toolCall) => {
+    const raw = record(toolCall.rawInput) ?? {};
+    // An MCP tool comes through Grok's `use_tool` as `server__tool`.
+    const mcpTool = grokMcpToolName(toolCall);
+    const mcpSplit = mcpTool ? mcpTool.indexOf("__") : -1;
+    return {
+      ...(mcpTool ? { mcpServer: mcpSplit > 0 ? mcpTool.slice(0, mcpSplit) : undefined, mcpTool: mcpSplit > 0 ? mcpTool.slice(mcpSplit + 2) : mcpTool } : {}),
+      command: typeof raw.command === "string" ? raw.command : undefined,
+      cwd: typeof raw.current_dir === "string" ? raw.current_dir : undefined,
+      reason: typeof raw.description === "string" ? raw.description : undefined,
+      path: typeof raw.file_path === "string" ? raw.file_path : typeof raw.path === "string" ? raw.path : undefined,
+      url: typeof raw.url === "string" ? raw.url : undefined
+    };
+  });
 }
 
 /**
@@ -93,13 +59,4 @@ export function prepareGrokPlanApproval(id: string | number, value: unknown): Pr
     plan,
     options: options.map((item) => item.option)
   }, options);
-}
-
-/** What an edit does to its file: Grok's diff tells a new file (no old text)
- *  from a change; without one only a delete is known. */
-function grokFileChange(acpKind: string | undefined, content: unknown): "add" | "delete" | "update" | "unknown" {
-  if (acpKind === "delete") return "delete";
-  const diff = Array.isArray(content) ? content.map(record).find((block) => block?.type === "diff") : undefined;
-  if (!diff) return "unknown";
-  return typeof diff.oldText === "string" ? "update" : "add";
 }

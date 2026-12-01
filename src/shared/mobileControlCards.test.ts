@@ -160,16 +160,14 @@ function hubCard(patch: Partial<HubCard>): HubCard {
 
 test("a card on the User's server is the phone's card: answerable while it waits, showing its answer once answered, gone once settled", () => {
   const approval = { id: "approval-1", conversationId: "conversation-1", requesterParticipantId: "drew-id", requesterHandle: "drew", requesterRoleConfigId: "software-engineer",
-    toolName: "Bash", capability: "shell", status: "pending", request: { command: "ls" }, summary: "Use Bash", codexDecisionId: "native-1",
+    toolName: "Bash", capability: "shell", status: "pending", request: { command: "ls" }, summary: "Use Bash",
     createdAt: "2026-10-28T08:59:00.000Z", updatedAt: "2026-10-28T08:59:00.000Z" } as unknown as ChatAppToolApproval;
   const pending = controlCardFromHubCard(hubCard({ cardId: "approval-1", card: { approval } }));
   assert.equal(pending?.id, "approval-1", "the server's card id: the answer names it");
   assert.equal(pending?.status, "pending");
   assert.deepEqual(pending?.options.map((option) => option.id), ["allow", "deny"]);
-  assert.equal(pending?.codexDecisionId, "native-1", "carried back with the answer");
   const answered = controlCardFromHubCard(hubCard({ cardId: "approval-1", card: { approval }, state: "answered", answer: { approve: false } }));
   assert.deepEqual([answered?.status, answered?.waiting, answered?.outcome, answered?.options], ["answered", true, "Denied. Waiting for it to be applied.", []]);
-  assert.equal(answered?.codexDecisionId, undefined, "nothing left to answer");
   // Answered by the chat's main session, not her (app_chat_answer_approval).
   const byMain = controlCardFromHubCard(hubCard({ cardId: "approval-1", card: { approval }, state: "answered",
     answer: { approve: true, answeredBy: { participantId: "main-id", handle: "main" } } }));

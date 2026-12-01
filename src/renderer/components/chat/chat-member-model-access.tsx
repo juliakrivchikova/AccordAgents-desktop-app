@@ -78,7 +78,7 @@ export function ChatMemberComposerSettings(props: {
 /**
  * A member's … menu (its session's header; the main session's are in the
  * chat title's menu): Restart (picks up changed connectors, idle only,
- * naming background work it stops; not Antigravity), Fork to new chat, and,
+ * naming background work it stops; not Antigravity on a Gemini API key), Fork to new chat, and,
  * for a member other than the main session, Remove from chat.
  */
 export function ChatMemberActionsMenu(props: {
@@ -140,7 +140,7 @@ export function ChatMemberActionItems(props: { actions: readonly ChatModelAccess
  *  it is idle; naming the background work it stops), Fork to new chat
  *  (disabled with its reason when it cannot be made), and Remove. */
 export function memberSettingsActions(input: {
-  participant: Pick<ChatParticipant, "id" | "kind">;
+  participant: Pick<ChatParticipant, "id" | "kind" | "hostId">;
   status?: ChatParticipantRosterStatus;
   backgroundTaskCount: number;
   restartStatus?: MemberRestartInProgress;
@@ -153,7 +153,7 @@ export function memberSettingsActions(input: {
   close: () => void;
 }): ChatModelAccessAction[] {
   const actions: ChatModelAccessAction[] = [];
-  if (input.onRestart && memberProcessRestartable(input.participant.kind)) {
+  if (input.onRestart && memberProcessRestartable(input.participant)) {
     const waiting = input.restartStatus?.waiting ? input.restartStatus : undefined;
     if (waiting && input.onStopRestart) {
       actions.push({ label: "Stop restarting", onSelect: () => { input.close(); input.onStopRestart?.(waiting.runId); } });

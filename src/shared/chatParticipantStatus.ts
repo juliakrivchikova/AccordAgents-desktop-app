@@ -12,8 +12,9 @@ export function canRestartParticipant(status: ChatParticipantRosterStatus): bool
   return status === "idle" || status === "stopped" || status === "error" || status === "background";
 }
 
-/** Members whose CLI keeps a live process between messages (Gemini starts one
- *  for every message, so restarting it would change nothing). */
-export function memberProcessRestartable(kind: string): boolean {
-  return kind !== "gemini-cli";
+/** Members whose CLI keeps a live process between messages: all but an
+ *  Antigravity member on a Gemini API key, whose print mode starts one for
+ *  every message, so restarting it would change nothing. */
+export function memberProcessRestartable(participant: { kind: string; hostId?: string }): boolean {
+  return !(participant.kind === "gemini-cli" && Boolean(participant.hostId));
 }

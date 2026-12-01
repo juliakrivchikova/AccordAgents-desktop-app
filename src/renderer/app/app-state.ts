@@ -3,6 +3,7 @@ import type { NewChatStartAccess } from "../components/chat/use-cli-start-defaul
 import type {
   AgentHealth,
   AppSettings,
+  ChatMessage,
   ChatSkillMention,
   Conversation,
   ConversationKind,
@@ -163,6 +164,7 @@ export interface AppState {
   lastViewedAtRef: React.MutableRefObject<Record<string, string>>;
   startingChatRef: React.MutableRefObject<boolean>;
   chatCreationRef: React.MutableRefObject<AbortController | undefined>;
+  optimisticMessagesRef: React.MutableRefObject<Map<string, ChatMessage[]>>;
   railViewRef: React.MutableRefObject<RailView>;
 }
 
@@ -272,6 +274,7 @@ export function useAppState(): AppState {
   const lastViewedAtRef = useRef<Record<string, string>>(readLastViewedAtFromStorage());
   const startingChatRef = useRef(false);
   const chatCreationRef = useRef<AbortController>();
+  const optimisticMessagesRef = useRef<Map<string, ChatMessage[]>>(new Map());
   // Latest-value ref so long-lived IPC subscriptions (which only re-subscribe on
   // currentRunId changes) can read the current view state without stale closures.
   const railViewRef = useRef<RailView>(railView);
@@ -313,6 +316,6 @@ export function useAppState(): AppState {
     chatMessageFocusRequest, setChatMessageFocusRequest, error, setError, unreadConversationIds,
     setUnreadConversationIds, progressLogRef, openConversationRequestRef, openConversationTargetRef, chatMessageFocusNonceRef,
     summaryRefreshRequestRef, agentRefreshRequestRef, activityRevisionByConversationRef,
-    lastViewedAtRef, startingChatRef, chatCreationRef, railViewRef
+    lastViewedAtRef, startingChatRef, chatCreationRef, optimisticMessagesRef, railViewRef
   };
 }

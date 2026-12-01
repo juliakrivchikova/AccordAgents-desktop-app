@@ -14,7 +14,7 @@
  * machine that raised it.
  */
 
-import type { ChatAppToolApproval, ChatChoiceOption, ChatMessage, ChatParticipantRemovalRequest, ChatPendingChoice, Conversation } from "./types";
+import type { ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantRemovalRequest, ChatPendingChoice, Conversation } from "./types";
 import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts";
 import {
   COMPACTION_CARD_CHAT_SCOPE,
@@ -33,7 +33,9 @@ import {
   CLAUDE_PLAN_APPROVAL_INTRO, CLAUDE_PLAN_APPROVAL_QUESTION, CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_FEEDBACK_PLACEHOLDER, CLAUDE_PLAN_KEEP_PLANNING_ID,
   claudePlanApprovalOption, claudePlanApprovalOptions, claudePlanShown, isClaudePlanApprovalRequest
 } from "./claudePlanApproval";
+import { acpApprovalCli, codexApprovalFacts, isCodexGuardianDeniedApprovalMethod } from "./codexApproval";
 import type { HubCard } from "./hubOps";
+import { MEMBER_CLI_CODEX_APPROVAL_TOOL, memberApprovalAnswer, memberApprovalChoices } from "./memberApprovalChoices";
 import { approvalInstallsScriptCode } from "./scripts";
 import { choiceOutcome } from "./usedCards";
 import { approvalHoldsTurn } from "./mainSessionView";
@@ -47,6 +49,9 @@ export interface MobileControlCard {
   title: string;
   /** What is being asked, in the words the desktop uses. */
   summary: string;
+  /** What the desktop card shows under it, one line each: a CLI's command,
+   *  its plan, the access it asks for, the files it changes. */
+  details?: string;
   requesterLabel?: string;
   /** The member that asked, by id (a permission it asked). */
   requesterParticipantId?: string;
@@ -72,8 +77,11 @@ export interface MobileControlCard {
   /** When it was decided: the used card's line says it beside the outcome. */
   decidedAt?: string;
   createdAt: string;
-  /** Carried back unchanged with the answer: the native provider needs them. */
-  codexDecisionId?: string;
+  /** The answer each option gives, by option id, when the options are a
+   *  member's CLI's own choices (Codex's, Grok's, Antigravity's approval):
+   *  sent back as is, as the desktop card sends it. */
+  optionAnswers?: Record<string, MobileCardOptionAnswer>;
+  /** Carried back unchanged with the answer. */
   draftOverride?: unknown;
   /** The message a choice belongs to; the answer names it. */
   sourceMessageId?: string;
@@ -98,6 +106,10 @@ export interface MobileControlCard {
    *  own value, carried back as the answer's planDecision. */
   plan?: ControlCardPlan;
 }
+
+/** What one of a CLI's choices answers its card with: the CLI's own
+ *  decision, by its id. */
+export type MobileCardOptionAnswer = ReturnType<typeof memberApprovalAnswer>;
 
 export interface ControlCardPlan {
   intro: string;
@@ -320,6 +332,31 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       }
     };
   }
+  const cliChoices = approval.toolName === MEMBER_CLI_CODEX_APPROVAL_TOOL ? memberApprovalChoices(approval) : undefined;
+  if (cliChoices) {
+    // Codex's, Grok's or Antigravity's own approval: its choices in its words
+    // and order, each answering with the CLI's decision, as the desktop's card.
+    const request = approval.request as ChatCodexApprovalRequest;
+    const requester = memberReference(approval.requesterHandle);
+    return {
+      id: approval.id,
+      kind: "permission",
+      conversationId,
+      title: isCodexGuardianDeniedApprovalMethod(request.method)
+        ? `${requester} wants to retry an action denied by Codex Auto Review`
+        : `${requester} needs approval before ${acpApprovalCli(request.method) ?? "Codex"} can continue`,
+      summary: approval.summary || "",
+      ...detailsOf(request, approval.summary || ""),
+      requesterLabel: approval.requesterHandle ? `@${approval.requesterHandle}` : undefined,
+      machineName: (approval as { machineName?: string }).machineName,
+      options: cliChoices.map((choice) => ({ id: choice.id, label: choice.label, ...(choice.detail ? { description: choice.detail } : {}) })),
+      optionAnswers: Object.fromEntries(cliChoices.map((choice) => [choice.id, memberApprovalAnswer(choice)])),
+      allowsCustomAnswer: false,
+      allowsCancel: false,
+      status: "pending",
+      createdAt: approval.createdAt
+    };
+  }
   // A script that installs code is approved where its code can be read: the
   // phone shows it as a card it may only decline.
   const desktopOnly = approvalInstallsScriptCode(approval);
@@ -338,12 +375,22 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
     allowsCancel: false,
     status: "pending",
     createdAt: approval.createdAt,
-    // The native decision id the desktop card carries back with its answer.
-    ...(typeof (approval as unknown as { codexDecisionId?: unknown }).codexDecisionId === "string"
-      ? { codexDecisionId: (approval as unknown as { codexDecisionId: string }).codexDecisionId }
-      : {}),
     ...(approval.request ? { draftOverride: approval.request } : {})
   };
+}
+
+/** What a CLI's approval card shows under its summary on the desktop, as
+ *  lines: the command (unless the summary says it), the plan, the parsed
+ *  command's steps, the facts (codexApprovalFacts) and the files. */
+function detailsOf(request: ChatCodexApprovalRequest, summary: string): { details?: string } {
+  const lines = [
+    ...(request.command && !summary.includes(request.command) ? [request.command] : []),
+    ...(request.plan ? [request.plan] : []),
+    ...(request.commandActions ?? []).map((action) => `${action.name ?? action.type} ${action.path ?? action.query ?? action.command}`),
+    ...codexApprovalFacts(request).map((fact) => `${fact.label}: ${fact.value}`),
+    ...(request.fileChanges ?? []).map((change) => `${change.change} ${change.path}`)
+  ];
+  return lines.length > 0 ? { details: lines.join("\n") } : {};
 }
 
 /** The card for the choice a member asked in this message, answered or not;
@@ -435,15 +482,21 @@ export function controlCardFromHubCard(
     const planPick = isClaudePlanApprovalRequest(raised.approval.request) && typeof planDecision?.optionId === "string"
       ? claudePlanApprovalOption(raised.approval.request.planApproval, planDecision.optionId)
       : undefined;
-    const chosen = planPick ?? base.options.find((option) => option.id === (approve ? "allow" : "deny"));
+    // A CLI's own choice, by the decision it answered with.
+    const decisionId = card.answer?.codexDecisionId;
+    const cliPick = base.optionAnswers && typeof decisionId === "string"
+      ? base.options.find((option) => base.optionAnswers?.[option.id]?.codexDecisionId === decisionId)
+      : undefined;
+    const chosen = planPick ?? cliPick ?? base.options.find((option) => option.id === (approve ? "allow" : "deny"));
     // A card that words its answers (a removal: "Yes, remove @x", a plan:
-    // "Yes, auto-accept edits") says the one given; a plain permission says
+    // "Yes, auto-accept edits", a CLI's "Allow for this Codex session") says
+    // the one given; a plain permission says
     // Allowed or Denied; a compaction ends as its folded line on the desktop
     // does.
     const said = selfCompactionRequestOf(raised.approval)
       ? compactionCardEnding({ status: approve ? "approved" : "denied", approvalScope: card.answer?.scope === "chat" ? "chat" : "once" }).ended
       : chosen && chosen.label !== ALLOW.label && chosen.label !== DENY.label ? chosen.label : approve ? "Allowed" : "Denied";
-    const { codexDecisionId: _decision, draftOverride: _draft, meter: _meter, keeps: _keeps, chatScopeLabel: _scope, primaryOptionId: _primary, plan: _plan, ...shown } = base;
+    const { optionAnswers: _answers, details: _details, draftOverride: _draft, meter: _meter, keeps: _keeps, chatScopeLabel: _scope, primaryOptionId: _primary, plan: _plan, ...shown } = base;
     // Answered by the chat's main session (app_chat_answer_approval), not her.
     const by = (card.answer as { answeredBy?: unknown } | undefined)?.answeredBy;
     const byMain = by && typeof by === "object" ? " by the main session" : "";

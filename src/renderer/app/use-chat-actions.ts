@@ -4,18 +4,13 @@ import type {
   ChatClaudePlanDecision,
   ChatAppToolApprovalScope,
   ChatImageInput,
-  ChatParticipant,
   ChatParticipantConfig,
   ChatProviderKind,
   ChatSkillMention,
   Conversation,
   RepoFileMention
 } from "../../shared/types";
-import {
-  chatAppToolApprovals,
-  chatParticipants
-} from "../components/chat/chat-conversation-data";
-import { chatParticipantMentionHandle } from "../components/conversation/conversation-display";
+import { chatParticipants } from "../components/chat/chat-conversation-data";
 import { applyConversationUpdate, messagePageAfterUpdate } from "../../shared/conversationUpdates";
 import type { ChatParticipantDraft } from "../components/chat/chat-participant-drafts";
 import {
@@ -33,12 +28,19 @@ import { cliStartDefaultsFor, startAccessKey } from "../components/chat/use-cli-
 import { newChatViewFor } from "../../shared/mainSession";
 import { sessionsViewNamesOf, sessionsViewText } from "../../shared/sessionsViewText";
 import {
-  type MainSessionProviderChoice,
   type MainSessionProviderOption,
   mainSessionProviderKey,
   mainSessionProviderOptions,
   resolveMainSessionProvider
 } from "../../shared/mainSessionProviders";
+import {
+  hasMultipleMentionedParticipants,
+  initialChatTitle,
+  newChatProviderChangedRefusal,
+  runtimePatchFields,
+  type ChatParticipantRuntimePatch
+} from "./chat-action-helpers";
+export { newChatProviderChangedRefusal, runtimePatchFields, type ChatParticipantRuntimePatch };
 import {
   errorText,
   mergeProgressIntoConversation
@@ -46,8 +48,17 @@ import {
 import type { AppState } from "./app-state";
 import type { ConversationActions } from "./use-conversation-actions";
 import { conversationTimeValue, upsertConversationSummary, withPinnedState } from "./conversation-summaries";
-import { newChatTitle } from "../../shared/newChat";
 import { persistLastViewedAt } from "./storage";
+import {
+  buildOptimisticUserMessage,
+  clearOptimisticMessage,
+  isOptimisticSendContent,
+  pruneCommittedOptimisticMessages,
+  recordOptimisticMessage,
+  withOptimisticMessages,
+  withoutOptimisticMessage,
+  withoutOptimisticMessages
+} from "./optimistic-messages";
 import { requestComposerFocus, takeComposerFocusRequest } from "./composer-focus-request";
 import { laterLoadingNotice } from "./later-loading-notice";
 import { toast } from "sonner";
@@ -55,7 +66,6 @@ import { cleanIpcError } from "../lib/ipc-error";
 import { serializeComposerDraft } from "../components/chat/chat-composer-draft-utils";
 import { revokePendingImageUrls } from "../components/chat/use-chat-composer-images";
 import {
-  cliProviderMetadata,
   isAgentSnapshotStale,
   NO_READY_CLI_MESSAGE,
   resolveAssistantProviderKind
@@ -133,48 +143,6 @@ export interface StartChatAccordOptions {
 
 type ChatChoiceResponse = { cancel?: boolean; selectedOptionId?: string; customAnswer?: string; note?: string };
 
-/** A member's settings to save: the keys present are saved, the others
- *  stay as they are. */
-export type ChatParticipantRuntimePatch = Partial<Pick<ChatParticipant,
-  "model" | "reasoningEffort" | "agentMode" | "permissions" | "remoteExecution" | "cloudRun" | "homeMachineId" | "skipToolchainPreflight" | "autoWatch">>;
-
-const RUNTIME_PATCH_KEYS = ["model", "reasoningEffort", "agentMode", "permissions", "remoteExecution", "cloudRun", "homeMachineId", "skipToolchainPreflight", "autoWatch"] as const;
-
-/** The patch's own keys, values as given (undefined included). */
-export function runtimePatchFields(patch: ChatParticipantRuntimePatch): ChatParticipantRuntimePatch {
-  const fields: Record<string, unknown> = {};
-  for (const key of RUNTIME_PATCH_KEYS) {
-    if (Object.prototype.hasOwnProperty.call(patch, key)) fields[key] = patch[key];
-  }
-  return fields as ChatParticipantRuntimePatch;
-}
-
-/**
- * Why a sessions-view New chat refuses a send whose main session would not
- * run where the screen said: the provider chosen on the chip is no longer
- * ready, or the one shown (Settings → General's) gave way to another while
- * the readiness was checked again. Undefined when it runs where shown.
- */
-export function newChatProviderChangedRefusal(
-  chosen: MainSessionProviderChoice | undefined,
-  shown: MainSessionProviderOption | undefined,
-  resolved: MainSessionProviderOption,
-  options: readonly MainSessionProviderOption[]
-): string | undefined {
-  if (chosen && !options.some((option) => mainSessionProviderKey(option) === mainSessionProviderKey(chosen))) {
-    const name = (shown && mainSessionProviderKey(shown) === mainSessionProviderKey(chosen) ? shown.label : "") || chatProviderName(chosen.kind);
-    return `${name} is not ready any more. The chat would start on ${resolved.label || chatProviderName(resolved.kind)}: check the model chip and send again.`;
-  }
-  if (shown && mainSessionProviderKey(shown) !== mainSessionProviderKey(resolved)) {
-    return `${shown.label || chatProviderName(shown.kind)} is not ready any more. The chat would start on ${resolved.label || chatProviderName(resolved.kind)}: check the model chip and send again.`;
-  }
-  return undefined;
-}
-
-function chatProviderName(kind: ChatProviderKind): string {
-  return cliProviderMetadata(kind).label;
-}
-
 export function useChatActions(state: AppState, conversationActions: ConversationActions): ChatActions {
   async function startChat(options: StartChatOptions = {}): Promise<boolean> {
     state.setError(undefined);
@@ -202,6 +170,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     state.chatCreationRef.current = creation;
     state.setBusy(true);
     let createdConversationId: string | undefined;
+    let firstOptimisticId: string | undefined;
     // A chat opened from the sidebar or search while this one was being
     // created is the User's later choice: once it is on screen, the new chat
     // does not take its place. An empty screen (still on New chat) shows the
@@ -237,7 +206,10 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       let agents = state.agents;
       if (isAgentSnapshotStale(agents)) {
         try {
-          agents = await conversationActions.refreshAgents({ trigger: "submit" });
+          agents = await conversationActions.refreshAgents({
+            trigger: "submit",
+            ...(shownProvider ? { kinds: [shownProvider.kind] } : {})
+          });
         } catch {
           creation.signal.throwIfAborted();
           state.setError("Could not verify CLI readiness. Check again and retry.");
@@ -282,7 +254,12 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
         : undefined;
       creation.signal.throwIfAborted();
       const newChatStart = sessionsView
-        ? newChatDesktopStartFor(state.settings.newChatDefaults, mainProvider, { machines: machines?.machines ?? [], status: machines?.status ?? [] })
+        ? newChatDesktopStartFor(
+            state.settings.newChatDefaults,
+            mainProvider,
+            { machines: machines?.machines ?? [], status: machines?.status ?? [] },
+            state.settings.subagentDefaults
+          )
         : undefined;
       const place = { kind: mainProvider.kind, ...newChatMainSessionPlace(mainSessionRuntimeOverride, newChatStart) };
       const shownStart = state.newChatMainSessionStartAccess;
@@ -326,18 +303,46 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       markOwnChatSeen(result.conversation);
       creation.signal.throwIfAborted();
       state.chatCreationRef.current = undefined;
-      showCreated(result.conversation);
+      const optimisticFirst = isOptimisticSendContent(
+        initialMessage,
+        imageAttachments.length > 0,
+        skillMentions.length > 0,
+        repoFileMentions.length > 0
+      )
+        ? buildOptimisticUserMessage({
+            id: crypto.randomUUID(),
+            content: initialMessage,
+            skillMentions,
+            repoFileMentions
+          })
+        : undefined;
+      if (optimisticFirst) {
+        firstOptimisticId = optimisticFirst.id;
+        recordOptimisticMessage(state.optimisticMessagesRef?.current, result.conversation.id, optimisticFirst);
+        showCreated(withOptimisticMessages(result.conversation, [optimisticFirst]));
+      } else {
+        showCreated(result.conversation);
+      }
       state.setWarnings(result.warnings);
       const sendResult = await window.consensus.sendChatMessage({
         conversationId: result.conversation.id,
         runId,
+        ...(optimisticFirst ? { messageId: optimisticFirst.id } : {}),
         content: initialMessage,
         repoFileMentions,
         skillMentions,
         imageAttachments
       });
+      if (optimisticFirst) {
+        clearOptimisticMessage(state.optimisticMessagesRef?.current, result.conversation.id, optimisticFirst.id);
+        firstOptimisticId = undefined;
+      }
       markOwnChatSeen(sendResult.conversation);
-      showCreated(mergeProgressIntoConversation(sendResult.conversation, state.progressLogRef.current.filter((item) => item.runId === runId)));
+      const remainingFirst = pruneCommittedOptimisticMessages(state.optimisticMessagesRef?.current, sendResult.conversation.id, sendResult.conversation.messages);
+      showCreated(mergeProgressIntoConversation(
+        withOptimisticMessages(sendResult.conversation, remainingFirst),
+        state.progressLogRef.current.filter((item) => item.runId === runId)
+      ));
       state.setWarnings([...result.warnings, ...sendResult.warnings]);
       await refreshPersistedProviderPreference();
       state.setQuestion("");
@@ -354,6 +359,9 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       await conversationActions.refreshConversations().catch(() => undefined);
       return true;
     } catch (caught) {
+      if (createdConversationId && firstOptimisticId) {
+        clearOptimisticMessage(state.optimisticMessagesRef?.current, createdConversationId, firstOptimisticId);
+      }
       const message = errorText(caught);
       if (createdConversationId) {
         const conversationId = createdConversationId;
@@ -520,10 +528,34 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     if (ownsMainDraft) {
       state.setChatMessageDraftForConversation(conversationId, "");
     }
+    const optimisticMessage = isOptimisticSendContent(
+      content,
+      imageAttachments.length > 0,
+      skillMentions.length > 0,
+      (options.repoFileMentions?.length ?? 0) > 0
+    )
+      ? buildOptimisticUserMessage({
+          id: crypto.randomUUID(),
+          content,
+          threadId: options.threadId,
+          parentMessageId: options.parentMessageId,
+          chatThreadRootId: options.chatThreadRootId,
+          skillMentions,
+          repoFileMentions: options.repoFileMentions,
+          targetParticipantIds
+        })
+      : undefined;
+    if (optimisticMessage) {
+      recordOptimisticMessage(state.optimisticMessagesRef?.current, conversationId, optimisticMessage);
+      state.setConversation((current) =>
+        current && current.id === conversationId ? withOptimisticMessages(current, [optimisticMessage]) : current
+      );
+    }
     try {
       const result = await window.consensus.sendChatMessage({
         conversationId,
         runId,
+        ...(optimisticMessage ? { messageId: optimisticMessage.id } : {}),
         content,
         skillMentions,
         repoFileMentions: options.repoFileMentions,
@@ -533,15 +565,21 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
         chatThreadRootId: options.chatThreadRootId,
         ...(targetParticipantIds ? { targetParticipantIds } : {})
       });
+      if (optimisticMessage) {
+        clearOptimisticMessage(state.optimisticMessagesRef?.current, conversationId, optimisticMessage.id);
+      }
       state.setConversation((current) => {
         if (!current || current.id !== result.conversation.id) {
           return current;
         }
         // The reply carries the whole history; keep the window the user had
         // loaded instead of turning it into every message of the chat.
-        const applied = applyConversationUpdate(current, result.conversation);
-        state.setMessagePage((previous) => messagePageAfterUpdate(previous, applied));
-        return mergeProgressIntoConversation(applied.conversation, state.progressLogRef.current.filter((item) => item.runId === runId));
+        const pendingBefore = state.optimisticMessagesRef?.current.get(result.conversation.id);
+        const applied = applyConversationUpdate(withoutOptimisticMessages(current, pendingBefore), result.conversation);
+        const remaining = pruneCommittedOptimisticMessages(state.optimisticMessagesRef?.current, result.conversation.id, result.conversation.messages);
+        const mergedPersisted = mergeProgressIntoConversation(applied.conversation, state.progressLogRef.current.filter((item) => item.runId === runId));
+        state.setMessagePage((previous) => messagePageAfterUpdate(previous, mergedPersisted === applied.conversation ? applied : { ...applied, conversation: mergedPersisted }));
+        return withOptimisticMessages(mergedPersisted, remaining);
       });
       if (result.warnings.length > 0) {
         state.setWarnings(result.warnings);
@@ -549,6 +587,12 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       await refreshPersistedProviderPreference();
       return true;
     } catch (caught) {
+      if (optimisticMessage) {
+        clearOptimisticMessage(state.optimisticMessagesRef?.current, conversationId, optimisticMessage.id);
+        state.setConversation((current) =>
+          current && current.id === conversationId ? withoutOptimisticMessage(current, optimisticMessage.id) : current
+        );
+      }
       if (ownsMainDraft) {
         state.setChatMessageDraftForConversation(conversationId, (current) => current || draftBeforeSend);
       }
@@ -946,17 +990,4 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     updateChatParticipantRuntime, updateChatSubagentProviders, removeChatParticipant, compactChatParticipant, restartChatParticipant, forkChatParticipantToNewChat, startChatAccord,
     respondToChatAppToolApproval
   };
-}
-
-function initialChatTitle(initialMessage: string, imageAttachments: ChatImageInput[]): string {
-  return newChatTitle(initialMessage, imageAttachments[0]?.filename);
-}
-
-function hasMultipleMentionedParticipants(content: string, conversation: Parameters<typeof chatAppToolApprovals>[0]): boolean {
-  const participants = chatParticipants(conversation);
-  const mentioned = participants.filter((participant) =>
-    new RegExp(`@${participant.handle}(?![A-Za-z0-9_-])`).test(content) ||
-    new RegExp(`@${chatParticipantMentionHandle(participant, participants)}(?![A-Za-z0-9_-])`).test(content)
-  );
-  return mentioned.length > 1;
 }
