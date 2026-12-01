@@ -153,6 +153,21 @@ function isUserQuestionSet(value: unknown): value is ChatUserQuestionSet {
   });
 }
 
+/** A question card answered as its member's next message, not into a call
+ *  that waits: the app's own question tool and Antigravity's, and a CLI's
+ *  question its turn no longer waits on (questionDetachedAt). */
+export function questionAnsweredAsMessage(approval: { toolName?: string; request?: unknown; questionDetachedAt?: string }): boolean {
+  if (!chatUserQuestionSet(approval.request)) return false;
+  return approval.toolName === APP_ASK_USER_TOOL_NAME || typeof approval.questionDetachedAt === "string";
+}
+
+const APP_ASK_USER_TOOL_NAME = "app_chat_ask_user";
+
+/** What an open question card says when its member's turn is gone. */
+export function detachedQuestionNote(handle: string): string {
+  return `@${handle}'s turn has ended. Your answer goes to it as a message.`;
+}
+
 /** What the card is called: the CLI's heading, else the only question's
  *  chip, else "Question". */
 export function userQuestionCardTitle(set: ChatUserQuestionSet): string {

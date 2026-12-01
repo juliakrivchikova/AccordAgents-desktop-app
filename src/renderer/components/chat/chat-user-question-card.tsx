@@ -13,7 +13,7 @@ import type {
   ChatUserQuestionAnswers,
   ChatUserQuestionSet
 } from "../../../shared/types";
-import { USER_QUESTION_ANSWER_MAX_CHARS, userQuestionAnswersSummary, userQuestionCardTitle } from "../../../shared/userQuestions";
+import { USER_QUESTION_ANSWER_MAX_CHARS, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "../../../shared/userQuestions";
 import { avatarForParticipant } from "../avatar/avatar";
 import { chatParticipantDisplayName, chatParticipantReference } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
@@ -148,6 +148,7 @@ export function ChatUserQuestionCard(props: {
         <div className="chat-app-tool-approval-panel">
           <h3>{title}</h3>
           {lastRefusal && <div className="chat-app-tool-approval-reason">Your earlier answer was not applied: {appText(lastRefusal.reason)}</div>}
+          {approval.questionDetachedAt && <p className="chat-question-detached">{appText(detachedQuestionNote(approval.requesterHandle))}</p>}
           {set.questions.map((question) => (
             <QuestionBlock
               key={question.id}

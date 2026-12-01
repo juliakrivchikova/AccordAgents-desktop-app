@@ -461,6 +461,11 @@ export class ToolPermissions {
     return conversation;
   }
 
+  /** Whether a member's CLI call waits on this card now. */
+  callWaitsOn(approvalId: string): boolean {
+    return this.toolPermissionWaiters.has(approvalId);
+  }
+
   private noteToolPermissionWaiter(approvalId: string, change: 1 | -1): void {
     const count = (this.toolPermissionWaiters.get(approvalId) ?? 0) + change;
     if (count > 0) this.toolPermissionWaiters.set(approvalId, count);
@@ -475,7 +480,11 @@ export class ToolPermissions {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       // A call that joined meanwhile (the same tool call asked again) keeps it open.
       if (!approval || approval.status !== "pending" || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
-      upsertAppToolApproval(conversation, { ...approval, status: "expired", error: reason, updatedAt: new Date().toISOString() });
+      const now = new Date().toISOString();
+      // A question stays open: her answer goes to the member as a message.
+      upsertAppToolApproval(conversation, chatUserQuestionSet(approval.request)
+        ? { ...approval, questionDetachedAt: approval.questionDetachedAt ?? now, updatedAt: now }
+        : { ...approval, status: "expired", error: reason, updatedAt: now });
     }).catch(() => undefined);
   }
 
@@ -490,6 +499,12 @@ export class ToolPermissions {
       if (approval.toolName !== APP_TOOL_PERMISSION_TOOL || approval.status !== "pending" || !owned.has(approval.requesterParticipantId) ||
         (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId) || this.toolPermissionWaiters.has(approval.id)) {
         return approval;
+      }
+      // A question stays open (answered as a message), once marked so.
+      if (chatUserQuestionSet(approval.request)) {
+        if (approval.questionDetachedAt) return approval;
+        changed = true;
+        return { ...approval, questionDetachedAt: now, updatedAt: now };
       }
       changed = true;
       return { ...approval, status: "expired" as const, error: TOOL_PERMISSION_ORPHANED, updatedAt: now };
@@ -609,15 +624,22 @@ export class ToolPermissions {
         return;
       }
       const now = new Date().toISOString();
+      // A question its CLI stopped waiting on (Stop, the turn's time limit)
+      // stays open: her answer goes to the member as a message (the User,
+      // 2026-12-01).
+      if (chatUserQuestionSet(approval.request)) {
+        upsertAppToolApproval(conversation, { ...approval, questionDetachedAt: approval.questionDetachedAt ?? now, updatedAt: now });
+        conversation.updatedAt = now;
+        await this.chat.store.saveConversation(conversation);
+        return;
+      }
       upsertAppToolApproval(conversation, {
         ...approval,
         status: "denied",
         error: reason,
         updatedAt: now
       });
-      conversation.messages.push(createChatMessage("system", chatUserQuestionSet(approval.request)
-        ? `@${approval.requesterHandle}'s question was not answered: ${reason}`
-        : `Denied tool request from @${approval.requesterHandle}: ${reason}`, undefined, {
+      conversation.messages.push(createChatMessage("system", `Denied tool request from @${approval.requesterHandle}: ${reason}`, undefined, {
         threadId: "system"
       }));
       conversation.updatedAt = now;

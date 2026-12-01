@@ -602,12 +602,11 @@ export class CodexApprovals {
         return;
       }
       const now = new Date().toISOString();
-      upsertAppToolApproval(conversation, {
-        ...approval,
-        status,
-        updatedAt: now,
-        error: reason
-      });
+      // A question stays open when its turn is gone (the User, 2026-12-01):
+      // her answer goes to the member as a message. An archived chat closes it.
+      upsertAppToolApproval(conversation, chatUserQuestionSet(approval.request) && conversation.metadata.archived !== true
+        ? { ...approval, questionDetachedAt: approval.questionDetachedAt ?? now, updatedAt: now }
+        : { ...approval, status, updatedAt: now, error: reason });
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
     });
@@ -628,6 +627,12 @@ export class CodexApprovals {
         this.codexApprovalResolvers.has(approval.id)
       ) {
         return approval;
+      }
+      // A question stays open, answered as a message (the User, 2026-12-01).
+      if (chatUserQuestionSet(approval.request)) {
+        if (approval.questionDetachedAt) return approval;
+        changed = true;
+        return { ...approval, questionDetachedAt: now, updatedAt: now };
       }
       changed = true;
       return {

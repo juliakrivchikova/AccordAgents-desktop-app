@@ -125,3 +125,12 @@ test("question cards of every CLI are among the chat's cards: Claude Code's, Cod
   const conversation = { metadata: { pendingAppToolApprovals: [questionCard(), codex, asked, broken] } } as never;
   assert.deepEqual(chatAppToolApprovals(conversation).map((approval) => approval.id), ["question-1", "codex-q", "ask-q"], "a card not in the question card's shape is left out");
 });
+
+test("a question whose member's turn is gone stays answerable and says where her answer goes", () => {
+  const card = render(questionCard({ questionDetachedAt: "2026-12-01T10:00:00.000Z" }));
+  assert.match(card.text(), /@drew's turn has ended\. Your answer goes to it as a message\./);
+  card.pick("q1", "Red");
+  card.submit();
+  assert.deepEqual(card.answers, [{ approve: true, questionAnswers: { q1: { selected: ["Red"] } } }]);
+  card.unmount();
+});

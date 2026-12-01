@@ -43,6 +43,13 @@
   color: var(--app-text);
 }
 
+.chat-question-card .chat-question-detached {
+  margin: 0;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .chat-question-card .chat-question-actions {
   margin-top: 4px;
 }

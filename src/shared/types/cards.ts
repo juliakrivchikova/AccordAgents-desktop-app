@@ -332,6 +332,11 @@ export interface ChatAppToolApproval {
    *  instead (that message): declined, as the CLI's Esc declines it, and her
    *  message went to the member (the User, 2026-12-01). */
   declinedByMessageId?: string;
+  /** A question card whose member's CLI no longer waits for it (its turn
+   *  stopped, crashed, ran out of time, or the app or machine restarted):
+   *  it stays open, and her answer goes to the member as a message with the
+   *  questions and her answers (the User, 2026-12-01). */
+  questionDetachedAt?: string;
   /** Answered by the chat's main session rather than the User
    *  (app_chat_answer_approval), or declined for a request of its delivered
    *  now: the card says who answered it. */

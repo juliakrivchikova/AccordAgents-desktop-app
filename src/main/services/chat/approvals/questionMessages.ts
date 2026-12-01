@@ -6,11 +6,11 @@ import type {
 import { APP_CHAT_ASK_USER_TOOL, APP_TOOL_PERMISSION_TOOL } from "../../../../shared/appMcpToolContracts";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import {
-  chatUserQuestionSet, claudeUserQuestionFromToolInput, keptUserQuestionAnswers, normalizeUserQuestionAnswers, userQuestionAnswersSummary,
-  userQuestionAnswerText, userQuestionSummary
+  chatUserQuestionSet, claudeUserQuestionFromToolInput, keptUserQuestionAnswers, normalizeUserQuestionAnswers, questionAnsweredAsMessage,
+  userQuestionAnswersSummary, userQuestionAnswerText, userQuestionSummary
 } from "../../../../shared/userQuestions";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
-import { chatAppToolApprovals, isUserQuestionMessageApproval, newAppToolApproval, upsertAppToolApproval } from "./approvalRecords";
+import { chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
@@ -123,7 +123,9 @@ export class QuestionMessages {
     const started = await this.chat.activeRuns.withChatRunLock(conversation.id, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === request.approvalId);
       const set = approval ? chatUserQuestionSet(approval.request) : undefined;
-      if (!approval || !set || !isUserQuestionMessageApproval(approval)) throw new Error("App tool approval request was not found.");
+      // The app's tool's and Antigravity's cards, and a CLI's question its
+      // turn no longer waits on (the caller routes only those here).
+      if (!approval || !set) throw new Error("App tool approval request was not found.");
       if (approval.status !== "pending") throw new Error("App tool approval request has already been answered.");
       const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
       if (request.approve && !request.questionAnswers) throw new Error("Update the phone app to answer this question.");
@@ -152,7 +154,7 @@ export class QuestionMessages {
         // In the thread it asked in, as a choice's answer is: hidden there,
         // the card shows what she answered.
         const trigger = conversation.messages.find((message) => message.id === approval.resumeContext?.triggerMessageId);
-        answer = createChatMessage("user", userQuestionAnswerMessage(set, answers, by?.handle), undefined, {
+        answer = createChatMessage("user", userQuestionAnswerMessage(set, keptUserQuestionAnswers(set, answers), by?.handle), undefined, {
           threadId: trigger?.metadata?.threadId ?? trigger?.id ?? "main",
           ...(trigger ? { parentMessageId: trigger.id, sourceMessageId: trigger.id } : {}),
           ...(trigger?.metadata?.chatThreadRootId ? { chatThreadRootId: trigger.metadata.chatThreadRootId } : {}),
@@ -181,6 +183,22 @@ export class QuestionMessages {
         });
     }
     return conversation;
+  }
+
+  /** The chat was archived: its questions answered as a message close, as
+   *  its members' other waiting cards do (a question a turn waits on closes
+   *  with the turn's Stop). */
+  async closeOnArchive(conversationId: string): Promise<void> {
+    const conversation = await this.chat.store.requireChat(conversationId).catch(() => undefined);
+    if (!conversation) return;
+    await this.chat.store.saveChatChange(conversation, () => {
+      const now = new Date().toISOString();
+      for (const approval of chatAppToolApprovals(conversation)) {
+        if (approval.status !== "pending" || !questionAnsweredAsMessage(approval) ||
+          (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId)) continue;
+        upsertAppToolApproval(conversation, { ...approval, status: "cancelled", error: "The chat was archived.", updatedAt: now });
+      }
+    }).catch(() => undefined);
   }
 
   /**

@@ -177,3 +177,34 @@ test("a Codex question its turn waits on, declined by her message, does not stop
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.ok(!cancelled.includes("run-codex"), "her message goes into its turn: nothing is stopped");
 });
+
+test("a Codex question whose turn stops stays open; her answer goes to the member as a message", async (t) => {
+  const conversationId = "cards-codex-detached";
+  const h = await linkedDesktop(t, chat(conversationId, { participants: [desk, CODEX] } as never));
+  const parts = chatParts(h.desktopChat);
+  parts.codexApprovals.setCodexApprovalWaitMsForTests(10_000);
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  const session = {
+    participantId: CODEX.id, sessionId: "codex-session", roleConfigId: "software-engineer", roleConfigVersion: 1, roleLabel: "Software engineer",
+    roleInstructions: "", roleAppToolCapabilities: [], participantKind: "codex-cli", participantAgentMode: "default", participantPermissions: CODEX.permissions, updatedAt: at
+  } as ChatParticipantSession;
+  const turnStop = new AbortController();
+  const answer = parts.codexApprovals.requestCodexApprovalFromCli(conversation, CODEX, session, "run-codex-stop", `${conversationId}-start`, {
+    id: 9, method: "item/tool/requestUserInput", signal: turnStop.signal, responseDelivered: Promise.resolve({ turnActive: true }),
+    params: { threadId: "t", turnId: "u", itemId: "i", isBlocking: true, questions: [{ id: "db", header: "DB", question: "Which database?", options: [{ label: "SQLite", description: "" }, { label: "Postgres", description: "" }], isOther: false }] }
+  } as never);
+  void answer.catch(() => undefined);
+  const card = (await until(async () => ((await h.desktopStorage.getConversation(conversationId))?.metadata.pendingAppToolApprovals as ChatAppToolApproval[] | undefined)
+    ?.find((item) => item.status === "pending" && (item.request as { requestId?: unknown }).requestId === 9), Boolean))!;
+  turnStop.abort(new Error("Stopped by user."));
+  await assert.rejects(answer, /Stopped by user/);
+  const open = await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => Boolean(item?.questionDetachedAt));
+  assert.equal(open!.status, "pending", "the question stays open when its turn is gone");
+  const before = h.turns.length;
+  await until(() => h.card(card.id), (item) => item?.state === "pending");
+  await h.phoneAnswers(conversationId, card.id, { approve: true, questionAnswers: { db: { selected: ["Postgres"] } } });
+  const turn = await until(async () => h.turns.slice(before).find((item) => item.participantId === CODEX.id), Boolean);
+  const message = (await h.desktopStorage.getConversation(conversationId))!.messages.find((item) => item.id === turn!.triggerId)!;
+  assert.equal(message.content, "User answered your questions:\n- Which database?\n  Postgres");
+  assert.equal((await approvalOf(h.desktopStorage, conversationId, card.id))?.status, "approved");
+});

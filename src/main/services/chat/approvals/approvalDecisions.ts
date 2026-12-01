@@ -1,4 +1,5 @@
 import { CLAUDE_PLAN_KEEP_PLANNING_ID, isClaudePlanApprovalRequest } from "../../../../shared/claudePlanApproval";
+import { chatUserQuestionSet, questionAnsweredAsMessage } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type { HubApprovalCardAnswer } from "../../../../shared/hubCards";
 import type {
@@ -13,7 +14,7 @@ import {
 import { isConnectorSignInRequest } from "../../../../shared/connectorSignIn";
 import {
   chatAppToolApprovals, isCodexApprovalRequest, isParticipantRemovalRequest, isParticipantRequestApprovalRequest,
-  isRoleParticipantChangeRequest, isScriptChangeRequest, isSelfCompactionRequest, isToolPermissionRequest, isUserQuestionMessageApproval,
+  isRoleParticipantChangeRequest, isScriptChangeRequest, isSelfCompactionRequest, isToolPermissionRequest,
   permissionApprovalResumeRunId, upsertAppToolApproval
 } from "./approvalRecords";
 import { applyPreparedPermissionChange, formatPermissionChangeGrantList, preparePermissionChange } from "./permissionGrants";
@@ -99,6 +100,11 @@ export class ApprovalDecisions {
     }
     const approvalOwner = chatParticipants(conversation).find(item => item.id === approval.requesterParticipantId);
     if (approvalOwner) this.chat.host.assertOwnsParticipant(approvalOwner);
+    // A question answered as a message: the app's own tool's, Antigravity's,
+    // and a CLI's whose call no longer waits (its turn is gone).
+    if (questionAnsweredAsMessage(approval) || (chatUserQuestionSet(approval.request) && !this.questionCallWaits(approval))) {
+      return this.chat.questionMessages.respond(request, progress, execution);
+    }
     if (approval.toolName === APP_TOOL_PERMISSION_TOOL && isToolPermissionRequest(approval.request)) {
       return this.chat.toolPermissions.respondToToolPermissionApproval(request, execution);
     }
@@ -111,9 +117,7 @@ export class ApprovalDecisions {
     if (approval.toolName === CODEX_APPROVAL_TOOL_NAME && isCodexApprovalRequest(approval.request)) {
       return this.chat.codexApprovals.respondToCodexApproval(conversation, request, progress, execution);
     }
-    if (isUserQuestionMessageApproval(approval)) {
-      return this.chat.questionMessages.respond(request, progress, execution);
-    }
+
     const now = new Date().toISOString();
     if (!request.approve) {
       await execution?.beforeApply(approval);
@@ -519,6 +523,13 @@ export class ApprovalDecisions {
     return changed;
   }
 
+  /** Whether a member's CLI still waits on this question card's call. */
+  private questionCallWaits(approval: ChatAppToolApproval): boolean {
+    if (approval.toolName === APP_TOOL_PERMISSION_TOOL) return this.chat.toolPermissions.callWaitsOn(approval.id);
+    if (approval.toolName === CODEX_APPROVAL_TOOL_NAME) return this.chat.codexApprovals.codexApprovalResolvers.has(approval.id);
+    return false;
+  }
+
   markPendingAppToolApprovalsForRunTerminal(
     conversation: Conversation,
     runId: string,
@@ -557,6 +568,17 @@ export class ApprovalDecisions {
           source: "abort",
           reason
         });
+      }
+      // A question stays open when its turn is gone (the User, 2026-12-01):
+      // its CLI no longer waits, and her answer goes to the member as a
+      // message. Only an archived chat closes it here.
+      if (chatUserQuestionSet(approval.request) && conversation.metadata.archived !== true) {
+        if (approval.toolName === CODEX_APPROVAL_TOOL_NAME) {
+          const resolver = this.chat.codexApprovals.codexApprovalResolvers.get(approval.id);
+          resolver?.cleanup();
+          resolver?.reject(new Error(reason));
+        }
+        return { ...approval, questionDetachedAt: approval.questionDetachedAt ?? now, updatedAt: now };
       }
       if (approval.toolName === APP_CONNECTOR_SIGN_IN_TOOL) {
         // Closed with the member's turn, not declined by the User.

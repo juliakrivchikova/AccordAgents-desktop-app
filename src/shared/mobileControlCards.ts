@@ -18,7 +18,7 @@ import type {
   ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantRemovalRequest, ChatPendingChoice, ChatUserQuestion,
   ChatUserQuestionAnswers, Conversation
 } from "./types";
-import { chatUserQuestionSet, userQuestionAnswersSummary, userQuestionCardTitle } from "./userQuestions";
+import { chatUserQuestionSet, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "./userQuestions";
 import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts";
 import {
   COMPACTION_CARD_CHAT_SCOPE,
@@ -321,7 +321,8 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       kind: "permission",
       conversationId,
       title: userQuestionCardTitle(question),
-      summary: "",
+      // Its member's turn is gone: her answer goes to it as a message.
+      summary: approval.questionDetachedAt ? detachedQuestionNote(approval.requesterHandle) : "",
       requesterLabel: approval.requesterHandle ? `@${approval.requesterHandle}` : undefined,
       machineName: (approval as { machineName?: string }).machineName,
       options: [],

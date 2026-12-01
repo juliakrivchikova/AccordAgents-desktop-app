@@ -204,7 +204,7 @@ test("the main session answers a member's question card with answers to its ques
   assert.equal((await second).behavior, "deny");
 });
 
-test("a question waits as long as the member's turn may run, not 30 minutes: past it, it is not answered and the CLI is told", async (t) => {
+test("a question waits as long as the member's turn may run, not 30 minutes; past it the CLI is told, and the card stays open, answered as a message", async (t) => {
   const conversationId = "cards-question-wait";
   const h = await linkedDesktop(t, chat(conversationId));
   const parts = chatParts(h.desktopChat) as unknown as { toolPermissions: { deps: { cliRunner: Record<string, unknown> } } };
@@ -213,6 +213,48 @@ test("a question waits as long as the member's turn may run, not 30 minutes: pas
   const conversation = (await h.desktopStorage.getConversation(conversationId))!;
   const call = h.desktopChat.requestToolPermissionFromTool(toolPermissionActor(desk, conversation, "run-wait"), { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_w1" });
   assert.deepEqual(await call, { behavior: "deny", message: "Nobody answered within the turn's time limit." });
-  const card = (await h.desktopStorage.getConversation(conversationId))!.metadata.pendingAppToolApprovals as ChatAppToolApproval[];
-  assert.equal(card.find((item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_w1")?.status, "denied");
+  // The User, 2026-12-01: a question stays open when its turn is gone.
+  const card = await until(async () => ((await h.desktopStorage.getConversation(conversationId))!.metadata.pendingAppToolApprovals as ChatAppToolApproval[])
+    .find((item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_w1"), (item) => Boolean(item?.questionDetachedAt));
+  assert.equal(card!.status, "pending", "still open");
+  const shown = controlCardFromHubCard((await until(() => h.card(card!.id), (item) => (item?.card as { approval?: ChatAppToolApproval })?.approval?.questionDetachedAt !== undefined))!)!;
+  assert.equal(shown.summary, "@taylor's turn has ended. Your answer goes to it as a message.", "the phone says where her answer goes");
+  const before = h.turns.length;
+  await h.phoneAnswers(conversationId, card!.id, { approve: true, questionAnswers: { q1: { selected: ["Blue"] } } });
+  const turn = await until(async () => h.turns.slice(before).find((item) => item.participantId === desk.id), Boolean);
+  const message = (await h.desktopStorage.getConversation(conversationId))!.messages.find((item) => item.id === turn!.triggerId)!;
+  assert.equal(message.content, "User answered your questions:\n- Which color do you prefer?\n  Blue", "her answer goes to the member as a message with the question");
+  assert.equal((await approvalOf(h.desktopStorage, conversationId, card!.id))?.status, "approved", "and the card shows it was answered");
+});
+
+test("a question survives Stop and a restart of the app, and is answered as a message; an archived chat closes it", async (t) => {
+  const conversationId = "cards-question-restart";
+  const h = await linkedDesktop(t, chat(conversationId));
+  const conversation = (await h.desktopStorage.getConversation(conversationId))!;
+  // Stop of the run its call waits in: the call is told, the card stays.
+  const actor = toolPermissionActor(desk, conversation, "run-stop");
+  const stopped = h.desktopChat.requestToolPermissionFromTool(actor, { tool_name: "AskUserQuestion", input: CLAUDE_INPUT, tool_use_id: "toolu_s1" });
+  const card = await pendingCard(h, conversationId, (item) => (item.request as { nativeOccurrenceId?: unknown }).nativeOccurrenceId === "toolu_s1");
+  const parts = chatParts(h.desktopChat);
+  await (parts.store as unknown as { withChatMutation(c: unknown, f: () => Promise<void>): Promise<void> }).withChatMutation(conversation, async () => {
+    parts.approvalDecisions.markPendingAppToolApprovalsForRunTerminal(conversation, "run-stop", "Stopped by user.");
+    await (parts.store as unknown as { saveConversation(c: unknown): Promise<void> }).saveConversation(conversation);
+  });
+  assert.equal((await stopped).behavior, "deny", "its CLI no longer waits");
+  const open = await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => Boolean(item?.questionDetachedAt));
+  assert.equal(open!.status, "pending");
+
+  // A restart: a question no call waits on is not expired, it is open.
+  const orphan = { ...open!, id: "orphan-question", questionDetachedAt: undefined, resumeContext: { runId: "run-gone", triggerMessageId: `${conversationId}-start` } };
+  const reloaded = (await h.desktopStorage.getConversation(conversationId))!;
+  reloaded.metadata = { ...reloaded.metadata, pendingAppToolApprovals: [...(reloaded.metadata.pendingAppToolApprovals as ChatAppToolApproval[]), orphan] };
+  assert.equal(parts.toolPermissions.expireOrphanedToolPermissions(reloaded), true);
+  const kept = (reloaded.metadata.pendingAppToolApprovals as ChatAppToolApproval[]).find((item) => item.id === "orphan-question")!;
+  assert.equal(kept.status, "pending");
+  assert.equal(typeof kept.questionDetachedAt, "string");
+
+  // Archived: closed with the chat.
+  await h.desktopChat.setArchived({ conversationId, archived: true } as never);
+  const closed = await until(() => approvalOf(h.desktopStorage, conversationId, card.id), (item) => item?.status !== "pending");
+  assert.equal(closed!.status, "cancelled");
 });
