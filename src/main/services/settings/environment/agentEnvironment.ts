@@ -1,3 +1,4 @@
+import { claudeSilentTurnReminderDefaults, claudeSilentTurnReminderEveryMinute } from "../../../../shared/claudeSilentTurnReminder";
 import { machineProfileVariables } from "../../../../shared/machineInstall";
 import type { AgentEnvironmentVariable, SaveAgentEnvironmentVariableRequest } from "../../../../shared/types";
 import {
@@ -37,7 +38,7 @@ export class AgentEnvironment {
 
   /** The variables members get, and the names they must not get from this
    *  computer either because the User deleted them. */
-  async getManualAgentEnvironment(): Promise<{ env: NodeJS.ProcessEnv; version: string; removedKeys: string[] }> {
+  async getManualAgentEnvironment(): Promise<{ env: NodeJS.ProcessEnv; version: string; removedKeys: string[]; claudeDefaults: Record<string, string> }> {
     const stored = await this.settings.settingsStore.readStored();
     return this.readManualAgentEnvironment(stored);
   }
@@ -46,7 +47,7 @@ export class AgentEnvironment {
     stored: StoredSettings,
     requireComplete = false,
     forCloudMachines = false
-  ): { env: NodeJS.ProcessEnv; version: string; removedKeys: string[] } {
+  ): { env: NodeJS.ProcessEnv; version: string; removedKeys: string[]; claudeDefaults: Record<string, string> } {
     const env: NodeJS.ProcessEnv = {};
     for (const variable of stored.agentEnvironment?.variables ?? []) {
       if (variable.enabled === false) {
@@ -86,14 +87,19 @@ export class AgentEnvironment {
     const present = new Set(Object.keys(filtered).map(environmentKeyId));
     const removedKeys = [...(stored.agentEnvironment?.removedAutomaticKeys ?? [])]
       .filter((key) => !present.has(environmentKeyId(key)));
-    const version = agentEnvironmentVersion(filtered, removedKeys);
+    // What the app sets for members on Claude unless this computer or the
+    // list above sets it (Settings → General → Claude reports progress every
+    // minute). Part of the version: switching it replaces their processes
+    // once they hold no work, as a changed variable does.
+    const claudeDefaults = claudeSilentTurnReminderDefaults(claudeSilentTurnReminderEveryMinute(stored.claudeSilentTurnReminderEveryMinute));
+    const version = agentEnvironmentVersion(filtered, removedKeys, claudeDefaults);
     // An undefined entry takes the name out of what a member inherits from
     // this computer: child processes skip undefined values.
     const runEnv: NodeJS.ProcessEnv = { ...filtered };
     if (!forCloudMachines) {
       for (const key of removedKeys) runEnv[key] = undefined;
     }
-    return { env: runEnv, version, removedKeys };
+    return { env: runEnv, version, removedKeys, claudeDefaults };
   }
 
   /** A value the User saves is hers: it stays until she changes or deletes it,

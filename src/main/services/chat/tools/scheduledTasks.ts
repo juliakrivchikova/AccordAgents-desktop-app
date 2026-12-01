@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatAgentPermissions, ChatAppToolApproval, ChatMessage, ChatParticipant, ChatScriptFollowUpLink, Conversation } from "../../../../shared/types";
-import { createsScheduledTasksItself, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
+import { managesScheduledTasksItself, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { APP_SCRIPTS_LIST_TOOL, APP_SCRIPTS_READ_RUNS_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import type { ChatScriptChangeRequest, ScriptRunRow } from "../../../../shared/scripts";
 import type { ProposeScriptChangeInput, ProposeScriptChangeResult, ScriptChatInfo } from "../../scripts";
@@ -76,11 +76,12 @@ export class ScheduledTasks {
     if (proposal.kind === "ran") {
       return { ok: true, status: "started", scriptId: proposal.scriptId, summary: `Started "${proposal.name}" once.` };
     }
-    // Creating a task, with leave to do it without a card (Settings → General
-    // → New chats): installed and switched on now. One that needs keys waits
-    // for the User, who enters them on its card; so does any other change.
-    if (proposal.request.op === "create" && proposal.missingSecretNames.length === 0 && await this.createsScheduledTasksWithoutCard(conversation, requester)) {
-      return this.createScheduledTaskWithoutCard(host, conversation, requester, proposal.request);
+    // With leave to manage tasks without a card (Settings → General → New
+    // chats), every change is made now: created, changed, switched on or off,
+    // deleted (the User, 2026-12-01: one rule for all of them). One that
+    // needs keys waits for the User, who enters them on its card.
+    if (proposal.missingSecretNames.length === 0 && await this.managesScheduledTasksWithoutCard(conversation, requester)) {
+      return this.applyScheduledTaskChangeWithoutCard(host, conversation, requester, proposal.request);
     }
     let approval!: ChatAppToolApproval;
     try {
@@ -129,41 +130,50 @@ export class ScheduledTasks {
     };
   }
 
-  /** Whether a member creates scheduled tasks without a card: while the
-   *  User's switch is on, in every chat, any member (the main session too)
-   *  whose mode runs commands without asking her, as it runs now (a member
-   *  the main session made: never beyond it). Turned off, every chat asks
-   *  again. */
-  async createsScheduledTasksWithoutCard(conversation: Conversation, member: ChatParticipant): Promise<boolean> {
+  /** Whether a member creates, changes, switches on or off and deletes
+   *  scheduled tasks without a card: while the User's switch is on, in every
+   *  chat, any member (the main session too) whose mode runs commands without
+   *  asking her, as it runs now (a member the main session made: never beyond
+   *  it). Turned off, every chat asks again. */
+  async managesScheduledTasksWithoutCard(conversation: Conversation, member: ChatParticipant): Promise<boolean> {
     const running = participantForRun(conversation, member);
-    return createsScheduledTasksItself(normalizeChatAgentMode(running.agentMode), normalizeChatAgentPermissions(running.permissions)) &&
+    return managesScheduledTasksItself(normalizeChatAgentMode(running.agentMode), normalizeChatAgentPermissions(running.permissions)) &&
       await this.scheduledTasksWithoutAskingOn();
   }
 
   /** A member's rights as it is told them: scheduled tasks without a card
-   *  exactly when app_scripts_request_change creates them without one
-   *  (createsScheduledTasksWithoutCard), whatever the chat stored before. */
+   *  exactly when app_scripts_request_change makes changes without one
+   *  (managesScheduledTasksWithoutCard), whatever the chat stored before. */
   async withSchedulingWhileOn(conversation: Conversation, member: ChatParticipant, permissions: ChatAgentPermissions): Promise<ChatAgentPermissions> {
     const { scheduleWithoutAsking: _stored, ...rest } = permissions;
-    return await this.createsScheduledTasksWithoutCard(conversation, member) ? { ...rest, scheduleWithoutAsking: true } : rest;
+    return await this.managesScheduledTasksWithoutCard(conversation, member) ? { ...rest, scheduleWithoutAsking: true } : rest;
   }
 
-  /** Settings → General → New chats → Create scheduled tasks without asking,
+  /** Settings → General → New chats → Manage scheduled tasks without asking,
    *  as it is now (a machine: as the computer that set it up published it). */
   private async scheduledTasksWithoutAskingOn(): Promise<boolean> {
     return (await this.deps.settings.getPublicSettings()).newChatDefaults?.scheduleWithoutAsking === true;
   }
 
-  private async createScheduledTaskWithoutCard(
+  private async applyScheduledTaskChangeWithoutCard(
     host: ChatScriptHost,
     conversation: Conversation,
     requester: ChatParticipant,
     request: ChatScriptChangeRequest
   ): Promise<Record<string, unknown>> {
+    // A switch the chat cannot record goes back as it was.
+    const wasOn = request.op === "enable" || request.op === "disable" ? await scheduledTaskOn(host, conversation.id, request.scriptId) : undefined;
     let summary: string;
-    let approval!: ChatAppToolApproval;
     try {
       summary = await host.applyApproved(request);
+    } catch (error) {
+      // Nothing was changed: the proposal is dropped as a declined card
+      // drops it.
+      await host.rejectPending(request).catch(() => undefined);
+      throw error;
+    }
+    let approval!: ChatAppToolApproval;
+    try {
       await this.chat.store.withChatMutation(conversation, async () => {
         approval = newAppToolApproval(conversation, requester, APP_SCRIPTS_REQUEST_CHANGE_TOOL, "scripts.request", request, summary, "auto-applied");
         // A machine's card reaches the User's other devices through her
@@ -171,14 +181,26 @@ export class ScheduledTasks {
         // machine itself (nobody is asked), then settled below.
         if (this.chat.host.machineRuntime) approval.taskCreatedAt = approval.createdAt;
         upsertAppToolApproval(conversation, approval);
+        // A card still waiting for this task asks about what no longer is:
+        // an older version of it or an older switch (this change replaced
+        // it), or anything about a task that is gone.
+        for (const older of chatAppToolApprovals(conversation)) {
+          if (older.id === approval.id || older.status !== "pending" || older.toolName !== APP_SCRIPTS_REQUEST_CHANGE_TOOL ||
+            !isScriptChangeRequest(older.request) || older.request.scriptId !== request.scriptId) continue;
+          const replaced = request.op === "delete" ? "The task was deleted." :
+            scriptChangeKind(older.request.op) === scriptChangeKind(request.op) ? "Replaced by a newer change." : undefined;
+          if (replaced) upsertAppToolApproval(conversation, { ...older, status: "cancelled", error: replaced, updatedAt: new Date().toISOString() });
+        }
         conversation.messages.push(createChatMessage("system", summary, undefined, { threadId: "system" }));
         conversation.updatedAt = new Date().toISOString();
         await this.chat.store.saveConversation(conversation);
       });
     } catch (error) {
-      // Never a task that runs with nothing in the chat about it.
-      await host.rejectPending(request).catch(() => undefined);
-      throw error;
+      // Never a task that runs with nothing in the chat about it, and never
+      // a member told only that it failed when it was done: what can be
+      // undone is, and the member learns where the task stands.
+      const where = await undoUnrecordedScheduledTaskChange(host, request, wasOn);
+      throw new Error(`The chat could not record this change (${error instanceof Error ? error.message : String(error)}); ${where}`);
     }
     if (approval.taskCreatedAt) {
       await this.chat.store.saveChatChange(conversation, () => {
@@ -187,8 +209,10 @@ export class ScheduledTasks {
         upsertAppToolApproval(conversation, settled);
       });
     }
-    void this.deps.debugLogs.write("chat.scheduled-task.created-without-card", { conversationId: conversation.id, participantId: requester.id, scriptId: request.scriptId });
-    return { ok: true, status: "created", approvalId: approval.id, scriptId: request.scriptId, summary };
+    void this.deps.debugLogs.write("chat.scheduled-task.applied-without-card", {
+      conversationId: conversation.id, participantId: requester.id, scriptId: request.scriptId, op: request.op
+    });
+    return { ok: true, status: request.op === "create" ? "created" : "applied", approvalId: approval.id, scriptId: request.scriptId, summary };
   }
 
   /** For the script service: a chat's title and members, by id. */
@@ -287,5 +311,45 @@ export class ScheduledTasks {
       emitChatRunFailure(batchRunId, input.progress, error);
     });
     return { messageId: ingest.message.id, runIds: [...targetRunIds.values()] };
+  }
+}
+
+/** What a change does to a task: its code and schedule, or its switch. */
+function scriptChangeKind(op: ChatScriptChangeRequest["op"]): "version" | "switch" | "delete" {
+  return op === "create" || op === "update" ? "version" : op === "delete" ? "delete" : "switch";
+}
+
+/** Whether a task of this chat is switched on now; undefined when unknown. */
+async function scheduledTaskOn(host: ChatScriptHost, conversationId: string, scriptId: string): Promise<boolean | undefined> {
+  const task = (await host.listForAgent(conversationId).catch(() => [])).find((item) => item.scriptId === scriptId);
+  return typeof task?.enabled === "boolean" ? task.enabled : undefined;
+}
+
+/** A change made without a card that the chat could not record: undone as
+ *  far as it can be (a new task removed, a changed one switched off, a
+ *  switch put back as it was; a deletion stays), and where the task stands
+ *  now, for the member. */
+async function undoUnrecordedScheduledTaskChange(host: ChatScriptHost, request: ChatScriptChangeRequest, wasOn: boolean | undefined): Promise<string> {
+  try {
+    switch (request.op) {
+      case "create":
+        await host.rejectPending(request);
+        return "the task was not added.";
+      case "update":
+        await host.rejectPending(request);
+        return "its new version is installed but switched off.";
+      case "enable":
+        if (wasOn === true) return "it was on already and stays on.";
+        await host.applyApproved({ ...request, op: "disable" });
+        return "it was switched off again.";
+      case "disable":
+        if (wasOn !== true) return "it stays switched off.";
+        await host.applyApproved({ ...request, op: "enable" });
+        return "it was switched on again.";
+      case "delete":
+        return "the task was deleted anyway.";
+    }
+  } catch (undo) {
+    return `undoing it failed too (${undo instanceof Error ? undo.message : String(undo)}).`;
   }
 }

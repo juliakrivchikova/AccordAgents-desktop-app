@@ -28,6 +28,9 @@ export interface AppSettings {
   /** The notice that reports are sent and can be turned off is to be shown:
    *  once per installation, until it is closed or the choice is made. */
   crashReportsNotice: boolean;
+  /** Members on Claude say what they are doing after a minute without a
+   *  word (shared/claudeSilentTurnReminder.ts); on unless turned off. */
+  claudeSilentTurnReminderEveryMinute: boolean;
   cliAgentRunTimeoutMs: number;
   chatParticipantRequestMaxDepth: number;
   chatParticipantRequestPromptMaxChars: number;
@@ -73,7 +76,7 @@ export interface NewChatDefaults {
   /** Compaction without a card (the agent's own request to compact its
    *  context). Off: it asks first. */
   compactWithoutAsking: boolean;
-  /** Creating scheduled tasks without a card. Off (none): it asks first. */
+  /** Managing scheduled tasks without a card (creating, changing, switching on or off, deleting). Off (none): it asks first. */
   scheduleWithoutAsking?: true;
   /** Every member of a chat, not only its main session, starts an Accord
    *  (app_chat_start_accord), in every chat while it is on (the User,

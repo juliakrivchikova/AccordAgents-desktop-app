@@ -1093,24 +1093,35 @@ name no main session.
   User, 2026-12-01: she asked that the main session can check and decide).
   It is the User's `@x /compact <instructions>`, wherever the member runs;
   the line says "@main compacted @x context. Focus: …".
-- **Create scheduled tasks without asking**, a switch, off by default (the
-  User, 2026-11-25): while it is on, in every chat, old and new, the main
+- **Manage scheduled tasks without asking**, a switch, off by default (the
+  User, 2026-11-25; called "Create scheduled tasks without asking" until
+  2026-12-01): while it is on, in every chat, old and new, the main
   session and every member in a mode that runs commands without asking her
   (Auto, Claude Code's Auto, Codex's Approve for me and Full Access, Grok's
-  Auto-review and Always-approve, Antigravity's Auto mode) create scheduled
-  tasks without a card (`createsScheduledTasksItself`; the User,
-  2026-11-30, after the switch did nothing in chats made before it and for
-  members: «Только если в auto, approve for me и тп»). Its `app_scripts_request_change`
-  with op create is installed and switched on at once; the chat shows the
-  used card's line ("Created"), from a machine too (its card is raised and
-  answered by the machine itself, `taskCreatedAt`, so nobody is asked). A
-  task that needs keys still waits on its card for them; changing, deleting
-  or switching a task still asks; every mode that asks before a command
-  (Manual, Accept edits, Ask for approval, Default, Normal), Plan (Codex's
-  too), Read Only and a member with a deny rule for commands (which the task
-  would get around) ask. Turned off, every chat asks again, on every device. A member
+  Auto-review and Always-approve, Antigravity's Auto mode) create, change,
+  switch on or off and delete scheduled tasks without a card
+  (`managesScheduledTasksItself`; the User, 2026-11-30, after the switch did
+  nothing in chats made before it and for members: «Только если в auto,
+  approve for me и тп»; and 2026-12-01: one rule for every action, «Почему
+  создание и удаление должно идти без карточки, а изменение через
+  карточку?»). Its `app_scripts_request_change` is applied at once (status
+  `created` for a new task, `applied` for any other change); the chat shows
+  the used card's line ("Created", "Updated", "Switched on", "Switched off",
+  "Deleted"), from a machine too (its card is raised and answered by the
+  machine itself, `taskCreatedAt`, so nobody is asked). A change made without
+  a card cancels a card still waiting for an older version of the task (a
+  switch: an older switch), and a deletion every card still waiting for it.
+  When the chat cannot record such a change, it is undone as far as it can
+  be (a new task removed, a changed one switched off, a switch put back as
+  it was; a deletion stays) and the member's tool error says where the task
+  stands. A task that needs keys (a new
+  one, or a change that names a key not saved yet) still waits on its card
+  for them; every mode that asks before a command (Manual, Accept edits, Ask
+  for approval, Default, Normal), Plan (Codex's too), Read Only and a member
+  with a deny rule for commands (which the task would get around) ask.
+  Turned off, every chat asks again, on every device. A member
   the main session made runs with rights capped by the main session's, so it
-  creates one without a card only when it runs commands then; what the
+  changes one without a card only when it runs commands then; what the
   member is told is decided the same way (`withSchedulingWhileOn`). The stored
   right (`scheduleWithoutAsking`, given to a new chat's main session) is no
   longer what decides; no member, machine, card or saved member gives it

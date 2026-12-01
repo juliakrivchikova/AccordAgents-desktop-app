@@ -197,6 +197,7 @@ export class Compaction {
             ...this.memberProcessOptionsForCompaction(conversation, participant, session, request, runId, runPath, workspacePath, agentMode, permissions, accordFromAnySession),
             agentEnv: agentEnvironment.env,
             settingsEnv: agentEnvironment.settingsEnv,
+            claudeEnvDefaults: agentEnvironment.claudeEnvDefaults,
             agentEnvKey: agentEnvironment.version,
             agentEnvGeneration,
             ...(compactInstructions ? { compactInstructions } : {}),

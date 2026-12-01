@@ -671,7 +671,7 @@ test("a compaction allowed for the chat on its card lets the machine raise its m
 
 // Creating scheduled tasks without a card is hers to give in Settings
 // (2026-11-25): a machine neither raises it nor adds a member with it.
-test("a machine never gives its members leave to create scheduled tasks without a card", () => {
+test("a machine never gives its members leave to manage scheduled tasks without a card", () => {
   const rightOf = (scoped: ReturnType<typeof scopeMachineConversationUpdate>, id: string) =>
     (members(scoped).get(id)?.permissions as Record<string, unknown> | undefined)?.scheduleWithoutAsking;
   const raised = { ...boxR, permissions: { ...boxR.permissions, scheduleWithoutAsking: true } };

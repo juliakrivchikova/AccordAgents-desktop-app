@@ -44,6 +44,8 @@ export function mergeDefaults(settings: StoredSettings): StoredSettings {
     settingsVersion: 1,
     roundLimitDefault: defaultRoundLimit(settings),
     betaUpdates: normalizeBetaUpdates(settings.betaUpdates),
+    ...(typeof settings.claudeSilentTurnReminderEveryMinute === "boolean"
+      ? { claudeSilentTurnReminderEveryMinute: settings.claudeSilentTurnReminderEveryMinute } : {}),
     cliAgentRunTimeoutMs: normalizeCliAgentRunTimeoutMs(settings.cliAgentRunTimeoutMs),
     chatParticipantRequestMaxDepth: normalizeChatParticipantRequestMaxDepth(settings.chatParticipantRequestMaxDepth),
     chatParticipantRequestPromptMaxChars: normalizeChatParticipantRequestPromptMaxChars(settings.chatParticipantRequestPromptMaxChars),

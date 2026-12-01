@@ -20,7 +20,7 @@ export class AgentEnvironment {
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "settings">
   ) {}
 
-  private async manualAgentEnvironmentForRun(): Promise<{ env: NodeJS.ProcessEnv; version: string }> {
+  private async manualAgentEnvironmentForRun(): Promise<{ env: NodeJS.ProcessEnv; version: string; claudeDefaults?: Record<string, string> }> {
     const settings = this.deps.settings as Partial<Pick<SettingsService, "getManualAgentEnvironment">>;
     if (typeof settings.getManualAgentEnvironment !== "function") {
       return { env: {}, version: "" };
@@ -60,19 +60,27 @@ export class AgentEnvironment {
   async agentEnvironmentForParticipant(
     participant: ChatParticipant,
     model: string | undefined
-  ): Promise<{ env: NodeJS.ProcessEnv; settingsEnv: NodeJS.ProcessEnv; version: string; codexConfigOverrides?: string[]; geminiSettings?: Record<string, unknown>; problem?: string }> {
-    const manual = await this.manualAgentEnvironmentForRun();
+  ): Promise<{
+    env: NodeJS.ProcessEnv; settingsEnv: NodeJS.ProcessEnv; claudeEnvDefaults?: Record<string, string>; version: string;
+    codexConfigOverrides?: string[]; geminiSettings?: Record<string, unknown>; problem?: string;
+  }> {
+    const { claudeDefaults, ...manual } = await this.manualAgentEnvironmentForRun();
+    // What the app sets for a member on Claude unless the computer or the
+    // list sets it (Settings → General → Claude reports progress every minute).
+    const defaults = participant.kind === "claude-code" && claudeDefaults && Object.keys(claudeDefaults).length > 0
+      ? { claudeEnvDefaults: claudeDefaults } : {};
     const binding = await this.participantHostBinding(participant);
     if (!binding) {
-      return { ...manual, settingsEnv: manual.env };
+      return { ...manual, settingsEnv: manual.env, ...defaults };
     }
     if ("problem" in binding) {
-      return { ...manual, settingsEnv: manual.env, problem: binding.problem };
+      return { ...manual, settingsEnv: manual.env, ...defaults, problem: binding.problem };
     }
     const runConfig = cliProviderHostRunConfig(binding.host, binding.apiKey, model);
     return {
       env: { ...manual.env, ...runConfig.env },
       settingsEnv: manual.env,
+      ...defaults,
       version: `${manual.version}|${cliProviderHostRunVersion(binding.host, model)}`,
       codexConfigOverrides: runConfig.codexConfigOverrides,
       geminiSettings: runConfig.geminiSettings

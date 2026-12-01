@@ -117,7 +117,7 @@ export function newChatCompactionPermission(defaults: Pick<NewChatDefaults, "com
  *  another CLI: those start from their own), where it runs (a machine that
  *  is still set up; none: this computer; an added provider always here: its
  *  key is this computer's, members on one run on this computer only), its
- *  compaction right and whether it creates scheduled tasks without a card. */
+ *  compaction right and whether it manages scheduled tasks without a card. */
 export interface NewChatMainSessionStart {
   model?: string;
   reasoningEffort?: ChatReasoningEffort;

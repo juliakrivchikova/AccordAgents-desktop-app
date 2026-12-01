@@ -163,6 +163,10 @@ export class SettingsService {
     return this.modules.appPreferences.setBetaUpdates(enabled);
   }
 
+  setClaudeSilentTurnReminderEveryMinute(enabled: boolean): Promise<AppSettings> {
+    return this.modules.appPreferences.setClaudeSilentTurnReminderEveryMinute(enabled);
+  }
+
   /** Kept in a marker file next to settings.json, not in it; see
    *  CRASH_REPORTS_OFF_MARKER. */
   setCrashReports(enabled: boolean): Promise<AppSettings> {
@@ -217,7 +221,7 @@ export class SettingsService {
 
   /** The variables members get, and the names they must not get from this
    *  computer either because the User deleted them. */
-  getManualAgentEnvironment(): Promise<{ env: NodeJS.ProcessEnv; version: string; removedKeys: string[] }> {
+  getManualAgentEnvironment(): Promise<{ env: NodeJS.ProcessEnv; version: string; removedKeys: string[]; claudeDefaults: Record<string, string> }> {
     return this.modules.agentEnvironment.getManualAgentEnvironment();
   }
 

@@ -403,12 +403,12 @@ function memberCompactionAccessLines(): string[] {
   ];
 }
 
-/** Leave to create scheduled tasks without a card (Settings → General →
+/** Leave to manage scheduled tasks without a card (Settings → General →
  *  New chats), part of a member's access. */
 export function scheduledTaskAccessLines(providerKind: ChatParticipant["kind"], agentMode: ChatAgentMode, runPermissions: ChatAgentPermissions): string[] {
   const permissions = effectiveChatAgentPermissionsForProvider(providerKind, agentMode, runPermissions);
   return permissions.scheduleWithoutAsking === true
-    ? ["Scheduled tasks: User lets you create them without a card. `app_scripts_request_change` with op create adds the task and switches it on at once (status `created`), unless it needs keys, which User enters on its card. Create one only when what User asked for needs it, and say in your reply what it does and when it runs. Any change of a task still waits for User's card."]
+    ? ["Scheduled tasks: User lets you manage them without a card. `app_scripts_request_change` creates, changes, switches on or off and deletes a task at once (status `created` for a new one, `applied` for any other change), unless it needs keys, which User enters on its card. Create or change one only when what User asked for needs it, and say in your reply what you did and, for a task that runs, what it does and when it runs."]
     : [];
 }
 

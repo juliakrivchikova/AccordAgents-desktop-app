@@ -552,7 +552,7 @@ test("scheduled tasks without a card: a member the main session makes creates on
   const child = () => stored().find((participant) => participant.id === delegated.participantId)!;
   chatDependencies(service).settings.getPublicSettings = ((read) => async () => ({ ...await read(), newChatDefaults: { compactWithoutAsking: true, scheduleWithoutAsking: true } }))(
     chatDependencies(service).settings.getPublicSettings.bind(chatDependencies(service).settings));
-  const creates = () => chatParts(service).scheduledTasks.createsScheduledTasksWithoutCard(storage.current, child()) as Promise<boolean>;
+  const creates = () => chatParts(service).scheduledTasks.managesScheduledTasksWithoutCard(storage.current, child()) as Promise<boolean>;
   // What it is told is decided the same way, both ways.
   const told = async () => (await chatParts(service).scheduledTasks.withSchedulingWhileOn(
     storage.current, child(), normalizeChatAgentPermissions(child().permissions))).scheduleWithoutAsking === true;

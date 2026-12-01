@@ -195,7 +195,7 @@ export class ParticipantTurn {
       oneTimePermissionApprovals,
       appliedOneTimePermissionApprovalIds
     );
-    // Told only while the User's switch is on (createsScheduledTasksWithoutCard).
+    // Told only while the User's switch is on (managesScheduledTasksWithoutCard).
     const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(conversation, participant, granted);
     for (const approvalId of appliedOneTimePermissionApprovalIds) {
       this.chat.permissionRequests.oneTimeApprovalClaims.set(approvalId, runId);
@@ -593,7 +593,7 @@ export class ParticipantTurn {
             }
           : undefined,
         agentEnv: agentEnvironment.env,
-        settingsEnv: agentEnvironment.settingsEnv,
+        settingsEnv: agentEnvironment.settingsEnv, claudeEnvDefaults: agentEnvironment.claudeEnvDefaults,
         agentEnvKey: agentEnvironment.version,
         agentEnvGeneration,
         agentMode,

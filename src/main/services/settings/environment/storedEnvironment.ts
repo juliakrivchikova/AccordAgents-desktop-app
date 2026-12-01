@@ -39,10 +39,14 @@ export function normalizeAgentEnvironmentVariables(value: unknown): StoredAgentE
   return variables.sort((left, right) => left.key.localeCompare(right.key));
 }
 
-export function agentEnvironmentVersion(env: NodeJS.ProcessEnv, removedKeys: string[] = []): string {
+export function agentEnvironmentVersion(env: NodeJS.ProcessEnv, removedKeys: string[] = [], defaults: NodeJS.ProcessEnv = {}): string {
   const hash = createHash("sha256");
   for (const key of removedKeys) {
     hash.update(`-${key}\0`);
+  }
+  // What the app sets unless the computer or the list does.
+  for (const [key, value] of Object.entries(defaults).sort(([left], [right]) => left.localeCompare(right))) {
+    hash.update(`?${key}\0${value ?? ""}\0`);
   }
   for (const [key, value] of Object.entries(env).sort(([left], [right]) => left.localeCompare(right))) {
     hash.update(key);

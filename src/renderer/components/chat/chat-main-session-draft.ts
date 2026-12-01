@@ -33,7 +33,7 @@ export function newChatMainSessionParticipantConfig(
   /** How Settings → General → New chats starts it on this provider
    *  (newChatDesktopStart): its model, effort, mode (over the one her
    *  config starts the CLI in), where it runs, compaction right and
-   *  whether it creates scheduled tasks without a card. */
+   *  whether it manages scheduled tasks without a card. */
   start?: NewChatDesktopStart
 ): ChatParticipantConfig {
   const ordinary = {
