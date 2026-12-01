@@ -5,7 +5,8 @@ import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel, sessi
 import type { ChatMessage, ChatParticipantRequestBatch, Conversation } from "../../shared/types";
 import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "./chat/constants";
 import { mainActor, resumesOf, waitFor } from "./chat/test/mainSessionFixtures";
-import { closeEndedQuestions, followUpAnswerFor, requestAnswerFor, requestWorkedFor, addedAnswerFor, servedRequestId, settleWaitingItems } from "./chat/requests/requestAnswers";
+import { selfCompactionResumeRunId } from "./chat/compaction/selfCompactionMarks";
+import { addedAnswerFor, closeEndedQuestions, followUpAnswerFor, requestAnswerFor, requestWorkedFor, servedRequestId, settleWaitingItems } from "./chat/requests/requestAnswers";
 import { asksMainThenAnswers, batches, itemOf, machineMemberChat, replyText, requestBy, scenario, settle, taskEnded, type Reply } from "./chat/test/ownRequestFixtures";
 
 // A member's final result (the User, 2026-11-28): a member that asks someone
@@ -209,6 +210,8 @@ test("a member its scheduled task woke that asks someone and waits adds the answ
   assert.equal(woken().length, 1);
 });
 
+const messageOf = (conversation: Conversation, id: string) => conversation.messages.find((message) => message.id === id);
+
 test("what a scheduled task keeps: the request its member works for in the turn that makes it, and the replies its message wakes that member in", () => {
   const conversation = machineMemberChat({ items: "answered", status: "completed", local: true });
   const task = conversation.messages.find((message) => message.id === "task")!;
@@ -260,7 +263,20 @@ test("what a scheduled task keeps: the request its member works for in the turn 
   conversation.messages.push(resumeLine);
   assert.equal(servedRequestId(conversation, resumeLine, member), undefined, "what it asked serves no request");
   assert.deepEqual(addedAnswerFor(conversation, member, resumeLine, reply({ runId: "run-z" })), { requestMessageId: "task", state: "follow-up" });
+  // The turn it goes on in after its own compaction waits on what it asked
+  // before compacting.
+  assert.equal(addedAnswerFor(conversation, member, wake, reply({ runId: selfCompactionResumeRunId("run-x") })), undefined);
   conversation.messages.splice(conversation.messages.indexOf(asked), 2);
+  // Many rounds of asking and being resumed still lead back to the task.
+  let from = "wake";
+  for (let round = 1; round <= 6; round += 1) {
+    conversation.messages.push({ ...asked, id: `asked-${round}`, metadata: { ...asked.metadata, sourceMessageId: from,
+      participantRequest: { ...asked.metadata!.participantRequest!, id: `asked-batch-${round}`, requesterRunId: `run-${round}`, autoResumeMessageId: `resume-${round}` } } } as ChatMessage,
+    { id: `resume-${round}`, role: "system", content: "Auto-resumed", createdAt: "", status: "done", metadata: { sourceMessageId: `asked-${round}` } } as ChatMessage);
+    from = `resume-${round}`;
+  }
+  assert.deepEqual(addedAnswerFor(conversation, member, messageOf(conversation, "resume-6"), reply({ runId: "run-7" })), { requestMessageId: "task", state: "follow-up" });
+  conversation.messages.splice(conversation.messages.length - 12, 12);
   // Its answer to the request is still to come: the answer that comes is.
   const unanswered = { messages: conversation.messages.filter((message) => message.id !== "answer") };
   assert.equal(addedAnswerFor(unanswered, member, wake, reply()), undefined);

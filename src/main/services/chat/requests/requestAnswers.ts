@@ -3,6 +3,7 @@ import type {
 } from "../../../../shared/types";
 import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
 import { chatParticipants } from "../members/identity";
+import { selfCompactionResumeRunId } from "../compaction/selfCompactionMarks";
 import { chatAppToolApprovals, isParticipantRequestApprovalRequest, upsertAppToolApproval } from "../approvals/approvalRecords";
 import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, rollupParticipantRequestStatus, updateParticipantRequestBatch } from "./requestRecords";
 
@@ -129,8 +130,11 @@ export function servedRequestId(conversation: Pick<Conversation, "messages">, tr
  *  that woke a requester with a follow-up, a request asked of the member
  *  (servedRequestId reads those), another member's reply or task. */
 function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): string | undefined {
+  // Each round of asking and being resumed adds two lines to the walk.
+  const seen = new Set<string>();
   let message = trigger;
-  for (let hops = 0; message && hops < 8; hops += 1) {
+  for (let hops = 0; message && hops < ADDED_TO_MAX_HOPS && !seen.has(message.id); hops += 1) {
+    seen.add(message.id);
     const metadata = message.metadata;
     if (message.role === "script") {
       return metadata?.scriptFollowUpOf?.participantId === participantId ? metadata.scriptFollowUpOf.requestMessageId : undefined;
@@ -149,6 +153,9 @@ function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: C
   return undefined;
 }
 
+/** How far back requestAddedTo looks: some thirty rounds of asking. */
+const ADDED_TO_MAX_HOPS = 64;
+
 /** Whether this turn adds to a request's answer (requestAddedTo). */
 export function addsToAnswer(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): boolean {
   return Boolean(requestAddedTo(conversation, trigger, participantId));
@@ -162,13 +169,20 @@ export function requestWorkedFor(conversation: Pick<Conversation, "messages">, t
   return servedRequestId(conversation, trigger, participantId) ?? requestAddedTo(conversation, trigger, participantId);
 }
 
-/** Whether the member asked someone in the run `runId` and those answers
- *  are still to resume it: the turn they resume says what it adds. */
+/** Whether the member asked someone in the run `runId`, or in a run it went
+ *  on from in `runId` after its own compaction, and those answers are still
+ *  to resume it: the turn they resume says what it adds. */
 function asksInRun(conversation: Pick<Conversation, "messages">, participantId: string, runId: string | undefined): boolean {
   if (!runId) return false;
   return conversation.messages.some((message) => {
     const batch = message.metadata?.participantRequest;
-    return Boolean(batch) && batch!.requesterParticipantId === participantId && batch!.requesterRunId === runId && resumesItsRequester(batch!);
+    if (!batch || batch.requesterParticipantId !== participantId || !batch.requesterRunId || !resumesItsRequester(batch)) return false;
+    let run = batch.requesterRunId;
+    for (let compactions = 0; compactions <= 3; compactions += 1) {
+      if (run === runId) return true;
+      run = selfCompactionResumeRunId(run);
+    }
+    return false;
   });
 }
 

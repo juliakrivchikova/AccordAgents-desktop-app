@@ -183,14 +183,15 @@ export class RequestSettling {
       if (!addsToAnswer(conversation, trigger, participant.id)) return;
       // It adds to a request's answer (its own scheduled task woke it): a
       // follow-up of that request, as a background command's result is.
-      // Read on the chat as saved now (its answer, what it asked), else on
-      // this copy.
-      const stored = (await this.chat.store.readStoredChatStateForRefresh(conversation.id).catch((error) => {
-        void this.deps.debugLogs.write("chat.request-answer.saved-read-failed", { conversationId: conversation.id, messageId: reply.id, message: error instanceof Error ? error.message : String(error) });
-        return undefined;
-      }))?.stored;
-      const followUp = addedAnswerFor(stored?.kind === "chat" ? stored : conversation, participant.id, trigger, reply);
-      if (followUp) reply.metadata = { ...reply.metadata, requestAnswer: followUp };
+      // Read on the chat as saved now: what it asked in this turn was saved
+      // on another copy, so this copy could mark its waiting line.
+      try {
+        const stored = (await this.chat.store.readStoredChatStateForRefresh(conversation.id)).stored;
+        const followUp = addedAnswerFor(stored?.kind === "chat" ? stored : conversation, participant.id, trigger, reply);
+        if (followUp) reply.metadata = { ...reply.metadata, requestAnswer: followUp };
+      } catch (error) {
+        void this.deps.debugLogs.write("chat.request-answer.mark-failed", { conversationId: conversation.id, messageId: reply.id, message: error instanceof Error ? error.message : String(error) });
+      }
       return;
     }
     try {
