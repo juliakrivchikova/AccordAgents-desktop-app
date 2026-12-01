@@ -17,8 +17,11 @@ import type { ChatModules } from "../modules";
  *  `next` right after what runs now, before every turn already waiting (a
  *  member's own compaction and the turn it goes on in, a request delivered now
  *  to a member whose CLI cannot take it mid-turn, once its running turn is
- *  cut); `live` into the member's live CLI at once, as a message typed there
- *  mid-turn (it waits only for an operation on its session); `elsewhere` for
+ *  cut; a member's own compaction and that go-on turn go before a `live`
+ *  message that has not begun yet, too); `live` into the member's live CLI at
+ *  once, as a message typed there mid-turn (it waits only for an operation on
+ *  its session and for the member's own compaction, and goes into the turn
+ *  the member goes on in after it once that begins); `elsewhere` for
  *  a member on another device, which orders its turns there: nothing here
  *  waits for it, and the turns waiting here wait for it. */
 export type TurnPriority = "next" | "live" | "elsewhere";
@@ -26,6 +29,8 @@ export type TurnPriority = "next" | "live" | "elsewhere";
 interface HeldTurn {
   /** Settled once the turn is released. */
   done: Promise<void>;
+  /** Settled once the turn begins (or is released without beginning). */
+  begun: Promise<void>;
   operation: boolean;
   mode: "exclusive" | "shared" | "following";
   byUser: boolean;
@@ -44,6 +49,20 @@ interface HeldTurn {
 
 /** At most this many requests go out in one turn. */
 const COMBINED_REQUESTS_MAX = 8;
+
+/** A member's own compaction and the turn it goes on in after it (SelfCompaction):
+ *  put before every turn of the member that has not begun. */
+function ownCompactionTurn(turn: HeldTurn): boolean {
+  return turn.priority === "next" && (turn.operation || turn.userFirst);
+}
+
+/** What a message delivered into the member's live CLI waits for of a turn put
+ *  next: a compaction (or another turn put next) to its end, but the turn a
+ *  member goes on in after its compaction only until it begins: the message
+ *  goes into it, as one typed in the middle of any turn does. */
+function liveWaitFor(turn: HeldTurn): Promise<void> {
+  return turn.userFirst && !turn.operation ? turn.begun : turn.done;
+}
 
 function setOf<T>(map: Map<string, Set<T>>, key: string): Set<T> {
   let set = map.get(key);
@@ -126,6 +145,11 @@ export class TurnQueue {
   /** Runs of requests taken into another request's turn, until they end:
    *  a Stop of one ends only its request (isJoinedRun). */
   private readonly joinedRuns = new Set<string>();
+  /** Requests delivered now to a member whose CLI cannot take a message in
+   *  the middle of a turn, asked while it compacts its own context, by member:
+   *  the turn it goes on in is cut for them as soon as it runs (run id →
+   *  the request's message). */
+  private readonly cutsAfterOwnCompaction = new Map<string, Map<string, string>>();
 
   constructor(
     private readonly chat: Pick<
@@ -197,12 +221,19 @@ export class TurnQueue {
     let runningHere = false;
     try {
       turnController = this.chat.participantBatch.ensureChatTurnController(conversation, participant, runId, signal);
-      // Waiting for the member's own compaction and the turn it goes on in,
-      // it would only wait longer: nothing is cut then.
-      if (delivery === "next" && !turnController.signal.aborted && !this.memberActivity(conversation.id, participant.id).compacting) {
-        void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, "interrupt-and-restart", triggerMessage.id).catch(() => undefined);
+      // While the member compacts its own context nothing runs to cut: the
+      // turn it goes on in is cut for this request once it runs.
+      if (delivery === "next" && !turnController.signal.aborted) {
+        if (!this.memberActivity(conversation.id, participant.id).compacting) {
+          void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, "interrupt-and-restart", triggerMessage.id).catch(() => undefined);
+        } else {
+          const cuts = this.cutsAfterOwnCompaction.get(runKey) ?? new Map<string, string>();
+          cuts.set(runId, triggerMessage.id);
+          this.cutsAfterOwnCompaction.set(runKey, cuts);
+        }
       }
       await waitForParticipantTurnReservation(reservation, turnController.signal);
+      this.forgetCutAfterOwnCompaction(runKey, runId);
       if (turnController.signal.aborted) {
         throw new Error("Chat run cancelled.");
       }
@@ -224,6 +255,9 @@ export class TurnQueue {
       }
       setOf(this.runningTurnRuns, runKey).add(runId);
       runningHere = true;
+      // The turn the member goes on in after its own compaction runs now: a
+      // request delivered now meanwhile cuts it, as it cuts any running turn.
+      if (this.heldOf.get(reservation)?.userFirst) this.cutForRequestsDeliveredNow(conversation.id, participant.id);
       if (options.combine && !options.combinedTriggers) {
         const result = new Promise<CombinedReply>((resolve) => { settleCombined = resolve; });
         combinedTriggers = this.takeCombinableTurns(reservation, conversation.id, participant.id, result, options.combine.maxChars);
@@ -323,6 +357,7 @@ export class TurnQueue {
       // not run) they run on their own.
       const stoppedByUser = Boolean(turnController?.signal.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId);
       settleCombined?.(stoppedByUser && !answered?.length ? "stopped" : answered ?? []);
+      this.forgetCutAfterOwnCompaction(runKey, runId);
       if (runningHere) {
         this.runningTurnRuns.get(runKey)?.delete(runId);
         if (this.runningTurnRuns.get(runKey)?.size === 0) this.runningTurnRuns.delete(runKey);
@@ -338,6 +373,24 @@ export class TurnQueue {
       this.chat.delegation.liveTurnSegments.delete(liveTurnKey);
       this.chat.requesterResumes.resumeDelegationsOfEndedTurn(liveTurnKey);
     }
+  }
+
+  /** The requests delivered now that waited for the member's own compaction
+   *  cut the turn it goes on in, which runs now (RunCancel.deliverNow). */
+  private cutForRequestsDeliveredNow(conversationId: string, participantId: string): void {
+    const key = `${conversationId}:${participantId}`;
+    const cuts = this.cutsAfterOwnCompaction.get(key);
+    if (!cuts) return;
+    this.cutsAfterOwnCompaction.delete(key);
+    for (const [runId, triggerMessageId] of cuts) {
+      void this.chat.runCancel.deliverNow(conversationId, participantId, runId, "interrupt-and-restart", triggerMessageId).catch(() => undefined);
+    }
+  }
+
+  private forgetCutAfterOwnCompaction(key: string, runId: string): void {
+    const cuts = this.cutsAfterOwnCompaction.get(key);
+    if (!cuts?.delete(runId) || cuts.size > 0) return;
+    this.cutsAfterOwnCompaction.delete(key);
   }
 
   private async endServerTurnNotRun(runId: string, stopped: boolean): Promise<void> {
@@ -380,8 +433,10 @@ export class TurnQueue {
   ): ParticipantTurnReservation {
     const key = `${conversationId}:${participantId}`;
     let finish!: () => void;
+    let markBegun!: () => void;
     const held: HeldTurn = {
       done: new Promise<void>((resolve) => { finish = resolve; }),
+      begun: new Promise<void>((resolve) => { markBegun = resolve; }),
       operation: options.operation === true,
       mode,
       byUser: options.byUser === true,
@@ -395,6 +450,7 @@ export class TurnQueue {
       held.running = true;
       for (const map of [this.pendingTurns, this.readyTurns]) map.get(key)?.delete(held);
       setOf(this.runningTurns, key).add(held);
+      markBegun();
     };
     // A turn put first is not in the chains: the turns waiting wait for it
     // through blockingPriorityTurns.
@@ -407,6 +463,7 @@ export class TurnQueue {
         map.get(key)?.delete(held);
         if (map.get(key)?.size === 0) map.delete(key);
       }
+      markBegun();
       finish();
     };
     setOf(this.pendingTurns, key).add(held);
@@ -415,27 +472,40 @@ export class TurnQueue {
       const earlier = [...(this.priorityTurns.get(key) ?? [])];
       const runningNow = [...(this.runningTurns.get(key) ?? [])];
       setOf(this.priorityTurns, key).add(held);
-      const waitsFor = options.priority === "next"
-        ? [...runningNow, ...earlier]
+      // A member's own compaction and the turn it goes on in run before a
+      // message delivered into its live CLI that has not begun yet (it waits
+      // for them, ownCompactionBlockers): the compaction runs as soon as the
+      // reply that asked for it ends, before anything waiting for the member.
+      const waitsFor: Promise<void>[] = options.priority === "next"
+        ? [...runningNow, ...earlier.filter((turn) => !(ownCompactionTurn(held) && turn.priority === "live" && !turn.running))].map((turn) => turn.done)
         : options.priority === "live"
-          ? [...runningNow.filter((turn) => turn.operation), ...earlier.filter((turn) => turn.priority === "next")]
+          ? [...runningNow.filter((turn) => turn.operation).map((turn) => turn.done), ...earlier.filter((turn) => turn.priority === "next").map(liveWaitFor)]
           : [];
-      return this.heldReservation(held, {
+      // A Claude Code CLI holds the message until the running step's next
+      // tool result (a Codex steer takes it at once): as the member works
+      // when it begins.
+      let behindMemberTurn = runningNow.length > 0;
+      const reservation: ParticipantTurnReservation = {
         queued: waitsFor.length > 0,
-        // A Claude Code CLI holds the message until the running step's next
-        // tool result (a Codex steer takes it at once).
-        ...(options.priority === "live" && mode === "shared" && runningNow.length > 0 ? { behindMemberTurn: true } : {}),
         wait: async () => {
           // Waited for again by whoever it was handed to: it runs already.
           if (ended || held.running) return;
-          await Promise.all(waitsFor.map((turn) => turn.done));
+          await Promise.all(waitsFor);
+          for (let first = this.ownCompactionBlockers(key, held); held.priority === "live" && !ended && first.length > 0; first = this.ownCompactionBlockers(key, held)) {
+            await Promise.all(first);
+          }
           for (let first = this.userTurnsFirst(key, held); held.userFirst && !held.running && first.length > 0; first = this.userTurnsFirst(key, held)) {
             await Promise.all(first.map((turn) => turn.done));
           }
+          if (!ended && !held.running) behindMemberTurn = (this.runningTurns.get(key)?.size ?? 0) > 0;
           begin();
         },
         release
-      });
+      };
+      if (options.priority === "live" && mode === "shared") {
+        Object.defineProperty(reservation, "behindMemberTurn", { enumerable: true, get: () => behindMemberTurn });
+      }
+      return this.heldReservation(held, reservation);
     }
     const chained = base!;
     // Nothing before it in the line: its place has come already (a go-on
@@ -473,6 +543,16 @@ export class TurnQueue {
       blocking.push(turn);
     }
     return blocking;
+  }
+
+  /** What a message delivered into the member's live CLI waits for of its own
+   *  compaction asked after it: the compaction, and the turn it goes on in
+   *  until that begins (liveWaitFor). Neither waits for a message that has
+   *  not begun, so they never wait for each other. */
+  private ownCompactionBlockers(key: string, self: HeldTurn): Promise<void>[] {
+    return [...(this.priorityTurns.get(key) ?? [])]
+      .filter((turn) => turn !== self && ownCompactionTurn(turn) && (turn.operation || !turn.running))
+      .map(liveWaitFor);
   }
 
   /** The User's own messages a go-on turn lets go first: those whose place
@@ -573,14 +653,16 @@ export class TurnQueue {
     const key = `${conversationId}:${participantId}`;
     const running = [...(this.runningTurns.get(key) ?? [])];
     // Its own compaction and the turn it goes on in are put first: a request
-    // delivered now comes after them. Once only that turn is left and runs,
-    // the member works again (goingOn).
-    const ownCompaction = [...(this.priorityTurns.get(key) ?? [])].filter((turn) => turn.priority === "next" && (turn.operation || turn.userFirst));
+    // delivered now comes after the compaction. Once the turn it goes on in
+    // runs, the member works again (goingOn): a request delivered now goes
+    // into that turn, or cuts it, as into any running turn.
+    const ownCompaction = [...(this.priorityTurns.get(key) ?? [])].filter(ownCompactionTurn);
+    const compacting = ownCompaction.some((turn) => turn.operation || !turn.running);
     return {
       running: running.some((turn) => turn.operation) ? "operation" : running.length > 0 ? "turn" : "none",
       waiting: this.pendingTurns.get(key)?.size ?? 0,
-      compacting: ownCompaction.length > 0,
-      goingOn: ownCompaction.length > 0 && ownCompaction.every((turn) => turn.userFirst && turn.running)
+      compacting,
+      goingOn: ownCompaction.length > 0 && !compacting
     };
   }
 

@@ -162,3 +162,68 @@ test("a turn put first that is waited for again by whoever it was handed to does
   await user.started;
   assert.deepEqual(started, ["user"]);
 });
+
+test("a member's own compaction asked after a request delivered now that has not begun runs before it; the request goes into the turn it goes on in (seen live 2026-12-01)", async () => {
+  const { queue, started, run } = queueOf();
+  const asking = run("asking", reserve(queue));
+  await asking.started;
+  // Something put next that the message delivered now waits for (a request
+  // taken into another's turn that runs on its own).
+  const next = run("next", reserve(queue, "exclusive", { priority: "next" }));
+  const live = run("live", reserve(queue, "shared", { priority: "live" }));
+  const compaction = run("compaction", reserve(queue, "exclusive", { operation: true, priority: "next" }));
+  const goOn = run("go on", reserve(queue, "following", { priority: "next", userFirst: true }));
+  asking.release();
+  await next.started;
+  next.release();
+  await compaction.started;
+  await delay(10);
+  assert.deepEqual(started, ["asking", "next", "compaction"], "the message delivered now waits for the compaction asked after it");
+  assert.equal(queue.memberActivity("chat", "member").compacting, true);
+  compaction.release();
+  await goOn.started;
+  await live.started;
+  assert.deepEqual(started, ["asking", "next", "compaction", "go on", "live"], "it goes into the turn the member goes on in, not after it");
+  assert.deepEqual(queue.memberActivity("chat", "member"), { running: "turn", waiting: 0, compacting: false, goingOn: true });
+  live.release();
+  goOn.release();
+});
+
+test("a message delivered now while the member goes on after its own compaction goes into that turn at once; a compaction holds it until the turn it goes on in begins", async () => {
+  const { queue, started, run } = queueOf();
+  const compaction = run("compaction", reserve(queue, "exclusive", { operation: true, priority: "next" }));
+  await compaction.started;
+  const goOn = run("go on", reserve(queue, "following", { priority: "next", userFirst: true }));
+  const duringCompaction = run("during compaction", reserve(queue, "shared", { priority: "live" }));
+  await delay(10);
+  assert.deepEqual(started, ["compaction"]);
+  assert.deepEqual(queue.memberActivity("chat", "member"), { running: "operation", waiting: 2, compacting: true, goingOn: false });
+  compaction.release();
+  await goOn.started;
+  await duringCompaction.started;
+  const whileGoingOn = run("while going on", reserve(queue, "shared", { priority: "live" }));
+  await whileGoingOn.started;
+  assert.deepEqual(started, ["compaction", "go on", "during compaction", "while going on"], "nothing waits for the go-on turn to end");
+  // A turn that waited in the line still waits for all of them.
+  const queued = run("queued", reserve(queue));
+  await delay(10);
+  assert.equal(started.includes("queued"), false);
+  for (const turn of [goOn, duringCompaction, whileGoingOn]) turn.release();
+  await queued.started;
+  queued.release();
+});
+
+test("a go-on turn released without running lets a message delivered now that waited for it begin", async () => {
+  const { queue, started, run } = queueOf();
+  const compaction = run("compaction", reserve(queue, "exclusive", { operation: true, priority: "next" }));
+  await compaction.started;
+  const goOn = reserve(queue, "following", { priority: "next", userFirst: true });
+  const live = run("live", reserve(queue, "shared", { priority: "live" }));
+  compaction.release();
+  // Stopped before it began (its go-on turn is given up).
+  goOn.release();
+  await live.started;
+  assert.deepEqual(started, ["compaction", "live"]);
+  assert.deepEqual(queue.memberActivity("chat", "member"), { running: "turn", waiting: 0, compacting: false, goingOn: false });
+  live.release();
+});
