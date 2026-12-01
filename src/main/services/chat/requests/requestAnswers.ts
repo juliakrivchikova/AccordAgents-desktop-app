@@ -3,7 +3,7 @@ import type {
 } from "../../../../shared/types";
 import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
 import { chatParticipants } from "../members/identity";
-import { selfCompactionResumeRunId } from "../compaction/selfCompactionMarks";
+import { runIdBase, selfCompactionResumeRunId } from "../compaction/selfCompactionMarks";
 import { chatAppToolApprovals, isParticipantRequestApprovalRequest, upsertAppToolApproval } from "../approvals/approvalRecords";
 import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, rollupParticipantRequestStatus, updateParticipantRequestBatch } from "./requestRecords";
 
@@ -169,6 +169,9 @@ export function requestWorkedFor(conversation: Pick<Conversation, "messages">, t
   return servedRequestId(conversation, trigger, participantId) ?? requestAddedTo(conversation, trigger, participantId);
 }
 
+/** How many of its own compactions in a row a turn is followed through. */
+const MAX_COMPACTIONS_GONE_ON = 32;
+
 /** Whether the member asked someone in the run `runId`, or in a run it went
  *  on from in `runId` after its own compaction, and those answers are still
  *  to resume it: the turn they resume says what it adds. */
@@ -177,9 +180,11 @@ function asksInRun(conversation: Pick<Conversation, "messages">, participantId: 
   return conversation.messages.some((message) => {
     const batch = message.metadata?.participantRequest;
     if (!batch || batch.requesterParticipantId !== participantId || !batch.requesterRunId || !resumesItsRequester(batch)) return false;
+    // One run is named `turn-X` and `X` on different devices (runIdBase).
+    const target = runIdBase(runId);
     let run = batch.requesterRunId;
-    for (let compactions = 0; compactions <= 3; compactions += 1) {
-      if (run === runId) return true;
+    for (let compactions = 0; compactions <= MAX_COMPACTIONS_GONE_ON; compactions += 1) {
+      if (runIdBase(run) === target) return true;
       run = selfCompactionResumeRunId(run);
     }
     return false;

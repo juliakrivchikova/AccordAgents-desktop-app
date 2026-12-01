@@ -266,6 +266,9 @@ test("what a scheduled task keeps: the request its member works for in the turn 
   // The turn it goes on in after its own compaction waits on what it asked
   // before compacting.
   assert.equal(addedAnswerFor(conversation, member, wake, reply({ runId: selfCompactionResumeRunId("run-x") })), undefined);
+  assert.equal(addedAnswerFor(conversation, member, wake, reply({ runId: [1, 2, 3, 4, 5].reduce((run) => selfCompactionResumeRunId(run), "run-x") })), undefined, "after several");
+  assert.equal(followUpAnswerFor(conversation, wokenReply, reply({ runId: selfCompactionResumeRunId("run-x") })), undefined);
+  assert.equal(addedAnswerFor(conversation, member, wake, reply({ runId: "turn-run-x" })), undefined, "the same run under its server name");
   conversation.messages.splice(conversation.messages.indexOf(asked), 2);
   // Many rounds of asking and being resumed still lead back to the task.
   let from = "wake";
