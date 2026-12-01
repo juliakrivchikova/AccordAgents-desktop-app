@@ -108,7 +108,8 @@ test("while the User's switch is on, a member whose mode runs commands without a
     secretNames, permissions: { chatIds: [conversationId], participantIds: [], maxWakeupsPerHour: 6 },
     chatLabels: {}, participantLabels: {}, fileCount: 1, totalBytes: 10
   });
-  const propose = async (patch: Partial<ChatParticipant>, op = "create", keys: string[] = [], failing?: "apply" | "save", switchedOn = true, waiting?: string) => {
+  type ProposeOptions = { keys?: string[]; failing?: "apply" | "save"; switchedOn?: boolean; waiting?: string; wasOn?: boolean };
+  const propose = async (patch: Partial<ChatParticipant>, op = "create", { keys = [], failing, switchedOn = true, waiting, wasOn }: ProposeOptions = {}) => {
     const claude = { ...chatParticipant("claude-code"), ...patch };
     const conversation = chatConversation([claude]);
     if (waiting) {
@@ -132,7 +133,8 @@ test("while the User's switch is on, a member whose mode runs commands without a
         return "Added the scheduled task \"Watcher\": every minute, first run now.";
       },
       rejectPending: async () => { calls.push("reject"); },
-      listForAgent: async () => [],
+      // The task as it stands before the change, when the test says.
+      listForAgent: async () => wasOn === undefined ? [] : [{ scriptId: "script-0000-test", enabled: wasOn }],
       runs: async () => []
     });
     if (failing === "save") chatParts(service).store.saveConversation = () => { throw new Error("Could not save."); };
@@ -172,7 +174,7 @@ test("while the User's switch is on, a member whose mode runs commands without a
     ["Plan", { agentMode: "plan" }, "create", []],
     ["Codex's Plan", { kind: "codex-cli", agentMode: "auto", permissions: { ...own, workspaceWrite: true, codexPlanMode: true as const } }, "create", []]
   ] as Array<[string, Partial<ChatParticipant>, string, string[]]>) {
-    const asked = await propose(patch, op, keys);
+    const asked = await propose(patch, op, { keys });
     assert.equal((await asked.run).status, "pending_user_approval", label);
     assert.deepEqual(asked.calls, ["attach"], label);
   }
@@ -191,36 +193,52 @@ test("while the User's switch is on, a member whose mode runs commands without a
   // A card still waiting for an older version of the task is replaced by a
   // change made without one; a deletion cancels every card for the task; a
   // switch leaves a waiting change for her to decide.
-  const updated = await propose(auto, "update", [], undefined, true, "update");
+  const updated = await propose(auto, "update", { waiting: "update" });
   await updated.run;
   assert.deepEqual(updated.approvals().map((item) => [item.id === "older-card", item.status]), [[true, "cancelled"], [false, "auto-applied"]]);
-  const deleted = await propose(auto, "delete", [], undefined, true, "enable");
+  const deleted = await propose(auto, "delete", { waiting: "enable" });
   await deleted.run;
   assert.equal(deleted.approvals().find((item) => item.id === "older-card").status, "cancelled");
   assert.equal(deleted.approvals().find((item) => item.id === "older-card").error, "The task was deleted.");
-  const switched = await propose(auto, "disable", [], undefined, true, "update");
+  const switched = await propose(auto, "disable", { waiting: "update" });
   await switched.run;
   assert.equal(switched.approvals().find((item) => item.id === "older-card").status, "pending");
+  // An older switch is replaced by a newer one made without a card: her
+  // later "Switch off" must not undo the member's "on".
+  const switchedBack = await propose(auto, "enable", { waiting: "disable" });
+  await switchedBack.run;
+  assert.equal(switchedBack.approvals().find((item) => item.id === "older-card").status, "cancelled");
+  assert.equal(switchedBack.approvals().find((item) => item.id === "older-card").error, "Replaced by a newer change.");
 
-  const off = await propose(auto, "create", [], undefined, false);
+  const off = await propose(auto, "create", { switchedOn: false });
   assert.equal((await off.run).status, "pending_user_approval", "her switch is off now: a chat made while it was on asks too");
-  const offDelete = await propose(auto, "delete", [], undefined, false);
+  const offDelete = await propose(auto, "delete", { switchedOn: false });
   assert.equal((await offDelete.run).status, "pending_user_approval", "switched off, a deletion asks too");
 
-  // Never a task that runs with nothing in the chat about it.
-  const unsaved = await propose(auto, "create", [], "save");
-  await assert.rejects(unsaved.run, /Could not save/);
-  assert.deepEqual(unsaved.calls, ["apply create", "reject"]);
-  const failed = await propose(auto, "create", [], "apply");
+  // Never a task that runs with nothing in the chat about it, and never a
+  // member told only that it failed when it was done: a change the chat
+  // cannot record is undone as far as it can be, and the member learns
+  // where the task stands.
+  for (const [label, op, wasOn, calls, where] of [
+    ["a new task is removed", "create", undefined, ["apply create", "reject"], /the task was not added/],
+    ["a changed one is switched off", "update", undefined, ["apply update", "reject"], /new version is installed but switched off/],
+    ["one switched on is switched off again", "enable", false, ["apply enable", "apply disable"], /switched off again/],
+    ["one that was on already stays on", "enable", true, ["apply enable"], /on already and stays on/],
+    ["unknown before: switched off", "enable", undefined, ["apply enable", "apply disable"], /switched off again/],
+    ["one switched off is switched on again", "disable", true, ["apply disable", "apply enable"], /switched on again/],
+    ["one that was off stays off", "disable", false, ["apply disable"], /stays switched off/],
+    ["a deletion stays, and says so", "delete", undefined, ["apply delete"], /deleted anyway/]
+  ] as Array<[string, string, boolean | undefined, string[], RegExp]>) {
+    const unsaved = await propose(auto, op, { failing: "save", wasOn });
+    await assert.rejects(unsaved.run, (error: Error) => /Could not save/.test(error.message) && where.test(error.message), label);
+    assert.deepEqual(unsaved.calls, calls, label);
+  }
+  // Failed before anything changed: the proposal is dropped, nothing else.
+  const failed = await propose(auto, "create", { failing: "apply" });
   await assert.rejects(failed.run, /The disk is full/);
   assert.deepEqual(failed.calls, ["apply create", "reject"]);
   assert.equal(failed.approvals().length, 0);
-  // Switched on but not shown in the chat: switched off again.
-  const unsavedOn = await propose(auto, "enable", [], "save");
-  await assert.rejects(unsavedOn.run, /Could not save/);
-  assert.deepEqual(unsavedOn.calls, ["apply enable", "reject", "apply disable"]);
-  // Failed before it was switched on: nothing to undo.
-  const failedOn = await propose(auto, "enable", [], "apply");
+  const failedOn = await propose(auto, "enable", { failing: "apply", wasOn: false });
   await assert.rejects(failedOn.run, /The disk is full/);
   assert.deepEqual(failedOn.calls, ["apply enable", "reject"]);
 });

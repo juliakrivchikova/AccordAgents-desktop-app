@@ -158,12 +158,19 @@ export class ScheduledTasks {
     requester: ChatParticipant,
     request: ChatScriptChangeRequest
   ): Promise<Record<string, unknown>> {
+    // A switch the chat cannot record goes back as it was.
+    const wasOn = request.op === "enable" || request.op === "disable" ? await scheduledTaskOn(host, conversation.id, request.scriptId) : undefined;
     let summary: string;
-    let approval!: ChatAppToolApproval;
-    let applied = false;
     try {
       summary = await host.applyApproved(request);
-      applied = true;
+    } catch (error) {
+      // Nothing was changed: the proposal is dropped as a declined card
+      // drops it.
+      await host.rejectPending(request).catch(() => undefined);
+      throw error;
+    }
+    let approval!: ChatAppToolApproval;
+    try {
       await this.chat.store.withChatMutation(conversation, async () => {
         approval = newAppToolApproval(conversation, requester, APP_SCRIPTS_REQUEST_CHANGE_TOOL, "scripts.request", request, summary, "auto-applied");
         // A machine's card reaches the User's other devices through her
@@ -172,13 +179,13 @@ export class ScheduledTasks {
         if (this.chat.host.machineRuntime) approval.taskCreatedAt = approval.createdAt;
         upsertAppToolApproval(conversation, approval);
         // A card still waiting for this task asks about what no longer is:
-        // an older version of it (this change replaced its proposal), or
-        // anything about a task that is gone.
+        // an older version of it or an older switch (this change replaced
+        // it), or anything about a task that is gone.
         for (const older of chatAppToolApprovals(conversation)) {
           if (older.id === approval.id || older.status !== "pending" || older.toolName !== APP_SCRIPTS_REQUEST_CHANGE_TOOL ||
             !isScriptChangeRequest(older.request) || older.request.scriptId !== request.scriptId) continue;
           const replaced = request.op === "delete" ? "The task was deleted." :
-            request.op === "update" && (older.request.op === "create" || older.request.op === "update") ? "Replaced by a newer proposal." : undefined;
+            scriptChangeKind(older.request.op) === scriptChangeKind(request.op) ? "Replaced by a newer change." : undefined;
           if (replaced) upsertAppToolApproval(conversation, { ...older, status: "cancelled", error: replaced, updatedAt: new Date().toISOString() });
         }
         conversation.messages.push(createChatMessage("system", summary, undefined, { threadId: "system" }));
@@ -186,12 +193,11 @@ export class ScheduledTasks {
         await this.chat.store.saveConversation(conversation);
       });
     } catch (error) {
-      // Never a task that runs with nothing in the chat about it: a new or
-      // changed one is undone as a declined card undoes it, one switched on
-      // is switched off again.
-      await host.rejectPending(request).catch(() => undefined);
-      if (applied && request.op === "enable") await host.applyApproved({ ...request, op: "disable" }).catch(() => undefined);
-      throw error;
+      // Never a task that runs with nothing in the chat about it, and never
+      // a member told only that it failed when it was done: what can be
+      // undone is, and the member learns where the task stands.
+      const where = await undoUnrecordedScheduledTaskChange(host, request, wasOn);
+      throw new Error(`The chat could not record this change (${error instanceof Error ? error.message : String(error)}); ${where}`);
     }
     if (approval.taskCreatedAt) {
       await this.chat.store.saveChatChange(conversation, () => {
@@ -298,5 +304,45 @@ export class ScheduledTasks {
       emitChatRunFailure(batchRunId, input.progress, error);
     });
     return { messageId: ingest.message.id, runIds: [...targetRunIds.values()] };
+  }
+}
+
+/** What a change does to a task: its code and schedule, or its switch. */
+function scriptChangeKind(op: ChatScriptChangeRequest["op"]): "version" | "switch" | "delete" {
+  return op === "create" || op === "update" ? "version" : op === "delete" ? "delete" : "switch";
+}
+
+/** Whether a task of this chat is switched on now; undefined when unknown. */
+async function scheduledTaskOn(host: ChatScriptHost, conversationId: string, scriptId: string): Promise<boolean | undefined> {
+  const task = (await host.listForAgent(conversationId).catch(() => [])).find((item) => item.scriptId === scriptId);
+  return typeof task?.enabled === "boolean" ? task.enabled : undefined;
+}
+
+/** A change made without a card that the chat could not record: undone as
+ *  far as it can be (a new task removed, a changed one switched off, a
+ *  switch put back as it was; a deletion stays), and where the task stands
+ *  now, for the member. */
+async function undoUnrecordedScheduledTaskChange(host: ChatScriptHost, request: ChatScriptChangeRequest, wasOn: boolean | undefined): Promise<string> {
+  try {
+    switch (request.op) {
+      case "create":
+        await host.rejectPending(request);
+        return "the task was not added.";
+      case "update":
+        await host.rejectPending(request);
+        return "its new version is installed but switched off.";
+      case "enable":
+        if (wasOn === true) return "it was on already and stays on.";
+        await host.applyApproved({ ...request, op: "disable" });
+        return "it was switched off again.";
+      case "disable":
+        if (wasOn !== true) return "it stays switched off.";
+        await host.applyApproved({ ...request, op: "enable" });
+        return "it was switched on again.";
+      case "delete":
+        return "the task was deleted anyway.";
+    }
+  } catch (undo) {
+    return `undoing it failed too (${undo instanceof Error ? undo.message : String(undo)}).`;
   }
 }

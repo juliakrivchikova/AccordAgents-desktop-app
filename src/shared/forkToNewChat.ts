@@ -368,7 +368,7 @@ export function memberAsItRunsNow(participant: ChatParticipant, mainSession: Cha
 /**
  * The new chat's main session's mode and rights: the member's access as it
  * runs now (what it may read, edit, run and reach, and whether it compacts
- * its context or creates scheduled tasks without asking) in its CLI's own mode, the one it was running
+ * its context or manages scheduled tasks without asking) in its CLI's own mode, the one it was running
  * in (inCliOwnMode: the sessions view has only the CLIs' own modes, never
  * "Custom"; the User, 2026-11-22), with the main session's own say over
  * members (`base`: what its role gives a new main session). Never more than

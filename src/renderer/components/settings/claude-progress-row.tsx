@@ -52,7 +52,9 @@ export function ClaudeProgressRow(): JSX.Element {
           data-testid="claude-progress-toggle"
           aria-label="Claude reports progress every minute"
           checked={requested ?? enabled ?? true}
-          disabled={enabled === undefined || requested !== undefined}
+          // Unread (the read failed): still usable, a change answers with
+          // the stored value.
+          disabled={(enabled === undefined && !error) || requested !== undefined}
           onChange={(event) => void change(event.target.checked)}
         />
       </div>
