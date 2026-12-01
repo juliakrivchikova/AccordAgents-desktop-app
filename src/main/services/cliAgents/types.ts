@@ -74,6 +74,10 @@ export interface CliAgentRunOptions {
    *  Codex gets them through its own shell policy, which is what wins over
    *  the shell profile it reads again before each command. */
   settingsEnv?: NodeJS.ProcessEnv;
+  /** Claude: what the app sets for its process unless this computer or
+   *  `agentEnv` sets it (the silent-turn reminder every minute while the
+   *  User's switch is on); part of `agentEnvKey`. */
+  claudeEnvDefaults?: Readonly<Record<string, string>>;
   agentEnvKey?: string;
   /** The environment changes told before `agentEnv` was read
    *  (CliAgentRunner.environmentGeneration): a process started with it is

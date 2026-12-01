@@ -6,7 +6,7 @@ import {
   capturePosixDescendantsFromTable, capturePosixProcessIdentity, type CapturedPosixProcess, type PosixProcessRow
 } from "../../processTermination";
 import type { ParticipantRunResult } from "../../providers";
-import { CLAUDE_CODE_COMMAND_ENV_OPTIONS } from "./commandEnvironment";
+import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
 import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
 import { claudeLaunchArgs, claudeToolConfig, claudeWarmUserMessage } from "./launch";
 import { claudeWarmStreamError } from "./output";
@@ -95,7 +95,7 @@ export class ClaudeProcess {
 
     const child = await this.cli.warmAgents.spawnResidentProcess(scopeKey, claudeExecutable, args, {
       cwd: repoPath,
-      env: commandEnvironment(agentRunEnv(options), CLAUDE_CODE_COMMAND_ENV_OPTIONS),
+      env: commandEnvironment(agentRunEnv(options), claudeCodeMemberEnvOptions(options.claudeEnvDefaults)),
       detached: process.platform !== "win32",
       stdio: ["pipe", "pipe", "pipe"]
     });

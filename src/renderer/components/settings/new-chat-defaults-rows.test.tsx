@@ -145,7 +145,7 @@ test("New chats owns default provider, runs on and toggles while Agents owns mod
   const view = await mount({ kind: "claude-code" });
   const text = view.text();
   for (const words of ["Provider", "The CLI a new chat runs on.", "Runs on", "Compact without asking", COMPACT_WITHOUT_ASKING_DESCRIPTION,
-    "Create scheduled tasks without asking", SCHEDULE_WITHOUT_ASKING_DESCRIPTION, "Any agent can start an Accord", ACCORD_FROM_ANY_SESSION_DESCRIPTION]) {
+    "Manage scheduled tasks without asking", SCHEDULE_WITHOUT_ASKING_DESCRIPTION, "Any agent can start an Accord", ACCORD_FROM_ANY_SESSION_DESCRIPTION]) {
     assert.ok(text.includes(words), `shows "${words}"`);
   }
   assert.doesNotMatch(text, /main session|Default view|@main/i);

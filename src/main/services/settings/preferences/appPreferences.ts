@@ -63,6 +63,15 @@ export class AppPreferences {
     return this.settings.publicSettings.getPublicSettings();
   }
 
+  /** Stored as a choice either way, so a machine given these settings takes
+   *  it over its own (a missing field keeps what the machine had). */
+  async setClaudeSilentTurnReminderEveryMinute(enabled: boolean): Promise<AppSettings> {
+    const stored = await this.settings.settingsStore.readStored();
+    stored.claudeSilentTurnReminderEveryMinute = enabled;
+    await this.settings.settingsStore.writeStored(stored);
+    return this.settings.publicSettings.getPublicSettings();
+  }
+
   /** Kept in a marker file next to settings.json, not in it; see
    *  CRASH_REPORTS_OFF_MARKER. */
   async setCrashReports(enabled: boolean): Promise<AppSettings> {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatAgentPermissions, ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
-import { createsScheduledTasksItself, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
+import { managesScheduledTasksItself, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { APP_SCRIPTS_LIST_TOOL, APP_SCRIPTS_READ_RUNS_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import type { ChatScriptChangeRequest, ScriptRunRow } from "../../../../shared/scripts";
 import type { ProposeScriptChangeInput, ProposeScriptChangeResult, ScriptChatInfo } from "../../scripts";
@@ -73,11 +73,12 @@ export class ScheduledTasks {
     if (proposal.kind === "ran") {
       return { ok: true, status: "started", scriptId: proposal.scriptId, summary: `Started "${proposal.name}" once.` };
     }
-    // Creating a task, with leave to do it without a card (Settings → General
-    // → New chats): installed and switched on now. One that needs keys waits
-    // for the User, who enters them on its card; so does any other change.
-    if (proposal.request.op === "create" && proposal.missingSecretNames.length === 0 && await this.createsScheduledTasksWithoutCard(conversation, requester)) {
-      return this.createScheduledTaskWithoutCard(host, conversation, requester, proposal.request);
+    // With leave to manage tasks without a card (Settings → General → New
+    // chats), every change is made now: created, changed, switched on or off,
+    // deleted (the User, 2026-12-01: one rule for all of them). One that
+    // needs keys waits for the User, who enters them on its card.
+    if (proposal.missingSecretNames.length === 0 && await this.managesScheduledTasksWithoutCard(conversation, requester)) {
+      return this.applyScheduledTaskChangeWithoutCard(host, conversation, requester, proposal.request);
     }
     let approval!: ChatAppToolApproval;
     try {
@@ -126,32 +127,32 @@ export class ScheduledTasks {
     };
   }
 
-  /** Whether a member creates scheduled tasks without a card: while the
-   *  User's switch is on, in every chat, any member (the main session too)
-   *  whose mode runs commands without asking her, as it runs now (a member
-   *  the main session made: never beyond it). Turned off, every chat asks
-   *  again. */
-  async createsScheduledTasksWithoutCard(conversation: Conversation, member: ChatParticipant): Promise<boolean> {
+  /** Whether a member creates, changes, switches on or off and deletes
+   *  scheduled tasks without a card: while the User's switch is on, in every
+   *  chat, any member (the main session too) whose mode runs commands without
+   *  asking her, as it runs now (a member the main session made: never beyond
+   *  it). Turned off, every chat asks again. */
+  async managesScheduledTasksWithoutCard(conversation: Conversation, member: ChatParticipant): Promise<boolean> {
     const running = participantForRun(conversation, member);
-    return createsScheduledTasksItself(normalizeChatAgentMode(running.agentMode), normalizeChatAgentPermissions(running.permissions)) &&
+    return managesScheduledTasksItself(normalizeChatAgentMode(running.agentMode), normalizeChatAgentPermissions(running.permissions)) &&
       await this.scheduledTasksWithoutAskingOn();
   }
 
   /** A member's rights as it is told them: scheduled tasks without a card
-   *  exactly when app_scripts_request_change creates them without one
-   *  (createsScheduledTasksWithoutCard), whatever the chat stored before. */
+   *  exactly when app_scripts_request_change makes changes without one
+   *  (managesScheduledTasksWithoutCard), whatever the chat stored before. */
   async withSchedulingWhileOn(conversation: Conversation, member: ChatParticipant, permissions: ChatAgentPermissions): Promise<ChatAgentPermissions> {
     const { scheduleWithoutAsking: _stored, ...rest } = permissions;
-    return await this.createsScheduledTasksWithoutCard(conversation, member) ? { ...rest, scheduleWithoutAsking: true } : rest;
+    return await this.managesScheduledTasksWithoutCard(conversation, member) ? { ...rest, scheduleWithoutAsking: true } : rest;
   }
 
-  /** Settings → General → New chats → Create scheduled tasks without asking,
+  /** Settings → General → New chats → Manage scheduled tasks without asking,
    *  as it is now (a machine: as the computer that set it up published it). */
   private async scheduledTasksWithoutAskingOn(): Promise<boolean> {
     return (await this.deps.settings.getPublicSettings()).newChatDefaults?.scheduleWithoutAsking === true;
   }
 
-  private async createScheduledTaskWithoutCard(
+  private async applyScheduledTaskChangeWithoutCard(
     host: ChatScriptHost,
     conversation: Conversation,
     requester: ChatParticipant,
@@ -159,8 +160,10 @@ export class ScheduledTasks {
   ): Promise<Record<string, unknown>> {
     let summary: string;
     let approval!: ChatAppToolApproval;
+    let applied = false;
     try {
       summary = await host.applyApproved(request);
+      applied = true;
       await this.chat.store.withChatMutation(conversation, async () => {
         approval = newAppToolApproval(conversation, requester, APP_SCRIPTS_REQUEST_CHANGE_TOOL, "scripts.request", request, summary, "auto-applied");
         // A machine's card reaches the User's other devices through her
@@ -168,13 +171,26 @@ export class ScheduledTasks {
         // machine itself (nobody is asked), then settled below.
         if (this.chat.host.machineRuntime) approval.taskCreatedAt = approval.createdAt;
         upsertAppToolApproval(conversation, approval);
+        // A card still waiting for this task asks about what no longer is:
+        // an older version of it (this change replaced its proposal), or
+        // anything about a task that is gone.
+        for (const older of chatAppToolApprovals(conversation)) {
+          if (older.id === approval.id || older.status !== "pending" || older.toolName !== APP_SCRIPTS_REQUEST_CHANGE_TOOL ||
+            !isScriptChangeRequest(older.request) || older.request.scriptId !== request.scriptId) continue;
+          const replaced = request.op === "delete" ? "The task was deleted." :
+            request.op === "update" && (older.request.op === "create" || older.request.op === "update") ? "Replaced by a newer proposal." : undefined;
+          if (replaced) upsertAppToolApproval(conversation, { ...older, status: "cancelled", error: replaced, updatedAt: new Date().toISOString() });
+        }
         conversation.messages.push(createChatMessage("system", summary, undefined, { threadId: "system" }));
         conversation.updatedAt = new Date().toISOString();
         await this.chat.store.saveConversation(conversation);
       });
     } catch (error) {
-      // Never a task that runs with nothing in the chat about it.
+      // Never a task that runs with nothing in the chat about it: a new or
+      // changed one is undone as a declined card undoes it, one switched on
+      // is switched off again.
       await host.rejectPending(request).catch(() => undefined);
+      if (applied && request.op === "enable") await host.applyApproved({ ...request, op: "disable" }).catch(() => undefined);
       throw error;
     }
     if (approval.taskCreatedAt) {
@@ -184,8 +200,10 @@ export class ScheduledTasks {
         upsertAppToolApproval(conversation, settled);
       });
     }
-    void this.deps.debugLogs.write("chat.scheduled-task.created-without-card", { conversationId: conversation.id, participantId: requester.id, scriptId: request.scriptId });
-    return { ok: true, status: "created", approvalId: approval.id, scriptId: request.scriptId, summary };
+    void this.deps.debugLogs.write("chat.scheduled-task.applied-without-card", {
+      conversationId: conversation.id, participantId: requester.id, scriptId: request.scriptId, op: request.op
+    });
+    return { ok: true, status: request.op === "create" ? "created" : "applied", approvalId: approval.id, scriptId: request.scriptId, summary };
   }
 
   /** For the script service: a chat's title and members, by id. */

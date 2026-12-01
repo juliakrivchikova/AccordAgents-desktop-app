@@ -10,7 +10,7 @@ import { chatAgentModeForKind } from "../../../../shared/agentPermissions";
 import { buildAgentContextUsage, contextWindowForModel } from "../../../../shared/agentContext";
 import { CommandError, ensureLoginShellEnvPrimed, runCommand } from "../../command";
 import type { ParticipantRunResult } from "../../providers";
-import { CLAUDE_CODE_COMMAND_ENV_OPTIONS } from "./commandEnvironment";
+import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
 import { CLAUDE_WARM_CANCELLED_MESSAGE, COMPACTION_CANCELLED } from "./constants";
 import {
   claudeLaunchArgs, claudeOwnMode, claudePermissionMode, claudeToolConfig, isClaudeAgentFlagUnsupported,
@@ -304,7 +304,7 @@ export class ClaudeRuns {
           timeoutMs: options.timeoutMs ?? this.cli.cliRuns.runTimeoutMs,
           allowNoTimeout: Boolean(options.nativeGoal),
           env: agentRunEnv(options),
-          envOptions: CLAUDE_CODE_COMMAND_ENV_OPTIONS,
+          envOptions: claudeCodeMemberEnvOptions(options.claudeEnvDefaults),
           killProcessGroup: true,
           signal,
           onStdout: (chunk) => {
@@ -391,6 +391,7 @@ export class ClaudeRuns {
             permissions: options.permissions,
             appMcp: options.appMcp,
             agentEnv: options.agentEnv,
+            claudeEnvDefaults: options.claudeEnvDefaults,
             agentEnvKey: options.agentEnvKey,
             onOutput: options.onOutput,
             onSessionId: options.onSessionId,
@@ -422,6 +423,7 @@ export class ClaudeRuns {
           permissions: options.permissions,
           appMcp: options.appMcp,
           agentEnv: options.agentEnv,
+          claudeEnvDefaults: options.claudeEnvDefaults,
           agentEnvKey: options.agentEnvKey,
           onOutput: options.onOutput,
           onSessionId: options.onSessionId,

@@ -107,6 +107,9 @@ export interface AppBridge {
   setBetaUpdates(enabled: boolean): Promise<AppSettings>;
   /** Off takes effect at once; on applies from the next launch. */
   setCrashReports(enabled: boolean): Promise<AppSettings>;
+  /** Settings → General → Claude reports progress every minute
+   *  (shared/claudeSilentTurnReminder.ts). */
+  setClaudeSilentTurnReminderEveryMinute(enabled: boolean): Promise<AppSettings>;
   dismissCrashReportsNotice(): Promise<AppSettings>;
   /** Whether this window was opened with reports running, so the renderer
    *  starts its half of the SDK only then. */

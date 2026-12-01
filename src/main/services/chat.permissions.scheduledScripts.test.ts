@@ -94,7 +94,7 @@ test("a script approval stays pending until its keys exist, approves once, and a
   assert.equal(storage.current.metadata.pendingAppToolApprovals.find((item: any) => item.id === second.approvalId).status, "denied");
 });
 
-test("while the User's switch is on, a member whose mode runs commands without asking creates a scheduled task at once, in any chat; keys, other changes and every mode that asks still ask", async () => {
+test("while the User's switch is on, a member whose mode runs commands without asking creates, changes, switches and deletes a scheduled task at once, in any chat; keys and every mode that asks still ask", async () => {
   // Auto: runs commands without asking her; no right stored for it (a chat
   // made before the switch was turned on, or a member: the User, 2026-11-30,
   // «Только если в auto, approve for me и тп»).
@@ -108,17 +108,26 @@ test("while the User's switch is on, a member whose mode runs commands without a
     secretNames, permissions: { chatIds: [conversationId], participantIds: [], maxWakeupsPerHour: 6 },
     chatLabels: {}, participantLabels: {}, fileCount: 1, totalBytes: 10
   });
-  const propose = async (patch: Partial<ChatParticipant>, op = "create", keys: string[] = [], failing?: "apply" | "save", switchedOn = true) => {
+  const propose = async (patch: Partial<ChatParticipant>, op = "create", keys: string[] = [], failing?: "apply" | "save", switchedOn = true, waiting?: string) => {
     const claude = { ...chatParticipant("claude-code"), ...patch };
     const conversation = chatConversation([claude]);
+    if (waiting) {
+      // A card still waiting for this task (an older version of it, or a
+      // switch), raised before this change.
+      conversation.metadata.pendingAppToolApprovals = [{
+        id: "older-card", conversationId: conversation.id, requesterParticipantId: claude.id, requesterHandle: claude.handle, requesterRoleConfigId: claude.roleConfigId,
+        toolName: "app_scripts_request_change", capability: "scripts.request", request: requestFor(conversation.id, waiting, []),
+        summary: "older", status: "pending", createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z"
+      }] as any;
+    }
     const { service, storage } = testService({ conversation, settings: { chatRoleConfigs: [ADMIN_ROLE, ROLE], newChatDefaults: { compactWithoutAsking: true, ...(switchedOn ? { scheduleWithoutAsking: true as const } : {}) } } });
     const calls: string[] = [];
     service.setScriptHost({
       proposeChange: async () => ({ kind: "approval", request: requestFor(conversation.id, op, keys) as any, summary: "Add the scheduled task", missingSecretNames: keys }),
       attachApproval: async () => { calls.push("attach"); },
       assertApprovable: async () => undefined,
-      applyApproved: async () => {
-        calls.push("apply");
+      applyApproved: async (request) => {
+        calls.push(`apply ${request.op}`);
         if (failing === "apply") throw new Error("The disk is full.");
         return "Added the scheduled task \"Watcher\": every minute, first run now.";
       },
@@ -135,7 +144,7 @@ test("while the User's switch is on, a member whose mode runs commands without a
   const created = await propose(auto);
   const result = await created.run;
   assert.equal(result.status, "created");
-  assert.deepEqual(created.calls, ["apply"]);
+  assert.deepEqual(created.calls, ["apply create"]);
   assert.equal(created.approvals().length, 1);
   assert.equal(created.approvals()[0].status, "auto-applied", "the chat shows the task it made");
   assert.equal(created.approvals()[0].taskCreatedAt, undefined, "on this computer no card stands on the server for it");
@@ -157,8 +166,9 @@ test("while the User's switch is on, a member whose mode runs commands without a
     ["only reads, whatever was stored", { permissions: { ...defaultChatAgentPermissions(), scheduleWithoutAsking: true as const } }, "create", []],
     ["a command it may not run", { agentMode: "auto", permissions: { ...shell, shell: { enabled: true, rules: [{ action: "deny", match: "prefix", pattern: "rm" }] } } }, "create", []],
     ["needs a key", auto, "create", ["SLACK_BOT_TOKEN"]],
-    ["a change of a task", auto, "update", []],
-    ["deleting one", auto, "delete", []],
+    ["a change that needs a new key", auto, "update", ["SLACK_BOT_TOKEN"]],
+    ["deleting one in a mode that asks", { permissions: own }, "delete", []],
+    ["switching one off in Plan", { agentMode: "plan" }, "disable", []],
     ["Plan", { agentMode: "plan" }, "create", []],
     ["Codex's Plan", { kind: "codex-cli", agentMode: "auto", permissions: { ...own, workspaceWrite: true, codexPlanMode: true as const } }, "create", []]
   ] as Array<[string, Partial<ChatParticipant>, string, string[]]>) {
@@ -167,15 +177,50 @@ test("while the User's switch is on, a member whose mode runs commands without a
     assert.deepEqual(asked.calls, ["attach"], label);
   }
 
+  // One rule for every change (the User, 2026-12-01): changing, switching
+  // and deleting go without a card too, each shown as done in the chat.
+  for (const op of ["update", "enable", "disable", "delete"]) {
+    const changed = await propose(auto, op);
+    const outcome = await changed.run;
+    assert.equal(outcome.status, "applied", op);
+    assert.deepEqual(changed.calls, [`apply ${op}`], op);
+    assert.equal(changed.approvals()[0].status, "auto-applied", op);
+    assert.equal(changed.approvals()[0].request.op, op, op);
+  }
+
+  // A card still waiting for an older version of the task is replaced by a
+  // change made without one; a deletion cancels every card for the task; a
+  // switch leaves a waiting change for her to decide.
+  const updated = await propose(auto, "update", [], undefined, true, "update");
+  await updated.run;
+  assert.deepEqual(updated.approvals().map((item) => [item.id === "older-card", item.status]), [[true, "cancelled"], [false, "auto-applied"]]);
+  const deleted = await propose(auto, "delete", [], undefined, true, "enable");
+  await deleted.run;
+  assert.equal(deleted.approvals().find((item) => item.id === "older-card").status, "cancelled");
+  assert.equal(deleted.approvals().find((item) => item.id === "older-card").error, "The task was deleted.");
+  const switched = await propose(auto, "disable", [], undefined, true, "update");
+  await switched.run;
+  assert.equal(switched.approvals().find((item) => item.id === "older-card").status, "pending");
+
   const off = await propose(auto, "create", [], undefined, false);
   assert.equal((await off.run).status, "pending_user_approval", "her switch is off now: a chat made while it was on asks too");
+  const offDelete = await propose(auto, "delete", [], undefined, false);
+  assert.equal((await offDelete.run).status, "pending_user_approval", "switched off, a deletion asks too");
 
   // Never a task that runs with nothing in the chat about it.
   const unsaved = await propose(auto, "create", [], "save");
   await assert.rejects(unsaved.run, /Could not save/);
-  assert.deepEqual(unsaved.calls, ["apply", "reject"]);
+  assert.deepEqual(unsaved.calls, ["apply create", "reject"]);
   const failed = await propose(auto, "create", [], "apply");
   await assert.rejects(failed.run, /The disk is full/);
-  assert.deepEqual(failed.calls, ["apply", "reject"]);
+  assert.deepEqual(failed.calls, ["apply create", "reject"]);
   assert.equal(failed.approvals().length, 0);
+  // Switched on but not shown in the chat: switched off again.
+  const unsavedOn = await propose(auto, "enable", [], "save");
+  await assert.rejects(unsavedOn.run, /Could not save/);
+  assert.deepEqual(unsavedOn.calls, ["apply enable", "reject", "apply disable"]);
+  // Failed before it was switched on: nothing to undo.
+  const failedOn = await propose(auto, "enable", [], "apply");
+  await assert.rejects(failedOn.run, /The disk is full/);
+  assert.deepEqual(failedOn.calls, ["apply enable", "reject"]);
 });

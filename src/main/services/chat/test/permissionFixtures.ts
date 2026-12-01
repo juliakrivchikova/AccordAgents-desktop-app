@@ -349,6 +349,7 @@ export function testService(options: {
     betaUpdates: false,
     crashReports: true,
     crashReportsNotice: false,
+    claudeSilentTurnReminderEveryMinute: true,
     cliAgentRunTimeoutMs: 24 * 60 * 60_000,
     chatAutoWatchWakeLimit: options.settings?.chatAutoWatchWakeLimit
       ?? CHAT_AUTO_WATCH_WAKE_LIMIT_DEFAULT,

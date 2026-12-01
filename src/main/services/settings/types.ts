@@ -52,6 +52,10 @@ export interface StoredSettings {
   settingsVersion?: number;
   roundLimitDefault: number;
   betaUpdates?: boolean;
+  /** Settings → General → Claude reports progress every minute; absent: on
+   *  (shared/claudeSilentTurnReminder.ts). Travels to the machines with the
+   *  rest of the settings. */
+  claudeSilentTurnReminderEveryMinute?: boolean;
   cliAgentRunTimeoutMs?: number;
   chatParticipantRequestMaxDepth?: number;
   chatParticipantRequestPromptMaxChars?: number;

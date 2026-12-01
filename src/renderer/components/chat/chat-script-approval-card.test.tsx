@@ -65,3 +65,22 @@ test("the key is saved as she approves, on the computer that runs the task, and 
   await refused.press("Decline");
   assert.deepEqual(refused.answers, [["a1", false]]);
 });
+
+test("a change made without a card ends its line with what was done, a task that runs with its schedule", async () => {
+  (window as unknown as { consensus: unknown }).consensus = { listScripts: async () => [], onScriptsUpdated: () => () => undefined };
+  const ended = async (op: string, status = "auto-applied"): Promise<string> => {
+    let renderer: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      renderer = create(<ChatScriptApprovalCard approval={{ ...APPROVAL, status } as ChatAppToolApproval} request={{ ...REQUEST, op } as ChatScriptChangeRequest}
+        participants={[]} submitting={false} onRespond={async () => undefined} />);
+    });
+    return textOf(renderer!.root);
+  };
+  assert.match(await ended("create"), /Created · Every minute/);
+  assert.match(await ended("update"), /Updated · Every minute/);
+  assert.match(await ended("enable"), /Switched on · Every minute/);
+  assert.match(await ended("disable"), /Switched off/);
+  assert.doesNotMatch(await ended("disable"), /Every minute/);
+  assert.match(await ended("delete"), /Deleted/);
+  assert.match(await ended("update", "approved"), /Approved · Every minute/);
+});

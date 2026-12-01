@@ -21,6 +21,7 @@ import { BetaUpdatesRow } from "./beta-updates-row";
 import { SpeechToTextRow } from "./speech-to-text-row";
 import { SemanticSearchRow } from "./semantic-search-row";
 import { ClaudeChromeRow } from "./claude-chrome-row";
+import { ClaudeProgressRow } from "./claude-progress-row";
 import { DevicePairingSection } from "./device-pairing-section";
 import { HubServerSection } from "./hub-server-section";
 import { MachinesSection } from "./machines-section";
@@ -139,6 +140,7 @@ export function GeneralSettingsSection(props: {
             onEdit={(host) => setHostEditor({ type: "edit", host })}
           />
           <ClaudeChromeRow />
+          <ClaudeProgressRow />
         </div>
       </section>
 

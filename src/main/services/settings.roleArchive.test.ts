@@ -88,6 +88,7 @@ function settingsServiceWith(
     betaUpdates: normalizeBetaUpdates(stored.betaUpdates),
     crashReports: true,
     crashReportsNotice: false,
+    claudeSilentTurnReminderEveryMinute: true,
     cliAgentRunTimeoutMs: stored.cliAgentRunTimeoutMs,
     chatAutoWatchWakeLimit: normalizeChatAutoWatchWakeLimit(stored.chatAutoWatchWakeLimit),
     chatParticipantRequestMaxDepth: stored.chatParticipantRequestMaxDepth,
