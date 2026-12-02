@@ -51,36 +51,81 @@ export class AcpRuns {
     }
     const key = this.warmKey(participant, repoPath, kind, options);
     const scopeKey = warmAgentScopeKey(warm);
+    // A request delivered now or User Send now steers into the running turn
+    // when the ACP CLI supports it (Antigravity ACP).
+    let steering = options.steerIntoRunningTurn;
+    const busyOther = steering && [...this.cli.warmAgents.entries.values()]
+      .find((item) => item.scopeKey === scopeKey && item.key !== key && !item.closed && (item.activeRuns ?? 0) > 0);
+    if (busyOther && steering) {
+      // The turn runs on a process started with other settings: not steered,
+      // cut by the caller, and this one starts after it.
+      steering("not-steered");
+      steering = undefined;
+      await busyOther.queue.catch(() => undefined);
+    }
     let entry: WarmAgentEntry;
     try {
       entry = await this.liveEntry(key, scopeKey, participant, repoPath, kind, options);
     } catch (error) {
+      if (steering && !signal?.aborted) steering("not-steered");
       void this.deps.debugLogs?.write("cli-agent-warm-start-failed", {
         providerKind: participant.kind, participantId: participant.id, conversationId: warm.conversationId, runtime: this.provider.runtime, error: errorText(error)
       });
       return this.cli.cliRuns.failed(participant, error);
     }
-    return this.cli.warmAgents.enqueueWarmRun(entry, async () => {
+    const runNow = (target: WarmAgentEntry): Promise<ParticipantRunResult> => {
+      target.setTurnOptions?.(options);
+      return target.run(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, undefined, options.onCodexServerRequest, undefined, options.images?.items);
+    };
+    const earlier = entry.queue;
+    const admit = <T>(task: () => Promise<T>): Promise<T> => steering
+      ? this.cli.warmAgents.trackWarmRun(entry, task, Promise.resolve())
+      : this.cli.warmAgents.enqueueWarmRun(entry, task);
+    return admit(async () => {
       this.cli.warmAgents.clearWarmIdleTimer(entry);
-      entry.setTurnOptions?.(options);
+      const execute = async (): Promise<{ result: ParticipantRunResult; respawned: boolean }> => {
+        if (!steering) return { result: await runNow(entry), respawned: false };
+        const taken = await entry.steerAcp?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items)
+          .catch(() => undefined);
+        const steered = taken && taken !== "after-turn" ? taken.reply : undefined;
+        if (steered) {
+          entry.setTurnOptions?.(options);
+          options.onPromptSent?.();
+        }
+        if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");
+        if (steered) return { result: await steered, respawned: false };
+        await earlier.catch(() => undefined);
+        if (signal?.aborted) throw new Error(`${this.provider.executable} turn was cancelled`);
+        if (entry.closed || entry.unusable || entry.process.exitCode !== null) {
+          // The process closed while the earlier turn wound down: run on a
+          // fresh live process (without re-steering).
+          return {
+            result: await this.run(participant, prompt, repoPath, kind, signal, { ...options, steerIntoRunningTurn: undefined }),
+            respawned: true
+          };
+        }
+        return { result: await runNow(entry), respawned: false };
+      };
       try {
-        const result = withAppMcpClientStatus(
-          await entry.run(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, undefined, options.onCodexServerRequest, undefined, options.images?.items),
-          participant,
-          options
-        );
+        const executed = await execute();
+        if (executed.respawned) return executed.result;
+        const result = withAppMcpClientStatus(executed.result, participant, options);
         if (entry.unusable || result.appMcpClientFailed) {
-          this.cli.warmAgents.entries.delete(key);
+          if (this.cli.warmAgents.entries.get(key) === entry) this.cli.warmAgents.entries.delete(key);
           await this.cli.warmAgentClose.closeWarmAgent(entry, entry.unusable ? "unusable" : "app-mcp-unavailable");
           return result;
         }
-        this.cli.warmAgents.scheduleWarmIdleTimer(entry, warm.idleTimeoutMs);
+        // A steered-out turn hands the live process to the steering run, which
+        // arms the idle timer when the turn truly ends.
+        if (!result.turnContinues && (entry.activeRuns ?? 0) <= 1) {
+          this.cli.warmAgents.scheduleWarmIdleTimer(entry, warm.idleTimeoutMs);
+        }
         return result;
       } catch (error) {
-        if (entry.unusable || entry.process.exitCode !== null || !signal?.aborted) {
-          this.cli.warmAgents.entries.delete(key);
+        if (entry.unusable || entry.process.exitCode !== null || (!signal?.aborted && (entry.activeRuns ?? 0) <= 1)) {
+          if (this.cli.warmAgents.entries.get(key) === entry) this.cli.warmAgents.entries.delete(key);
           await this.cli.warmAgentClose.closeWarmAgent(entry, signal?.aborted ? "aborted" : "failed");
-        } else {
+        } else if ((entry.activeRuns ?? 0) <= 1) {
           // Stopped, and the CLI said so: the process keeps the session for the next message.
           this.cli.warmAgents.scheduleWarmIdleTimer(entry, warm.idleTimeoutMs);
         }

@@ -730,6 +730,7 @@ export class MachineHostService {
       sessionMoveSupported: true,
       forkToNewChatSupported: true,
       cliModesSupported: true,
+      neverAskingModes: ["codex-cli", "claude-code", "grok-cli", "gemini-cli"],
       liveModeChangeSupported: true,
       ...(startDefaults ? { cliStartDefaults: startDefaults } : {}),
       ...(this.options.scripts ? {

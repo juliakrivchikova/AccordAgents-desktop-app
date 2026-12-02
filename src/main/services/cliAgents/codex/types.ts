@@ -25,6 +25,8 @@ export interface CodexAppServerPendingTurn {
     item?: Record<string, unknown>;
   }>;
   agentTextPendingCarriageReturn?: boolean;
+  /** Native item/completed contains all deltas, including those shown before a steer. */
+  streamingAgentItem?: { id: string; receivedLength: number; beforeSegment: number };
   completedAgentMessages: string[];
   finalMessage?: string;
   nextAgentMessageStartsBlock: boolean;

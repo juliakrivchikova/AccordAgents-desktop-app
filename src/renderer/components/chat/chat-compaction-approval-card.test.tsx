@@ -99,7 +99,7 @@ test("no figure, no meter; no instructions, no keeps line", () => {
   act(() => renderer.unmount());
 });
 
-test("Compact allows once, Compact with the box allows for this chat, Not now declines (not with the box), Enter compacts", () => {
+test("Compact allows once, Compact with the box allows for this chat, Not now declines once, Not now with the box declines for this chat, Enter compacts", () => {
   const once = render(approval());
   act(() => { button(once.root, "Compact").props.onClick(); });
   assert.deepEqual(once.answers, [["approval-compact", true, "once"]]);
@@ -118,15 +118,16 @@ test("Compact allows once, Compact with the box allows for this chat, Not now de
 
   const notNow = render(approval({ id: "approval-not-now" }));
   act(() => { button(notNow.root, "Not now").props.onClick(); });
-  assert.deepEqual(notNow.answers, [["approval-not-now", false, undefined]]);
+  assert.deepEqual(notNow.answers, [["approval-not-now", false, "once"]]);
   act(() => notNow.renderer.unmount());
 
-  // The User, 2026-11-30: the box ticked with Not now was dropped, and the
-  // card came back. The box goes with Compact only.
+  // The User, 2026-12-02: ticking the box disabled Not now. Not now with the
+  // box declines for the rest of the chat.
   const ticked = render(approval({ id: "approval-ticked" }));
-  assert.equal(button(ticked.root, "Not now").props.disabled, false);
   act(() => { ticked.root.find((node) => node.type === "input" && node.props.type === "checkbox").props.onChange({ target: { checked: true } }); });
-  assert.equal(button(ticked.root, "Not now").props.disabled, true, "Not now cannot go with the box");
+  assert.equal(button(ticked.root, "Not now").props.disabled, false, "Not now goes with the box");
+  act(() => { button(ticked.root, "Not now").props.onClick(); });
+  assert.deepEqual(ticked.answers, [["approval-ticked", false, "chat"]]);
   act(() => ticked.renderer.unmount());
 
   const enter = render(approval());
@@ -172,7 +173,7 @@ test("who asks: avatar and name in the classic view, the task's title in the ses
 test("answered, the card folds to one line that says how it ended", () => {
   const cases: Array<[Partial<ChatAppToolApproval>, RegExp]> = [
     [{ status: "approved", approvalScope: "once" }, /Compact the conversation.*@drew · Compact \d/],
-    [{ status: "approved", approvalScope: "chat" }, /@drew · Compact · Don't ask again in this chat/],
+    [{ status: "approved", approvalScope: "chat" }, /@drew · Compact, don't ask again in this chat/],
     [{ status: "denied" }, /@drew · Not now/],
     [{ status: "denied", error: "Context compaction is already queued or running for @drew." }, /@drew · Not compacted/]
   ];

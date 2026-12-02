@@ -97,8 +97,9 @@ export function chatAgentModeLabel(mode: ChatAgentMode | undefined, kind?: ChatP
     case "auto":
       return "Auto-run";
     case "full-access":
-      // Set from the sessions view's menu (Codex's Full Access, Grok's
-      // Always-approve, agy's Skip permissions); the classic controls do not offer it.
+      // Set from the sessions view's menu (Codex's Full Access, Claude Code's
+      // Bypass permissions, Grok's Always-approve, agy's Skip permissions);
+      // the classic controls do not offer it.
       return (kind && chatAccessModeSet(kind).options.find((option) => option.agentMode === "full-access")?.label) ?? "Full Access";
     case "default":
     default:

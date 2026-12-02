@@ -230,7 +230,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.chatService.setMachineMemberRestartSupport((machineId, feature) => machineLink.memberRestartSupport(machineId, feature));
       desktopApp.chatService.setMachineSessionMove((target) => machineLink.sessionMoveTarget(target));
       desktopApp.chatService.setMachineForkToNewChatSupport((machineId) => machineLink.forkToNewChatSupport(machineId));
-      desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId));
+      desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId), (machineId) => machineLink.neverAskingModes(machineId));
       desktopApp.chatService.setMachineCliStartDefaults((machineId) => machineLink.cliStartDefaults(machineId));
       // The machines are read before the link to the server starts, so their
       // keys are on the server's roster before anything is written for them;
@@ -300,7 +300,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       // server is told, unless nothing changed (an unchanged set is not sent).
       let machinePrograms = "";
       desktopApp.machineLinkService.onHello(() => {
-        const said = JSON.stringify(desktopApp.machineLinkService?.cliModesByMachine() ?? {});
+        const said = JSON.stringify([desktopApp.machineLinkService?.cliModesByMachine() ?? {}, desktopApp.machineLinkService?.neverAskingByMachine() ?? {}]);
         if (said === machinePrograms) return;
         machinePrograms = said;
         desktopApp.hubMemberRulesPublisher.publish(500);

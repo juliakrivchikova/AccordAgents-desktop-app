@@ -51,6 +51,8 @@ export class PendingReplies {
       chainRootId?: string;
       /** Requests that went out with the trigger (TurnQueue takeCombinableTurns). */
       combinedRequestMessageIds?: string[];
+      /** Delivered now: the member's turns running then. */
+      continuesRunIds?: string[];
     },
     queue: { keepQueued: boolean } = { keepQueued: false }
   ): Promise<ChatMessage> {
@@ -73,7 +75,8 @@ export class PendingReplies {
         ...(inferenceContext.chainRootId !== undefined
           ? { participantRequestChainRootId: inferenceContext.chainRootId }
           : {}),
-        ...(inferenceContext.combinedRequestMessageIds?.length ? { combinedRequestMessageIds: inferenceContext.combinedRequestMessageIds } : {})
+        ...(inferenceContext.combinedRequestMessageIds?.length ? { combinedRequestMessageIds: inferenceContext.combinedRequestMessageIds } : {}),
+        ...(inferenceContext.continuesRunIds?.length ? { continuesRunIds: inferenceContext.continuesRunIds } : {})
       };
       if (!queue.keepQueued) {
         if (metadata.queuedBehind || metadata.turnQueued) {

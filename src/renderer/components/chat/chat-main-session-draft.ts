@@ -1,7 +1,7 @@
 import { MAIN_SESSION_HANDLE, MAIN_SESSION_ROLE_ID } from "../../../shared/mainSession";
 import type { ChatParticipantConfig, ChatProviderKind, SubagentProviderEntry } from "../../../shared/types";
 import { newChatMemberPermissions } from "../../../shared/agentPermissions";
-import { applyChatAccessOption, codexModesUnavailableReason, startChatAccessOption } from "../../../shared/chatAccessModes";
+import { applyChatAccessOption, machineModesUnavailableReason, startChatAccessOption } from "../../../shared/chatAccessModes";
 import { newChatMainSessionStart, withNewChatRights, type NewChatMainSessionStart } from "../../../shared/newChatDefaults";
 import { isCloudCliKind, type CloudRunSelection } from "../../../shared/cloudRunPreparation";
 import type { MachineListResult } from "../../../shared/machineLink";
@@ -121,8 +121,8 @@ export function newChatDesktopStartFor(
   const start = newChatMainSessionStart(defaults, provider, machines.machines.map((machine) => machine.id), cliDefaults);
   const machineId = start.homeMachineId;
   const { access, homeMachineId: _machine, ...rest } = start;
-  const fullAccess = provider.kind === "codex-cli" && startChatAccessOption(provider.kind, access).agentMode === "full-access";
-  const keepAccess = access && !(fullAccess && codexModesUnavailableReason({ kind: provider.kind, homeMachineId: machineId }, machineOf(machines, machineId)));
+  const fullAccess = startChatAccessOption(provider.kind, access).agentMode === "full-access";
+  const keepAccess = access && !(fullAccess && machineModesUnavailableReason({ kind: provider.kind, homeMachineId: machineId }, machineOf(machines, machineId)));
   const instanceId = machineId ? machines.machines.find((machine) => machine.id === machineId)?.awsInstanceId : undefined;
   // Cloud run is Claude Code's, Codex's and Grok's: the control sets a
   // machine on the AWS instance for them only, so Antigravity stays on this

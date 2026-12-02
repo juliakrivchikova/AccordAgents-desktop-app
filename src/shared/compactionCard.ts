@@ -8,8 +8,14 @@ import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatSelfCompactionR
  * these words.
  *
  * Compact is "allow once"; Compact with the box ticked is "always allow" this
- * member to compact in this chat (scope "chat"); Not now declines. There is
- * no "tell it what to do differently": she writes an ordinary message.
+ * member to compact in this chat (scope "chat"); Not now declines once; Not
+ * now with the box ticked declines and turns this member's later requests in
+ * this chat down without a card (scope "chat", its right "deny"; the User,
+ * 2026-12-02). On the main session's own card that "deny" also holds the
+ * members it starts, which never run above its rights, but for one she let
+ * compact on its own card; its "allow" never widens theirs (decided
+ * 2026-12-02). There is no "tell it what to do differently": she writes an
+ * ordinary message.
  */
 export const COMPACTION_CARD_TITLE = "Compact the conversation?";
 export const COMPACTION_CARD_SENTENCE =
@@ -20,6 +26,13 @@ export const COMPACTION_CARD_COMPACT = "Compact";
 export const COMPACTION_CARD_NOT_NOW = "Not now";
 /** What the folded card is about, beside how it ended. */
 export const COMPACTION_CARD_USED_PREVIEW = "Compact the conversation";
+
+/** An answer given with the box ticked, as the folded card says it on the
+ *  desktop and the phone: "Not now, don't ask again in this chat" (no
+ *  middle dot, the User's writing rule; 2026-12-02). */
+export function compactionAnswerForChat(answer: string): string {
+  return `${answer}, ${COMPACTION_CARD_CHAT_SCOPE.charAt(0).toLowerCase()}${COMPACTION_CARD_CHAT_SCOPE.slice(1)}`;
+}
 
 /** The meter's name for a screen reader; its value is the meter's words. */
 export const COMPACTION_CARD_METER_NAME = "Context used";
@@ -58,16 +71,14 @@ export function compactionCardEnding(
   approval: Pick<ChatAppToolApproval, "status" | "error"> & { approvalScope?: ChatAppToolApprovalScope }
 ): { ended: string; detail?: string } {
   const detail = approval.error?.trim() || undefined;
+  const withScope = (answer: string): string => approval.approvalScope === "chat" ? compactionAnswerForChat(answer) : answer;
   if (approval.status === "approved" || approval.status === "auto-applied") {
-    return {
-      ended: approval.approvalScope === "chat" ? `${COMPACTION_CARD_COMPACT} · ${COMPACTION_CARD_CHAT_SCOPE}` : COMPACTION_CARD_COMPACT,
-      ...(detail ? { detail } : {})
-    };
+    return { ended: withScope(COMPACTION_CARD_COMPACT), ...(detail ? { detail } : {}) };
   }
   if (approval.status === "denied") {
     // Refused by the app (the member left, a compaction already queued):
     // said with why, never as her Not now.
-    return detail ? { ended: "Not compacted", detail } : { ended: COMPACTION_CARD_NOT_NOW };
+    return detail ? { ended: "Not compacted", detail } : { ended: withScope(COMPACTION_CARD_NOT_NOW) };
   }
   if (approval.status === "expired") return { ended: "Expired", ...(detail ? { detail } : {}) };
   return { ended: "Cancelled", ...(detail ? { detail } : {}) };

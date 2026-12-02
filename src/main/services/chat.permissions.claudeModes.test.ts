@@ -8,6 +8,7 @@ import {
   defaultChatAgentPermissions, effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions
 } from "../../shared/agentPermissions";
 import { selectedChatAccessOption } from "../../shared/chatAccessModes";
+import { ClaudeControlError } from "./cliAgents/claude/permissionModes";
 import type {
   ChatAgentPermissions, ChatAppToolApproval, ChatAppToolApprovalPolicy, ChatMessage, ChatParticipant, Conversation,
   ParticipantConfig
@@ -197,6 +198,8 @@ function liveClaudeProcess(service: ChatService) {
   const process = {
     live: true,
     refuse: undefined as string | undefined,
+    /** The CLI's reason code for refusing (`bypass_not_launched`). */
+    refuseCode: undefined as string | undefined,
     /** The CLI switches to this mode instead of the one asked. */
     answer: undefined as string | undefined,
     mode: "default",
@@ -205,7 +208,7 @@ function liveClaudeProcess(service: ChatService) {
   chatDependencies(service).cliRunner.memberClaudeControl = async (_conversationId: string, _participantId: string, request: Record<string, unknown>) => {
     if (!process.live) return undefined;
     process.sent.push(request);
-    if (process.refuse) throw new Error(process.refuse);
+    if (process.refuse) throw process.refuseCode ? new ClaudeControlError(process.refuse, { code: process.refuseCode }) : new Error(process.refuse);
     process.mode = process.answer ?? String(request.mode);
     return { mode: process.mode };
   };
@@ -292,6 +295,37 @@ test("Claude Code's own modes: a mode change keeps the member's live process, is
   await waitFor(() => (storage.current.metadata.warnings ?? []).includes("Claude Code switched @drew to Plan instead of Manual."));
   await waitFor(() => (storage.current.metadata.participants as ChatParticipant[])[0].agentMode === "plan");
   assert.ok(debugEvents.some((entry) => entry.event === "chat.member-mode.apply-failed"));
+});
+
+test("Claude Code's Bypass permissions: a live process not started in it is not switched, said nothing of, and the member stays in it for its next turn", async () => {
+  const runs: Array<{ options: any }> = [];
+  const drew = { ...chatParticipant("claude-code", { repoRead: true }), permissions: { ...normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), repoRead: true }), cliApprovals: true as const } };
+  const conversation = chatConversation([drew]);
+  const { service, storage, tempRoot, debugEvents } = testService({
+    conversation,
+    run: async (runParticipant, _prompt, _repoPath, _diffMode, _kind, _signal, options) => {
+      runs.push({ options });
+      return { participant: runParticipant, ok: true, content: "ok", durationMs: 1, sessionId: "session-drew" };
+    }
+  });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+  const process = liveClaudeProcess(service);
+  await service.sendMessage({ conversationId: conversation.id, runId: "run-1", content: "@drew go on" });
+  await waitFor(() => runs.length === 1);
+  // Claude Code 2.1.329 in a process started in Manual.
+  process.refuse = "Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions";
+  process.refuseCode = "bypass_not_launched";
+  await service.updateParticipantRuntime({ conversationId: conversation.id, participantId: drew.id, agentMode: "full-access" });
+  await waitFor(() => debugEvents.some((entry) => entry.event === "chat.member-mode.bypass-next-turn"));
+  assert.deepEqual(process.sent.at(-1), { subtype: "set_permission_mode", mode: "bypassPermissions" });
+  const said = "@drew runs in Bypass permissions from its next message: Claude Code starts it anew in it; until then it runs in Manual.";
+  await waitFor(() => (storage.current.metadata.warnings ?? []).includes(said));
+  assert.equal((storage.current.metadata.participants as ChatParticipant[])[0].agentMode, "full-access", "never written back to Manual");
+  process.refuse = undefined;
+  process.refuseCode = undefined;
+  await service.sendMessage({ conversationId: conversation.id, runId: "run-2", content: "@drew go on" });
+  await waitFor(() => runs.length === 2);
+  assert.equal(runs[1]!.options.agentMode, "full-access", "its next turn runs in Bypass permissions");
 });
 
 test("Claude Code's own modes: a lowered mode that its live process does not take is never written back up; a reply it is writing is stopped", async () => {

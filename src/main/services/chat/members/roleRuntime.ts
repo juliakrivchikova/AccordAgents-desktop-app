@@ -317,12 +317,15 @@ export function deliversNow(triggerMessage: ChatMessage, participantId: string, 
  *  takes one typed mid-turn: Claude Code into its running turn (its queue
  *  hands it to the running step at the next tool result, and its send-now
  *  makes that happen now); Codex steers its running turn with it (Enter
- *  mid-turn in its CLI, `turn/steer`); a CLI that cannot take a message in
- *  the middle of a turn (Antigravity runs a process per turn) has the turn
- *  cut as Stop cuts it, and goes on with the message at once in the same
- *  session. */
+ *  mid-turn in its CLI, `turn/steer`); Antigravity on its own sign-in steers
+ *  its live `agy acp` turn with a second `session/prompt` (Send Now / Send
+ *  Immediately in its CLI); a CLI that cannot take a message in the middle
+ *  of a turn (Grok, or Antigravity on a Gemini API key in print mode) has
+ *  the turn cut as Stop cuts it, and goes on with the message at once in the
+ *  same session. */
 export type DeliveryWay = "into-running-turn" | "interrupt-and-restart";
 
-export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind">): DeliveryWay {
-  return participant.kind === "claude-code" || participant.kind === "codex-cli" ? "into-running-turn" : "interrupt-and-restart";
+export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "hostId">): DeliveryWay {
+  if (participant.kind === "claude-code" || participant.kind === "codex-cli") return "into-running-turn";
+  return participant.kind === "gemini-cli" && !participant.hostId ? "into-running-turn" : "interrupt-and-restart";
 }

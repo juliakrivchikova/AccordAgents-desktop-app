@@ -489,7 +489,7 @@ test("in the sessions view the phone's New chat has no members: its chip chooses
   const claudeAccess = await accessRows();
   assert.deepEqual(claudeAccess.map(({ id, label, detail }) => ({ id, label, detail })), await sharedAccess("claude-code"), "Claude Code's modes, worded as on the computer");
   assert.deepEqual(claudeAccess.filter((row) => row.chosen).map((row) => row.id), ["manual"], "Claude Code starts in its Manual (its Default before 2.1.330)");
-  assert.deepEqual(claudeAccess.map((row) => row.label), ["Manual", "Accept edits", "Plan", "Auto"], "Claude Code's own names");
+  assert.deepEqual(claudeAccess.map((row) => row.label), ["Manual", "Accept edits", "Plan", "Auto", "Bypass permissions"], "Claude Code's own names");
   assert.ok((await sections()).includes("Permission mode"), "under Claude's own title");
   assert.equal(await app.evaluate(`document.querySelectorAll('#new-chat-model-options [data-plan]').length`), 0, "Claude Code's Plan is one of its modes");
   await app.evaluate(`document.querySelector('#new-chat-model-options [data-access="acceptEdits"]').click()`);

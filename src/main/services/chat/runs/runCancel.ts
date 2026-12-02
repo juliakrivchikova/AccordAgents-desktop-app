@@ -92,15 +92,38 @@ export class RunCancel {
     let outcome = await ask();
     // Wait for the message at the CLI (Claude), or for a just-sent message to
     // be registered at all (any member) before anything is cut for it.
-    for (let tries = 0; (outcome === "not_at_cli" || (outcome === "unsupported" && !waits())) && tries < SEND_NOW_WAIT_TRIES && stillWanted(); tries += 1) {
+    let steeredOutcome: "steered" | "not-steered" | "after-turn" | undefined;
+    const tryPromoteSteer = async (): Promise<"unsupported" | "not_queued" | "steered" | "not-steered" | "after-turn"> => {
+      if (!meta || !stillWanted() || !waits()) return "unsupported";
+      const promoted = this.chat.turnQueue.tryPromoteWaitingRunToSteer(meta.conversationId, meta.participantId, waitingRun || undefined);
+      if (promoted.status !== "promoted") return promoted.status;
+      steeredOutcome = await promoted.outcome;
+      return steeredOutcome;
+    };
+    let steerState = outcome === "unsupported" && waits() ? await tryPromoteSteer() : "unsupported";
+    for (
+      let tries = 0;
+      (outcome === "not_at_cli" || (outcome === "unsupported" && (!waits() || steerState === "not_queued"))) &&
+      tries < SEND_NOW_WAIT_TRIES && stillWanted();
+      tries += 1
+    ) {
       await new Promise((resolve) => setTimeout(resolve, SEND_NOW_WAIT_MS));
       if (outcome === "not_at_cli") outcome = await ask();
+      else if (waits()) steerState = await tryPromoteSteer();
     }
-    void this.deps.debugLogs.write("chat.send-now.requested", { runId: targetRunId, outcome });
+    void this.deps.debugLogs.write("chat.send-now.requested", { runId: targetRunId, outcome: steeredOutcome ?? outcome });
+    if (steeredOutcome === "steered") return;
     if (outcome !== "unsupported" && outcome !== "not_at_cli") return;
     // A reply is cut only for a message that really waits behind it.
     if (!stillWanted() || !waits()) return;
     this.cutForMessageTakenNow(targetRunId, () => stillWanted() && waits());
+  }
+
+  /** A steer waits for the original turn to start. Recover a hung start
+   *  using the same deadline as Send now, but let a successful start be steered. */
+  cutIfPromptStalls(runId: string, waiting: AbortSignal): void {
+    const sent = this.chat.activeRuns.promptSentRunIds;
+    if (!sent.has(runId)) this.cutForMessageTakenNow(runId, () => !waiting.aborted && !sent.has(runId));
   }
 
   /**

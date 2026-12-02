@@ -18,6 +18,10 @@ if (require("electron-squirrel-startup")) {
   process.stderr.write(`AccordAgents is already running with ${app.getPath("userData")}; its window was brought forward. ACCORDAGENTS_USER_DATA_DIR starts another profile.\n`);
   app.quit();
 } else {
+  // The bundle starts without a Dock icon (LSUIElement in forge.config.ts) so
+  // that its helpers above never show one. The desktop takes its Dock icon
+  // and menu bar before macOS finishes launching it.
+  if (process.platform === "darwin") app.setActivationPolicy("regular");
   require("./main");
 }
 

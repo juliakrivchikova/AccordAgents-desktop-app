@@ -158,15 +158,20 @@ const ANTIGRAVITY_NAMES: AcpAgentNames = {
 };
 
 /**
- * One live `agy acp` process (agy 1.5.21) on the shared ACP client. Its
+ * One live `agy acp` process (agy 1.5.22) on the shared ACP client. Its
  * session resumes with `session/resume`; one agy cannot read is looked up
  * with `session/load`, which says plainly when it does not exist. Its mode
  * is `session/set_mode` on every start (a resumed session keeps the mode it
  * was left in), its model `session/set_model` with the id `agy models` lists
- * (the effort is part of it). The context comes with agy's `usage_update`.
+ * (the effort is part of it). Sending a second `session/prompt` mid-turn
+ * steers the running turn without cancelling active work (the running prompt
+ * resolves `end_turn` and the new prompt receives the rest of the turn),
+ * unless a permission prompt is pending (`after-turn`). The context comes
+ * with agy's `usage_update`.
  */
 export class AntigravityAcpProcess extends AcpAgentProcess {
   protected readonly names = ANTIGRAVITY_NAMES;
+  protected override readonly supportsSteer = true;
   private windowTokens?: number;
   private model?: string;
   private currentMode?: AntigravityModeId;

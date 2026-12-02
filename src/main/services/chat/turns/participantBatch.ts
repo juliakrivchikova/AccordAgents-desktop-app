@@ -51,7 +51,7 @@ export class ParticipantBatch {
     // a Claude Code member gets them in that order even when they overlap.
     const writeGates = new Map(participants
       .filter((participant) => participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "") === "shared")
-      .map((participant) => [participant.id, this.chat.promptContext.openClaudeWriteGate(conversation.id, participant.id)] as const));
+      .map((participant) => [participant.id, this.chat.promptContext.openMessageWriteGate(conversation.id, participant.id)] as const));
     // Each member cannot be removed from here until its turn is registered
     // below (chatRunMeta), before that turn's first await.
     const memberClaims = new Map<string, () => void>();

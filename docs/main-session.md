@@ -165,10 +165,18 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   her answer", decided without her on 2026-11-27). The card says it was
   declined by the main session for its request. Only a request the
   main session wrote delivers now (the server vouches for who wrote it). A member whose CLI
-  cannot take a message in the middle of a turn (Antigravity runs a process
-  per turn) has its running turn cut as Send now cuts it (it keeps what it
-  wrote, its run settles, a request it answered ends interrupted) and goes on
-  with the request at once in the same session (`next`). A turn whose prompt
+  cannot take a message in the middle of a turn (Grok, Antigravity on a Gemini
+  API key, which runs a process per turn) has its running turn cut as Send now cuts it (it keeps what it
+  wrote and its run settles) and goes on with the request at once in the same
+  session (`next`). Either way nothing is stopped for the User or for a
+  request the earlier turn answered, as in the CLI, where a message typed
+  mid-turn stops nothing (the User, 2026-12-02): the reply of a message
+  delivered now names the runs it went on from
+  (`ChatMessageMetadata.continuesRunIds`), a request whose reply ended as a
+  turn that goes on waits for the reply that ends that turn and is answered
+  with it (`requests/joinedTurns.ts`), and the sessions view shows the
+  earlier part as done, not stopped. Only when nothing goes on from it does
+  the request end interrupted. A turn whose prompt
   has not reached its CLI yet (still preparing, or its CLI still starting) is
   cut as the prompt goes, never before (`RunCancel.cutForMessageTakenNow`,
   told by each CLI's runner through `onPromptSent`): an interrupt in the
@@ -636,7 +644,33 @@ chats made before; Settings no longer shows them.
       `--permission-prompt-tool`, deny rules stay hard stops), Accept edits
       ("Automatically accept all file edits"), Plan ("Create a plan before
       making changes"), Auto ("Claude handles permission decisions",
-      Claude's classifier). The member's process is the same in all four
+      Claude's classifier), Bypass permissions ("Accepts all permissions",
+      the Claude desktop app's words; `--permission-mode bypassPermissions`).
+      Choosing Bypass permissions first shows Claude Code's own warning
+      ("WARNING: Claude Code running in Bypass Permissions mode", its text,
+      "No" listed first, "Yes, I accept"; its "No, exit" quits the CLI, here
+      it goes back). Claude Code 2.1.329 takes `set_permission_mode
+      bypassPermissions` only in a process started in it (`error_code:
+      bypass_not_launched`), and a process started so lets Plan run without
+      asking ("plan-mode-bypass-notice"), so entering or leaving it starts the
+      member's next turn in a new process on the same session (`--resume`),
+      as the Claude desktop app starts its Code session anew. Entering it
+      while a reply runs: that reply goes on in the mode it runs, and the chat
+      says Bypass permissions starts with the next message. Leaving it
+      switches the live process at once and stops a reply it is writing (and
+      one it starts on its own later), since that process lets Plan run
+      without asking. A CLI-reported move into Bypass permissions is never
+      followed: only the User's menu sets it, or a main session in its
+      never-asking mode (any CLI) handing its mode to a member it makes: every
+      CLI's member then runs its own never-asking mode, one rule for all (the
+      User, 2026-12-02). Without the CLI's own mode
+      (classic controls) full-access still runs as Auto, as Codex's Full
+      Access does. A machine runs Bypass permissions (and agy's Skip
+      permissions) only when its program's hello lists the CLI in
+      `neverAskingModes`; elsewhere the option is withheld with "runs an
+      older program: Upgrade runtime" and a turn there is refused (on the
+      desktop and, through `machineNeverAsking`, on the User's server). The
+      member's process is the same in the other four
       (only `--permission-mode` differs), so its stored rules are Claude
       Code's own rules in every mode, as if they were in her own Claude
       settings: shell allow rules and provider-native allow rules in
@@ -748,10 +782,12 @@ chats made before; Settings no longer shows them.
     Stored choices keep working: a member saved
     with Claude Code's old Default is Manual (same mode), a phone sending
     the old id `default` gets Manual, and a Codex member saved in the old
-    Plan entry (Plan as a permission) is Read Only with Plan mode on. Codex's
-    Full Access is Codex's alone: a member on another CLI handed it (a Codex
-    main session's mode for a member it makes) runs Auto
-    (`chatAgentModeForKind`), and only the User chooses it: a mode a member
+    Plan entry (Plan as a permission) is Read Only with Plan mode on.
+    `full-access` is each CLI's never-asking mode (Codex's Full Access, Claude
+    Code's Bypass permissions, Antigravity's Skip permissions, Grok's
+    Always-approve): a member handed it (a main session in it, of any CLI,
+    for a member it makes) runs its own CLI's one (`chatAgentModeForKind`;
+    one rule for all, the User, 2026-12-02), and only the User chooses it: a mode a member
     or a machine names (a tool's input, a member it adds) is Auto at most
     (`chatAgentModeFromAgent`); her server adds a member in Full Access
     without a card only for a main session in it, which hands its mode to
@@ -1682,10 +1718,18 @@ the phone alike, and that the member's mode then follows the CLI.
   without asking whatever the main session's right (`participantForRun`
   finds her answer among the chat's approvals; the User, 2026-11-30: the card
   of a member the main session made came back after every answer, its
-  "allow" held to the main session's "ask"). The box goes with Compact only:
-  while it is ticked, Not now cannot be given, on the computer and the phone,
-  because a lasting "no" would have no control to undo it in the chat.
-  Members the User added or approved herself are not marked.
+  "allow" held to the main session's "ask"). The box goes with Not now too
+  (the User, 2026-12-02): Not now with it ticked sets the member's
+  `requestCompaction` to `deny` in this chat, so its later requests are
+  turned down without a card and its prompt no longer offers the tool, on
+  the computer, the phone and a machine alike (a lower right always passes
+  the server's check). On the main session's own card that `deny` also holds
+  every member it starts, as any lowering of the main session does, but for
+  one she let compact on its own card (the exception above): fewer
+  compaction cards is what she asked for, while her "allow" there never
+  widens theirs (decided 2026-12-02). The member's editor has no row for this
+  right yet, so neither answer can be undone in the chat. Members the User
+  added or approved herself are not marked.
 - Her server (`hubMachineScope.ts`) holds a machine to the same: a
   machine's own member keeps the mode and rights the server has for it,
   raised only by a permission the User granted it for the chat on its card

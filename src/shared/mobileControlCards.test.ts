@@ -284,12 +284,14 @@ test("a compaction card on the phone says what the desktop card says and answers
   assert.equal(unknown.keeps, undefined);
 
   const always = controlCardFromHubCard(hubCard({ cardId: "approval-compact", card: { approval }, state: "answered", answer: { approve: true, scope: "chat" } }));
-  assert.equal(always?.outcome, "Compact · Don't ask again in this chat. Waiting for it to be applied.");
+  assert.equal(always?.outcome, "Compact, don't ask again in this chat. Waiting for it to be applied.");
   assert.deepEqual([always?.meter, always?.chatScopeLabel, always?.options], [undefined, undefined, []]);
   const once = controlCardFromHubCard(hubCard({ cardId: "approval-compact", card: { approval }, state: "answered", answer: { approve: true, scope: "once" } }));
   assert.equal(once?.outcome, "Compact. Waiting for it to be applied.");
   const notNow = controlCardFromHubCard(hubCard({ cardId: "approval-compact", card: { approval }, state: "answered", answer: { approve: false } }));
   assert.equal(notNow?.outcome, "Not now. Waiting for it to be applied.");
+  const never = controlCardFromHubCard(hubCard({ cardId: "approval-compact", card: { approval }, state: "answered", answer: { approve: false, scope: "chat" } }));
+  assert.equal(never?.outcome, "Not now, don't ask again in this chat. Waiting for it to be applied.");
 });
 
 test("Claude Code's plan approval is the CLI's own card on the phone: its words, the plan, its rows, and the row she picked once answered", () => {

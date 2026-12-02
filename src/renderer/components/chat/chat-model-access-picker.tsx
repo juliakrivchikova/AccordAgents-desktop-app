@@ -7,7 +7,7 @@ import { mainSessionProviderKey, type MainSessionProviderOption } from "../../..
 import type { CloudRunSelection } from "../../../shared/cloudRunPreparation";
 import type { MachineRecord } from "../../../shared/machineLink";
 import type { AgentContextUsage, ChatParticipant, ProviderModel, ProviderModelCatalog, ProviderReasoningEffortOption } from "../../../shared/types";
-import { codexModesUnavailableReason, codexPlanModeOn, liveModeChangeReaches, selectedChatAccessOption } from "../../../shared/chatAccessModes";
+import { machineModesUnavailableReason, codexPlanModeOn, liveModeChangeReaches, selectedChatAccessOption } from "../../../shared/chatAccessModes";
 import { ChatProviderMark } from "./chat-member-mark";
 import { chipModelLabel, memberDefaultModelName, memberModelName, useMemberModelCatalog } from "./chat-member-model-name";
 import { latestAndOlderModels } from "./chat-model-groups";
@@ -88,7 +88,7 @@ export function ChatMemberComposerControls(props: {
   // Full Access and Plan mode on a machine whose program is from before them
   // (for Cloud run, the machine on the AWS instance it names).
   const modesMachineId = machineIdOf(value, machineList);
-  const modesReason = codexModesUnavailableReason({ kind: value.kind, homeMachineId: modesMachineId }, machineOf(machineList, modesMachineId));
+  const modesReason = machineModesUnavailableReason({ kind: value.kind, homeMachineId: modesMachineId }, machineOf(machineList, modesMachineId));
   // The mode while its turn runs: where its CLI takes one then (Shift+Tab in
   // Claude Code), on this computer or a machine whose program sets it in the
   // live process; anywhere else it waits for the turn to end.

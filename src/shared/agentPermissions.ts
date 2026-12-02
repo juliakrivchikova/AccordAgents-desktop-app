@@ -69,14 +69,23 @@ export function normalizeChatAgentMode(value: unknown): ChatAgentMode {
   return value === "plan" || value === "auto" || value === "default" || value === "full-access" ? value : DEFAULT_CHAT_AGENT_MODE;
 }
 
-/** The mode a member really runs in on its CLI: Codex's Full Access, Grok's
- *  Always-approve and Antigravity's `--dangerously-skip-permissions` (the
- *  same never-asking mode) are theirs; a member on Claude Code asked for it
- *  (a Codex main session's mode handed to a member it makes) runs Auto, the
- *  broadest mode its menu offers. */
+/** The mode a member really runs in on its CLI. Every chat CLI has the
+ *  never-asking mode (Codex's Full Access, Claude Code's Bypass permissions,
+ *  Grok's Always-approve, Antigravity's Skip permissions); a kind not known
+ *  here runs Auto for it. */
 export function chatAgentModeForKind(kind: ChatProviderKind | undefined, mode: ChatAgentMode | undefined): ChatAgentMode {
   const normalized = normalizeChatAgentMode(mode);
-  return normalized === "full-access" && kind !== "codex-cli" && kind !== "grok-cli" && kind !== "gemini-cli" ? "auto" : normalized;
+  const neverAsks = kind === "codex-cli" || kind === "claude-code" || kind === "grok-cli" || kind === "gemini-cli";
+  return normalized === "full-access" && !neverAsks ? "auto" : normalized;
+}
+
+/** The mode a member runs in with its rights: Claude Code's Bypass
+ *  permissions only in its CLI's own mode (the User's menu, after Claude
+ *  Code's warning); with the classic controls it runs Auto, as Codex's Full
+ *  Access runs as Approve for me there. */
+export function chatAgentModeAsRun(kind: ChatProviderKind | undefined, mode: ChatAgentMode | undefined, permissions: ChatAgentPermissions | undefined): ChatAgentMode {
+  const normalized = chatAgentModeForKind(kind, mode);
+  return normalized === "full-access" && kind === "claude-code" && normalizeChatAgentPermissions(permissions).cliApprovals !== true ? "auto" : normalized;
 }
 
 /** A mode a member or a machine names (a tool's input, a member it adds or
@@ -357,8 +366,8 @@ export function clampChatAgentAccess(
   requested: { agentMode?: ChatAgentMode; permissions: ChatAgentPermissions },
   ceiling: { agentMode?: ChatAgentMode; permissions: ChatAgentPermissions }
 ): { agentMode: ChatAgentMode; permissions: ChatAgentPermissions } {
-  // Full Access (Grok's Always-approve, agy's Skip permissions) only under
-  // a Full Access ceiling; on Claude Code, Auto (never above it).
+  // Full Access (Claude's Bypass permissions, Grok's Always-approve, agy's
+  // Skip permissions) only under a Full Access ceiling.
   const agentMode = chatAgentModeForKind(kind, clampChatAgentMode(requested.agentMode, ceiling.agentMode));
   const permissions = clampChatAgentPermissions(requested.permissions, ceiling.permissions);
   if (kind !== "gemini-cli") {

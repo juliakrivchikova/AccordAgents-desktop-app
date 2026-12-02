@@ -204,8 +204,8 @@ export class ChatService {
   /** Desktop side: whether a machine runs Codex's Full Access and Plan mode
    *  (its last hello), for the phone's New chat offer and before a turn is
    *  asked of it (machineCliModesRefusal). */
-  setMachineCliModesSupport(lookup: ((machineId: string) => CliModesMachineSupport) | undefined): void {
-    this.modules.machineSupport.setMachineCliModesSupport(lookup);
+  setMachineCliModesSupport(lookup: ((machineId: string) => CliModesMachineSupport) | undefined, neverAsking?: (machineId: string) => readonly ChatProviderKind[] | undefined): void {
+    this.modules.machineSupport.setMachineCliModesSupport(lookup, neverAsking);
   }
 
   /** Desktop side: see beforeRemoteTurn and machineProjectReady. */

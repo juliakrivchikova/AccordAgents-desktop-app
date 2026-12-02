@@ -1,5 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import { claudePermissionMode } from "../claude/launch";
 import { normalizedExtraReadableDirs } from "../runs/runEnvironment";
 import type { CliAgentRunOptions, CliAgentWarmOptions } from "../types";
 
@@ -50,9 +51,24 @@ export function warmAgentKey(
     // process, as a changed model does.
     ...(options.claudeChrome ? { claudeChrome: true } : {}),
     ...(options.claudeSessionName ? { claudeSessionName: options.claudeSessionName } : {}),
+    // Claude Code takes Bypass permissions only in a process started in it
+    // (2.1.329: `bypass_not_launched`), and a process started so lets Plan
+    // run without asking: entering or leaving it starts the member's next
+    // turn in a new process on the same session, as the Claude desktop app
+    // starts its Code session anew for it.
+    ...(participant.kind === "claude-code" && claudePermissionMode(kind, options) === "bypassPermissions" ? { claudeBypass: true } : {}),
     codexConfigOverrides: participant.codexConfigOverrides ?? [],
     contextKey: options.warm?.contextKey ?? ""
   });
+}
+
+/** Whether a warm key is a Claude Code process started in Bypass permissions. */
+export function claudeBypassKey(key: string): boolean {
+  try {
+    return (JSON.parse(key) as { claudeBypass?: unknown }).claudeBypass === true;
+  } catch {
+    return false;
+  }
 }
 
 export function warmAgentScopeKey(warm: CliAgentWarmOptions): string {

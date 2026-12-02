@@ -1,7 +1,7 @@
 import { normalizeChatRoleManagementPermission, normalizeOptionalChatParticipantRequestPermission } from "../../shared/agentPermissions";
 import type { HubMemberRules } from "../../shared/hubProtocol";
 import { accordFromAnySessionOn } from "../../shared/newChatDefaults";
-import type { ChatParticipantConfig, ChatRoleConfig } from "../../shared/types";
+import type { ChatParticipantConfig, ChatProviderKind, ChatRoleConfig } from "../../shared/types";
 import type { HubClient } from "./hubClient";
 
 /**
@@ -16,7 +16,10 @@ export function memberRulesFrom(
   settings: { chatRoleConfigs: ChatRoleConfig[]; chatParticipantConfigs: ChatParticipantConfig[]; newChatDefaults?: unknown },
   /** Each machine's program, by its last hello: whether it runs the CLIs'
    *  own modes (MachineLinkService.cliModesByMachine). */
-  machineCliModes?: Record<string, boolean>
+  machineCliModes?: Record<string, boolean>,
+  /** Each machine's program, by its last hello: the CLIs whose never-asking
+   *  mode it runs (MachineLinkService.neverAskingByMachine). */
+  machineNeverAsking?: Record<string, ChatProviderKind[]>
 ): HubMemberRules {
   const roles: HubMemberRules["roles"] = {};
   for (const role of settings.chatRoleConfigs) {
@@ -41,6 +44,7 @@ export function memberRulesFrom(
   return {
     version: 1, roles, presets,
     ...(machineCliModes && Object.keys(machineCliModes).length > 0 ? { machineCliModes } : {}),
+    ...(machineNeverAsking && Object.keys(machineNeverAsking).length > 0 ? { machineNeverAsking } : {}),
     // Her switch, for the server's check of a member's Accord launch.
     ...(accordFromAnySessionOn(settings.newChatDefaults) ? { accordFromAnySession: true as const } : {})
   };

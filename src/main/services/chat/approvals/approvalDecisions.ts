@@ -126,15 +126,22 @@ export class ApprovalDecisions {
       if (approval.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL && isScriptChangeRequest(approval.request)) {
         await this.chat.scheduledTasks.scriptHost?.rejectPending(approval.request);
       }
+      // Not now with "Don't ask again in this chat": this member's later
+      // compaction requests here are turned down without a card, as
+      // Compact with the box lets them through (the User, 2026-12-02).
+      const neverCompact = request.scope === "chat" &&
+        approval.toolName === APP_CHAT_REQUEST_COMPACTION_TOOL && isSelfCompactionRequest(approval.request);
       const deniedApproval: ChatAppToolApproval = {
         ...approval,
         status: "denied",
+        ...(neverCompact ? { approvalScope: "chat" as const } : {}),
         updatedAt: now
       };
       await this.chat.store.saveChatChange(conversation, () => {
         if (approval.toolName === APP_CHAT_REQUEST_PARTICIPANTS_TOOL && isParticipantRequestApprovalRequest(approval.request)) {
           applyParticipantRequestApprovalDecision(conversation, approval, "denied", request.scope);
         }
+        if (neverCompact) setParticipantCompactionPermission(conversation, approval.requesterParticipantId, "deny");
         upsertAppToolApproval(conversation, deniedApproval);
         if (approval.toolName === APP_PARTICIPANTS_REQUEST_CHANGE_TOOL && isParticipantRemovalRequest(approval.request)) {
           // The asking member reads this in the chat: nothing was removed.

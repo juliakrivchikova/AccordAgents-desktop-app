@@ -93,7 +93,8 @@ export interface CliAgentRunOptions {
   nativeGoal?: NativeGoalRun;
   onProviderActivity?: () => void;
   onCodexServerRequest?: CliAgentCodexServerRequestCallback;
-  /** Codex only: a request delivered now goes into the member's running turn
+  /** Codex (`turn/steer`) and Antigravity ACP (a second `session/prompt`): a
+   *  request delivered now or User Send now goes into the member's running turn
    *  (WarmAgentEntry.steer); told whether it did, before the reply ends. */
   steerIntoRunningTurn?: (outcome: "steered" | "not-steered" | "after-turn") => void;
   /** This run's prompt went to the CLI (written to its process, taken as a
@@ -323,8 +324,24 @@ export interface WarmAgentEntry {
     onSessionId?: CliAgentSessionIdCallback,
     timeoutMs?: number,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
+    images?: CliAgentImageInput[],
+    onAccepted?: () => void
+  ) => Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined>;
+  /** Antigravity ACP: steers the running turn by sending a second
+   *  `session/prompt`. Resolves as soon as the CLI closes the running prompt
+   *  and hands over to the new one, returning `{ reply }` (non-thenable so
+   *  handover resolves immediately rather than waiting for the steered turn to
+   *  finish), `"after-turn"` while a permission card is open, or `undefined`
+   *  when no steerable turn runs or the CLI refused it. */
+  steerAcp?: (
+    prompt: string,
+    signal?: AbortSignal,
+    onOutput?: CliAgentOutputCallback,
+    onSessionId?: CliAgentSessionIdCallback,
+    timeoutMs?: number,
+    onCodexServerRequest?: CliAgentCodexServerRequestCallback,
     images?: CliAgentImageInput[]
-  ) => Promise<Promise<ParticipantRunResult> | "after-turn" | undefined>;
+  ) => Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined>;
   /** Claude only: the context the live session holds now, as the CLI's own
    *  `/context` counts it (`get_context_usage`); after a `/compact`, the
    *  compacted figure. Undefined when the CLI does not answer it. */

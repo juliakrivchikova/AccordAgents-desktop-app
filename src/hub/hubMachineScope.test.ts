@@ -662,6 +662,12 @@ test("a compaction allowed for the chat on its card lets the machine raise its m
     scoped = scopeMachineConversationUpdate(chatWith([deskR, asks]), { metadata: { participants: [deskR, raised] } }, "machine-1", { rules, approvals: [answer] });
     assert.equal(compactionRight(scoped), "ask");
   }
+  // Not now with the box (the User, 2026-12-02): its machine lowers the
+  // member to "deny", which no answer has to allow.
+  const never = { ...asks, permissions: { ...asks.permissions, requestCompaction: "deny" } };
+  scoped = scopeMachineConversationUpdate(chatWith([deskR, asks]), { metadata: { participants: [deskR, never] } }, "machine-1", { rules });
+  assert.equal(compactionRight(scoped), "deny");
+  assert.deepEqual(scoped.refused, []);
   // It grants compacting, nothing else the write asks for.
   scoped = scopeMachineConversationUpdate(chatWith([deskR, asks]), { metadata: { participants: [deskR, { ...raised, permissions: { ...raised.permissions, webAccess: true } }] } }, "machine-1",
     { rules, approvals: [always] });
