@@ -46,10 +46,15 @@ machines and members reach them through it; nothing keeps a copy.
   or names); the server moves its tasks in the same write, with a history
   line "Type: Feature (type Bug removed)" on each (`typeMoves`). Without one
   it refuses, saying how many tasks have the type, for an agent and the User
-  alike; with no type left to move them to it refuses too. The board read
-  gives `typeUse` (tasks per type id). In Board settings Remove on a used type
-  asks in its row which saved type its tasks move to; a type without tasks
-  just goes. A removed priority is still cleared on its tasks.
+  alike; with no type left to move them to it refuses too. A board read with
+  `typeUse: true` (Board settings, `app_tasks_board`) gives `typeUse`, tasks
+  per type id; a delegation's type check does not count. In Board settings
+  Remove on a used type asks in its row which saved type its tasks move to;
+  a type without tasks just goes. Save reads the counts again: a type that
+  got tasks since comes back to the list, to be removed with a replacement.
+  A server not updated yet (no `typeUse`) would clear the type, so the dialog
+  removes no saved type until it updates. A removed priority is still
+  cleared on its tasks.
 - **A task nobody can work on leaves the work column** (the User,
   2026-12-02). When its assignee is removed from its chat, or the chat is
   archived, a task in the board's work column (the first open one, In

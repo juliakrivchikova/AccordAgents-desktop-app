@@ -341,6 +341,8 @@ test("the board is the project's: columns, types, priorities and fields change b
   // Every task keeps a type (the User, 2026-12-02): a type tasks have goes only with a type to move them to.
   const unplaced = refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change }), "invalid_request");
   assert.match(unplaced.message, /^Type "Analysis" is used by 1 task\. Name the type they move to in typeReplacements, e\.g\. \{"Analysis": "Bug"\}\. Types after this change: Bug, Feature\.$/);
+  // A member on a machine (a cloud member) is refused the same, by the same server.
+  assert.equal(refused(await tool("machine", CHAT_A, drew, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change }), "invalid_request").message, unplaced.message);
   assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { types: [] } }), "invalid_request").message,
     /^Type "Analysis" is used by 1 task, and every task keeps a type: keep a type for them to move to\.$/);
   assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { ...change, typeReplacements: { Analysis: "Spike" } } }), "invalid_request").message,
