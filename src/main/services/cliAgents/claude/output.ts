@@ -7,12 +7,13 @@ import {
   claudeAssistantMessageUuid, claudeWarmTextBlockStarted, emitClaudeToolRows, isClaudeWarmResult, noteClaudeToolContext
 } from "./replies";
 import type { ClaudeOneShotStreamState, ClaudePermissionDenialDiagnostic } from "./types";
-import { textWithAgentMessageBoundary } from "../codex/appServerText";
 import { findModelId } from "../models/modelLists";
-import { emitLiveOutput, failedCompact, reportSessionId, truncateText } from "../runs/outputText";
+import { failedCompact, reportSessionId, truncateText } from "../runs/outputText";
 import { asRecord, findSessionId, stringField, uuidText } from "../runs/records";
 import type { ClaudePermissionDenialLayer, CliAgentCompactResult, CliAgentRunOptions, WarmAgentEntry } from "../types";
-import { extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText } from "./streamText";
+import {
+  appendClaudeTextDelta, applyClaudeNarration, extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText, noteClaudeAssistantText
+} from "./streamText";
 
 export async function compactClaudeThroughProcess(
   entry: WarmAgentEntry,
@@ -126,16 +127,13 @@ export function handleClaudeOneShotStreamLine(
   }
   const streamDelta = extractClaudeStreamEventTextDelta(event);
   if (streamDelta) {
-    if (state.nextTextBlockStartsBlock) {
-      state.streamedText = textWithAgentMessageBoundary(state.streamedText, streamDelta);
-      state.nextTextBlockStartsBlock = false;
-    }
-    state.streamedText += streamDelta;
-    emitLiveOutput(options.onOutput, "text", streamDelta, state.streamedText);
+    appendClaudeTextDelta(state, streamDelta, options.onOutput);
   }
+  // The model's words the CLI sends as narration (narration_block_indexes).
+  applyClaudeNarration(state, event, options.onOutput);
   const assistantText = extractClaudeWarmAssistantText(event);
   if (assistantText) {
-    state.messages.push(assistantText);
+    noteClaudeAssistantText(state, assistantText);
   }
   state.lastAssistantUuid = claudeAssistantMessageUuid(event) ?? state.lastAssistantUuid;
   if (isClaudeWarmResult(event)) {

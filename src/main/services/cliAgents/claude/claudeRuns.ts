@@ -24,7 +24,6 @@ import {
 } from "./permissionModes";
 import { notifyClaudeReplyStarted } from "./replies";
 import type { ClaudeOneShotStreamState } from "./types";
-import { finalTextFromMessageItems, trailingTextBlock } from "../codex/appServerText";
 import { SESSION_LOG_RETRIES } from "../constants";
 import { forkCopyNotMade, isForkSourceMissingError } from "../runs/forkSource";
 import { emitLiveOutput, errorText, failedCompact, isResumeMiss, reportSessionId, resumeOnlyMissError } from "../runs/outputText";
@@ -35,7 +34,7 @@ import {
 import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
 import { warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
 import type { CliModules } from "../modules";
-import { extractClaudeWarmResultText } from "./streamText";
+import { claudeFinalText, extractClaudeWarmResultText } from "./streamText";
 
 /** How long the CLI gets to answer `set_permission_mode` (Shift+Tab). */
 export const CLAUDE_PERMISSION_MODE_TIMEOUT_MS = 15_000;
@@ -329,11 +328,7 @@ export class ClaudeRuns {
       reportSessionId(options.onSessionId, sessionId);
       const content = (
         streamState
-          ? extractClaudeWarmResultText(streamState.resultEvent) ?? (
-              streamState.messages.length > 0
-                ? finalTextFromMessageItems(streamState.messages)
-                : trailingTextBlock(streamState.streamedText)
-            )
+          ? claudeFinalText(streamState, extractClaudeWarmResultText(streamState.resultEvent))
           : extractClaudeText(result.stdout)
       ).trim();
       if (!content && !options.allowEmptyContent) {
