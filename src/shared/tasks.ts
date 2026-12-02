@@ -82,19 +82,20 @@ export function lostColumnKind(before: Iterable<unknown>, after: Iterable<unknow
 type StoredColumn = { id?: unknown; name?: unknown; kind?: unknown } | null | undefined;
 
 /** Columns' kinds as stored before kinds were the contract ("open" for every
- *  column where work went on): the first open column, the work column then
- *  (the default In progress), is Working; On hold (by id, else by name)
- *  Paused; every other open one Other. A board that has a Working or Paused
- *  column already takes no second one. Undefined for a column with no kind
- *  it can have. */
+ *  column where work went on): the default In progress (by id, else by name)
+ *  is Working, else the first open column (the work column then); On hold
+ *  (by id, else by name) Paused; every other open one Other. A board that
+ *  has a Working or Paused column already takes no second one. Undefined for
+ *  a column with no kind it can have. */
 export function migratedColumnKinds(columns: ReadonlyArray<StoredColumn>): Array<TaskColumnKind | undefined> {
   const stored = columns.map((column) => column?.kind);
   const open = columns.map((column, index) => ({ column, index })).filter(({ index }) => stored[index] === "open");
-  const working = stored.includes("working") ? undefined : open[0]?.index;
-  const held = open.filter(({ index }) => index !== working);
   const name = (column: StoredColumn) => typeof column?.name === "string" ? column.name.trim().toLowerCase() : "";
-  const paused = stored.includes("paused") ? undefined
-    : (held.find(({ column }) => column?.id === TASK_ON_HOLD_COLUMN_ID) ?? held.find(({ column }) => name(column) === "on hold"))?.index;
+  const pick = (among: typeof open, id: string, label: string) =>
+    among.find(({ column }) => column?.id === id) ?? among.find(({ column }) => name(column) === label);
+  const working = stored.includes("working") ? undefined : (pick(open, "in-progress", "in progress") ?? open[0])?.index;
+  const held = open.filter(({ index }) => index !== working);
+  const paused = stored.includes("paused") ? undefined : pick(held, TASK_ON_HOLD_COLUMN_ID, "on hold")?.index;
   return stored.map((kind, index) => {
     if (TASK_COLUMN_KINDS.includes(kind as TaskColumnKind)) return kind as TaskColumnKind;
     if (kind !== "open") return undefined;

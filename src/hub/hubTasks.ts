@@ -633,7 +633,7 @@ export class HubTasks {
       for (const row of rows) {
         const task = touch(row);
         task.history.push({ at, by: actor.by, text: `Moved to ${target.name} (column ${removed.name} removed)` });
-        task.sets.push(`column_id = ${quote(target.id)}, column_at = ${quote(at)}, column_note = null`);
+        task.sets.push(`column_id = ${quote(target.id)}, column_at = ${quote(at)}, column_note = null, column_note_at = null`);
         task.noted = true;
       }
     }
@@ -675,9 +675,11 @@ export class HubTasks {
 
   /** Plan and live state the computer sees in its chats: last write wins,
    *  never a new version (an edit made meanwhile is never refused for it).
-   *  A turn of its assignee on it that began after the app wrote why it
-   *  stands where it is clears that note: it no longer says how it is (a
-   *  turn's state from before it, sent late, does not). */
+   *  A turn of its assignee on it after the app wrote why it stands where it
+   *  is clears that note: it no longer says how it is. Such a turn is a
+   *  running state after one that was not (the computer saw the turn end),
+   *  or one begun after the note; a turn's state from before it, sent late,
+   *  is neither. */
   private async sync(entries: unknown): Promise<TaskResult<{ updated: number }>> {
     if (!Array.isArray(entries) || entries.length > TASK_SYNC_MAX) return invalid(`A sync gives at most ${TASK_SYNC_MAX} tasks.`);
     const ids = entries.map((entry) => (entry as { taskId?: unknown } | null)?.taskId).filter((id): id is string => typeof id === "string" && TASK_ID.test(id));
@@ -692,7 +694,8 @@ export class HubTasks {
       const plan = raw.plan === undefined ? row.planJson : raw.plan === null ? null : JSON.stringify(checkedPlan(raw.plan) ?? []);
       const liveValue = raw.live === undefined ? undefined : raw.live === null ? null : checkedLive(raw.live);
       const live = liveValue === undefined ? row.liveJson : liveValue === null ? null : JSON.stringify(liveValue);
-      const noteOver = Boolean(row.columnNote) && liveValue?.state === "running" && Date.parse(liveValue.since) > Date.parse(row.noteAt ?? "");
+      const noteOver = Boolean(row.columnNote) && liveValue?.state === "running" &&
+        (liveState(row.liveJson) !== "running" || Date.parse(liveValue.since) > (Date.parse(row.noteAt ?? "") || 0));
       if (plan === row.planJson && live === row.liveJson && !noteOver) continue;
       statements.push(`${TASK_BUMP_SQL} update hub_tasks set plan_json = ${nullable(plan)}, live_json = ${nullable(live)},${noteOver ? " column_note = null, column_note_at = null," : ""}
         change_seq = ${TASK_SEQ_SQL} where id = ${quote(row.id)};`);
@@ -821,6 +824,15 @@ function requestHash(request: object): string {
     .map((field) => [field, fields[field] ?? null]);
   asked.push(["boardFields", fields.action === "board-update" ? fields.fields ?? null : null]);
   return createHash("sha256").update(JSON.stringify(asked)).digest("hex").slice(0, 32);
+}
+
+/** The state of a stored live state, if any. */
+function liveState(json: string | null): string | undefined {
+  try {
+    return json ? (JSON.parse(json) as { state?: string }).state : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function nullable(value: string | null | undefined): string {

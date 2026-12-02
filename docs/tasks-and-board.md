@@ -71,10 +71,10 @@ machines and members reach them through it; nothing keeps a copy.
   removing the only Done column would put its tasks back among the open
   ones; @main, 2026-12-02; a board stored without one is taken as it is).
   A board stored before kinds were the contract ("open" for every column
-  where work went on) reads its first open column, the work column then (In
-  progress by default), as Working, On hold (by id, else by name) as
-  Paused, every other one as Other (`migratedColumnKinds`, on every read; a
-  change sent with "open" is taken the same way). The tools
+  where work went on) reads In progress (by id, else by name; else its
+  first open column, the work column then) as Working, On hold (by id, else
+  by name) as Paused, every other one as Other (`migratedColumnKinds`, on
+  every read; a change sent with "open" is taken the same way). The tools
   and the assignee's task note give each column's kind. The project's own
   rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come
   first in the task note and the tool descriptions: a task an agent parks

@@ -442,21 +442,27 @@ test("column kinds: a board stored with \"open\" columns reads In progress as Wo
   conversation.messages.push(request);
   await save(desktopChat, conversation);
   await new Promise((resolve) => setTimeout(resolve, 600));
+  // The computer says its turn runs on it.
+  const syncLive = (state: "running" | "idle", since: number | string) =>
+    desktopLink.tasks({ action: "sync", entries: [{ taskId, live: { state, since: new Date(since).toISOString() } }] });
+  ok(await syncLive("running", "2026-12-02T09:00:00.000Z"));
   const batch = request.metadata!.participantRequest!;
   request.metadata = { ...request.metadata, participantRequest: { ...batch, status: "interrupted", items: batch.items.map((item) => ({ ...item, status: "interrupted", error: "Stopped by User." })) } };
   await save(desktopChat, conversation);
   const stayed = await until(() => desktopLink.tasks({ action: "read", taskId }).then((result) => ok<TaskRecord>(result)), (task) => task.columnNote === "Stopped by you");
   assert.equal(stayed.column, "in-progress", "no Paused column: it stays");
   assert.equal(stayed.history.at(-1)?.text, "Stopped by you: stays in Doing (the board has no Paused column)");
-  // Its member works on it again: a turn begun after the note clears it; one
-  // from before the Stop, its state sent late, does not.
+  // Its member works on it again: a running state after one that was not
+  // (the computer saw the turn end), or one begun after the note, clears it;
+  // the stopped turn's state, sent late, does not.
   const noteAt = Date.parse(stayed.history.at(-1)!.at);
-  const synced = async (since: number) => {
-    ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId, live: { state: "running", since: new Date(since).toISOString() } }] }));
+  const synced = async (state: "running" | "idle", since: number) => {
+    ok(await syncLive(state, since));
     return ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId })).columnNote;
   };
-  assert.equal(await synced(noteAt - 60_000), "Stopped by you", "a turn from before the Stop");
-  assert.equal(await synced(noteAt + 60_000), undefined, "its next turn");
+  assert.equal(await synced("running", noteAt - 60_000), "Stopped by you", "the stopped turn's state, sent late");
+  assert.equal(await synced("idle", noteAt - 30_000), "Stopped by you", "its turn ended, on a clock behind the server's");
+  assert.equal(await synced("running", noteAt - 20_000), undefined, "its next turn, on that clock");
   // A task the member parked in the project's own column (Other) is never moved by the app.
   ok(await tool("desktop", CHAT_C, taylor, APP_TASKS_UPDATE_TOOL, { taskId, column: "Auto review" }));
   const parked = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
