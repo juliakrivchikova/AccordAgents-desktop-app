@@ -320,6 +320,12 @@ export class HubTasks {
     return this.read(actor, row.id);
   }
 
+  /** A task as the task view shows it: with its followers and newest
+   *  comments, so an answer that replaces the shown record keeps them. */
+  private async full(row: Parameters<typeof recordOfTask>[0], board: TaskBoard): Promise<TaskRecord> {
+    return this.comments.withComments(recordOfTask(row, board));
+  }
+
   private async update(actor: Actor, request: Change): Promise<TaskResult<TaskRecord>> {
     if (typeof request.requestId !== "string" || !REQUEST_ID.test(request.requestId)) return invalid("A change carries a requestId of letters, digits and .:_- only.");
     const found = await this.visibleRow(actor, request.taskId);
@@ -328,7 +334,7 @@ export class HubTasks {
     const done = `${key}:${requestHash(request)}`;
     const board = await this.board(found.project);
     // The same change sent again (its answer was lost): it is done already.
-    if (found.lastRequest === done) return { ok: true, value: recordOfTask(found, board) };
+    if (found.lastRequest === done) return { ok: true, value: await this.full(found, board) };
     if (found.lastRequest?.startsWith(`${key}:`)) return invalid("This requestId was already used for another change; send a new one or none.");
     if (request.baseVersion !== undefined && !Number.isSafeInteger(request.baseVersion)) return invalid("baseVersion is the version the change is based on.");
     const rewrites = request.title !== undefined || request.notes !== undefined || request.links !== undefined;
@@ -336,7 +342,7 @@ export class HubTasks {
       return invalid("A change of the title, the notes or all links names the version it is based on (baseVersion): read the task first.");
     }
     if (request.baseVersion !== undefined && request.baseVersion !== Number(found.version)) {
-      return { ok: false, error: { code: "conflict", message: `The task changed since version ${request.baseVersion}; it is at version ${found.version} now. Read it again and redo the change on top of it.`, current: recordOfTask(found, board) } };
+      return { ok: false, error: { code: "conflict", message: `The task changed since version ${request.baseVersion}; it is at version ${found.version} now. Read it again and redo the change on top of it.`, current: await this.full(found, board) } };
     }
     const at = this.now().toISOString();
     const moved = await this.movedToChat(actor, found, request.chat);
@@ -346,7 +352,7 @@ export class HubTasks {
     const { row, history } = applied;
     if (moved.note) history.unshift({ at, by: actor.by, text: moved.note });
     if (typeof request.historyNote === "string" && request.historyNote.trim()) history.push({ at, by: actor.by, text: oneLine(request.historyNote, 300) });
-    if (!history.length) return { ok: true, value: recordOfTask(found, board) };
+    if (!history.length) return { ok: true, value: await this.full(found, board) };
     const columnMoved = row.columnId !== found.columnId;
     await this.run(`${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
       conversation_id = ${nullable(row.conversationId)},
@@ -359,7 +365,7 @@ export class HubTasks {
     const after = await this.row(found.id);
     if (!after) return { ok: false, error: { code: "not_found", message: "The task was deleted meanwhile." } };
     if (after.lastRequest !== done) {
-      return { ok: false, error: { code: "conflict", message: `The task changed meanwhile; it is at version ${after.version} now. Read it again and redo the change on top of it.`, current: recordOfTask(after, board) } };
+      return { ok: false, error: { code: "conflict", message: `The task changed meanwhile; it is at version ${after.version} now. Read it again and redo the change on top of it.`, current: await this.full(after, board) } };
     }
     this.log("hub.tasks.updated", { taskId: found.id, version: after.version, moved: columnMoved, deviceId: actor.deviceId, by: actor.kind });
     // Its followers hear of a move to a blocked or done column; a notice
@@ -367,7 +373,7 @@ export class HubTasks {
     if (columnMoved) {
       await this.comments.moved(after, actor).catch((error: unknown) => this.log("hub.tasks.move-tell-error", { taskId: found.id, message: error instanceof Error ? error.message : String(error) }));
     }
-    return { ok: true, value: recordOfTask(after, board) };
+    return { ok: true, value: await this.full(after, board) };
   }
 
   /** Takes every chat change the server applies (HubOps): one of a chat's

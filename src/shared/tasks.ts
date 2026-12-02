@@ -255,6 +255,9 @@ export interface TaskComment {
   deliveries: TaskDelivery[];
   /** Why it woke nobody at all (the chain or the hourly limit). */
   quiet?: string;
+  /** Only in the answer to a member that wrote it: whether it follows the
+   *  task now (not when the task has as many followers as it keeps). */
+  following?: boolean;
 }
 
 /** What the server writes into a member's chat when a task it works on or

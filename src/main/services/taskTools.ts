@@ -3,9 +3,9 @@ import {
   APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_SUBSCRIBE_TOOL,
   APP_TASKS_UPDATE_TOOL
 } from "../../shared/appMcpToolContracts";
-import type {
-  HubTasksRequest, TaskBoard, TaskBoardChange, TaskComment, TaskFieldsChange, TaskLink, TaskListValue, TaskRecord, TaskResult, TaskSubscriber,
-  TaskSummary
+import {
+  TASK_SUBSCRIBERS_MAX, type HubTasksRequest, type TaskBoard, type TaskBoardChange, type TaskComment, type TaskFieldsChange, type TaskLink,
+  type TaskListValue, type TaskRecord, type TaskResult, type TaskSubscriber, type TaskSummary
 } from "../../shared/tasks";
 
 /** The one way to tasks: the User's server (ServerChatLink.tasks). */
@@ -199,7 +199,9 @@ function toldLine(comment: TaskComment): string {
     notTold.length ? `Not told: ${notTold.join("; ")}.` : "",
     comment.quiet ?? "",
     !comment.deliveries.length && !comment.quiet ? "Nobody else works on or follows this task: the comment is kept under it for whoever reads it." : "",
-    "You follow this task now: answers under it reach you."
+    comment.following === false
+      ? `You do not follow this task: it has ${TASK_SUBSCRIBERS_MAX} followers, as many as it keeps, so answers under it do not reach you.`
+      : "You follow this task now: answers under it reach you."
   ];
   return parts.filter(Boolean).join(" ");
 }

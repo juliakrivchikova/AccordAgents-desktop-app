@@ -6,8 +6,9 @@ import path from "node:path";
 import test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import type { HubChatPage } from "../../shared/hubOps";
-import type {
-  TaskBoard, TaskChangesValue, TaskHeadValue, TaskListValue, TaskProjectsValue, TaskRecord, TaskResult, TasksUpdatedEvent
+import {
+  TASK_SUBSCRIBERS_MAX, type TaskBoard, type TaskChangesValue, type TaskHeadValue, type TaskListValue, type TaskProjectsValue, type TaskRecord,
+  type TaskResult, type TasksUpdatedEvent
 } from "../../shared/tasks";
 import type { ChatParticipant, Conversation } from "../../shared/types";
 import { HubOps } from "../../hub/hubOps";
@@ -492,7 +493,7 @@ async function notices(page: (conversationId: string) => Promise<HubChatPage>, c
 }
 
 test("a comment reaches the task's assignee and followers in their chats, on the computer and a machine alike, never its author; a retry tells nobody twice", async (t) => {
-  const { tool, desktopLink, page, hubStorage } = await setup(t);
+  const { tool, desktopLink, page, hubStorage, tasks } = await setup(t);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Release 1.12", type: "Feature", column: "In progress", assignee: "drew" }));
   // The main session of another chat of the project follows it.
   const followed = ok<{ following: boolean; subscribers: string[] }>(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: task.id, on: true }));
@@ -506,6 +507,7 @@ test("a comment reaches the task's assignee and followers in their chats, on the
   }));
   assert.equal(sent.comment.by, "@taylor (this chat)");
   assert.match(sent.told, /Told and woken in their chats: @drew \(Tasks and board\), @main \(Other chat, same project\)/);
+  assert.match(sent.told, /You follow this task now/);
 
   // The assignee on the cloud machine: a notice in its chat, by the server, and its turn asked of it.
   const drews = await until(() => notices(page, CHAT_A, drew.id), (found) => found.length === 1);
@@ -540,6 +542,14 @@ test("a comment reaches the task's assignee and followers in their chats, on the
   // Another project's member does not see it; a comment too long is refused.
   refused(await tool("desktop", CHAT_C, taylor, APP_TASKS_COMMENT_TOOL, { taskId: task.id, text: "hi" }), "not_found");
   refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_COMMENT_TOOL, { taskId: task.id, text: "x".repeat(4_001) }), "invalid_request");
+
+  // A task with as many followers as it keeps: the author is told it does not follow it.
+  const full = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Crowded", type: "Feature", column: "In progress" }));
+  const fillers = Array.from({ length: TASK_SUBSCRIBERS_MAX }, (_, index) =>
+    `insert into hub_task_subscriptions(task_id, conversation_id, participant_id, handle, at, by) values ('${full.id}', '${CHAT_A}', 'filler-${index}', 'f${index}', '', 'User');`).join(" ");
+  await (tasks as unknown as { run(sql: string): Promise<void> }).run(fillers);
+  const crowded = ok<{ told: string }>(await tool("desktop", CHAT_B, taylor, APP_TASKS_COMMENT_TOOL, { taskId: full.id, text: "Count me in", requestId: "c-full" }));
+  assert.match(crowded.told, new RegExp(`You do not follow this task: it has ${TASK_SUBSCRIBERS_MAX} followers`));
 });
 
 test("replies in a row wake three times, then nobody; the User's comment wakes everyone; a task wakes at most 20 members an hour", async (t) => {
@@ -585,6 +595,12 @@ test("a move to a blocked or done column is told to followers, not the mover; a 
   ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_A, participantId: drew.id } }));
   refused(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_C, participantId: taylor.id } }), "invalid_request");
 
+  // The User's own change answers with the task as her view shows it: its
+  // followers stay on screen.
+  const changed = ok<TaskRecord>(await desktopLink.tasks({ action: "update", taskId: task.id, requestId: "u-prio", priority: "Minor" }));
+  assert.deepEqual(changed.subscribers?.map((item) => item.handle).sort(), ["drew", "main"]);
+  assert.deepEqual(changed.comments, []);
+
   // Drew (the mover) is not told of its own move; main is.
   ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Done" }));
   const moved = await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 1);
@@ -608,6 +624,8 @@ test("a move to a blocked or done column is told to followers, not the mover; a 
     ["main", "not-delivered", "it is no longer in its chat"]
   ]);
   assert.deepEqual(ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).subscribers?.map((item) => item.handle), ["drew"]);
+  // Nobody is subscribed into an archived chat (the task view does not offer one).
+  refused(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_A, participantId: taylor.id } }), "invalid_request");
 });
 
 test("only the server writes a task's notice: one a device sends is taken off its message", () => {

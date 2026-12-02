@@ -134,6 +134,7 @@ export class TaskComments {
 
   /** A comment under a task, told to its assignee and followers. */
   async comment(actor: TaskCommentActor, task: TaskRow, request: Comment): Promise<TaskResult<TaskComment>> {
+    const started = Date.now();
     if (typeof request.requestId !== "string" || !REQUEST_ID.test(request.requestId)) return invalid("A comment carries a requestId of letters, digits and .:_- only.");
     if (typeof request.body !== "string" || !request.body.trim()) return invalid("A comment has text.");
     const body = request.body.trim();
@@ -146,7 +147,7 @@ export class TaskComments {
       where k.request_key = ${quote(key)};`))[0];
     if (earlier) {
       if (earlier.requestHash !== hash || earlier.taskId !== task.id) return invalid("This requestId was already used for another comment; send a new one or none.");
-      return { ok: true, value: commentOf(earlier) };
+      return { ok: true, value: { ...commentOf(earlier), ...(await this.authorFollows(task.id, actor)) } };
     }
     if (request.replyTo !== undefined) {
       const answered = await this.store.query<{ id: string }>(`select id from hub_task_comments where id = ${quote(request.replyTo)} and task_id = ${quote(task.id)};`);
@@ -192,19 +193,30 @@ export class TaskComments {
     await this.store.run(`update hub_task_comments set deliveries_json = ${quote(JSON.stringify(deliveries))}, quiet = ${quote(quiet ?? "")}
       where id = ${quote(id)};`);
     this.store.log("hub.tasks.commented", { taskId: task.id, by: actor.kind, chain, told: deliveries.filter((item) => item.outcome === "delivered").length,
-      notTold: deliveries.filter((item) => item.outcome !== "delivered").length, ...(quiet ? { quiet: true } : {}) });
+      notTold: deliveries.filter((item) => item.outcome !== "delivered").length, ...(quiet ? { quiet: true } : {}), ms: Date.now() - started });
     return {
       ok: true,
       value: {
         id, taskId: task.id, seq, at, by: actor.by, ...(actor.kind === "member" ? { chat: { id: actor.conversationId, ...(chatTitle ? { title: chatTitle } : {}) } } : {}),
-        body, ...(request.replyTo ? { replyTo: request.replyTo } : {}), chain, deliveries, ...(quiet ? { quiet } : {})
+        body, ...(request.replyTo ? { replyTo: request.replyTo } : {}), chain, deliveries, ...(quiet ? { quiet } : {}),
+        ...(await this.authorFollows(task.id, actor))
       }
     };
+  }
+
+  /** Whether a member that commented follows the task (it is subscribed
+   *  with its comment unless the task has as many followers as it keeps). */
+  private async authorFollows(taskId: string, actor: TaskCommentActor): Promise<{ following?: boolean }> {
+    if (actor.kind !== "member") return {};
+    const rows = await this.store.query<{ n: number }>(`select count(*) as n from hub_task_subscriptions where task_id = ${quote(taskId)}
+      and conversation_id = ${quote(actor.conversationId)} and participant_id = ${quote(actor.participantId)};`);
+    return { following: Number(rows[0]?.n ?? 0) > 0 };
   }
 
   /** A task moved to a blocked or done column: its followers are told, not
    *  whoever moved it. */
   async moved(task: TaskRow, mover: TaskCommentActor | { kind: "app" }): Promise<void> {
+    const started = Date.now();
     const board = await this.store.board(task.project);
     const column = board.columns.find((item) => item.id === task.columnId);
     if (!column || (column.kind !== "blocked" && column.kind !== "done")) return;
@@ -220,7 +232,7 @@ export class TaskComments {
       ...(moverChat && moverChat !== recipient.conversationId && moverTitle ? { byChatTitle: moverTitle } : {})
     }));
     this.store.log("hub.tasks.move-told", { taskId: task.id, column: column.kind, told: told.deliveries.filter((item) => item.outcome === "delivered").length,
-      notTold: told.deliveries.filter((item) => item.outcome !== "delivered").length, ...(told.quiet ? { quiet: true } : {}) });
+      notTold: told.deliveries.filter((item) => item.outcome !== "delivered").length, ...(told.quiet ? { quiet: true } : {}), ms: Date.now() - started });
   }
 
   /** Follow a task or stop: a member for itself, the User for any member
@@ -242,6 +254,7 @@ export class TaskComments {
         const chat = await this.chatOf(member.conversationId);
         if (!chat) return { ok: false, error: { code: "not_found", message: "The server has no such chat." } };
         if (chat.project !== task.project) return invalid("That chat is in another project than the task.");
+        if (chat.archived) return invalid("That chat is archived: its members are told nothing until it is restored.");
         const participant = chat.participants.find((item) => item?.id === member.participantId);
         if (!participant) return { ok: false, error: { code: "not_found", message: "This member is not in that chat." } };
         target = { conversationId: member.conversationId, participantId: participant.id, handle: normalizeHandle(participant.handle) };
@@ -394,9 +407,10 @@ export class TaskComments {
     return rows[0]?.title ?? undefined;
   }
 
-  private async chatOf(conversationId: string): Promise<{ project: string; participants: ChatParticipant[] } | undefined> {
-    const rows = await this.store.query<{ kind: string; repoPath: string | null; participantsJson: string | null }>(`select kind, repo_path as repoPath,
-      json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.participants') as participantsJson from conversations where id = ${quote(conversationId)};`);
+  private async chatOf(conversationId: string): Promise<{ project: string; participants: ChatParticipant[]; archived: boolean } | undefined> {
+    const rows = await this.store.query<{ kind: string; repoPath: string | null; participantsJson: string | null; archived: number | null }>(`select kind,
+      repo_path as repoPath, json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.participants') as participantsJson,
+      json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.archived') as archived from conversations where id = ${quote(conversationId)};`);
     const row = rows[0];
     if (!row || row.kind !== "chat") return undefined;
     let participants: ChatParticipant[] = [];
@@ -406,7 +420,7 @@ export class TaskComments {
     } catch {
       participants = [];
     }
-    return { project: (row.repoPath ?? "").trim(), participants };
+    return { project: (row.repoPath ?? "").trim(), participants, archived: Number(row.archived ?? 0) === 1 };
   }
 }
 

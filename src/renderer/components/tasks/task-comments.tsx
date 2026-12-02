@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowBendUpLeftIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { postTaskComment, setTaskSubscriber, useOlderComments, useProjectMembers
  *  hand and by asking an agent). */
 export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void }): JSX.Element => {
   const subscribers = props.task.subscribers ?? [];
-  const members = useProjectMembers(props.task.project);
+  const { members, reload: reloadMembers } = useProjectMembers(props.task.project);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const key = (member: Pick<TaskSubscriber, "conversationId" | "participantId">) => `${member.conversationId}\n${member.participantId}`;
@@ -29,6 +29,7 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
     setBusy(false);
     setError(refused);
     props.onChanged();
+    reloadMembers();
   };
   return (
     <div className="task-subscribers" data-testid="task-subscribers">
@@ -70,10 +71,11 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
  *  from. Under a comment, only what went wrong: who it did not reach, or
  *  why it woke nobody. */
 export const TaskComments = (props: { task: TaskRecord; onChanged: () => void }): JSX.Element => {
-  const latest = props.task.comments ?? [];
-  const { older, more, error: olderError, loadBefore } = useOlderComments(props.task.id);
-  const comments = [...older.filter((comment) => !latest.some((item) => item.id === comment.id)), ...latest];
-  const hasOlder = more ?? props.task.olderComments === true;
+  const { older, error: olderError, loadBefore } = useOlderComments(props.task.id);
+  const comments = shownComments(older, props.task.comments ?? []);
+  // A task's comments are numbered from 1 without gaps (none is deleted
+  // alone), so older ones exist while the first shown is not the first.
+  const hasOlder = (comments[0]?.seq ?? 1) > 1;
   const [replyTo, setReplyTo] = useState<TaskComment>();
   const now = Date.now();
   return (
@@ -98,6 +100,17 @@ export const TaskComments = (props: { task: TaskRecord; onChanged: () => void })
     </section>
   );
 };
+
+/** The newest comments a read of the task gave, after the older pages read
+ *  on request that join them without a gap: a comment made since moves the
+ *  newest ones on, and pages that no longer meet them wait until the gap is
+ *  read (Show older comments). */
+export function shownComments(older: readonly TaskComment[], latest: readonly TaskComment[]): TaskComment[] {
+  const bySeq = new Map(older.map((comment) => [comment.seq, comment]));
+  const joined: TaskComment[] = [];
+  for (let seq = (latest[0]?.seq ?? 1) - 1; bySeq.has(seq); seq -= 1) joined.unshift(bySeq.get(seq)!);
+  return [...joined, ...latest];
+}
 
 const TaskCommentItem = (props: { comment: TaskComment; answered?: TaskComment; now: number; onReply: () => void }): JSX.Element => {
   const { comment } = props;
@@ -134,14 +147,19 @@ const TaskCommentForm = (props: { taskId: string; replyTo?: TaskComment; onCance
   const [text, setText] = useState("");
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
+  // One id per draft: sent again after a lost answer, it is the same comment.
+  const draft = useRef<{ key: string; requestId: string }>();
   const send = async (event?: FormEvent): Promise<void> => {
     event?.preventDefault();
     if (!text.trim() || sending) return;
+    const key = `${props.taskId}\n${props.replyTo?.id ?? ""}\n${text}`;
+    if (draft.current?.key !== key) draft.current = { key, requestId: crypto.randomUUID() };
     setSending(true);
-    const refused = await postTaskComment(props.taskId, text, props.replyTo?.id);
+    const refused = await postTaskComment(props.taskId, text, draft.current.requestId, props.replyTo?.id);
     setSending(false);
     setError(refused);
     if (refused) return;
+    draft.current = undefined;
     setText("");
     props.onSent();
   };
