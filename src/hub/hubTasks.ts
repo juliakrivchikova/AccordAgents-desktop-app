@@ -532,16 +532,26 @@ export class HubTasks {
     return { ok: true, value: { deleted: true } };
   }
 
-  /** Tasks with an assignee not in a done column of their board. */
+  /** Tasks with an assignee not in a done column of their board. Done
+   *  columns are left out by the query itself: closed tasks keep their
+   *  assignee, and however many there are they never crowd open ones out. */
   private async openAssigned(): Promise<TaskResult<{ tasks: TaskSummary[] }>> {
-    const rows = await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where t.assignee_id is not null
-      order by t.updated_at desc limit ${TASK_LIST_MAX * 4};`);
-    const boards = await this.boards(rows.map((row) => row.project));
-    const open = rows.flatMap((row) => {
-      const board = boards.get(row.project) ?? defaultTaskBoard(row.project);
-      return board.columns.find((column) => column.id === row.columnId)?.kind === "done" ? [] : [summaryOfTask(row, board)];
+    const own = (await this.query<{ project: string }>("select project from hub_task_boards;")).map((row) => row.project);
+    const boards = await this.boards(own);
+    const doneOf = (board: TaskBoard) => board.columns.filter((column) => column.kind === "done").map((column) => quote(column.id));
+    const closed = [...boards].flatMap(([project, board]) => {
+      const done = doneOf(board);
+      return done.length ? [`(t.project = ${quote(project)} and t.column_id in (${done.join(", ")}))`] : [];
     });
-    return { ok: true, value: { tasks: open.slice(0, TASK_LIST_MAX) } };
+    // A project whose board was never changed has the default one.
+    const defaults = doneOf(defaultTaskBoard(""));
+    const onDefaults = own.length ? `t.project not in (${own.map(quote).join(", ")})` : "1";
+    const rows = await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where t.assignee_id is not null
+      ${closed.length ? `and not (${closed.join(" or ")})` : ""}
+      ${defaults.length ? `and not (${onDefaults} and t.column_id in (${defaults.join(", ")}))` : ""}
+      order by t.updated_at desc limit ${TASK_LIST_MAX};`);
+    const byProject = await this.boards(rows.map((row) => row.project));
+    return { ok: true, value: { tasks: rows.map((row) => summaryOfTask(row, byProject.get(row.project) ?? defaultTaskBoard(row.project))) } };
   }
 
   private async headSeq(): Promise<number> {

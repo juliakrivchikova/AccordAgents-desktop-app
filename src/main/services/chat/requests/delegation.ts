@@ -208,17 +208,21 @@ export class Delegation {
     if (delegationTurnId && liveTurnKey && this.liveTurnSegments.has(liveTurnKey) && !this.delegatingTurns.has(liveTurnKey)) {
       this.delegatingTurns.set(liveTurnKey, { conversationId: conversation.id, requestMessageId: added.requestMessage.id });
     }
+    // The task is on the board before its member starts: the member is told
+    // its id only when there is one (no server, or one that refused it,
+    // leaves the member a plain request).
+    const task = await this.chat.tasks.delegated({
+      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title: input.title ?? firstLine(input.task),
+      brief: input.task, ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
+      assignee: { participantId: added.child.id, handle: added.child.handle }, requestId: `delegate-${added.batch.id}`
+    });
+    if (typeof task.taskId !== "string") await this.withoutTask(conversation, added.requestMessage.id);
     // The member's turn runs as its own run, here or on its machine; its
     // answer comes back to the main session in a fresh turn, with the other
     // tasks of the same turn (autoResumeParticipantRequest).
     const requesterProgress = actor.runId ? this.chat.activeRuns.runProgressCallbacks.get(actor.runId) : undefined;
     const runner = this.chat.participantRequests.startParticipantRequestRunner(conversation.id, added.requestMessage.id, added.batch.depth, requesterProgress);
     this.chat.participantRequests.resumeRequesterWhenRunnerSettles(conversation.id, added.requestMessage.id, runner, requesterProgress);
-    const task = await this.chat.tasks.delegated({
-      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title: input.title ?? firstLine(input.task),
-      brief: input.task, ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
-      assignee: { participantId: added.child.id, handle: added.child.handle }, requestId: `delegate-${added.batch.id}`
-    });
     return {
       ok: true,
       participantId: added.child.id,
@@ -250,23 +254,39 @@ export class Delegation {
     }
     const taskId = input.taskId ?? randomUUID();
     const title = input.title ?? firstLine(input.task);
+    // The task is on the board before its member is asked: the member is
+    // told its id only when there is one.
+    const task = await this.chat.tasks.delegated({
+      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title, brief: input.task,
+      ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
+      assignee: { participantId: target.id, handle: target.handle }, requestId: `delegate-${randomUUID()}`
+    });
+    const made = typeof task.taskId === "string";
     let request: Record<string, unknown> = {};
     if (!self) {
       request = await this.chat.participantRequests.requestParticipantsFromTool(actor, {
         requests: [{ target: target.handle, prompt: input.task, ...(input.reason ? { reason: input.reason } : {}) }]
-      }, { title, taskId });
-      if (request.ok === false) return request;
+      }, { title, ...(made ? { taskId } : {}) });
+      if (request.ok === false) {
+        // Nobody was asked: a task made for it goes again.
+        if (made && !input.taskId) await this.chat.tasks.withdrawn(taskId);
+        return request;
+      }
     }
-    const task = await this.chat.tasks.delegated({
-      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title, brief: input.task,
-      ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
-      assignee: { participantId: target.id, handle: target.handle },
-      requestId: `delegate-${typeof request.requestId === "string" ? request.requestId : randomUUID()}`
-    });
     void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, self, taskId });
     return self
       ? { ok: true, assignee: "self", status: "yours", note: "Nothing was sent: you work on it. Keep its column, notes and links current with app_tasks_update.", ...task }
       : { ...request, assignee: `@${target.handle}`, ...task };
+  }
+
+  /** A delegation whose task did not get on the board: its request names none. */
+  private async withoutTask(conversation: Conversation, requestMessageId: string): Promise<void> {
+    await this.chat.store.withChatMutation(conversation, async () => {
+      const batch = conversation.messages.find((message) => message.id === requestMessageId)?.metadata?.participantRequest;
+      if (!batch?.items.some((item) => item.taskId)) return;
+      for (const item of batch.items) delete item.taskId;
+      await this.chat.store.saveConversation(conversation);
+    });
   }
 
   /**

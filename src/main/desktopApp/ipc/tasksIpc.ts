@@ -18,10 +18,18 @@ export function registerTasksIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("tasks:open-chat", (_event, target: unknown) => openTaskChat(desktopApp, target));
   ipcMain.handle("tasks:take-chat", () => takeTaskChat(desktopApp));
 
+  // A window that goes away stops watching: told once per window, however
+  // often it starts watching again.
+  const followed = new Set<number>();
   ipcMain.handle("tasks:watch", (event, watching: unknown) => {
     const contents = event.sender;
-    desktopApp.desktopTasks.watch(contents.id, watching === true);
-    // A window that goes away stops watching.
-    if (watching === true) contents.once("destroyed", () => desktopApp.desktopTasks.watch(contents.id, false));
+    const id = contents.id;
+    desktopApp.desktopTasks.watch(id, watching === true);
+    if (watching !== true || followed.has(id)) return;
+    followed.add(id);
+    contents.once("destroyed", () => {
+      followed.delete(id);
+      desktopApp.desktopTasks.watch(id, false);
+    });
   });
 }

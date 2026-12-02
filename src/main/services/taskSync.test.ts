@@ -90,3 +90,65 @@ test("a task closed while its assignee is still at it keeps its plan current unt
   await sync.settle();
   assert.equal(sent.length, count, "a closed task is not written again");
 });
+
+function recorder(open: () => TaskSummary[]) {
+  const sent: Array<Extract<HubTasksRequest, { action: "sync" }>> = [];
+  const access = {
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      if (request.action === "open-assigned") return { ok: true, value: { tasks: open() } as T };
+      sent.push(JSON.parse(JSON.stringify(request)) as Extract<HubTasksRequest, { action: "sync" }>);
+      return { ok: true, value: { updated: 1 } as T };
+    }
+  };
+  const sync = new TaskSync({ access: () => access, log: () => undefined, debounceMs: 5, now: () => new Date("2026-12-02T10:00:00.000Z") });
+  const entries = (taskId: string) => sent.flatMap((request) => request.entries).filter((entry) => entry.taskId === taskId);
+  return { sync, sent, entries };
+}
+
+const runningChat = (extra: unknown[] = []) => chat({ activeRunIds: ["run-1"] },
+  [...extra, { id: "m", role: "participant", participantId: "nora-id", status: "pending", content: "", createdAt: "", metadata: { runId: "run-1" } }]);
+
+test("a live state still waiting to go when the open tasks are read again goes all the same", async () => {
+  const { sync, entries } = recorder(() => [task({})]);
+  await sync.refresh();
+  sync.noteChat(runningChat());
+  // Something else changed on the server meanwhile: the open tasks are read again before the send.
+  await sync.refresh();
+  await sync.settle();
+  assert.equal(entries("task-0001").at(-1)?.live?.state, "running");
+});
+
+test("a member's new step goes to the board on its own, without waiting for the chat's next save", async () => {
+  const { sync, entries } = recorder(() => [task({})]);
+  await sync.refresh();
+  sync.noteChat(runningChat());
+  await sync.settle();
+  sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "nora-id", participantLabel: "@nora", state: "running", activity: "Running npm test" } });
+  await sync.settle();
+  assert.equal(entries("task-0001").at(-1)?.live?.step, "Running npm test");
+});
+
+test("a member's plan goes to the task it works on now: never to a task given it later, never over its other open task", async () => {
+  let open = [task({})];
+  const { sync, entries } = recorder(() => open);
+  const plan = (steps: string[]) => sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: {
+    participantId: "nora-id", participantLabel: "@nora", state: "running", plan: steps.map((text) => ({ text, status: "completed" as const })) } });
+  await sync.refresh();
+  plan(["A1", "A2"]);
+  sync.noteChat(chat());
+  await sync.settle();
+  assert.deepEqual(entries("task-0001").at(-1)?.plan?.map((step) => step.text), ["A1", "A2"]);
+  // Task A waits in review; Nora is given task B.
+  open = [task({}), task({ id: "task-0002", title: "B" })];
+  await sync.refresh();
+  sync.noteChat(chat());
+  await sync.settle();
+  assert.equal(entries("task-0002").some((entry) => entry.plan), false, "B does not get A's finished plan");
+  const request = { id: "q", role: "participant", participantId: "main-id", content: "", createdAt: "", metadata: { participantRequest: {
+    id: "b", items: [{ targetParticipantId: "nora-id", targetHandle: "nora", prompt: "B", taskId: "task-0002", status: "running" }] } } };
+  sync.noteChat(runningChat([request]));
+  plan(["A1", "A2", "B1"]);
+  await sync.settle();
+  assert.deepEqual(entries("task-0002").at(-1)?.plan?.map((step) => step.text), ["A1", "A2", "B1"]);
+  assert.deepEqual(entries("task-0001").filter((entry) => entry.plan).at(-1)?.plan?.map((step) => step.text), ["A1", "A2"], "A keeps its own plan");
+});

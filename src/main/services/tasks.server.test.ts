@@ -337,6 +337,25 @@ test("plan and live state are the computer's, never a new version; the changes a
   assert.deepEqual(gone.tasks, []);
 });
 
+test("the computer's open tasks are every open assigned one, however many closed tasks keep their assignee", async (t) => {
+  const { tool, desktopLink, tasks, clock } = await setup(t);
+  const open = ok<{ id: string }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { title: "Waits in review", column: "In review", assignee: "taylor" }));
+  clock.now = new Date("2026-12-02T10:00:00.000Z");
+  const closed = ok<{ id: string }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { title: "Done long ago", column: "Done", assignee: "taylor" }));
+  // Months of delegations: thousands of closed tasks, each changed after the open one.
+  await (tasks as unknown as { run(sql: string): Promise<void> }).run(`with recursive n(i) as (select 1 union all select i + 1 from n where i < 2100)
+    insert into hub_tasks(id, project, title, column_id, column_at, conversation_id, assignee_id, assignee_handle, version, created_at, updated_at, created_by, updated_by)
+    select 'closed-' || i, project, title, column_id, column_at, conversation_id, assignee_id, assignee_handle, 1, created_at, '2026-12-03T00:00:00.000Z', created_by, updated_by
+    from hub_tasks, n where id = '${closed.id}';`);
+  const openIds = async () => ok<{ tasks: Array<{ id: string }> }>(await desktopLink.tasks({ action: "open-assigned" })).tasks.map((task) => task.id);
+  assert.deepEqual(await openIds(), [open.id], "the board's defaults");
+  // The project's own board, with a second done column.
+  const board = ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL));
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { columns: [...board.columns, { name: "Shipped", kind: "done" }] } }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: closed.id, column: "Shipped" }));
+  assert.deepEqual(await openIds(), [open.id], "its own board");
+});
+
 test("the phone does not read tasks yet; an unknown action is said so", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-tasks-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

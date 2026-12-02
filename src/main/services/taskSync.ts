@@ -12,6 +12,9 @@ interface OpenTask {
   assigneeId: string;
   live?: TaskLive;
   plan?: string;
+  /** Its assignee's plans count from this one on: a plan it made before
+   *  the task was given to it belongs to its earlier work. */
+  planFrom: number;
   /** Closed while its assignee was at it: kept current until that turn ends. */
   closing?: boolean;
 }
@@ -28,7 +31,14 @@ function busy(live: TaskLive | undefined): boolean {
  */
 export class TaskSync {
   private readonly open = new Map<string, OpenTask>();
-  private readonly plans = new Map<string, TaskPlanStep[]>();
+  /** Each member's latest plan, numbered in the order they came. */
+  private readonly plans = new Map<string, { steps: TaskPlanStep[]; seq: number }>();
+  private planSeq = 0;
+  /** The open tasks were read once: a task seen later is a new one. */
+  private loaded = false;
+  /** The task a member works on now (its running request's), when known:
+   *  its plan goes there only, not to its other open tasks. */
+  private readonly working = new Map<string, string>();
   private readonly steps = new Map<string, string>();
   private readonly lives = new Map<string, TaskLive>();
   private loading?: Promise<void>;
@@ -71,13 +81,17 @@ export class TaskSync {
       if (!task.assignee) continue;
       seen.add(task.id);
       const known = this.open.get(task.id);
+      const same = known?.assigneeId === task.assignee.participantId ? known : undefined;
       this.open.set(task.id, {
         taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}), assigneeId: task.assignee.participantId,
-        // What the server has, unless this computer has a newer one waiting.
-        live: this.lives.get(task.id) ?? task.live ?? known?.live,
-        plan: known?.plan
+        // What the server has: a newer one waiting here stays in lives and
+        // goes with the next send.
+        live: task.live ?? same?.live,
+        plan: same?.plan,
+        planFrom: same ? same.planFrom : this.loaded ? this.planSeq : 0
       });
     }
+    this.loaded = true;
     for (const [id, task] of [...this.open]) {
       if (seen.has(id)) continue;
       // Closed while its assignee is still at it (it moved its own task to
@@ -95,13 +109,22 @@ export class TaskSync {
     if (!agent?.participantId) return;
     let changed = false;
     if (agent.plan) {
-      this.plans.set(agent.participantId, agent.plan);
+      this.planSeq += 1;
+      this.plans.set(agent.participantId, { steps: agent.plan, seq: this.planSeq });
       changed = true;
     }
     const step = agent.state === "running" ? agent.activity?.trim() : undefined;
     if (step && step !== this.steps.get(agent.participantId)) {
       this.steps.set(agent.participantId, step);
-      changed = [...this.open.values()].some((task) => task.assigneeId === agent.participantId && task.live?.state === "running") || changed;
+      // Its running tasks show the new step without waiting for the chat's
+      // next save.
+      for (const task of this.open.values()) {
+        if (task.assigneeId !== agent.participantId) continue;
+        const live = this.lives.get(task.taskId) ?? task.live;
+        if (live?.state !== "running" || live.step === step) continue;
+        this.lives.set(task.taskId, { ...live, step });
+        changed = true;
+      }
     }
     if (agent.state === "finished") this.steps.delete(agent.participantId);
     if (changed) this.schedule();
@@ -111,13 +134,20 @@ export class TaskSync {
   noteChat(conversation: Pick<Conversation, "id" | "metadata" | "messages">): void {
     const now = (this.options.now?.() ?? new Date()).toISOString();
     let changed = false;
+    const members = new Set<string>();
     for (const task of this.open.values()) {
       if (task.conversationId !== conversation.id) continue;
+      members.add(task.assigneeId);
       const before = this.lives.get(task.taskId) ?? task.live;
       const live = taskLiveFor(conversation, task.assigneeId, before, this.steps.get(task.assigneeId), now);
       if (sameTaskLive(before, live)) continue;
       this.lives.set(task.taskId, live);
       changed = true;
+    }
+    for (const member of members) {
+      const taskId = workingTaskOf(conversation, member);
+      if (taskId) this.working.set(member, taskId);
+      else this.working.delete(member);
     }
     if (changed) this.schedule();
   }
@@ -166,11 +196,14 @@ export class TaskSync {
     const entries: TaskSyncEntry[] = [];
     for (const task of this.open.values()) {
       const entry: TaskSyncEntry = { taskId: task.taskId };
-      const plan = this.plans.get(task.assigneeId);
-      const planKey = plan ? JSON.stringify(plan) : undefined;
-      if (plan && planKey !== task.plan) entry.plan = plan;
+      const noted = this.plans.get(task.assigneeId);
+      const working = this.working.get(task.assigneeId);
+      const plan = noted && noted.seq > task.planFrom && (!working || working === task.taskId) ? noted.steps : undefined;
+      if (plan && JSON.stringify(plan) !== task.plan) entry.plan = plan;
       const live = this.lives.get(task.taskId);
-      if (live && !sameTaskLive(live, task.live)) entry.live = live;
+      // One the server has already (read with the open tasks) needs no send.
+      if (live && sameTaskLive(live, task.live)) this.lives.delete(task.taskId);
+      else if (live) entry.live = live;
       if (entry.plan || entry.live) entries.push(entry);
     }
     if (!entries.length) return;
@@ -197,4 +230,15 @@ export class TaskSync {
       }
     }
   }
+}
+
+/** The task a member works on now: that of the latest request with a task
+ *  it was given, while it is still at it. */
+function workingTaskOf(conversation: Pick<Conversation, "messages">, participantId: string): string | undefined {
+  for (let index = conversation.messages.length - 1; index >= 0; index -= 1) {
+    const item = conversation.messages[index].metadata?.participantRequest?.items
+      .find((candidate) => candidate.targetParticipantId === participantId && candidate.taskId);
+    if (item) return item.status === "running" ? item.taskId : undefined;
+  }
+  return undefined;
 }

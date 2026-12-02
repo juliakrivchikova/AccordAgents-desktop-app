@@ -117,6 +117,40 @@ test("rework is the same task given again; a type the board lacks is dropped, no
   assert.match(String(offline.taskError), /not linked/);
 });
 
+test("the task is on the board before its member starts; a member is told a task only when there is one, and a task nobody was asked for goes again", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, storage, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const items = () => storage.current.messages.flatMap((message) => message.metadata?.participantRequest?.items ?? []);
+  const startedAtCreate: number[] = [];
+  const server = fakeServer((request) => {
+    if (request.action === "create") startedAtCreate.push(runs.filter((run) => run.participant.id === (request.assignee as { participantId?: string } | undefined)?.participantId).length);
+    return (request as { title?: string }).title === "Refused" ? "The server is down." : undefined;
+  });
+  service.tasks.setAccess(() => server.access);
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Review", task: "Review it.", assignee: "other" });
+  assert.equal(given.ok, true, JSON.stringify(given));
+  const fresh = await service.delegateTaskFromTool(mainActor(), { title: "Fresh", task: "Do it fresh." });
+  assert.equal(fresh.ok, true, JSON.stringify(fresh));
+  assert.deepEqual(startedAtCreate, [0, 0], "each task was made before its member's turn started");
+  await waitFor(() => runs.some((run) => run.participant.id === other.id));
+
+  // The server refused the task, or there is no server: the member gets a plain request.
+  const refused = await service.delegateTaskFromTool(mainActor(), { title: "Refused", task: "Do it anyway.", assignee: "other" });
+  assert.match(String(refused.taskError), /server is down/);
+  service.tasks.setAccess(() => undefined);
+  const unlinked = await service.delegateTaskFromTool(mainActor(), { title: "Unlinked", task: "Do it unlinked." });
+  assert.match(String(unlinked.taskError), /not linked/);
+  assert.deepEqual(items().map((item) => [item.title, Boolean(item.taskId)]), [["Review", true], ["Fresh", true], ["Refused", false], ["Unlinked", false]]);
+
+  // The member could not be asked: the task made for it goes again.
+  service.tasks.setAccess(() => server.access);
+  const tooDeep = await service.delegateTaskFromTool(mainActor(undefined, { participantRequestDepth: 99 }), { title: "Too deep", task: "Do it.", assignee: "other" });
+  assert.equal(tooDeep.ok, false, JSON.stringify(tooDeep));
+  const made = server.asked.find((request) => request.action === "create" && request.title === "Too deep") as Extract<HubTasksRequest, { action: "create" }>;
+  assert.deepEqual(server.asked.at(-1), { action: "delete", taskId: made.id });
+});
+
 test("someone else closing a task wakes the main session once; its own move, or a resume still due, does not", async () => {
   const main = mainSession();
   const other = member("other-id", "other");

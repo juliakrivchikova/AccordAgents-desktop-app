@@ -16,7 +16,7 @@ export interface DelegatedTask {
   conversationId: string;
   /** The main session, which gives the task. */
   mainId: string;
-  /** The task's id, named on its member request before the server answers. */
+  /** The task's id; its member request names it once the server has it. */
   taskId: string;
   /** Rework: the task exists already and is given again. */
   rework: boolean;
@@ -97,6 +97,23 @@ export class ChatTasks {
       task: { column: result.value.labels.column, ...(result.value.labels.type ? { type: result.value.labels.type } : {}), version: result.value.version },
       ...(note ? { taskNote: note } : {})
     };
+  }
+
+  /** A task made for a delegation that then asked nobody: it goes again
+   *  (only the computer may delete one; elsewhere it stays, and says so in
+   *  the log). */
+  async withdrawn(taskId: string): Promise<void> {
+    const result = await this.server()?.tasks({ action: "delete", taskId });
+    if (!result) return;
+    if (!result.ok) {
+      void this.deps.debugLogs.write("chat.tasks.withdraw-failed", { taskId, code: result.error.code });
+      return;
+    }
+    try {
+      this.onChanged?.();
+    } catch {
+      // An observer never changes the delegation's answer.
+    }
   }
 
   /** Tasks the User's server reports changed after a place (the computer
