@@ -282,6 +282,12 @@ export async function startMobileHub(options = {}) {
     async updateMessages(conversationId, messages) {
       return writeAsDesktop(conversationId, messages, "message.update");
     },
+    /** A task's notice (a comment under a task, its move) as the User's
+     *  server writes it into a member's chat, with the turn that wakes the
+     *  member (hub Operations.writeServerNotice). */
+    async writeServerNotice(conversationId, message, participantId) {
+      return composed.ops.writeServerNotice(conversationId, message, participantId);
+    },
     /** A member's message written by the member's own device (the owner, for
      *  a member that runs on it), as a reply is written. */
     async writeMessage(conversationId, message) {

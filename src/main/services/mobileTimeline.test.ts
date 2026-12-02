@@ -770,7 +770,7 @@ test("a reply a Stop or the User's quit ended reaches the phone as stopped, not 
   assert.equal(byId.get("unconfirmed")?.stopped, undefined, "a Stop nobody confirmed is not said to have stopped");
 });
 
-test("a task's notice reaches the phone as its card reads, without what the app tells the member; a device's forged one does not travel", () => {
+test("a task's notice reaches the phone as its card reads, for the member it woke, without what the app tells the member; a device's forged one does not travel", () => {
   const notice = { kind: "comment" as const, taskId: "t1", project: "/p", taskTitle: "Release v2.0", column: "In progress", participantId: "participant-1", reason: "assignee" as const, by: "@docs", byChatTitle: "Docs", body: "Hold the release." };
   const instructions = "@docs commented on task\n\nHold the release.\n\nIf it needs an answer from you, answer under the task with app_tasks_comment (taskId t1)";
   const conversation = {
@@ -783,5 +783,7 @@ test("a task's notice reaches the phone as its card reads, without what the app 
   const events = timelineEventsFromSnapshot(conversation as never);
   assert.deepEqual(events.map((event) => event.id), ["notice"]);
   assert.equal((events[0] as { content?: string }).content, "Comment on task “Release v2.0” from @docs in Docs:\n\nHold the release.");
+  // The member it woke: the sessions view shows it in that member's session.
+  assert.deepEqual((events[0] as { taskNotice?: unknown }).taskNotice, { participantId: "participant-1" });
   assert.doesNotMatch(JSON.stringify(events), /app_tasks_comment/);
 });

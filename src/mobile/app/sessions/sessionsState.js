@@ -190,6 +190,9 @@ function sessionsMessageOf(row) {
       // A finished compaction's line: in the compacted member's session
       // (shared sessionsViewLane), worded by its CLI.
       ...(role === "system" && row.compaction ? { compaction: { ...row.compaction, outcome: "completed" } } : {}),
+      // A task's notice: in the session of the member it woke, waiting there
+      // while that member's turn runs (shared sessionsViewLane, waitingMessages).
+      ...(role === "system" && row.taskNotice ? { taskNotice: { participantId: row.taskNotice.participantId } } : {}),
       ...(row.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
       // An urgent alert's card (the phone gets one only as the server wrote
       // it): on the main timeline whichever member raised it (shared
