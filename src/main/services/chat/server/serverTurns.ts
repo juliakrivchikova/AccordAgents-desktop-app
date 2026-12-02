@@ -1,5 +1,5 @@
 import { newOpId, serverSeqOf } from "../../chatServerOps";
-import { ARCHIVE_STOP, REQUEST_WITHDRAWN } from "../requests/requestAnswers";
+import { ARCHIVE_STOP, isRequestWithdrawal, REQUEST_WITHDRAWN } from "../requests/requestAnswers";
 import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
@@ -548,8 +548,8 @@ export class ServerTurns {
     } catch (error) {
       if (signal?.aborted) {
         // Stopped while waiting for the server: the turn never starts anywhere.
-        void endAbortedServerTurn(link, { conversationId: conversation.id, runId: serverRunId, messageId: triggerMessage.id, participantId: participant.id }, claimOpId)
-          .catch(() => undefined);
+        void endAbortedServerTurn(link, { conversationId: conversation.id, runId: serverRunId, messageId: triggerMessage.id, participantId: participant.id }, claimOpId,
+          isRequestWithdrawal(signal.reason)).catch(() => undefined);
       }
       this.serverRunOfLocal.delete(localRunId);
       this.localRunOfServer.delete(serverRunId);

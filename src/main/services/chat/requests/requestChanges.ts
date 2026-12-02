@@ -6,7 +6,7 @@ import { chatAppToolApprovals, isParticipantRequestApprovalRequest, upsertAppToo
 import { participantForMentionHandle } from "../choices/mentions";
 import { PARTICIPANT_REQUEST_WITHDRAWN, PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW } from "../constants";
 import { chatParticipants } from "../members/identity";
-import { REQUEST_WITHDRAWN, REQUEST_WITHDRAWN_FOR_NOW } from "./requestAnswers";
+import { isWithdrawnItem, REQUEST_WITHDRAWN, REQUEST_WITHDRAWN_FOR_NOW } from "./requestAnswers";
 import { isOpenParticipantRequestStatus, rollupParticipantRequestStatus, updateParticipantRequestBatch } from "./requestRecords";
 import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
@@ -45,21 +45,31 @@ export class RequestChanges {
   /** WITHDRAW_WAIT_MS; tests shorten it. */
   withdrawWaitMs = WITHDRAW_WAIT_MS;
   /** Runs of requests whose member's device was asked to withdraw them
-   *  (turn.withdraw), with why: one that ends without running ends
-   *  withdrawn (ParticipantRequests.runParticipantRequest). */
+   *  (turn.withdraw), with why. */
   private readonly withdrawals = new Map<string, string>();
+  /** Of them, those the server said ended withdrawn (outcome "withdrawn"):
+   *  only these end withdrawn (ParticipantRequests.runParticipantRequest); a
+   *  turn its device did not withdraw ends as it did. */
+  private readonly confirmed = new Set<string>();
   /** Items being changed now: a second change of one waits for nothing and
    *  never asks it again twice. */
   private readonly changing = new Set<string>();
 
-  /** Why a request's run that did not run ended, when its requester withdrew it. */
+  /** Why a request's run that did not run ended, when the server said its
+   *  requester's withdrawal ended it. */
   withdrawalOf(runId: string): string | undefined {
-    return this.withdrawals.get(runId);
+    return this.confirmed.has(runId) ? this.withdrawals.get(runId) ?? REQUEST_WITHDRAWN : undefined;
+  }
+
+  /** The server said this run's turn ended withdrawn (RemoteTurns). */
+  confirmWithdrawn(runId: string): void {
+    this.confirmed.add(runId);
   }
 
   /** The run ended. */
   forgetRun(runId: string): void {
     this.withdrawals.delete(runId);
+    this.confirmed.delete(runId);
   }
 
   async changeRequestFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -86,6 +96,9 @@ export class RequestChanges {
     const item = this.itemOf(members, batch, handle);
     if (typeof item === "string") return refused(item.startsWith("Request") ? "invalid_request" : "not_found", item);
     const target = `@${item.targetHandle}`;
+    if (change === "deliver_now" && item.status === "pending_approval") {
+      return refused("rejected", `${target}'s part of this request waits for the User's approval: asked again, it would wait for her again. Withdraw it, or wait for her answer.`);
+    }
     if (!isOpenParticipantRequestStatus(item.status) || item.status === "resuming_requester") {
       return refused("ended", `${target}'s part of this request has ended already (${item.status}): there is nothing to change. Its reply or error: app_chat_get_participant_request_status.`);
     }
@@ -123,15 +136,18 @@ export class RequestChanges {
       requests: [{ target: item.targetHandle, prompt: item.prompt, ...(item.reason ? { reason: item.reason } : {}), deliver: "now" }],
       resumeRequester: batch.resumeRequester
     });
+    const running = asked.ok === true && asked.status === "running";
     return {
       ok: asked.ok === true,
-      status: asked.ok === true ? "delivered_now" : "withdrawn",
+      status: running ? "delivered_now" : "withdrawn",
       requestId: batch.id,
       target,
       newRequest: asked,
-      note: asked.ok === true
+      note: running
         ? `The request waiting for ${target} was withdrawn and asked again, delivered now, as request ${String(asked.requestId)}: its reply comes back as that request's.`
-        : `The request waiting for ${target} was withdrawn, but asking it again failed: ${String(asked.error ?? "unknown error")}. Ask again with app_chat_request_participants.`
+        : asked.ok === true
+          ? `The request waiting for ${target} was withdrawn and asked again as request ${String(asked.requestId)}, which is ${String(asked.status)}${asked.approvalRequired ? " (it waits for the User's approval)" : ""}: it is not delivered yet.`
+          : `The request waiting for ${target} was withdrawn, but asking it again failed: ${String(asked.error ?? "unknown error")}. Ask again with app_chat_request_participants.`
     };
   }
 
@@ -245,7 +261,10 @@ export class RequestChanges {
     }
     // Nobody had taken it: the server ended it, and nobody ever takes it (its
     // run here ends withdrawn as it hears so).
-    if (answer.turn?.outcome === "withdrawn") return { status: "withdrawn" };
+    if (answer.turn?.outcome === "withdrawn") {
+      this.confirmWithdrawn(runId);
+      return { status: "withdrawn" };
+    }
     if (answer.turn && answer.turn.state !== "claimed") {
       // It ended meanwhile (answered, stopped): its run ends as it did.
       this.withdrawals.delete(runId);
@@ -253,11 +272,14 @@ export class RequestChanges {
     }
     // Its device took it: it withdraws it there if it still waits.
     if (await waitEnded()) {
+      // As its run recorded it: withdrawn only when the server said so.
+      await this.chat.store.waitForQueuedSave(conversation.id);
       const latest = await this.chat.store.requireChat(conversation.id);
       const now = latest.messages.find((message) => message.id === requestMessageId)?.metadata?.participantRequest?.items
         .find((candidate) => candidate.targetParticipantId === member.id);
-      // Its device had started on it: it went on and answered.
-      return now?.replyMessageId ? { status: "refused", result: started() } : { status: "withdrawn" };
+      if (now && isWithdrawnItem(now)) return { status: "withdrawn" };
+      // Its device had started on it: it went on and ended as it did.
+      return { status: "refused", result: refused("ended", `${target} had started on it: its turn went on and ended. Read it with app_chat_get_participant_request_status.`) };
     }
     return {
       status: "refused",

@@ -92,7 +92,7 @@ function currentSession(participant: ChatParticipant, sessionId: string, role: C
     participantBehaviorRules: [],
     roleLabel: role.label,
     roleInstructions: role.instructions,
-    runtimeConfigVersion: 30,
+    runtimeConfigVersion: 31,
     updatedAt: NOW,
     ...patch
   };
@@ -588,7 +588,7 @@ test("a Claude Code or Codex session that fell back to instructions in its messa
     const participant = member(`${kind}-id`, kind.split("-")[0]!, { kind });
     const stale = currentSession(participant, "s", GENERIC_ROLE, { roleRuntime: "prompt-fallback", runtimeConfigVersion: 23 });
     assert.equal(refreshExistingSessionForParticipant(stale, participant, undefined, 30).roleRuntime, expected, kind);
-    const current = { ...stale, runtimeConfigVersion: 30 };
+    const current = { ...stale, runtimeConfigVersion: 31 };
     assert.equal(refreshExistingSessionForParticipant(current, participant, undefined, 30).roleRuntime, "prompt-fallback", `${kind} at the current version`);
   }
 });

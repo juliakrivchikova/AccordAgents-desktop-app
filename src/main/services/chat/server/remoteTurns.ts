@@ -25,7 +25,7 @@ export class RemoteTurns {
   machineProjectReady?: (machineId: string, repoPath: string) => Promise<boolean>;
 
   constructor(
-    private readonly chat: Pick<ChatModules, "machineSupport" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store">,
+    private readonly chat: Pick<ChatModules, "machineSupport" | "requestChanges" | "serverLink" | "serverPlaceholders" | "serverTurns" | "store">,
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
 
@@ -270,6 +270,7 @@ export class RemoteTurns {
     // member's device: the placeholder goes; a stop is said once, a
     // withdrawal on its request.
     if ((turn.state === "stopped" && !turn.executorDeviceId) || turn.outcome === "withdrawn") {
+      if (turn.outcome === "withdrawn") this.chat.requestChanges.confirmWithdrawn(localRunId);
       await this.chat.store.withChatMutation(conversation, async () => {
         this.chat.serverPlaceholders.removeServerPlaceholders(conversation, (message) => message.metadata?.runId === bubble.metadata?.runId);
         this.chat.store.queueSnapshot(conversation);

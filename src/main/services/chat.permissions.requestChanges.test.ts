@@ -18,18 +18,25 @@ const permissions = (requestParticipants: "allow" | "ask") =>
   normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants });
 
 /** @admin is busy with the User's task; @asker asks it something. */
-function busyAdmin(options: { askerAsks?: "allow" | "ask"; mainSession?: boolean; holdAnswer?: boolean } = {}) {
+function busyAdmin(options: { askerAsks?: "allow" | "ask"; mainSession?: boolean; holdAnswer?: boolean; alsoAsk?: string } = {}) {
   const asker = chatParticipant({ id: "asker", handle: "asker", permissions: permissions(options.askerAsks ?? "allow") });
+  const helper = chatParticipant({ id: "helper", handle: "helper" });
   let releaseBusy!: () => void;
   const busy = new Promise<void>((resolve) => { releaseBusy = resolve; });
   const actors: Record<string, any> = {};
   let asked: any;
   const chat = selfCompactingChat({
-    others: [asker],
+    others: [asker, helper],
     turn: async ({ participantId, prompt, actor, service, call }) => {
       actors[participantId] = actor;
+      if (participantId === "helper") return "Helper answered.";
       if (participantId === "asker") {
-        if (call === 1) asked = await service.requestParticipantsFromTool(actor, { requests: [{ target: "admin", prompt: "Question from asker" }] });
+        if (call === 1) {
+          asked = await service.requestParticipantsFromTool(actor, { requests: [
+            { target: "admin", prompt: "Question from asker" },
+            ...(options.alsoAsk ? [{ target: options.alsoAsk, prompt: "Question for the helper" }] : [])
+          ] });
+        }
         return call === 1 ? "Asked admin." : "Resumed with the answer.";
       }
       if (call === 1 && !prompt.includes("Question from asker")) {
@@ -135,6 +142,24 @@ test("a request still waiting for the User's approval is withdrawn: its card clo
   assert.equal(h.prompts("asker").length, 1, "not woken");
 });
 
+test("a request still waiting for the User's approval is not delivered now (it would wait for her again); withdrawn with the rest denied, nobody is woken", async () => {
+  const h = busyAdmin({ askerAsks: "ask", mainSession: true, alsoAsk: "helper" });
+  await h.chat.service.sendMessage({ conversationId: h.chat.conversation.id, runId: "asker-run", content: "@asker ask admin" });
+  await waitFor(() => Boolean(h.asked()) && h.chat.approvals().some((approval: any) => approval.status === "pending"), 5_000);
+  const now = await h.change({ requestId: h.asked().requestId, target: "admin", change: "deliver_now" });
+  assert.equal(now.status, "rejected");
+  assert.match(now.error, /waits for the User's approval/);
+  const withdrawn = await h.change({ requestId: h.asked().requestId, target: "admin", change: "withdraw" });
+  assert.equal(withdrawn.status, "withdrawn", JSON.stringify(withdrawn));
+  assert.ok(h.chat.approvals().some((approval: any) => approval.status === "pending"), "the card stays for the helper's part");
+  const card = h.chat.approvals().find((approval: any) => approval.status === "pending");
+  await h.chat.service.respondToAppToolApproval({ conversationId: h.chat.conversation.id, approvalId: card.id, approve: false });
+  await waitFor(() => h.chat.storage.current.metadata.running === false, 5_000);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(h.prompts("asker").length, 1, "nothing ran: the requester is not woken");
+  assert.equal(h.prompts("helper").length, 0);
+});
+
 /** A member on a cloud machine, busy there: the request waits in its machine's queue. */
 function cloudMember() {
   const asker: ChatParticipant = { ...fixtureParticipant("claude-code", { requestParticipants: "allow" }), id: "asker", handle: "asker" };
@@ -172,6 +197,17 @@ test("a request waiting in a cloud member's queue is withdrawn by that member's 
   assert.equal(result.status, "withdrawn", JSON.stringify(result));
   await waitFor(() => item()?.status === "interrupted", 5_000);
   assert.equal(item()?.error, PARTICIPANT_REQUEST_WITHDRAWN);
+});
+
+test("a cloud member's device that did not withdraw it: a turn that then ends without a reply is not said withdrawn", async () => {
+  const { h, actor, item, ask } = cloudMember();
+  const { asked, request } = await ask();
+  const result = await h.service.memberRequestFromTool("change", actor, { requestId: asked.requestId, change: "withdraw" }) as any;
+  assert.equal(result.status, "not_confirmed", JSON.stringify(result));
+  await h.service.applyServerEntries([fromServer(request.conversationId, "machine-device", { kind: "turn.finish",
+    turn: { runId: request.runId, conversationId: request.conversationId, messageId: request.messageId, participantId: request.participantId, state: "finished", executorDeviceId: "machine-device", outcome: "stopped" } })]);
+  await waitFor(() => item()?.status !== "running", 5_000);
+  assert.notEqual(item()?.error, PARTICIPANT_REQUEST_WITHDRAWN);
 });
 
 test("a cloud member whose device does not withdraw it (it had started) goes on, and its reply comes back as usual", async () => {

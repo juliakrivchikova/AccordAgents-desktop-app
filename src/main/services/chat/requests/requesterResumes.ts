@@ -137,10 +137,11 @@ export class RequesterResumes {
           return;
         }
         // Every one of them withdrawn by the requester itself before its
-        // member started on it (app_chat_change_request): it waits for
-        // nothing, so nothing wakes it. One that serves another request still
-        // goes on to that one's answer.
-        if (items.length > 0 && items.every((item) => isWithdrawnItem(item) && !item.replyMessageId) && !group.some((entry) => entry.batch.servesRequestId)) {
+        // member started on it (app_chat_change_request), or denied by the
+        // User: it waits for nothing, so nothing wakes it. One that serves
+        // another request still goes on to that one's answer.
+        if (items.some(isWithdrawnItem) && items.every((item) => (isWithdrawnItem(item) || item.status === "denied") && !item.replyMessageId) &&
+          !group.some((entry) => entry.batch.servesRequestId)) {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "all-items-withdrawn", batch);
           return;
         }
