@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { HoverCard } from "radix-ui";
+import { useDelayedFlag } from "@/components/ui/delayed";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { formatContextUsageLabel } from "../../../../shared/agentContext";
 import { savedModelId } from "../../../../shared/geminiModels";
 import type { MachineListResult } from "../../../../shared/machineLink";
-import { memberPlanUsage, planUsageHeadlineText } from "../../../../shared/planUsage";
-import type { AgentContextUsage, ChatParticipant, PlanUsageRefreshRequest, PlanUsageRefreshResult } from "../../../../shared/types";
+import { isPlanUsageProvider, memberPlanUsage, planUsageHeadlineText } from "../../../../shared/planUsage";
+import type { AgentContextUsage, ChatParticipant } from "../../../../shared/types";
 import { ComposerMenu } from "../composer-menu";
 import { cliStartDefaultsOf, machineIdOf, machineOf } from "../use-cli-start-defaults";
 import { PlanUsageCard } from "./plan-usage-card";
 import { PLAN_USAGE_KIT_TONE, PlanUsageDetail } from "./plan-usage-detail";
-import { refreshPlanUsage, usePlanUsageView } from "./use-plan-usage";
+import { usePlanUsageCheck, usePlanUsageView } from "./use-plan-usage";
 
 interface MemberPlanUsageRingProps {
   participant: Pick<ChatParticipant, "kind" | "model" | "hostId" | "hostLabel" | "hostVendor" | "homeMachineId" | "cloudRun">;
@@ -33,38 +34,25 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
   const view = usePlanUsageView();
   const [hoverOpen, setHoverOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [readFailed, setReadFailed] = useState<PlanUsageRefreshResult["failed"]>();
-  const [openedAt, setOpenedAt] = useState(() => Date.now());
   const onMachine = Boolean(participant.homeMachineId || participant.cloudRun);
   const machineId = onMachine ? machineIdOf(participant, machines) : undefined;
   const snapshots = onMachine ? (machineId ? view.machines[machineId]?.snapshots : undefined) : view.local;
   const machineModel = onMachine ? cliStartDefaultsOf(participant, undefined, machines)?.model : undefined;
   const model = savedModelId(participant.kind, participant.model) ?? machineModel ?? defaultModel;
-  const usage = memberPlanUsage({ ...participant, model }, snapshots);
+  const provider = isPlanUsageProvider(participant.kind) && !participant.hostId && (!onMachine || machineId) ? participant.kind : undefined;
+  const check = usePlanUsageCheck(provider, machineId, model);
+  const showChecking = useDelayedFlag(check.reading);
+  const now = check.now || Date.now();
+  const usage = memberPlanUsage({ ...participant, model }, snapshots, now);
+  const snapshot = snapshots?.find((item) => item.provider === provider);
+  const failure = check.failed ?? snapshot?.failure;
   if (usage.state === "none") return null;
 
-  // A member on a machine not known here yet has nowhere to be read: never
-  // this computer's CLI in its place.
-  const request: PlanUsageRefreshRequest | undefined = onMachine && !machineId ? undefined : { provider: usage.provider, ...(machineId ? { machineId } : {}) };
-  const opened = (): void => {
-    setOpenedAt(Date.now());
-    if (request) void refreshPlanUsage(request).then(setReadFailed);
-  };
-  const refreshNow = (): void => {
-    if (!request) return;
-    setRefreshing(true);
-    void refreshPlanUsage({ ...request, force: true }).then((failed) => {
-      setRefreshing(false);
-      setReadFailed(failed);
-      setOpenedAt(Date.now());
-    });
-  };
   const machineName = machineOf(machines, machineId)?.name;
   const place = !onMachine ? "This computer" : `${machineName ?? "Its machine"}${participant.cloudRun ? " (cloud)" : ""}`;
   const headline = usage.state === "read" ? usage.headline : undefined;
   const title = usage.state === "unread" ? "Plan usage not read yet"
-    : headline ? `Plan usage: ${planUsageHeadlineText(usage.provider, headline)}` : "Plan usage";
+    : usage.accountBlocked ? "Account limit reached" : headline ? `Plan usage: ${planUsageHeadlineText(usage.provider, headline)}` : "Plan usage";
   const contextLabel = contextUsage ? formatContextUsageLabel(contextUsage) : undefined;
   const contextLeft = contextUsage ? `${Math.max(0, Math.min(100, 100 - contextUsage.percentage))}% left` : undefined;
 
@@ -76,7 +64,7 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
         // back when the menu closes.
         if (open && menuOpen) return;
         setHoverOpen(open);
-        if (open) opened();
+
       }}
       openDelay={500}
       closeDelay={60}
@@ -96,13 +84,13 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
               // pops back up after the menu closes.
               setHoverOpen(false);
               setMenuOpen(open);
-              if (open) opened();
+
             }}
-            label={<ProgressRing value={headline ? headline.usedPercent ?? 0 : undefined} tone={PLAN_USAGE_KIT_TONE[usage.state === "read" ? usage.tone : "normal"]} />}
+            label={<ProgressRing value={headline && !headline.resetPending ? headline.usedPercent : undefined} tone={PLAN_USAGE_KIT_TONE[usage.state === "read" ? usage.tone : "normal"]} />}
           >
             {() => (
-              <PlanUsageDetail member={participant} usage={usage} contextLeft={contextLeft} place={place} readFailed={readFailed} now={openedAt}
-                refreshDisabled={refreshing || !request} onRefresh={refreshNow} />
+              <PlanUsageDetail member={participant} usage={usage} contextLeft={contextLeft} place={place} readFailed={failure} now={now} reading={showChecking}
+                refreshDisabled={check.reading || !provider} onRefresh={check.refresh} />
             )}
           </ComposerMenu>
         </span>
@@ -110,7 +98,7 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
       <HoverCard.Portal>
         <HoverCard.Content side={hoverSide} align={hoverSide === "left" ? "center" : "end"} sideOffset={8} collisionPadding={8} className="chat-agent-card plan-usage-card"
           data-testid="chat-plan-usage-card">
-          <PlanUsageCard usage={usage} contextLabel={contextLabel} now={openedAt} />
+          <PlanUsageCard usage={usage} contextLabel={contextLabel} now={now} reading={showChecking} failed={failure} />
         </HoverCard.Content>
       </HoverCard.Portal>
     </HoverCard.Root>

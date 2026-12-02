@@ -22,6 +22,8 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { startHubWorld, machinePairing, desktopRoomClient, waitFor } from "./machine-hub-fixture.mjs";
 
+const { DeviceIdentityService } = await import("../dist/main/main/services/deviceIdentity.js");
+const { StorageService } = await import("../dist/main/main/services/storage.js");
 const { MachineLinkService } = await import("../dist/main/main/services/machineLink.js");
 const { ChatService } = await import("../dist/main/main/services/chat.js");
 const { ServerChatLink } = await import("../dist/main/main/services/serverChatLink.js");
@@ -55,7 +57,7 @@ test("the built machine runtime takes its member's turns from the server, applie
   const output = [];
   let child;
   t.after(async () => {
-    if (child && child.exitCode === null) {
+    if (child && child.exitCode === null && child.signalCode === null) {
       child.kill("SIGKILL");
       await new Promise((resolve) => child.once("exit", resolve));
     }
@@ -82,6 +84,14 @@ test("the built machine runtime takes its member's turns from the server, applie
   const chatLink = new ServerChatLink({ storage: desktop.eventStorage, chat, identity: () => desktop.deviceIdentity.getOrCreateDeviceIdentity(),
     hubConfig: async () => ({ url: world.hubUrl }), machineNames: async () => [{ id: "machine-e2e", name: "E2E machine" }], movesChats: true, log: () => undefined });
   const desktopHub = new HubClient({ url: world.hubUrl, identity: () => desktop.deviceIdentity.getOrCreateDeviceIdentity() });
+  // Last usage from before this start, signed with the test runtime's existing identity.
+  const workerIdentity = new DeviceIdentityService(new StorageService({ dbPath: path.join(userData, "accordagents.sqlite3") }));
+  const workerHub = new HubClient({ url: world.hubUrl, identity: () => workerIdentity.getOrCreateDeviceIdentity() });
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+  const oldClaude = { provider: "claude-code", hasPlanLimits: true, observedAt: yesterday, checkedAt: yesterday,
+    windows: [{ id: "seven_day", label: "Weekly", usedPercent: 62, tone: "normal" }], facts: [] };
+  await workerHub.putPlanUsage([oldClaude]);
+  const workerReadings = async () => (await desktopHub.planUsage()).devices.find((device) => device.deviceId === identity.originId)?.snapshots;
   const record = { id: "machine-e2e", name: "E2E machine", deviceId: identity.originId, devicePublicKeyDerBase64: identity.publicKeyDerBase64,
     pairingKey: pairing.rendezvousId, createdAt: new Date().toISOString() };
   // The User switched automatic stop off: the machine has it once it read its settings.
@@ -129,6 +139,11 @@ test("the built machine runtime takes its member's turns from the server, applie
     assert.equal(record.lastHello.deviceId, identity.originId, "the runtime greeted with the identity setup read");
     // Settings reached it through the server: its hello carries the switch it read there.
     await waitFor(() => record.lastHello?.autoStopEnabled === false, 60_000, `the machine to apply its published settings: ${tail()}`);
+
+    assert.equal((await desktopHub.requestPlanUsageRefresh({ machineId: "machine-e2e", provider: "codex-cli" })).delivered, true);
+    const readings = await until(workerReadings, (snapshots) => snapshots?.some((s) => s.provider === "codex-cli" && s.failure === "read-failed"),
+      20_000, "the running machine to publish the outcome of its Codex read with no CLI installed");
+    assert.deepEqual(readings.find((s) => s.provider === "claude-code"), oldClaude, "applying unchanged settings keeps the other CLI's usage");
 
     // A message on the computer to the machine's member.
     await chat.sendMessage({ conversationId: "conv-e2e", content: "@bot hello" });
@@ -186,4 +201,6 @@ test("the built machine runtime takes its member's turns from the server, applie
   }
   child.kill("SIGTERM");
   await waitFor(() => child.exitCode !== null || child.signalCode !== null, 30_000, "the runtime to stop");
+  assert.equal((await desktopHub.requestPlanUsageRefresh({ machineId: "machine-e2e", provider: "claude-code" })).delivered, false);
+  assert.deepEqual((await workerReadings()).find((s) => s.provider === "claude-code"), oldClaude, "the offline value keeps its original age");
 });

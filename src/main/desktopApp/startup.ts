@@ -166,6 +166,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     }
     await desktopApp.appMcpService.start();
     await desktopApp.storageService.init();
+    void desktopApp.cliAgentRunner.rememberPlanUsageEnvironment();
     // A scheduled script wakes members by writing into a chat: with the server
     // being updated first, it starts once the chats go through the server.
     const startScripts = (): void => {
@@ -176,6 +177,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     if (!serverUpdate) startScripts();
     // A laptop that slept through a due time runs it (or records it missed) on wake.
     powerMonitor.on("resume", () => {
+      desktopApp.planUsageLink?.resumed();
       void desktopApp.scriptService.tick();
     });
     // Before any machine connects: what the shared relay set up goes first.

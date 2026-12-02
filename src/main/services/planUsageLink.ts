@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { PlanUsageReceipt } from "../../shared/hubProtocol";
 import { isPlanUsageProvider, normalizePlanUsageSnapshot } from "../../shared/planUsage";
 import type { PlanUsageProvider, PlanUsageRefreshRequest, PlanUsageRefreshResult, PlanUsageSnapshot, PlanUsageView } from "../../shared/types";
 import { HubHttpError, type HubClient } from "./hubClient";
@@ -6,6 +8,9 @@ import { HubHttpError, type HubClient } from "./hubClient";
 const PUBLISH_DELAY_MS = 2_000;
 /** A put that failed (the server away) is tried again after this. */
 const PUBLISH_RETRY_MS = 60_000;
+const RECEIPT_RETRY_MS = 3_000;
+// Allow three cold CLI RPCs, a retry of the signed upload and the desktop's final GET.
+const REMOTE_READ_TIMEOUT_MS = 3 * 30_000 + 60_000 + 30_000;
 
 interface PlanUsageRunner {
   planUsage(): PlanUsageSnapshot[];
@@ -28,9 +33,17 @@ export class PlanUsageLink {
   private stopRunner?: () => void;
   private stopLive?: () => void;
   private publishTimer?: ReturnType<typeof setTimeout>;
+  private publishDue = Infinity;
   private published?: string;
+  private liveConnected = false;
+  private readonly receipts = new Map<string, { receipt: PlanUsageReceipt; expiresAt: number }>();
   private reading?: Promise<void>;
-  private readAgain = false;
+  private writes = Promise.resolve();
+  private wake = 0;
+  private readonly legacyMachines = new Set<string>();
+  private readonly pending = new Map<string, {
+    machineId: string; provider: PlanUsageProvider; send: () => void; finish: (failed?: PlanUsageRefreshResult["failed"]) => void;
+  }>();
   /** Bumped by serverChanged: what an older server answers is dropped. */
   private generation = 0;
 
@@ -55,6 +68,10 @@ export class PlanUsageLink {
   }
 
   stop(): void {
+    this.generation++;
+    this.liveConnected = false;
+    this.receipts.clear();
+    for (const waiter of this.pending.values()) waiter.finish("server-unreachable");
     this.stopRunner?.();
     this.stopRunner = undefined;
     this.stopLive?.();
@@ -65,23 +82,40 @@ export class PlanUsageLink {
 
   /** Another server, or the first one: put again, read again, followed live. */
   serverChanged(): void {
-    this.generation += 1;
+    for (const waiter of this.pending.values()) waiter.finish("server-unreachable");
+    const generation = ++this.generation;
+    this.receipts.clear();
+    this.liveConnected = false;
     this.published = undefined;
     this.machines = {};
+    this.legacyMachines.clear();
     this.stopLive?.();
     this.stopLive = undefined;
     this.schedulePublish(0);
     const client = this.options.client();
     if (client && this.options.readsMachines) {
       this.stopLive = client.live((connected) => {
-        if (connected) void this.readMachines();
-      }, (frame) => this.handleLiveFrame(frame));
+        if (generation !== this.generation) return;
+        this.liveConnected = connected;
+        if (connected) {
+          for (const waiter of this.pending.values()) waiter.send();
+          this.resumed();
+          void this.readAfterCurrent().catch(() => undefined);
+        } else {
+          for (const waiter of this.pending.values()) waiter.finish("server-unreachable");
+        }
+      }, (frame) => { if (generation === this.generation) this.handleLiveFrame(frame); });
     }
     this.emit();
   }
 
   view(): PlanUsageView {
-    return { local: this.options.runner.planUsage(), machines: this.machines };
+    return { wake: this.wake, local: this.options.runner.planUsage(), machines: this.machines };
+  }
+
+  resumed(): void {
+    this.wake++;
+    this.emit();
   }
 
   onChanged(listener: (view: PlanUsageView) => void): () => void {
@@ -95,32 +129,68 @@ export class PlanUsageLink {
   async refresh(request: PlanUsageRefreshRequest): Promise<PlanUsageRefreshResult> {
     if (!isPlanUsageProvider(request.provider)) return { view: this.view() };
     if (!request.machineId) {
-      await this.options.runner.refreshPlanUsage(request.provider, request.force === true);
-      return { view: this.view() };
+      const snapshots = await this.options.runner.refreshPlanUsage(request.provider, request.force === true);
+      const snapshot = snapshots.find((item) => item.provider === request.provider);
+      return { view: this.view(), failed: snapshot ? snapshot.failure : "read-failed" };
     }
     const client = this.options.client();
     if (!client) return { view: this.view(), failed: "server-unreachable" };
-    try {
-      const answer = await client.requestPlanUsageRefresh({
-        machineId: request.machineId, provider: request.provider, ...(request.force === true ? { force: true } : {})
-      });
-      return { view: this.view(), ...(answer?.delivered === false ? { failed: "machine-offline" as const } : {}) };
-    } catch (error) {
-      this.options.log("plan-usage.refresh-error", { machineId: request.machineId, message: error instanceof Error ? error.message : String(error) });
-      return { view: this.view(), failed: "server-unreachable" };
-    }
+    const machineId = request.machineId;
+    const requestId = randomUUID();
+    const failed = await new Promise<PlanUsageRefreshResult["failed"]>((resolve) => {
+      let sent = false;
+      const finish = (failure?: PlanUsageRefreshResult["failed"]) => {
+        clearTimeout(timer);
+        this.pending.delete(requestId);
+        resolve(failure);
+      };
+      let timer = setTimeout(() => finish("server-unreachable"), 10_000);
+      timer.unref();
+      const send = () => {
+        if (sent) return;
+        sent = true;
+        clearTimeout(timer);
+        timer = setTimeout(() => finish("timeout"), REMOTE_READ_TIMEOUT_MS);
+        timer.unref();
+        void client.requestPlanUsageRefresh({ requestId, machineId, provider: request.provider, ...(request.force === true ? { force: true } : {}) })
+          .then((answer) => {
+            if (answer?.delivered === false) finish("machine-offline");
+            else if (!answer?.receiptsSupported || this.legacyMachines.has(machineId)) finish("unconfirmed");
+          }).catch((error: unknown) => {
+            finish("server-unreachable");
+            this.options.log("plan-usage.refresh-error", { machineId, message: error instanceof Error ? error.message : String(error) });
+          });
+      };
+      this.pending.set(requestId, { machineId, provider: request.provider, send, finish });
+      if (this.liveConnected) send();
+    });
+    return { view: this.view(), failed };
   }
 
   /** A word on the server's live socket (the machine passes its own here).
    *  The computer's own put is not read back. */
   handleLiveFrame(frame: { type: string } & Record<string, unknown>): void {
     if (frame.type === "plan-usage" && this.options.readsMachines) {
+      const receipt = frame.receipt as Partial<PlanUsageReceipt> | undefined;
+      const waiter = receipt?.requestId && this.pending.get(receipt.requestId);
+      if (waiter && waiter.machineId === frame.machineId && receipt?.provider === waiter.provider) {
+        void this.readAfterCurrent().then(() => waiter.finish(receipt.failed), () => waiter.finish("server-unreachable"));
+        return;
+      }
       void (this.options.ownDeviceId?.() ?? Promise.resolve(undefined)).catch(() => undefined).then((ownId) => {
-        if (!ownId || frame.deviceId !== ownId) void this.readMachines();
+        if (!ownId || frame.deviceId !== ownId) void this.readAfterCurrent().catch(() => undefined);
       });
     }
     if (frame.type === "plan-usage-refresh" && isPlanUsageProvider(frame.provider as string)) {
-      void this.options.runner.refreshPlanUsage(frame.provider as PlanUsageProvider, frame.force === true);
+      const provider = frame.provider as PlanUsageProvider;
+      const requestId = typeof frame.requestId === "string" ? frame.requestId : undefined;
+      const generation = this.generation;
+      void this.options.runner.refreshPlanUsage(provider, frame.force === true).then((snapshots) => {
+        const snapshot = snapshots.find((item) => item.provider === provider);
+        if (generation === this.generation) return this.publish(requestId ? { requestId, provider, failed: snapshot ? snapshot.failure : "read-failed" } : undefined);
+      }).catch(() => {
+        if (requestId && generation === this.generation) void this.publish({ requestId, provider, failed: "read-failed" });
+      });
     }
   }
 
@@ -142,7 +212,9 @@ export class PlanUsageLink {
   }
 
   private schedulePublish(delayMs = PUBLISH_DELAY_MS): void {
-    if (this.publishTimer && delayMs > 0) return;
+    const due = Date.now() + delayMs;
+    if (this.publishTimer && this.publishDue <= due) return;
+    this.publishDue = due;
     if (this.publishTimer) clearTimeout(this.publishTimer);
     this.publishTimer = setTimeout(() => {
       this.publishTimer = undefined;
@@ -151,29 +223,47 @@ export class PlanUsageLink {
     this.publishTimer.unref?.();
   }
 
-  private async publish(): Promise<void> {
+  private publish(receipt?: PlanUsageReceipt): Promise<void> {
+    const generation = this.generation;
+    if (receipt) this.receipts.set(receipt.requestId, { receipt, expiresAt: Date.now() + PUBLISH_RETRY_MS });
+    this.writes = this.writes.then(() => generation === this.generation ? this.write(generation) : undefined);
+    return this.writes;
+  }
+
+  private async write(generation: number): Promise<void> {
     const client = this.options.client();
     const snapshots = this.options.runner.planUsage();
     const body = JSON.stringify(snapshots);
-    if (!client || snapshots.length === 0 || body === this.published) return;
+    for (const [id, pending] of this.receipts) {
+      if (pending.expiresAt <= Date.now()) this.receipts.delete(id);
+    }
+    const pending = [...this.receipts.values()];
+    if (!client || (!pending.length && (snapshots.length === 0 || body === this.published))) return;
     try {
-      await client.putPlanUsage(snapshots);
-      this.published = body;
+      if (!pending.length) await client.putPlanUsage(snapshots);
+      for (const { receipt } of pending) {
+        if (generation !== this.generation) return;
+        await client.putPlanUsage(snapshots, receipt);
+        if (generation === this.generation) this.receipts.delete(receipt.requestId);
+      }
+      if (generation === this.generation) this.published = body;
     } catch (error) {
       // A server older than plan usage says 404: put again at the next change.
       const older = error instanceof HubHttpError && error.status === 404;
       this.options.log("plan-usage.publish-error", { message: error instanceof Error ? error.message : String(error), retry: !older });
-      if (!older) this.schedulePublish(PUBLISH_RETRY_MS);
+      if (generation === this.generation && !older) this.schedulePublish(this.receipts.size ? RECEIPT_RETRY_MS : PUBLISH_RETRY_MS);
     }
   }
 
   /** Every machine's usage as the server keeps it; one read at a time, and
    *  one more when asked meanwhile. */
+  private async readAfterCurrent(): Promise<void> {
+    if (this.reading) await this.reading.catch(() => undefined);
+    return this.readMachines();
+  }
+
   private readMachines(): Promise<void> {
-    if (this.reading) {
-      this.readAgain = true;
-      return this.reading;
-    }
+    if (this.reading) return this.reading;
     const generation = this.generation;
     this.reading = (async () => {
       const client = this.options.client();
@@ -184,18 +274,21 @@ export class PlanUsageLink {
       for (const device of Array.isArray(answer?.devices) ? answer.devices : []) {
         if (typeof device?.machineId !== "string" || typeof device.updatedAt !== "string" || !Array.isArray(device.snapshots)) continue;
         const snapshots = device.snapshots.map(normalizePlanUsageSnapshot).filter((snapshot) => snapshot !== undefined);
+        if (device.receiptsSupported === false) this.legacyMachines.add(device.machineId);
+        else this.legacyMachines.delete(device.machineId);
         machines[device.machineId] = { snapshots, updatedAt: device.updatedAt };
       }
       this.machines = machines;
       this.emit();
+      for (const waiter of this.pending.values()) {
+        if (this.legacyMachines.has(waiter.machineId)) waiter.finish("unconfirmed");
+      }
     })().catch((error: unknown) => {
       this.options.log("plan-usage.read-error", { message: error instanceof Error ? error.message : String(error) });
+      throw error;
     }).finally(() => {
       this.reading = undefined;
-      if (this.readAgain) {
-        this.readAgain = false;
-        void this.readMachines();
-      }
+
     });
     return this.reading;
   }

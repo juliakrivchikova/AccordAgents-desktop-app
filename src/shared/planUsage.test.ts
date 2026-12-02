@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { memberPlanUsage, planUsageGroupForModel, planUsageResetText } from "./planUsage";
+import { memberPlanUsage, planUsagePollMs, planUsageGroupForModel, planUsageResetText } from "./planUsage";
 import type { PlanUsageSnapshot } from "./types";
 
 const groups = [
@@ -72,7 +72,7 @@ test("A member's ring: none without plan limits, unread before a read, the refus
   assert.deepEqual([toneOf("opus"), toneOf("claude-opus-5-5"), toneOf("fable")], ["seven_day:normal:0", "seven_day:normal:0", "model:Fable:reached:1"]);
 });
 
-test("A window whose reset has passed has reset: nothing refused, no reset ahead", () => {
+test("Expired windows retain the last reading and await confirmation independently", () => {
   const now = Date.parse("2026-11-27T12:00:00.000Z");
   const usage = memberPlanUsage({ kind: "codex-cli" }, [snapshot({ windows: [
     { id: "primary", label: "5h limit", usedPercent: 100, resetsAt: "2026-11-27T11:00:00.000Z", tone: "reached" },
@@ -80,6 +80,8 @@ test("A window whose reset has passed has reset: nothing refused, no reset ahead
   ] })], now);
   assert.ok(usage.state === "read");
   assert.deepEqual([usage.headline?.id, usage.tone, usage.snapshot.windows[0].resetsAt], ["secondary", "normal", undefined]);
+  assert.equal(usage.snapshot.windows[0].usedPercent, 100);
+  assert.equal(usage.snapshot.windows[0].resetPending, true);
   // The CLI's own pick, once it has reset, gives way to a live window.
   const picked = memberPlanUsage({ kind: "codex-cli" }, [snapshot({ headlineId: "primary", windows: [
     { id: "primary", label: "5h limit", usedPercent: 40, resetsAt: "2026-11-27T11:00:00.000Z", tone: "normal" },
@@ -95,6 +97,19 @@ test("A window whose reset has passed has reset: nothing refused, no reset ahead
   assert.ok(warned.state === "read");
   assert.deepEqual([warned.headline?.id, warned.tone], ["seven_day", "warning"]);
   assert.equal(planUsageResetText("2026-11-27T11:00:00.000Z", now), undefined);
+});
+
+test("Codex poll interval includes ordinary usage and only the visible models' buckets", () => {
+  for (const [percent, expected] of [[74, 60], [75, 30], [90, 15], [99, 5]]) {
+    const data = snapshot({ groups: [{ name: "Spark", models: ["spark"] }], windows: [
+      { id: "own", label: "Weekly", usedPercent: percent, tone: "normal" },
+      { id: "spark", label: "Weekly", group: "Spark", usedPercent: 100, tone: "reached" }
+    ] });
+    assert.equal(planUsagePollMs("codex-cli", data, ["ordinary"]), expected * 1000);
+    assert.equal(planUsagePollMs("codex-cli", data, ["ordinary", "spark"]), 5000);
+    data.windows[1].resetsAt = new Date(10_000).toISOString();
+    assert.equal(planUsagePollMs("codex-cli", data, ["ordinary", "spark"], 10_000), expected * 1000);
+  }
 });
 
 test("Resets: the time today, the weekday within the week, the date later", () => {

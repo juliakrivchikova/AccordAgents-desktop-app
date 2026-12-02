@@ -548,6 +548,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       return document;
     },
     apply: async (document) => {
+      await cliAgentRunner.rememberPlanUsageEnvironment();
       await settingsService.importMachineSettingsSnapshot(document.settings);
       chatService.setMachineProjects(document.projects);
       publishedProjects = { ...document.projects };

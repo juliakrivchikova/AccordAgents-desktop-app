@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { EventEmitter, once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,6 +11,11 @@ import { createDeviceIdentity } from "../main/services/deviceIdentity";
 import { signHubRequest, type HubSigningIdentity } from "../main/services/hubAuth";
 import { StorageService } from "../main/services/storage";
 import { BLOB_FRAGMENT_MAX_BYTES } from "../shared/deviceEventBlobs";
+import { planUsageUpload } from "../shared/hubProtocol";
+import { validPlanUsage } from "./hubServer/requestChecks";
+import { HubClient } from "../main/services/hubClient";
+import { PlanUsageLink } from "../main/services/planUsageLink";
+import type { PlanUsageSnapshot } from "../shared/types";
 import { HubOps } from "./hubOps";
 import { HUB_RETENTION_DEFAULTS, hubRetentionConfig } from "./hubRetention";
 import { HubServer, certStamp } from "./hubServer";
@@ -44,6 +50,127 @@ async function hub(t: test.TestContext) {
 
 const roster = (h: Awaited<ReturnType<typeof hub>>, devices: Array<{ identity: Identity; role: string; name: string; machineId?: string }>) =>
   h.call(h.owner, "PUT", "/v1/roster", { devices: devices.map(({ identity, ...rest }) => ({ deviceId: identity.originId, publicKeyDerBase64: identity.publicKeyDerBase64, ...rest })) });
+
+test("Usage refresh waits for the reporting machine through the hub, including unchanged readings and failures", async (t) => {
+  const h = await hub(t);
+  const machine = createDeviceIdentity(new Date().toISOString());
+  await roster(h, [{ identity: machine, role: "machine", name: "Box", machineId: "m-1" }]);
+  const events = new EventEmitter();
+  const allowSocket = once(events, "allow-desktop-socket");
+  let opening = true;
+  let dispatched = false;
+  const desktop = new HubClient({ url: h.base, identity: async () => {
+    if (opening) { opening = false; await allowSocket; }
+    return h.owner;
+  }, fetchImpl: (url, init) => {
+    if (String(url).endsWith("/plan-usage/refresh")) dispatched = true;
+    return fetch(url, init);
+  } });
+  let droppedReceipt = false;
+  const remote = new HubClient({ url: h.base, identity: async () => machine, fetchImpl: async (url, init) => {
+    if (!droppedReceipt && init?.method === "PUT" && JSON.parse(String(init.body)).receipt) {
+      droppedReceipt = true;
+      return new Response("Temporarily unavailable", { status: 503 });
+    }
+    return fetch(url, init);
+  } });
+  const observedAt = new Date().toISOString();
+  let snapshot: PlanUsageSnapshot = { provider: "codex-cli", hasPlanLimits: true, windows: [], facts: [], observedAt };
+  const runner = { planUsage: () => [snapshot], onPlanUsageChanged: () => () => {}, refreshPlanUsage: async () => {
+    events.emit("started");
+    await once(events, "finish");
+    return [snapshot];
+  } };
+  const link = new PlanUsageLink({ client: () => desktop, runner: { ...runner, planUsage: () => [] }, readsMachines: true, log: () => {} });
+  const worker = new PlanUsageLink({ client: () => remote, runner, readsMachines: false, log: () => {} });
+  const online = once(events, "online");
+  let legacy = false;
+  const off = remote.live((connected) => { if (connected) events.emit("online"); }, (frame) => {
+    if (legacy && frame.type === "plan-usage-refresh") {
+      void h.call(machine, "PUT", "/v1/plan-usage", { snapshots: [snapshot] });
+    } else worker.handleLiveFrame(frame);
+  });
+  link.start();
+  try {
+    await online;
+    for (const failed of [undefined, undefined, "read-failed"] as const) {
+      const started = once(events, "started");
+      snapshot = { ...snapshot, failure: failed };
+      const refreshed = link.refresh({ machineId: "m-1", provider: "codex-cli", force: true });
+      if (!dispatched) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        assert.equal(dispatched, false, "HTTP must wait until the desktop can receive the receipt");
+        events.emit("allow-desktop-socket");
+      }
+      await started;
+      let done = false;
+      void refreshed.then(() => { done = true; });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(done, false);
+      events.emit("finish");
+      const result = await refreshed;
+      assert.equal(result.failed, failed);
+      assert.equal(result.view.machines["m-1"].snapshots[0].observedAt, observedAt);
+    }
+    assert.equal(droppedReceipt, true);
+    legacy = true;
+    snapshot = { ...snapshot, failure: undefined, observedAt: new Date().toISOString() };
+    const reported = await link.refresh({ machineId: "m-1", provider: "codex-cli", force: true });
+    assert.equal(reported.failed, "unconfirmed");
+    assert.equal(reported.view.machines["m-1"].snapshots[0].observedAt, snapshot.observedAt);
+  } finally { off(); link.stop(); worker.stop(); }
+});
+
+test("A late upload to the old server leaves the new server's first upload pending", async (t) => {
+  const first = await hub(t);
+  const next = await hub(t);
+  const events = new EventEmitter();
+  const started = once(events, "started");
+  const release = once(events, "release");
+  const written = once(events, "written");
+  const oldClient = new HubClient({ url: first.base, identity: async () => first.owner, fetchImpl: async (url, init) => {
+    events.emit("started");
+    await release;
+    return fetch(url, init);
+  } });
+  const newClient = new HubClient({ url: next.base, identity: async () => next.owner, fetchImpl: async (url, init) => {
+    const response = await fetch(url, init);
+    if (response.ok && init?.method === "PUT") events.emit("written");
+    return response;
+  } });
+  let client = oldClient;
+  const snapshot: PlanUsageSnapshot = { provider: "gemini-cli", windows: [], facts: [], hasPlanLimits: false, observedAt: new Date().toISOString() };
+  const link = new PlanUsageLink({ client: () => client, readsMachines: false, log: () => {},
+    runner: { planUsage: () => [snapshot], refreshPlanUsage: async () => [snapshot], onPlanUsageChanged: () => () => {} } });
+  link.start();
+  try {
+    await started;
+    client = newClient;
+    link.serverChanged();
+    events.emit("release");
+    await written;
+    assert.deepEqual((await newClient.planUsage()).devices[0].snapshots, [snapshot]);
+  } finally { link.stop(); }
+});
+
+test("Usage snapshot limits apply after normalization and UTF-8 serialization", () => {
+  const at = new Date().toISOString();
+  const base = { provider: "codex-cli", windows: [], facts: [], hasPlanLimits: true, observedAt: at, checkedAt: at, attemptedAt: at };
+  const window = { id: "p", label: "Weekly", tone: "normal" };
+  assert.equal(validPlanUsage({ snapshots: [{ ...base, windows: Array(12).fill(window) }] })[0].windows.length, 12);
+  assert.throws(() => validPlanUsage({ snapshots: [{ ...base, windows: Array(13).fill(window) }] }));
+  const snapshot = { ...base, facts: Array.from({ length: 8 }, () => ({ label: "x", value: "я".repeat(95) })) };
+  const fill = 2048 - Buffer.byteLength(JSON.stringify(snapshot));
+  for (const fact of snapshot.facts) fact.label += "x".repeat(Math.floor(fill / 8));
+  snapshot.facts[0].label += "x".repeat(fill % 8);
+  assert.equal(Buffer.byteLength(JSON.stringify(validPlanUsage({ snapshots: [snapshot] })[0])), 2048);
+  const withStatus = { ...validPlanUsage({ snapshots: [snapshot] })[0], changedAt: at, needsVerification: true };
+  const upload = planUsageUpload([withStatus]);
+  assert.ok(Buffer.byteLength(JSON.stringify(upload.snapshots[0])) <= 2048);
+  assert.deepEqual(validPlanUsage(upload)[0], withStatus);
+  snapshot.facts[0].label += "x";
+  assert.throws(() => validPlanUsage({ snapshots: [snapshot] }));
+});
 
 test("only signed requests from devices on the roster are answered; health is open", async (t) => {
   const h = await hub(t);
@@ -286,7 +413,8 @@ test("a machine's plan usage is kept for the computer, which asks that machine t
     { deviceId: phone.originId, publicKeyDerBase64: phone.publicKeyDerBase64, role: "phone", name: "iPhone" },
     { deviceId: readingPhone.originId, publicKeyDerBase64: readingPhone.publicKeyDerBase64, role: "phone", name: "iPad", scope: { scope: "device" } }
   ] });
-  const snapshot = { provider: "codex-cli", hasPlanLimits: true, windows: [{ id: "primary", label: "Weekly limit", usedPercent: 82, tone: "warning" }],
+  const checkedAt = new Date().toISOString();
+  const snapshot = { checkedAt, attemptedAt: checkedAt, changedAt: checkedAt, provider: "codex-cli", hasPlanLimits: true, windows: [{ id: "primary", label: "Weekly limit", usedPercent: 82, tone: "warning" }],
     facts: [], observedAt: new Date().toISOString() };
   assert.equal((await h.call(machine, "PUT", "/v1/plan-usage", { snapshots: [snapshot] })).status, 200);
   assert.equal((await h.call(phone, "PUT", "/v1/plan-usage", { snapshots: [snapshot] })).status, 403, "a phone runs no member");
@@ -294,6 +422,11 @@ test("a machine's plan usage is kept for the computer, which asks that machine t
   const read = await h.call(h.owner, "GET", "/v1/plan-usage");
   const devices = read.body.devices as Array<{ machineId?: string; snapshots: Array<{ windows: Array<{ usedPercent: number }> }> }>;
   assert.deepEqual(devices.map((device) => [device.machineId, device.snapshots[0]?.windows[0]?.usedPercent]), [["machine-1", 82]], "the refused put kept nothing");
+  assert.deepEqual(devices[0].snapshots[0], snapshot);
+  const old = { ...snapshot, changedAt: new Date(0).toISOString(), windows: [] };
+  await h.call(machine, "PUT", "/v1/plan-usage", { snapshots: [old] });
+  const afterOld = (await h.call(h.owner, "GET", "/v1/plan-usage")).body.devices as typeof devices;
+  assert.deepEqual(afterOld[0].snapshots, devices[0].snapshots, "older uploads preserve newer readings");
   assert.equal((await h.call(machine, "GET", "/v1/plan-usage")).status, 403);
   // A phone without the scope to read every chat reads no usage and asks no machine.
   assert.equal((await h.call(phone, "GET", "/v1/plan-usage")).status, 403);
@@ -316,8 +449,8 @@ test("a machine's plan usage is kept for the computer, which asks that machine t
     });
     socket.addEventListener("error", () => reject(new Error("socket failed")));
   });
-  assert.equal((await h.call(h.owner, "POST", "/v1/plan-usage/refresh", { machineId: "machine-1", provider: "codex-cli", force: true })).body.delivered, true);
+  assert.equal((await h.call(h.owner, "POST", "/v1/plan-usage/refresh", { machineId: "machine-1", provider: "codex-cli", force: true, requestId: "fda20641-872b-4dd7-9625-f712730e436a" })).body.delivered, true);
   for (let i = 0; i < 50 && !frames.some((frame) => frame.type === "plan-usage-refresh"); i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
   socket.close();
-  assert.deepEqual(frames.filter((frame) => frame.type === "plan-usage-refresh"), [{ type: "plan-usage-refresh", provider: "codex-cli", force: true }]);
+  assert.deepEqual(frames.filter((frame) => frame.type === "plan-usage-refresh"), [{ type: "plan-usage-refresh", provider: "codex-cli", force: true, requestId: "fda20641-872b-4dd7-9625-f712730e436a" }]);
 });

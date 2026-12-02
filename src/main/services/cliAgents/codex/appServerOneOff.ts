@@ -22,12 +22,30 @@ export interface CodexAppServerOneOffLaunch {
   timeoutMs: number;
 }
 
+export interface CodexReadConnection extends CodexAppServerOneOff {
+  readonly closed: boolean;
+  close(cause?: Error): void;
+}
+
 /** Starts `codex app-server`, initializes it, runs `job` with it and stops it,
  *  whatever the job ends with. */
 export async function withCodexAppServerOneOff<T>(
   launch: CodexAppServerOneOffLaunch,
   job: (server: CodexAppServerOneOff) => Promise<T>
 ): Promise<T> {
+  const connection = openCodexReadConnection(launch);
+  const timeout = setTimeout(() => connection.close(new Error(`codex app-server ${launch.purpose} timed out`)), launch.timeoutMs);
+  try {
+    await connection.ready;
+    return await job(connection);
+  } finally {
+    clearTimeout(timeout);
+    connection.close();
+  }
+}
+
+/** A control-only connection. The owner releases it on idle, sign-in change and shutdown. */
+export function openCodexReadConnection(launch: CodexAppServerOneOffLaunch, accountChanged?: () => void): CodexReadConnection & { ready: Promise<void> } {
   const child = spawnCommand(launch.executable, ["app-server", "--listen", "stdio://"], {
     env: launch.env,
     stdio: ["pipe", "pipe", "pipe"],
@@ -65,9 +83,14 @@ export async function withCodexAppServerOneOff<T>(
     const id = nextRequestId;
     nextRequestId += 1;
     return new Promise<unknown>((resolve, reject) => {
-      pendingRequests.set(id, { method, resolve, reject });
+      const timer = setTimeout(() => cleanup(new Error(`codex app-server ${method} timed out`)), launch.timeoutMs);
+      pendingRequests.set(id, { method,
+        resolve: (value) => { clearTimeout(timer); resolve(value); },
+        reject: (error) => { clearTimeout(timer); reject(error); }
+      });
       child.stdin.write(`${JSON.stringify({ method, id, params })}\n`, (error) => {
         if (error) {
+          clearTimeout(timer);
           pendingRequests.delete(id);
           reject(error);
         }
@@ -130,6 +153,9 @@ export async function withCodexAppServerOneOff<T>(
               answerServerRequest(record);
             } else if (kind === "response") {
               handleResponse(record);
+            } else if (record.method === "account/updated" && ![...pendingRequests.values()].some((item) => item.method === "account/read")) {
+              // Codex emits this immediately before answering account/read, even for an unchanged login.
+              accountChanged?.();
             }
           }
         } catch {
@@ -140,7 +166,7 @@ export async function withCodexAppServerOneOff<T>(
     }
   });
   child.stderr.on("data", (chunk: string) => {
-    stderr += chunk;
+    stderr = (stderr + chunk).slice(-4096);
   });
   child.once("exit", (code) => {
     cleanup(new Error(`codex app-server ${launch.purpose} exited with code ${code ?? "unknown"}${stderrNote()}`));
@@ -148,25 +174,12 @@ export async function withCodexAppServerOneOff<T>(
   // A launch that fails (the file went away) ends the job instead of the app.
   child.once("error", (error) => cleanup(error));
 
-  const timeout = setTimeout(() => {
-    cleanup(new Error(`codex app-server ${launch.purpose} timed out${stderrNote()}`));
-  }, launch.timeoutMs);
-  try {
-    await request("initialize", {
-      clientInfo: {
-        name: "accordagents",
-        title: "AccordAgents",
-        version: "0.1.0"
-      },
-      capabilities: {
-        experimentalApi: true,
-        requestAttestation: false,
-        optOutNotificationMethods: []
-      }
-    });
-    return await job({ request, stderrNote });
-  } finally {
-    clearTimeout(timeout);
-    cleanup();
-  }
+  const ready = request("initialize", {
+    clientInfo: { name: "accordagents", title: "AccordAgents", version: "0.1.0" },
+    capabilities: { experimentalApi: true, requestAttestation: false, optOutNotificationMethods: [] }
+  }).then(() => undefined, (error: Error) => {
+    cleanup(error);
+    throw error;
+  });
+  return { request, stderrNote, close: cleanup, get closed() { return closed; }, ready };
 }

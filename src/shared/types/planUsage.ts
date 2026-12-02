@@ -32,6 +32,8 @@ export interface PlanUsageWindow {
   usedPercent?: number;
   /** When it resets (ISO); none while it has not started. */
   resetsAt?: string;
+  /** Presentation only. The previous window ended and its replacement has not been observed. */
+  resetPending?: boolean;
   tone: PlanUsageTone;
 }
 
@@ -63,14 +65,26 @@ export interface PlanUsageSnapshot {
   headlineId?: string;
   /** The account refuses requests now (the CLI says so). */
   refused?: boolean;
+  ordinaryUsageAllowed?: boolean;
+  spendControlReached?: boolean;
   groups?: PlanUsageGroup[];
   facts: PlanUsageFact[];
+  /** Last successful complete read. Push updates cover individual windows only. */
+  /** Source revision for ordering successful reads, partial events and invalidations. */
+  changedAt?: string;
+  invalidated?: boolean;
+  /** A Codex notification changed the displayed table since its full read. */
+  needsVerification?: boolean;
+  failure?: "read-failed" | "signed-out";
+  checkedAt?: string;
+  attemptedAt?: string;
   observedAt: string;
 }
 
 /** What the desktop knows: this computer's accounts, and each machine's as
  *  that machine put them on the User's server. */
 export interface PlanUsageView {
+  wake?: number;
   local: PlanUsageSnapshot[];
   machines: Record<string, { snapshots: PlanUsageSnapshot[]; updatedAt: string }>;
 }
@@ -80,7 +94,7 @@ export interface PlanUsageView {
  *  reached), so its figures are its last ones. */
 export interface PlanUsageRefreshResult {
   view: PlanUsageView;
-  failed?: "machine-offline" | "server-unreachable";
+  failed?: "machine-offline" | "server-unreachable" | "read-failed" | "signed-out" | "timeout" | "unconfirmed";
 }
 
 /** Read again now: this computer's account of a CLI, or a machine's. */

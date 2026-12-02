@@ -89,6 +89,7 @@ export class ClaudeModelListTimeoutError extends Error {
  *  children. */
 export function runClaudeModelListProbe({
   executable,
+  purpose = "models",
   env,
   cwd,
   spawnClaude = spawnCommand,
@@ -101,6 +102,7 @@ export function runClaudeModelListProbe({
   executable: string;
   env: NodeJS.ProcessEnv;
   cwd: string;
+  purpose?: "models" | "usage";
   spawnClaude?: typeof spawnCommand;
   timeoutMs?: number;
   maxOutputBytes?: number;
@@ -119,7 +121,7 @@ export function runClaudeModelListProbe({
     let settingsTimer: NodeJS.Timeout | undefined;
     const child = spawnClaude(
       executable,
-      ["-p", "--safe-mode", "--no-chrome", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+      ["-p", "--safe-mode", ...(purpose === "usage" ? ["--no-session-persistence"] : []), "--no-chrome", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
       {
         cwd,
         env: claudeModelProbeEnv(env),
@@ -186,6 +188,10 @@ export function runClaudeModelListProbe({
       }
       if (initialized && response.request_id === settingsRequestId) {
         const settings = response.subtype === "success" && response.response && typeof response.response === "object" ? response.response as Record<string, unknown> : undefined;
+        if (purpose === "usage") {
+          finish(settings ? undefined : new Error(typeof response.error === "string" ? response.error : "Claude usage is unavailable."), settings);
+          return;
+        }
         finish(undefined, settings ? { ...initialized, appliedSettings: settings } : initialized);
         return;
       }
@@ -198,9 +204,20 @@ export function runClaudeModelListProbe({
       }
       initialized = response.response && typeof response.response === "object" ? response.response as Record<string, unknown> : {};
       clearTimeout(timeout);
-      settingsTimer = setTimeout(() => finish(undefined, initialized), settingsTimeoutMs);
+      const usage = purpose === "usage";
+      const account = initialized.account as { tokenSource?: string; apiKeySource?: string; apiProvider?: string } | undefined;
+      if (usage && account?.tokenSource === "none" && (!account.apiProvider || account.apiProvider === "firstParty") && (!account.apiKeySource || account.apiKeySource === "none") &&
+          !["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"].some((key) => env[key] === "1")) {
+        finish(undefined, { signedOut: true });
+        return;
+      }
+      if (usage && !(Array.isArray(initialized.capabilities) && initialized.capabilities.includes("get_usage_detached_v1"))) {
+        finish(new Error("This Claude Code version does not support detached usage reads."));
+        return;
+      }
+      settingsTimer = setTimeout(() => usage ? finish(new Error("Claude usage read timed out.")) : finish(undefined, initialized), settingsTimeoutMs);
       settingsTimer.unref?.();
-      child.stdin?.write(`${JSON.stringify({ type: "control_request", request_id: settingsRequestId, request: { subtype: "get_settings" } })}\n`);
+      child.stdin?.write(`${JSON.stringify({ type: "control_request", request_id: settingsRequestId, request: usage ? { subtype: "get_usage", skip_behaviors: true, detached: true } : { subtype: "get_settings" } })}\n`);
     };
     const timeout = setTimeout(() => finish(new ClaudeModelListTimeoutError(stderrDetail())), timeoutMs);
     timeout.unref();
@@ -235,7 +252,7 @@ export function runClaudeModelListProbe({
         readLine(pending.trim());
         pending = "";
       }
-      if (initialized) {
+      if (initialized && purpose === "models") {
         finish(undefined, initialized);
         return;
       }
