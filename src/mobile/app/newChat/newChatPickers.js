@@ -95,8 +95,13 @@ export function renderNewChatModelOptions(offer) {
     for (const option of selection.accessOptions) {
       list.append(newChatOptionRow({ label: option.label, detail: option.detail, chosen: selection.access === option.id, data: { access: option.id },
         onClick: function () {
-          // Codex asks before it switches to Full Access, in its own words.
-          if (option.agentMode === "full-access" && selection.access !== option.id) {
+          // Codex asks before it switches to Full Access, in its own words;
+          // agy's Skip permissions asks nothing (confirmsBeforeChoosing).
+          const shared = mobileSharedRules();
+          const confirms = shared && typeof shared.confirmsBeforeChoosing === "function"
+            ? shared.confirmsBeforeChoosing(selection.provider.kind, option)
+            : option.agentMode === "full-access";
+          if (confirms && selection.access !== option.id) {
             renderNewChatFullAccessConfirm(list, function () { choose({ access: option.id }); }, function () { renderNewChatModelOptions(offer); });
             return;
           }

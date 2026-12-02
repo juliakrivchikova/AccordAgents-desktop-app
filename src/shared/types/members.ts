@@ -24,9 +24,10 @@ export interface AgentContextUsage {
   windowFromCli?: true;
 }
 
-/** A member's mode. "full-access" is Codex's Full Access preset (its
- *  danger-full-access sandbox that never asks); only Codex has it, a member
- *  on another CLI runs Auto instead (chatAgentModeForKind). */
+/** A member's mode. "full-access" never asks: Codex's Full Access preset
+ *  (its danger-full-access sandbox), Grok's Always-approve, Antigravity's
+ *  Skip permissions; a Claude Code member runs Auto instead
+ *  (chatAgentModeForKind). */
 export type ChatAgentMode = "default" | "plan" | "auto" | "full-access";
 
 export type ChatReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra";

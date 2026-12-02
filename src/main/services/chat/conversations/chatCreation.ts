@@ -218,7 +218,7 @@ export class ChatCreation {
         reasoningEffort: normalizeChatReasoningEffort(item.reasoningEffort, item.kind as ChatProviderKind),
         avatarId: item.avatarId?.trim() || undefined,
         ...participantHostFields(item.kind as ChatProviderKind, item.hostId, hosts),
-        // Codex's Full Access is Codex's alone: another CLI stores Auto.
+        // Full Access on Claude Code stores Auto (chatAgentModeForKind).
         agentMode: chatAgentModeForKind(item.kind as ChatProviderKind, item.agentMode),
         permissions: normalizeParticipantPermissionsForRole(role, item.permissions, item.permissions === undefined),
         remoteExecution: preservedRemoteExecution(item.remoteExecution),

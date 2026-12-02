@@ -9,6 +9,7 @@ import {
   chatAccessMenuOptions,
   chatAccessModeSet,
   codexPlanModeOn,
+  confirmsBeforeChoosing,
   FULL_ACCESS_CONFIRMATION,
   selectedChatAccessOption,
   withCodexPlanMode,
@@ -128,7 +129,7 @@ export function ChatAccessMenu(props: {
         return (
           <ComposerMenuItem key={option.id} testId="chat-access-option" value={option.id} selected={option.id === access?.id}
             disabled={props.disabled || Boolean(held)} label={option.label} detail={held ?? option.detail}
-            onSelect={() => option.agentMode === "full-access" && option.id !== access?.id ? setConfirming(option) : props.onSelect(option)} />
+            onSelect={() => confirmsBeforeChoosing(value.kind, option) && option.id !== access?.id ? setConfirming(option) : props.onSelect(option)} />
         );
       })}
       {set.note && <ComposerMenuNote testId="chat-access-note">{set.note}</ComposerMenuNote>}
