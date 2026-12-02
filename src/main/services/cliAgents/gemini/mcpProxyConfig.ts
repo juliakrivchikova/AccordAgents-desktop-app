@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { GEMINI_APP_MCP_SERVER } from "../../geminiExec";
 
@@ -17,9 +18,35 @@ export interface GeminiMcpConfigEntry {
   env?: Record<string, string>;
 }
 
+/** Whether an entry already in the file starts a working proxy: its command
+ *  and every absolute path among its arguments (an unpackaged app's folder)
+ *  still exist. Every proxy is the same stdio-to-HTTP bridge, reading where
+ *  to connect from the environment agy inherits, so any working one serves
+ *  any instance of the app. */
+async function usableEntry(entry: unknown): Promise<boolean> {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+  const { command, args } = entry as { command?: unknown; args?: unknown };
+  if (typeof command !== "string" || !path.isAbsolute(command)) return false;
+  const paths = [command, ...(Array.isArray(args) ? args.filter((arg): arg is string => typeof arg === "string" && path.isAbsolute(arg)) : [])];
+  try {
+    await access(command, fsConstants.X_OK);
+    await Promise.all(paths.slice(1).map((item) => access(item)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function syncGeminiMcpConfig(
   configPath: string,
-  desiredEntry: GeminiMcpConfigEntry
+  desiredEntry: GeminiMcpConfigEntry,
+  options: {
+    /** A test or development instance (its own profile, or the app run
+     *  from source) leaves a working entry as it is, so QA never rewrites
+     *  the file the User's installed app keeps (2026-12-02: QA instances
+     *  kept pointing it at their worktrees). */
+    keepUsableEntry?: boolean;
+  } = {}
 ): Promise<void> {
   let config: Record<string, unknown>;
   try {
@@ -47,6 +74,9 @@ export async function syncGeminiMcpConfig(
   }
   const servers = (config.mcpServers ?? {}) as Record<string, unknown>;
   if (JSON.stringify(servers[GEMINI_APP_MCP_SERVER]) === JSON.stringify(desiredEntry)) {
+    return;
+  }
+  if (options.keepUsableEntry && await usableEntry(servers[GEMINI_APP_MCP_SERVER])) {
     return;
   }
   await mkdir(path.dirname(configPath), { recursive: true });

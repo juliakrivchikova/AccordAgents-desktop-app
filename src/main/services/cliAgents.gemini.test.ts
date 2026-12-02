@@ -556,6 +556,42 @@ test("syncGeminiMcpConfig: preserves foreign keys and servers while installing t
   }
 });
 
+test("syncGeminiMcpConfig: a test or development instance keeps a working entry and replaces only a broken or missing one", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accordagents-gemini-config-keep-"));
+  const configPath = path.join(dir, "mcp_config.json");
+  const installed = path.join(dir, "Installed.app-binary");
+  const worktree = path.join(dir, "worktree");
+  try {
+    await writeFile(installed, "#!/bin/sh\n", { mode: 0o755 });
+    const installedEntry = { command: installed, args: ["--accordagents-gemini-mcp-proxy"] };
+    const testEntry = { command: process.execPath, args: [worktree, "--accordagents-gemini-mcp-proxy"] };
+    await writeFile(configPath, JSON.stringify({ mcpServers: { accord_agents: installedEntry } }), "utf8");
+    const before = await readFile(configPath, "utf8");
+
+    // The User's installed app wrote a working entry: a test instance leaves the file as it is.
+    await syncGeminiMcpConfig(configPath, testEntry, { keepUsableEntry: true });
+    assert.equal(await readFile(configPath, "utf8"), before);
+
+    // The installed app itself still makes the entry its own.
+    await syncGeminiMcpConfig(configPath, testEntry);
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, testEntry);
+
+    // An entry naming a folder that is gone is broken: a test instance replaces it.
+    await syncGeminiMcpConfig(configPath, installedEntry, { keepUsableEntry: true });
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, installedEntry);
+
+    // So is one whose command is gone, and a missing one is written.
+    await writeFile(configPath, JSON.stringify({ mcpServers: { accord_agents: { command: path.join(dir, "gone"), args: [] } } }), "utf8");
+    await syncGeminiMcpConfig(configPath, installedEntry, { keepUsableEntry: true });
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, installedEntry);
+    await writeFile(configPath, JSON.stringify({ mcpServers: {} }), "utf8");
+    await syncGeminiMcpConfig(configPath, installedEntry, { keepUsableEntry: true });
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, installedEntry);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("geminiMcpProxyLaunchArgs: packaged and default-app launches use the dedicated proxy mode", () => {
   assert.deepEqual(geminiMcpProxyLaunchArgs(false, "/repo"), ["--accordagents-gemini-mcp-proxy"]);
   assert.deepEqual(geminiMcpProxyLaunchArgs(true, "/repo"), [path.resolve("/repo"), "--accordagents-gemini-mcp-proxy"]);

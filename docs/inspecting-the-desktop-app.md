@@ -402,6 +402,22 @@ mv -- "$QA_DIR" "$HOME/.Trash/"
 Leave both the job and profile in place when the user asked to keep using the
 instance; clean them up only after they say it is no longer needed.
 
+When a QA run is over, remove the Claude Code session folders its members left
+in the User's `~/.claude/projects` (one per working folder a member ran in):
+pass the QA root, never a folder the User works in; it lists first, `--yes`
+removes:
+
+```bash
+node scripts/qa-cleanup-claude-projects.mjs --root "$QA_ROOT"        # QA profile and project folders
+node scripts/qa-cleanup-claude-projects.mjs --root "$QA_ROOT" --yes
+```
+
+`--orphans` removes the folders of temporary working folders that no longer
+exist. A test or development instance (its own `ACCORDAGENTS_USER_DATA_DIR`,
+or the app run from source) leaves a working `accord_agents` entry in
+`~/.gemini/config/mcp_config.json` as it is: every proxy is the same bridge, so
+the User's installed app keeps its entry.
+
 ## Sanity check
 
 When the user asks "can you see the app?", run:

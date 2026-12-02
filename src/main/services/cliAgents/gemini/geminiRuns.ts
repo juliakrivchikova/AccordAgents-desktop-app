@@ -622,7 +622,7 @@ export class GeminiRuns {
         await syncGeminiMcpConfig(configPath, {
           command: process.execPath,
           args: geminiMcpProxyLaunchArgs(Boolean(process.defaultApp), this.deps.electronAppPath)
-        });
+        }, { keepUsableEntry: Boolean(process.defaultApp) || Boolean(process.env.ACCORDAGENTS_USER_DATA_DIR?.trim()) });
         return undefined;
       } catch (error) {
         return errorText(error);
