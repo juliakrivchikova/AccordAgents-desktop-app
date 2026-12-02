@@ -507,7 +507,13 @@ test("Stop of a message that joined agy's turn stops the work it took over", asy
 /** The runner's own path for a request delivered now to an agy member:
  *  `steerIntoRunningTurn` is told how it went, as for Codex. */
 async function withAgyRunner<T>(
-  work: (run: (prompt: string, extra?: CliAgentRunOptions) => Promise<ParticipantRunResult>, log: () => Promise<Array<Record<string, any>>>, runner: CliAgentRunner) => Promise<T>,
+  work: (
+    run: (prompt: string, extra?: CliAgentRunOptions) => Promise<ParticipantRunResult>,
+    log: () => Promise<Array<Record<string, any>>>,
+    runner: CliAgentRunner,
+    /** The member's ACP runs themselves (no MCP config written). */
+    runAcp: (prompt: string, extra?: CliAgentRunOptions) => Promise<ParticipantRunResult>
+  ) => Promise<T>,
   idleTimeoutMs = 60_000
 ): Promise<T> {
   const dir = await mkdtemp(path.join(tmpdir(), "agy-acp-runner-"));
@@ -524,7 +530,10 @@ async function withAgyRunner<T>(
   });
   const log = async () => (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
   try {
-    const result = await work(run, log, runner);
+    const runAcp = (prompt: string, extra: CliAgentRunOptions = {}) => (cliParts(runner).geminiRuns as any).acp.run(participant, prompt, dir, "chat", undefined, {
+      ...access("default"), sessionId: "known-session", warm, ...extra
+    }) as Promise<ParticipantRunResult>;
+    const result = await work(run, log, runner, runAcp);
     assert.equal((await log()).some((message) => message.method === "initialize"), true, "the fake agy ran");
     return result;
   } finally {
@@ -573,4 +582,27 @@ test("the idle timer the reply that was taken over arms never closes agy while t
     for (let tries = 0; tries < 50 && cliParts(runner).warmAgents.entries.size > 0; tries += 1) await pause(20);
     assert.equal(cliParts(runner).warmAgents.entries.size, 0, "closed by the timer its end armed");
   }, 150);
+});
+
+test("a reply that finds the app's tools missing retires agy only after the message taken into its turn has ended", async () => {
+  await withAgyRunner(async (_run, _log, runner, runAcp) => {
+    const status = { ok: false };
+    const appMcp = {
+      url: "http://127.0.0.1:9/mcp", token: "t", toolNames: ["app_chat_get_context"], clientGenerationId: "g",
+      clientStatus: () => status.ok ? { initialized: true, listedTools: true, requiredToolsPresent: true, errored: false, missingToolNames: [] } : undefined
+    };
+    let streamed!: () => void;
+    const working = new Promise<void>((resolve) => { streamed = resolve; });
+    const first = runAcp("SLOW", { appMcp, onOutput: () => streamed() });
+    await working;
+    const second = runAcp("LATER please", { appMcp, steerIntoRunningTurn: () => undefined });
+    const before = await first;
+    assert.deepEqual([before.turnContinues, before.appMcpClientFailed], [true, true]);
+    status.ok = true;
+    assert.equal(cliParts(runner).warmAgents.entries.size, 1, "still the process of the message that joined");
+    const after = await second;
+    assert.deepEqual([after.ok, after.content], [true, "Late"]);
+    for (let tries = 0; tries < 50 && cliParts(runner).warmAgents.entries.size > 0; tries += 1) await pause(20);
+    assert.equal(cliParts(runner).warmAgents.entries.size, 0, "retired once that message ended");
+  });
 });

@@ -340,6 +340,34 @@ export class WarmAgents {
     await this.environment.waitForClosing(scopeKey);
   }
 
+  /** Retires a member's process after a run found it unusable (or without
+   *  the app's tools): now when no other run uses it, else once the runs on
+   *  it have ended. A message taken into the run's turn (steer) still works
+   *  on this process: closing it now would end that reply. Called from within
+   *  a run, which counts itself among the process's runs. */
+  async retireWarmAgent(key: string, entry: WarmAgentEntry, reason: string): Promise<void> {
+    const retire = async (): Promise<void> => {
+      if (this.entries.get(key) === entry) this.entries.delete(key);
+      await this.cli.warmAgentClose.closeWarmAgent(entry, reason);
+    };
+    if ((entry.activeRuns ?? 0) <= 1 || entry.closed || entry.process.exitCode !== null) {
+      await retire();
+      return;
+    }
+    void this.cli.cliRuns.writeDebugLog("cli-agent-warm-retire-deferred", { providerKind: entry.providerKind, reason });
+    const whenFree = async (): Promise<void> => {
+      await entry.queue.catch(() => undefined);
+      if (entry.closed) return;
+      // The run that asked for this is counted until its own end.
+      if ((entry.activeRuns ?? 0) > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return whenFree();
+      }
+      await retire();
+    };
+    void whenFree().catch(() => undefined);
+  }
+
   scheduleWarmIdleTimer(entry: WarmAgentEntry, idleTimeoutMs: number): void {
     this.clearWarmIdleTimer(entry);
     entry.idleTimer = setTimeout(() => {

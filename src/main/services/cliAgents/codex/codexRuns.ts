@@ -296,15 +296,13 @@ export class CodexRuns {
           options
         );
         if (result.appMcpClientFailed) {
-          this.cli.warmAgents.entries.delete(key);
-          await this.cli.warmAgentClose.closeWarmAgent(entry as WarmAgentEntry, "app-mcp-unavailable");
+          await this.cli.warmAgents.retireWarmAgent(key, entry as WarmAgentEntry, "app-mcp-unavailable");
           return result;
         }
         this.cli.warmAgents.scheduleWarmIdleTimer(entry as WarmAgentEntry, warm.idleTimeoutMs);
         return result;
       } catch (error) {
-        this.cli.warmAgents.entries.delete(key);
-        await this.cli.warmAgentClose.closeWarmAgent(entry as WarmAgentEntry, signal?.aborted ? "aborted" : "failed");
+        await this.cli.warmAgents.retireWarmAgent(key, entry as WarmAgentEntry, signal?.aborted ? "aborted" : "failed");
         // A fork this turn made whole although it was to end earlier says
         // so even when the turn itself failed.
         const forkCutMissed = (error as { forkCutMissed?: unknown } | undefined)?.forkCutMissed;
