@@ -9,6 +9,7 @@ import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskLi
 import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, IconButton } from "../primitives";
 import { TaskFieldGrid, TaskPickers, type TaskUpdate } from "./task-fields";
+import { TaskComments, TaskSubscribers } from "./task-comments";
 import { TaskHistory, TaskLinks, TaskPlan, TaskSectionHead } from "./task-sections";
 
 export interface TaskViewProps {
@@ -25,6 +26,8 @@ export interface TaskViewProps {
   onOpenSession?: () => void;
   /** What starts a task nobody works on yet (the board's Start), under its notes. */
   start?: ReactNode;
+  /** Reads the task again (after a comment or a subscriber changed). */
+  reload: () => void;
 }
 
 /** One task, as the chat's side panel and the board's drawer show it
@@ -81,6 +84,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         </section>
       )}
       {!notStarted && assignee}
+      <TaskSubscribers task={task} onChanged={props.reload} />
       {task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
       {/* A task not started yet: its notes say what it is, under no heading (mockup v5, 06). */}
       {!editing && (notStarted
@@ -100,6 +104,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         onRemove={(index) => update({ links: task.links.filter((_, at) => at !== index), baseVersion: task.version })}
       />
       <TaskHistory history={task.history} />
+      <TaskComments task={task} onChanged={props.reload} />
     </div>
   );
 };

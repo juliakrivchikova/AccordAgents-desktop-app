@@ -5,7 +5,7 @@ import { changesMembers, scopeMachineConversationUpdate } from "../hubMachineSco
 import type { HubDevice } from "../../shared/hubProtocol";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
 import {
-  HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, hubOpShapeProblem, isHubOpId, type HubClaimOutcome, type HubFeedEntry, type HubOp,
+  HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, hubOpShapeProblem, hubTurnRunId, isHubOpId, type HubClaimOutcome, type HubFeedEntry, type HubOp,
   type HubOpEffect, type HubOpResult, type HubOpsResponse, type HubTurn
 } from "../../shared/hubOps";
 import type { ChatMessage, Conversation } from "../../shared/types";
@@ -99,6 +99,73 @@ export class Operations {
       this.ops.chatCache.cache.clear();
       throw error;
     });
+  }
+
+  /**
+   * A task's notice (a comment under it, its move to a blocked or done
+   * column) written by the server into a member's chat, with the turn that
+   * wakes that member there: the turn waits on the server for the device the
+   * member runs on, as a turn a User's message asks for (Д4), so a member on
+   * the computer and one on a cloud machine get it the same way, with the
+   * computer off too. Refused, with a line the User reads, when it would
+   * reach nobody: the chat archived or gone, the member out of it, its
+   * machine off the roster or on a program that would run it otherwise than
+   * its controls say.
+   */
+  writeServerNotice(conversationId: string, message: ChatMessage, participantId: string): Promise<{ seq: number } | { refused: string }> {
+    const run = this.queue.then(() => this.applyServerNotice(conversationId, message, participantId));
+    this.queue = run.catch(() => undefined);
+    return run.then((outcome) => {
+      if (!("applied" in outcome)) return outcome;
+      this.ops.feed.wake();
+      for (const listener of this.ops.feed.listeners) {
+        try { listener(outcome.applied); } catch { /* a listener never breaks the order */ }
+      }
+      return { seq: outcome.applied.entry.seq };
+    }, (error: unknown) => {
+      this.ops.chatCache.cache.clear();
+      throw error;
+    });
+  }
+
+  private async applyServerNotice(conversationId: string, message: ChatMessage, participantId: string): Promise<{ applied: HubOpApplied } | { refused: string }> {
+    if (!message.metadata?.taskNotice || message.metadata.taskNotice.participantId !== participantId) return { refused: "Not a task's notice for this member." };
+    if (await this.deps.storage.conversationTombstones().isDeleted(conversationId)) return { refused: "its chat was deleted" };
+    const loaded = await this.ops.chatCache.load(conversationId);
+    if (!loaded) return { refused: "its chat is not on the server" };
+    if (loaded.metadata?.archived === true) return { refused: "its chat is archived" };
+    if (loaded.messages.some((item) => item.id === message.id)) return { refused: "A message with this id already exists." };
+    // A notice told again (its first telling was cut short) that the User
+    // removed meanwhile stays removed.
+    if (await this.deps.storage.hubOps().isRemoved(conversationId, message.id)) return { refused: "This message was removed." };
+    const participants = Array.isArray(loaded.metadata?.participants) ? loaded.metadata.participants as Array<{ id?: unknown }> : [];
+    if (!participants.some((item) => item?.id === participantId)) return { refused: "it is no longer in its chat" };
+    const devices = await this.deps.storage.hub().devices();
+    if (!homeDeviceId(loaded, participantId, devices)) return { refused: "its cloud machine is not on your server's roster" };
+    const modes = await this.ops.memberRules.cliModesRefusal(loaded, [participantId], devices);
+    if (modes) return { refused: modes };
+    const store = this.deps.storage.hubOps();
+    const conversation: Conversation = { ...loaded, messages: [...loaded.messages], metadata: { ...loaded.metadata } };
+    const opId = randomUUID();
+    const acceptedAt = this.deps.now().toISOString();
+    const seq = (await store.head()) + 1;
+    const stored = storedMessage(message, { serverSeq: seq, serverWriter: HUB_SERVER_WRITER });
+    const turn: HubTurn = {
+      runId: hubTurnRunId(stored.id, participantId),
+      conversationId,
+      messageId: stored.id,
+      participantId,
+      state: "requested",
+      requestedAt: acceptedAt,
+      requestedBy: HUB_SERVER_WRITER
+    };
+    conversation.messages.push(stored);
+    conversation.updatedAt = acceptedAt;
+    const effect: HubOpEffect = { kind: "message.create", message: stored, turns: [turn] };
+    const result: HubOpResult = { opId, status: "accepted", seq };
+    const entry: HubFeedEntry = { seq, opId, deviceId: HUB_SERVER_WRITER, conversationId, acceptedAt, effect };
+    await this.ops.chatCache.save(conversation, { result, entry }, (condition) => store.turnSql(turn, condition));
+    return { applied: { deviceId: HUB_SERVER_WRITER, entry, conversation } };
   }
 
   private async applyServerMessage(conversationId: string, message: ChatMessage): Promise<{ applied: HubOpApplied } | { refused: string }> {

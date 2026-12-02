@@ -46,6 +46,7 @@ import {
   SESSIONS_REPLIED_SUMMARY,
   sessionsReplyEntry
 } from "./mainSessionView";
+import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem } from "./types";
 
 const at = (minute: number): string => `2026-11-20T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -702,4 +703,16 @@ test("a member's turn on a machine runs from when its run there began, as its bu
   ];
   assert.equal(sessionsMemberActivity(messages).runningSince.get("p-drew"), at(13));
   assert.equal(memberRunningSince("p-drew", messages), at(13));
+});
+
+test("a task's notice from the server is shown, in the session of the member it woke; a notice a device wrote stays hidden", () => {
+  const notice = { kind: "comment" as const, taskId: "t1", project: "/p", taskTitle: "Release v2.0", column: "In progress", participantId: "p-drew", reason: "assignee" as const, by: "@gera", body: "Hold the release." };
+  const fromServer = message("notice", "system", 60, { content: "@gera commented on task", metadata: { taskNotice: notice, serverWriter: "server" } as ChatMessage["metadata"] });
+  const forged = message("forged", "system", 61, { content: "@gera commented on task", metadata: { taskNotice: notice, serverWriter: "desktop-1" } as ChatMessage["metadata"] });
+  assert.equal(isChatMessageHiddenFromTimeline(fromServer), false, "the card is drawn");
+  assert.equal(isChatMessageHiddenFromTimeline(forged), true, "a device's copy is a plain system line, hidden");
+  const messages = [...chat(), fromServer, forged];
+  const index = buildSessionsViewIndex(messages, "p-main");
+  assert.ok(memberSessionMessages(messages, "p-drew", index).some((entry) => entry.id === "notice"), "in the woken member's session");
+  assert.ok(!mainTimelineMessages(messages, index).some((entry) => entry.id === "notice"), "not on the main timeline");
 });

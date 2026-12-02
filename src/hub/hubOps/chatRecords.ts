@@ -96,8 +96,13 @@ export function storedMessage(message: ChatMessage, server: { serverSeq: number;
   const metadata: Record<string, unknown> = { ...(message.metadata ?? {}) };
   for (const key of LOCAL_MESSAGE_METADATA_KEYS) delete metadata[key];
   delete metadata.reactions;
-  // An urgent alert's card is the server's alone: a device cannot make one.
-  if (server.serverWriter !== HUB_SERVER_WRITER) delete metadata.urgentAlert;
+  // An urgent alert's card and a task's notice (a comment, a move) are the
+  // server's alone: a device cannot make one, nor put words in the User's
+  // mouth as a comment she wrote.
+  if (server.serverWriter !== HUB_SERVER_WRITER) {
+    delete metadata.urgentAlert;
+    delete metadata.taskNotice;
+  }
   if (server.reactions && Object.keys(server.reactions).length) metadata.reactions = server.reactions;
   metadata.serverSeq = server.serverSeq;
   metadata.serverWriter = server.serverWriter;

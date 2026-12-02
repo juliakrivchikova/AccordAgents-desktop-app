@@ -23,6 +23,15 @@ function compactionOfEvent(event) {
   return { participantId: line.participantId, ...(typeof line.cli === "string" && line.cli ? { cli: line.cli } : {}) };
 }
 
+// A task's notice the server wrote for a member (a comment under the task,
+// its move): the member it woke, whose session shows it (shared/mainSession.ts
+// sessionsViewLane), waiting there while that member's turn runs.
+function taskNoticeOfEvent(event) {
+  const notice = event && event.role === "system" ? event.taskNotice : undefined;
+  if (!notice || typeof notice.participantId !== "string" || !notice.participantId) return undefined;
+  return { participantId: notice.participantId };
+}
+
 // What a member posted during its turn is part of its reply (the desktop's
 // shared/interimPosts.ts): shown inside the reply, above its final words.
 // Their pictures are among the reply's own.
@@ -260,6 +269,7 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
     const interimPosts = event.role === "participant" ? interimPostsOfEvent(event) : {};
     const activity = event.role === "participant" ? { ...activityOfEvent(event), ...activityOrderOfEvent(event) } : {};
     const compaction = compactionOfEvent(event);
+    const taskNotice = taskNoticeOfEvent(event);
     // A picture with no caption is still a message. Requiring text dropped it.
     if (!content && attachments.length === 0) {
       // A turn that ended with nothing to say travels hidden and empty: it
@@ -365,6 +375,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
         ? { accordClosed: { launchMessageId: event.accordClosed.launchMessageId, ...(typeof event.accordClosed.title === "string" ? { title: event.accordClosed.title } : {}) } } : {}),
       // A compaction's line: the sessions view shows it in that member's session.
       ...(compaction ? { compaction: compaction } : {}),
+      // A task's notice: the sessions view shows it in the session of the member it woke.
+      ...(taskNotice ? { taskNotice: taskNotice } : {}),
       // Who leads that Accord and who is in it: its card without its launch.
       ...(role === "system" && event.accordLaunch && typeof event.accordLaunch.facilitator === "string" && Array.isArray(event.accordLaunch.members)
         ? { accordLaunch: { facilitator: event.accordLaunch.facilitator, members: event.accordLaunch.members.filter(function (member) { return typeof member === "string"; }) } }

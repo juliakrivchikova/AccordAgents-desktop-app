@@ -53,6 +53,8 @@ interface ComposerBranchMenuProps {
   repo?: GitRepoInfo;
   lockedReason?: string;
   onRepoChange: (repo: GitRepoInfo) => void;
+  /** A switch made here (not a read as the menu opens), after onRepoChange. */
+  onSwitched?: (repo: GitRepoInfo) => void;
 }
 
 /**
@@ -60,7 +62,7 @@ interface ComposerBranchMenuProps {
  * branches. Git refuses when uncommitted changes would be overwritten, and
  * its words are shown; while a chat works in the folder it stays as it is.
  */
-export const ComposerBranchMenu = ({ repo, lockedReason, onRepoChange }: ComposerBranchMenuProps): JSX.Element | null => {
+export const ComposerBranchMenu = ({ repo, lockedReason, onRepoChange, onSwitched }: ComposerBranchMenuProps): JSX.Element | null => {
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string>();
   if (!repo?.isRepo || (!repo.currentBranch && !repo.localBranches?.length)) return null;
@@ -73,7 +75,9 @@ export const ComposerBranchMenu = ({ repo, lockedReason, onRepoChange }: Compose
     setSwitching(true);
     setError(undefined);
     try {
-      onRepoChange(await window.consensus.switchGitBranch({ repoPath: repo.repoPath, branch }));
+      const switched = await window.consensus.switchGitBranch({ repoPath: repo.repoPath, branch });
+      onRepoChange(switched);
+      onSwitched?.(switched);
       close();
     } catch (caught) {
       setError(cleanIpcError(caught));

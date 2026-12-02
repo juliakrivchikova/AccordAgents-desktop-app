@@ -10,6 +10,7 @@ import {
 } from "../shared/tasks";
 import { homeDeviceId } from "./hubOps";
 import type { HubOpApplied } from "./hubOps/types";
+import { TaskComments, type TaskCommentActor, type TaskNoticeWriter } from "./hubTaskComments";
 import { quote } from "./memoryRows";
 import { taskTurnEnds, type TaskTurnEnd } from "./taskTurnEnds";
 import {
@@ -24,9 +25,7 @@ const CHAT_ID = /^[A-Za-z0-9-]{8,64}$/;
 const PROJECT_MAX_CHARS = 1_000;
 
 /** Who a request is for: the User (her computer) or a member in a chat. */
-type Actor =
-  | { kind: "owner"; deviceId: string; by: "User" }
-  | { kind: "member"; deviceId: string; by: string; conversationId: string; participantId: string; handle: string; project: string };
+type Actor = TaskCommentActor;
 
 type Change = Extract<HubTasksRequest, { action: "update" }>;
 type Create = Extract<HubTasksRequest, { action: "create" }>;
@@ -50,12 +49,30 @@ function memberIds(metadata: Conversation["metadata"] | undefined): Set<string> 
 export class HubTasks {
   private ready?: Promise<void>;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Comments under tasks and the members that follow them. */
+  private readonly comments: TaskComments;
 
   constructor(
     private readonly storage: StorageService,
     private readonly log: (event: string, payload: Record<string, unknown>) => void = () => undefined,
     private readonly now: () => Date = () => new Date()
-  ) {}
+  ) {
+    this.comments = new TaskComments({
+      query: (sql) => this.query(sql),
+      run: (sql) => this.run(sql),
+      row: (taskId) => this.row(taskId),
+      board: (project) => this.board(project),
+      now: () => this.now(),
+      log: (event, payload) => this.log(event, payload),
+      requestKey
+    });
+  }
+
+  /** Where the notices of comments and moves are written: the server's
+   *  chats (HubOps.writeServerNotice). */
+  useNotices(notices: TaskNoticeWriter): void {
+    this.comments.useNotices(notices);
+  }
 
   private init(): Promise<void> {
     this.ready ??= (async () => {
@@ -95,6 +112,7 @@ export class HubTasks {
     const forMember = ref.conversationId !== undefined || ref.participantId !== undefined;
     switch (request.action) {
       case "projects":
+      case "project-members":
       case "open-assigned":
       case "head":
       case "changes":
@@ -102,6 +120,10 @@ export class HubTasks {
       case "delete":
         if (device.role !== "owner" || forMember) return denied("Only the computer that set up this server does this.");
         if (request.action === "projects") return this.projects();
+        if (request.action === "project-members") {
+          const project = projectOf({ kind: "owner", deviceId: device.deviceId, by: "User" }, request.project);
+          return typeof project === "string" ? { ok: true, value: { members: await this.comments.projectMembers(project) } } : { ok: false, error: project };
+        }
         if (request.action === "head") return this.head();
         if (request.action === "open-assigned") return this.openAssigned();
         if (request.action === "changes") return this.changes(request.after);
@@ -112,7 +134,10 @@ export class HubTasks {
       case "create":
       case "update":
       case "board":
-      case "board-update": {
+      case "board-update":
+      case "comment":
+      case "comments":
+      case "subscribe": {
         const actor = forMember ? await this.member(device, ref) : device.role === "owner" ? { kind: "owner" as const, deviceId: device.deviceId, by: "User" as const } : undefined;
         if (!actor) return denied("A task request names the chat and the member it is for.");
         if ("code" in actor) return { ok: false, error: actor };
@@ -123,6 +148,17 @@ export class HubTasks {
           if (typeof project !== "string") return { ok: false, error: project };
           const board = await this.board(project);
           return { ok: true, value: request.typeUse === true ? { ...board, typeUse: Object.fromEntries(await this.typeUse(project)) } : board };
+        }
+        if (request.action === "comments") {
+          const found = await this.visibleRow(actor, request.taskId);
+          return "code" in found ? { ok: false, error: found } : this.comments.comments(found, request);
+        }
+        if (request.action === "comment" || request.action === "subscribe") {
+          return this.serialize(async () => {
+            const found = await this.visibleRow(actor, request.taskId);
+            if ("code" in found) return { ok: false, error: found };
+            return request.action === "comment" ? this.comments.comment(actor, found, request) : this.comments.subscribe(actor, found, request);
+          });
         }
         if (request.action === "create") return this.serialize(() => this.create(actor, request));
         if (request.action === "update") return this.serialize(() => this.update(actor, request));
@@ -197,7 +233,7 @@ export class HubTasks {
   private async read(actor: Actor, taskId: unknown): Promise<TaskResult<TaskRecord>> {
     const row = await this.visibleRow(actor, taskId);
     if ("code" in row) return { ok: false, error: row };
-    return { ok: true, value: recordOfTask(row, await this.board(row.project)) };
+    return { ok: true, value: await this.comments.withComments(recordOfTask(row, await this.board(row.project))) };
   }
 
   private async list(actor: Actor, request: Extract<HubTasksRequest, { action: "list" }>): Promise<TaskResult<TaskListValue>> {
@@ -301,6 +337,12 @@ export class HubTasks {
     return this.read(actor, row.id);
   }
 
+  /** A task as the task view shows it: with its followers and newest
+   *  comments, so an answer that replaces the shown record keeps them. */
+  private async full(row: Parameters<typeof recordOfTask>[0], board: TaskBoard): Promise<TaskRecord> {
+    return this.comments.withComments(recordOfTask(row, board));
+  }
+
   private async update(actor: Actor, request: Change): Promise<TaskResult<TaskRecord>> {
     if (typeof request.requestId !== "string" || !REQUEST_ID.test(request.requestId)) return invalid("A change carries a requestId of letters, digits and .:_- only.");
     const found = await this.visibleRow(actor, request.taskId);
@@ -309,7 +351,15 @@ export class HubTasks {
     const done = `${key}:${requestHash(request)}`;
     const board = await this.board(found.project);
     // The same change sent again (its answer was lost): it is done already.
-    if (found.lastRequest === done) return { ok: true, value: recordOfTask(found, board) };
+    // A move it made whose telling a server stop cut short is told now (the
+    // task is still at the version it made); a follower told already is not
+    // told twice.
+    if (found.lastRequest === done) {
+      const untold = await this.query<{ n: number }>(`select count(*) as n from hub_task_move_tells where task_id = ${quote(found.id)}
+        and version = ${Number(found.version)} and request = ${quote(done)} and told = 0;`);
+      if (Number(untold[0]?.n ?? 0) > 0) await this.tellMove(found, actor);
+      return { ok: true, value: await this.full(found, board) };
+    }
     if (found.lastRequest?.startsWith(`${key}:`)) return invalid("This requestId was already used for another change; send a new one or none.");
     if (request.baseVersion !== undefined && !Number.isSafeInteger(request.baseVersion)) return invalid("baseVersion is the version the change is based on.");
     const rewrites = request.title !== undefined || request.notes !== undefined || request.links !== undefined;
@@ -317,7 +367,7 @@ export class HubTasks {
       return invalid("A change of the title, the notes or all links names the version it is based on (baseVersion): read the task first.");
     }
     if (request.baseVersion !== undefined && request.baseVersion !== Number(found.version)) {
-      return { ok: false, error: { code: "conflict", message: `The task changed since version ${request.baseVersion}; it is at version ${found.version} now. Read it again and redo the change on top of it.`, current: recordOfTask(found, board) } };
+      return { ok: false, error: { code: "conflict", message: `The task changed since version ${request.baseVersion}; it is at version ${found.version} now. Read it again and redo the change on top of it.`, current: await this.full(found, board) } };
     }
     const at = this.now().toISOString();
     const moved = await this.movedToChat(actor, found, request.chat);
@@ -327,7 +377,7 @@ export class HubTasks {
     const { row, history } = applied;
     if (moved.note) history.unshift({ at, by: actor.by, text: moved.note });
     if (typeof request.historyNote === "string" && request.historyNote.trim()) history.push({ at, by: actor.by, text: oneLine(request.historyNote, 300) });
-    if (!history.length) return { ok: true, value: recordOfTask(found, board) };
+    if (!history.length) return { ok: true, value: await this.full(found, board) };
     const columnMoved = row.columnId !== found.columnId;
     // A move clears the app's note, and "Background stopped" (it lasts until
     // the task moves; TaskSync keeps it till then).
@@ -339,14 +389,32 @@ export class HubTasks {
       links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},
       updated_by = ${quote(actor.by)}, last_request = ${quote(done)}, change_seq = ${TASK_SEQ_SQL}
-      where id = ${quote(found.id)} and version = ${Number(found.version)};`);
+      where id = ${quote(found.id)} and version = ${Number(found.version)};
+      ${columnMoved ? `insert or replace into hub_task_move_tells(task_id, version, request, told) select id, version, last_request, 0 from hub_tasks
+        where id = ${quote(found.id)} and last_request = ${quote(done)};` : ""}`);
     const after = await this.row(found.id);
     if (!after) return { ok: false, error: { code: "not_found", message: "The task was deleted meanwhile." } };
     if (after.lastRequest !== done) {
-      return { ok: false, error: { code: "conflict", message: `The task changed meanwhile; it is at version ${after.version} now. Read it again and redo the change on top of it.`, current: recordOfTask(after, board) } };
+      return { ok: false, error: { code: "conflict", message: `The task changed meanwhile; it is at version ${after.version} now. Read it again and redo the change on top of it.`, current: await this.full(after, board) } };
     }
     this.log("hub.tasks.updated", { taskId: found.id, version: after.version, moved: columnMoved, deviceId: actor.deviceId, by: actor.kind });
-    return { ok: true, value: recordOfTask(after, board) };
+    // Its followers hear of a move to a blocked or done column; a notice
+    // that cannot be written never undoes the move.
+    if (columnMoved) await this.tellMove(after, actor);
+    return { ok: true, value: await this.full(after, board) };
+  }
+
+  /** A task's followers hear of its move to a blocked or done column; a
+   *  notice that cannot be written never undoes the move. */
+  private async tellMove(task: TaskRow, actor: Actor): Promise<void> {
+    try {
+      await this.comments.moved(task, actor);
+    } catch (error) {
+      // Left untold: the same change sent again finishes it.
+      this.log("hub.tasks.move-tell-error", { taskId: task.id, message: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    await this.run(`update hub_task_move_tells set told = 1 where task_id = ${quote(task.id)} and version = ${Number(task.version)};`);
   }
 
   /** Takes every chat change the server applies (HubOps): one of a chat's
@@ -415,6 +483,10 @@ export class HubTasks {
       moved += 1;
       this.log("hub.tasks.unassigned", { taskId: found.id, conversationId, reason: change.archived ? "archived" : "member-removed" });
     }
+    // A member out of the chat follows no task from it any more (an archived
+    // chat's members keep following: it may be restored, and a comment says
+    // it did not reach them meanwhile).
+    if (change.removed.length) await this.comments.unfollowRemoved(conversationId, change.removed);
     return moved;
   }
 
@@ -460,6 +532,13 @@ export class HubTasks {
     const after = await this.row(found.id);
     if (!after || after.version !== Number(found.version) + 1 || after.columnId !== target.id) return false;
     this.log("hub.tasks.turn-ended", { taskId: found.id, conversationId, to: target.id, note: end.note });
+    // Its followers hear of a move to a blocked column, by AccordAgents; a
+    // notice that cannot be written never undoes the move.
+    if (moveTo) {
+      await this.comments.moved(after, { kind: "app" }).catch((error: unknown) => {
+        this.log("hub.tasks.move-tell-error", { taskId: found.id, message: error instanceof Error ? error.message : String(error) });
+      });
+    }
     return Boolean(moveTo);
   }
 
@@ -624,7 +703,10 @@ export class HubTasks {
       touched.set(row.id, found);
       return found;
     };
-    // Tasks of a removed column go to the first column of the same kind (or the first open one).
+    // Tasks of a removed column go to the first column of the same kind (or
+    // the Backlog). Not a move anyone is told of: no new column_seq, no move
+    // notice (a done task stays done, only the board changed; the User,
+    // 2026-12-02; a move to the Backlog tells nobody anyway).
     const kept = new Set(next.columns.map((column) => column.id));
     for (const removed of board.columns.filter((column) => !kept.has(column.id))) {
       const target = next.columns.find((column) => column.kind === removed.kind) ?? next.columns.find((column) => column.kind === "backlog") ?? next.columns[0]!;
@@ -709,7 +791,7 @@ export class HubTasks {
     const at = this.now().toISOString();
     const found = await this.query<{ id: string }>(`select id from hub_tasks where id = ${quote(taskId)};`);
     if (!found[0]) return { ok: true, value: { deleted: false } };
-    await this.run(`begin immediate; ${TASK_BUMP_SQL} delete from hub_tasks where id = ${quote(taskId)};
+    await this.run(`begin immediate; ${TASK_BUMP_SQL} delete from hub_tasks where id = ${quote(taskId)}; ${this.comments.deletionSql(taskId)}
       insert or replace into hub_task_deleted(id, change_seq, deleted_at) values (${quote(taskId)}, ${TASK_SEQ_SQL}, ${quote(at)}); commit;`);
     this.log("hub.tasks.deleted", { taskId, deviceId: device.deviceId });
     return { ok: true, value: { deleted: true } };

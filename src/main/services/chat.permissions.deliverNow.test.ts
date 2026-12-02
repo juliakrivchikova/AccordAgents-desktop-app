@@ -469,3 +469,59 @@ test("the reply a turn goes on in is one whose message reached the CLI: one that
   assert.equal(turnContinuationOf(chat, "worker", "run-1")?.id, "joined");
   assert.equal(turnContinuationOf({ messages: [reply("failed", "error")] } as any, "worker", "run-1")?.id, "failed", "every one failed: the turn ended with that failure");
 });
+
+test("a comment under its task waits for a busy Codex member's turn to end, as her plain send does; her Send now on it steers it into that turn, nothing cut", async () => {
+  let releaseLong!: () => void;
+  let steerLong!: () => void;
+  const steered: string[] = [];
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind: "codex-cli" },
+    turn: async ({ call, signal, options }) => {
+      if (call === 1) {
+        const joined = await new Promise<boolean>((resolve) => {
+          releaseLong = () => resolve(false);
+          steerLong = () => resolve(true);
+          signal?.addEventListener("abort", () => resolve(false), { once: true });
+        });
+        return joined ? { content: "Half of the build.", turnContinues: true } : "The build.";
+      }
+      const steer = options.steerIntoRunningTurn as ((outcome: "steered") => void) | undefined;
+      if (steer) {
+        steered.push("steered");
+        steer("steered");
+        steerLong();
+      }
+      return "Answered under the task.";
+    }
+  });
+  const conversationId = chat.conversation.id;
+  await chat.service.sendMessage({ conversationId, runId: "long", content: "@worker build it" });
+  await waitFor(() => chat.prompts.length === 1, 5_000);
+  const queue = chatParts(chat.service).turnQueue;
+  const [running] = queue.runningTurnRunIds(conversationId, "worker");
+  const notice = {
+    id: "notice-1", role: "system", content: "User commented on task \"Ship\"", createdAt: new Date().toISOString(), status: "done",
+    metadata: { serverWriter: "server", taskNotice: { kind: "comment", taskId: "t1", project: "/p", taskTitle: "Ship", column: "In progress", participantId: "worker", reason: "assignee", by: "User", commentId: "c1", body: "Hold the release." } }
+  } as any;
+  chat.storage.current.messages.push(notice);
+  const conversation = chat.storage.current;
+  const worker = conversation.metadata.participants.find((item: any) => item.id === "worker");
+  const told = chatParts(chat.service).turnQueue.runParticipantTurnSerialized(conversation, worker, notice, "notice-run", undefined, undefined, {});
+  await waitFor(() => queue.memberActivity(conversationId, "worker").waiting === 1, 5_000);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(chat.prompts.length, 1, "it is not typed into Codex's running turn: it waits, as her plain send");
+  const sent = chat.service.sendNow(running!, "notice-run");
+  try {
+    await waitFor(() => chat.debugEvents.some(({ event, payload }) => event === "chat.send-now.requested" && payload.outcome === "steered"), 5_000);
+  } finally {
+    releaseLong();
+    await sent;
+  }
+  await told;
+  assert.deepEqual(steered, ["steered"], "Send now steers it into the running turn");
+  assert.match(chat.prompts[1]!.prompt, /Hold the release\./);
+  const half = chat.storage.current.messages.find((message: any) => message.content === "Half of the build.");
+  assert.equal(half?.metadata?.terminalReason === "user-stopped", false, "nothing was cut");
+  const answer = chat.storage.current.messages.find((message: any) => message.content === "Answered under the task.");
+  assert.deepEqual(answer?.metadata?.continuesRunIds, [running], "the turn goes on in the comment's reply");
+});

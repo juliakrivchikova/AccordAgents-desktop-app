@@ -64,6 +64,40 @@ export const TASK_SCHEMA_SQL = `
   create table if not exists hub_task_deleted (id text primary key, change_seq integer not null, deleted_at text not null);
   create index if not exists hub_task_deleted_changes on hub_task_deleted(change_seq, id);
   insert or ignore into hub_task_counter(key, value) values ('change_seq', 0);
+  create table if not exists hub_task_comments (
+    id text primary key,
+    task_id text not null,
+    project text not null,
+    seq integer not null,
+    at text not null,
+    by text not null,
+    conversation_id text,
+    participant_id text,
+    chat_title text,
+    body text not null,
+    reply_to text,
+    chain integer not null default 0,
+    deliveries_json text,
+    quiet text,
+    request_key text unique,
+    request_hash text
+  );
+  create unique index if not exists hub_task_comments_order on hub_task_comments(task_id, seq);
+  create table if not exists hub_task_subscriptions (
+    task_id text not null,
+    conversation_id text not null,
+    participant_id text not null,
+    handle text not null,
+    at text not null,
+    by text not null,
+    primary key (task_id, conversation_id, participant_id)
+  );
+  create index if not exists hub_task_subscriptions_chat on hub_task_subscriptions(conversation_id);
+  create table if not exists hub_task_wakes (task_id text not null, at text not null);
+  create index if not exists hub_task_wakes_task on hub_task_wakes(task_id, at);
+  -- A task's last move by a change, until its followers were told of it:
+  -- the same change sent again finishes a telling a server stop cut short.
+  create table if not exists hub_task_move_tells (task_id text primary key, version integer not null, request text not null, told integer not null);
 `;
 
 /** Columns added to hub_tasks after it was first made (HubTasks.init adds
@@ -106,6 +140,7 @@ export interface TaskRow {
   createdBy: string;
   updatedBy: string;
   changeSeq?: number;
+  commentCount?: number;
   historyJson?: string;
   notes?: string;
   lastRequest?: string | null;
@@ -116,7 +151,8 @@ export interface TaskRow {
 export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priority, t.column_id as columnId, t.column_at as columnAt,
   t.column_seq as columnSeq, t.moved_by as movedBy, t.column_note as columnNote, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
   t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.version,
-  t.created_at as createdAt, t.updated_at as updatedAt, t.created_by as createdBy, t.updated_by as updatedBy, t.change_seq as changeSeq`;
+  t.created_at as createdAt, t.updated_at as updatedAt, t.created_by as createdBy, t.updated_by as updatedBy, t.change_seq as changeSeq,
+  (select count(*) from hub_task_comments k where k.task_id = t.id) as commentCount`;
 export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, t.history_json as historyJson, t.notes, t.last_request as lastRequest`;
 /** The chat's title, as the server's copy of it has it. */
 export const TASK_FROM = "hub_tasks t left join conversations c on c.id = t.conversation_id";
@@ -202,7 +238,8 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
     columnSeq: Number(row.columnSeq),
     movedBy: row.movedBy,
     ...(row.columnNote ? { columnNote: row.columnNote } : {}),
-    labels: labelsOf(row, board)
+    labels: labelsOf(row, board),
+    ...(Number(row.commentCount) > 0 ? { commentCount: Number(row.commentCount) } : {})
   };
 }
 

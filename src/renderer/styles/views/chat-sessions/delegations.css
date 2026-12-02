@@ -27,6 +27,7 @@
    own; its steps fold into "N steps ›" (the User, 2026-11-27), its tasks stay. */
 .chat-turn-continues {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0 0 6px;
   min-width: 0;
@@ -34,7 +35,9 @@
 
 .chat-delegations {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
+  min-width: 0;
   margin: 2px 0 4px;
 }
 
@@ -52,7 +55,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  width: calc(100% + 12px);
   padding: 5px 6px;
   margin-inline: -6px;
   border: 0;

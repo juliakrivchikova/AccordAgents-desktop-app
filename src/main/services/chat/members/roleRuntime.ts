@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { taskNoticeOfMessage } from "../../../../shared/tasks";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatBehaviorRuleSnapshot, ChatMessage, ChatParticipant, ChatParticipantRequestPermission,
   ChatParticipantSession, ChatProviderKind, ChatRoleConfig, ChatRoleRuntime, Conversation, ParticipantConfig
@@ -290,6 +291,11 @@ export function participantTurnMode(participant: ChatParticipant, triggerMessage
   if (participant.kind === "claude-code" && deliversNow(triggerMessage, participant.id, mainSessionId)) {
     return "shared";
   }
+  // A comment under its task goes into a Claude Code member's live CLI as a
+  // message typed there mid-turn (TurnQueue `live`, never its send-now).
+  if (participant.kind === "claude-code" && takesTaskNoticeMidTurn(participant, triggerMessage)) {
+    return "shared";
+  }
   // Only the User's own messages: a request from another member, a resume
   // after an approval or a continuation is not something the User types
   // into the CLI, and it still waits for the member's running turn.
@@ -328,4 +334,20 @@ export type DeliveryWay = "into-running-turn" | "interrupt-and-restart";
 export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "hostId">): DeliveryWay {
   if (participant.kind === "claude-code" || participant.kind === "codex-cli") return "into-running-turn";
   return participant.kind === "gemini-cli" && !participant.hostId ? "into-running-turn" : "interrupt-and-restart";
+}
+
+/** A comment under a task the member works on or follows reaches it as the
+ *  User's plain send does (the User, 2026-12-02): a busy member takes it
+ *  after its running turn, where the User may press Send now on it, which
+ *  takes it as it takes any message (RunCancel.sendNow): Codex's and
+ *  Antigravity's running turn is joined (`turn/steer`, a second
+ *  `session/prompt`); Grok's, and Antigravity's on a Gemini API key, which
+ *  cannot take one, is cut. Claude
+ *  Code is her conscious exception: its queue hands the comment to the
+ *  running step at the next tool result, with no send-now and no card
+ *  answered for it. A move notice wakes a member that is idle and waits for
+ *  one at work. */
+export function takesTaskNoticeMidTurn(participant: Pick<ChatParticipant, "id" | "kind">, triggerMessage: ChatMessage): boolean {
+  const notice = taskNoticeOfMessage(triggerMessage);
+  return notice?.kind === "comment" && notice.participantId === participant.id && participant.kind === "claude-code";
 }

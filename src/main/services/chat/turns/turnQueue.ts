@@ -3,7 +3,7 @@ import type { ChatMessage, ChatParticipant, Conversation } from "../../../../sha
 import { CHAT_PROMPT_SUGGESTION_LOCAL_SOURCE } from "../../chatPromptSuggestions";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
 import { chatParticipants } from "../members/identity";
-import { deliversNow, memberDeliveryWay, participantTurnMode } from "../members/roleRuntime";
+import { deliversNow, memberDeliveryWay, participantTurnMode, takesTaskNoticeMidTurn } from "../members/roleRuntime";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import { turnSegmentKey } from "../requests/delegationGroups";
 import { isRequestWithdrawal } from "../requests/requestAnswers";
@@ -244,6 +244,10 @@ export class TurnQueue {
     // next; Claude Code gets the CLI's send-now once the message is in its
     // queue (onCliMessageWritten below).
     const delivery = this.deliveryPriority(participant, triggerMessage, conversation);
+    // A comment under its task to a Claude Code member: typed into its
+    // running turn, never its send-now, never a cut, never a card answered
+    // for it. Any other member takes it after its turn (takesTaskNoticeMidTurn).
+    const taskNotice = takesTaskNoticeMidTurn(participant, triggerMessage);
     // The member's turns running as it is delivered now, or as its message
     // goes into the CLI behind a running step (a Claude Code CLI hands it to
     // that step): the one it joins (or cuts) goes on in its reply
@@ -382,6 +386,9 @@ export class TurnQueue {
               steerIntoRunningTurn: (outcome: "steered" | "not-steered" | "after-turn") => {
                 held.resolveSteerOutcome?.(outcome);
               }
+            } : delivery === "live" && taskNotice ? {
+              // A comment under its task in a Claude Code member's queue:
+              // the next tool result hands it over, never its send-now.
             } : delivery === "live" && (participant.kind === "codex-cli" || participant.kind === "gemini-cli") ? {
               // Codex (`turn/steer`) and Antigravity ACP (a second `session/prompt`)
               // steer the running turn with it; when it cannot, the running turn is
@@ -629,10 +636,12 @@ export class TurnQueue {
     // The messages that went into the member's running turn while its own
     // compaction waited for that turn to end: the compaction waits for them.
     if (ownCompaction(self)) return [...(this.runningTurns.get(key) ?? [])].filter((turn) => turn !== self && wentIntoRunningTurn(turn));
-    // A message into the member's live CLI goes into the turn that runs, as
-    // it goes into any, while the member's own compaction waits for that
-    // turn to end; with nothing running, it goes right after the compaction.
-    if (self.deliveredNow && self.priority === "live") {
+    // A message into the member's live CLI (a request delivered now, a
+    // comment under a task) goes into the turn that runs, as it goes into
+    // any, while the member's own compaction waits for that turn to end; with
+    // nothing running, it goes right after the compaction (a turn on the
+    // near-full context it was about to compact helps nobody).
+    if (self.priority === "live") {
       return priority.filter((turn) => ownCompaction(turn) && (turn.running || !this.memberTurnRuns(key)) && !this.waitsOn(key, turn, self));
     }
     if (self.deliveredNow) return priority.filter((turn) => ownCompaction(turn) && !this.waitsOn(key, turn, self));
@@ -754,9 +763,14 @@ export class TurnQueue {
   reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage): ParticipantTurnReservation {
     const mode = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "");
     const priority = this.deliveryPriority(participant, triggerMessage, conversation);
+    // A comment under a task goes into a Claude Code member's running turn
+    // without being a request delivered now: nothing is cut or answered for
+    // it, and it does not go before the turn the member goes on in after its
+    // compaction.
+    const taskNotice = takesTaskNoticeMidTurn(participant, triggerMessage);
     return this.reserveParticipantTurn(conversation.id, participant.id, mode, {
       ...(priority ? { priority } : {}),
-      ...(priority === "live" || priority === "next" ? { deliveredNow: true } : {}),
+      ...((priority === "live" || priority === "next") && !taskNotice ? { deliveredNow: true } : {}),
       ...(triggerMessage.role === "user" ? { byUser: true } : {}),
       // A native goal runs in a process of its own: a message delivered now
       // waits for it.
@@ -769,6 +783,10 @@ export class TurnQueue {
    *  its running turn (which is cut for it), or, for a member on another
    *  device, as that device orders it. */
   deliveryPriority(participant: ChatParticipant, triggerMessage: ChatMessage, conversation?: Conversation): TurnPriority | undefined {
+    // A comment under its task: into a Claude Code member's live CLI, as a
+    // message typed there (takesTaskNoticeMidTurn); others take it after
+    // their turn, as her plain send.
+    if (takesTaskNoticeMidTurn(participant, triggerMessage)) return this.chat.host.runsHere(participant) ? "live" : "elsewhere";
     if (!deliversNow(triggerMessage, participant.id, conversation ? mainSessionParticipantId(conversation.metadata) ?? "" : undefined)) return undefined;
     if (!this.chat.host.runsHere(participant)) return "elsewhere";
     return memberDeliveryWay(participant) === "into-running-turn" ? "live" : "next";

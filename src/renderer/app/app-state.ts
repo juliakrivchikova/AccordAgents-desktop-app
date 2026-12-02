@@ -21,6 +21,7 @@ import type { MainSessionProviderChoice } from "../../shared/mainSessionProvider
 import type { DraftPluginMention } from "../components/chat/chat-composer-draft-utils";
 import { storedDraftImages, type PendingChatImage } from "../components/chat/use-chat-composer-images";
 import { DEFAULT_SETTINGS } from "./constants";
+import { NEW_CHAT_FOLDER_KEY, type NewChatFolder } from "./new-chat-draft";
 import { usePerChatState } from "./chat-message-drafts";
 import {
   draftKey, forgetChatDrafts, isEmptyDraftList, isEmptyDraftText, NEW_CHAT_DRAFT_KEY, setStoredDraft, useStoredDraft
@@ -75,6 +76,9 @@ export interface AppState {
   setNewChatSkillMentions: StateSetter<ChatSkillMention[]>;
   newChatPluginMentions: DraftPluginMention[];
   setNewChatPluginMentions: StateSetter<DraftPluginMention[]>;
+  /** The folder chosen for the unsent New chat (new-chat-draft.ts). */
+  newChatFolder: NewChatFolder | undefined;
+  setNewChatFolder: StateSetter<NewChatFolder | undefined>;
   repoPath: string;
   setRepoPath: StateSetter<string>;
   repoInfo: GitRepoInfo | undefined;
@@ -174,6 +178,15 @@ const NO_PLUGIN_MENTIONS: DraftPluginMention[] = [];
 const NO_FILE_MENTIONS: RepoFileMention[] = [];
 
 const NO_IMAGES: PendingChatImage[] = [];
+const NO_OVERRIDES: Record<string, ChatParticipantRuntimeOverride> = {};
+
+function isUnset(value: unknown): boolean {
+  return value === undefined;
+}
+
+function isEmptyRecord(value: Record<string, unknown>): boolean {
+  return Object.keys(value).length === 0;
+}
 
 function newChatFilesKey(repoPath: string): string {
   return draftKey("files", `${NEW_CHAT_DRAFT_KEY}:${repoPath}`);
@@ -202,7 +215,10 @@ export function useAppState(): AppState {
   );
   const [newChatSkillMentions, setNewChatSkillMentions] = useStoredDraft(draftKey("skills", NEW_CHAT_DRAFT_KEY), NO_SKILL_MENTIONS, isEmptyDraftList);
   const [newChatPluginMentions, setNewChatPluginMentions] = useStoredDraft(draftKey("plugins", NEW_CHAT_DRAFT_KEY), NO_PLUGIN_MENTIONS, isEmptyDraftList);
-  const [repoPath, setRepoPathState] = useState("");
+  // What was chosen on New chat stays with its draft too (new-chat-draft.ts);
+  // after a restart it opens in the folder that draft was in.
+  const [newChatFolder, setNewChatFolder] = useStoredDraft<NewChatFolder | undefined>(NEW_CHAT_FOLDER_KEY, undefined, isUnset);
+  const [repoPath, setRepoPathState] = useState(() => newChatFolder?.repoPath ?? "");
   // Files picked on New chat are paths in its project: kept per project, by
   // the project as it is when they are picked (set in the same tick too).
   const repoPathRef = useRef(repoPath);
@@ -230,9 +246,9 @@ export function useAppState(): AppState {
   const [planItemReviewDrafts, setPlanItemReviewDrafts] = useState<Record<string, string>>({});
   const [planCorrectionDraft, setPlanCorrectionDraft] = useState("");
   const [selectedChatParticipantConfigIds, setSelectedChatParticipantConfigIds] = useState<Set<string>>(new Set());
-  const [selectedChatParticipantRuntimeOverrides, setSelectedChatParticipantRuntimeOverrides] = useState<Record<string, ChatParticipantRuntimeOverride>>({});
-  const [newChatMainSessionProvider, setNewChatMainSessionProvider] = useState<MainSessionProviderChoice | undefined>();
-  const [newChatMainSessionOverrideFor, setNewChatMainSessionOverrideFor] = useState<string | undefined>();
+  const [selectedChatParticipantRuntimeOverrides, setSelectedChatParticipantRuntimeOverrides] = useStoredDraft(draftKey("overrides", NEW_CHAT_DRAFT_KEY), NO_OVERRIDES, isEmptyRecord);
+  const [newChatMainSessionProvider, setNewChatMainSessionProvider] = useStoredDraft<MainSessionProviderChoice | undefined>(draftKey("provider", NEW_CHAT_DRAFT_KEY), undefined, isUnset);
+  const [newChatMainSessionOverrideFor, setNewChatMainSessionOverrideFor] = useStoredDraft<string | undefined>(draftKey("overrideFor", NEW_CHAT_DRAFT_KEY), undefined, isUnset);
   const [newChatMainSessionStartAccess, setNewChatMainSessionStartAccess] = useState<NewChatStartAccess | undefined>();
   const openConversationId = conversation?.id;
   const messageDrafts = usePerChatState<string>("text", openConversationId, NO_DRAFT_TEXT, isEmptyDraftText);
@@ -298,8 +314,8 @@ export function useAppState(): AppState {
     activeSettingsSection, setActiveSettingsSection, sidebarCollapsed, setSidebarCollapsed, sidebarWidth,
     setSidebarWidth, selectedThreadId, setSelectedThreadId, focusedThreadId, setFocusedThreadId, kind, setKind, question, setQuestion,
     newChatPendingImages, setNewChatPendingImages, newChatRepoFileMentions, setNewChatRepoFileMentions,
-    newChatSkillMentions, setNewChatSkillMentions, newChatPluginMentions, setNewChatPluginMentions, repoPath,
-    setRepoPath, repoInfo, setRepoInfo, warnings, setWarnings, dismissedWarningKeysByScope,
+    newChatSkillMentions, setNewChatSkillMentions, newChatPluginMentions, setNewChatPluginMentions, newChatFolder,
+    setNewChatFolder, repoPath, setRepoPath, repoInfo, setRepoInfo, warnings, setWarnings, dismissedWarningKeysByScope,
     setDismissedWarningKeysByScope, initializing, setInitializing, historyLoading, setHistoryLoading,
     openingConversationId, setOpeningConversationId, busy, setBusy, currentRunId, setCurrentRunId,
     progressLog, setProgressLog, decisionAnswers, setDecisionAnswers, resolvedDecisionThreads,

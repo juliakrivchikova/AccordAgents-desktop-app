@@ -1,4 +1,4 @@
-import type { HubCard } from "../shared/hubOps";
+import type { HubCard, HubTurn } from "../shared/hubOps";
 import type { HubDevice, HubMachineWakeRequest, HubMachineStatus, HubPhoneScope } from "../shared/hubProtocol";
 import { decodeMachineProgress, type MachineProgressFrame } from "../shared/machineProgress";
 import { machineWakeRequest, webCryptoMachineWake, type MachineWakeSubtleCrypto } from "../shared/machineWakeRequest";
@@ -191,6 +191,16 @@ export function phoneMessageHomes(conversation: Conversation, message: ChatMessa
   const participants = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as ChatParticipant[] : [];
   return [...new Set(targets.flatMap((id) => {
     const home = participants.find((participant) => participant?.id === id)?.homeMachineId;
+    return typeof home === "string" && home ? [home] : [];
+  }))];
+}
+
+/** The machines the members of these turns asked of them run on (a task's
+ *  notice carries the turn that wakes its member). */
+export function turnHomes(conversation: Conversation, turns: readonly Pick<HubTurn, "participantId" | "state">[]): string[] {
+  const participants = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as ChatParticipant[] : [];
+  return [...new Set(turns.filter((turn) => turn.state === "requested").flatMap((turn) => {
+    const home = participants.find((participant) => participant?.id === turn.participantId)?.homeMachineId;
     return typeof home === "string" && home ? [home] : [];
   }))];
 }

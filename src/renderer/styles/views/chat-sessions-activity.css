@@ -207,8 +207,7 @@ button.chat-live-step:hover .chat-sessions-activity-icon {
    ran under the side panel, where a click on a row's time or chevron landed
    in the panel instead (2026-11-22). It keeps to its column; long rows end in
    an ellipsis, as a finished reply's do. */
-.chat-sessions-running,
-.chat-sessions-running .chat-delegations {
+.chat-sessions-running {
   min-width: 0;
 }
 

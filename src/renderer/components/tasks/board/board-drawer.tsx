@@ -55,7 +55,7 @@ export const BoardDrawer = (props: {
   onStart: (task: TaskRecord) => void;
   onClose: () => void;
 }): JSX.Element => {
-  const { value: task, error, update } = useTaskRecord(props.taskId);
+  const { value: task, error, update, reload } = useTaskRecord(props.taskId);
   const conversationId = task?.conversationId;
   const assigneeId = task?.assignee?.participantId;
   const chat = useTaskChat(assigneeId && props.live?.state === "waiting" ? conversationId : undefined);
@@ -87,6 +87,7 @@ export const BoardDrawer = (props: {
             board={props.board}
             live={props.live}
             update={update}
+            reload={reload}
             cards={cards.length > 0 && conversationId
               ? <BoardTaskCards conversationId={conversationId} participants={chatParticipants(chat.conversation)} cards={cards} onAnswered={chat.reload} onOpenInChat={openInChat} />
               : undefined}

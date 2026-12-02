@@ -131,6 +131,8 @@ function sameTimelineEntryContent(left, right) {
     // An urgent alert's card changes as the alert goes on (sent, calls, Got it).
     JSON.stringify(left.urgentAlert || null) === JSON.stringify(right.urgentAlert || null) &&
     (left.accordLaunchMessageId || "") === (right.accordLaunchMessageId || "") &&
+    // A task's notice is placed in the session of the member it woke.
+    ((left.taskNotice && left.taskNotice.participantId) || "") === ((right.taskNotice && right.taskNotice.participantId) || "") &&
     JSON.stringify(left.accordLaunch || null) === JSON.stringify(right.accordLaunch || null) &&
     // The sessions view places a message by whom it was for, and draws a
     // request's card from where each task stands.

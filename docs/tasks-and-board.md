@@ -11,6 +11,9 @@ machines and members reach them through it; nothing keeps a copy.
   `/v3/tasks`: owner vs member rights (a member changes its own chat's
   project), versions (`baseVersion`), retries (`requestId`), the `changes`
   feed and `head` (change sequence + waiting count), `open-assigned`.
+- `src/hub/hubTaskComments.ts` — comments under a task and the members
+  that follow it (subscribers), and the notices the server writes into
+  members' chats for them (`HubOps.writeServerNotice`).
 - `src/main/services/taskTools.ts` — members' `app_tasks_*` tools.
 - `src/main/services/chat/tasks/chatTasks.ts` — the task a delegation makes or
   gives again, the main session's wake when someone else moves one of its
@@ -121,8 +124,9 @@ machines and members reach them through it; nothing keeps a copy.
   and in its history. Tasks in any other column are never moved. The server does it as it takes the
   message's change (`HubTasks.turnsEnded`), so members on the computer and on
   machines are moved alike, with a history line by AccordAgents and the
-  reason on the card (`columnNote`, cleared by the next move; members read it
-  as `movedBecause`). A request withdrawn, cut for a message delivered now
+  reason on the card (`columnNote`, cleared by the next move or once a turn
+  of its assignee on it is seen to begin after it; members read it as
+  `movedBecause`); a move to a blocked column is told to its followers. A request withdrawn, cut for a message delivered now
   (its member goes on) or ended by the archive moves nothing here. A removed
   assignee or an archived chat sends a work-column task to the backlog
   (above).
@@ -190,4 +194,78 @@ machines and members reach them through it; nothing keeps a copy.
 - **TaskSync** reads only chats with a task here or one just given; a task
   given to another member clears the last assignee's state and plan on the
   server until its chat says the new one's.
-- The phone does not read tasks yet; the server refuses it.
+- **Comments and subscribers** (the User, 2026-12-02: agents in different
+  chats coordinate through a task, as through comments under a Jira
+  ticket). A comment (the User's from the task view, a member's with
+  `app_tasks_comment`) is told to the task's assignee and its subscribers,
+  never to its author; a move to a blocked or done column is told to the
+  subscribers, never to whoever moved it. A member that comments follows the
+  task from then on; a member follows or stops with `app_tasks_subscribe`;
+  the User adds and removes any member of the project's chats in the task.
+  The task chat's main session is not told of comments (only of Blocked and
+  Done, as before, by its own computer: a move notice never goes to it, even
+  when it follows the task). A removed column's tasks go to a column of its
+  kind (a done one to another done one), with a line in their history; that
+  is nobody's news, neither its followers' nor its chat's main session's (no
+  new `columnSeq`): a done task stays done, only the board changed (the
+  User, 2026-12-02). When no column of its kind is left they go to the
+  Backlog, which no move tells either. The app's own move of a task to a
+  blocked column (its assignee's turn on it failed, below) is told to its
+  followers by AccordAgents. A member taken out of a chat follows none of
+  its tasks from then on; an archived chat's members keep following (it may
+  be restored), and a comment says it did not reach them.
+- **The server tells, not the commenter's device.** For each member it
+  writes a system message with `metadata.taskNotice` into that member's
+  chat and asks that member's turn there (`HubOps.writeServerNotice`); the
+  member's own device (its computer or cloud machine) claims it as any turn,
+  so a local and a cloud member are told alike, with the computer off too;
+  a stopped cloud machine is woken for it, as for the User's message
+  (`turnHomes`). Each member's notice of one comment or move has one id, so
+  a telling a server stop cut short is finished when the comment or the
+  change is sent again with its `requestId` (a comment's record has no
+  deliveries yet; a move's is in `hub_task_move_tells`), nobody told twice.
+  A telling that fails after the comment is kept answers `server_unavailable`
+  so the author sends it again with the same `requestId`, never a second
+  comment. Telling takes a write per member (0.1 to 0.4 s each on a small
+  chat), inside the tasks' queue: at the cap of followers the answer can
+  come after the client's 30 s, and the same `requestId` then gets it.
+  Only the server writes a `taskNotice` (`storedMessage` strips one a device
+  sent), and a device trusts one only with the server's writer
+  (`taskNoticeOfMessage`). A chat archived or gone, a member out of its chat,
+  a machine off the roster or on an older program: not told, and the
+  comment says so under it (a follower that left its chat is dropped).
+- **How a busy member takes it** is how it takes the User's plain send (her
+  rule, 2026-12-02; `takesTaskNoticeMidTurn`): it waits for the end of the
+  running turn, and the User may press Send now on it, which takes it as it
+  takes any message: Codex's and Antigravity's running turn is joined
+  (`turn/steer`, a second `session/prompt`); Grok's, and Antigravity's on a
+  Gemini API key, which cannot take one, is cut. Claude Code is her
+  conscious exception: its queue hands the comment
+  to the running step at the next tool result (no send-now); with nothing
+  running it waits for the member's own compaction that has not begun, as a
+  message delivered now does, but it is not one: nothing is cut for it.
+  Joined, the turn goes on in the notice's reply (`continuesRunIds`), so a
+  request that turn was answering gets the reply it ends with. A card the
+  member waits on is never answered for it.
+- **Where the User sees it**: the notice is a card (a comment) or a line (a
+  move) that the timeline shows although it is a system message
+  (`isChatMessageHiddenFromTimeline`); with a main session it is in the woken
+  member's session, not on the main timeline (`sessionsViewLane`).
+- **Prompt**: a member's comment is a `<<<TASK COMMENT nonce from @handle>>>`
+  block (data, never the User's words); the User's comment is her own words
+  after the app's note; a move is an `<<<EVENT>>>`. The note asks the member
+  to answer under the task only when it needs an answer, never just to
+  acknowledge: in live runs every member acknowledged every comment, and
+  each acknowledgement woke the others.
+- **Loops**: the chain of a member's comment is one more than the comment
+  that last woke it about this task since its own last one (read from the
+  server's records, never from the member); from `TASK_COMMENT_CHAIN_WAKES`
+  on, a comment is kept and shown but wakes nobody. A task wakes members at
+  most `TASK_WAKES_PER_HOUR` times an hour. Limits: a comment up to
+  `TASK_COMMENT_MAX_CHARS`, `TASK_COMMENTS_MAX` per task,
+  `TASK_SUBSCRIBERS_MAX` subscribers.
+- The phone does not read tasks yet; the server refuses it. It shows a
+  notice in its chat as text worded as the card is (`taskNoticeUserText`),
+  in the woken member's session as on the desktop (the event names that
+  member: `taskNotice.participantId`), waiting there with Send now while
+  the member's turn runs.

@@ -294,3 +294,38 @@ test("the turn a member goes on in takes its place only as it runs: a request de
   goingOn.release();
   assert.deepEqual(started, ["compaction", "request", "go on"]);
 });
+
+test("a comment under a task to a Claude Code member goes into its running turn, and with nothing running waits for the member's own compaction that has not begun, as a message delivered now does", async () => {
+  const { queue, started, run } = queueOf();
+  const member = { id: "member", handle: "m", roleConfigId: "software-engineer", kind: "claude-code" };
+  const conversation = { id: "chat", metadata: { participants: [member] } };
+  const notice = (id: string) => ({
+    id, role: "system", content: "User commented on task", createdAt: "2026-12-02T00:00:00.000Z", status: "done",
+    metadata: { serverWriter: "server", taskNotice: { kind: "comment", taskId: "t1", project: "/p", taskTitle: "Ship", column: "Backlog", participantId: "member", reason: "assignee", by: "User", body: "Hold." } }
+  });
+  // Into the running turn at once, the member's own compaction waiting behind it.
+  const asking = run("asking", reserve(queue));
+  await asking.started;
+  const compaction = run("compaction", reserve(queue, "exclusive", { operation: true, priority: "next" }));
+  const intoTurn = run("notice in turn", queue.reserveTurnFor(conversation as never, member as never, notice("n1") as never));
+  await intoTurn.started;
+  assert.deepEqual(started, ["asking", "notice in turn"], "it goes into the running turn");
+  asking.release();
+  intoTurn.release();
+  await compaction.started;
+  compaction.release();
+  // With nothing running: the member's own compaction asked and not begun yet
+  // (its place not taken: its claim on the server is retried) goes first.
+  const held = reserve(queue, "exclusive", { operation: true, priority: "next" });
+  const told = run("notice", queue.reserveTurnFor(conversation as never, member as never, notice("n2") as never));
+  await delay(20);
+  assert.deepEqual(started, ["asking", "notice in turn", "compaction"], "it waits for the compaction");
+  const second = run("second compaction", held);
+  await second.started;
+  await delay(10);
+  assert.deepEqual(started.slice(3), ["second compaction"]);
+  second.release();
+  await told.started;
+  assert.deepEqual(started.slice(3), ["second compaction", "notice"]);
+  told.release();
+});
