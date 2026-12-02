@@ -4,6 +4,7 @@ import type {
 } from "../../../../shared/types";
 import { applyPlanOp, planSteps, type PlanStep } from "../../../../shared/taskPlan";
 import type { CliAgentOutputEvent } from "../../cliAgents";
+import { claudeTaskListPlan } from "../../cliAgents/claude/claudeTaskList";
 import type { ParticipantRunResult } from "../../providers";
 import { chatSkillMentions } from "../choices/mentions";
 import { chatParticipants } from "../members/identity";
@@ -429,6 +430,13 @@ export class PendingReplies {
       })
     };
   }
+}
+
+/** The plan a member's turn goes on from: its CLI's own task list where the
+ *  CLI keeps one on this device (Claude Code), else what its last reply left. */
+export async function memberPlanSeed(messages: readonly ChatMessage[], participant: Pick<ChatParticipant, "id" | "kind">, sessionId: string | undefined): Promise<PlanStep[] | undefined> {
+  const own = participant.kind === "claude-code" ? await claudeTaskListPlan(sessionId).catch(() => undefined) : undefined;
+  return own ?? latestMemberPlan(messages, participant.id);
 }
 
 /** The plan a member's last reply left (its CLI's task list goes on from it). */

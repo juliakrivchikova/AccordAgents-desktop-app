@@ -1,8 +1,10 @@
 /* The task board window (components/tasks/board, mockups v5). */
 
+/* app-shell-root gives it the title bar's drag and insets; its sidebar
+   track is not the board's. A column: the notice line comes and goes. */
 .tasks-board-root {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   height: 100vh;
   background: var(--ui-bg);
   color: var(--ui-text);
@@ -10,6 +12,7 @@
 
 .tasks-board-head {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   height: var(--app-window-header-height);
@@ -37,6 +40,7 @@
 }
 
 .tasks-board-notice {
+  flex: none;
   margin: 0;
   padding: 8px 16px;
   color: var(--ui-danger);
@@ -53,6 +57,7 @@
 .tasks-board-main {
   position: relative;
   display: flex;
+  flex: 1;
   min-height: 0;
 }
 

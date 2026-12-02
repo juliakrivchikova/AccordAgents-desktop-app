@@ -304,6 +304,9 @@ export interface TasksBoardTarget {
 export interface TaskChatTarget {
   conversationId: string;
   messageId?: string;
+  /** A pending request card of the chat (a question, a permission), which
+   *  belongs to no message: the chat opens on it. */
+  approvalId?: string;
 }
 
 /** What the windows are told when tasks may have changed (tasks:updated). */

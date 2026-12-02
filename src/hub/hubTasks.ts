@@ -550,8 +550,12 @@ export class HubTasks {
   }
 
   private async head(): Promise<TaskResult<TaskHeadValue>> {
-    const waiting = await this.query<{ total: number }>("select count(*) as total from hub_tasks where json_extract(live_json, '$.state') = 'waiting';");
-    return { ok: true, value: { head: await this.headSeq(), waiting: Number(waiting[0]?.total ?? 0) } };
+    const rows = await this.query<{ project: string; columnId: string; total: number }>(`select project, column_id as columnId, count(*) as total from hub_tasks
+      where json_extract(live_json, '$.state') = 'waiting' group by project, column_id;`);
+    const boards = await this.boards(rows.map((row) => row.project));
+    // A closed task waits for nobody (summaryOfTask).
+    const waiting = rows.filter((row) => !isDoneColumn(boards.get(row.project), row.columnId)).reduce((sum, row) => sum + Number(row.total), 0);
+    return { ok: true, value: { head: await this.headSeq(), waiting } };
   }
 
   /** What changed after a place in the order of changes, a page at a time. */
@@ -595,7 +599,7 @@ export class HubTasks {
           return {
             project,
             open: mine.filter((row) => !done.has(row.columnId)).reduce((sum, row) => sum + Number(row.total), 0),
-            waiting: mine.reduce((sum, row) => sum + Number(row.waiting ?? 0), 0)
+            waiting: mine.filter((row) => !done.has(row.columnId)).reduce((sum, row) => sum + Number(row.waiting ?? 0), 0)
           };
         })
       }
@@ -650,3 +654,6 @@ function denied(message: string): { ok: false; error: TaskError } {
   return { ok: false, error: { code: "access_denied", message } };
 }
 
+function isDoneColumn(board: TaskBoard | undefined, columnId: string): boolean {
+  return board?.columns.find((column) => column.id === columnId)?.kind === "done";
+}

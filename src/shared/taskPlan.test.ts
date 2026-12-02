@@ -7,7 +7,7 @@ test("Claude Code's task list: TaskCreate's answer adds a step by its id, TaskUp
   plan = applyPlanOp(plan, claudeToolResultPlanOp([{ type: "text", text: "Task #1 created successfully: Reproduce the hang" }])!);
   plan = applyPlanOp(plan, claudeToolResultPlanOp("Task #2 created successfully: Fix the storage call")!);
   plan = applyPlanOp(plan, claudeToolResultPlanOp("Task #3 created successfully: Drop me")!);
-  plan = applyPlanOp(plan, claudeToolPlanOp("TaskUpdate", { taskId: "1", status: "completed" })!);
+  plan = applyPlanOp(plan, claudeToolPlanOp("TaskUpdate", { id: "1", status: "completed" })!); // Claude Code 2.1.333 says `id`
   plan = applyPlanOp(plan, claudeToolPlanOp("TaskUpdate", { taskId: "2", status: "in_progress", subject: "Fix the storage call (cap at 2 MB)" })!);
   plan = applyPlanOp(plan, claudeToolPlanOp("TaskUpdate", { taskId: "3", status: "deleted" })!);
   assert.deepEqual(planSteps(plan), [

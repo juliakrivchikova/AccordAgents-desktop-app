@@ -87,7 +87,8 @@ export function openTaskChat(desktopApp: DesktopApp, raw: unknown): void {
   if (typeof value.conversationId !== "string" || !value.conversationId) return;
   const target: TaskChatTarget = {
     conversationId: value.conversationId,
-    ...(typeof value.messageId === "string" && value.messageId ? { messageId: value.messageId } : {})
+    ...(typeof value.messageId === "string" && value.messageId ? { messageId: value.messageId } : {}),
+    ...(typeof value.approvalId === "string" && value.approvalId ? { approvalId: value.approvalId } : {})
   };
   let window = desktopApp.mainWindow;
   if (!window || window.isDestroyed()) {

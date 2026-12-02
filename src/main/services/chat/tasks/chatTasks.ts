@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import type { TaskAssignee, TaskChangesValue, TaskRecord, TaskResult, TaskSummary } from "../../../../shared/tasks";
-import type { ChatMessage, ChatParticipant, ChatParticipantRequestItem, Conversation } from "../../../../shared/types";
+import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, Conversation } from "../../../../shared/types";
 import type { TaskServerAccess } from "../../taskTools";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
@@ -133,9 +133,9 @@ export class ChatTasks {
       return line;
     });
     if (!trigger) return;
-    // A resume of the task's request is due (its member is still at it), or
-    // came after the move: it carries the line (delegationGroupResumeText);
-    // the main session is not woken twice for one move.
+    // A resume of the task's request is still due (its member is still at
+    // it): it carries the line (delegationGroupResumeText); the main session
+    // is not woken twice for one move.
     const resume = taskResume(conversation, main.id, task);
     void this.deps.debugLogs.write("chat.tasks.reached", { conversationId: conversation.id, taskId: task.id, columnKind: task.labels.columnKind, resume });
     if (resume !== "none") return;
@@ -181,20 +181,22 @@ export function taskWakeText(task: Pick<TaskSummary, "id" | "title" | "movedBy">
 }
 
 /** Whether the main session's resume for a task's latest request is still
- *  due, came after the task's move, or neither. */
-export function taskResume(conversation: Conversation, mainId: string, task: Pick<TaskSummary, "id" | "columnAt">): "due" | "after" | "none" {
-  let latest: { message: ChatMessage; item: ChatParticipantRequestItem } | undefined;
+ *  due (it will carry the move's line, taskMoveNote) or not. A resume that
+ *  already went out was written before this move's line existed, so it told
+ *  nothing of it: an item still "answered" after its batch resumed the main
+ *  session (QA 2026-12-02) is not due. */
+export function taskResume(conversation: Conversation, mainId: string, task: Pick<TaskSummary, "id">): "due" | "none" {
+  let latest: { batch: ChatParticipantRequestBatch; item: ChatParticipantRequestItem } | undefined;
   for (const message of conversation.messages) {
     const batch = message.metadata?.participantRequest;
     if (!batch || batch.requesterParticipantId !== mainId) continue;
     const item = batch.items.find((candidate) => candidate.taskId === task.id);
-    if (item) latest = { message, item };
+    if (item) latest = { batch, item };
   }
   if (!latest) return "none";
-  if (RESUME_DUE.has(latest.item.status)) return "due";
-  const resumeId = latest.message.metadata?.participantRequest?.autoResumeMessageId;
-  const resumed = resumeId ? conversation.messages.find((message) => message.id === resumeId) : undefined;
-  return resumed && resumed.createdAt >= task.columnAt ? "after" : "none";
+  const { batch, item } = latest;
+  const resumes = batch.resumeRequester && !batch.completedInToolCall && !batch.requesterResumeEnded && !batch.autoResumeMessageId;
+  return resumes && RESUME_DUE.has(item.status) ? "due" : "none";
 }
 
 /** Where a request's task went while its member worked on it, for the

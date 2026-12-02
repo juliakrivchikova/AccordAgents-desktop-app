@@ -23,6 +23,7 @@ import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from
 import { LocalFileLinkContext, LocalFileOpenChooser } from "../content/local-file-link";
 import { MessageLinkContext } from "../content/markdown-text";
 import { ApprovalLinkContext } from "../tasks/task-card-links";
+import { useTaskApprovalFocus } from "../tasks/use-task-chat-opens";
 import { MentionDirectoryContext } from "../content/participant-hover-card";
 import { RunStatusLine } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
@@ -308,6 +309,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     onLoadOlderMessages: props.onLoadOlderMessages,
     onLoadMessagePageForMessage: props.onLoadMessagePageForMessage
   });
+  useTaskApprovalFocus(props.conversation.id, viewport.focusApproval);
   viewportRootRef.current = viewport.viewRef;
 
   async function sendDraft(

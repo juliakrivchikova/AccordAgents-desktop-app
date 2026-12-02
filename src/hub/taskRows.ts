@@ -163,7 +163,10 @@ export function labelsOf(row: Pick<TaskRow, "columnId" | "type" | "priority" | "
 }
 
 export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
-  const live = rowLive(row);
+  // A closed task has no live state: the computer stops keeping it current
+  // once it leaves the open columns (open-assigned), so what is kept is the
+  // state it had when it was closed (QA 2026-12-02: "running" for good).
+  const live = board.columns.find((column) => column.id === row.columnId)?.kind === "done" ? undefined : rowLive(row);
   const progress = taskProgress(rowPlan(row));
   return {
     id: row.id,

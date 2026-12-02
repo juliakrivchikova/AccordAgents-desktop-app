@@ -73,6 +73,9 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   const item = request?.items.find((candidate) => candidate.targetParticipantId === participant.id);
   if (request && item) {
     return [
+      // A delegated task: the member is told which task on the board is its
+      // own, so it can keep it current (memberSessions' line on tasks).
+      ...(item.taskId ? [appNotesBlock(nonce, [delegatedTaskNote(item.taskId)])] : []),
       `<<<REQUEST ${nonce} from @${request.requesterHandle}>>>`,
       participantRequestPromptForTarget(item.prompt).trim(),
       `<<<END REQUEST ${nonce}>>>`
@@ -87,6 +90,11 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   // the member): the app wrote it, but it may quote what members wrote (a
   // task's title, an auto-watch's replies), so it is not an APP note.
   return [`<<<EVENT ${nonce}>>>`, text, `<<<END EVENT ${nonce}>>>`].join("\n");
+}
+
+/** The app's note with a request that is a task on the board. */
+export function delegatedTaskNote(taskId: string): string {
+  return `This request is task ${taskId} on the project's board, and you are its assignee. Keep it current with app_tasks_update (taskId ${taskId}): its notes as your work goes, and its column when that changes: when you finish, move it to the column where it now stands (a done column when nothing is left; app_tasks_list shows the board's columns), and to a blocked column when you cannot go on.`;
 }
 
 /** Said with requests from other members that waited for the member while

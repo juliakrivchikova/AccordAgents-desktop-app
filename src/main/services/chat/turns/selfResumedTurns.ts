@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { latestMemberPlan } from "./pendingReplies";
+import { memberPlanSeed } from "./pendingReplies";
 import { ARCHIVE_STOP, followUpAnswerFor } from "../requests/requestAnswers";
 import type { ChatExecutionLeaseMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
 import type { CliAgentReplyOrigin, CliAgentSelfResumedTurn } from "../../cliAgents";
@@ -117,7 +117,7 @@ export class SelfResumedTurns {
     // Its CLI runs it already: it counts as running at once.
     const reservation = this.chat.turnQueue.reserveParticipantTurn(conversationId, participantId, "shared", { startsNow: true });
     const progressSink = this.chat.pendingReplies.createAgentProgressSink(runId, progress, participant, pendingMessage.id, undefined,
-      latestMemberPlan(conversation.messages, participant.id));
+      await memberPlanSeed(conversation.messages, participant, chatSessions(conversation).find((entry) => entry.participantId === participant.id)?.sessionId));
     const unregisterRunProgressCallback = this.chat.activeRuns.registerRunProgressCallback(runId, progress);
     const session = chatSessions(conversation).find((candidate) => candidate.participantId === participantId);
     let executionLease: ChatExecutionLeaseMetadata | undefined;

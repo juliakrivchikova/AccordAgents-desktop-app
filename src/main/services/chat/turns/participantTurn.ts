@@ -1,5 +1,5 @@
 import { claudeMemberSessionName } from "./promptSections";
-import { latestMemberPlan } from "./pendingReplies";
+import { memberPlanSeed } from "./pendingReplies";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import path from "node:path";
@@ -395,7 +395,7 @@ export class ParticipantTurn {
       participant,
       pendingMessage.id,
       mobileEventIdFromChatTrigger(triggerMessage),
-      latestMemberPlan(conversation.messages, participant.id)
+      await memberPlanSeed(conversation.messages, participant, session.sessionId)
     );
     const unregisterRunProgressCallback = this.chat.activeRuns.registerRunProgressCallback(runId, progress);
     // `permissions.request` is force-added to every run's grant (independent of the

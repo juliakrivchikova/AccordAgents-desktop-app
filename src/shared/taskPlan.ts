@@ -57,9 +57,11 @@ export function claudeToolPlanOp(toolName: string, input: unknown): PlanOp | und
       })
     };
   }
-  if (toolName === "TaskUpdate" && (typeof args.taskId === "string" || typeof args.taskId === "number")) {
+  // The task's id comes as `id` (Claude Code 2.1.333) or `taskId` (earlier).
+  const taskId = args.taskId ?? args.id;
+  if (toolName === "TaskUpdate" && (typeof taskId === "string" || typeof taskId === "number")) {
     const next = args.status === "deleted" ? "deleted" as const : args.status === undefined ? undefined : status(args.status);
-    return { update: { id: String(args.taskId), ...(next ? { status: next } : {}), ...(typeof args.subject === "string" && args.subject.trim() ? { text: args.subject } : {}) } };
+    return { update: { id: String(taskId), ...(next ? { status: next } : {}), ...(typeof args.subject === "string" && args.subject.trim() ? { text: args.subject } : {}) } };
   }
   return undefined;
 }

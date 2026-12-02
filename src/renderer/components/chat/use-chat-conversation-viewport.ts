@@ -308,6 +308,9 @@ export function useChatConversationViewport(props: {
     });
     approval.classList.add("approval-focused");
     approval.focus({ preventScroll: true });
+    // As a jump to a message: the view stays on it, not pulled to the end
+    // (a chat the board's Open in chat has just opened scrolls there).
+    suppressAutoScrollForFocus();
     return alignRenderedMessageElementToTimelineStart(approval);
   }
 

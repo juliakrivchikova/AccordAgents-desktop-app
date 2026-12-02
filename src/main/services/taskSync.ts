@@ -12,6 +12,12 @@ interface OpenTask {
   assigneeId: string;
   live?: TaskLive;
   plan?: string;
+  /** Closed while its assignee was at it: kept current until that turn ends. */
+  closing?: boolean;
+}
+
+function busy(live: TaskLive | undefined): boolean {
+  return live?.state === "running" || live?.state === "waiting";
 }
 
 /**
@@ -72,7 +78,13 @@ export class TaskSync {
         plan: known?.plan
       });
     }
-    for (const id of [...this.open.keys()]) if (!seen.has(id)) this.open.delete(id);
+    for (const [id, task] of [...this.open]) {
+      if (seen.has(id)) continue;
+      // Closed while its assignee is still at it (it moved its own task to
+      // Done and goes on): its plan ends as the CLI's does (QA 2026-12-02).
+      if (busy(this.lives.get(id) ?? task.live)) task.closing = true;
+      else this.drop(id);
+    }
     // A task just given may have a plan waiting for it already.
     this.schedule();
   }
@@ -108,6 +120,11 @@ export class TaskSync {
       changed = true;
     }
     if (changed) this.schedule();
+  }
+
+  private drop(taskId: string): void {
+    this.open.delete(taskId);
+    this.lives.delete(taskId);
   }
 
   private schedule(): void {
@@ -171,6 +188,7 @@ export class TaskSync {
         if (this.lives.get(task.taskId) === entry.live) this.lives.delete(task.taskId);
       }
     }
+    for (const task of [...this.open.values()]) if (task.closing && !busy(this.lives.get(task.taskId) ?? task.live)) this.drop(task.taskId);
     if (result.value.updated > 0) {
       try {
         this.options.onSynced?.();

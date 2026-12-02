@@ -60,8 +60,8 @@ export const BoardDrawer = (props: {
   const assigneeId = task?.assignee?.participantId;
   const chat = useTaskChat(assigneeId && props.live?.state === "waiting" ? conversationId : undefined);
   const cards = useMemo(() => chat.conversation && assigneeId ? taskCards(chat.conversation, assigneeId) : [], [chat.conversation, assigneeId]);
-  const openInChat = (messageId?: string): void => {
-    if (conversationId) void window.consensus.openTaskChat({ conversationId, ...(messageId ? { messageId } : {}) });
+  const openInChat = (at?: { messageId?: string; approvalId?: string }): void => {
+    if (conversationId) void window.consensus.openTaskChat({ conversationId, ...at });
   };
   return (
     <aside className="tasks-board-drawer" aria-label="Task" data-testid="tasks-board-drawer">
@@ -102,7 +102,7 @@ const BoardTaskCards = (props: {
   participants: ChatParticipant[];
   cards: TaskCard[];
   onAnswered: () => void;
-  onOpenInChat: (messageId?: string) => void;
+  onOpenInChat: (at: { messageId?: string; approvalId?: string }) => void;
 }): JSX.Element => {
   const [submitting, setSubmitting] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string>();
@@ -141,7 +141,7 @@ const BoardTaskCards = (props: {
               }))} />
           )}
           <button type="button" className="message-link task-card-open" data-testid="task-card-open-in-chat"
-            onClick={() => props.onOpenInChat(card.kind === "message" ? card.message.id : undefined)}>
+            onClick={() => props.onOpenInChat(card.kind === "message" ? { messageId: card.message.id } : { approvalId: card.approval.id })}>
             Open in chat
           </button>
         </div>

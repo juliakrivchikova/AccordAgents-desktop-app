@@ -168,7 +168,7 @@ test("a move while the task's member still works is folded into the resume that 
   assert.ok(storage.current.messages.some((message) => message.metadata?.taskWake?.taskId === taskId));
 });
 
-test("a resume is due, came after the move, or neither", () => {
+test("a resume is due until it went out: an answered task whose resume went out wakes the main session", () => {
   const conversation = mainSessionChat([mainSession(), member("other-id", "other")]);
   const request = {
     id: "request-1", role: "participant", participantId: "main-id", content: "Task", createdAt: "2026-11-20T12:00:00.000Z", status: "done",
@@ -182,12 +182,17 @@ test("a resume is due, came after the move, or neither", () => {
   const task = { id: "task-0001", columnAt: "2026-11-20T12:05:00.000Z" };
   assert.equal(taskResume(conversation, "main-id", task), "due");
   const batch = request.metadata!.participantRequest!;
-  batch.items[0].status = "completed";
-  assert.equal(taskResume(conversation, "main-id", task), "none");
+  batch.items[0].status = "answered";
+  assert.equal(taskResume(conversation, "main-id", task), "due", "answered, its resume not out yet");
+  // QA 2026-12-02: the item stays "answered" after its batch resumed the main session.
   conversation.messages.push({ id: "resume-1", role: "system", content: "Auto-resumed", createdAt: "2026-11-20T12:06:00.000Z", status: "done" } as ChatMessage);
   batch.autoResumeMessageId = "resume-1";
-  assert.equal(taskResume(conversation, "main-id", task), "after");
-  assert.equal(taskResume(conversation, "main-id", { id: "task-0009", columnAt: task.columnAt }), "none");
+  batch.status = "completed";
+  assert.equal(taskResume(conversation, "main-id", task), "none");
+  batch.autoResumeMessageId = undefined;
+  batch.items[0].status = "completed";
+  assert.equal(taskResume(conversation, "main-id", task), "none");
+  assert.equal(taskResume(conversation, "main-id", { id: "task-0009" }), "none");
   // The resume line names where the task went.
   conversation.messages.push({ id: "wake-1", role: "system", content: "Task", createdAt: "2026-11-20T12:05:00.000Z", status: "done",
     metadata: { taskWake: { taskId: "task-0001", columnSeq: 3, column: "Done", movedBy: "User" } } } as ChatMessage);

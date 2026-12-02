@@ -321,10 +321,18 @@ test("plan and live state are the computer's, never a new version; the changes a
   assert.deepEqual(changes.tasks.map((entry) => [entry.id, entry.version, entry.progress, entry.live?.state]), [[task.id, 1, { done: 1, total: 3, current: "Fix the stop path" }, "waiting"]]);
   // A member's edit is never refused for it.
   ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, baseVersion: 1, notes: "Pushed 4de04bd6." }));
+  // Closed while it waited (QA 2026-12-02): the computer stops keeping it
+  // current, so a closed task waits for nobody and shows no live state.
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Done" }));
+  assert.equal(ok<TaskHeadValue>(await desktopLink.tasks({ action: "head" })).waiting, 0);
+  const closed = ok<TaskChangesValue>(await desktopLink.tasks({ action: "changes", after: after.head }));
+  assert.deepEqual(closed.tasks.map((entry) => [entry.labels.columnKind, entry.live]), [["done", undefined]]);
+  const projects = ok<{ projects: Array<{ project: string; waiting: number }> }>(await desktopLink.tasks({ action: "projects" }));
+  assert.ok(projects.projects.every((entry) => entry.waiting === 0));
   // Members cannot write the computer's state or delete.
   refused(await desktopLink.tasks({ action: "sync", entries: [], conversationId: CHAT_A, participantId: main.id } as never), "access_denied");
   ok(await desktopLink.tasks({ action: "delete", taskId: task.id }));
-  const gone = ok<TaskChangesValue>(await desktopLink.tasks({ action: "changes", after: after.head }));
+  const gone = ok<TaskChangesValue>(await desktopLink.tasks({ action: "changes", after: closed.head }));
   assert.deepEqual(gone.deleted, [task.id]);
   assert.deepEqual(gone.tasks, []);
 });
