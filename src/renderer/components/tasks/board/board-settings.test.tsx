@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { defaultTaskBoard, type HubTasksRequest, type TaskListValue, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
 import { BoardSettingsDialog } from "./board-settings";
+import { removedTypes, sentReplacements } from "./board-settings-types";
 import { NewTaskDialog } from "./new-task-dialog";
 import { TasksBoardApp } from "./tasks-board-app";
 
@@ -70,6 +71,7 @@ test("board settings: the fields as a table with Priority built in; New field ad
     });
     const saved = requests.find((request) => request.action === "board-update") as Extract<HubTasksRequest, { action: "board-update" }>;
     assert.deepEqual(saved.fields?.map((field) => [field.name, field.kind, field.values, field.onCards]), [["Size", "list", ["S", "M"], true], ["Risk", "list", ["Low", "High"], true]]);
+    assert.deepEqual(requests.map((request) => request.action), ["board", "board-update"], "a save that removes no type counts nothing again");
     assert.deepEqual(saved.priorities?.map((entry) => entry.name), ["Blocker", "Critical", "Major", "Minor", "Trivial"]);
   } finally {
     await view.done();
@@ -205,7 +207,7 @@ test("a type removed and its name kept: renamed onto by a kept type it still goe
   }
 });
 
-test("a type that got tasks after it was removed comes back on Save, to be removed with a type for them; a server not updated yet removes no saved type", async () => {
+test("a type that got tasks after it was removed asks on Save where they move, in its place in Types; a server not updated yet saves no removal", async () => {
   let use: Record<string, number> | undefined = { feature: 1 };
   const tab = await typesTab(() => use);
   try {
@@ -213,23 +215,38 @@ test("a type that got tasks after it was removed comes back on Save, to be remov
     assert.deepEqual(tab.types(), ["Bug", "Feature"], "Analysis had no tasks: it just went");
     use = { feature: 1, analysis: 2 };
     assert.deepEqual(await tab.save(), [], "nothing is saved");
-    assert.deepEqual(tab.types(), ["Bug", "Feature", "Analysis"]);
-    assert.equal(tab.dialog.querySelector("[role=alert]")?.textContent, "“Analysis” has tasks now: remove it again to choose where they move.");
-    await tab.removeAt(2, "Bug");
+    assert.equal(tab.dialog.querySelector("[role=alert]")?.textContent, "A removed type has tasks now: choose in Types where they move.");
+    assert.deepEqual(tab.types(), ["Bug", "Feature"], "no row comes back: the order and names stay hers");
+    assert.match(tab.dialog.querySelector("[data-testid=tasks-settings-type-unplaced]")?.textContent ?? "", /“Analysis” is the type of 2 tasks now\. Move them to/);
+    await choose(tab.dialog.querySelector<HTMLElement>("[data-testid=tasks-settings-type-unplaced-target]")!, "Bug");
+    assert.equal(tab.dialog.querySelector("[data-testid=tasks-settings-type-unplaced]"), null);
+    assert.equal(tab.dialog.querySelector("[data-testid=tasks-settings-type-move]")?.textContent, "2 tasks of Analysis move to Bug on Save.");
     assert.deepEqual((await tab.save()).at(-1)?.typeReplacements, { analysis: "bug" });
   } finally {
     await tab.view.done();
   }
-  const old = await typesTab(() => undefined);
+  // The counts came while the server was current; at Save it answers without them.
+  use = { feature: 1 };
+  const old = await typesTab(() => use);
   try {
     await old.removeAt(2);
-    assert.match(old.dialog.querySelector("[data-testid=tasks-settings-type-remove]")?.textContent ?? "", /Your server has not updated yet: removing “Analysis” now would leave its tasks without a type/);
+    use = undefined;
+    assert.deepEqual(await old.save(), [], "the removal is not sent to a server that would clear the type");
+    assert.match(old.dialog.querySelector("[role=alert]")?.textContent ?? "", /^Your server has not updated yet/);
+    // And from then on Remove on a saved type says so instead of offering a move.
+    await old.removeAt(0);
+    assert.match(old.dialog.querySelector("[data-testid=tasks-settings-type-remove]")?.textContent ?? "", /Your server has not updated yet: removing “Bug” now would leave its tasks without a type/);
     assert.equal(old.dialog.querySelector("[data-testid=tasks-settings-type-remove-confirm]"), null);
-    await act(async () => { [...old.dialog.querySelectorAll<HTMLButtonElement>("[data-testid=tasks-settings-type-remove] button")].find((button) => button.textContent === "Cancel")!.click(); });
-    assert.deepEqual(old.types(), ["Bug", "Feature", "Analysis"]);
   } finally {
     await old.view.done();
   }
+});
+
+test("a type is removed as the server tells it: a new type of the same name, spaces and case aside, takes it back", () => {
+  const saved = [{ id: "bug-report", name: "Bug report" }, { id: "feature", name: "Feature" }];
+  assert.deepEqual(removedTypes([{ id: "feature", name: "Feature" }, { name: "  bug   REPORT " }], saved), []);
+  assert.deepEqual(removedTypes([{ id: "feature", name: "Bug report" }], saved).map((type) => type.id), ["bug-report"], "a kept type renamed onto it does not");
+  assert.deepEqual(sentReplacements([{ id: "feature", name: "Feature" }], { "bug-report": "feature", feature: "x" }, saved), { "bug-report": "feature" });
 });
 
 test("New task starts with the board's first type and Major; every task has a type", async () => {

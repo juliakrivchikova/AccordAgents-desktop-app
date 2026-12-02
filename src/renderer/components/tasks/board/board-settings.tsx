@@ -11,7 +11,7 @@ import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
 import { Entries } from "./board-settings-entries";
 import { BoardFieldsTab } from "./board-settings-fields";
-import { BoardTypesTab, own, removedTypes, sentReplacements, type TypeUse } from "./board-settings-types";
+import { BoardTypesTab, removedTypes, sentReplacements, unplacedTypes, type TypeUse } from "./board-settings-types";
 
 const KIND_LABELS: Record<TaskColumnKind, string> = { backlog: "Backlog", open: "Open", blocked: "Blocked", done: "Done" };
 
@@ -51,18 +51,23 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
   const set = <K extends keyof Draft>(key: K) => (items: Draft[K]): void => setDraft((current) => ({ ...current, [key]: items }));
   const save = async (): Promise<void> => {
     setSaving(true);
+    setError(undefined);
     const typeReplacements = sentReplacements(draft.types, draft.typeReplacements, props.board.types);
-    // A type removed while it had no tasks may have got some since: it comes
-    // back to the list, to be removed again with a type to move them to.
-    const use = await readTypeUse(props.board.project);
-    if (use !== undefined) setTypeUse(use);
-    const back = use ? removedTypes(draft.types, props.board.types).filter((type) => (own(use, type.id) ?? 0) > 0 && own(typeReplacements, type.id) === undefined) : [];
-    if (back.length) {
-      setDraft((current) => ({ ...current, types: [...current.types, ...back.map((type) => ({ ...type }))] }));
-      const names = back.map((type) => `“${type.name}”`).join(", ");
-      setError(`${names} ${back.length === 1 ? "has tasks now: remove it" : "have tasks now: remove them"} again to choose where they move.`);
-      setSaving(false);
-      return;
+    const removed = removedTypes(draft.types, props.board.types);
+    if (removed.length) {
+      // The counts again: a type removed while it had no tasks may have some now.
+      const use = await readTypeUse(props.board.project);
+      if (use !== undefined) setTypeUse(use);
+      const stop = use === null
+        ? "Your server has not updated yet: removing a type now would leave its tasks without a type. Remove it once the server updates."
+        : use && unplacedTypes(draft.types, draft.typeReplacements, props.board.types, use).length
+          ? "A removed type has tasks now: choose in Types where they move."
+          : undefined;
+      if (stop) {
+        setError(stop);
+        setSaving(false);
+        return;
+      }
     }
     const result = await tasksRequest<TaskBoard>({
       action: "board-update", requestId: crypto.randomUUID(), project: props.board.project, baseVersion: props.board.version,

@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { TaskBoardChange, TaskType } from "../../../../shared/tasks";
+import { TASK_BOARD_NAME_MAX_CHARS, type TaskBoardChange, type TaskType } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { Entries } from "./board-settings-entries";
 
@@ -28,12 +28,24 @@ function tasksOf(id: string, use: TypeUse, replacements: Replacements): number |
   return Object.entries(replacements).reduce((sum, [from, to]) => to === id ? sum + (own(use, from) ?? 0) : sum, own(use, id) ?? 0);
 }
 
+/** A name as the server compares it (oneLine, lower case). */
+function boardName(name: string): string {
+  const flat = name.replace(/\s+/g, " ").trim();
+  return (flat.length > TASK_BOARD_NAME_MAX_CHARS ? `${flat.slice(0, TASK_BOARD_NAME_MAX_CHARS - 1)}…` : flat).toLowerCase();
+}
+
 /** The saved types a save removes, as the server tells them: no entry keeps
  *  the id, and no new entry (one without an id) takes it back by its name. */
 export function removedTypes(types: readonly TypeDraft[], saved: readonly TaskType[]): TaskType[] {
   const kept = new Set(types.map((type) => type.id).filter(Boolean));
-  const added = new Set(types.filter((type) => !type.id).map((type) => type.name.trim().toLowerCase()));
-  return saved.filter((type) => !kept.has(type.id) && !added.has(type.name.toLowerCase()));
+  const added = new Set(types.filter((type) => !type.id).map((type) => boardName(type.name)));
+  return saved.filter((type) => !kept.has(type.id) && !added.has(boardName(type.name)));
+}
+
+/** Removed types that tasks have (now) with no type to move them to. */
+export function unplacedTypes(types: readonly TypeDraft[], replacements: Replacements, saved: readonly TaskType[], use: Record<string, number>): TaskType[] {
+  const sent = sentReplacements(types, replacements, saved);
+  return removedTypes(types, saved).filter((type) => (own(use, type.id) ?? 0) > 0 && own(sent, type.id) === undefined);
 }
 
 /** The replacements a save sends: only for the types it removes (one added
@@ -105,11 +117,30 @@ export const BoardTypesTab = (props: {
       </div>
     );
   };
+  // Types removed while they had no tasks that have some by Save's count.
+  const unplaced = props.use ? unplacedTypes(props.types, props.replacements, props.saved, props.use) : [];
+  const savedTargets = props.types.filter((entry) => entry.id).map((entry) => ({ value: entry.id!, label: entry.name.trim() || name(entry.id!) }));
   return (
     <>
       <Entries items={props.types} onChange={(types) => props.onChange(types, props.replacements)} addLabel="Add type" testId="tasks-settings-types"
         make={() => ({ name: "" })} instead={prompt} onRemove={remove}
         row={(type, change) => <Input aria-label="Type name" value={type.name} onChange={(event) => change({ ...type, name: event.target.value })} />} />
+      {unplaced.map((type) => {
+        const count = own(props.use ?? {}, type.id) ?? 0;
+        return (
+          <div key={type.id} className="tasks-settings-row tasks-settings-remove" data-testid="tasks-settings-type-unplaced">
+            <span className="grow">
+              {savedTargets.length
+                ? `“${type.name}” is the type of ${tasks(count)} now. Move ${count === 1 ? "it" : "them"} to`
+                : `“${type.name}” is the type of ${tasks(count)} now, and there is no other saved type to move them to: add it back, or Cancel.`}
+            </span>
+            {savedTargets.length > 0 && (
+              <AppSelect size="sm" value="" ariaLabel="Move its tasks to" placeholder="Type" testId="tasks-settings-type-unplaced-target"
+                options={savedTargets} onValueChange={(to) => props.onChange(props.types, { ...props.replacements, [type.id]: to })} />
+            )}
+          </div>
+        );
+      })}
       {Object.entries(active).map(([from, to]) => {
         const count = props.use ? own(props.use, from) ?? 0 : undefined;
         if (count === 0) return null;
