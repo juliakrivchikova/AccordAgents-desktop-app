@@ -1,0 +1,154 @@
+import { useState, type ReactNode } from "react";
+import { PencilSimpleIcon } from "@phosphor-icons/react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { taskStatus } from "../../../shared/taskView";
+import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskLive, type TaskRecord } from "../../../shared/tasks";
+import { MarkdownText } from "../content/markdown-text";
+import { AppSelect, IconButton } from "../primitives";
+import { TaskFieldGrid, TaskPickers, type TaskUpdate } from "./task-fields";
+import { TaskHistory, TaskLinks, TaskPlan, TaskSectionHead } from "./task-sections";
+
+export interface TaskViewProps {
+  task: TaskRecord;
+  board: TaskBoard;
+  /** How its assignee is doing now. */
+  live?: TaskLive;
+  update: TaskUpdate;
+  /** The assignee's cards waiting for the User's answer, answerable here. */
+  cards?: ReactNode;
+  /** Members the task can be given to (its chat's), when the chat is open. */
+  assignees?: ReadonlyArray<{ id: string; handle: string }>;
+  /** Opens the assignee's session. */
+  onOpenSession?: () => void;
+}
+
+/** One task, as the chat's side panel and the board's drawer show it
+ *  (mockup v5): its title, type and column, priority and the board's
+ *  fields, the cards it waits on, its assignee, its CLI's plan, notes,
+ *  links and history. Every field is changed here or by asking an agent. */
+export const TaskView = (props: TaskViewProps): JSX.Element => {
+  const { task, board } = props;
+  const [editing, setEditing] = useState(false);
+  const status = taskStatus(task, props.live, Date.now(), "board");
+  // Why the last change was refused (a conflict, an address the server
+  // does not take), until the next one goes through.
+  const [error, setError] = useState<string>();
+  const update: TaskUpdate = async (change) => {
+    const refused = await props.update(change);
+    setError(refused);
+    return refused;
+  };
+  return (
+    <div className="task-view" data-testid="task-view" data-task-id={task.id}>
+      {editing
+        ? <TaskTextForm task={task} update={props.update} onDone={() => setEditing(false)} />
+        : (
+          <div className="task-title-row">
+            <h2 className="task-title">{task.title}</h2>
+            <IconButton icon={PencilSimpleIcon} size="xs" label="Edit title and notes" tooltip="Edit title and notes" onClick={() => setEditing(true)} />
+          </div>
+        )}
+      <TaskPickers task={task} board={board} update={update} />
+      {error && <p className="task-error" role="alert" data-testid="task-error">{error}</p>}
+      {status.label && task.labels.columnKind !== "done" && (
+        <p className="task-status-line" data-testid="task-status">
+          <span className={`chat-task-status is-${status.tone}`}>{status.label}</span>
+          {status.detail && <span className="chat-task-detail">{status.detail}</span>}
+        </p>
+      )}
+      <TaskFieldGrid task={task} board={board} update={update} />
+      {props.cards}
+      <TaskAssignee task={task} assignees={props.assignees} update={update} onOpenSession={props.onOpenSession} />
+      {task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
+      {!editing && (
+        <section className="task-section" data-testid="task-notes">
+          <TaskSectionHead title="Notes" />
+          {task.notes.trim() ? <MarkdownText content={task.notes} /> : <p className="task-muted">No notes yet.</p>}
+        </section>
+      )}
+      <TaskLinks
+        links={task.links}
+        onAdd={(link) => props.update({ addLinks: [link] })}
+        onRemove={(index) => update({ links: task.links.filter((_, at) => at !== index), baseVersion: task.version })}
+      />
+      <TaskHistory history={task.history} />
+    </div>
+  );
+};
+
+/** The assignee: a picker of the chat's members when the chat is open,
+ *  else its handle; "Open session" opens its session. */
+const TaskAssignee = (props: {
+  task: TaskRecord;
+  assignees?: ReadonlyArray<{ id: string; handle: string }>;
+  update: TaskUpdate;
+  onOpenSession?: () => void;
+}): JSX.Element => {
+  const current = props.task.assignee;
+  const [shown, setShown] = useState<string>();
+  const options = props.assignees
+    ? [...props.assignees.map((member) => ({ value: member.id, label: member.handle })), { value: "", label: "Nobody" }]
+    : undefined;
+  // A member no longer in the chat stays named.
+  if (options && current && !options.some((option) => option.value === current.participantId)) {
+    options.unshift({ value: current.participantId, label: current.handle });
+  }
+  return (
+    <div className="task-assignee" data-testid="task-assignee">
+      <span className="task-label">Assignee</span>
+      {options ? (
+        <AppSelect
+          variant="ghost"
+          size="sm"
+          value={shown ?? current?.participantId ?? ""}
+          options={options}
+          placeholder="Nobody"
+          ariaLabel="Assignee"
+          onValueChange={(value) => {
+            if (value === (current?.participantId ?? "")) return;
+            setShown(value);
+            void props.update({ assignee: value || null }).finally(() => setShown(undefined));
+          }}
+        />
+      ) : <span>{current?.handle ?? "Nobody"}</span>}
+      <span className="grow" />
+      {current && props.onOpenSession && (
+        <button type="button" className="message-link" onClick={props.onOpenSession} data-testid="task-open-session">Open session</button>
+      )}
+    </div>
+  );
+};
+
+/** The title and notes, changed together; a change made elsewhere in the
+ *  meantime is not overwritten (the server refuses it and says so). */
+const TaskTextForm = (props: { task: TaskRecord; update: TaskUpdate; onDone: () => void }): JSX.Element => {
+  const [title, setTitle] = useState(props.task.title);
+  const [notes, setNotes] = useState(props.task.notes);
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const save = async (): Promise<void> => {
+    if (!title.trim()) return;
+    setSaving(true);
+    const refused = await props.update({ title: title.trim(), notes, baseVersion: props.task.version });
+    setSaving(false);
+    if (refused) {
+      setError(refused);
+      return;
+    }
+    props.onDone();
+  };
+  return (
+    <form className="task-text-form" onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="task-text-form">
+      <Input autoFocus aria-label="Title" value={title} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
+      <Textarea aria-label="Notes" value={notes} rows={8} maxLength={TASK_NOTES_MAX_CHARS} placeholder="Notes" onChange={(event) => setNotes(event.target.value)} />
+      {error && <p className="task-error" role="alert">{error}</p>}
+      <div className="task-form-actions">
+        <Button type="button" size="sm" variant="ghost" onClick={props.onDone}>Cancel</Button>
+        <Button type="submit" size="sm" disabled={!title.trim() || saving}>Save</Button>
+      </div>
+    </form>
+  );
+};

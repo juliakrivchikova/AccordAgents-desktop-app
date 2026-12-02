@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { chatTaskGroups, taskAge, taskDayLabel, taskStatus } from "./taskView";
+import { defaultTaskBoard, type TaskLive, type TaskSummary } from "./tasks";
+
+const NOW = new Date(2026, 11, 2, 12, 0, 0).getTime();
+const at = (hoursAgo: number): string => new Date(NOW - hoursAgo * 3_600_000).toISOString();
+
+function task(patch: Partial<TaskSummary> = {}): Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> {
+  return { labels: { column: "In progress", columnKind: "open" }, assignee: { participantId: "p", handle: "nora" }, columnAt: at(30), ...patch };
+}
+
+test("a task's status: purple only while its agent works, yellow while it waits, amber for work nobody is at, grey otherwise", () => {
+  const live = (state: TaskLive["state"], extra: Partial<TaskLive> = {}): TaskLive => ({ state, since: at(2), ...extra });
+  assert.deepEqual(taskStatus(task(), live("running", { step: "Reading the log" }), NOW, "panel"), { tone: "run", label: "In progress", detail: "Reading the log" });
+  assert.deepEqual(taskStatus(task(), live("running", { step: "Reading the log" }), NOW, "board"), { tone: "run", label: "Running", detail: "Reading the log" });
+  assert.deepEqual(taskStatus(task(), live("waiting"), NOW, "panel"), { tone: "wait", label: "Waits for your answer", detail: "2h" });
+  // Its agent stopped with steps left: nobody is at it.
+  assert.deepEqual(taskStatus(task({ progress: { done: 3, total: 5 } }), live("idle"), NOW, "board"), { tone: "stale", label: "Not running", detail: "2h" });
+  // Done with its plan, or in a blocked column: grey, since when it stands there.
+  assert.deepEqual(taskStatus(task({ progress: { done: 5, total: 5 } }), live("idle"), NOW, "panel"), { tone: "quiet", label: "In progress", detail: "since yesterday" });
+  assert.deepEqual(taskStatus(task({ labels: { column: "Blocked", columnKind: "blocked" }, progress: { done: 1, total: 5 } }), live("idle"), NOW, "board"),
+    { tone: "quiet", label: "Since yesterday" });
+  assert.deepEqual(taskStatus(task(), live("removed"), NOW, "panel"), { tone: "quiet", label: "Assignee removed" });
+  assert.deepEqual(taskStatus(task(), live("archived"), NOW, "panel"), { tone: "quiet", label: "Chat archived" });
+  assert.deepEqual(taskStatus(task({ labels: { column: "Backlog", columnKind: "backlog" }, assignee: undefined }), undefined, NOW, "board"), { tone: "quiet", label: "Not started" });
+  assert.deepEqual(taskStatus(task({ labels: { column: "Done", columnKind: "done" }, columnAt: at(1) }), live("running"), NOW, "panel"), { tone: "quiet", label: "Done", detail: "Today" });
+});
+
+test("ages and days read as the side panel says them", () => {
+  assert.equal(taskAge(90_000), "1m");
+  assert.equal(taskAge(2 * 3_600_000), "2h");
+  assert.equal(taskAge(6 * 86_400_000 + 5), "6d");
+  assert.equal(taskDayLabel(at(1), NOW), "Today");
+  assert.equal(taskDayLabel(at(24), NOW), "Yesterday");
+  assert.equal(taskDayLabel(new Date(2026, 10, 29, 12).toISOString(), NOW), "Sun");
+  assert.equal(taskDayLabel(new Date(2026, 10, 22, 12).toISOString(), NOW), "Nov 22");
+  assert.equal(taskDayLabel(new Date(2025, 10, 22, 12).toISOString(), NOW), "Nov 22, 2025");
+  assert.equal(taskDayLabel("not a date", NOW), "");
+});
+
+test("a chat's tasks: waiting first, then at work, then by the board's columns, newest first; closed newest first", () => {
+  const board = defaultTaskBoard("");
+  const row = (id: string, column: string, kind: "open" | "blocked" | "done", updatedAt: string, columnAt = updatedAt) =>
+    ({ id, column, updatedAt, columnAt, labels: { column, columnKind: kind } });
+  const tones: Record<string, "run" | "wait" | "stale" | "quiet"> = { a: "quiet", b: "run", c: "wait", d: "quiet", e: "quiet", f: "quiet" };
+  const { open, closed } = chatTaskGroups([
+    row("a", "waiting-to-deploy", "open", at(1)), row("b", "in-review", "open", at(5)), row("c", "blocked", "blocked", at(9)),
+    row("d", "in-progress", "open", at(3)), row("e", "done", "done", at(4), at(4)), row("f", "done", "done", at(8), at(2))
+  ], board, (item) => tones[item.id]);
+  assert.deepEqual(open.map((item) => item.id), ["c", "b", "d", "a"]);
+  assert.deepEqual(closed.map((item) => item.id), ["f", "e"]);
+});

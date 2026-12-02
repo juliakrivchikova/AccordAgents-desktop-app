@@ -12,7 +12,8 @@ import {
 /**
  * What the chat's right panel shows besides artifacts and files: a thread
  * (the classic view), or in the sessions view the members list, one
- * member's whole session or an Accord (docs/main-session.md).
+ * member's whole session, an Accord or one of the chat's tasks
+ * (docs/main-session.md).
  */
 export type ChatRightPanel =
   | { kind: "thread"; rootId: string }
@@ -20,7 +21,9 @@ export type ChatRightPanel =
    *  list's Add open), a new number for each time. */
   | { kind: "members"; addAgent?: number }
   | { kind: "member"; participantId: string; focus?: { messageId: string; nonce: number } }
-  | { kind: "accord"; launchId: string };
+  | { kind: "accord"; launchId: string }
+  /** One task of the chat (its tasks are on top of the members list). */
+  | { kind: "task"; taskId: string };
 
 export interface ChatRightPanelState {
   panel?: ChatRightPanel;
@@ -32,6 +35,7 @@ export interface ChatRightPanelState {
   /** Opens a member's session, at a message of it when one is named. */
   openMember: (participantId: string, focusMessageId?: string) => void;
   openAccord: (launchId: string) => void;
+  openTask: (taskId: string) => void;
   close: () => void;
   reset: () => void;
 }
@@ -52,6 +56,7 @@ export function useChatRightPanel(): ChatRightPanelState {
     setPanel({ kind: "member", participantId, ...(focusMessageId ? { focus: { messageId: focusMessageId, nonce: focusNonce.current } } : {}) });
   }, []);
   const openAccord = useCallback((launchId: string) => setPanel({ kind: "accord", launchId }), []);
+  const openTask = useCallback((taskId: string) => setPanel({ kind: "task", taskId }), []);
   const close = useCallback(() => setPanel(undefined), []);
   const reset = useCallback(() => {
     setPanel(undefined);
@@ -64,6 +69,7 @@ export function useChatRightPanel(): ChatRightPanelState {
     openAgentsToAdd,
     openMember,
     openAccord,
+    openTask,
     close,
     reset
   };

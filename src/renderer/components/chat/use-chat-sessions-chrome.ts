@@ -105,7 +105,7 @@ export function useChatSessionsChrome(input: {
       rightPanel.close();
     }
   }, [kind, inSessions, memberGone, rightPanel.close]);
-  const membersOpen = kind === "members" || kind === "member" || (inSessions && kind === "accord");
+  const membersOpen = kind === "members" || kind === "member" || (inSessions && (kind === "accord" || kind === "task"));
   const runningCount = sessions?.runningMemberCount;
   const accordOpen = input.accordOpen === true;
   const header = useMemo<ChatViewHeaderState>(() => ({

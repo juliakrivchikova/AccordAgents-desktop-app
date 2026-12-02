@@ -22,6 +22,7 @@ import { chatUserQuestionSet } from "../../../shared/userQuestions";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { LocalFileLinkContext, LocalFileOpenChooser } from "../content/local-file-link";
 import { MessageLinkContext } from "../content/markdown-text";
+import { ApprovalLinkContext } from "../tasks/task-card-links";
 import { MentionDirectoryContext } from "../content/participant-hover-card";
 import { RunStatusLine } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
@@ -247,7 +248,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   const selectedThreadSummary = selectedThreadRoot ? threadSummaries.get(selectedThreadRoot.id) : undefined;
   const panel = rightPanel.panel;
   const sessionsPanelOpen = Boolean(sessions) && (
-    panel?.kind === "members" || panel?.kind === "accord" ||
+    panel?.kind === "members" || panel?.kind === "accord" || panel?.kind === "task" ||
     (panel?.kind === "member" && (participantsById.has(panel.participantId) || sessions?.isFormerMember(panel.participantId) === true))
   );
   const hasThread = Boolean(selectedThreadRoot) || sessionsPanelOpen;
@@ -490,7 +491,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
     <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
     <MentionDirectoryContext.Provider value={mentionDirectory}>
-    <MessageLinkContext.Provider value={viewport.focusChatMessage}>
+    <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={viewport.focusApproval}>
       <ArtifactsContext.Provider value={artifacts.context}>
       <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
       <AccordLinesContext.Provider value={accordLines}>
@@ -624,7 +625,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </AccordLinesContext.Provider>
       </ArtifactNoteProgressContext.Provider>
       </ArtifactsContext.Provider>
-    </MessageLinkContext.Provider>
+    </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
     </MentionDirectoryContext.Provider>
     </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>
