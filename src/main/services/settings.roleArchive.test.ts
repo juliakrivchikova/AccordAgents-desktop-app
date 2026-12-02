@@ -268,6 +268,7 @@ test("custom role participant defaults are editable and preserved when omitted",
   assert.deepEqual(role?.participantDefaults, {
     autoWatch: true,
     requestParticipants: "allow",
+    requestCompaction: "ask",
     manageRolesParticipants: "allow"
   });
 
@@ -280,6 +281,7 @@ test("custom role participant defaults are editable and preserved when omitted",
   assert.deepEqual(role?.participantDefaults, {
     autoWatch: true,
     requestParticipants: "allow",
+    requestCompaction: "ask",
     manageRolesParticipants: "allow"
   });
 
@@ -293,6 +295,7 @@ test("custom role participant defaults are editable and preserved when omitted",
   assert.deepEqual(role?.participantDefaults, {
     autoWatch: false,
     requestParticipants: "ask",
+    requestCompaction: "ask",
     manageRolesParticipants: "deny"
   });
 });
@@ -321,6 +324,7 @@ test("role management defaults normalize safely for legacy roles", () => {
   assert.deepEqual(custom?.participantDefaults, {
     autoWatch: true,
     requestParticipants: "allow",
+    requestCompaction: "ask",
     manageRolesParticipants: "deny"
   });
 
@@ -328,6 +332,7 @@ test("role management defaults normalize safely for legacy roles", () => {
   assert.deepEqual(legacyManager?.participantDefaults, {
     autoWatch: false,
     requestParticipants: "ask",
+    requestCompaction: "ask",
     manageRolesParticipants: "ask"
   });
 
@@ -338,6 +343,7 @@ test("role management defaults normalize safely for legacy roles", () => {
   assert.deepEqual(workflow?.participantDefaults, {
     autoWatch: true,
     requestParticipants: "allow",
+    requestCompaction: "ask",
     manageRolesParticipants: "allow"
   });
 });

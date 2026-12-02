@@ -134,10 +134,10 @@ test("readStored purges legacy hosted providers and encrypted API keys from sett
   const stored = await settingsParts(service).settingsStore.readStored();
   const persisted = JSON.parse(await readFile(settingsPath, "utf8")) as { providers: Array<Record<string, unknown>> };
 
-  assert.deepEqual(stored.providers.map((provider: { kind: string }) => provider.kind), ["codex-cli", "claude-code", "gemini-cli"]);
-  assert.deepEqual(persisted.providers.map((provider) => provider.kind), ["codex-cli", "claude-code", "gemini-cli"]);
-  assert.deepEqual(stored.providers.map((provider: { label: string }) => provider.label), ["Codex", "Claude Code", "Antigravity"]);
-  assert.deepEqual(persisted.providers.map((provider) => provider.label), ["Codex", "Claude Code", "Antigravity"]);
+  assert.deepEqual(stored.providers.map((provider: { kind: string }) => provider.kind), ["codex-cli", "claude-code", "gemini-cli", "grok-cli"]);
+  assert.deepEqual(persisted.providers.map((provider) => provider.kind), ["codex-cli", "claude-code", "gemini-cli", "grok-cli"]);
+  assert.deepEqual(stored.providers.map((provider: { label: string }) => provider.label), ["Codex", "Claude Code", "Antigravity", "Grok"]);
+  assert.deepEqual(persisted.providers.map((provider) => provider.label), ["Codex", "Claude Code", "Antigravity", "Grok"]);
   assert.equal(JSON.stringify(persisted).includes("encryptedApiKey"), false);
   assert.equal(stored.providers.find((provider: { kind: string }) => provider.kind === "codex-cli")?.enabled, false);
 });
