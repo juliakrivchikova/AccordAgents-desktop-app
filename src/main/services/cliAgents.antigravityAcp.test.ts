@@ -656,29 +656,32 @@ test("a second message while the first is still on its way into agy's turn waits
   });
 });
 
-test("a message agy refuses after it counted as taken is sent again as the turn it was to join ends", { timeout: 20_000 }, async () => {
+test("a message agy holds and refuses later runs right after the turn it was to join, nothing cut", { timeout: 20_000 }, async () => {
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
     const first = (await working(entry, "HOLDJOIN6000 LATEREFUSE")).reply;
-    const joined = joinedReply(steer(entry, "Late correction"));
-    assert.equal((await first).turnContinues, true);
-    assert.equal((await joined).content, "Hello");
-    const prompts = (await log()).filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text);
-    assert.deepEqual(prompts, ["HOLDJOIN6000 LATEREFUSE", "Late correction", "Late correction"]);
+    // agy holds it, then refuses it while its turn waits on an answer: the
+    // card is answered first (RunCancel), and the message runs after the turn.
+    assert.equal(await steer(entry, "Late correction"), "after-turn");
+    assert.equal((await first).turnContinues, undefined, "the turn was not taken over");
+    const sent = await log();
+    assert.equal(sent.filter((message) => message.method === "session/prompt" && message.params.prompt[0].text === "Late correction").length, 1);
+    assert.equal(sent.some((message) => message.method === "session/cancel"), false);
   });
 });
 
-test("Stop of agy's turn while a message waits to join it: the message is sent again and answered, not lost", async () => {
+test("Stop of agy's turn while a message waits to join it ends that message with it, as a stopped turn's queue does", async () => {
   await withFakeAgy(async (start) => {
-    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
     const controller = new AbortController();
     const first = (await working(entry, "HOLDJOIN5000", controller.signal)).reply;
     const joining = steer(entry, "Correction");
     await pause(50);
     controller.abort();
     await assert.rejects(first, /agy turn was cancelled/);
-    assert.equal((await joinedReply(joining)).content, "Hello");
-    assert.equal((await log()).filter((message) => message.method === "session/prompt" && message.params.prompt[0].text === "Correction").length, 2);
+    await assert.rejects(joinedReply(joining), /agy turn was cancelled/);
+    // The session goes on with the next message.
+    assert.equal((await run(entry, "again")).content, "Hello");
   });
 });
 

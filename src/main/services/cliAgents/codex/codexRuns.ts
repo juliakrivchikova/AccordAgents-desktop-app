@@ -225,11 +225,12 @@ export class CodexRuns {
       steering = undefined;
       await busyOther.queue.catch(() => undefined);
     }
+    // One being retired still serves a joined reply: the next starts after
+    // it (waited for before preparing, which a quit waits for).
+    await this.cli.warmAgents.entries.get(key)?.retiring;
     const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
     try {
       await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
-      // One being retired still serves a joined reply: the next starts after it.
-      await this.cli.warmAgents.entries.get(key)?.retiring;
       entry = this.cli.warmAgents.entries.get(key);
       if (!entry || entry.closed || entry.retiring || entry.process.exitCode !== null) {
         if (entry) {

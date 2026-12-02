@@ -179,11 +179,13 @@ export class AcpRuns {
     if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
       throw new Error("Native sessions are shutting down; this command did not start.");
     }
+    // One being retired still serves a joined reply: the next starts after
+    // it (waited for before preparing, which a quit waits for).
+    await this.cli.warmAgents.entries.get(key)?.retiring;
+    if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown) throw new Error("Native sessions are shutting down; this command did not start.");
     const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
     try {
       await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
-      // One being retired still serves a joined reply: the next starts after it.
-      await this.cli.warmAgents.entries.get(key)?.retiring;
       const existing = this.cli.warmAgents.entries.get(key);
       if (existing && !existing.closed && !existing.unusable && !existing.retiring && existing.process.exitCode === null) return existing;
       if (existing) {

@@ -343,8 +343,9 @@ export class WarmAgents {
   /** Retires a member's process after a run found it unusable (or without
    *  the app's tools): now, unless it works on a message taken into that
    *  run's turn (steer), whose reply closing it would end; then once that
-   *  reply ends. Meanwhile a new run of the member waits for it
-   *  (`retiring`) and starts a new process. */
+   *  reply and the runs already admitted on it end. Meanwhile a new run of
+   *  the member waits for it (`retiring`, outside its preparation, so a quit
+   *  or a chat's close never waits for it) and starts a new process. */
   async retireWarmAgent(key: string, entry: WarmAgentEntry, reason: string): Promise<void> {
     const retire = async (): Promise<void> => {
       if (this.entries.get(key) === entry) this.entries.delete(key);
@@ -356,8 +357,10 @@ export class WarmAgents {
       return;
     }
     void this.cli.cliRuns.writeDebugLog("cli-agent-warm-retire-deferred", { providerKind: entry.providerKind, reason });
+    // Free once the joined reply and the runs admitted on the process (one
+    // queued behind it, the run that asked for this) have ended.
     const whenFree = async (): Promise<void> => {
-      while (!entry.closed && entry.process.exitCode === null && entry.servesJoinedReply?.()) {
+      while (!entry.closed && entry.process.exitCode === null && (entry.servesJoinedReply?.() || (entry.activeRuns ?? 0) > 0)) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       if (!entry.closed) await retire();
