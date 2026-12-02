@@ -3,7 +3,7 @@ import type {
   AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
-  AppMemoryToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
+  AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
   AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler, AppEnvironmentToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./appMcp/handlerTypes";
@@ -132,6 +132,10 @@ export class AppMcpService {
     this.modules.toolHandlers.setChatAnswerApprovalHandler(handler);
   }
 
+  setChatAskUserHandler(handler: AppChatMemberControlHandler): void {
+    this.modules.toolHandlers.setChatAskUserHandler(handler);
+  }
+
   setChatStopParticipantHandler(handler: AppChatMemberControlHandler): void {
     this.modules.toolHandlers.setChatStopParticipantHandler(handler);
   }
@@ -146,6 +150,10 @@ export class AppMcpService {
 
   setMemoryToolHandler(handler: AppMemoryToolHandler | undefined): void {
     this.modules.toolHandlers.setMemoryToolHandler(handler);
+  }
+
+  setTaskToolHandler(handler: AppTaskToolHandler | undefined): void {
+    this.modules.toolHandlers.setTaskToolHandler(handler);
   }
 
   setScriptToolHandler(handler: AppScriptToolHandler | undefined): void {

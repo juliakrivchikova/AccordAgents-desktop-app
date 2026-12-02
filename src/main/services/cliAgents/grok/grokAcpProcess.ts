@@ -8,6 +8,8 @@ import {
   grokToolActivity, isGrokSessionMissing
 } from "./grokAcpEvents";
 import { errorText } from "../runs/outputText";
+import { GROK_USER_QUESTION_METHOD } from "../../../../shared/codexApproval";
+import { GROK_ASK_USER_QUESTION_CANCELLED } from "../../../../shared/userQuestions";
 
 const GROK_NAMES: AcpAgentNames = {
   process: "grok agent",
@@ -133,8 +135,13 @@ export class GrokAcpProcess extends AcpAgentProcess {
     return grokAutoAnswer(params, grokPermissionPolicy(this.launch.kind, this.launch.options));
   }
 
-  /** Grok's plan approval goes to the chat as a card of its own. */
+  /** Grok's plan approval and its question tool go to the chat as cards of
+   *  their own. */
   protected override handleOwnRequest(id: number | string, method: string, params: Record<string, unknown>): boolean {
+    if (method === "_x.ai/ask_user_question" || method === "x.ai/ask_user_question") {
+      void this.askUser(id, GROK_USER_QUESTION_METHOD, params, () => GROK_ASK_USER_QUESTION_CANCELLED, () => GROK_ASK_USER_QUESTION_CANCELLED);
+      return true;
+    }
     if (method !== "_x.ai/exit_plan_mode" && method !== "x.ai/exit_plan_mode") return false;
     void this.askUser(id, GROK_PLAN_APPROVAL_METHOD, params, () => ({ outcome: "request_changes" }));
     return true;

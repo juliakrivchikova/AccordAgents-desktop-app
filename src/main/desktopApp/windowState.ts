@@ -30,3 +30,16 @@ export function sendToMainWindow(desktopApp: DesktopApp, channel: string, ...arg
     return false;
   }
 }
+
+/** Every window of the app's own (the main window, and the task board when
+ *  open) gets an event. */
+export function sendToAppWindows(desktopApp: DesktopApp, channel: string, ...args: unknown[]): void {
+  sendToMainWindow(desktopApp, channel, ...args);
+  const board = desktopApp.boardWindow;
+  if (!board || board.isDestroyed() || board.webContents.isDestroyed()) return;
+  try {
+    board.webContents.send(channel, ...args);
+  } catch {
+    // A window closing meanwhile misses the event.
+  }
+}

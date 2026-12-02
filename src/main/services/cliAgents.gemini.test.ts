@@ -21,6 +21,7 @@ import {
   syncGeminiMcpConfig
 } from "./cliAgents";
 import { cliParts } from "./cliAgents/test/cliParts";
+import { antigravityAccessLines } from "./chat/turns/promptSections";
 import {
   buildGeminiExecInvocation,
   buildGeminiInteractiveGoalInvocation,
@@ -825,9 +826,7 @@ for (const scenario of [
   { name: "Default", agentMode: "default" as const, workspaceWrite: false, mode: undefined, agentModeSetting: "" },
   { name: "Accept edits", agentMode: "default" as const, workspaceWrite: true, mode: "accept-edits", agentModeSetting: undefined },
   { name: "Auto mode", agentMode: "auto" as const, workspaceWrite: false, mode: "auto", agentModeSetting: undefined },
-  { name: "Plan mode", agentMode: "plan" as const, workspaceWrite: false, mode: "plan", agentModeSetting: undefined },
-  // Codex's Full Access is not an agy mode: agy's Auto, never skipped confirmations.
-  { name: "given Codex's Full Access", agentMode: "full-access" as const, workspaceWrite: true, mode: "auto", agentModeSetting: undefined }
+  { name: "Plan mode", agentMode: "plan" as const, workspaceWrite: false, mode: "plan", agentModeSetting: undefined }
 ]) {
   test(`buildGeminiExecInvocation: agy ${scenario.name} runs in agy's own mode, never skipping its confirmations`, () => {
     const invocation = buildGeminiExecInvocation({
@@ -851,6 +850,25 @@ for (const scenario of [
     assert.equal(flagValue(invocation.args, "--print"), "Do work", "what print mode cannot ask is in its instructions, said once");
   });
 }
+
+test("buildGeminiExecInvocation: agy's Skip permissions runs its Default with --dangerously-skip-permissions", () => {
+  const invocation = buildGeminiExecInvocation({
+    participant, prompt: "Do work", repoPath: "/repo/project", kind: "chat",
+    options: {
+      agentMode: "full-access",
+      permissions: { ...defaultChatAgentPermissions(), cliApprovals: true },
+      appMcp: { url: "http://127.0.0.1:1/mcp", token: "t", toolNames: ["app_chat_set_title"] },
+      userSettings: { readable: true }
+    }
+  });
+  assert.equal(invocation.args.includes("--dangerously-skip-permissions"), true);
+  assert.equal(invocation.args.includes("--mode"), false);
+  const settings = JSON.parse(flagValue(invocation.args, "--settings") ?? "{}") as { agentMode?: string; permissions?: unknown };
+  assert.equal(settings.agentMode, "", "agy's Default");
+  assert.equal(settings.permissions, undefined, "nothing to allow: the flag approves every tool");
+  // Nothing is refused, so its instructions say nothing of print mode refusing.
+  assert.deepEqual(antigravityAccessLines("/repo/project", "full-access", { ...defaultChatAgentPermissions(), cliApprovals: true }, true), []);
+});
 
 test("buildGeminiExecInvocation: the classic controls keep the app's own agy mapping", () => {
   const classic = buildGeminiExecInvocation({

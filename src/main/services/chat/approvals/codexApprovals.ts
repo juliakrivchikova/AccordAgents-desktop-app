@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type {
-  ChatAppToolApproval, ChatCodexApprovalOption, ChatMessage, ChatParticipant, ChatParticipantSession, Conversation,
+  ChatAppToolApproval, ChatCodexApprovalOption, ChatMessage, ChatParticipant, ChatParticipantSession, ChatUserQuestionAnswers, Conversation,
   RespondToChatAppToolApprovalRequest
 } from "../../../../shared/types";
+import { chatUserQuestionSet, keptUserQuestionAnswers, normalizeUserQuestionAnswers } from "../../../../shared/userQuestions";
 import {
   CODEX_APPROVAL_TOOL_NAME, codexApprovalCancellationResult, prepareCodexApproval, type CodexServerRequestDelivery
 } from "../../codexApprovals";
-import { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, isCodexGuardianTimedOutApprovalMethod } from "../../../../shared/codexApproval";
-import type { CliAgentCodexServerRequest } from "../../cliAgents";
+import { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID, CODEX_USER_INPUT_METHOD, isCodexGuardianTimedOutApprovalMethod } from "../../../../shared/codexApproval";
+import type { CliAgentCodexServerRequest, CliAgentRunner } from "../../cliAgents";
+import { CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS } from "../../../../shared/cliAgentRunSettings";
 import { sanitizeWarningText } from "../../../../shared/warnings";
 import {
-  chatAppToolApprovals, codexApprovalSummary, isCodexApprovalRequest, isGuardianDeniedApproval, upsertAppToolApproval
+  chatAppToolApprovals, codexApprovalSummary, isCodexApprovalRequest, isGuardianDeniedApproval, questionLeftOpen, upsertAppToolApproval
 } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
 import { recordLastMessageByParticipant } from "../store/lastMessages";
@@ -31,6 +33,8 @@ interface CodexApprovalResolver {
   conversationId: string;
   runId: string;
   responseByOptionId: ReadonlyMap<string, unknown>;
+  /** A question card: the CLI's response for her answers. */
+  responseForAnswers?: (answers: ChatUserQuestionAnswers) => unknown;
   responseDelivered: Promise<CodexServerRequestDelivery>;
   submitted: boolean;
   timer?: NodeJS.Timeout;
@@ -39,22 +43,41 @@ interface CodexApprovalResolver {
   cleanup: () => void;
 }
 
+/** A question card's answers: hers, checked against its questions, or none
+ *  for a Cancel. An answer without them (an older phone app's) is refused. */
+function questionCardAnswers(question: NonNullable<ReturnType<typeof chatUserQuestionSet>>, request: RespondToChatAppToolApprovalRequest): ChatUserQuestionAnswers | undefined {
+  if (!request.approve) return undefined;
+  if (!request.questionAnswers) throw new Error("Update the phone app to answer this question.");
+  return normalizeUserQuestionAnswers(question, request.questionAnswers);
+}
+
 /** Codex's own approval prompts and its Guardian's decisions. */
 export class CodexApprovals {
   private readonly codexApprovalContinuations = new Set<string>();
   readonly codexApprovalResolvers = new Map<string, CodexApprovalResolver>();
   private codexApprovalWaitMs = CHAT_CODEX_APPROVAL_WAIT_MS;
+  private waitOverriddenForTests = false;
 
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "chatHistory" | "participantRequests" | "pendingReplies" | "store" | "turnQueue"
+      | "activeRuns" | "chatHistory" | "host" | "participantRequests" | "pendingReplies" | "questionMessages" | "runCancel" | "store" | "turnQueue"
     >,
-    private readonly deps: Pick<ChatDependencies, "debugLogs">
+    private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs">
   ) {}
 
   setCodexApprovalWaitMsForTests(timeoutMs: number): void {
     this.codexApprovalWaitMs = Math.max(1, Math.floor(timeoutMs));
+    this.waitOverriddenForTests = true;
+  }
+
+  /** How long a card waits: a question as long as the member's turn may run,
+   *  as the CLI waits for an answer (the User, 2026-12-01); an approval as
+   *  long as the CLI's own approval prompt. */
+  private waitMsFor(question: boolean): number {
+    if (!question || this.waitOverriddenForTests) return this.codexApprovalWaitMs;
+    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "runTimeoutMs">> | undefined;
+    return runner?.runTimeoutMs?.call(this.deps.cliRunner) ?? CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS;
   }
 
   async requestCodexApprovalFromCli(
@@ -141,6 +164,7 @@ export class CodexApprovals {
       conversationId: conversation.id,
       runId,
       responseByOptionId: prepared.responseByOptionId,
+      ...(prepared.responseForAnswers ? { responseForAnswers: prepared.responseForAnswers } : {}),
       responseDelivered: request.responseDelivered,
       submitted: false,
       resolve: resolveDecision,
@@ -165,11 +189,13 @@ export class CodexApprovals {
           void this.markCodexApprovalTerminal(
             conversation,
             approval.id,
-            "Timed out waiting for User approval. Codex received the method-supported refusal.",
+            prepared.request.userQuestion
+              ? "Nobody answered within the turn's time limit."
+              : "Timed out waiting for User approval. Codex received the method-supported refusal.",
             "expired"
           );
         });
-    }, this.codexApprovalWaitMs);
+    }, this.waitMsFor(Boolean(prepared.request.userQuestion)));
     resolver.timer.unref();
     this.codexApprovalResolvers.set(approval.id, resolver);
 
@@ -210,6 +236,10 @@ export class CodexApprovals {
         throw new Error("Codex approval request has already been answered.");
       }
       const resolver = this.codexApprovalResolvers.get(approval.id);
+      // A question its call no longer waits on (it ended, or its time ran
+      // out and Codex is being told so) after her answer was routed here:
+      // it stays open, and her answer goes as a message.
+      if (chatUserQuestionSet(approval.request) && (approval.questionDetachedAt || !this.callWaitsOn(approval))) return undefined;
       if (!resolver || resolver.conversationId !== conversation.id) {
         const now = new Date().toISOString();
         upsertAppToolApproval(conversation, {
@@ -225,7 +255,9 @@ export class CodexApprovals {
       if (resolver.submitted) {
         throw new Error("Codex approval request has already been answered.");
       }
-      const decisionId = request.codexDecisionId?.trim();
+      const question = chatUserQuestionSet(approval.request);
+      const answers = question ? questionCardAnswers(question, request) : undefined;
+      const decisionId = question ? (answers ? "submit" : "cancel") : request.codexDecisionId?.trim();
       const cancelGuardian = decisionId === CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID &&
         !request.approve &&
         isGuardianDeniedApproval(approval);
@@ -234,9 +266,11 @@ export class CodexApprovals {
         : approval.request.options.find((item) => item.id === decisionId);
       const response = cancelGuardian
         ? codexApprovalCancellationResult(approval.request.method)
-        : decisionId
-          ? resolver.responseByOptionId.get(decisionId)
-          : undefined;
+        : answers
+          ? resolver.responseForAnswers?.(answers)
+          : decisionId
+            ? resolver.responseByOptionId.get(decisionId)
+            : undefined;
       if (!option || response === undefined) {
         throw new Error("Select one of the decisions offered by this Codex approval request.");
       }
@@ -258,13 +292,30 @@ export class CodexApprovals {
         resolver.timer = undefined;
       }
       const now = new Date().toISOString();
-      const completed: ChatAppToolApproval = { ...approval, status, ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}), updatedAt: now };
+      const completed: ChatAppToolApproval = {
+        ...approval,
+        status,
+        // Recorded with what the call has not taken yet (questionUndeliveredAt).
+        ...(question && answers ? { questionAnswers: keptUserQuestionAnswers(question, answers), questionUndeliveredAt: now } : {}),
+        ...(question && request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
+        ...(request.answeredBy ? { answeredBy: request.answeredBy } : {}),
+        updatedAt: now
+      };
       upsertAppToolApproval(conversation, completed);
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
-      return { approval: completed, option, response, resolver, method: approval.request.method };
+      // Recorded for the call waiting on it, which may still take it.
+      if (completed.questionUndeliveredAt) this.chat.questionMessages.noteAnswerRecorded(completed.id);
+      return { approval: completed, option, response, resolver, method: approval.request.method, forMessage: Boolean(request.declinedByMessageId) };
     });
+    if (!selected) return (await this.chat.questionMessages.respond(request, progress, execution, false)) ?? conversation;
     selected.resolver.resolve(selected.response);
+    // Codex's Esc on its question interrupts the turn: Cancel does too. A
+    // question declined because she wrote to the member is not: her message
+    // goes into its turn (the User, 2026-12-01).
+    if (selected.method === CODEX_USER_INPUT_METHOD && selected.option.outcome === "cancel" && !selected.forMessage) {
+      void selected.resolver.responseDelivered.catch(() => undefined).finally(() => this.chat.runCancel.cancelRun(selected.resolver.runId));
+    }
     void this.finishCodexApprovalDecision(
       conversation.id,
       selected.approval,
@@ -303,7 +354,13 @@ export class CodexApprovals {
     } catch (error) {
       resolver.cleanup();
       const message = `Codex could not receive this decision: ${error instanceof Error ? error.message : String(error)}`;
-      if (isGuardianDeniedApproval(approval)) {
+      // Her answer to its question, which its call ended before getting
+      // (its turn stopped at that moment): it goes as a message instead.
+      const forwarded = outcome === "approve" && chatUserQuestionSet(approval.request) !== undefined;
+      if (forwarded) {
+        this.chat.questionMessages.noteCallEnded(approval.id);
+        await this.chat.questionMessages.forwardAnswer(conversationId, approval.id, progress);
+      } else if (isGuardianDeniedApproval(approval)) {
         await this.appendCodexContinuationStartFailure(conversationId, approval, message);
       } else {
         emitProgress(resolver.runId, progress, "error", message);
@@ -312,11 +369,14 @@ export class CodexApprovals {
         conversationId,
         runId: resolver.runId,
         approvalId: approval.id,
-        message
+        message,
+        forwarded
       });
       return;
     }
     resolver.cleanup();
+    // Her answer reached its call: the card no longer marks it as not taken.
+    if (outcome === "approve" && approval.questionUndeliveredAt) await this.chat.questionMessages.noteAnswerTaken(conversationId, approval.id);
     if (!isGuardianDeniedApproval(approval) || (outcome !== "approve" && outcome !== "deny")) {
       return;
     }
@@ -559,12 +619,11 @@ export class CodexApprovals {
         return;
       }
       const now = new Date().toISOString();
-      upsertAppToolApproval(conversation, {
-        ...approval,
-        status,
-        updatedAt: now,
-        error: reason
-      });
+      // A question stays open when its turn is gone (the User, 2026-12-01):
+      // her answer goes to the member as a message. An archived chat closes it.
+      upsertAppToolApproval(conversation, chatUserQuestionSet(approval.request)
+        ? questionLeftOpen(conversation, approval, now)
+        : { ...approval, status, updatedAt: now, error: reason });
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
     });
@@ -586,6 +645,15 @@ export class CodexApprovals {
       ) {
         return approval;
       }
+      // A question stays open, answered as a message (the User, 2026-12-01).
+      // Another device's member's is that device's to leave open: its Codex
+      // may still wait on it there.
+      if (chatUserQuestionSet(approval.request)) {
+        if (!this.ownsQuestion(conversation, approval)) return approval;
+        const left = questionLeftOpen(conversation, approval, now);
+        changed ||= left !== approval;
+        return left;
+      }
       changed = true;
       return {
         ...approval,
@@ -602,5 +670,20 @@ export class CodexApprovals {
       pendingAppToolApprovals: nextApprovals
     };
     return true;
+  }
+
+  /** Whether Codex's call waits on this card now and takes an answer: its
+   *  resolver is here and has not answered it (its time running out). */
+  callWaitsOn(approval: ChatAppToolApproval): boolean {
+    const resolver = this.codexApprovalResolvers.get(approval.id);
+    return Boolean(resolver) && !resolver!.submitted && resolver!.conversationId === approval.conversationId;
+  }
+
+  /** This device's member's question (Claude's are judged the same way,
+   *  expireOrphanedToolPermissions; a member's removal closes its cards). */
+  private ownsQuestion(conversation: Conversation, approval: ChatAppToolApproval): boolean {
+    if (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId) return false;
+    const requester = chatParticipants(conversation).find((participant) => participant.id === approval.requesterParticipantId);
+    return Boolean(requester) && this.chat.host.ownsParticipant(requester!);
   }
 }

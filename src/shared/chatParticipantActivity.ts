@@ -4,6 +4,7 @@ import { buildChatParticipantStatusMap } from "./chatRosterStatus";
 import { readParticipantCompactions } from "./chatRunState";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import { memberApprovalChoices } from "./memberApprovalChoices";
+import { chatUserQuestionSet } from "./userQuestions";
 import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import type {
   ChatAppToolApproval,
@@ -556,5 +557,15 @@ function cleanString(value: unknown): string {
 function cliApprovalChoices(approval: ChatAppToolApproval): Pick<ChatParticipantActivityApprovalDependency, "approvalId" | "choices"> {
   const choices = memberApprovalChoices(approval);
   if (!choices) return {};
-  return { approvalId: approval.id, choices: choices.map((choice) => ({ id: choice.id, label: choice.label, ...(choice.takesFeedback ? { takesFeedback: true } : {}) })) };
+  const question = chatUserQuestionSet(approval.request);
+  return {
+    approvalId: approval.id,
+    choices: choices.map((choice) => ({
+      id: choice.id,
+      label: choice.label,
+      ...(choice.takesFeedback ? { takesFeedback: true } : {}),
+      ...(choice.takesAnswers ? { takesAnswers: true } : {})
+    })),
+    ...(question ? { questions: question.questions } : {})
+  };
 }

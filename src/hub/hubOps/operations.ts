@@ -241,7 +241,7 @@ export class Operations {
         // What gave a lasting change gives it once, noted in the same commit
         // as the change it allowed.
         await this.ops.chatCache.save(conversation, done, usedGrants.length ? (condition) => store.useGrantsSql(op.conversationId, usedGrants, acceptedAt, condition) : undefined);
-        return { result: done.result, applied: { deviceId: device.deviceId, entry: done.entry, conversation } };
+        return { result: done.result, applied: { deviceId: device.deviceId, entry: done.entry, conversation, before: { metadata: loaded.metadata } } };
       }
       case "conversation.delete": {
         const done = accepted({ kind: "conversation.delete" });

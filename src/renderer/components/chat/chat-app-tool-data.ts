@@ -24,6 +24,8 @@ import { isClaudePlanApprovalRequest } from "../../../shared/claudePlanApproval"
 import { chatToolPermissionIsScoped, normalizeChatToolPermissionScope } from "../../../shared/toolPermissionScope";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { CODEX_APPROVAL_TOOL_NAME, chatCodexApprovalRequest } from "./chat-codex-approval-presentation";
+import { chatUserQuestionSet } from "../../../shared/userQuestions";
+import { APP_CHAT_ASK_USER_TOOL } from "../../../shared/appMcpToolContracts";
 
 export { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID } from "../../../shared/codexApproval";
 
@@ -114,6 +116,10 @@ export function chatAppToolApprovals(conversation: Conversation | undefined): Ch
     const isCodexApprovalRequest =
       approval.toolName === CODEX_APPROVAL_TOOL_NAME &&
       Boolean(chatCodexApprovalRequest(approval as ChatAppToolApproval));
+    // A CLI's own questions (Codex's, Grok's) and the app's question tool,
+    // answered as the member's next message (src/shared/userQuestions.ts).
+    const isQuestionCard = (approval.toolName === CODEX_APPROVAL_TOOL_NAME || approval.toolName === APP_CHAT_ASK_USER_TOOL) &&
+      chatUserQuestionSet(request) !== undefined;
     const isScriptRequest = Boolean(chatScriptChangeRequest(approval as ChatAppToolApproval));
     const isConnectorSignIn = Boolean(chatConnectorSignInRequest(approval as ChatAppToolApproval));
     const isEnvironmentSave = Boolean(chatEnvironmentSaveRequest(approval as ChatAppToolApproval));
@@ -122,7 +128,8 @@ export function chatAppToolApprovals(conversation: Conversation | undefined): Ch
       typeof approval.requesterHandle === "string" &&
       typeof approval.summary === "string" &&
       (approval.status === "pending" || approval.status === "approved" || approval.status === "denied" || approval.status === "cancelled" || approval.status === "expired" || approval.status === "auto-applied") &&
-      (isRosterRequest || isRoleRequest || isParticipantChangeRequest || isPermissionRequest || isToolPermissionRequest || isParticipantRequest || isSelfCompactionRequest || isCodexApprovalRequest || isScriptRequest || isConnectorSignIn || isEnvironmentSave)
+      (isRosterRequest || isRoleRequest || isParticipantChangeRequest || isPermissionRequest || isToolPermissionRequest || isParticipantRequest || isSelfCompactionRequest ||
+        isCodexApprovalRequest || isQuestionCard || isScriptRequest || isConnectorSignIn || isEnvironmentSave)
     );
   });
 }

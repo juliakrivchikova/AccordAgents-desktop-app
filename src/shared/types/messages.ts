@@ -108,9 +108,15 @@ export interface ChatMessageMetadata {
    *  with neither was cut by a quit or a crash, or its turn did not start:
    *  the next start wakes it. */
   followUpWake?: { requestMessageId: string; replyMessageId: string; ran?: true; notRun?: true };
+  /** The member's own plan as its CLI left it at this reply (shared/taskPlan.ts):
+   *  its next turn goes on from it, and its task on the board shows it. */
+  plan?: import("../taskPlan").PlanStep[];
   /** The line that woke the chat's main session because a member doing its
    *  task waits on an approval card (MainApprovals): once per card. */
   approvalWake?: { approvalId: string; participantId: string };
+  /** The line that told the chat's main session a task got to a blocked or
+   *  done column (ChatTasks): once per move. */
+  taskWake?: { taskId: string; columnSeq: number; column: string; movedBy: string };
   /** The chat's main session stopped or killed a member
    *  (app_chat_stop_participant): shown in the chat, desktop and phone. */
   memberStop?: ChatMemberStopNote;
@@ -439,6 +445,8 @@ export interface AgentRunProgress {
   state: "running" | "finished";
   activity?: string;
   activityEvents?: ChatAgentActivityEvent[];
+  /** The member's own plan, when it changed since the last progress. */
+  plan?: import("../tasks").TaskPlanStep[];
   messageId?: string;
   partialContent?: string;
   remoteRunStatus?: ChatRemoteRunStatus;

@@ -7,6 +7,7 @@ import type { StorageService } from "../../main/services/storage";
 import type { HubPhoneApi } from "../hubPhone";
 import type { HubOps } from "../hubOps";
 import type { HubMemory } from "../hubMemory";
+import type { HubTasks } from "../hubTasks";
 import type { HubAlerts } from "../hubAlerts";
 
 export interface HubServerOptions {
@@ -29,6 +30,8 @@ export interface HubServerOptions {
   ops?: HubOps;
   /** Members' long-term memory (shared/memory.ts). */
   memory?: HubMemory;
+  /** Tasks and their boards (shared/tasks.ts). */
+  tasks?: HubTasks;
   /** Urgent alerts: Telegram and calls (shared/urgentAlerts.ts). */
   alerts?: HubAlerts;
   now?: () => number;

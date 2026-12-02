@@ -44,6 +44,9 @@ export function ChatSubagentsSection(props: {
   machines: MachineListResult;
   add?: SubagentAddRequest;
   renderRow: (row: SessionsMemberRow) => JSX.Element;
+  /** Folded under the chat's tasks: one "Agents" row with how many run,
+   *  opened with a click. */
+  fold?: { open: boolean; toggle: () => void };
 }): JSX.Element {
   const actions = useSubagentProvidersActions();
   const [open, setOpen] = useState<ReadonlySet<ChatProviderKind>>(new Set());
@@ -63,11 +66,21 @@ export function ChatSubagentsSection(props: {
   // That line answered the request: a CLI taken out afterwards does not open Add by itself.
   if (accordSetup && props.add && answered !== props.add.key) setAnswered(props.add.key);
   const empty = props.providers.length === 0 && !props.checking;
+  const runningMark = running > 0 && <span className="chat-subagents-running" data-testid="chat-subagents-running"><i aria-hidden />{running} running</span>;
+  const foldToggle = props.fold && (
+    <button type="button" className="chat-tasks-fold" aria-expanded={props.fold.open} onClick={props.fold.toggle} data-testid="chat-agents-fold">
+      <CaretRightIcon className="chat-tasks-fold-caret" size={12} aria-hidden />
+      <span>Agents</span>
+      {runningMark}
+    </button>
+  );
+  if (props.fold && !props.fold.open) {
+    return <div className="chat-side-section" data-testid="chat-members-agents">{foldToggle}</div>;
+  }
   return (
     <div className="chat-side-section" data-testid="chat-members-agents">
       <div className="chat-subagents-head">
-        <h3 className="chat-side-heading">Agents</h3>
-        {running > 0 && <span className="chat-subagents-running" data-testid="chat-subagents-running"><i aria-hidden />{running} running</span>}
+        {foldToggle || <><h3 className="chat-side-heading">Agents</h3>{runningMark}</>}
         <span className="grow" />
         {canAdd && <ChatSubagentAdd key={props.add?.key} addable={props.addable}
           openAtStart={Boolean(props.add?.forAccord) && props.add?.key !== answered} note={props.add?.forAccord ? ACCORD_NEEDS_AGENT_LINE : undefined}

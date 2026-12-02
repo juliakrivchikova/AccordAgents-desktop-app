@@ -2,6 +2,7 @@ import { answerControlCard, cardOutcome, cardSentState, controlCardAnswering, co
 import { compactCardElement } from "./cardRows.js";
 import { appendCardWho, cardAppText } from "./cardText.js";
 import { blurWithin, choiceCardBody } from "./choiceCard.js";
+import { questionCardBody } from "./questionCard.js";
 import { cardChatScopeTicked } from "./tailCards.js";
 import { applyDockAfterTap, applyDockKeepingReader } from "../shell/home.js";
 import { renderMessageContent } from "../text/messageText.js";
@@ -73,6 +74,11 @@ export function controlCardElement(card) {
   }
   if (card.plan) {
     planCardBody(wrap, card, sent);
+    appendCardState(wrap, card);
+    return wrap;
+  }
+  if (Array.isArray(card.questions) && card.questions.length > 0) {
+    questionCardBody(wrap, card, sent);
     appendCardState(wrap, card);
     return wrap;
   }

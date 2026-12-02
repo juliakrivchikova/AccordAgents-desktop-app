@@ -65,6 +65,14 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
   const permissions = record.permissions ? record.permissions as Record<string, unknown> : undefined;
   const text = (value: unknown): string | undefined => typeof value === "string" ? value.trim() || undefined : undefined;
   const title = typeof record.title === "string" ? record.title.replace(/\s+/g, " ").trim() : "";
+  const assignee = typeof record.assignee === "string" ? record.assignee.trim().replace(/^@/, "") : "";
+  if (assignee && assignee !== "new" && assignee !== "self" && !HANDLE_PATTERN.test(assignee)) {
+    throw new Error("assignee is \"new\", \"self\" or a member's handle.");
+  }
+  const taskId = text(record.taskId);
+  if (taskId && !/^[A-Za-z0-9-]{8,64}$/.test(taskId)) {
+    throw new Error("taskId is a task's id from app_tasks_list.");
+  }
   return {
     task,
     ...(title ? { title: shortenAtWord(title, SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS) } : {}),
@@ -75,7 +83,11 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
     ...(text(record.reasoningEffort) ? { reasoningEffort: text(record.reasoningEffort) as ChatReasoningEffort } : {}),
     ...(record.agentMode === "plan" || record.agentMode === "default" || record.agentMode === "auto" ? { agentMode: record.agentMode } : {}),
     ...(permissions ? { permissions } : {}),
-    ...(text(record.reason) ? { reason: text(record.reason)!.slice(0, 500) } : {})
+    ...(text(record.reason) ? { reason: text(record.reason)!.slice(0, 500) } : {}),
+    ...(assignee && assignee !== "new" ? { assignee } : {}),
+    ...(text(record.type) ? { type: text(record.type)!.slice(0, 60) } : {}),
+    ...(text(record.priority) ? { priority: text(record.priority)!.slice(0, 60) } : {}),
+    ...(taskId ? { taskId } : {})
   };
 }
 

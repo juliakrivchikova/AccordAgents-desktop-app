@@ -1,28 +1,17 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { chatSubagentProvidersOf } from "../../../shared/subagentProviders";
 
 import type { DockedAccord } from "../../../shared/accordProgress";
 import { memberSessionMessages } from "../../../shared/mainSession";
 import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsOwnRequestWaitLabel, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
 import { sessionsActivityRow } from "../../../shared/sessionsActivity";
-import type {
-  AgentContextUsage,
-  AgentRunProgress,
-  AppSettings,
-  ChatMessage,
-  ChatParticipant,
-  ChatParticipantRequestBatch,
-  ChatParticipantSession,
-  Conversation
-} from "../../../shared/types";
+import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { AccordLinesContext } from "./chat-accord-closed-line";
 import { ChatAccordPanel } from "./chat-accord-panel";
-import { contextUsageForMessage, sessionIdForMessage } from "./chat-message-metadata";
 import type { ChatAgentDetail } from "./chat-agent-row";
 import { ChatMembersPanel } from "./chat-members-panel";
 import { ChatMemberSessionPanel, type ChatMemberSendRequest } from "./chat-member-session-panel";
 import { chatRoleLabel, participantProviderLabel } from "./chat-mention-directory";
-import type { ChatMessageItem } from "./chat-message-item";
 import type { ChatParticipantRosterStatus } from "./chat-roster-status";
 import { isWaitingReply, waitingMessages } from "../../../shared/waitingMessages";
 import { isChatMessageHiddenInSessions } from "./chat-thread-data";
@@ -32,40 +21,12 @@ import type { ChatSessionsView } from "./use-chat-sessions-view";
 import { useMachineList } from "./use-cli-start-defaults";
 import { useMemberModelSummary, type MemberModelSummary } from "./use-member-model-summary";
 import { WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
+import { ChatTaskPanel } from "../tasks/chat-task-panel";
+import { useChatPanelTasks } from "../tasks/use-chat-panel-tasks";
 
-type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
+import { panelMessageProps, type ChatPanelMessageContext } from "./chat-panel-message-props";
 
-/** What every message of a member's session is drawn with: the handlers and
- *  submission state the timeline uses, and the maps its per-message details
- *  come from. */
-export type ChatPanelMessageContext = Pick<ChatMessageItemProps,
-  | "activityDisclosure" | "conversationId" | "participantStatusById" | "busy" | "onApproveMentions"
-  | "onRejectMentions" | "onRespondToChoice" | "onToggleReaction" | "onDismissTurnFinishedNote" | "onStopRun" | "onSendNow">
-  & Required<Pick<ChatMessageItemProps,
-    "participants" | "submittingChoiceIds" | "submittingApprovalIds" | "onCompactParticipant" | "onRespondToAppToolApproval">> & {
-  settings: AppSettings;
-  contextUsageByParticipant: Map<string, AgentContextUsage>;
-  sessionsByParticipant: Map<string, ChatParticipantSession>;
-  continuedMentionRequestIds: Set<string>;
-  inferredParticipantRequestsByTrigger: Map<string, ChatParticipantRequestBatch[]>;
-  liveProgressById: Map<string, AgentRunProgress>;
-};
-
-export function panelMessageProps(context: ChatPanelMessageContext, message: ChatMessage): ChatMessageItemProps {
-  const { settings, contextUsageByParticipant, sessionsByParticipant, continuedMentionRequestIds, inferredParticipantRequestsByTrigger, liveProgressById, ...common } = context;
-  return {
-    ...common,
-    message,
-    contextUsage: contextUsageForMessage(message, contextUsageByParticipant),
-    sessionId: sessionIdForMessage(message, sessionsByParticipant),
-    hasContinuationReply: continuedMentionRequestIds.has(message.id),
-    inferredParticipantRequests: inferredParticipantRequestsByTrigger.get(message.id),
-    liveProgress: liveProgressById.get(message.id),
-    savedParticipants: settings.chatParticipantConfigs,
-    cliProviderHosts: settings.cliProviderHosts,
-    roles: settings.chatRoleConfigs
-  };
-}
+export { panelMessageProps, type ChatPanelMessageContext };
 
 /** "Load older" in a member's session: a page of the chat may hold nothing
  *  of this member, so pages are loaded until one adds a message of it or the
@@ -92,8 +53,8 @@ export function useLoadOlderUntilMember(count: number, hasOlder: boolean, loadin
   }, [count]);
 }
 
-/** The sessions view's right panel: the members list, one member's session,
- *  or an Accord. */
+/** The sessions view's right panel: the members list (the chat's tasks on
+ *  top), one member's session, an Accord or one task. */
 export function ChatSessionsRightPanel(props: {
   rightPanel: ChatRightPanelState;
   sessions: ChatSessionsView;
@@ -162,6 +123,28 @@ export function ChatSessionsRightPanel(props: {
   };
   const taskDurationMs = (row: { task?: SessionsMemberRow["task"] }): number | undefined =>
     row.task ? sessionsTaskDurationMs(row.task.item, sessions.messagesById) : undefined;
+  const chatTasks = useChatPanelTasks({
+    conversation, enabled: panel?.kind === "members" || panel?.kind === "task", participants: props.participants,
+    statusById: props.participantStatusById, waitingSince: sessions.waitingSince, currentStep,
+    liveRunIds: sessions.liveRunIds, activity: sessions.activity
+  });
+  if (panel?.kind === "task") {
+    return (
+      <ChatTaskPanel
+        key={panel.taskId}
+        taskId={panel.taskId}
+        board={chatTasks.board}
+        live={chatTasks.lives.get(panel.taskId)}
+        conversation={conversation}
+        participants={props.participants}
+        messageContext={messageContext}
+        onBack={rightPanel.openMembers}
+        onClose={rightPanel.close}
+        onOpenMember={rightPanel.openMember}
+        onOpenOnBoard={() => void window.consensus.openTasksBoard({ project: conversation.repoPath ?? "", taskId: panel.taskId })}
+      />
+    );
+  }
   if (panel?.kind === "accord") {
     const latest = props.latestAccord;
     return (
@@ -178,6 +161,11 @@ export function ChatSessionsRightPanel(props: {
     return (
       <ChatMembersPanel
         key={conversation.id}
+        conversationId={conversation.id}
+        tasks={chatTasks.board && (chatTasks.tasks.length > 0 || chatTasks.closedTotal > 0)
+          ? { tasks: chatTasks.tasks, board: chatTasks.board, closedTotal: chatTasks.closedTotal, lives: chatTasks.lives, onOpenTask: rightPanel.openTask,
+            onOpenBoard: () => void window.consensus.openTasksBoard({ project: conversation.repoPath ?? "", chat: conversation.id }) }
+          : undefined}
         accord={props.latestAccord}
         onOpenAccord={props.onOpenAccord}
         rows={sessions.memberRows}

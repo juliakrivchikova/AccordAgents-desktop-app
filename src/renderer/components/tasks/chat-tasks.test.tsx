@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { act as domAct } from "react";
+import { createRoot } from "react-dom/client";
+import { act, create, type ReactTestInstance } from "react-test-renderer";
+
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { sessionsMemberActivity } from "../../../shared/mainSessionView";
+import { chatTaskWork } from "../../../shared/taskLive";
+import { defaultTaskBoard, type TaskLive, type TaskRecord, type TaskSummary } from "../../../shared/tasks";
+import type { AppSettings, ChatAppToolApproval, ChatParticipant, Conversation } from "../../../shared/types";
+import { ChatMembersPanel } from "../chat/chat-members-panel";
+import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
+import { ChatTaskPanel } from "./chat-task-panel";
+import { ApprovalLinkContext } from "./task-card-links";
+import { taskCards } from "./task-cards-data";
+import { TaskView } from "./task-view";
+import { chatTaskLiveState } from "./use-chat-task-lives";
+
+const noop = (): void => undefined;
+const textOf = (node: ReactTestInstance | string): string => typeof node === "string" ? node : node.children.map(textOf).join("");
+const byTestId = (id: string) => (node: ReactTestInstance): boolean => typeof node.type === "string" && node.props["data-testid"] === id;
+
+(globalThis as { window?: Window }).window ??= globalThis as unknown as Window;
+const bridge = window as unknown as { consensus: unknown };
+
+const NOW = Date.parse("2026-12-02T12:00:00.000Z");
+const board = defaultTaskBoard("/repo");
+
+function summary(id: string, patch: Partial<TaskSummary>): TaskSummary {
+  return {
+    id, project: "/repo", title: id, column: "in-progress", fields: {}, conversationId: "chat-1", links: [], version: 1,
+    createdAt: "2026-12-02T09:00:00.000Z", updatedAt: "2026-12-02T09:00:00.000Z", createdBy: "@main", updatedBy: "@main",
+    columnAt: "2026-12-02T09:00:00.000Z", columnSeq: 1, movedBy: "@main",
+    labels: { column: "In progress", columnKind: "open" }, ...patch
+  };
+}
+
+const nora = { participantId: "p-nora", handle: "nora" };
+const drew = { participantId: "p-drew", handle: "drew" };
+const tasks: TaskSummary[] = [
+  summary("Idle one", { assignee: drew, updatedAt: "2026-12-02T11:00:00.000Z", column: "waiting-to-deploy", labels: { column: "Waiting to deploy", columnKind: "open" } }),
+  summary("Running one", { assignee: drew, progress: { done: 2, total: 6, current: "Drawing" }, labels: { column: "In progress", columnKind: "open", type: "Feature" } }),
+  summary("Waiting one", { assignee: nora, column: "blocked", labels: { column: "Blocked", columnKind: "blocked", type: "Bug", priority: "Critical", priorityRed: true } }),
+  summary("Closed one", { column: "done", labels: { column: "Done", columnKind: "done", type: "Bug" } })
+];
+const lives = new Map<string, TaskLive>([
+  ["Running one", { state: "running", step: "Drawing mockups", since: "2026-12-02T11:00:00.000Z" }],
+  ["Waiting one", { state: "waiting", since: new Date(NOW - 2 * 3_600_000).toISOString() }],
+  ["Idle one", { state: "idle", since: "2026-12-02T10:00:00.000Z" }]
+]);
+
+test("a chat's tasks sit on top of its side panel: waiting first, then at work, closed folded, its agents folded under them", () => {
+  const realNow = Date.now;
+  Date.now = () => NOW;
+  const opened: string[] = [];
+  let renderer!: ReturnType<typeof create>;
+  try {
+    act(() => {
+      renderer = create(<TooltipProvider><ChatMembersPanel conversationId="chat-1" rows={{ current: [], previous: [] }}
+        tasks={{ tasks, board, closedTotal: 7, lives, onOpenTask: (id) => opened.push(id) }}
+        activity={sessionsMemberActivity([])} runIdsByParticipantId={new Map()} memberTitle={() => ""} onOpenMember={noop} onClose={noop} /></TooltipProvider>);
+    });
+    const root = renderer.root;
+    const rows = root.findAll(byTestId("chat-task-row"));
+    assert.deepEqual(rows.map((row) => row.props["data-task-id"]), ["Waiting one", "Running one", "Idle one"]);
+    assert.equal(textOf(rows[0]), "Waiting onenoraBug·Critical·Waits for your answer·2h");
+    assert.equal(textOf(rows[1]), "Running onedrewFeature·In progress·2/6·Drawing mockups");
+    assert.match(textOf(rows[2]), /^Idle onedrewWaiting to deploy·since \d\d:\d\d$/);
+    assert.equal(textOf(root.find(byTestId("chat-tasks-waits"))), "1 waits for you");
+    // Closed: folded with the chat's whole count; opened, the few the list gave.
+    const closed = root.find(byTestId("chat-tasks-closed"));
+    assert.match(textOf(closed), /Closed7/);
+    act(() => closed.find((node) => node.type === "button").props.onClick());
+    assert.match(textOf(root.find(byTestId("chat-tasks-closed"))), /BugClosed oneToday/);
+    act(() => rows[1].props.onClick());
+    assert.deepEqual(opened, ["Running one"]);
+    // The Agents fold under the tasks, one row until opened.
+    const fold = root.find(byTestId("chat-agents-fold"));
+    assert.equal(fold.props["aria-expanded"], false);
+    act(() => fold.props.onClick());
+    assert.equal(root.find(byTestId("chat-agents-fold")).props["aria-expanded"], true);
+  } finally {
+    Date.now = realNow;
+    act(() => renderer.unmount());
+  }
+});
+
+test("a chat without tasks shows its Agents as before, no fold", () => {
+  let renderer!: ReturnType<typeof create>;
+  act(() => {
+    renderer = create(<TooltipProvider><ChatMembersPanel conversationId="chat-2" rows={{ current: [], previous: [] }}
+      activity={sessionsMemberActivity([])} runIdsByParticipantId={new Map()} memberTitle={() => ""} onOpenMember={noop} onClose={noop} /></TooltipProvider>);
+  });
+  assert.equal(renderer.root.findAll(byTestId("chat-tasks")).length, 0);
+  assert.equal(renderer.root.findAll(byTestId("chat-agents-fold")).length, 0);
+  act(() => renderer.unmount());
+});
+
+const participants = [{ id: "p-nora", handle: "nora", roleConfigId: "software-engineer", kind: "claude-code" }] as unknown as ChatParticipant[];
+
+function question(patch: Partial<ChatAppToolApproval> = {}): ChatAppToolApproval {
+  return {
+    id: "question-1", conversationId: "chat-1", requesterParticipantId: "p-nora", requesterHandle: "nora", requesterRoleConfigId: "software-engineer",
+    toolName: "app_tool_permission", capability: "permissions.request", status: "pending", summary: "Cap or stream?",
+    request: { kind: "toolPermission", agentMode: "default", toolName: "AskUserQuestion", userQuestion: { questions: [
+      { id: "q1", header: "Search", question: "Cap or stream?", options: [{ label: "Cap" }, { label: "Stream" }], multiSelect: false, allowsOther: false }
+    ] } },
+    createdAt: "2026-12-02T10:00:00.000Z", updatedAt: "2026-12-02T10:00:00.000Z", ...patch
+  } as ChatAppToolApproval;
+}
+
+test("a task waiting for the User shows its assignee's card, answered as in the chat, and Open in chat marks the chat's own", async () => {
+  const record: TaskRecord = { ...tasks[2], notes: "Found: a 6 MB response.", history: [], plan: [{ text: "Choose", status: "in_progress" }] };
+  bridge.consensus = {
+    tasksRequest: async () => ({ ok: true, value: record }),
+    watchTasks: async () => undefined,
+    onTasksUpdated: () => noop
+  };
+  const answers: Array<{ id: string; approve: boolean }> = [];
+  const focused: string[] = [];
+  const context = {
+    participants, settings: { chatParticipantConfigs: [], chatRoleConfigs: [], cliProviderHosts: [] } as unknown as AppSettings,
+    submittingChoiceIds: new Set<string>(), submittingApprovalIds: new Set<string>(),
+    onCompactParticipant: async () => undefined,
+    onRespondToAppToolApproval: async (id: string, approve: boolean) => { answers.push({ id, approve }); },
+    contextUsageByParticipant: new Map(), sessionsByParticipant: new Map(), continuedMentionRequestIds: new Set<string>(),
+    inferredParticipantRequestsByTrigger: new Map(), liveProgressById: new Map()
+  } as unknown as ChatPanelMessageContext;
+  const conversation = {
+    id: "chat-1", kind: "chat", repoPath: "/repo", messages: [],
+    metadata: { participants, pendingAppToolApprovals: [question(), question({ id: "other", requesterParticipantId: "p-drew" })] }
+  } as unknown as Conversation;
+  // Mounted with react-dom: the kit selects (Radix) keep their lists in a
+  // portal, which react-test-renderer cannot hold.
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await domAct(async () => {
+    root.render(<TooltipProvider><ApprovalLinkContext.Provider value={(id) => focused.push(id)}>
+      <ChatTaskPanel taskId="Waiting one" board={board} live={lives.get("Waiting one")} conversation={conversation} participants={participants}
+        messageContext={context} onBack={noop} onClose={noop} onOpenMember={noop} />
+    </ApprovalLinkContext.Provider></TooltipProvider>);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  try {
+    const cards = host.querySelector<HTMLElement>("[data-testid=task-cards]")!;
+    assert.ok(cards.hasAttribute("data-card-copy"), "a copy: a jump marks the chat's own card");
+    assert.match(cards.textContent ?? "", /Cap or stream\?/);
+    assert.equal(cards.querySelectorAll("[data-app-tool-approval-id=other]").length, 0, "only its assignee's cards");
+    await domAct(async () => { cards.querySelector<HTMLButtonElement>("button.chat-choice-cancel")!.click(); });
+    assert.deepEqual(answers, [{ id: "question-1", approve: false }]);
+    await domAct(async () => { host.querySelector<HTMLButtonElement>("[data-testid=task-card-open-in-chat]")!.click(); });
+    assert.deepEqual(focused, ["question-1"]);
+    assert.match(host.querySelector("[data-testid=task-waiting]")?.textContent ?? "", /Waits for your answer/);
+    assert.match(host.querySelector("[data-testid=task-plan]")?.textContent ?? "", /0\/1Choose/);
+    assert.equal(host.querySelector("[data-testid=task-column]")?.textContent, "Blocked");
+  } finally {
+    await domAct(async () => { root.unmount(); });
+    host.remove();
+  }
+});
+
+test("a member's turn and cards show on the task of the request they answer: its other open task is not running and has no cards of it", () => {
+  const request = (id: string, taskId: string) => ({ id, role: "participant", participantId: "p-main", content: "", createdAt: "2026-12-02T09:00:00.000Z", metadata: {
+    participantRequest: { id: `batch-${id}`, items: [{ targetParticipantId: "p-nora", targetHandle: "nora", prompt: taskId, taskId, status: "running" }] } } });
+  const choiceOnA = { id: "c", role: "participant", participantId: "p-nora", status: "done", content: "Which?", createdAt: "2026-12-02T09:30:00.000Z",
+    metadata: { parentMessageId: "qa", pendingChoice: { status: "pending" } } };
+  const turnOnB = { id: "m", role: "participant", participantId: "p-nora", status: "pending", content: "", createdAt: "2026-12-02T09:31:00.000Z",
+    metadata: { runId: "run-2", parentMessageId: "qb" } };
+  const chatWith = (approvals: ChatAppToolApproval[]) => ({ id: "chat-1", kind: "chat", messages: [request("qa", "task-a"), request("qb", "task-b"), choiceOnA, turnOnB],
+    metadata: { participants, activeRunIds: ["run-2"], pendingAppToolApprovals: approvals } }) as unknown as Conversation;
+  const inputs = (conversation: Conversation) => ({
+    archived: false, memberIds: new Set(["p-nora"]), statusById: new Map([["p-nora", "running" as const]]), waitingSince: new Map<string, string>(),
+    currentStep: () => "Writing B", work: chatTaskWork(conversation)
+  });
+  // At work on B: B runs; A, whose choice she left before, still waits for the User.
+  const onB = chatWith([]);
+  assert.deepEqual(chatTaskWork(onB).working.get("p-nora"), ["task-b"]);
+  assert.deepEqual(chatTaskLiveState(inputs(onB), "p-nora", "task-b"), { state: "running", step: "Writing B" });
+  assert.deepEqual(chatTaskLiveState(inputs(onB), "p-nora", "task-a"), { state: "waiting", since: "2026-12-02T09:30:00.000Z" }, "A's own choice still waits");
+  // B's turn raised a question: it holds B.
+  const conversation = chatWith([question({ resumeContext: { runId: "run-2", triggerMessageId: "qb", participantRequestBatchId: "batch-qb" } })]);
+  assert.equal(chatTaskLiveState(inputs(conversation), "p-nora", "task-b").state, "waiting", "B's question holds B");
+  assert.deepEqual(taskCards(conversation, "p-nora", "task-b").map((card) => card.kind), ["approval"]);
+  assert.deepEqual(taskCards(conversation, "p-nora", "task-a").map((card) => card.kind), ["message"], "A's own choice stays A's");
+});
+
+test("an open task says after its assignee how it is doing: working, not running, removed from the chat, chat archived", () => {
+  const realNow = Date.now;
+  Date.now = () => NOW;
+  try {
+    const record = (patch: Partial<TaskSummary>): TaskRecord =>
+      ({ ...summary("Task", { assignee: drew, labels: { column: "In progress", columnKind: "open", work: true }, ...patch }), notes: "", history: [] });
+    const said = (task: TaskRecord, live?: TaskLive): string | undefined => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      domAct(() => {
+        root.render(<TooltipProvider><TaskView task={task} board={board} live={live} update={async () => undefined} /></TooltipProvider>);
+      });
+      const state = host.querySelector("[data-testid=task-assignee] .task-assignee-state")?.textContent ?? undefined;
+      domAct(() => root.unmount());
+      host.remove();
+      return state;
+    };
+    assert.equal(said(record({}), { state: "running", since: "2026-12-02T11:00:00.000Z" }), "· working");
+    assert.equal(said(record({}), { state: "idle", since: "2026-12-02T11:00:00.000Z" }), "· not running");
+    const onHold = record({ column: "on-hold", labels: { column: "On hold", columnKind: "open" } });
+    assert.equal(said(onHold, { state: "removed", since: "2026-12-02T11:00:00.000Z" }), "· removed from the chat", "no status line: the assignee row says it");
+    assert.equal(said(onHold, { state: "archived", since: "2026-12-02T11:00:00.000Z" }), "· chat archived");
+    assert.equal(said(onHold), undefined);
+  } finally {
+    Date.now = realNow;
+  }
+});

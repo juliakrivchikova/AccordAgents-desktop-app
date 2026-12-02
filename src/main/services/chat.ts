@@ -61,8 +61,8 @@ export class ChatService {
   private readonly modules: ChatModules;
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
-  /** Members' saves into Settings → Environment (app_environment_save) and their cards. */
-  readonly environmentSaves: ChatModules["environmentSaves"];
+  /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
+  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"];
 
   constructor(
     storage: StorageService,
@@ -78,6 +78,7 @@ export class ChatService {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
     this.environmentSaves = this.modules.environmentSaves;
+    this.tasks = this.modules.tasks;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {
@@ -461,9 +462,9 @@ export class ChatService {
     return this.modules.memberCompaction.compactParticipantFromTool(actor, rawRequest);
   }
 
-  /** The main session answers a member's approval card (app_chat_answer_approval) or stops a member (app_chat_stop_participant). */
-  memberControlFromTool(tool: "answer" | "stop", actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    return tool === "answer" ? this.modules.mainApprovals.answerMemberApprovalFromTool(actor, rawRequest) : this.modules.memberStop.stopParticipantFromTool(actor, rawRequest);
+  /** The main session answers a member's approval card (app_chat_answer_approval) or stops a member (app_chat_stop_participant); a member asks User (app_chat_ask_user). */
+  memberControlFromTool(tool: "answer" | "stop" | "ask", actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    return tool === "answer" ? this.modules.mainApprovals.answerMemberApprovalFromTool(actor, rawRequest) : tool === "ask" ? this.modules.questionMessages.askUserFromTool(actor, rawRequest) : this.modules.memberStop.stopParticipantFromTool(actor, rawRequest);
   }
 
   requestSelfCompactionFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -771,15 +772,14 @@ export class ChatService {
     return this.modules.store.recordConversationWarning(conversationId, warning);
   }
 
-  /**
-   * After the server's open cards were first read (resumeServerCards): the
-   * choices the User went on past while this device was off are closed.
-   * `conversationIds` are the chats that
-   * read named; only those holding a waiting choice are opened.
-   */
+  /** After the server's open cards were first read (resumeServerCards): the choices the User went on past
+   *  while this device was off are closed; only the named chats holding a waiting choice are opened. */
   resumeChoiceExpiry(conversationIds: string[]): Promise<void> {
     return this.modules.choiceExpiry.resumeChoiceExpiry(conversationIds);
   }
+
+  /** At a start: her answers members' calls did not take before a quit go to them as messages. */
+  resendUndeliveredAnswersAtStart(): Promise<void> { return this.modules.questionMessages.resendUndeliveredAnswersAtStart(); }
 
   /**
    * Puts on the User's server the pictures these operations name that this

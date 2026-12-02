@@ -1,0 +1,574 @@
+/* A chat's tasks in its side panel and one task (components/tasks, mockups
+   v5): status in words, purple only while its agent works, yellow while it
+   waits for the User, amber for work nobody is at; links as the chat's. */
+
+.chat-tasks-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.chat-tasks-head .grow,
+.task-assignee .grow {
+  flex: 1;
+}
+
+.chat-tasks-waits {
+  color: var(--ui-warning);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.chat-tasks-board-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+
+.chat-tasks-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-task-row {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.chat-task-row:hover {
+  background: var(--ui-row-hover);
+}
+
+.chat-task-row[aria-pressed="true"] {
+  background: var(--ui-row-active);
+}
+
+.chat-task-row:focus-visible,
+.chat-tasks-fold:focus-visible,
+.task-plan-fold:focus-visible,
+.task-add:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.chat-task-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-task-title {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.chat-task-aside {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+.chat-task-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.chat-task-meta > span {
+  flex: none;
+}
+
+.chat-task-meta > .chat-task-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-task-row .is-red,
+.task-fields .is-red {
+  color: var(--ui-danger);
+}
+
+.chat-task-status.is-run {
+  color: var(--ui-link);
+}
+
+.chat-task-status.is-wait {
+  color: var(--ui-warning);
+}
+
+.chat-task-status.is-stale {
+  color: var(--app-warning);
+}
+
+.chat-task-row.is-closed {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.chat-task-row.is-closed .chat-task-title {
+  color: var(--ui-text-2);
+  font-weight: 400;
+  -webkit-line-clamp: 1;
+}
+
+.chat-task-type {
+  color: var(--ui-text-3);
+}
+
+.chat-task-type::after {
+  content: " · ";
+}
+
+/* A folded group under the tasks: Closed, History, the Agents. */
+.chat-tasks-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-tasks-fold:hover {
+  background: var(--ui-row-hover);
+}
+
+.chat-tasks-fold-caret,
+.task-plan-caret {
+  flex: none;
+  color: var(--ui-text-3);
+  transition: transform var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+[aria-expanded="true"] > .chat-tasks-fold-caret,
+[aria-expanded="true"] > .task-plan-caret {
+  transform: rotate(90deg);
+}
+
+.chat-tasks-fold-count {
+  color: var(--ui-text-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* "Closed · 12", "History · 5", "Agents · 1 running" (mockup v5). */
+.chat-tasks-fold-count::before,
+.chat-tasks-fold .chat-subagents-running::before {
+  content: "· ";
+  color: var(--ui-text-3);
+}
+
+.chat-tasks-fold .chat-subagents-running > i {
+  display: none;
+}
+
+
+.chat-subagents-head .chat-tasks-fold {
+  flex: 1;
+  width: auto;
+}
+
+.chat-tasks-more {
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+
+/* One task */
+
+.chat-task-panel-crumb.chat-task-panel-crumb {
+  color: var(--ui-text-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.task-view {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 24px;
+}
+
+.task-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.task-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.task-title-row .aa-icon-button {
+  opacity: 0;
+}
+
+.task-title-row:hover .aa-icon-button,
+.task-title-row:focus-within .aa-icon-button {
+  opacity: 1;
+}
+
+.task-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: -10px 0 0 -8px;
+}
+
+.task-fields {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+  margin: 0;
+}
+
+.task-fields dt,
+.task-label {
+  color: var(--ui-text-3);
+  font-size: 13px;
+}
+
+.task-fields dd {
+  min-width: 0;
+  margin: 0 0 0 -8px;
+}
+
+.task-field-input {
+  margin-left: 2px;
+}
+
+/* What she has to answer (mockup v5, 02). */
+.task-waitbox {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 35%, transparent);
+  border-radius: var(--ui-radius-12);
+  background: color-mix(in srgb, var(--ui-warning) 7%, transparent);
+}
+
+.task-waitbox-title {
+  margin: 0;
+  color: var(--ui-warning);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.task-assignee-state {
+  color: var(--ui-text-3);
+}
+
+.task-assignee-state.is-stale {
+  color: var(--app-warning);
+}
+
+.task-description {
+  color: var(--ui-text);
+  font-size: 13px;
+}
+
+.task-start {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.task-cards {
+  display: grid;
+  gap: 12px;
+}
+
+.task-card {
+  display: grid;
+  gap: 6px;
+}
+
+.task-card-open {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+
+.task-assignee {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.task-assignee .message-link,
+.task-add {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+}
+
+.task-section {
+  display: grid;
+  gap: 6px;
+}
+
+.task-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.task-section-head h4 {
+  margin: 0;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.task-section-count {
+  color: var(--ui-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-section > .chat-tasks-fold {
+  margin-left: -10px;
+}
+
+.task-plan {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-panel);
+  list-style: none;
+}
+
+.task-plan-step,
+.task-plan-fold {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ui-text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.task-plan-step.is-in_progress {
+  color: var(--ui-text);
+}
+
+.task-plan-step.is-completed {
+  color: var(--ui-text-3);
+}
+
+.task-plan-fold {
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.task-plan-mark {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ui-text-3);
+}
+
+.task-plan-fold .task-plan-mark {
+  margin-top: 0;
+}
+
+.task-plan-mark.is-in-progress {
+  color: var(--ui-link);
+}
+
+.task-muted {
+  margin: 0;
+  color: var(--ui-text-3);
+  font-size: 13px;
+}
+
+.task-links {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.task-link .message-link {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-link-arrow {
+  flex: none;
+  color: var(--ui-info);
+}
+
+.task-link-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-link .task-link-remove {
+  opacity: 0;
+}
+
+.task-link:hover .task-link-remove,
+.task-link:focus-within .task-link-remove {
+  opacity: 1;
+}
+
+.task-add {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  color: var(--ui-text-3);
+  cursor: pointer;
+}
+
+.task-add:hover {
+  color: var(--ui-text);
+}
+
+.task-link-form,
+.task-text-form {
+  display: grid;
+  gap: 6px;
+}
+
+.task-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.task-error {
+  margin: 0;
+  color: var(--ui-danger);
+  font-size: 12px;
+}
+
+.task-history {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 4px;
+  list-style: none;
+}
+
+.task-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.task-history-text {
+  min-width: 0;
+  color: var(--ui-text-2);
+  overflow-wrap: anywhere;
+}
+
+.task-history-text b {
+  color: var(--ui-text);
+  font-weight: 500;
+}
+
+.task-history-at {
+  flex: none;
+  color: var(--ui-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: none) {
+  .task-title-row .aa-icon-button,
+  .task-link .task-link-remove {
+    opacity: 1;
+  }
+}

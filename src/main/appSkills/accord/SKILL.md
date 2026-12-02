@@ -163,12 +163,15 @@ never skip independent draft submission.
   read relevant context, suggest a set by role fit / expertise / provider
   diversity, and ask User to approve or correct it. Do not
   `app_chat_request_participants` until User approves, and never silently choose.
-- Ask with the app's user-choice card (title `Accord participants`; question
-  `Which participants should join this accord discussion?`; a recommended option
-  plus a "name them manually" option). Emit a real user-choice block only when
-  actually asking — never quote a template as ordinary chat.
-- After emitting the selection choice, STOP the turn: do not request or address
-  participants in the same turn; resume next turn once User has chosen.
+- Ask with your question tool: your CLI's own where it has one (Claude Code's
+  AskUserQuestion, Grok's ask_user_question, Codex's request_user_input in Plan
+  mode), otherwise `app_chat_ask_user` (header `Participants`; question
+  `Which participants should join this accord discussion?`; a recommended
+  option plus a "name them manually" option). Ask only when actually asking —
+  never quote a template as ordinary chat.
+- Do not request or address participants before User has chosen: a tool that
+  waits gives you her answer in the same turn; with one whose answer comes as
+  your next message, STOP the turn after asking and resume once she answered.
 - One request targets ≤4 participants; batch more sequentially, and do not exceed
   8 participant requests per minute.
 
@@ -191,7 +194,7 @@ exists only in a chat reply is an unfinished round, not a footnote.
 ## User-Owned Decisions
 
 If a concern depends on User-owned preference, requirement, scope, priority, or
-risk tolerance, pause and ask User with the user-choice card before creating or
+risk tolerance, pause and ask User with your question tool before creating or
 revising the resolution. Do not bury it as "deferred to User". After User answers,
 incorporate it (add a `resolved by User choice` disposition if relevant) and
 continue. If User declines to decide, report blocked on User decision. Never ask

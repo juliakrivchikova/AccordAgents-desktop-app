@@ -128,6 +128,8 @@ export async function restartServerChatLink(desktopApp: DesktopApp): Promise<voi
   // Also when the link first starts here (after the server's program was
   // updated before the window opened); it waits for the link itself.
   desktopApp.cliMemorySync.start();
+  // Another server keeps other tasks: what was known of the last one goes.
+  desktopApp.desktopTasks.restart();
   await desktopApp.serverChatLink.start();
 }
 
@@ -135,6 +137,7 @@ export async function startServerChatLinkOnce(desktopApp: DesktopApp): Promise<v
   if (desktopApp.serverChatLinkStarted) return;
   desktopApp.serverChatLinkStarted = true;
   desktopApp.cliMemorySync.start();
+  desktopApp.desktopTasks.start();
   await desktopApp.serverChatLink.start().catch((error: unknown) => {
     void desktopApp.debugLogService.write("chat.server.start-error", { message: error instanceof Error ? error.message : String(error) });
   });

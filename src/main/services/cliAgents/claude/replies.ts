@@ -7,6 +7,7 @@ import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { finalTextFromMessageItems, textWithAgentMessageBoundary, trailingTextBlock } from "../codex/appServerText";
 import { emitLiveOutput, reportSessionId } from "../runs/outputText";
+import { claudeToolPlanOp, claudeToolResultPlanOp, type PlanOp } from "../../../../shared/taskPlan";
 import { asRecord, stringField } from "../runs/records";
 import type { ClaudeWarmReply, CliAgentOutputCallback, CliAgentReplyStart, CliAgentWarmOptions } from "../types";
 import { extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText, extractClaudeWarmResultText } from "./streamText";
@@ -240,6 +241,7 @@ export function claudeWarmTextBlockStarted(event: unknown): boolean {
  *  before), in the CLI's own words for it (cliToolActivity.ts), keyed by
  *  the call's id. */
 export function emitClaudeToolRows(onOutput: CliAgentOutputCallback | undefined, event: unknown, toolContext: ClaudeToolActivityContext): void {
+  for (const planOp of claudePlanOps(event)) onOutput?.({ kind: "tool", text: "", planOp });
   for (const call of claudeToolCalls(event, toolContext)) {
     emitLiveOutput(onOutput, "tool", `${call.label}\n`, undefined, {
       activityKind: call.kind,
@@ -248,6 +250,26 @@ export function emitClaudeToolRows(onOutput: CliAgentOutputCallback | undefined,
       ...(call.id ? { activityItemId: call.id } : {})
     });
   }
+}
+
+/** The member's own task list changes (not a subagent's): its task tool
+ *  calls, and TaskCreate's answers that name the new task's id. */
+function claudePlanOps(event: unknown): PlanOp[] {
+  const record = asRecord(event);
+  if (!record || (record.parent_tool_use_id !== undefined && record.parent_tool_use_id !== null)) return [];
+  const type = stringField(record, "type");
+  if (type !== "assistant" && type !== "user") return [];
+  const content = (asRecord(record.message) ?? record).content;
+  if (!Array.isArray(content)) return [];
+  const ops: PlanOp[] = [];
+  for (const block of content) {
+    const part = asRecord(block);
+    const kind = part ? stringField(part, "type") : undefined;
+    const op = kind === "tool_use" ? claudeToolPlanOp(stringField(part!, "name") ?? "", part!.input)
+      : kind === "tool_result" ? claudeToolResultPlanOp(part!.content) : undefined;
+    if (op) ops.push(op);
+  }
+  return ops;
 }
 
 function claudeToolCalls(event: unknown, toolContext: ClaudeToolActivityContext): Array<CliToolActivity & { id?: string }> {

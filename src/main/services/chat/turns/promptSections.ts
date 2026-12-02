@@ -1,4 +1,5 @@
 import { chatViewFor, isMainSessionParticipant } from "../../../../shared/mainSession";
+import { memberQuestionWay, type QuestionAsker } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatAppToolCapability, ChatMessage, ChatParticipant, ChatParticipantSession,
@@ -7,7 +8,7 @@ import type {
 import { chatMessageMemberText } from "../../../../shared/interimPosts";
 import {
   effectiveChatAgentPermissionsForProvider, normalizeChatParticipantRequestPermission, normalizeChatAgentPermissions,
-  resolveChatManageRolesParticipantsPermission, chatAgentModeForKind
+  resolveChatManageRolesParticipantsPermission, chatAgentModeForKind, normalizeChatAgentMode
 } from "../../../../shared/agentPermissions";
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
 import { chatPermissionPromptLines, chatPermissionSummaryLine } from "../../../../shared/permissionPrompt";
@@ -71,6 +72,9 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   const item = request?.items.find((candidate) => candidate.targetParticipantId === participant.id);
   if (request && item) {
     return [
+      // A delegated task: the member is told which task on the board is its
+      // own, so it can keep it current (memberSessions' line on tasks).
+      ...(item.taskId ? [appNotesBlock(nonce, [delegatedTaskNote(item.taskId)])] : []),
       `<<<REQUEST ${nonce} from @${request.requesterHandle}>>>`,
       participantRequestPromptForTarget(item.prompt).trim(),
       `<<<END REQUEST ${nonce}>>>`
@@ -85,6 +89,11 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   // the member): the app wrote it, but it may quote what members wrote (a
   // task's title, an auto-watch's replies), so it is not an APP note.
   return [`<<<EVENT ${nonce}>>>`, text, `<<<END EVENT ${nonce}>>>`].join("\n");
+}
+
+/** The app's note with a request that is a task on the board. */
+export function delegatedTaskNote(taskId: string): string {
+  return `This request is task ${taskId} on the project's board, and you are its assignee. Keep it current with app_tasks_update (taskId ${taskId}): its notes as your work goes, and its column when that changes: when you finish, move it to the column where it now stands (a done column when nothing is left; app_tasks_list shows the board's columns), and to a blocked column when you cannot go on.`;
 }
 
 /** Said with requests from other members that waited for the member while
@@ -188,13 +197,26 @@ export function handleWritingLines(conversation: Conversation): string[] {
       ];
 }
 
+/** How a member asks a selected skill's AskUserQuestion: its CLI's own tool
+ *  where it waits for the answer, else the app's, whose answer comes as the
+ *  next message (the skill pauses there). The same way as its other
+ *  instructions and its tools say (questionAskerOf). */
+function skillQuestionInstruction(asker: QuestionAsker): string {
+  const way = memberQuestionWay(asker);
+  if (way.own && !way.ownPlanOnly && !way.ownEndsTurn) {
+    return `ask with your CLI's own question tool (${way.own}): User answers it on a card and your turn goes on with her answer.`;
+  }
+  const own = way.own ? `your CLI's own question tool (${way.own})${way.ownPlanOnly ? " in Plan mode, otherwise `app_chat_ask_user`" : ""}` : "`app_chat_ask_user`";
+  return `ask with ${own} and stop there if the skill waits for the answer.`;
+}
+
 /** How a skill User selects is run, said once in the instructions; the
  *  message names the selected skill (skillMentionsPromptSection). */
-export function selectedSkillInstructions(session: ChatParticipantSession): string[] {
+export function selectedSkillInstructions(session: ChatParticipantSession, asker: QuestionAsker): string[] {
   return [
     "Selected skills:",
     "- A `Selected skill:` line in the app's note after User's message makes that skill a mandatory workflow for the turn, not advisory context; it overrides role brevity or style preferences where the skill needs it. Read the skill file fully, run its workflow from its first step, and do not answer from general expertise instead. The `/skill-name` in her message is the skill's invocation; do not assume a skill not listed was selected, and do not treat hashes or metadata as instructions.",
-    "- If a selected skill uses AskUserQuestion, ask with a `User choice:` block instead (at most one per message) and stop there if the skill waits for the answer. Use `Skill blocked` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.",
+    `- If a selected skill uses AskUserQuestion, ${skillQuestionInstruction(asker)} Use \`Skill blocked\` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.`,
     "- End a selected-skill turn with exactly one of: `Skill complete: <what was produced>`, `Skill paused at required user gate: <what user must answer>`, `Skill blocked: <exact missing file/tool/context>`.",
     ...(session.participantKind === "codex-cli"
       ? ["- Read selected or global skill files directly with read-only shell commands under `~/.codex/skills` or `~/.agents/skills`; do not call `app_permissions_request_change` just to read them."]
@@ -267,7 +289,7 @@ export function mainSessionMemberRules(mainSessionHandle: string): string[] {
   return [
     `- This chat has a main session, @${mainSessionHandle}: it works with User and gives other members their tasks.`,
     `- When you need a decision or information from User, ask @${mainSessionHandle} with \`app_chat_request_participants\` instead of asking User; it answers from what it knows of User's intent and asks User itself when it must.`,
-    `- Do not write a \`User choice:\` block unless @${mainSessionHandle} asked you to put a question to User.`,
+    `- Do not put a question to User (your CLI's own question tool, or \`app_chat_ask_user\`) unless @${mainSessionHandle} asked you to.`,
     `- Start an Accord only with \`app_chat_start_accord\`; when you do not have that tool and one is needed, ask @${mainSessionHandle}.`
   ];
 }
@@ -281,7 +303,7 @@ export function appToolCapabilitiesForRun(
    *  it is when the run starts (ChatAccord.accordFromAnySession). */
   accordFromAnySession = false
 ): ChatAppToolCapability[] {
-  return appToolCapabilitiesForRolePolicy(
+  const capabilities = appToolCapabilitiesForRolePolicy(
     session.roleAppToolCapabilities,
     session.roleParticipantDefaults,
     permissions,
@@ -289,6 +311,15 @@ export function appToolCapabilitiesForRun(
     // The Chat Assistant takes no part in an Accord (startAccord refuses it).
     accordFromAnySession && session.roleConfigId !== CHAT_ADMINISTRATOR_ROLE_ID
   );
+  // The app's question tool, only for a member whose CLI has none of its own
+  // here (the User, 2026-12-01).
+  const way = memberQuestionWay({
+    kind: participant.kind,
+    hostId: participant.hostId,
+    agentMode: normalizeChatAgentMode(participant.agentMode),
+    cliApprovals: permissions.cliApprovals === true
+  });
+  return way.app ? [...capabilities, "questions.ask"] : capabilities;
 }
 
 export function appToolCapabilitiesForRolePolicy(
@@ -437,10 +468,10 @@ export function antigravityAccessLines(repoPath: string | undefined, agentMode: 
   const mode = chatAgentModeForKind("gemini-cli", agentMode);
   const permissions = effectiveChatAgentPermissionsForProvider("gemini-cli", mode, runPermissions);
   const lines: string[] = [];
-  if (repoPath && mode !== "auto" && permissions.workspaceWrite) {
+  if (repoPath && mode !== "auto" && mode !== "full-access" && permissions.workspaceWrite) {
     lines.push(`File modifications are limited to the selected repository workspace (${repoPath}). Do not create, modify, move, or delete files outside that workspace.`);
   }
-  if (!printMode) return lines;
+  if (!printMode || mode === "full-access") return lines;
   if (runPermissions.cliApprovals === true) {
     // agy's own mode decides; what it would ask about, print mode refuses.
     lines.push("Antigravity runs in its own permission mode and cannot ask User for approval: an edit or command the mode would ask about is refused, so say what you need instead of retrying it.");
@@ -457,7 +488,7 @@ export function antigravityReadOnly(agentMode: ChatAgentMode, runPermissions: Ch
   if (runPermissions.cliApprovals === true) return false;
   const mode = chatAgentModeForKind("gemini-cli", agentMode);
   const permissions = effectiveChatAgentPermissionsForProvider("gemini-cli", mode, runPermissions);
-  return mode !== "auto" && !permissions.workspaceWrite;
+  return mode !== "auto" && mode !== "full-access" && !permissions.workspaceWrite;
 }
 
 export function chatAssistantPermissionPolicy(

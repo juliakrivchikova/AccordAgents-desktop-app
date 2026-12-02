@@ -6,6 +6,7 @@ import { chatMessageTurnText } from "../../../../shared/interimPosts";
 import {
   PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_STOPPED_BY_USER, PARTICIPANT_REQUEST_WITHDRAWN, PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
 } from "../constants";
+import { taskMoveNote } from "../tasks/chatTasks";
 
 /** What a resume of the main session's tasks of one turn reads of their
  *  replies: each at most this long, all of them together at most the next. */
@@ -47,9 +48,18 @@ export function delegationTurnGroup(
 export function delegationGroupResumeText(
   conversation: Conversation,
   requester: ChatParticipant,
-  group: Array<{ message: ChatMessage; batch: ChatParticipantRequestBatch }>
+  group: Array<{ message: ChatMessage; batch: ChatParticipantRequestBatch }>,
+  /** Answered tasks still in the board's work column, with its name
+   *  (ChatTasks.stillInWork): their resume line asks to move them. */
+  stillInWork: ReadonlyMap<string, string> = new Map()
 ): string {
   const items = group.flatMap((entry) => entry.batch.items);
+  const moved = (item: ChatParticipantRequestItem): string => {
+    const entry = group.find((candidate) => candidate.batch.items.includes(item));
+    const note = entry ? taskMoveNote(conversation, entry.message, item) : "";
+    const column = item.taskId && (item.status === "answered" || item.status === "completed") ? stillInWork.get(item.taskId) : undefined;
+    return column ? `${note}; its task ${item.taskId} is still in ${column} on the board: move it to where the work stands (In review, Done or Blocked) with app_tasks_update` : note;
+  };
   const outcome = (item: ChatParticipantRequestItem): string => {
     const reply = item.replyMessageId ? conversation.messages.find((message) => message.id === item.replyMessageId) : undefined;
     const where = item.replyMessageId ? ` (message ${item.replyMessageId})` : "";
@@ -74,7 +84,7 @@ export function delegationGroupResumeText(
   return [
     `Auto-resumed @${requester.handle} after member request.`,
     one ? "The task you gave has ended:" : `All ${items.length} tasks you gave in one turn have ended:`,
-    ...items.map((item) => `- @${item.targetHandle} (task "${sessionsTaskTitle(item)}"): ${outcome(item)}`),
+    ...items.map((item) => `- @${item.targetHandle} (task "${sessionsTaskTitle(item)}"): ${outcome(item)}${moved(item)}`),
     one
       ? "Its reply or error is in the context above. Continue from your request using it."
       : "Their replies and errors are in the context above. Continue from your requests using the available answers and errors."

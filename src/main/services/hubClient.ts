@@ -1,6 +1,7 @@
 import { HUB_ALERTS_PATH, type HubAlertRequest, type HubAlertResult } from "../../shared/urgentAlerts";
 import { BLOB_FRAGMENT_MAX_BYTES, isDeviceEventBlobReference, type DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { HUB_MEMORY_PATH, isMemoryPostAction, type HubMemoryRequest, type MemoryResult } from "../../shared/memory";
+import { HUB_TASKS_PATH, isTaskChangeAction, type HubTasksRequest, type TaskResult } from "../../shared/tasks";
 import {
   HUB_MEMBER_RULES_PATH, HUB_PLAN_USAGE_PATH, HUB_PLAN_USAGE_REFRESH_PATH, HUB_PROGRESS_PATH, hubBlobFragmentPath, hubWebSocketUrl,
   type HubComposerCatalog, type HubDevice, type HubHealth, type HubMachineWakeRequest, type HubMemberRules, type HubPhoneInvite,
@@ -271,6 +272,15 @@ export class HubClient {
       return this.request<MemoryResult<T>>("POST", HUB_MEMORY_PATH, JSON.stringify(request), "application/json", REQUEST_TIMEOUT_MS, cancel);
     }
     return this.request<MemoryResult<T>>("GET", `${HUB_MEMORY_PATH}?${new URLSearchParams({ request: JSON.stringify(request) }).toString()}`,
+      undefined, undefined, REQUEST_TIMEOUT_MS, cancel);
+  }
+
+  /** Tasks and boards: a read goes as GET, a change as POST (HubTasks). */
+  tasks<T>(request: HubTasksRequest, cancel?: AbortSignal): Promise<TaskResult<T>> {
+    if (isTaskChangeAction(request.action)) {
+      return this.request<TaskResult<T>>("POST", HUB_TASKS_PATH, JSON.stringify(request), "application/json", REQUEST_TIMEOUT_MS, cancel);
+    }
+    return this.request<TaskResult<T>>("GET", `${HUB_TASKS_PATH}?${new URLSearchParams({ request: JSON.stringify(request) }).toString()}`,
       undefined, undefined, REQUEST_TIMEOUT_MS, cancel);
   }
 

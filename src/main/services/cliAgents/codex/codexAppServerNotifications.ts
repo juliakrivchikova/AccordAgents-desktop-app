@@ -1,4 +1,5 @@
 import type { ParticipantConfig } from "../../../../shared/types";
+import { codexPlanOp } from "../../../../shared/taskPlan";
 import { codexContextFromEvent } from "../../cliContextUsage";
 import { codexFileChangeActivity } from "../../cliToolActivity";
 import {
@@ -65,6 +66,12 @@ export class CodexAppServerNotifications {
       if (pending.nativeGoal) {
         pending.nativeGoal.turnCompleted = false;
       }
+      return;
+    }
+    // Codex's own plan for the turn (its update_plan): the whole list each time.
+    if (method === "turn/plan/updated") {
+      const planOp = codexPlanOp(params);
+      if (planOp) pending.onOutput?.({ kind: "tool", text: "", planOp });
       return;
     }
     if (method === "thread/goal/updated" && pending.nativeGoal) {

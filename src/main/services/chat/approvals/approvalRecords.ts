@@ -1,4 +1,5 @@
 import { isClaudePlanApprovalRequest } from "../../../../shared/claudePlanApproval";
+import { chatUserQuestionSet, userQuestionSummary } from "../../../../shared/userQuestions";
 import { createHash, randomUUID } from "node:crypto";
 import { isHubTurnRunId } from "../../../../shared/hubOps";
 import type {
@@ -9,12 +10,15 @@ import type {
   ChatToolPermissionRequest, Conversation
 } from "../../../../shared/types";
 import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
-import { acpApprovalCli, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod } from "../../../../shared/codexApproval";
+import {
+  CODEX_USER_INPUT_METHOD, acpApprovalCli, isCodexGuardianDeniedApprovalMethod, isCodexGuardianTimedOutApprovalMethod
+} from "../../../../shared/codexApproval";
 import {
   APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL,
   APP_ROSTER_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL, APP_ENVIRONMENT_SAVE_TOOL
 } from "../../appMcp";
+import { APP_CHAT_ASK_USER_TOOL } from "../../../../shared/appMcpToolContracts";
 import { chatToolPermissionScopesEqual, normalizeChatToolPermissionScope } from "../../../../shared/toolPermissionScope";
 import { isChatScriptChangeRequest, type ChatScriptChangeRequest } from "../../../../shared/scripts";
 import { isConnectorSignInRequest, type McpServerStatus } from "../../../../shared/connectorSignIn";
@@ -69,6 +73,7 @@ export function isGuardianDeniedApproval(approval: ChatAppToolApproval): boolean
 }
 
 export function codexApprovalSummary(request: ChatCodexApprovalRequest): string {
+  if (request.userQuestion) return userQuestionSummary(request.userQuestion);
   const acpCli = acpApprovalCli(request.method);
   if (acpCli) {
     if (request.action === "plan") return `${acpCli} has a plan ready for your review.`;
@@ -357,19 +362,39 @@ export function isChatAppToolApproval(item: unknown): item is ChatAppToolApprova
     approval.toolName === APP_ENVIRONMENT_SAVE_TOOL &&
     approval.capability === "permissions.request" &&
     isChatEnvironmentSaveRequest(approval.request);
+  const isAskUserApproval = isUserQuestionMessageApproval(approval);
   return (
     typeof approval.id === "string" &&
     typeof approval.conversationId === "string" &&
     typeof approval.requesterParticipantId === "string" &&
     typeof approval.requesterHandle === "string" &&
     typeof approval.requesterRoleConfigId === "string" &&
-    (isRosterApproval || isRoleApproval || isParticipantChangeApproval || isPermissionApproval || isToolPermissionApproval || isParticipantRequestApproval || isSelfCompactionApproval || isCodexApproval || isScriptApproval || isConnectorSignInApproval || isEnvironmentSaveApproval) &&
+    (isRosterApproval || isRoleApproval || isParticipantChangeApproval || isPermissionApproval || isToolPermissionApproval || isParticipantRequestApproval ||
+      isSelfCompactionApproval || isCodexApproval || isScriptApproval || isConnectorSignInApproval || isEnvironmentSaveApproval || isAskUserApproval) &&
     (approval.status === "pending" || approval.status === "approved" || approval.status === "denied" || approval.status === "cancelled" || approval.status === "expired" || approval.status === "auto-applied") &&
     typeof approval.summary === "string" &&
     typeof approval.createdAt === "string" &&
     typeof approval.updatedAt === "string"
   );
 }
+
+/** A question card answered as its member's next message (app_chat_ask_user,
+ *  Antigravity's ask_question). */
+export function isUserQuestionMessageApproval(approval: Partial<Pick<ChatAppToolApproval, "toolName" | "capability" | "request">>): boolean {
+  return approval.toolName === APP_CHAT_ASK_USER_TOOL && approval.capability === "questions.ask" &&
+    (approval.request as { kind?: unknown } | undefined)?.kind === "userQuestion" && chatUserQuestionSet(approval.request) !== undefined;
+}
+
+/** A CLI's question card no call waits on any more (its turn ended, its CLI
+ *  stopped waiting, the app restarted): left open, her answer going to the
+ *  member as a message (the User, 2026-12-01). In an archived chat it is
+ *  closed instead, as archiving closes it. */
+export function questionLeftOpen(conversation: Conversation, approval: ChatAppToolApproval, now: string): ChatAppToolApproval {
+  if (conversation.metadata.archived === true) return { ...approval, status: "cancelled", error: QUESTION_CLOSED_ON_ARCHIVE, updatedAt: now };
+  return approval.questionDetachedAt ? approval : { ...approval, questionDetachedAt: now, updatedAt: now };
+}
+
+export const QUESTION_CLOSED_ON_ARCHIVE = "The chat was archived.";
 
 export function isScriptChangeRequest(request: unknown): request is ChatScriptChangeRequest {
   return isChatScriptChangeRequest(request);
@@ -417,6 +442,7 @@ export function isCodexApprovalRequest(request: unknown): request is ChatCodexAp
       isCodexGuardianTimedOutApprovalMethod(method) ||
       method === "applyPatchApproval" ||
       method === "execCommandApproval" ||
+      method === CODEX_USER_INPUT_METHOD ||
       acpApprovalCli(method) !== undefined
     ) &&
     (typeof candidate.requestId === "string" || typeof candidate.requestId === "number") &&
@@ -426,7 +452,8 @@ export function isCodexApprovalRequest(request: unknown): request is ChatCodexAp
       candidate.action === "permissions" ||
       candidate.action === "network" ||
       candidate.action === "mcpToolCall" ||
-      candidate.action === "plan"
+      candidate.action === "plan" ||
+      (candidate.action === "question" && chatUserQuestionSet(candidate) !== undefined)
     ) &&
     Array.isArray(candidate.options) &&
     (isCodexGuardianTimedOutApprovalMethod(method) ? candidate.options.length === 0 : candidate.options.length > 0) &&

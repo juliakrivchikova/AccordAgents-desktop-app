@@ -251,6 +251,9 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       await startHubLink(desktopApp).catch((error: unknown) => {
         void desktopApp.debugLogService.write("hub.link.start-error", { message: error instanceof Error ? error.message : String(error) });
       });
+      // Her answers members' calls did not take before the app quit go to
+      // them as messages, with or without the server.
+      void desktopApp.chatService.resendUndeliveredAnswersAtStart();
       // A saved setting (an environment value, a role, a rule, a prompt, a
       // member preset) reaches the machines at once, not only on their next
       // connection. Bursts of writes are sent once.
@@ -317,7 +320,10 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       }, event.machineId));
       // A machine member's live progress, for this window only: the machine
       // posts it to the server itself for the phone.
-      desktopApp.machineLinkService.onProgress((progress) => sendToMainWindow(desktopApp, "conversations:review-progress", progress));
+      desktopApp.machineLinkService.onProgress((progress) => {
+        sendToMainWindow(desktopApp, "conversations:review-progress", progress);
+        desktopApp.taskSync?.noteProgress(progress);
+      });
       desktopApp.machineLinkService.setConversationLoader((conversationId) => desktopApp.storageService.getConversation(conversationId));
       // Machines update together with the desktop: a machine whose runtime is
       // older than this desktop is upgraded as soon as it is connected and idle.
@@ -510,7 +516,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     });
 
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      // The task board open alone: the Dock icon still brings the app's window back.
+      if (!BrowserWindow.getAllWindows().some((window) => window !== desktopApp.boardWindow)) {
         createWindow(desktopApp);
       }
     });

@@ -52,6 +52,9 @@ import { useCustomAvatarLibrary } from "./components/avatar/custom-avatars";
 import { useChatSearch } from "./app/use-chat-search";
 import { useChatSearchShortcut } from "./app/chat-search-shortcut";
 import { useAppNavigation } from "./app/use-app-navigation";
+import { useTaskChatOpens } from "./components/tasks/use-task-chat-opens";
+import { TasksBoardApp } from "./components/tasks/board/tasks-board-app";
+import { isTasksBoardPage } from "./components/tasks/board/use-board";
 import { AppNotices } from "./app/app-notices";
 import { DictationHoldKey } from "./components/chat/dictation-hold-key";
 import { pluginNewChatDraft, pluginNewChatMentions } from "./app/plugin-new-chat";
@@ -108,6 +111,7 @@ function App(): JSX.Element {
   }>();
 
   const navigation = useAppNavigation(state, conversationActions);
+  useTaskChatOpens(navigation);
   useFileEditLifecycle({ conversationId: state.conversation?.id, artifacts, openChat: navigation.openChat });
   // Fork to new chat: a fork made after she went to another chat or screen
   // is opened from its notice as the sidebar opens a chat, as navigation
@@ -560,7 +564,8 @@ void loadComposerDrafts().catch(() => undefined).then(() => createRoot(document.
     <ThemeProvider>
       <IconContext.Provider value={ICON_DEFAULTS}>
         <TooltipProvider>
-          <App />
+          {/* The task board is a window of its own on the same page (#tasks). */}
+          {isTasksBoardPage(window.location.hash) ? <TasksBoardApp /> : <App />}
           <Toaster richColors position="bottom-right" />
         </TooltipProvider>
       </IconContext.Provider>

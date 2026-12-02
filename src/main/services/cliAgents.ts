@@ -65,6 +65,12 @@ export class CliAgentRunner {
     this.modules.cliRuns.setRunTimeoutMs(timeoutMs);
   }
 
+  /** How long a member's turn may run (Settings): a question its CLI asks
+   *  waits for the User that long at most, as the CLI waits for an answer. */
+  runTimeoutMs(): number {
+    return this.modules.cliRuns.runTimeoutMs;
+  }
+
   detectAgents(request?: AgentDetectionRequest): Promise<AgentHealth[]> {
     return this.modules.agentReadiness.detectAgents(request);
   }

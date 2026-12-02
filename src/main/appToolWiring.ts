@@ -16,6 +16,7 @@ import type { ArtifactOperations } from "./services/artifactClient";
 import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
 import type { ChatService } from "./services/chat";
 import { callMemoryTool, memoryAccessNow, type MemoryServerAccess } from "./services/memoryTools";
+import { callTaskTool, isTaskChangeTool, taskAccessNow, type TaskServerAccess } from "./services/taskTools";
 import { APP_MEMORY_WRITE_TOOL } from "../shared/appMcpToolContracts";
 import {
   APP_ARTIFACT_CREATE_TOOL,
@@ -81,6 +82,7 @@ export function wireChatAppToolHandlers(appMcpService: AppMcpService, chatServic
   appMcpService.setChatStartAccordHandler((actor, request) => chatService.startAccordFromTool(actor, request));
   appMcpService.setChatCompactParticipantHandler((actor, request) => chatService.compactParticipantFromTool(actor, request));
   appMcpService.setChatAnswerApprovalHandler((actor, request) => chatService.memberControlFromTool("answer", actor, request));
+  appMcpService.setChatAskUserHandler((actor, request) => chatService.memberControlFromTool("ask", actor, request));
   appMcpService.setChatStopParticipantHandler((actor, request) => chatService.memberControlFromTool("stop", actor, request));
   appMcpService.setScriptToolHandler((actor, toolName, request) => chatService.scriptToolFromApp(actor, toolName, request));
   appMcpService.setEnvironmentToolHandler((actor, request) => chatService.environmentSaves.environmentToolFromApp(actor, request));
@@ -109,6 +111,28 @@ export function wireMemoryToolHandler(
     return result;
   });
   chatService.setMemoryAccess(access);
+}
+
+/** Registers members' task tools (shared/tasks.ts). `access` is read at each
+ *  call: the link to the server may start after the tools are wired.
+ *  `onChanged`: told after a change the server took (the windows showing
+ *  tasks are told). */
+export function wireTaskToolHandler(
+  appMcpService: AppMcpService,
+  access: () => TaskServerAccess | undefined,
+  onChanged?: () => void
+): void {
+  appMcpService.setTaskToolHandler(async (actor, toolName, request) => {
+    const result = await callTaskTool(taskAccessNow(access), actor, toolName, request);
+    if (onChanged && isTaskChangeTool(toolName, request) && (result as { ok?: unknown } | undefined)?.ok === true) {
+      try {
+        onChanged();
+      } catch {
+        // An observer never changes the tool's answer.
+      }
+    }
+    return result;
+  });
 }
 
 /** Registers members' urgent alert tool (shared/urgentAlerts.ts) and takes

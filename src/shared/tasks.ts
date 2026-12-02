@@ -1,0 +1,430 @@
+/**
+ * Tasks and their board, kept on the User's server (hub/hubTasks.ts) beside
+ * members' memory: one board per project (a chat's folder; chats without one
+ * share the "No project" board), its columns, types, priorities and fields,
+ * and the tasks on it. The User changes them in the app, members through
+ * their tools (app_tasks_*), each change through the device that hosts the
+ * member, as with memory.
+ */
+
+/** Where the server keeps tasks (protocol v3, signed requests). */
+export const HUB_TASKS_PATH = "/v3/tasks";
+
+export const TASK_TITLE_MAX_CHARS = 200;
+export const TASK_NOTES_MAX_CHARS = 20_000;
+export const TASK_LINKS_MAX = 50;
+export const TASK_LINK_LABEL_MAX_CHARS = 120;
+export const TASK_LINK_URL_MAX_CHARS = 2_000;
+export const TASK_PLAN_MAX_STEPS = 100;
+export const TASK_PLAN_STEP_MAX_CHARS = 500;
+export const TASK_HISTORY_MAX = 100;
+export const TASK_LIVE_STEP_MAX_CHARS = 300;
+export const TASK_FIELD_TEXT_MAX_CHARS = 200;
+/** A board's columns, types, priorities and fields, at most. */
+export const TASK_BOARD_COLUMNS_MAX = 20;
+export const TASK_BOARD_TYPES_MAX = 30;
+export const TASK_BOARD_PRIORITIES_MAX = 12;
+export const TASK_BOARD_FIELDS_MAX = 20;
+export const TASK_BOARD_VALUES_MAX = 50;
+export const TASK_BOARD_NAME_MAX_CHARS = 60;
+/** Tasks a server keeps at most: a member that loops cannot fill it. */
+export const TASKS_MAX = 20_000;
+/** Closed tasks given per closed column unless more are asked for. */
+export const TASK_DONE_SHOWN = 5;
+/** Who a change the app makes by itself is by, in a task's history (a task
+ *  back in the backlog when its chat was archived). */
+export const TASK_APP_ACTOR = "AccordAgents";
+/** A list gives at most this many tasks. */
+export const TASK_LIST_MAX = 500;
+/** Plan and live state given in one sync, at most. */
+export const TASK_SYNC_MAX = 200;
+/** Changes given in one page of the "changed since" read. */
+export const TASK_CHANGES_PAGE = 200;
+
+/** What a column means for the app; its name and place are the User's. */
+export type TaskColumnKind = "backlog" | "open" | "blocked" | "done";
+export const TASK_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "open", "blocked", "done"];
+
+export interface TaskColumn {
+  id: string;
+  name: string;
+  kind: TaskColumnKind;
+}
+
+export interface TaskType {
+  id: string;
+  name: string;
+}
+
+export interface TaskPriority {
+  id: string;
+  name: string;
+  /** Shown in red (Blocker and Critical by default). */
+  red: boolean;
+}
+
+export type TaskFieldKind = "list" | "number" | "text";
+export const TASK_FIELD_KINDS: readonly TaskFieldKind[] = ["list", "number", "text"];
+
+export interface TaskField {
+  id: string;
+  name: string;
+  kind: TaskFieldKind;
+  /** The values of a list field, in order. */
+  values?: string[];
+  /** Shown on the board's cards. */
+  onCards: boolean;
+}
+
+export interface TaskBoard {
+  /** The project folder; "" for chats without one. */
+  project: string;
+  columns: TaskColumn[];
+  types: TaskType[];
+  priorities: TaskPriority[];
+  fields: TaskField[];
+  /** 0 while the board was never changed (the defaults). */
+  version: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface TaskLink {
+  label: string;
+  url: string;
+}
+
+export type TaskPlanStepStatus = "pending" | "in_progress" | "completed";
+
+/** One step of the assignee CLI's own plan (its todo list). */
+export interface TaskPlanStep {
+  text: string;
+  status: TaskPlanStepStatus;
+}
+
+/** How the assignee is doing, as the app sees it in the chat. */
+export type TaskLiveState = "running" | "waiting" | "idle" | "removed" | "archived";
+
+export interface TaskLive {
+  state: TaskLiveState;
+  /** The live step line (what the CLI does now), while running. */
+  step?: string;
+  /** When the assignee entered this state. */
+  since: string;
+}
+
+export interface TaskAssignee {
+  participantId: string;
+  handle: string;
+}
+
+export interface TaskHistoryEntry {
+  at: string;
+  /** A member's handle, or "User". */
+  by: string;
+  text: string;
+}
+
+export type TaskFieldValue = string | number;
+
+/** A task as lists give it: no notes, plan steps or history. */
+export interface TaskSummary {
+  id: string;
+  project: string;
+  title: string;
+  /** Ids on the task's board; `labels` names them. */
+  type?: string;
+  priority?: string;
+  column: string;
+  fields: Record<string, TaskFieldValue>;
+  /** The chat the work is in. */
+  conversationId?: string;
+  /** That chat's title as the server has it. */
+  chatTitle?: string;
+  assignee?: TaskAssignee;
+  links: TaskLink[];
+  /** Steps done and in all, and the step in progress, from the plan. */
+  progress?: { done: number; total: number; current?: string };
+  live?: TaskLive;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+  updatedBy: string;
+  /** When it entered its column, at which change, and who moved it there. */
+  columnAt: string;
+  columnSeq: number;
+  movedBy: string;
+  /** Names of the ids above, as the board has them now. */
+  labels: TaskLabels;
+}
+
+export interface TaskLabels {
+  column?: string;
+  columnKind?: TaskColumnKind;
+  /** Its column is the board's work column (the first open one, where
+   *  delegated work lands): nobody at it there is "Not running". */
+  work?: boolean;
+  type?: string;
+  priority?: string;
+  priorityRed?: boolean;
+  /** Field name → value, for fields the board still has. */
+  fields?: Record<string, TaskFieldValue>;
+}
+
+export interface TaskRecord extends TaskSummary {
+  notes: string;
+  plan?: TaskPlanStep[];
+  history: TaskHistoryEntry[];
+}
+
+export type TaskErrorCode = "invalid_request" | "access_denied" | "not_found" | "conflict" | "server_unavailable";
+
+export interface TaskError {
+  code: TaskErrorCode;
+  message: string;
+  /** For conflict: the task (or board) as it stands. */
+  current?: TaskRecord | TaskBoard;
+}
+
+export type TaskResult<T> = { ok: true; value: T } | { ok: false; error: TaskError };
+
+/** The member a request is made for; absent, the User (the owner device only). */
+export interface TaskMemberRef {
+  conversationId?: string;
+  participantId?: string;
+}
+
+export interface TaskListQuery {
+  /** The owner names the project; a member's is its chat's. */
+  project?: string;
+  /** Only the tasks of this chat. */
+  chat?: string;
+  /** Words in the title or notes. */
+  query?: string;
+  /** Only this column (id or name). */
+  column?: string;
+  /** Only this assignee (handle or member id). */
+  assignee?: string;
+  /** Closed tasks given per closed column (default TASK_DONE_SHOWN). */
+  doneLimit?: number;
+}
+
+export interface TaskListValue {
+  board: TaskBoard;
+  tasks: TaskSummary[];
+  /** Closed tasks per closed column, all of them (some may not be given). */
+  doneTotals: Record<string, number>;
+}
+
+/** What a create or an update sets; names or ids for column, type, priority,
+ *  field ids or names for fields, a handle or member id for the assignee. */
+export interface TaskFieldsChange {
+  title?: string;
+  notes?: string;
+  type?: string | null;
+  priority?: string | null;
+  column?: string;
+  fields?: Record<string, TaskFieldValue | null>;
+  /** All links (replaces them). */
+  links?: TaskLink[];
+  /** Links added to the ones the task has. */
+  addLinks?: TaskLink[];
+  /** A handle or member id of the task's chat, or "self"; the chat's main
+   *  session (or the User) may also name a member just added, by id and
+   *  handle, before the server's copy of the chat has it. */
+  assignee?: string | null | TaskAssignee;
+  /** Into the board's first open column (delegated work). */
+  startOpen?: boolean;
+}
+
+export interface TaskCreateRequest extends TaskFieldsChange {
+  requestId: string;
+  /** The new task's id, chosen by the asking app (a delegation names the
+   *  task on its member request before the server answers). */
+  id?: string;
+  /** The owner: the project and the chat of a new task. */
+  project?: string;
+  chat?: string;
+}
+
+export interface TaskUpdateRequest extends TaskFieldsChange {
+  requestId: string;
+  taskId: string;
+  /** Required when the title, notes or all links change. */
+  baseVersion?: number;
+  /** A note in the task's history ("Rework: …"). */
+  historyNote?: string;
+  /** The User only: the chat the task is worked in now, of its project
+   *  (Start on the board makes one). */
+  chat?: string;
+}
+
+export interface TaskBoardChange {
+  columns?: Array<Partial<TaskColumn> & { name: string; kind: TaskColumnKind }>;
+  types?: Array<Partial<TaskType> & { name: string }>;
+  priorities?: Array<Partial<TaskPriority> & { name: string }>;
+  fields?: Array<Partial<TaskField> & { name: string; kind: TaskFieldKind }>;
+}
+
+/** Plan and live state the computer sees in its chats, last write wins. */
+export interface TaskSyncEntry {
+  taskId: string;
+  plan?: TaskPlanStep[] | null;
+  live?: TaskLive | null;
+}
+
+export interface TaskHeadValue {
+  /** The latest change: a higher one means something changed. */
+  head: number;
+  /** Tasks waiting for the User's answer, in every project. */
+  waiting: number;
+}
+
+export interface TaskChangesValue {
+  tasks: TaskSummary[];
+  /** Ids of tasks deleted in this stretch. */
+  deleted: string[];
+  /** Projects whose board changed in this stretch. */
+  boards: string[];
+  head: number;
+  /** Where the next page starts; absent when this was the last one. */
+  next?: number;
+}
+
+export interface TaskProjectsValue {
+  /** Every project with a chat or a board, "" (No project) included when used. */
+  projects: Array<{ project: string; open: number; waiting: number }>;
+}
+
+/** Where the board window opens: a project, filtered to a chat, at a task
+ *  (the side panel's Open board and Open on the board). */
+export interface TasksBoardTarget {
+  project?: string;
+  chat?: string;
+  taskId?: string;
+}
+
+/** A chat the main window brings forward from the board (Open in chat), at
+ *  a message of it when one is named. */
+export interface TaskChatTarget {
+  conversationId: string;
+  messageId?: string;
+  /** A pending request card of the chat (a question, a permission), which
+   *  belongs to no message: the chat opens on it. */
+  approvalId?: string;
+}
+
+/** What the windows are told when tasks may have changed (tasks:updated). */
+export interface TasksUpdatedEvent {
+  /** The server's latest change, when known. */
+  head?: number;
+  /** Tasks waiting for the User's answer (the sidebar's count). */
+  waiting?: number;
+}
+
+/** One signed request to the server's tasks. */
+export type HubTasksRequest =
+  | ({ action: "list" } & TaskMemberRef & TaskListQuery)
+  | ({ action: "read"; taskId: string } & TaskMemberRef)
+  | ({ action: "create" } & TaskMemberRef & TaskCreateRequest)
+  | ({ action: "update" } & TaskMemberRef & TaskUpdateRequest)
+  | ({ action: "board"; project?: string } & TaskMemberRef)
+  | ({ action: "board-update"; requestId: string; project?: string; baseVersion: number } & TaskMemberRef & TaskBoardChange)
+  // The owner only.
+  | { action: "projects" }
+  | { action: "head" }
+  // Tasks not closed that have an assignee, in every project (the computer
+  // keeps their plan and live state current).
+  | { action: "open-assigned" }
+  | { action: "changes"; after: number }
+  | { action: "sync"; entries: TaskSyncEntry[] }
+  | { action: "delete"; taskId: string };
+
+/** The task actions that change something (sent as POST); the rest only read. */
+export const TASK_CHANGE_ACTIONS = ["create", "update", "board-update", "sync", "delete"] as const;
+
+export function isTaskChangeAction(action: string): boolean {
+  return (TASK_CHANGE_ACTIONS as readonly string[]).includes(action);
+}
+
+/** The board a project starts with (the User, 2026-11-30: these columns,
+ *  three types, Jira's priorities). */
+export function defaultTaskBoard(project: string): TaskBoard {
+  return {
+    project,
+    columns: [
+      { id: "backlog", name: "Backlog", kind: "backlog" },
+      { id: "in-progress", name: "In progress", kind: "open" },
+      { id: "in-review", name: "In review", kind: "open" },
+      { id: "blocked", name: "Blocked", kind: "blocked" },
+      { id: "on-hold", name: "On hold", kind: "open" },
+      { id: "waiting-to-deploy", name: "Waiting to deploy", kind: "open" },
+      { id: "done", name: "Done", kind: "done" }
+    ],
+    types: [
+      { id: "bug", name: "Bug" },
+      { id: "feature", name: "Feature" },
+      { id: "analysis", name: "Analysis" }
+    ],
+    priorities: [
+      { id: "blocker", name: "Blocker", red: true },
+      { id: "critical", name: "Critical", red: true },
+      { id: "major", name: "Major", red: false },
+      { id: "minor", name: "Minor", red: false },
+      { id: "trivial", name: "Trivial", red: false }
+    ],
+    fields: [],
+    version: 0
+  };
+}
+
+/** The priority a new task gets when none is named (the User, 2026-12-02:
+ *  Major), if the board still has it. */
+export function defaultTaskPriority(board: Pick<TaskBoard, "priorities">): TaskPriority | undefined {
+  return boardEntry(board.priorities, "major");
+}
+
+/** Why a new task cannot have this type (every task has one of its board's,
+ *  the User, 2026-12-02), or nothing when it can. A board without types
+ *  takes tasks without one. */
+export function taskTypeRefusal(board: Pick<TaskBoard, "types">, asked: unknown, isNew: boolean): string | undefined {
+  const names = board.types.map((type) => type.name).join(", ");
+  if (asked === undefined && !isNew) return undefined;
+  if (typeof asked !== "string" || !asked.trim()) {
+    return board.types.length > 0 ? `A task needs a type: one of ${names}.` : undefined;
+  }
+  return boardEntry(board.types, asked) ? undefined : `The board has no type "${asked.trim().slice(0, 60)}". Types: ${names || "none"}.`;
+}
+
+/** The column a new task lands in from the board: the first backlog one,
+ *  else the first one. */
+export function backlogColumn(board: TaskBoard): TaskColumn {
+  return board.columns.find((column) => column.kind === "backlog") ?? board.columns[0];
+}
+
+/** The column delegated work lands in: the first open one. */
+export function firstOpenColumn(board: TaskBoard): TaskColumn {
+  return board.columns.find((column) => column.kind === "open") ?? board.columns[0];
+}
+
+/** An entry of a board found by id or by name (any case). */
+export function boardEntry<T extends { id: string; name: string }>(entries: readonly T[], asked: string): T | undefined {
+  const key = asked.trim().toLowerCase();
+  if (!key) return undefined;
+  return entries.find((entry) => entry.id === asked) ?? entries.find((entry) => entry.name.toLowerCase() === key);
+}
+
+/** "2/6" and the step in progress, from a plan. */
+export function taskProgress(plan: readonly TaskPlanStep[] | undefined): TaskSummary["progress"] {
+  if (!plan?.length) return undefined;
+  const current = plan.find((step) => step.status === "in_progress")?.text;
+  return { done: plan.filter((step) => step.status === "completed").length, total: plan.length, ...(current ? { current } : {}) };
+}
+
+/** A project's name as lists show it (the folder's last part). */
+export function taskProjectName(project: string): string {
+  if (!project) return "No project";
+  const parts = project.replace(/[\\/]+$/, "").split(/[\\/]/);
+  return parts[parts.length - 1] || project;
+}

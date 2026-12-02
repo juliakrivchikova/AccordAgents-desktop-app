@@ -1,4 +1,5 @@
 import type { ChatParticipantRosterStatus } from "../chatParticipantStatus";
+import type { ChatUserQuestion } from "./cards";
 import type { CloudRunStatus } from "./cloudRuns";
 import type { ChatParticipantRequestStatus } from "./memberRequests";
 import type { ChatRemoteRunPhase } from "./messages";
@@ -12,7 +13,9 @@ export interface ChatParticipantActivityApprovalDependency {
   /** A card the member's CLI raised: its id and the choices it offers, which
    *  the chat's main session may answer with (app_chat_answer_approval). */
   approvalId?: string;
-  choices?: Array<{ id: string; label: string; takesFeedback?: boolean }>;
+  choices?: Array<{ id: string; label: string; takesFeedback?: boolean; takesAnswers?: boolean }>;
+  /** A question card: what it asks, answered with the "answer" choice. */
+  questions?: ChatUserQuestion[];
 }
 
 interface ChatParticipantActivityWorkBase {

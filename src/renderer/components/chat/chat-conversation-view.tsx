@@ -8,6 +8,7 @@ import { ArrowDownIcon } from "@phosphor-icons/react";
 import type {
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
+  ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
   ChatImageInput,
   ChatSkillMention,
@@ -17,9 +18,12 @@ import type {
 import type { ChatThreadSummary } from "./chat-thread-data";
 import { ACCORD_NEEDS_AGENT_TOOLTIP } from "../../../shared/accordCandidates";
 import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
+import { chatUserQuestionSet } from "../../../shared/userQuestions";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { LocalFileLinkContext, LocalFileOpenChooser } from "../content/local-file-link";
 import { MessageLinkContext } from "../content/markdown-text";
+import { ApprovalLinkContext } from "../tasks/task-card-links";
+import { useTaskApprovalFocus } from "../tasks/use-task-chat-opens";
 import { MentionDirectoryContext } from "../content/participant-hover-card";
 import { RunStatusLine } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
@@ -101,9 +105,11 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             approval.toolName === "app_connector_sign_in" ||
             approval.toolName === "app_chat_request_compaction" ||
             approval.toolName === "codex_auto_review_approval" ||
+            approval.toolName === "app_chat_ask_user" ||
             // A Claude Code permission the main session answered: the User
-            // sees what it decided for her member.
-            (approval.toolName === "app_tool_permission" && Boolean(approval.answeredBy))
+            // sees what it decided for her member. A question card of any
+            // CLI keeps its one line, whoever answered it.
+            (approval.toolName === "app_tool_permission" && (Boolean(approval.answeredBy) || chatUserQuestionSet(approval.request) !== undefined))
           )
       ),
     [props.conversation.metadata]
@@ -243,7 +249,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   const selectedThreadSummary = selectedThreadRoot ? threadSummaries.get(selectedThreadRoot.id) : undefined;
   const panel = rightPanel.panel;
   const sessionsPanelOpen = Boolean(sessions) && (
-    panel?.kind === "members" || panel?.kind === "accord" ||
+    panel?.kind === "members" || panel?.kind === "accord" || panel?.kind === "task" ||
     (panel?.kind === "member" && (participantsById.has(panel.participantId) || sessions?.isFormerMember(panel.participantId) === true))
   );
   const hasThread = Boolean(selectedThreadRoot) || sessionsPanelOpen;
@@ -303,6 +309,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     onLoadOlderMessages: props.onLoadOlderMessages,
     onLoadMessagePageForMessage: props.onLoadMessagePageForMessage
   });
+  useTaskApprovalFocus(props.conversation.id, viewport.focusApproval);
   viewportRootRef.current = viewport.viewRef;
 
   async function sendDraft(
@@ -349,11 +356,12 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     scope?: ChatAppToolApprovalScope,
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers
   ): Promise<void> {
     return approvalSubmission.runWithSubmittingId(
       approvalId,
-      () => props.onRespondToAppToolApproval(approvalId, approve, scope, draftOverride, codexDecisionId, planDecision)
+      () => props.onRespondToAppToolApproval(approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers)
     );
   }
 
@@ -485,7 +493,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
     <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
     <MentionDirectoryContext.Provider value={mentionDirectory}>
-    <MessageLinkContext.Provider value={viewport.focusChatMessage}>
+    <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={viewport.focusApproval}>
       <ArtifactsContext.Provider value={artifacts.context}>
       <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
       <AccordLinesContext.Provider value={accordLines}>
@@ -619,7 +627,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </AccordLinesContext.Provider>
       </ArtifactNoteProgressContext.Provider>
       </ArtifactsContext.Provider>
-    </MessageLinkContext.Provider>
+    </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
     </MentionDirectoryContext.Provider>
     </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>

@@ -3,6 +3,7 @@ import http from "node:http";
 import test from "node:test";
 import { APP_CONNECTOR_SIGN_IN_TOOL, APP_TOOL_PERMISSION_TOOL, AppMcpService } from "./appMcp";
 import { appMcpParts } from "./appMcp/test/appMcpParts";
+import { APP_TOOL_CALL_LIMIT_MS } from "./appMcp/toolCalls";
 
 const GRANT = {
   conversationId: "c1", participantId: "p1", roleConfigId: "r1", roleConfigVersion: 1, capabilities: ["permissions.request" as const]
@@ -134,4 +135,21 @@ test("a notifications/cancelled for a waiting call ends its wait, as the stream 
   } finally {
     await service.stop();
   }
+});
+
+test("Claude Code's permission prompt waits as long as a question card; every other app tool still ends at its old limit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const service = new AppMcpService();
+  const parts = appMcpParts(service) as unknown as { toolCalls: { callTool(actor: unknown, params: unknown): Promise<unknown> } };
+  service.setConnectorSignInHandler(() => new Promise(() => undefined));
+  service.setToolPermissionHandler(() => new Promise(() => undefined));
+  const actor = { ...GRANT, capabilities: ["permissions.request"] };
+  const signIn = parts.toolCalls.callTool(actor, { name: APP_CONNECTOR_SIGN_IN_TOOL, arguments: { connector: "x" } });
+  const prompt = parts.toolCalls.callTool(actor, { name: APP_TOOL_PERMISSION_TOOL, arguments: { tool_name: "AskUserQuestion", input: {} } });
+  let promptSettled = false;
+  void prompt.then(() => { promptSettled = true; }, () => { promptSettled = true; });
+  t.mock.timers.tick(APP_TOOL_CALL_LIMIT_MS);
+  await assert.rejects(signIn, /did not finish app_connector_sign_in within 35 minutes/);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(promptSettled, false, "the permission prompt is not cut: a question waits as long as the turn may run");
 });

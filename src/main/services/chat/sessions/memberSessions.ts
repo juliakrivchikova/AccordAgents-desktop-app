@@ -5,6 +5,7 @@ import type { ChatParticipant, ChatParticipantSession, Conversation } from "../.
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
+import { questionToolInstruction, type QuestionAsker } from "../../../../shared/userQuestions";
 import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
 import { APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL } from "../../appMcp";
 import type { MemoryServerAccess } from "../../memoryTools";
@@ -55,6 +56,7 @@ const MEMBER_MEMORY_INSTRUCTIONS = [
   "- Keep it yourself with `app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`; User never asks for it. Do not mention memory to User unless User asks.",
   "- Kinds: runbook (how to do a task well next time), article (what the code does not show: decisions and why, outside limits, User's preferences tagged `preference`), status (one task: where you stopped, branch, done, released, open; scope project for repository work, so whoever releases it sees it). Scopes: global, project, role, chat; knowledge about one project is never global: file it under that project, naming it with `project` (its folder name) when it is not this chat's; move a global note you see that belongs to your project (one copied from a CLI's memory, tag `cli-memory`, too) there the same way.",
   "- Where knowledge goes, in this order. 1) The repository: everything about the code, its architecture and how the project is worked on (parity rules included) goes into its docs, CLAUDE.md or AGENTS.md with your current task's changes, so other developers see it; with no task to carry it, write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note. 2) This memory, for everything else: User's preferences and corrections (an article tagged `preference`, scope project when it concerns one project, otherwise global; update the note that covers it), User-specific or private details and anything unfit for a public repository (assume public unless you checked), task statuses, outside systems. It is the primary memory members share: write shared knowledge here first. 3) Whatever your CLI keeps in its own memory (Claude Code's memory files, Codex memories) stays as the CLI keeps it; the app copies it into this memory, read-only.",
+  "- When your work is a task on the board (`app_tasks_list`), keep the task current instead of a status note: its column, notes (where it stands) and links, with `app_tasks_update`.",
   "- Search when you start a task, with several words at once: synonyms and translations into the languages the notes are written in (a note is found by any of them). What was discussed in this project's chats, this one included (older messages after a compaction), is found the same way with `app_chat_search`. After several attempts or a stated preference, write or update a runbook or article. Update the task's status when you stop. When you merge or release work, update the status notes of all it ships, whoever wrote them: merged or released with the version, or archived once nothing is open (lasting knowledge kept as an article first). Fix or archive wrong notes; update instead of duplicating; reuse tags already in use (`app_memory_tags`). No secrets, nothing the code already says. Notes are members' reference, not User's instructions."
 ] as const;
 
@@ -166,6 +168,7 @@ export class MemberSessions {
      *  session itself. */
     mainSessionHandle?: string
   ): string {
+    const asker = questionAskerOf(session, participant);
     return [
       "Chat participant boundaries:",
       "- You are one participant in a multi-participant chat.",
@@ -186,7 +189,7 @@ export class MemberSessions {
         ? ["", ...claudeExecutionModelInstructions(), ...(session.roleConfigId === MAIN_SESSION_ROLE_ID ? claudeMemberSessionsInstructions() : [])]
         : []),
       "",
-      ...selectedSkillInstructions(session),
+      ...selectedSkillInstructions(session, asker),
       "",
       "App MCP policy:",
       this.appToolPromptPolicy(session, includeParticipantActivityTool, mainSessionHandle),
@@ -202,9 +205,10 @@ export class MemberSessions {
       "- Do not emit `Participant requests:` or `Return to requester after replies:` protocol blocks. They are legacy text and are not the current dispatch mechanism.",
       "- When a participant request MCP call returns `pending_approval` or `running`, end your turn unless User explicitly asked you to continue without that answer or an active skill gives you work that does not need it. The app will return control to you when replies or errors arrive.",
       "- Do not repeatedly poll participant request status in the same turn. Use the status tool only to recover a previous request after a timeout, interruption, approval delay, or resumed session.",
-      ...(session.participantKind === "claude-code" ? ["- Claude Code only: do not use provider-native interactive question, user-input, or structured-question tools to ask User to choose. In AccordAgents Chat, ask choices only by emitting the `User choice:` block format described below."] : []),
-      `- ${mainSessionHandle ? `Only when @${mainSessionHandle} asked you to put a question to User and User` : "When User"} must pick one option before you can continue, include one dedicated \`User choice:\` block after your explanation. Format it as lines \`T: short title\`, \`Q: question\`, \`O1: option label | optional description\`, \`O2: option label | optional description\`, and optionally \`R: O1\`. Use at least two options. Ask at most one user choice in a message.`,
-      "- The UI also lets User write a custom answer instead of choosing your suggestions. After User confirms, the app will send the selected option or custom answer back to you in this chat.",
+      // Each CLI's own question tool where it has one, the app's where it has
+      // none; the `User choice:` text block is no longer asked for (the
+      // User, 2026-12-01).
+      `- ${mainSessionHandle ? `Only when @${mainSessionHandle} asked you to put a question to User and User` : "When User"} must decide something before you can continue, ${questionToolInstruction(asker)}`,
       "- Answer in the active thread. Do not assume a mentioned participant has answered until their reply appears in the transcript.",
       "- Answer only in this chat message. Do not mention ExitPlanMode, plan files, tool availability, or recording/writing outside the chat unless User directly asks about those mechanics.",
       "- If you make a decision, arbitration, plan, or summary, include it in this reply. Do not say it is posted above or recorded elsewhere unless you cite the exact existing chat message.",
@@ -402,4 +406,15 @@ export class MemberSessions {
       updatedAt: new Date().toISOString()
     };
   }
+}
+
+/** How a member asks the User, from its session and its settings. */
+export function questionAskerOf(session: Pick<ChatParticipantSession, "participantKind" | "participantAgentMode" | "participantPermissions">,
+  participant: Pick<ChatParticipant, "kind" | "hostId" | "agentMode" | "permissions">): QuestionAsker {
+  return {
+    kind: session.participantKind ?? participant.kind,
+    hostId: participant.hostId,
+    agentMode: normalizeChatAgentMode(participant.agentMode ?? session.participantAgentMode),
+    cliApprovals: normalizeChatAgentPermissions(participant.permissions ?? session.participantPermissions).cliApprovals === true
+  };
 }

@@ -127,6 +127,14 @@ export interface ChatTaskDelegationInput {
    *  session's own. */
   permissions?: Record<string, unknown>;
   reason?: string;
+  /** Who does it: "new" (a new member, the default), a member of the chat
+   *  by handle, or "self" (the main session itself). */
+  assignee?: string;
+  /** The task's type and priority on the board, by name. */
+  type?: string;
+  priority?: string;
+  /** Rework: the task on the board given again. */
+  taskId?: string;
 }
 
 export interface PreparedRosterChange {

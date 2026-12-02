@@ -7,6 +7,7 @@ import type {
   ChatAppToolApprovalRequest,
   ChatAppToolApprovalScope,
   ChatClaudePlanDecision,
+  ChatUserQuestionAnswers,
   ChatParticipant,
   ChatParticipantChangeRequest,
   ChatParticipantConfig,
@@ -34,6 +35,8 @@ import { ChatScriptApprovalCard } from "./chat-script-approval-card";
 import { chatClaudePlanApprovalRequest, chatConnectorSignInRequest, chatEnvironmentSaveRequest, chatParticipantRemovalRequest, chatScriptChangeRequest, chatToolPermissionAllowsChatScope } from "./chat-app-tool-data";
 import { ChatEnvironmentApprovalCard } from "./chat-environment-approval-card";
 import { ChatClaudePlanApprovalCard } from "./chat-claude-plan-approval-card";
+import { ChatUserQuestionCard } from "./chat-user-question-card";
+import { chatUserQuestionSet } from "../../../shared/userQuestions";
 import { ChatConnectorSignInCard } from "./chat-connector-sign-in-card";
 import { ChatCompactionApprovalCard } from "./chat-compaction-approval-card";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
@@ -42,14 +45,16 @@ import { acpApprovalCli } from "../../../shared/codexApproval";
 import { ChatAppToolMemberRemovalOperation, ChatAppToolMemberRemovalResult, memberRemovalOptions, memberRemovalQuestion } from "./chat-app-tool-member-removal";
 
 /** Scheduled-script proposals, Settings → Environment saves, connector sign-ins, compaction
- *  requests and Claude Code's plan approvals have their own cards; every other approval uses
- *  the generic one. */
+ *  requests, Claude Code's plan approvals and the CLIs' own questions have their own cards;
+ *  every other approval uses the generic one. */
 export function ChatAppToolApprovalCard(props: Parameters<typeof GenericChatAppToolApprovalCard>[0]): JSX.Element {
   const request = chatScriptChangeRequest(props.approval);
   const signIn = chatConnectorSignInRequest(props.approval);
   const compaction = chatSelfCompactionRequest(props.approval);
   const plan = chatClaudePlanApprovalRequest(props.approval);
   const environment = chatEnvironmentSaveRequest(props.approval);
+  const question = chatUserQuestionSet(props.approval.request);
+  if (question) return <ChatUserQuestionCard {...props} question={question} />;
   return request
     ? <ChatScriptApprovalCard {...props} request={request} />
     : environment
@@ -77,7 +82,8 @@ function GenericChatAppToolApprovalCard(props: {
     scope?: ChatAppToolApprovalScope,
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
 }): JSX.Element {
   const requester = props.participants.find((participant) => participant.id === props.approval.requesterParticipantId);

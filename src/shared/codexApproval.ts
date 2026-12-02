@@ -19,12 +19,16 @@ export function isCodexGuardianTimedOutApprovalMethod(
 export const GROK_PERMISSION_APPROVAL_METHOD = "grok/session/request_permission";
 export const GROK_PLAN_APPROVAL_METHOD = "grok/exit_plan_mode";
 export const ANTIGRAVITY_PERMISSION_APPROVAL_METHOD = "antigravity/session/request_permission";
+/** Codex's own question tool, request_user_input (its app-server method). */
+export const CODEX_USER_INPUT_METHOD = "item/tool/requestUserInput";
+/** Grok Build's own question tool, ask_user_question. */
+export const GROK_USER_QUESTION_METHOD = "grok/ask_user_question";
 
 /** The ACP CLI a card asked for (Grok Build's permission prompt or plan
  *  approval, Antigravity's permission prompt), by the name the User knows it
  *  by; none for Codex's own approvals. */
 export function acpApprovalCli(method: ChatCodexApprovalMethod | string | undefined): "Grok" | "Antigravity" | undefined {
-  if (method === GROK_PERMISSION_APPROVAL_METHOD || method === GROK_PLAN_APPROVAL_METHOD) return "Grok";
+  if (method === GROK_PERMISSION_APPROVAL_METHOD || method === GROK_PLAN_APPROVAL_METHOD || method === GROK_USER_QUESTION_METHOD) return "Grok";
   if (method === ANTIGRAVITY_PERMISSION_APPROVAL_METHOD) return "Antigravity";
   return undefined;
 }

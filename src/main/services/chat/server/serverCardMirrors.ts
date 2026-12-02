@@ -26,7 +26,7 @@ export class ServerCardMirrors {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "choiceExpiry" | "connectorSignIns" | "host" | "serverCards" | "serverLink" | "store" | "toolPermissions"
+      | "choiceExpiry" | "connectorSignIns" | "host" | "questionMessages" | "serverCards" | "serverLink" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "storage">
   ) {}
@@ -105,6 +105,8 @@ export class ServerCardMirrors {
         commit();
         void this.deps.debugLogs.write("chat.card.reconciled", { conversationId, ops: ops.map((op) => `${op.kind}:${"cardId" in op ? op.cardId : ""}`).slice(0, 20) });
       });
+      // Her answers its members' calls did not take before this device stopped go as messages.
+      this.chat.questionMessages.resendUndeliveredAnswers(conversation);
     }
     for (const card of mine) if (card.state === "answered") this.chat.serverCards.scheduleCardApply(card);
     const firstRead = !this.chat.serverCards.book.reconciled;
