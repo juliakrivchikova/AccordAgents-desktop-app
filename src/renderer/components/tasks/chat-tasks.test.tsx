@@ -242,10 +242,10 @@ test("a running task's step in the side panel: the window's own, else the server
 test("background tasks alone are their own state in the side panel, neutral, not Running; beside a turn they are counted on its step (the User, 2026-12-02)", () => {
   const inputs = (status: "running" | "background" | "idle", background: number): ChatTaskLiveInputs => ({
     archived: false, memberIds: new Set(["p-drew"]), statusById: new Map([["p-drew", status]]), waitingSince: new Map(), currentStep: () => "Building",
-    backgroundTasks: () => background
+    backgroundTasks: () => Array.from({ length: background }, (_, index) => ({ label: `job ${index + 1}` }))
   });
-  assert.deepEqual(chatTaskLiveState(inputs("background", 2), "p-drew", "task-a"), { state: "background", backgroundTasks: 2 });
-  assert.deepEqual(chatTaskLiveState(inputs("running", 1), "p-drew", "task-a"), { state: "running", step: "Building", backgroundTasks: 1 });
+  assert.deepEqual(chatTaskLiveState(inputs("background", 2), "p-drew", "task-a"), { state: "background", backgroundTasks: 2, backgroundLabels: ["job 1", "job 2"] });
+  assert.deepEqual(chatTaskLiveState(inputs("running", 1), "p-drew", "task-a"), { state: "running", step: "Building", backgroundTasks: 1, backgroundLabels: ["job 1"] });
   assert.deepEqual(chatTaskLiveState(inputs("idle", 0), "p-drew", "task-a"), { state: "idle" });
   const host = document.createElement("div");
   document.body.append(host);
@@ -260,4 +260,48 @@ test("background tasks alone are their own state in the side panel, neutral, not
   assert.equal(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent, "Background·2 tasks");
   domAct(() => root.unmount());
   host.remove();
+});
+
+test("background work that stopped without finishing: amber in the side panel, kept from the server until its member works on the task again, and the open task lists what it was", () => {
+  const stopped: TaskLive = { state: "background-stopped", backgroundLabels: ["npm run soak", "tail -f server.log"], since: "2026-12-02T11:00:00.000Z" };
+  const task = summary("Soak", { assignee: drew, column: "in-progress", labels: { column: "In progress", columnKind: "open", work: true }, live: stopped });
+  const read = (status: "running" | "idle", background: Array<{ label: string }> = []): TaskLive | undefined => {
+    const inputs: ChatTaskLiveInputs = {
+      archived: false, memberIds: new Set(["p-drew"]), statusById: new Map([["p-drew", status]]), waitingSince: new Map(), currentStep: () => "Reading",
+      backgroundTasks: () => background
+    };
+    let value: ReadonlyMap<string, TaskLive> | undefined;
+    const Probe = (): null => { value = useChatTaskLives([task], "chat-1", inputs); return null; };
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    domAct(() => root.render(<Probe />));
+    domAct(() => root.unmount());
+    return value?.get("Soak");
+  };
+  assert.deepEqual(read("idle"), stopped, "nobody on it: the server's");
+  assert.equal(read("running")?.state, "running", "its member works on it again");
+  assert.equal(read("idle", [{ label: "npm run soak" }])?.state, "background", "its background work runs again");
+  const realNow = Date.now;
+  Date.now = () => NOW;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    domAct(() => {
+      root.render(<TooltipProvider><ChatTasksSection tasks={[task]} board={board} closedTotal={0} lives={new Map([["Soak", stopped]])} onOpenTask={() => undefined} /></TooltipProvider>);
+    });
+    assert.equal(host.querySelector("[data-testid=chat-task-row] .chat-task-status")?.className, "chat-task-status is-stopped");
+    assert.match(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent ?? "", /^Background stopped·1h$/);
+    domAct(() => {
+      root.render(<TooltipProvider><TaskView task={{ ...task, notes: "", history: [] }} board={board} live={stopped} update={async () => undefined} /></TooltipProvider>);
+    });
+    const box = host.querySelector("[data-testid=task-background-stopped]");
+    assert.equal(box?.querySelector(".task-stoppedbox-title")?.textContent, "Background stopped · 1h");
+    assert.deepEqual([...box?.querySelectorAll("li") ?? []].map((item) => item.textContent), ["npm run soak", "tail -f server.log"]);
+    assert.equal(host.querySelector("[data-testid=task-assignee] .task-assignee-state")?.textContent, "· background stopped");
+  } finally {
+    Date.now = realNow;
+    domAct(() => root.unmount());
+    host.remove();
+  }
 });

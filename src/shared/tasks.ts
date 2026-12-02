@@ -107,8 +107,10 @@ export interface TaskPlanStep {
 
 /** How the assignee is doing, as the app sees it in the chat: its turn
  *  runs, it waits for the User's answer, only its CLI's background tasks run
- *  (no turn), nothing runs, it left the chat, the chat was archived. */
-export type TaskLiveState = "running" | "waiting" | "background" | "idle" | "removed" | "archived";
+ *  (no turn), its background work on the task stopped without finishing (its
+ *  process went away: a quit, a crash, a kill), nothing runs, it left the
+ *  chat, the chat was archived. */
+export type TaskLiveState = "running" | "waiting" | "background" | "background-stopped" | "idle" | "removed" | "archived";
 
 export interface TaskLive {
   state: TaskLiveState;
@@ -117,6 +119,9 @@ export interface TaskLive {
   /** Its CLI's background tasks running now, while running or in the
    *  background (Claude Code's "2 background tasks"). */
   backgroundTasks?: number;
+  /** What they are, as the CLI describes them: while they run, and once
+   *  they stopped (background-stopped). */
+  backgroundLabels?: string[];
   /** Members (handles, no @) its turn on the task ended waiting for: it asked
    *  them and goes on when they answer ("Waits for @nora"). */
   waitsFor?: string[];

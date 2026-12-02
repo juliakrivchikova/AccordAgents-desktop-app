@@ -89,8 +89,9 @@ export class MachineMessages {
           member: {
             conversationId: body.conversationId,
             participantId: body.participantId,
-            tasks: backgroundTasksFromWire(body.labels, body.startedAt),
-            ...(body.environmentPending === true ? { environmentPending: true } : {})
+            tasks: backgroundTasksFromWire(body.labels, body.startedAt, body.messageIds),
+            ...(body.environmentPending === true ? { environmentPending: true } : {}),
+            ...(body.lost === true && body.labels.length === 0 ? { lost: true } : {})
           }
         });
         return;
@@ -104,7 +105,7 @@ export class MachineMessages {
             .map((member) => ({
               conversationId: member.conversationId,
               participantId: member.participantId,
-              tasks: backgroundTasksFromWire(member.labels, member.startedAt),
+              tasks: backgroundTasksFromWire(member.labels, member.startedAt, member.messageIds),
               ...(member.environmentPending === true ? { environmentPending: true } : {})
             }))
         });

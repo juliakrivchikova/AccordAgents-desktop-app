@@ -263,7 +263,10 @@ export function checkedPlan(value: unknown): TaskPlanStep[] | undefined {
   return steps;
 }
 
-const LIVE_STATES: readonly TaskLiveState[] = ["running", "waiting", "background", "idle", "removed", "archived"];
+const LIVE_STATES: readonly TaskLiveState[] = ["running", "waiting", "background", "background-stopped", "idle", "removed", "archived"];
+/** Background tasks' labels kept, at most, and how long each. */
+const LIVE_BACKGROUND_LABELS_MAX = 10;
+const LIVE_BACKGROUND_LABEL_MAX_CHARS = 200;
 /** Members a task's assignee waits for, at most. */
 const LIVE_WAITS_FOR_MAX = 10;
 const HANDLE = /^[A-Za-z0-9_-]{1,32}$/;
@@ -275,11 +278,14 @@ export function checkedLive(value: unknown): TaskLive | undefined {
   const step = typeof live.step === "string" && live.step.trim() ? oneLine(live.step, TASK_LIVE_STEP_MAX_CHARS) : undefined;
   const background = typeof live.backgroundTasks === "number" && Number.isSafeInteger(live.backgroundTasks) && live.backgroundTasks > 0
     ? Math.min(live.backgroundTasks, 999) : undefined;
+  const labels = Array.isArray(live.backgroundLabels)
+    ? live.backgroundLabels.filter((label): label is string => typeof label === "string" && Boolean(label.trim()))
+      .slice(0, LIVE_BACKGROUND_LABELS_MAX).map((label) => oneLine(label, LIVE_BACKGROUND_LABEL_MAX_CHARS)) : [];
   const waitsFor = Array.isArray(live.waitsFor)
     ? [...new Set(live.waitsFor.filter((handle): handle is string => typeof handle === "string" && HANDLE.test(handle)))].slice(0, LIVE_WAITS_FOR_MAX) : [];
   return {
     state: live.state as TaskLiveState, ...(step ? { step } : {}), ...(background ? { backgroundTasks: background } : {}),
-    ...(waitsFor.length ? { waitsFor } : {}), since
+    ...(labels.length ? { backgroundLabels: labels } : {}), ...(waitsFor.length ? { waitsFor } : {}), since
   };
 }
 

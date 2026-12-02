@@ -19,6 +19,9 @@ export interface ChatTaskWork {
   /** Whom each member waits for on each of its tasks: its turn on the task's
    *  latest request ended waiting on requests it made (handles, no @). */
   waitsFor?: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
+  /** The tasks of a member's reply (the one whose turn started a background
+   *  task), by its id; none for a reply no request with a task asked for. */
+  replyTasks?: (messageId: string) => readonly string[];
 }
 
 type WorkMessage = Pick<ChatMessage, "id" | "role" | "status" | "participantId" | "metadata">;
@@ -135,7 +138,35 @@ export function chatTaskWork(conversation: Pick<Conversation, "metadata" | "mess
       note(approval.requesterParticipantId, approval.createdAt, requests.ofApproval(approval));
     }
   }
-  return { working, waiting, waitsFor: taskWaits(conversation.messages) };
+  let byId: Map<string, WorkMessage> | undefined;
+  const replyTasks = (messageId: string): readonly string[] => {
+    byId ??= new Map(conversation.messages.map((message) => [message.id, message] as const));
+    const reply = byId.get(messageId);
+    return reply ? requests.ofReply(reply) : [];
+  };
+  return { working, waiting, waitsFor: taskWaits(conversation.messages), replyTasks };
+}
+
+/** Labels kept of a member's background tasks on a task, and how long each. */
+const BACKGROUND_LABELS_MAX = 10;
+const BACKGROUND_LABEL_MAX_CHARS = 200;
+
+/** A member's background tasks that belong to one of its tasks: those its
+ *  turn on the task started, and those of a turn no task asked for (they
+ *  show on each of its tasks). */
+export function backgroundOnTask<T extends { messageId?: string }>(work: ChatTaskWork | undefined, tasks: readonly T[], taskId: string): T[] {
+  return tasks.filter((task) => {
+    if (!task.messageId || !work?.replyTasks) return true;
+    const owners = work.replyTasks(task.messageId);
+    return owners.length === 0 || owners.includes(taskId);
+  });
+}
+
+/** What a live state keeps of background tasks: how many, and their labels. */
+export function backgroundLive(tasks: ReadonlyArray<{ label: string }>): Pick<TaskLive, "backgroundTasks" | "backgroundLabels"> {
+  if (!tasks.length) return {};
+  const labels = tasks.slice(0, BACKGROUND_LABELS_MAX).map((task) => task.label.replace(/\s+/g, " ").trim().slice(0, BACKGROUND_LABEL_MAX_CHARS)).filter(Boolean);
+  return { backgroundTasks: tasks.length, ...(labels.length ? { backgroundLabels: labels } : {}) };
 }
 
 /** Whom each member waits for on each of its tasks, from the task's latest
@@ -226,8 +257,8 @@ export function taskLiveFor(
   /** The live step line its CLI shows now, while it runs. */
   step: string | undefined,
   now: string,
-  /** Its CLI's background tasks running now. */
-  backgroundTasks = 0
+  /** Its CLI's background tasks on this task running now (backgroundOnTask). */
+  backgroundTasks: ReadonlyArray<{ label: string }> = []
 ): TaskLive {
   const { participantId, taskId } = task;
   const since = (state: TaskLiveState, at = now): string => previous?.state === state ? previous.since : at;
@@ -238,16 +269,18 @@ export function taskLiveFor(
   if (waitingSince !== undefined) return { state: "waiting", since: since("waiting", waitingSince || now) };
   const status = buildChatParticipantStatusMap(conversation as Conversation).get(participantId);
   const turn = status === "running" || status === "compacting" || status === "pending";
-  const background = backgroundTasks > 0 ? { backgroundTasks } : {};
+  const background = backgroundLive(backgroundTasks);
   if (turn && !worksOnAnother(work, participantId, taskId)) return { state: "running", ...(step ? { step } : {}), ...background, since: since("running") };
   const waitsFor = waitsForOnTask(work, participantId, taskId);
   if (waitsFor.length) return { state: "idle", waitsFor: [...waitsFor], since: since("idle") };
-  if (!turn && backgroundTasks > 0) return { state: "background", backgroundTasks, since: since("background") };
+  // Its CLI's background tasks on this task, its turn (if any) on another.
+  if (backgroundTasks.length > 0) return { state: "background", ...background, since: since("background") };
   return { state: "idle", since: since("idle") };
 }
 
 /** Whether two live states read the same on a card. */
 export function sameTaskLive(left: TaskLive | undefined, right: TaskLive | undefined): boolean {
   return left?.state === right?.state && left?.step === right?.step && left?.since === right?.since &&
-    left?.backgroundTasks === right?.backgroundTasks && (left?.waitsFor ?? []).join(",") === (right?.waitsFor ?? []).join(",");
+    left?.backgroundTasks === right?.backgroundTasks && (left?.waitsFor ?? []).join(",") === (right?.waitsFor ?? []).join(",") &&
+    (left?.backgroundLabels ?? []).join("\n") === (right?.backgroundLabels ?? []).join("\n");
 }

@@ -51,7 +51,7 @@ export function useChatPanelTasks(input: {
     waitingSince: input.waitingSince,
     currentStep: input.currentStep,
     work,
-    backgroundTasks: (participantId) => input.backgroundTasks?.get(participantId)?.length ?? 0
+    backgroundTasks: (participantId) => input.backgroundTasks?.get(participantId) ?? []
   });
   const value = list.value;
   const closedTotal = value

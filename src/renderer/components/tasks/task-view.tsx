@@ -71,6 +71,15 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
           {props.cards}
         </section>
       )}
+      {/* Its background work stopped without finishing: what it was, as its CLI described it. */}
+      {status.tone === "stopped" && (
+        <section className="task-stoppedbox" data-testid="task-background-stopped">
+          <p className="task-stoppedbox-title">Background stopped{status.detail && <span className="task-waitbox-age"> · {status.detail}</span>}</p>
+          {props.live?.backgroundLabels?.length ? (
+            <ul className="task-stoppedbox-list">{props.live.backgroundLabels.map((label, index) => <li key={index}>{label}</li>)}</ul>
+          ) : <p className="task-muted">Its background tasks ended with its process before they finished.</p>}
+        </section>
+      )}
       {!notStarted && assignee}
       {task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
       {/* A task not started yet: its notes say what it is, under no heading (mockup v5, 06). */}
@@ -101,7 +110,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
 function assigneeState(tone: string, live: string | undefined): string | undefined {
   if (live === "removed") return "removed from the chat";
   if (live === "archived") return "chat archived";
-  return tone === "run" ? "working" : tone === "background" ? "background tasks" : undefined;
+  return tone === "run" ? "working" : tone === "background" ? "background tasks" : tone === "stopped" ? "background stopped" : undefined;
 }
 
 /** The assignee: a picker of the chat's members when the chat is open,

@@ -177,7 +177,9 @@ export interface CliAgentWarmOptions {
  *  `environmentPending` its process still runs with the environment variables
  *  it started with, while members get other values now: it is replaced (and
  *  resumes the same session) once these tasks have finished. */
-export type CliAgentBackgroundTasksCallback = (tasks: CliAgentBackgroundTask[], environmentPending?: boolean) => void;
+/** `lost`: the list is empty because the CLI process went away with tasks
+ *  still running (not because the CLI said they ended). */
+export type CliAgentBackgroundTasksCallback = (tasks: CliAgentBackgroundTask[], environmentPending?: boolean, lost?: boolean) => void;
 
 /** A background task the CLI reports as live, with the reply that started it. */
 export interface CliAgentBackgroundTask {

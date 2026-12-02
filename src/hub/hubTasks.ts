@@ -331,7 +331,9 @@ export class HubTasks {
     const columnMoved = row.columnId !== found.columnId;
     await this.run(`${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
       conversation_id = ${nullable(row.conversationId)},
-      column_id = ${quote(row.columnId)}${columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}, column_note = null` : ""},
+      column_id = ${quote(row.columnId)}${columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}, column_note = null` : ""},${
+  // "Background stopped" lasts until the task moves (TaskSync keeps it till then).
+  columnMoved ? ` live_json = case when json_extract(live_json, '$.state') = 'background-stopped' then null else live_json end,` : ""}
       fields_json = ${quote(row.fieldsJson)}, assignee_id = ${nullable(row.assigneeId)}, assignee_handle = ${nullable(row.assigneeHandle)},
       links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},

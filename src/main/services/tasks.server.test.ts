@@ -377,6 +377,14 @@ test("a stopped, failed or cut-off turn on a task in the work column moves it: O
   ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: stopped, column: "In progress" }));
   const taken = await read(stopped);
   assert.deepEqual([taken.column, taken.columnNote, taken.movedBy], ["in-progress", undefined, "@taylor"]);
+
+  // Background work that stopped without finishing stays on the task until
+  // it moves (TaskSync keeps it; the server clears it with the move).
+  const stoppedLive = { state: "background-stopped" as const, backgroundLabels: ["npm run soak"], since: "2026-12-02T09:10:00.000Z" };
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: reviewed, live: stoppedLive }] }));
+  assert.deepEqual((await read(reviewed)).live, stoppedLive);
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: reviewed, column: "In progress" }));
+  assert.equal((await read(reviewed)).live, undefined, "moved: over");
 });
 
 test("which request ends move a task, and why its card says so", () => {

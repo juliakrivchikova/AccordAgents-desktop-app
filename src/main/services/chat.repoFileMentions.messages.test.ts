@@ -167,8 +167,10 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
     // 15,619): every member's access says how to save a token into Settings →
     // Environment without printing it (2026-12-01); 15,750 (measured 15,657):
     // a member keeps its task on the board current, and chat search covers
-    // this chat too (1.11.18-beta.2).
-    assert.ok(parts.sections.staticEnvelope < 15750, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
+    // this chat too (1.11.18-beta.2); 15,850 (measured 15,802): an assignee
+    // moves its own task, In progress only while it works on it (the User,
+    // 2026-12-02).
+    assert.ok(parts.sections.staticEnvelope < 15850, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
   }
   assert.match(fullRepoRead.prompt, /Repository: \/repo \(repoRead allowed\)/);
   assert.match(fullNoRepoRead.prompt, /Repository: \/repo \(repoRead blocked\)/);

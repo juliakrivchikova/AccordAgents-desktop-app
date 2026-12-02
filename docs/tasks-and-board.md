@@ -112,8 +112,24 @@ machines and members reach them through it; nothing keeps a copy.
   @handle" when its turn on the task ended waiting on members it asked
   (`ChatTaskWork.waitsFor`, from `sessionsTaskWaitsOn`); the app's reason
   when the app moved it; On hold (column id `on-hold`) "Paused 6d"; the
-  others "Since …". Nothing is amber: a task left In progress with nobody at
-  it says "Since …", and the reminders above go out.
+  others "Since …". A task left In progress with nobody at it says
+  "Since …", and the reminders above go out.
+- **Background stopped** (the User, 2026-12-02: lost background work is
+  shown, nothing is woken): a task whose live state had background work
+  (`backgroundLabels`, as the CLI described them) while its member now has
+  none and no turn on it, and whose CLI did not say the work ended, reads
+  amber "Background stopped · 5m", sorted with the waits; the open task
+  lists what stopped. Its CLI's process going away with tasks live (a kill,
+  a crash, a quit; Claude Code's warm process `close`/`error`) marks the
+  empty list `lost`, as a machine's full list does for work it no longer
+  has; a normal end clears the state first. After a start the server's
+  stored state is the only record (nothing new is stored, the work itself
+  lives in memory only): TaskSync reads such a chat once and judges it for
+  members of this computer at once, for a machine's members once that
+  machine sent its list. It stays until the member works on the task again
+  or the task moves (the server clears it with the move). Background work
+  belongs to the task whose turn started it (`messageId` of its reply), or
+  to every open task of its member when no task's turn did.
 - **The board looks as mockup v5** (`design/tasks-board/v5`, 03 to 07): seven
   214 px columns on one screen (narrowed to 150 px before it scrolls; a task
   open in the drawer keeps their width), chips of 18 px (the type outlined,

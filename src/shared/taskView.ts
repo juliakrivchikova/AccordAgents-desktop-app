@@ -5,11 +5,12 @@ import { TASK_ON_HOLD_COLUMN_ID, type TaskBoard, type TaskField, type TaskFieldV
  * How a task reads in a list (the chat's side panel, the board's cards):
  * its status in words and the colour they take (mockups v5, the User's
  * concept 2026-12-01 and 2026-12-02): purple only while its agent's turn
- * works on it now, yellow while it waits for her answer, the neutral
- * "background" while only its CLI's background tasks run, the rest grey.
- * The column says where the work stands; nothing here contradicts it.
+ * works on it now, yellow while it waits for her answer, amber when its
+ * background work stopped without finishing, the neutral "background" while
+ * only its CLI's background tasks run, the rest grey. The column says where
+ * the work stands; nothing here contradicts it.
  */
-export type TaskStatusTone = "run" | "wait" | "background" | "quiet";
+export type TaskStatusTone = "run" | "wait" | "stopped" | "background" | "quiet";
 
 export interface TaskStatusView {
   tone: TaskStatusTone;
@@ -126,6 +127,11 @@ export function taskStatus(
   if (task.assignee && live?.state === "archived") return { tone: "quiet", label: "Chat archived" };
   if (task.assignee && live?.state === "removed") return { tone: "quiet", label: "Assignee removed" };
   if (task.assignee && live?.state === "waiting") return { tone: "wait", label: "Waits for your answer", ...withDetail(elapsed(live.since, nowMs)) };
+  // Its background work went away without finishing (a quit, a crash, a
+  // kill): she sees it, nothing is woken (the User, 2026-12-02).
+  if (task.assignee && live?.state === "background-stopped" && task.column !== TASK_ON_HOLD_COLUMN_ID) {
+    return { tone: "stopped", label: "Background stopped", ...withDetail(elapsed(live.since, nowMs)) };
+  }
   if (task.assignee && live?.state === "running") {
     // Its turn and, beside it, its CLI's background tasks ("Running · step ·
     // 2 background tasks").
@@ -167,7 +173,8 @@ function withDetail(detail: string | undefined): { detail?: string } {
   return text ? { detail: text } : {};
 }
 
-const TONE_ORDER: Record<TaskStatusTone, number> = { wait: 0, run: 1, background: 2, quiet: 3 };
+/** What needs her first: a wait for her answer, background work that stopped. */
+const TONE_ORDER: Record<TaskStatusTone, number> = { wait: 0, stopped: 0, run: 1, background: 2, quiet: 3 };
 
 /** A chat's tasks as its side panel lists them: the open ones (waiting for
  *  her first, then those at work, then by the board's column order, the

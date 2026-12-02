@@ -26,6 +26,12 @@ test("a task's status: purple only while its agent's turn works, yellow while it
   assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "On hold", columnKind: "open" } }), live("background", { backgroundTasks: 1 }), NOW, "board"),
     { tone: "quiet", label: "Paused 1d" });
   assert.deepEqual(taskStatus(task(), live("waiting"), NOW, "panel"), { tone: "wait", label: "Waits for your answer", detail: "2h" });
+  // Its background work stopped without finishing: amber, since when; not On hold.
+  assert.deepEqual(taskStatus(task({ column: "in-progress" }), live("background-stopped", { backgroundLabels: ["npm run soak"] }), NOW, "board"),
+    { tone: "stopped", label: "Background stopped", detail: "2h" });
+  assert.deepEqual(taskStatus(task({ column: "in-progress" }), live("background-stopped"), NOW, "panel"), { tone: "stopped", label: "Background stopped", detail: "2h" });
+  assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "On hold", columnKind: "open" } }), live("background-stopped"), NOW, "board"),
+    { tone: "quiet", label: "Paused 1d" });
   // Its turn ended waiting on members it asked: whom (it moves the task to Blocked).
   const blocked = { column: "Blocked", columnKind: "blocked" as const };
   assert.deepEqual(taskStatus(task({ labels: blocked }), live("idle", { waitsFor: ["drew", "main"] }), NOW, "board"), { tone: "quiet", label: "Waits for @drew, @main" });
@@ -70,13 +76,15 @@ test("a chat's tasks: waiting first, then at work, then by the board's columns, 
   const board = defaultTaskBoard("");
   const row = (id: string, column: string, kind: "open" | "blocked" | "done", updatedAt: string, columnAt = updatedAt) =>
     ({ id, column, updatedAt, columnAt, labels: { column, columnKind: kind } });
-  const tones: Record<string, "run" | "wait" | "background" | "quiet"> = { a: "quiet", b: "run", c: "wait", d: "background", e: "quiet", f: "quiet" };
+  const tones: Record<string, "run" | "wait" | "stopped" | "background" | "quiet"> = { a: "quiet", b: "run", c: "wait", d: "background", e: "quiet", f: "quiet", g: "stopped" };
   const { open, closed } = chatTaskGroups([
     row("a", "waiting-to-deploy", "open", at(1)), row("b", "in-review", "open", at(5)), row("c", "blocked", "blocked", at(9)),
-    row("d", "in-progress", "open", at(3)), row("e", "done", "done", at(4), at(4)), row("f", "done", "done", at(8), at(2))
+    row("d", "in-progress", "open", at(3)), row("e", "done", "done", at(4), at(4)), row("f", "done", "done", at(8), at(2)),
+    row("g", "waiting-to-deploy", "open", at(6))
   ], board, (item) => tones[item.id]);
-  // Background work alone comes after work going on, before the rest.
-  assert.deepEqual(open.map((item) => item.id), ["c", "b", "d", "a"]);
+  // Background work that stopped needs her with the waits; background work
+  // alone comes after work going on, before the rest.
+  assert.deepEqual(open.map((item) => item.id), ["c", "g", "b", "d", "a"]);
   assert.deepEqual(closed.map((item) => item.id), ["f", "e"]);
 });
 

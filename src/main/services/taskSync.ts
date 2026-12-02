@@ -1,7 +1,8 @@
 import { activeRunSummaryForConversation } from "../../shared/chatActiveRuns";
-import { chatTaskWork, sameTaskLive, taskLiveFor } from "../../shared/taskLive";
+import { chatParticipantHome } from "../../shared/chatParticipantHome";
+import { backgroundOnTask, chatTaskWork, sameTaskLive, taskLiveFor } from "../../shared/taskLive";
 import type { TaskLive, TaskPlanStep, TaskSummary, TaskSyncEntry } from "../../shared/tasks";
-import type { ChatBackgroundTask, Conversation, ReviewProgress } from "../../shared/types";
+import type { ChatBackgroundTask, ChatBackgroundTasksEvent, ChatParticipant, Conversation, ReviewProgress } from "../../shared/types";
 import type { TaskServerAccess } from "./taskTools";
 
 /** How far back a chat is looked at for a task given in it but not read here yet. */
@@ -14,6 +15,8 @@ interface OpenTask {
   taskId: string;
   conversationId?: string;
   assigneeId: string;
+  /** Its column as the server last said it (a move clears "Background stopped"). */
+  column?: string;
   live?: TaskLive;
   plan?: string;
   /** Its assignee's plans count from this one on: a plan it made before
@@ -28,6 +31,15 @@ function busy(live: TaskLive | undefined): boolean {
 }
 
 type SyncedChat = Pick<Conversation, "id" | "metadata" | "messages">;
+
+/** A live state that had background work on its task. */
+function hadBackground(live: TaskLive | undefined): live is TaskLive {
+  return live?.state === "background" || (live?.state === "running" && Boolean(live.backgroundTasks));
+}
+
+function memberKey(conversationId: string, participantId: string): string {
+  return `${conversationId}\u0000${participantId}`;
+}
 
 /**
  * The computer keeps its chats' tasks current on the User's server: each
@@ -51,6 +63,16 @@ export class TaskSync {
   /** The chats read last, while they are read (noteBackground reads one
    *  again when its members' background work changes). */
   private readonly chats = new Map<string, SyncedChat>();
+  /** How each member's background work last ended, by chat and member: its
+   *  CLI said it ended, or its process went away with it running. Kept only
+   *  in memory, as the work itself is. */
+  private readonly backgroundEnds = new Map<string, "finished" | "lost">();
+  /** Machines whose members' background work this computer knows (they sent
+   *  their complete list since it started). */
+  private readonly reportedMachines = new Set<string>();
+  /** Chats read once from storage for a background state the server keeps
+   *  (after a start, before anything in them changed). */
+  private readonly checkedChats = new Set<string>();
   /** Tasks whose server live state was the last assignee's. */
   private readonly cleared = new Set<string>();
   private loading?: Promise<void>;
@@ -65,6 +87,9 @@ export class TaskSync {
     onSynced?: () => void;
     /** A chat's members' live background tasks, by member id. */
     backgroundTasks?: (conversationId: string) => Readonly<Record<string, readonly ChatBackgroundTask[]>>;
+    /** A chat as stored, for one whose tasks the server says had background
+     *  work before anything in it changed here. */
+    readChat?: (conversationId: string) => Promise<SyncedChat | undefined>;
     debounceMs?: number;
     now?: () => Date;
   }) {}
@@ -96,6 +121,10 @@ export class TaskSync {
       seen.add(task.id);
       const known = this.open.get(task.id);
       const same = known?.assigneeId === task.assignee.participantId ? known : undefined;
+      // Moved to another column: a "Background stopped" it had is over (the
+      // server cleared it with the move; one waiting here goes too).
+      const moved = Boolean(same?.column && same.column !== task.column);
+      if (moved && this.lives.get(task.id)?.state === "background-stopped") this.lives.delete(task.id);
       // Given to another member: the last one's state is not its, here or
       // on the server (cleared until its chat says the new one's).
       if (known && !same) {
@@ -104,9 +133,10 @@ export class TaskSync {
       }
       this.open.set(task.id, {
         taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}), assigneeId: task.assignee.participantId,
+        column: task.column,
         // What the server has (a newer one waiting here stays in lives and
         // goes with the next send), unless it was the last assignee's.
-        live: (known && !same) || this.cleared.has(task.id) ? undefined : task.live ?? same?.live,
+        live: (known && !same) || this.cleared.has(task.id) ? undefined : moved ? task.live : task.live ?? same?.live,
         plan: same?.plan,
         planFrom: same ? same.planFrom : this.loaded ? this.planSeq : 0
       });
@@ -121,6 +151,23 @@ export class TaskSync {
     }
     // A task just given may have a plan waiting for it already.
     this.schedule();
+    this.checkStoredBackground();
+  }
+
+  /** Tasks whose stored live state had background work, in chats nothing
+   *  changed in since this computer started: their chat is read once, so work
+   *  that died with a quit shows as stopped without waiting for the chat. */
+  private checkStoredBackground(): void {
+    const read = this.options.readChat;
+    if (!read) return;
+    for (const task of this.open.values()) {
+      const id = task.conversationId;
+      if (!id || this.chats.has(id) || this.checkedChats.has(id) || !hadBackground(this.lives.get(task.taskId) ?? task.live)) continue;
+      this.checkedChats.add(id);
+      void read(id).then((conversation) => {
+        if (conversation && !this.chats.has(id)) this.noteChat(conversation);
+      }).catch(() => undefined);
+    }
   }
 
   /** A member's live progress (its plan when it changed, its step line). */
@@ -151,10 +198,21 @@ export class TaskSync {
     if (changed) this.schedule();
   }
 
-  /** A chat's members' background work changed: its tasks read it again. */
-  noteBackground(conversationId: string): void {
-    const conversation = this.chats.get(conversationId);
+  /** A member's background work changed: how it ended, when it did, and
+   *  its chat's tasks read again. */
+  noteBackground(event: Pick<ChatBackgroundTasksEvent, "conversationId" | "participantId" | "tasks" | "lost">): void {
+    const key = memberKey(event.conversationId, event.participantId);
+    if (event.tasks.length) this.backgroundEnds.delete(key);
+    else this.backgroundEnds.set(key, event.lost ? "lost" : "finished");
+    const conversation = this.chats.get(event.conversationId);
     if (conversation) this.noteChat(conversation);
+  }
+
+  /** A machine sent its members' complete background work: what is not in
+   *  it is not running. */
+  noteMachineReported(machineId: string): void {
+    this.reportedMachines.add(machineId);
+    for (const conversation of [...this.chats.values()]) this.noteChat(conversation);
   }
 
   /** A chat as this computer has it now: its tasks' assignees' live state. */
@@ -177,13 +235,41 @@ export class TaskSync {
     for (const task of this.open.values()) {
       if (task.conversationId !== conversation.id) continue;
       const before = this.lives.get(task.taskId) ?? task.live;
-      const live = taskLiveFor(conversation, work, { taskId: task.taskId, participantId: task.assigneeId }, before, this.steps.get(task.assigneeId), now,
-        background[task.assigneeId]?.length ?? 0);
+      const onTask = backgroundOnTask(work, background[task.assigneeId] ?? [], task.taskId);
+      const computed = taskLiveFor(conversation, work, { taskId: task.taskId, participantId: task.assigneeId }, before, this.steps.get(task.assigneeId), now, onTask);
+      const live = this.stoppedOr(conversation, task.assigneeId, before, computed, now);
       if (sameTaskLive(before, live)) continue;
       this.lives.set(task.taskId, live);
       changed = true;
     }
     if (changed) this.schedule();
+  }
+
+  /**
+   * Background work on a task that went away without its CLI saying it
+   * ended (the User, 2026-12-02: lost work is shown, nothing wakes anyone):
+   * "Background stopped", with what it was, kept until its member works on
+   * the task again or the task moves. A normal end (the CLI's own report
+   * cleared it before its process went away) is not; work not heard of yet
+   * (a machine that has not sent its list) keeps what the server has.
+   */
+  private stoppedOr(conversation: SyncedChat, participantId: string, before: TaskLive | undefined, live: TaskLive, now: string): TaskLive {
+    if (live.state !== "idle" || live.waitsFor?.length) return live;
+    if (before?.state === "background-stopped") return before;
+    if (!hadBackground(before)) return live;
+    const end = this.backgroundEnds.get(memberKey(conversation.id, participantId));
+    if (end === "finished") return live;
+    if (end !== "lost" && !this.backgroundKnown(conversation, participantId)) return before;
+    return { state: "background-stopped", ...(before.backgroundLabels?.length ? { backgroundLabels: [...before.backgroundLabels] } : {}), since: now };
+  }
+
+  /** Whether this computer knows a member's background work: it runs here,
+   *  or its machine sent its complete list since this computer started. */
+  private backgroundKnown(conversation: SyncedChat, participantId: string): boolean {
+    const member = ((conversation.metadata.participants ?? []) as ChatParticipant[]).find((participant) => participant.id === participantId);
+    if (!member) return true;
+    const home = chatParticipantHome(member);
+    return home.kind !== "machine" || this.reportedMachines.has(home.machineId);
   }
 
   private backgroundOf(conversationId: string): Readonly<Record<string, readonly ChatBackgroundTask[]>> {
