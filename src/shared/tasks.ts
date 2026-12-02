@@ -87,6 +87,9 @@ export interface TaskBoard {
   version: number;
   updatedAt?: string;
   updatedBy?: string;
+  /** How many tasks have each type, by type id (types no task has are left
+   *  out). Given by a board read that asks for it, for removing a type. */
+  typeUse?: Record<string, number>;
 }
 
 export interface TaskLink {
@@ -265,6 +268,10 @@ export interface TaskBoardChange {
   types?: Array<Partial<TaskType> & { name: string }>;
   priorities?: Array<Partial<TaskPriority> & { name: string }>;
   fields?: Array<Partial<TaskField> & { name: string; kind: TaskFieldKind }>;
+  /** For each removed type that tasks have, the type they move to, by id or
+   *  name: every task keeps a type (the User, 2026-12-02), so removing a type
+   *  tasks have without one is refused. */
+  typeReplacements?: Record<string, string>;
 }
 
 /** Plan and live state the computer sees in its chats, last write wins. */
@@ -329,7 +336,7 @@ export type HubTasksRequest =
   | ({ action: "read"; taskId: string } & TaskMemberRef)
   | ({ action: "create" } & TaskMemberRef & TaskCreateRequest)
   | ({ action: "update" } & TaskMemberRef & TaskUpdateRequest)
-  | ({ action: "board"; project?: string } & TaskMemberRef)
+  | ({ action: "board"; project?: string; /** With typeUse (removing a type). */ typeUse?: boolean } & TaskMemberRef)
   | ({ action: "board-update"; requestId: string; project?: string; baseVersion: number } & TaskMemberRef & TaskBoardChange)
   // The owner only.
   | { action: "projects" }

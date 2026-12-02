@@ -14,7 +14,7 @@ import { quote } from "./memoryRows";
 import {
   TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
   changedBoard, checkedFieldValues, checkedLinks, checkedLive, checkedPlan, isError, oneLine, parseBoard, recordOfTask, rowFields,
-  rowHistory, rowLinks, summaryOfTask, taskSearchText, withHistory, type TaskRow
+  rowHistory, rowLinks, summaryOfTask, taskSearchText, typeMoves, withHistory, type TaskRow
 } from "./taskRows";
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -113,7 +113,9 @@ export class HubTasks {
         if (request.action === "read") return this.read(actor, request.taskId);
         if (request.action === "board") {
           const project = projectOf(actor, request.project);
-          return typeof project === "string" ? { ok: true, value: await this.board(project) } : { ok: false, error: project };
+          if (typeof project !== "string") return { ok: false, error: project };
+          const board = await this.board(project);
+          return { ok: true, value: request.typeUse === true ? { ...board, typeUse: Object.fromEntries(await this.typeUse(project)) } : board };
         }
         if (request.action === "create") return this.serialize(() => this.create(actor, request));
         if (request.action === "update") return this.serialize(() => this.update(actor, request));
@@ -151,6 +153,14 @@ export class HubTasks {
       updated_at as updatedAt, updated_by as updatedBy from hub_task_boards where project = ${quote(project)};`);
     const fallback = defaultTaskBoard(project);
     return rows[0] ? parseBoard(project, rows[0].boardJson, rows[0].version, rows[0].updatedAt, rows[0].updatedBy, fallback) : fallback;
+  }
+
+  /** How many of the project's tasks have each type (of these only, if named). */
+  private async typeUse(project: string, types?: readonly string[]): Promise<Map<string, number>> {
+    const only = types ? ` and type in (${types.map(quote).join(", ")})` : " and type is not null";
+    const rows = await this.query<{ type: string; total: number }>(`select type, count(*) as total from hub_tasks
+      where project = ${quote(project)}${only} group by type;`);
+    return new Map(rows.map((row) => [row.type, Number(row.total)]));
   }
 
   private async boards(projects: Iterable<string>): Promise<Map<string, TaskBoard>> {
@@ -530,8 +540,19 @@ export class HubTasks {
     }
     const next = changedBoard(board, request);
     if (isError(next)) return invalid(next.error);
+    // Tasks of a removed type move to the type named for them (typeMoves).
+    const removedTypes = board.types.filter((type) => !next.types.some((kept) => kept.id === type.id));
+    const use = removedTypes.length ? await this.typeUse(project, removedTypes.map((type) => type.id)) : new Map<string, number>();
+    const moves = typeMoves(board.types, next.types, request.typeReplacements, use);
+    if (isError(moves)) return invalid(moves.error);
     const at = this.now().toISOString();
-    const statements: string[] = [];
+    // One write per task, however many of its column, type and priority go.
+    const touched = new Map<string, { history: TaskHistoryEntry[]; sets: string[]; noted: boolean }>();
+    const touch = (row: { id: string; historyJson: string }) => {
+      const found = touched.get(row.id) ?? { history: rowHistory(row), sets: [], noted: false };
+      touched.set(row.id, found);
+      return found;
+    };
     // Tasks of a removed column go to the first column of the same kind (or the first open one).
     const kept = new Set(next.columns.map((column) => column.id));
     for (const removed of board.columns.filter((column) => !kept.has(column.id))) {
@@ -539,21 +560,37 @@ export class HubTasks {
       const rows = await this.query<{ id: string; historyJson: string }>(`select id, history_json as historyJson from hub_tasks
         where project = ${quote(project)} and column_id = ${quote(removed.id)};`);
       for (const row of rows) {
-        const history = withHistory(rowHistory(row), [{ at, by: actor.by, text: `Moved to ${target.name} (column ${removed.name} removed)` }]);
-        statements.push(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(target.id)}, column_at = ${quote(at)}, history_json = ${quote(JSON.stringify(history))},
-          version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(actor.by)}, change_seq = ${TASK_SEQ_SQL} where id = ${quote(row.id)};`);
+        const task = touch(row);
+        task.history.push({ at, by: actor.by, text: `Moved to ${target.name} (column ${removed.name} removed)` });
+        task.sets.push(`column_id = ${quote(target.id)}, column_at = ${quote(at)}`);
+        task.noted = true;
       }
     }
-    // A type or priority removed from the board is cleared on its tasks.
-    for (const what of ["type", "priority"] as const) {
-      const keptIds = new Set((what === "type" ? next.types : next.priorities).map((entry) => entry.id));
-      const removed = (what === "type" ? board.types : board.priorities).filter((entry) => !keptIds.has(entry.id)).map((entry) => entry.id);
-      if (!removed.length) continue;
-      const rows = await this.query<{ id: string }>(`select id from hub_tasks where project = ${quote(project)} and ${what} in (${removed.map(quote).join(", ")});`);
+    for (const removed of removedTypes) {
+      const target = moves.get(removed.id);
+      if (!target || !use.get(removed.id)) continue;
+      const rows = await this.query<{ id: string; historyJson: string }>(`select id, history_json as historyJson from hub_tasks
+        where project = ${quote(project)} and type = ${quote(removed.id)};`);
       for (const row of rows) {
-        statements.push(`${TASK_BUMP_SQL} update hub_tasks set ${what} = null, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(actor.by)},
-          change_seq = ${TASK_SEQ_SQL} where id = ${quote(row.id)};`);
+        const task = touch(row);
+        task.history.push({ at, by: actor.by, text: `Type: ${target.name} (type ${removed.name} removed)` });
+        task.sets.push(`type = ${quote(target.id)}`);
+        task.noted = true;
       }
+    }
+    // A priority removed from the board is cleared on its tasks.
+    const keptPriorities = new Set(next.priorities.map((entry) => entry.id));
+    const removedPriorities = board.priorities.filter((entry) => !keptPriorities.has(entry.id)).map((entry) => entry.id);
+    if (removedPriorities.length) {
+      const rows = await this.query<{ id: string; historyJson: string }>(`select id, history_json as historyJson from hub_tasks
+        where project = ${quote(project)} and priority in (${removedPriorities.map(quote).join(", ")});`);
+      for (const row of rows) touch(row).sets.push("priority = null");
+    }
+    const statements: string[] = [];
+    for (const [id, task] of touched) {
+      const history = task.noted ? `history_json = ${quote(JSON.stringify(withHistory([], task.history)))}, ` : "";
+      statements.push(`${TASK_BUMP_SQL} update hub_tasks set ${task.sets.join(", ")}, ${history}version = version + 1, updated_at = ${quote(at)},
+        updated_by = ${quote(actor.by)}, change_seq = ${TASK_SEQ_SQL} where id = ${quote(id)};`);
     }
     const json = JSON.stringify(next);
     statements.push(`${TASK_BUMP_SQL} insert into hub_task_boards(project, board_json, version, updated_at, updated_by, change_seq, last_request) values (
@@ -705,7 +742,7 @@ function requestKey(actor: Actor, requestId: string): string {
 function requestHash(request: object): string {
   const fields = request as Record<string, unknown>;
   const asked = ["action", "taskId", "baseVersion", "title", "notes", "type", "priority", "column", "fields", "links", "addLinks", "assignee",
-    "project", "chat", "historyNote", "columns", "types", "priorities", "startOpen", "id"]
+    "project", "chat", "historyNote", "columns", "types", "priorities", "typeReplacements", "startOpen", "id"]
     .map((field) => [field, fields[field] ?? null]);
   asked.push(["boardFields", fields.action === "board-update" ? fields.fields ?? null : null]);
   return createHash("sha256").update(JSON.stringify(asked)).digest("hex").slice(0, 32);

@@ -386,6 +386,38 @@ export function changedBoard(board: TaskBoard, change: TaskBoardChange): Checked
   return { columns, types, priorities, fields };
 }
 
+/** Where the tasks of each removed type go, by the removed type's id. Every
+ *  task keeps a type (the User, 2026-12-02): a removed type that tasks have
+ *  needs a type of the changed board for them, named in typeReplacements;
+ *  without one the change is refused, saying how many tasks have it. */
+export function typeMoves(before: readonly TaskType[], after: readonly TaskType[], asked: unknown, use: ReadonlyMap<string, number>): Checked<Map<string, TaskType>> {
+  const example = `e.g. {"${before[0]?.name ?? "Bug"}": "${after[0]?.name ?? "Feature"}"}`;
+  if (asked !== undefined && (asked === null || typeof asked !== "object" || Array.isArray(asked))) {
+    return { error: `typeReplacements maps each removed type to the type its tasks move to, ${example}.` };
+  }
+  const entries = Object.entries((asked ?? {}) as Record<string, unknown>);
+  if (entries.length > TASK_BOARD_TYPES_MAX) return { error: `typeReplacements names at most ${TASK_BOARD_TYPES_MAX} types.` };
+  const kept = new Set(after.map((type) => type.id));
+  const removed = before.filter((type) => !kept.has(type.id));
+  const left = after.map((type) => type.name).join(", ");
+  const moves = new Map<string, TaskType>();
+  for (const [from, to] of entries) {
+    const type = boardEntry(removed, from);
+    if (!type) return { error: `typeReplacements names "${oneLine(from, 60)}", which this change does not remove. Removed: ${removed.map((entry) => entry.name).join(", ") || "none"}.` };
+    const target = typeof to === "string" ? boardEntry(after, to) : undefined;
+    if (!target) return { error: `The tasks of type "${type.name}" cannot move to "${oneLine(String(to), 60)}": the board has no such type after this change. Types: ${left || "none"}.` };
+    moves.set(type.id, target);
+  }
+  const unplaced = removed.filter((type) => (use.get(type.id) ?? 0) > 0 && !moves.has(type.id));
+  if (!unplaced.length) return moves;
+  const tasks = (count: number) => `${count} task${count === 1 ? "" : "s"}`;
+  const used = unplaced.length === 1
+    ? `Type "${unplaced[0].name}" is used by ${tasks(use.get(unplaced[0].id) ?? 0)}`
+    : `Types ${unplaced.map((type) => `"${type.name}" (${tasks(use.get(type.id) ?? 0)})`).join(", ")} are used by tasks`;
+  if (!after.length) return { error: `${used}, and every task keeps a type: keep a type for them to move to.` };
+  return { error: `${used}. Name the type they move to in typeReplacements, e.g. {"${unplaced[0].name}": "${after[0].name}"}. Types after this change: ${left}.` };
+}
+
 export function parseBoard(project: string, json: string, version: number, updatedAt: string | null, updatedBy: string | null, fallback: TaskBoard): TaskBoard {
   const value = parsed<Partial<TaskBoard>>(json, {});
   return {

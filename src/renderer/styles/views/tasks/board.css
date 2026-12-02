@@ -411,6 +411,16 @@
   flex: 1;
 }
 
+/* Removing a type tasks have: where they move to, in place of its row. */
+.tasks-settings-remove {
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-8);
+  color: var(--ui-text-2);
+  font-size: 13px;
+}
+
 .tasks-settings-switch {
   display: inline-flex;
   flex: none;
