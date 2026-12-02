@@ -1,5 +1,4 @@
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestStatus, Conversation } from "../../../../shared/types";
-import { hasPendingPermissionApprovalForParticipantTurn } from "../approvals/approvalRecords";
 import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
 import { rollupParticipantRequestStatus, updateParticipantRequestBatch } from "./requestRecords";
 import type { ChatModules } from "../modules";
@@ -86,8 +85,7 @@ export async function answerThroughJoinedTurn(
 
 /** How a request's target ended once the turn it was joined in ended: as
  *  that turn's last reply did (answered, failed, stopped), or interrupted
- *  when nothing went on from it. A permission card raised in the turn it
- *  went on in holds the item as one raised in its own turn does. */
+ *  when nothing went on from it. */
 export async function settleJoinedTurnItem(
   chat: Pick<ChatModules, "appQuit" | "store">,
   conversation: Conversation,
@@ -98,11 +96,6 @@ export async function settleJoinedTurnItem(
 ): Promise<void> {
   await chat.store.withChatMutation(conversation, async () => {
     const now = new Date().toISOString();
-    // A card raised in the turn it went on in belongs to that turn's own
-    // message and request batch.
-    const askedAs = reply.metadata?.sourceMessageId;
-    const onPermissionCard = !requestStopped && Boolean(askedAs) &&
-      hasPendingPermissionApprovalForParticipantTurn(conversation, target, askedAs!, reply.metadata?.participantRequestBatchId);
     const cut = !requestStopped && continuesTurn(reply);
     const stopped = requestStopped === true || reply.metadata?.terminalReason === "user-stopped";
     const interrupted = stopped && chat.appQuit.endsByQuit(reply.metadata?.runId);
@@ -110,7 +103,11 @@ export async function settleJoinedTurnItem(
     // Only a mark for this very request holds it: one the turn left for the
     // message it went on in settles that message's request, not this one.
     const waitsOnOwnQuestions = !cut && !stopped && reply.status !== "error" && marked?.state === "interim" && marked.requestMessageId === requestMessageId;
-    const status: ChatParticipantRequestStatus = onPermissionCard || waitsOnOwnQuestions ? "running"
+    // A card raised in the turn it went on in is that message's: its resume
+    // settles that message's request, never this one, so this one is
+    // answered with the reply so far (which says what it waits for) rather
+    // than left running for good.
+    const status: ChatParticipantRequestStatus = waitsOnOwnQuestions ? "running"
       : cut || stopped ? "interrupted" : reply.status === "error" ? "failed" : "answered";
     const error = status === "interrupted"
       ? cut ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : interrupted ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION : PARTICIPANT_REQUEST_STOPPED_BY_USER

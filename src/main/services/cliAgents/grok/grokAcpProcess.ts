@@ -10,8 +10,7 @@ import {
 import { errorText } from "../runs/outputText";
 
 /** How long Grok has to say it took a message into its turn (it answers at
- *  once): with no answer by then the message counts as taken, never sent
- *  again (Grok may hold it already). */
+ *  once): with no answer by then the message is not taken and runs on its own. */
 const GROK_INTERJECT_TIMEOUT_MS = 30_000;
 /** The prompts of the app's own `session/prompt` Grok named, kept this long. */
 const GROK_APP_PROMPT_IDS_KEPT = 20;
@@ -77,9 +76,11 @@ export class GrokAcpProcess extends AcpAgentProcess {
     };
     next.joining = true;
     const waitMs = GrokAcpProcess.interjectTimeoutMs;
+    // No answer in time: Grok is stuck or never got it. Not taken: the
+    // message runs on its own (a late answer is not heard), never lost.
     const timer = setTimeout(() => {
       void this.launch.debugLogs?.write("cli.grok.interject-unanswered", { sessionId: next.sessionId, waitedMs: waitMs });
-      if (next.joining) take();
+      if (next.joining) refuse(new Error(`Grok did not answer the message in ${waitMs} ms.`));
     }, waitMs);
     timer.unref();
     // Taken over as Grok's answer is read: what it sends after it (in the same

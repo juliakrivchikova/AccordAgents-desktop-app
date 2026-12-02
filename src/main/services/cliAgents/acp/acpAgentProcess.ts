@@ -734,6 +734,18 @@ export abstract class AcpAgentProcess {
       input.signal?.removeEventListener("abort", onAbort);
       for (const controller of turn.asks.values()) controller.abort(new Error(`${this.names.display} turn ended before the approval was answered.`));
       turn.asks.clear();
+      // A message the CLI took while a card of this turn waited
+      // (joinedWithoutPrompt): the turn ended before the card was answered,
+      // and the message ends with it (a Stop of it stops the message too).
+      const deferred = turn.afterAsks ? turn.handover : undefined;
+      turn.afterAsks = undefined;
+      if (deferred) {
+        turn.handover = undefined;
+        deferred.joining = false;
+        const ended = new Error(turn.cancelled ? `${this.names.cli} turn was cancelled` : `The ${this.names.display} turn ended before the message could join it.`);
+        if (turn.cancelled) Object.assign(ended, { stoppedWithTurn: true });
+        if (!deferred.ended) deferred.reject(ended);
+      }
       // A message stopped while it waited to join this turn: the CLI goes on
       // with its prompt now, which is cancelled as Stop cancels a turn.
       if (turn.dropJoined) {
@@ -834,7 +846,9 @@ export abstract class AcpAgentProcess {
   ): Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined> {
     const running = this.turn;
     const sessionId = this.sessionId;
-    if (!running || running.ended || running.compaction || running.cancelled || !sessionId || running.sessionId !== sessionId ||
+    // A compaction is never cut for a message: it runs right after it.
+    if (running && !running.ended && !running.cancelled && running.compaction) return "after-turn";
+    if (!running || running.ended || running.cancelled || !sessionId || running.sessionId !== sessionId ||
       this.closed || signal?.aborted) return undefined;
     // Waiting on a card (agy refuses a message then), or another message is
     // still on its way into this turn: this one runs right after the turn,

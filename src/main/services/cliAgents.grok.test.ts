@@ -795,21 +795,50 @@ test("a card Grok raises as the message goes in is answered by the turn that ask
   });
 });
 
-test("an interject Grok does not answer in time counts as taken: the message is never sent twice", async () => {
+test("an interject Grok does not answer in time is not taken: the message runs on its own, never lost", async () => {
   const waited = GrokAcpProcess.interjectTimeoutMs;
   GrokAcpProcess.interjectTimeoutMs = 200;
   try {
     await withFakeGrok(async (start) => {
-      const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+      const { entry } = start({ ...access("default"), sessionId: "known-session" });
       const first = (await grokWorking(entry, "SLOW NOANSWER")).reply;
-      const [before, after] = await Promise.all([first, joined(steerGrok(entry, "Take this now"))]);
-      assert.deepEqual([before.content, before.turnContinues], ["working", true]);
-      assert.deepEqual([after.ok, after.content], [true, "Joined quietly."]);
-      assert.deepEqual((await log()).filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text), ["SLOW NOANSWER"]);
+      assert.equal(await steerGrok(entry, "Take this now"), undefined, "not taken: the caller runs it");
+      assert.equal((await first).turnContinues, undefined, "the turn was not handed to it");
     });
   } finally {
     GrokAcpProcess.interjectTimeoutMs = waited;
   }
+});
+
+test("a Stop of a turn whose card waited as Grok took the message ends that message with it", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    let began!: () => void;
+    const begun = new Promise<void>((resolve) => { began = resolve; });
+    let shown!: () => void;
+    const cardShown = new Promise<void>((resolve) => { shown = resolve; });
+    const stop = new AbortController();
+    const first = entry.run("SLOW CARDRACE", stop.signal, () => began(), undefined, undefined, undefined,
+      () => { shown(); return new Promise(() => undefined) as never; }, undefined, undefined);
+    first.catch(() => undefined);
+    await begun;
+    const taken = joined(steerGrok(entry, "Take this now"));
+    await cardShown;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    stop.abort();
+    await assert.rejects(taken, /grok turn was cancelled/);
+    await assert.rejects(first, /grok turn was cancelled/);
+  });
+});
+
+test("a message sent now while Grok compacts runs right after the compaction, which is never cut for it", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const compacting = entry.compact!("SLOW", undefined, undefined);
+    compacting.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(await steerGrok(entry, "Take this now"), "after-turn");
+  });
 });
 
 test("Grok refusing the interject leaves the message to run after the turn; a card waiting holds it too; Stop of a joined message cancels the work it took over", async () => {
