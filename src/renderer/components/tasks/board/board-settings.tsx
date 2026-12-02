@@ -56,13 +56,17 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
     const removed = removedTypes(draft.types, props.board.types);
     if (removed.length) {
       // The counts again: a type removed while it had no tasks may have some now.
-      const use = await readTypeUse(props.board.project);
-      if (use !== undefined) setTypeUse(use);
-      const stop = use === null
-        ? "Your server has not updated yet: removing a type now would leave its tasks without a type. Remove it once the server updates."
-        : use && unplacedTypes(draft.types, draft.typeReplacements, props.board.types, use).length
-          ? "A removed type has tasks now: choose in Types where they move."
-          : undefined;
+      // A read that fails falls back on the last one; with none, nothing is sent.
+      const fresh = await readTypeUse(props.board.project);
+      if (fresh !== undefined) setTypeUse(fresh);
+      const use = fresh === undefined ? typeUse : fresh;
+      const stop = use === undefined
+        ? "Could not check which types have tasks. Try Save again."
+        : use === null
+          ? "Your server has not updated yet: removing a type now would leave its tasks without a type. Remove it once the server updates."
+          : unplacedTypes(draft.types, draft.typeReplacements, props.board.types, use).length
+            ? "A removed type has tasks now: choose in Types where they move."
+            : undefined;
       if (stop) {
         setError(stop);
         setSaving(false);
@@ -91,33 +95,39 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
         <DialogHeader>
           <DialogTitle>Board settings · {taskProjectName(props.board.project)}</DialogTitle>
         </DialogHeader>
-        <Tabs defaultValue="columns">
-          <TabsList variant="line">
-            <TabsTrigger value="columns">Columns</TabsTrigger>
-            <TabsTrigger value="types">Types</TabsTrigger>
-            <TabsTrigger value="fields">Fields</TabsTrigger>
-          </TabsList>
-          <TabsContent value="columns">
-            <Entries<Column> items={draft.columns} onChange={set("columns")} addLabel="Add column" testId="tasks-settings-columns"
-              make={() => ({ name: "", kind: "open" })}
-              row={(column, change) => (
-                <>
-                  <Input aria-label="Column name" value={column.name} onChange={(event) => change({ ...column, name: event.target.value })} />
-                  <AppSelect size="sm" value={column.kind} ariaLabel="Kind" placeholder="Kind"
-                    options={TASK_COLUMN_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
-                    onValueChange={(kind) => change({ ...column, kind: kind as TaskColumnKind })} />
-                </>
-              )} />
-            <p className="task-muted">A kind says what a column means: new tasks land in Backlog, delegated work in the first Open one, and the main session hears of a move to Blocked or Done.</p>
-          </TabsContent>
-          <TabsContent value="types">
-            <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}
-              onChange={(types, typeReplacements) => setDraft((current) => ({ ...current, types, typeReplacements }))} />
-          </TabsContent>
-          <TabsContent value="fields">
-            <BoardFieldsTab fields={draft.fields} priorities={draft.priorities} onFields={set("fields")} onPriorities={set("priorities")} />
-          </TabsContent>
-        </Tabs>
+        {/* Nothing changes while a save is under way: it sends the draft as Save found it. */}
+        <fieldset className="tasks-settings-body" disabled={saving}>
+          <Tabs defaultValue="columns">
+            <TabsList variant="line">
+              <TabsTrigger value="columns">Columns</TabsTrigger>
+              <TabsTrigger value="types">Types</TabsTrigger>
+              <TabsTrigger value="fields">Fields</TabsTrigger>
+            </TabsList>
+            <TabsContent value="columns">
+              <Entries<Column> items={draft.columns} onChange={set("columns")} addLabel="Add column" testId="tasks-settings-columns"
+                make={() => ({ name: "", kind: "open" })}
+                row={(column, change) => (
+                  <>
+                    <Input aria-label="Column name" value={column.name} onChange={(event) => change({ ...column, name: event.target.value })} />
+                    <AppSelect size="sm" value={column.kind} ariaLabel="Kind" placeholder="Kind"
+                      options={TASK_COLUMN_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
+                      onValueChange={(kind) => change({ ...column, kind: kind as TaskColumnKind })} />
+                  </>
+                )} />
+              <p className="task-muted">A kind says what a column means: new tasks land in Backlog, delegated work in the first Open one, and the main session hears of a move to Blocked or Done.</p>
+            </TabsContent>
+            <TabsContent value="types">
+              <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}
+                onChange={(types, typeReplacements) => {
+                  setDraft((current) => ({ ...current, types, typeReplacements }));
+                  setError(undefined);
+                }} />
+            </TabsContent>
+            <TabsContent value="fields">
+              <BoardFieldsTab fields={draft.fields} priorities={draft.priorities} onFields={set("fields")} onPriorities={set("priorities")} />
+            </TabsContent>
+          </Tabs>
+        </fieldset>
         {error && <p className="task-error" role="alert">{error}</p>}
         <DialogFooter>
           <Button variant="ghost" onClick={props.onClose}>Cancel</Button>

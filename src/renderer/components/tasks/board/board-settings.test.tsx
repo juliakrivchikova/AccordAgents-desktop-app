@@ -143,12 +143,14 @@ test("removing a type tasks have asks which type they move to, as Jira does; one
 });
 
 /** The Types tab of an open settings dialog, with the board's reads and saves recorded. */
-async function typesTab(use: () => Record<string, number> | undefined) {
+async function typesTab(use: () => Record<string, number> | undefined | "unreachable") {
   const requests: HubTasksRequest[] = [];
   (window as unknown as { consensus: unknown }).consensus = {
     tasksRequest: async (request: HubTasksRequest) => {
       requests.push(request);
-      return { ok: true, value: request.action === "board" ? { ...board, ...(use() ? { typeUse: use() } : {}) } : board };
+      const counts = use();
+      if (request.action === "board" && counts === "unreachable") return { ok: false, error: { code: "server_unavailable", message: "The server cannot be reached." } };
+      return { ok: true, value: request.action === "board" ? { ...board, ...(counts ? { typeUse: counts } : {}) } : board };
     }
   };
   const view = await mounted(<BoardSettingsDialog board={board} onClose={noop} onSaved={noop} />);
@@ -223,6 +225,7 @@ test("a type that got tasks after it was removed asks on Save where they move, i
     assert.match(tab.dialog.querySelector("[data-testid=tasks-settings-type-unplaced]")?.textContent ?? "", /“Analysis” is the type of 2 tasks now\. Move them to/);
     await choose(tab.dialog.querySelector<HTMLElement>("[data-testid=tasks-settings-type-unplaced-target]")!, "Bug");
     assert.equal(tab.dialog.querySelector("[data-testid=tasks-settings-type-unplaced]"), null);
+    assert.equal(tab.dialog.querySelector("[role=alert]"), null, "the ask goes once she has answered it");
     assert.equal(tab.dialog.querySelector("[data-testid=tasks-settings-type-move]")?.textContent, "2 tasks of Analysis move to Bug on Save.");
     assert.deepEqual((await tab.save()).at(-1)?.typeReplacements, { analysis: "bug" });
   } finally {
@@ -242,6 +245,29 @@ test("a type that got tasks after it was removed asks on Save where they move, i
     assert.equal(old.dialog.querySelector("[data-testid=tasks-settings-type-remove-confirm]"), null);
   } finally {
     await old.view.done();
+  }
+});
+
+test("a count read that fails at Save falls back on the last one, and with none sends no removal", async () => {
+  let use: Record<string, number> | "unreachable" = { feature: 1 };
+  const known = await typesTab(() => use);
+  try {
+    await known.removeAt(2);
+    use = "unreachable";
+    assert.deepEqual((await known.save()).at(-1)?.types?.map((type) => type.id), ["bug", "feature"], "Analysis had no tasks by the last count");
+  } finally {
+    await known.view.done();
+  }
+  use = "unreachable";
+  const unknown = await typesTab(() => use);
+  try {
+    await unknown.removeAt(2, "Bug");
+    assert.deepEqual(await unknown.save(), []);
+    assert.equal(unknown.dialog.querySelector("[role=alert]")?.textContent, "Could not check which types have tasks. Try Save again.");
+    use = { analysis: 1 };
+    assert.deepEqual((await unknown.save()).at(-1)?.typeReplacements, { analysis: "bug" });
+  } finally {
+    await unknown.view.done();
   }
 });
 
