@@ -336,16 +336,16 @@ export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "h
   return participant.kind === "gemini-cli" && !participant.hostId ? "into-running-turn" : "interrupt-and-restart";
 }
 
-/** A comment under a task the member works on or follows reaches it as a
- *  message typed into its CLI mid-turn does, nothing more: Claude Code's
- *  queue hands it to the running step at the next tool result, Codex steers
- *  its running turn with it (Enter mid-turn); neither is cut and no card is
- *  answered for it. Grok and Antigravity take it after their running turn,
- *  where the User may press Send now on it (decided 2026-12-02): Grok cannot
- *  take a message mid-turn, and Antigravity takes one only by its own Send
- *  now. A move notice wakes a member that is idle and waits for one at work. */
+/** A comment under a task the member works on or follows reaches it as the
+ *  User's plain send does (the User, 2026-12-02): a busy member takes it
+ *  after its running turn, where the User may press Send now on it, which
+ *  joins that turn and never cuts it (Codex `turn/steer`, Antigravity's
+ *  second `session/prompt`; Grok, which cannot, has its turn cut). Claude
+ *  Code is her conscious exception: its queue hands the comment to the
+ *  running step at the next tool result, with no send-now and no card
+ *  answered for it. A move notice wakes a member that is idle and waits for
+ *  one at work. */
 export function takesTaskNoticeMidTurn(participant: Pick<ChatParticipant, "id" | "kind">, triggerMessage: ChatMessage): boolean {
   const notice = taskNoticeOfMessage(triggerMessage);
-  return notice?.kind === "comment" && notice.participantId === participant.id &&
-    (participant.kind === "claude-code" || participant.kind === "codex-cli");
+  return notice?.kind === "comment" && notice.participantId === participant.id && participant.kind === "claude-code";
 }

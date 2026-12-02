@@ -244,8 +244,9 @@ export class TurnQueue {
     // next; Claude Code gets the CLI's send-now once the message is in its
     // queue (onCliMessageWritten below).
     const delivery = this.deliveryPriority(participant, triggerMessage, conversation);
-    // A comment under its task: typed into the running turn, never its
-    // send-now, never a cut, never a card answered for it.
+    // A comment under its task to a Claude Code member: typed into its
+    // running turn, never its send-now, never a cut, never a card answered
+    // for it. Any other member takes it after its turn (takesTaskNoticeMidTurn).
     const taskNotice = takesTaskNoticeMidTurn(participant, triggerMessage);
     // The member's turns running as it is delivered now, or as its message
     // goes into the CLI behind a running step (a Claude Code CLI hands it to
@@ -309,8 +310,7 @@ export class TurnQueue {
         // Codex needs a started turn and its session before a subsequent prompt can steer it.
         if (codexHere) {
           const earlierRun = continuesRunIds.find((id) => this.runningTurnRuns.get(runKey)?.has(id));
-          // A comment under a task cuts nothing, not even a start that hangs.
-          if (earlierRun && !taskNotice) this.chat.runCancel.cutIfPromptStalls(earlierRun, turnController.signal);
+          if (earlierRun) this.chat.runCancel.cutIfPromptStalls(earlierRun, turnController.signal);
           await abortableWait(placedGate.previous, turnController.signal);
         }
         options = { ...options, writeGate: placedGate };
@@ -386,11 +386,10 @@ export class TurnQueue {
               steerIntoRunningTurn: (outcome: "steered" | "not-steered" | "after-turn") => {
                 held.resolveSteerOutcome?.(outcome);
               }
-            } : delivery === "live" && taskNotice ? participant.kind === "codex-cli" ? {
-              // Codex steers its running turn with it; when it cannot, it
-              // runs right after that turn.
-              steerIntoRunningTurn: () => undefined
-            } : {} : delivery === "live" && (participant.kind === "codex-cli" || participant.kind === "gemini-cli") ? {
+            } : delivery === "live" && taskNotice ? {
+              // A comment under its task in a Claude Code member's queue:
+              // the next tool result hands it over, never its send-now.
+            } : delivery === "live" && (participant.kind === "codex-cli" || participant.kind === "gemini-cli") ? {
               // Codex (`turn/steer`) and Antigravity ACP (a second `session/prompt`)
               // steer the running turn with it; when it cannot, the running turn is
               // cut and this one runs next, in its session.
@@ -764,9 +763,10 @@ export class TurnQueue {
   reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage): ParticipantTurnReservation {
     const mode = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "");
     const priority = this.deliveryPriority(participant, triggerMessage, conversation);
-    // A comment under a task goes into the running turn without being a
-    // request delivered now: nothing is cut or answered for it, and it does
-    // not go before the turn the member goes on in after its compaction.
+    // A comment under a task goes into a Claude Code member's running turn
+    // without being a request delivered now: nothing is cut or answered for
+    // it, and it does not go before the turn the member goes on in after its
+    // compaction.
     const taskNotice = takesTaskNoticeMidTurn(participant, triggerMessage);
     return this.reserveParticipantTurn(conversation.id, participant.id, mode, {
       ...(priority ? { priority } : {}),
@@ -783,8 +783,9 @@ export class TurnQueue {
    *  its running turn (which is cut for it), or, for a member on another
    *  device, as that device orders it. */
   deliveryPriority(participant: ChatParticipant, triggerMessage: ChatMessage, conversation?: Conversation): TurnPriority | undefined {
-    // A comment under its task: into the running turn of a CLI that takes a
-    // message mid-turn (takesTaskNoticeMidTurn), as a message typed there.
+    // A comment under its task: into a Claude Code member's live CLI, as a
+    // message typed there (takesTaskNoticeMidTurn); others take it after
+    // their turn, as her plain send.
     if (takesTaskNoticeMidTurn(participant, triggerMessage)) return this.chat.host.runsHere(participant) ? "live" : "elsewhere";
     if (!deliversNow(triggerMessage, participant.id, conversation ? mainSessionParticipantId(conversation.metadata) ?? "" : undefined)) return undefined;
     if (!this.chat.host.runsHere(participant)) return "elsewhere";

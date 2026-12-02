@@ -127,17 +127,18 @@ machines and members reach them through it; nothing keeps a copy.
   (`taskNoticeOfMessage`). A chat archived or gone, a member out of its chat,
   a machine off the roster or on an older program: not told, and the
   comment says so under it (a follower that left its chat is dropped).
-- **How a busy member takes it** is its CLI's way with a message typed
-  mid-turn (`takesTaskNoticeMidTurn`): Claude Code takes it into its running
-  turn at the next tool result (no send-now), Codex steers its running turn
-  with it (after that turn when it cannot); Grok and Antigravity take it
-  after their running turn (decided by the User), and the User may press
-  Send now on it, which joins Antigravity's running turn and cuts Grok's.
+- **How a busy member takes it** is how it takes the User's plain send (her
+  rule, 2026-12-02; `takesTaskNoticeMidTurn`): it waits for the end of the
+  running turn, and the User may press Send now on it, which joins that turn
+  and never cuts it (Codex `turn/steer`, Antigravity's second
+  `session/prompt`; Grok, which cannot, has its turn cut, as for any Send
+  now). Claude Code is her conscious exception: its queue hands the comment
+  to the running step at the next tool result (no send-now); with nothing
+  running it waits for the member's own compaction that has not begun, as a
+  message delivered now does, but it is not one: nothing is cut for it.
   Joined, the turn goes on in the notice's reply (`continuesRunIds`), so a
-  request that turn was answering gets the reply it ends with. With
-  nothing running it waits for the member's own compaction that has not
-  begun, as a message delivered now does, but it is not one: nothing is cut
-  for it. A card the member waits on is never answered for it.
+  request that turn was answering gets the reply it ends with. A card the
+  member waits on is never answered for it.
 - **Where the User sees it**: the notice is a card (a comment) or a line (a
   move) that the timeline shows although it is a system message
   (`isChatMessageHiddenFromTimeline`); with a main session it is in the woken
