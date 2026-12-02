@@ -1,5 +1,6 @@
 import { isWaitingChoice } from "../../../shared/chatActiveRuns";
 import { isWaitingMentionApproval } from "../../../shared/mainSessionView";
+import { workingTaskOf, worksOnAnother } from "../../../shared/taskLive";
 import type { ChatAppToolApproval, ChatMessage, Conversation } from "../../../shared/types";
 import { chatAppToolApprovals } from "../chat/chat-app-tool-data";
 
@@ -9,8 +10,10 @@ export type TaskCard =
   | { kind: "approval"; at: string; approval: ChatAppToolApproval };
 
 /** The assignee's cards that wait for the User, oldest first: its choices
- *  and mention questions, and its pending requests (questions, permissions). */
-export function taskCards(conversation: Pick<Conversation, "messages" | "metadata">, assigneeId: string): TaskCard[] {
+ *  and mention questions, and its pending requests (questions, permissions).
+ *  None while it works on another of its tasks: they are that task's. */
+export function taskCards(conversation: Pick<Conversation, "messages" | "metadata">, assigneeId: string, taskId: string): TaskCard[] {
+  if (worksOnAnother(workingTaskOf(conversation.messages, assigneeId), taskId)) return [];
   const messages: TaskCard[] = conversation.messages
     .filter((message) => message.participantId === assigneeId && (isWaitingChoice(message) || isWaitingMentionApproval(message)))
     .map((message) => ({ kind: "message", at: message.createdAt, message }));

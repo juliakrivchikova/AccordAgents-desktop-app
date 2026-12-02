@@ -151,4 +151,38 @@ test("a member's plan goes to the task it works on now: never to a task given it
   await sync.settle();
   assert.deepEqual(entries("task-0002").at(-1)?.plan?.map((step) => step.text), ["A1", "A2", "B1"]);
   assert.deepEqual(entries("task-0001").filter((entry) => entry.plan).at(-1)?.plan?.map((step) => step.text), ["A1", "A2"], "A keeps its own plan");
+  // Her work on B ends (QA 2026-12-02): B's plan stays B's.
+  const answered = { ...request, metadata: { participantRequest: { ...request.metadata.participantRequest,
+    items: [{ ...request.metadata.participantRequest.items[0], status: "answered" }] } } };
+  sync.noteChat(chat({}, [answered]));
+  await sync.settle();
+  assert.deepEqual(entries("task-0001").filter((entry) => entry.plan).at(-1)?.plan?.map((step) => step.text), ["A1", "A2"], "A still keeps its own plan");
+});
+
+test("a member at work on one of its tasks neither runs nor waits on its other open task", async () => {
+  const { sync, entries } = recorder(() => [task({}), task({ id: "task-0002", title: "B" })]);
+  await sync.refresh();
+  const request = { id: "q", role: "participant", participantId: "main-id", content: "", createdAt: "", metadata: { participantRequest: {
+    id: "b", items: [{ targetParticipantId: "nora-id", targetHandle: "nora", prompt: "B", taskId: "task-0002", status: "running" }] } } };
+  sync.noteChat(runningChat([request]));
+  sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "nora-id", participantLabel: "@nora", state: "running", activity: "Writing B" } });
+  await sync.settle();
+  assert.equal(entries("task-0002").at(-1)?.live?.state, "running");
+  assert.equal(entries("task-0002").at(-1)?.live?.step, "Writing B");
+  assert.equal(entries("task-0001").at(-1)?.live?.state, "idle", "A waits in review; its member works on B");
+});
+
+test("a plan made at work on a task the board was not read for yet goes to it once it is", async () => {
+  let open: TaskSummary[] = [];
+  const { sync, entries } = recorder(() => open);
+  await sync.refresh();
+  const request = { id: "q", role: "participant", participantId: "main-id", content: "", createdAt: "", metadata: { participantRequest: {
+    id: "b", items: [{ targetParticipantId: "nora-id", targetHandle: "nora", prompt: "B", taskId: "task-0002", status: "running" }] } } };
+  sync.noteChat(runningChat([request]));
+  sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "nora-id", participantLabel: "@nora", state: "running",
+    plan: [{ text: "B1", status: "in_progress" }] } });
+  open = [task({ id: "task-0002", title: "B" })];
+  await sync.refresh();
+  await sync.settle();
+  assert.deepEqual(entries("task-0002").at(-1)?.plan, [{ text: "B1", status: "in_progress" }]);
 });

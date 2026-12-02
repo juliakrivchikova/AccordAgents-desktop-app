@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "react";
 
+import { worksOnAnother } from "../../../shared/taskLive";
 import type { TaskLive, TaskLiveState, TaskSummary } from "../../../shared/tasks";
 import type { ChatParticipantRosterStatus } from "../chat/chat-roster-status";
 
@@ -12,6 +13,8 @@ export interface ChatTaskLiveInputs {
   waitingSince: ReadonlyMap<string, string>;
   /** What a running member does now. */
   currentStep: (participantId: string) => string | undefined;
+  /** The task a member works on now, when the chat names one (workingTaskOf). */
+  workingTask?: (participantId: string) => string | undefined;
 }
 
 const RUNNING: ReadonlySet<ChatParticipantRosterStatus> = new Set(["running", "compacting", "background", "pending"]);
@@ -20,9 +23,11 @@ const RUNNING: ReadonlySet<ChatParticipantRosterStatus> = new Set(["running", "c
  *  server keeps (shared/taskLive.ts, written by this computer a second
  *  later), read from what this window shows now, so the task's status and
  *  its agent's row never disagree. */
-export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: string): { state: TaskLiveState; since?: string; step?: string } {
+export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: string, taskId?: string): { state: TaskLiveState; since?: string; step?: string } {
   if (inputs.archived) return { state: "archived" };
   if (!inputs.memberIds.has(participantId)) return { state: "removed" };
+  // At work on another of its tasks: not on this one.
+  if (worksOnAnother(inputs.workingTask?.(participantId), taskId)) return { state: "idle" };
   const waiting = inputs.waitingSince.get(participantId);
   if (waiting !== undefined) return { state: "waiting", ...(waiting ? { since: waiting } : {}) };
   const status = inputs.statusById.get(participantId);
@@ -45,7 +50,7 @@ export function useChatTaskLives(tasks: readonly TaskSummary[] | undefined, conv
         if (task.live) next.set(task.id, task.live);
         continue;
       }
-      const local = chatTaskLiveState(inputs, task.assignee.participantId);
+      const local = chatTaskLiveState(inputs, task.assignee.participantId, task.id);
       const before = seen.current.get(task.id) ?? task.live;
       const since = local.since ?? (before?.state === local.state ? before.since : now);
       next.set(task.id, { state: local.state, since, ...(local.step ? { step: local.step } : {}) });

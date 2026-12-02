@@ -59,7 +59,7 @@ export const BoardDrawer = (props: {
   const conversationId = task?.conversationId;
   const assigneeId = task?.assignee?.participantId;
   const chat = useTaskChat(assigneeId && props.live?.state === "waiting" ? conversationId : undefined);
-  const cards = useMemo(() => chat.conversation && assigneeId ? taskCards(chat.conversation, assigneeId) : [], [chat.conversation, assigneeId]);
+  const cards = useMemo(() => chat.conversation && assigneeId ? taskCards(chat.conversation, assigneeId, props.taskId) : [], [chat.conversation, assigneeId, props.taskId]);
   const openInChat = (at?: { messageId?: string; approvalId?: string }): void => {
     if (conversationId) void window.consensus.openTaskChat({ conversationId, ...at });
   };

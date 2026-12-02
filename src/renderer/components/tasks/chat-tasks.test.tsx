@@ -12,6 +12,8 @@ import { ChatMembersPanel } from "../chat/chat-members-panel";
 import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { ChatTaskPanel } from "./chat-task-panel";
 import { ApprovalLinkContext } from "./task-card-links";
+import { taskCards } from "./task-cards-data";
+import { chatTaskLiveState } from "./use-chat-task-lives";
 
 const noop = (): void => undefined;
 const textOf = (node: ReactTestInstance | string): string => typeof node === "string" ? node : node.children.map(textOf).join("");
@@ -155,4 +157,18 @@ test("a task waiting for the User shows its assignee's card, answered as in the 
     await domAct(async () => { root.unmount(); });
     host.remove();
   }
+});
+
+test("a member at work on one of its tasks shows on that task only: its other open task is not running and has no cards", () => {
+  const request = { id: "req", role: "participant", participantId: "p-main", content: "", createdAt: "2026-12-02T10:00:00.000Z", metadata: { participantRequest: {
+    id: "b", items: [{ targetParticipantId: "p-nora", targetHandle: "nora", prompt: "B", taskId: "task-b", status: "running" }] } } };
+  const conversation = { id: "chat-1", kind: "chat", messages: [request], metadata: { participants, pendingAppToolApprovals: [question()] } } as unknown as Conversation;
+  const inputs = {
+    archived: false, memberIds: new Set(["p-nora"]), statusById: new Map([["p-nora", "running" as const]]), waitingSince: new Map<string, string>(),
+    currentStep: () => "Writing B", workingTask: () => "task-b"
+  };
+  assert.deepEqual(chatTaskLiveState(inputs, "p-nora", "task-b"), { state: "running", step: "Writing B" });
+  assert.deepEqual(chatTaskLiveState(inputs, "p-nora", "task-a"), { state: "idle" });
+  assert.equal(taskCards(conversation, "p-nora", "task-b").length, 1);
+  assert.equal(taskCards(conversation, "p-nora", "task-a").length, 0, "its question is B's");
 });

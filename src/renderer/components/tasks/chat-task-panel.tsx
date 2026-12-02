@@ -60,7 +60,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             live={props.live}
             update={update}
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
-            cards={assigneeId ? <ChatTaskCards conversation={props.conversation} assigneeId={assigneeId} messageContext={props.messageContext} /> : undefined}
+            cards={assigneeId ? <ChatTaskCards conversation={props.conversation} assigneeId={assigneeId} taskId={props.taskId} messageContext={props.messageContext} /> : undefined}
             {...(assigneeId && memberHere ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
           />
         ) : error ? (
@@ -75,11 +75,11 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
  *  choices and mention questions (with the words they came with) and its
  *  pending requests (questions, permissions). Marked as copies, so a jump
  *  to a card marks the chat's own. */
-const ChatTaskCards = (props: { conversation: Conversation; assigneeId: string; messageContext: ChatPanelMessageContext }): JSX.Element | null => {
+const ChatTaskCards = (props: { conversation: Conversation; assigneeId: string; taskId: string; messageContext: ChatPanelMessageContext }): JSX.Element | null => {
   const focusMessage = useFocusChatMessage();
   const focusApproval = useContext(ApprovalLinkContext);
-  const { conversation, assigneeId, messageContext } = props;
-  const cards = useMemo(() => taskCards(conversation, assigneeId), [conversation, assigneeId]);
+  const { conversation, assigneeId, taskId, messageContext } = props;
+  const cards = useMemo(() => taskCards(conversation, assigneeId, taskId), [conversation, assigneeId, taskId]);
   if (cards.length === 0) return null;
   return (
     <div className="task-cards" data-card-copy data-testid="task-cards">
