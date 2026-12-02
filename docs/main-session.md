@@ -1023,7 +1023,9 @@ chats made before; Settings no longer shows them.
     a turn that goes on (`turnContinues`), never "stopped by user".
     A member on another device gets it as `turn.sendNow` through the server
     (a server of an older program, which does not know it, gets `turn.stop`
-    with `sendNow`, which it also never took for a Stop). A Stop of a Claude Code member sends `spare_background_tasks`,
+    with `sendNow`, which it also never took for a Stop); the server's feed
+    carries it in the form every program reads (a `turn.stop` entry whose turn
+    says `sendNowRequestedAt`), so a machine not upgraded yet hears it too. A Stop of a Claude Code member sends `spare_background_tasks`,
     so its background agents keep running, as with Esc in the CLI (since
     2.1.329 a plain interrupt from a client ends them). In the
     composer Enter sends and waits, Cmd or Ctrl with Enter sends now, and

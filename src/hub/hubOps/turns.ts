@@ -32,8 +32,12 @@ export class Turns {
     const unchanged = (claim?: ReturnType<typeof claimOutcomeFor>) => ({
       result: { opId, status: "accepted" as const, seq: head, ...(claim ? { claim } : {}), ...(current ? { turn: current } : {}) }
     });
-    // Send now asked the old way (turn.stop `sendNow`) is heard as itself.
-    const kind = op.kind === "turn.stop" && op.sendNow === true ? "turn.sendNow" : op.kind;
+    // Send now, asked as itself or the older way (turn.stop `sendNow`), goes
+    // into the feed as it always did: a turn.stop whose turn says
+    // `sendNowRequestedAt`, never a stop, which every device's program
+    // reads (a machine not upgraded yet too).
+    const sendNow = op.kind === "turn.sendNow" || (op.kind === "turn.stop" && op.sendNow === true);
+    const kind = op.kind === "turn.sendNow" ? "turn.stop" : op.kind;
     const place_ = async (turn: HubTurn, claim?: ReturnType<typeof claimOutcomeFor>, alsoSql = ""): Promise<Outcome> => {
       const effect: HubOpEffect = { kind, turn } as HubOpEffect;
       const result: HubOpResult = { opId, status: "accepted", seq, ...(claim ? { claim } : {}), turn };
@@ -54,7 +58,7 @@ export class Turns {
       return reject(opId, "This turn belongs to another message.");
     }
 
-    if (kind === "turn.sendNow") {
+    if (sendNow) {
       // Send now is not a Stop: the turn stays as it is (a Stop after it is
       // still heard), and its device hears it once, in the feed.
       if (!current || current.state !== "claimed" || current.stopRequestedAt) return unchanged();

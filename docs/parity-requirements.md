@@ -99,9 +99,11 @@ work the same for every provider (the User, 2026-12-02: «есть обычны�
   the message runs at once in the same session, so Send now always takes
   effect instead of waiting for the end of the turn.
 - **A member on a cloud machine behaves the same.** Send now is one command
-  through the User's server (`turn.sendNow`, never `turn.stop`, which stays
-  only for Stop); the member's own device takes the message into its running
-  turn exactly as above.
+  through the User's server (`turn.sendNow`; a device never sends a Stop for
+  it); the member's own device takes the message into its running turn
+  exactly as above. The server's feed carries it in the form every device's
+  program reads (a `turn.stop` entry whose turn says `sendNowRequestedAt`,
+  never a stop), so a machine not upgraded yet hears it too.
 
 Implemented in `RunCancel.sendNow` / `RunCancel.deliverNow`
 (`src/main/services/chat/runs/runCancel.ts`), `TurnQueue.joinRunningTurn`,

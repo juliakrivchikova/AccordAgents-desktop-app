@@ -184,7 +184,7 @@ test("User Send now steers a Codex turn started by a deliver-now request and its
   await waitFor(() => queue.memberActivity(conversationId, "worker").waiting === 1, 5_000);
   const sent = chat.service.sendNow(running!);
   try {
-    await waitFor(() => chat.debugEvents.some(({ event, payload }) => event === "chat.send-now.requested" && payload.outcome === "steered"), 5_000);
+    await waitFor(() => chat.debugEvents.some(({ event, payload }) => event === "chat.deliver-now" && payload.way === "steered"), 5_000);
   } finally {
     releaseLong();
     await sent;

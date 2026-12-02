@@ -316,7 +316,6 @@ export class ServerChat {
       case "turn.request":
       case "turn.claim":
       case "turn.stop":
-      case "turn.sendNow":
       case "turn.finish": {
         markServerTurn(conversation, effect.turn);
         // A member elsewhere: its context use, as its device said after the

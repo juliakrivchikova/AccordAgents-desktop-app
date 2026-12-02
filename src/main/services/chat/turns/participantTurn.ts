@@ -602,7 +602,8 @@ export class ParticipantTurn {
         nativeGoal,
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
         // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
-        onPromptSent: () => { this.chat.activeRuns.promptSent(runId); if (participant.kind === "codex-cli") { options.writeGate?.markWritten(); if (grantAtReplyStart) grantThisRun(); } },
+        // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate).
+        onPromptSent: () => { this.chat.activeRuns.promptSent(runId); if (participant.kind !== "claude-code") { options.writeGate?.markWritten(); if (grantAtReplyStart) grantThisRun(); } },
         onOutput: progressSink.emit,
         onSessionId: persistSessionId,
         onCodexServerRequest: (request) => this.chat.codexApprovals.requestCodexApprovalFromCli(

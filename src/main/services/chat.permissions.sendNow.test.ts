@@ -98,18 +98,18 @@ for (const [kind, name] of Object.entries(JOINS) as Array<[keyof typeof JOINS, s
   });
 }
 
-test("Send now on a message a CLI cannot take into its running turn: it runs right after that turn, which is never cut for it", async () => {
+test("Send now on a message a CLI cannot take into its running turn cuts that turn (what it wrote stays) and runs the message at once: Send now always takes effect", async () => {
   const worker = await secondMessageWaits("codex-cli");
   const { chat, state } = worker;
   state.refuseSteer = true;
   await chat.service.sendNow(worker.runningRun(), worker.waitingRuns()[0]);
-  await waitFor(() => state.joinedOptions.length === 1, 5_000);
-  worker.releaseLong();
   await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
-  assert.equal(state.longAborted, undefined);
+  assert.equal(state.longAborted, true, "cut for the message");
   const before = chat.storage.current.messages.find((message: any) => message.content === "Half of the old variant.");
-  assert.equal(before.metadata.turnContinues, undefined, "it ended on its own");
-  assert.deepEqual(chat.debugEvents.filter(({ event }) => event === "chat.deliver-now").map(({ payload }) => payload.way), ["not-steered"]);
+  assert.equal(before.metadata.turnContinues, true, "it goes on in the message's reply");
+  assert.notEqual(before.metadata.terminalReason, "user-stopped");
+  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Added the tests." && message.status === "done"), true);
+  assert.deepEqual(chat.debugEvents.filter(({ event }) => event === "chat.deliver-now").map(({ payload }) => payload.way), ["interrupt-and-restart"]);
 });
 
 test("the composer's send-now (no message named) takes every message of the User's waiting for the member into its running turn", async () => {

@@ -251,10 +251,11 @@ export interface HubTurn {
   claimedAt?: string;
   /** Asked to stop while it was taken: its executor stops it. */
   stopRequestedAt?: string;
-  /** The User's Send now on a message waiting behind it (`turn.sendNow`):
-   *  its executor takes that message into the member's running turn (the one
-   *  waiting as `sendNowWaitingRunId`, or any). Carried in the feed only,
-   *  never kept with the turn, which a Send now leaves as it is. */
+  /** The User's Send now on a message waiting behind it (`turn.sendNow`,
+   *  in the feed as a `turn.stop` effect every program reads): its executor
+   *  takes that message into the member's running turn (the one waiting as
+   *  `sendNowWaitingRunId`, or any). Carried in the feed only, never kept
+   *  with the turn, which a Send now leaves as it is. */
   sendNowRequestedAt?: string;
   sendNowWaitingRunId?: string;
   finishedAt?: string;
@@ -276,7 +277,6 @@ export type HubOpEffect =
   | { kind: "turn.request"; turn: HubTurn }
   | { kind: "turn.claim"; turn: HubTurn }
   | { kind: "turn.stop"; turn: HubTurn }
-  | { kind: "turn.sendNow"; turn: HubTurn }
   | { kind: "turn.finish"; turn: HubTurn }
   | { kind: "request.stop"; requestMessageId: string; participantId: string }
   /** The chat changed as a whole (moved to the server): read it again. */

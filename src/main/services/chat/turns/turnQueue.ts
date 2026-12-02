@@ -609,7 +609,8 @@ export class TurnQueue {
    * Send now on a message waiting for the member's running turn: it goes into
    * that turn as a message delivered now does (`live`): into a Claude Code
    * member's live CLI, a Codex member's steer, an Antigravity member's second
-   * prompt, a Grok member's interject; it never cuts the turn. `waitingRunId`
+   * prompt, a Grok member's interject; the turn is cut only when its CLI
+   * cannot take the message there (runTurnSerialized). `waitingRunId`
    * names the message's run, else every message of the User's (or a
    * scheduled task's) waiting for the member counts (the composer's send-now).
    * The runs that go into the member's running turn now, or are there already
@@ -823,6 +824,12 @@ export class TurnQueue {
     if (!deliversNow(triggerMessage, participant.id, conversation ? mainSessionParticipantId(conversation.metadata) ?? "" : undefined)) return undefined;
     if (!this.chat.host.runsHere(participant)) return "elsewhere";
     return memberDeliveryWay(participant) === "into-running-turn" ? "live" : "next";
+  }
+
+  /** Whose turn a run is (one in this queue, waiting or running). */
+  memberOfRun(runId: string): { conversationId: string; participantId: string } | undefined {
+    const entry = this.heldRuns.get(runId);
+    return entry ? { conversationId: entry.conversationId, participantId: entry.participantId } : undefined;
   }
 
   /** The runs of a member's turns that run now (not those waiting). */

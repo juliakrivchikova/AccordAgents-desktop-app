@@ -9,8 +9,12 @@ import {
 } from "./grokAcpEvents";
 import { errorText } from "../runs/outputText";
 
-/** How long Grok has to say it took a message into its turn (it answers at once). */
+/** How long Grok has to say it took a message into its turn (it answers at
+ *  once): with no answer by then the message counts as taken, never sent
+ *  again (Grok may hold it already). */
 const GROK_INTERJECT_TIMEOUT_MS = 30_000;
+/** The prompts of the app's own `session/prompt` Grok named, kept this long. */
+const GROK_APP_PROMPT_IDS_KEPT = 20;
 
 const GROK_NAMES: AcpAgentNames = {
   process: "grok agent",
@@ -34,6 +38,10 @@ export class GrokAcpProcess extends AcpAgentProcess {
   private model?: string;
   private windowTokens?: number;
   private inPlan = false;
+  /** GROK_INTERJECT_TIMEOUT_MS; tests shorten it. */
+  static interjectTimeoutMs = GROK_INTERJECT_TIMEOUT_MS;
+  /** Grok's ids of the prompts the app sent (`_x.ai/queue/changed`). */
+  private readonly appPromptIds = new Set<string>();
 
   /** A message sent now joins the running turn, as Grok's own Send now in
    *  its agents window does ("delivered at the next tool call", the turn not
@@ -52,19 +60,35 @@ export class GrokAcpProcess extends AcpAgentProcess {
   protected override sendIntoTurn(running: AcpTurn, next: AcpTurn, blocks: Array<Record<string, unknown>>, refused: (error: Error) => boolean): void {
     const text = blocks.filter((block) => block.type === "text").map((block) => String(block.text ?? "")).join("\n\n");
     const pictures = blocks.filter((block) => block.type !== "text");
+    let settled = false;
     const refuse = (failure: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       const handled = refused(failure);
       next.joining = false;
       if (!handled) next.reject(failure);
     };
+    const take = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      this.joinedWithoutPrompt(running, next);
+    };
     next.joining = true;
+    const waitMs = GrokAcpProcess.interjectTimeoutMs;
+    const timer = setTimeout(() => {
+      void this.launch.debugLogs?.write("cli.grok.interject-unanswered", { sessionId: next.sessionId, waitedMs: waitMs });
+      if (next.joining) take();
+    }, waitMs);
+    timer.unref();
     // Taken over as Grok's answer is read: what it sends after it (in the same
     // read too) is the message's.
-    this.request("_x.ai/interject", { sessionId: next.sessionId, text, ...(pictures.length > 0 ? { content: pictures } : {}) }, GROK_INTERJECT_TIMEOUT_MS, (result) => {
+    this.request("_x.ai/interject", { sessionId: next.sessionId, text, ...(pictures.length > 0 ? { content: pictures } : {}) }, undefined, (result) => {
       const answer = asRecord(result);
       const status = stringField(asRecord(answer?.result) ?? answer ?? {}, "status");
       if (status && status !== "queued") refuse(new Error(`Grok did not take the message (${status}).`));
-      else this.joinedWithoutPrompt(running, next);
+      else take();
     }).catch((error) => {
       if (next.joining) refuse(error instanceof Error ? error : new Error(String(error)));
     });
@@ -131,7 +155,23 @@ export class GrokAcpProcess extends AcpAgentProcess {
       this.noteModelState(params);
       return true;
     }
+    if (method === "_x.ai/queue/changed") {
+      // The prompt Grok runs for the app's own `session/prompt` (its answer
+      // not read yet): its prompt_complete never ends a prompt of Grok's own.
+      const id = stringField(params, "runningPromptId");
+      if (id && stringField(params, "sessionId") === this.sessionId && this.appPromptRunning()) {
+        this.appPromptIds.add(id);
+        for (const old of this.appPromptIds) {
+          if (this.appPromptIds.size <= GROK_APP_PROMPT_IDS_KEPT) break;
+          this.appPromptIds.delete(old);
+        }
+      }
+      return false;
+    }
     if (method === "_x.ai/session/prompt_complete") {
+      const promptId = stringField(params, "promptId");
+      // A late end of the app's own prompt is not the end of Grok's own one.
+      if (promptId && this.appPromptIds.delete(promptId)) return true;
       if (stringField(params, "sessionId") === this.sessionId) this.endOwnPrompt(stringField(params, "stopReason") ?? "end_turn");
       return true;
     }

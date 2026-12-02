@@ -264,7 +264,12 @@ test("Send now is a command of its own (turn.sendNow): its executor hears it in 
   const older = await h.write(h.phone, { opId: id("op"), kind: "turn.stop", conversationId: chat, runId: boxRun, messageId: "u1", participantId: "p-box", sendNow: true });
   assert.equal((older.body.results[0] as { turn?: HubTurn }).turn?.stopRequestedAt, undefined, "a device of an older program asks for the same");
   const feed = (await h.call<HubFeedResponse>(h.machine, "GET", "/v3/feed?after=0")).body.entries.slice(before);
-  assert.deepEqual(feed.map((entry) => entry.effect.kind), ["turn.sendNow", "turn.sendNow"]);
+  // In the feed as before, which a machine on an older program reads too.
+  assert.deepEqual(feed.map((entry) => entry.effect.kind), ["turn.stop", "turn.stop"]);
+  for (const entry of feed) {
+    const fed = (entry.effect as { turn: HubTurn }).turn;
+    assert.ok(fed.sendNowRequestedAt && !fed.stopRequestedAt, "read as Send now, never a Stop");
+  }
   const bad = await h.write(h.phone, { opId: id("op"), kind: "turn.sendNow", conversationId: chat, runId: boxRun, messageId: "u1", participantId: "p-box", waitingRunId: "not a run" } as never);
   assert.equal(bad.body.results[0].status, "rejected");
   // A Stop after it is still a Stop.

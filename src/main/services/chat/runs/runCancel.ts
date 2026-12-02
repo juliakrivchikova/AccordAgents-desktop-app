@@ -1,5 +1,4 @@
 import { newOpId } from "../../chatServerOps";
-import { HUB_UNKNOWN_OP_KIND } from "../../../../shared/hubOps";
 
 /** How long Send now looks for a just-sent message (Cmd+Enter) to take its
  *  place for the member (40 x 100 ms). */
@@ -38,10 +37,13 @@ export class RunCancel {
    * turn, Send now joins the running work, the same for every CLI): into a
    * Claude Code member's live CLI (read at its next tool result), a Codex
    * member's steer, an Antigravity member's second prompt, a Grok member's
-   * interject (TurnQueue.joinRunningTurn). Only a member whose CLI runs a
-   * process per turn (Antigravity on a Gemini API key) has its running reply
-   * cut for it: it keeps what it wrote and goes on in that message's reply,
-   * never "stopped by user" (ActiveRuns.sentNowRunIds). A member on another
+   * interject (TurnQueue.joinRunningTurn). A member whose CLI cannot take it
+   * there (it refuses it: TurnQueue then asks `interrupt-and-restart` of
+   * deliverNow; always a CLI that runs a process per turn, Antigravity on a
+   * Gemini API key) has its running reply cut for it, so Send now always
+   * takes effect (the User, 2026-12-02): it keeps what it wrote and goes on
+   * in that message's reply, never "stopped by user"
+   * (ActiveRuns.sentNowRunIds). A member on another
    * device does the same there, asked through the User's server
    * (`turn.sendNow`).
    */
@@ -56,7 +58,8 @@ export class RunCancel {
       });
       return;
     }
-    const meta = this.chat.activeRuns.chatRunMeta.get(targetRunId);
+    // Whose turn it is: by its run, or by its place in the member's queue.
+    const meta = this.chat.activeRuns.chatRunMeta.get(targetRunId) ?? this.chat.turnQueue.memberOfRun(targetRunId);
     const running = (): boolean => [...(this.chat.activeRuns.chatRunControllers.get(targetRunId) ?? [])].some((controller) => !controller.signal.aborted);
     // A member on another device: its device takes the message into the
     // member's running turn, asked through the User's server; the turn this
@@ -67,10 +70,16 @@ export class RunCancel {
       await this.cancelStoredRun(targetRunId, { sendNow: true, waitingRunId: waitingRun });
       return;
     }
-    if (!meta) return;
+    if (!meta) {
+      void this.deps.debugLogs.write("chat.send-now.requested", { runId: targetRunId, way: "no-member-turn" });
+      return;
+    }
     const conversation = await this.chat.store.requireChat(meta.conversationId).catch(() => undefined);
     const member = conversation ? chatParticipants(conversation).find((participant) => participant.id === meta.participantId) : undefined;
-    if (!member) return;
+    if (!member) {
+      void this.deps.debugLogs.write("chat.send-now.requested", { runId: targetRunId, way: "member-gone" });
+      return;
+    }
     if (memberDeliveryWay(member) === "into-running-turn") {
       // A message sent with Cmd+Enter (or pressed as it is sent) takes its
       // place a moment after this: looked for again while the reply runs.
@@ -145,9 +154,8 @@ export class RunCancel {
    * its CLI mid-turn does. `into-running-turn`: in the Claude Code CLI's
    * queue, which hands it to the running step at its next tool result.
    * `steered`: Codex, Antigravity over ACP or Grok took it into the running
-   * turn. `not-steered`: the CLI could not take it there (no turn of its runs
-   * any more, or one on a process with other settings): it runs right after
-   * that turn, which is never cut for it. `after-turn`: the running turn waits
+   * turn. `not-steered`: only said (TurnQueue asks `interrupt-and-restart`
+   * when the CLI could not take it there). `after-turn`: the running turn waits
    * on a card. `interrupt-and-restart` (a CLI that runs a process per turn):
    * the member's running turn is cut as Send now cuts it (it keeps what it
    * wrote and ends as a turn that goes on, never "stopped by user"), and the
@@ -333,11 +341,8 @@ export class RunCancel {
       // A server of an older program knows it only as a mark on a Stop
       // (`turn.stop` `sendNow`, which it never took for a Stop either).
       const waiting = waitingTurn ? { waitingRunId: waitingTurn.runId } : {};
-      const opId = newOpId();
-      await link.enqueue([{ opId, kind: "turn.sendNow", ...named, ...waiting }]);
-      void link.opAnswered(opId).then((outcome) => outcome.status === "rejected" && outcome.reason === HUB_UNKNOWN_OP_KIND
-        ? link.enqueue([{ opId: newOpId(), kind: "turn.stop", ...named, sendNow: true, ...waiting }])
-        : undefined).catch(() => undefined);
+      // (HubOpsClient asks it so, from its queue, which outlives a restart.)
+      await link.enqueue([{ opId: newOpId(), kind: "turn.sendNow", ...named, ...waiting }]);
       void this.deps.debugLogs.write("chat.send-now.server", { conversationId: conversation.id, runId: turn.runId, participantId: turn.participantId });
       // A Send now stops nothing: its bubble does not wait for a stop.
       return true;

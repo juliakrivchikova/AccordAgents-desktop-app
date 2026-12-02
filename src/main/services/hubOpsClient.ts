@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { HubHttpError, type HubClient } from "./hubClient";
 import type { BackgroundFailures } from "./backgroundFailures";
-import { HUB_FEED_WAIT_MAX_MS, HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, type HubArtifactAnswer, type HubCard, type HubClaimOutcome, type HubFeedEntry, type HubOp, type HubTurn } from "../../shared/hubOps";
+import { HUB_FEED_WAIT_MAX_MS, HUB_OP_MAX_BYTES, HUB_OPS_MAX_PER_REQUEST, HUB_UNKNOWN_OP_KIND, type HubArtifactAnswer, type HubCard, type HubClaimOutcome, type HubFeedEntry, type HubOp, type HubTurn } from "../../shared/hubOps";
 
 /**
  * A device's side of the chats the User's server owns (agreements Д1, Д3):
@@ -667,6 +668,13 @@ export class HubOpsClient {
           const result = byId.get(row.opId);
           if (!result) continue;
           if (result.status === "rejected") {
+            // A server of an older program does not know Send now as a
+            // command of its own: it is asked the older way, a mark on a Stop
+            // it never took for a Stop, kept in the queue like any other.
+            if (row.op.kind === "turn.sendNow" && result.reason === HUB_UNKNOWN_OP_KIND) {
+              const { kind: _sendNow, ...named } = row.op;
+              await this.options.store.enqueue([{ ...named, opId: `op-${randomUUID()}`, kind: "turn.stop", sendNow: true }], at);
+            }
             await this.options.store.reject(row, result.reason, at, result.artifact);
             this.options.log("hub.ops.rejected", { opId: row.opId, kind: row.kind, conversationId: row.conversationId, reason: result.reason });
             const outcome: HubOpOutcome = { status: "rejected", reason: result.reason, ...(result.artifact ? { artifact: result.artifact } : {}) };

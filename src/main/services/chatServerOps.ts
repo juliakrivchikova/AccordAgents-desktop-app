@@ -227,7 +227,7 @@ export function furthestTurnMarks(
 /** The turns an effect carries (to keep their marks on the messages). */
 export function turnsOfEffect(effect: HubOpEffect): HubTurn[] {
   if (effect.kind === "message.create") return effect.turns ?? [];
-  if (effect.kind === "turn.request" || effect.kind === "turn.claim" || effect.kind === "turn.stop" || effect.kind === "turn.sendNow" || effect.kind === "turn.finish") return [effect.turn];
+  if (effect.kind === "turn.request" || effect.kind === "turn.claim" || effect.kind === "turn.stop" || effect.kind === "turn.finish") return [effect.turn];
   return [];
 }
 

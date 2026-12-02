@@ -68,6 +68,8 @@ export interface AcpTurn extends AcpTurnTokens {
   dropJoined?: boolean;
   /** Its `_x.ai/interject` is on its way (Grok): the turn it joins may end
    *  meanwhile without failing it, and does not hand over to it then. */
+  /** Runs once the turn's last card is answered (joinedWithoutPrompt). */
+  afterAsks?: () => void;
   joining?: boolean;
   /** A message that joined without a prompt of its own took it over: this
    *  turn's prompt ends that message's turn (promptOwner). */
@@ -252,6 +254,12 @@ export abstract class AcpAgentProcess {
   protected abstract contextUsage(usedTokens: number | undefined): AgentContextUsage | undefined;
 
   /** The turn running now, for the CLI's own notifications that count it. */
+  /** Whether the CLI runs a `session/prompt` the app sent (not answered yet). */
+  protected appPromptRunning(): boolean {
+    const turn = this.turn;
+    return Boolean(turn && !turn.ended && !turn.ownPrompt && !turn.promptAnswered);
+  }
+
   protected runningTurn(): AcpTurnTokens | undefined {
     return this.turn;
   }
@@ -461,11 +469,22 @@ export abstract class AcpAgentProcess {
       await this.write({ id, result });
     } catch (error) {
       notDelivered(error instanceof Error ? error : new Error(String(error)));
+      this.afterAsksAnswered(turn);
       return;
     }
     this.onAnswerDelivered(method, result);
     delivered({ turnActive: this.turn === turn });
     this.resumeTimer(turn);
+    this.afterAsksAnswered(turn);
+  }
+
+  /** The last card of a turn was answered: what waited for that goes on
+   *  (a message taken over the turn, joinedWithoutPrompt). */
+  private afterAsksAnswered(turn: AcpTurn): void {
+    if (turn.asks.size > 0 || !turn.afterAsks) return;
+    const after = turn.afterAsks;
+    turn.afterAsks = undefined;
+    after();
   }
 
   // ---- session -----------------------------------------------------------
@@ -758,11 +777,19 @@ export abstract class AcpAgentProcess {
    *  reply so far ends as a turn that goes on); with none running any more,
    *  the CLI runs it as a prompt of its own (endOwnPrompt ends it). */
   protected joinedWithoutPrompt(running: AcpTurn, next: AcpTurn): void {
+    const current = this.turn;
+    // A card the CLI raised as the message went in is answered first, by the
+    // turn that asked: the turn is taken over once no card waits.
+    if (!next.ended && current && !current.ended && !current.promptAnswered && !current.compaction && current.asks.size > 0) {
+      current.afterAsks = () => this.joinedWithoutPrompt(running, next);
+      return;
+    }
     next.joining = false;
     if (running.handover === next) running.handover = undefined;
     if (next.ended) return;
-    const current = this.turn;
     if (current && !current.ended && !current.promptAnswered && !current.compaction) {
+      // Grok's own prompt for an earlier message: this one ends as that does.
+      if (current.ownPrompt) next.ownPrompt = true;
       current.handover = next;
       next.promptRequestId = current.promptRequestId;
       current.takenOverBy = next;
