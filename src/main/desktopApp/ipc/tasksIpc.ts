@@ -1,6 +1,7 @@
 import { ipcMain } from "electron";
 import type { HubTasksRequest } from "../../../shared/tasks";
 import type { DesktopApp } from "../desktopApp";
+import { openTaskChat, openTasksBoard, takeTaskChat } from "../boardWindow";
 
 /** Tasks and boards as the User reads and changes them (shared/tasks.ts). */
 export function registerTasksIpc(desktopApp: DesktopApp): void {
@@ -12,6 +13,10 @@ export function registerTasksIpc(desktopApp: DesktopApp): void {
   });
 
   ipcMain.handle("tasks:state", () => desktopApp.desktopTasks.current());
+
+  ipcMain.handle("tasks:open-board", (_event, target: unknown) => openTasksBoard(desktopApp, target));
+  ipcMain.handle("tasks:open-chat", (_event, target: unknown) => openTaskChat(desktopApp, target));
+  ipcMain.handle("tasks:take-chat", () => takeTaskChat(desktopApp));
 
   ipcMain.handle("tasks:watch", (event, watching: unknown) => {
     const contents = event.sender;

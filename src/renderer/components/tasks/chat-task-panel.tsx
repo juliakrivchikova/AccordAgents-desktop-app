@@ -1,17 +1,15 @@
 import { useContext, useMemo } from "react";
 import { ArrowLeftIcon, ArrowUpRightIcon, XIcon } from "@phosphor-icons/react";
 
-import { isWaitingChoice } from "../../../shared/chatActiveRuns";
-import { isWaitingMentionApproval } from "../../../shared/mainSessionView";
 import type { TaskBoard, TaskLive } from "../../../shared/tasks";
-import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation } from "../../../shared/types";
+import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { useFocusChatMessage } from "../content/markdown-text";
-import { chatAppToolApprovals } from "../chat/chat-app-tool-data";
 import { ChatAppToolApprovalList } from "../chat/chat-app-tool-approvals";
 import { ChatMessageItem } from "../chat/chat-message-item";
 import { panelMessageProps, type ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { IconButton } from "../primitives";
 import { ApprovalLinkContext } from "./task-card-links";
+import { taskCardKey, taskCards } from "./task-cards-data";
 import { TaskView } from "./task-view";
 import { useTaskRecord } from "./use-tasks";
 
@@ -73,8 +71,6 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
   );
 };
 
-type TaskCard = { kind: "message"; at: string; message: ChatMessage } | { kind: "approval"; at: string; approval: ChatAppToolApproval };
-
 /** The assignee's cards that wait for the User, oldest first, stacked: its
  *  choices and mention questions (with the words they came with) and its
  *  pending requests (questions, permissions). Marked as copies, so a jump
@@ -83,20 +79,12 @@ const ChatTaskCards = (props: { conversation: Conversation; assigneeId: string; 
   const focusMessage = useFocusChatMessage();
   const focusApproval = useContext(ApprovalLinkContext);
   const { conversation, assigneeId, messageContext } = props;
-  const cards = useMemo((): TaskCard[] => {
-    const messages: TaskCard[] = conversation.messages
-      .filter((message) => message.participantId === assigneeId && (isWaitingChoice(message) || isWaitingMentionApproval(message)))
-      .map((message) => ({ kind: "message", at: message.createdAt, message }));
-    const approvals: TaskCard[] = chatAppToolApprovals(conversation)
-      .filter((approval) => approval.status === "pending" && approval.requesterParticipantId === assigneeId)
-      .map((approval) => ({ kind: "approval", at: approval.createdAt, approval }));
-    return [...messages, ...approvals].sort((left, right) => left.at.localeCompare(right.at));
-  }, [conversation, assigneeId]);
+  const cards = useMemo(() => taskCards(conversation, assigneeId), [conversation, assigneeId]);
   if (cards.length === 0) return null;
   return (
     <div className="task-cards" data-card-copy data-testid="task-cards">
       {cards.map((card) => (
-        <div className="task-card" key={card.kind === "message" ? card.message.id : card.approval.id}>
+        <div className="task-card" key={taskCardKey(card)}>
           {card.kind === "message"
             ? <ChatMessageItem {...panelMessageProps(messageContext, card.message)} />
             : (

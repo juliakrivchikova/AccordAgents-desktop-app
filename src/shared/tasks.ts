@@ -249,6 +249,9 @@ export interface TaskUpdateRequest extends TaskFieldsChange {
   baseVersion?: number;
   /** A note in the task's history ("Rework: …"). */
   historyNote?: string;
+  /** The User only: the chat the task is worked in now, of its project
+   *  (Start on the board makes one). */
+  chat?: string;
 }
 
 export interface TaskBoardChange {
@@ -286,6 +289,21 @@ export interface TaskChangesValue {
 export interface TaskProjectsValue {
   /** Every project with a chat or a board, "" (No project) included when used. */
   projects: Array<{ project: string; open: number; waiting: number }>;
+}
+
+/** Where the board window opens: a project, filtered to a chat, at a task
+ *  (the side panel's Open board and Open on the board). */
+export interface TasksBoardTarget {
+  project?: string;
+  chat?: string;
+  taskId?: string;
+}
+
+/** A chat the main window brings forward from the board (Open in chat), at
+ *  a message of it when one is named. */
+export interface TaskChatTarget {
+  conversationId: string;
+  messageId?: string;
 }
 
 /** What the windows are told when tasks may have changed (tasks:updated). */

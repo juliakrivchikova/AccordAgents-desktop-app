@@ -1,0 +1,77 @@
+import { useEffect, useMemo, useState } from "react";
+
+import type { TaskLive, TaskProjectsValue, TaskSummary, TasksBoardTarget } from "../../../../shared/tasks";
+import type { ConversationSummary } from "../../../../shared/types";
+import { tasksRequest, useTasksRead } from "../use-tasks";
+
+/** Where the board window opened: its page's hash ("#tasks?project=…"). */
+export function boardTargetFromHash(hash: string): TasksBoardTarget {
+  const at = hash.indexOf("?");
+  const query = new URLSearchParams(at >= 0 ? hash.slice(at + 1) : "");
+  const project = query.get("project");
+  const chat = query.get("chat");
+  const task = query.get("task");
+  return { ...(project !== null ? { project } : {}), ...(chat ? { chat } : {}), ...(task ? { taskId: task } : {}) };
+}
+
+export function isTasksBoardPage(hash: string): boolean {
+  return hash === "#tasks" || hash.startsWith("#tasks?");
+}
+
+/** Where the board is asked to go: the window's first place, then each time
+ *  it is opened again (Open board, Open on the board). */
+export function useBoardTarget(): TasksBoardTarget & { nonce: number } {
+  const [target, setTarget] = useState(() => ({ ...boardTargetFromHash(window.location.hash), nonce: 0 }));
+  useEffect(() => window.consensus?.onTasksBoardTarget?.((next) => setTarget((current) => ({ ...next, nonce: current.nonce + 1 }))), []);
+  return target;
+}
+
+/** Every project with a chat or a board, and how many of its tasks are open and wait. */
+export function useTaskProjects(): TaskProjectsValue["projects"] {
+  const { value } = useTasksRead<TaskProjectsValue>("projects", () => tasksRequest<TaskProjectsValue>({ action: "projects" }));
+  return value?.projects ?? [];
+}
+
+/** The chats as this computer lists them, read again when tasks change: a
+ *  chat's title, whether it runs or went to the archive. */
+export function useChatSummaries(): ReadonlyMap<string, ConversationSummary> {
+  const [summaries, setSummaries] = useState<ReadonlyMap<string, ConversationSummary>>(new Map());
+  useEffect(() => {
+    let live = true;
+    const read = (): void => {
+      void window.consensus?.listConversations?.().then((list) => {
+        if (live) setSummaries(new Map(list.map((summary) => [summary.id, summary])));
+      }, () => undefined);
+    };
+    read();
+    const off = window.consensus?.onTasksUpdated?.(read);
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, []);
+  return summaries;
+}
+
+/** A task's live state as the board shows it: the server's, put right by the
+ *  chat list where it knows better (a chat that went to the archive, or one
+ *  no longer running after a quit cut its turn). */
+export function boardTaskLive(task: TaskSummary, chat: ConversationSummary | undefined): TaskLive | undefined {
+  const live = task.live;
+  if (!live || !chat || !task.assignee) return live;
+  if (chat.archived === true) return live.state === "archived" ? live : { state: "archived", since: live.since };
+  if (live.state === "running" && chat.running !== true && chat.replyPending !== true) return { state: "idle", since: live.since };
+  return live;
+}
+
+/** The board's own filters, kept on the client (the server filters by chat
+ *  and words). */
+export interface BoardFilters {
+  type: string;
+  priority: string;
+}
+
+export function useFilteredTasks(tasks: readonly TaskSummary[] | undefined, filters: BoardFilters): TaskSummary[] {
+  return useMemo(() => (tasks ?? []).filter((task) =>
+    (!filters.type || task.type === filters.type) && (!filters.priority || task.priority === filters.priority)), [tasks, filters.type, filters.priority]);
+}

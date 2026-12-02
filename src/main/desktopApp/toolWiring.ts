@@ -61,7 +61,9 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   // Each open task's plan and live state, from this computer's chats.
   desktopApp.taskSync = new TaskSync({
     access: () => desktopApp.serverChatLink,
-    log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload),
+    // The board shows a step or a wait as soon as it is on the server.
+    onSynced: () => desktopApp.desktopTasks.changed()
   });
   desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
   wireTaskToolHandler(desktopApp.appMcpService, () => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());

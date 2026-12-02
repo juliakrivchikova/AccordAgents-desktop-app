@@ -68,6 +68,8 @@ export interface DesktopApp {
   mainWindow: BrowserWindow | undefined;
   /** The task board's own window, while open (one at a time). */
   boardWindow?: BrowserWindow;
+  /** A chat the board asked the main window to show, until its page takes it. */
+  pendingTaskChat?: import("../../shared/tasks").TaskChatTarget;
   quitCleanupStarted: boolean;
   quitCleanupFinished: boolean;
   quittingForUpdate: boolean;

@@ -18,6 +18,7 @@ import {
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const TASK_ID = /^[A-Za-z0-9-]{8,64}$/;
+const CHAT_ID = /^[A-Za-z0-9-]{8,64}$/;
 const PROJECT_MAX_CHARS = 1_000;
 
 /** Who a request is for: the User (her computer) or a member in a chat. */
@@ -289,14 +290,18 @@ export class HubTasks {
       return { ok: false, error: { code: "conflict", message: `The task changed since version ${request.baseVersion}; it is at version ${found.version} now. Read it again and redo the change on top of it.`, current: recordOfTask(found, board) } };
     }
     const at = this.now().toISOString();
-    const applied = await this.applied(found, request, board, actor, at);
+    const moved = await this.movedToChat(actor, found, request.chat);
+    if ("code" in moved) return { ok: false, error: moved };
+    const applied = await this.applied(moved.row, request, board, actor, at);
     if ("code" in applied) return { ok: false, error: applied };
     const { row, history } = applied;
+    if (moved.note) history.unshift({ at, by: actor.by, text: moved.note });
     if (typeof request.historyNote === "string" && request.historyNote.trim()) history.push({ at, by: actor.by, text: oneLine(request.historyNote, 300) });
     if (!history.length) return { ok: true, value: recordOfTask(found, board) };
-    const moved = row.columnId !== found.columnId;
+    const columnMoved = row.columnId !== found.columnId;
     await this.run(`${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
-      column_id = ${quote(row.columnId)}${moved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}` : ""},
+      conversation_id = ${nullable(row.conversationId)},
+      column_id = ${quote(row.columnId)}${columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}` : ""},
       fields_json = ${quote(row.fieldsJson)}, assignee_id = ${nullable(row.assigneeId)}, assignee_handle = ${nullable(row.assigneeHandle)},
       links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},
@@ -307,8 +312,27 @@ export class HubTasks {
     if (after.lastRequest !== done) {
       return { ok: false, error: { code: "conflict", message: `The task changed meanwhile; it is at version ${after.version} now. Read it again and redo the change on top of it.`, current: recordOfTask(after, board) } };
     }
-    this.log("hub.tasks.updated", { taskId: found.id, version: after.version, moved, deviceId: actor.deviceId, by: actor.kind });
+    this.log("hub.tasks.updated", { taskId: found.id, version: after.version, moved: columnMoved, deviceId: actor.deviceId, by: actor.kind });
     return { ok: true, value: recordOfTask(after, board) };
+  }
+
+  /** The task worked in another chat of its project: the User only (Start on
+   *  the board). A chat this server has not heard of yet (just made on her
+   *  computer) is taken on her word. */
+  private async movedToChat(actor: Actor, found: TaskRow, chat: unknown): Promise<{ row: TaskRow; note?: string } | TaskError> {
+    if (chat === undefined || chat === found.conversationId) return { row: found };
+    if (actor.kind !== "owner") return { code: "access_denied", message: "Only the User moves a task to another chat." };
+    if (typeof chat !== "string" || !CHAT_ID.test(chat)) return { code: "invalid_request", message: "Name the chat by its id." };
+    const access = await this.storage.conversationAccess(chat);
+    if (access && access.kind !== "chat") return { code: "invalid_request", message: "That is not a chat." };
+    if (access && (typeof access.repoPath === "string" ? access.repoPath.trim() : "") !== found.project) {
+      return { code: "invalid_request", message: "That chat is in another project than the task." };
+    }
+    // Its assignee was a member of the chat it leaves.
+    return {
+      row: { ...found, conversationId: chat, assigneeId: null, assigneeHandle: null },
+      note: found.conversationId ? "Moved to another chat" : "Started in a chat"
+    };
   }
 
   /** A task with a create's or a change's fields applied, checked, and the

@@ -56,7 +56,7 @@ export interface Loaded<T> {
 /** One read kept current: answers to an older read (another chat, another
  *  task) are dropped, and the last value stays on screen while the next is
  *  read (no flicker). `key` undefined reads nothing. */
-function useTasksRead<T>(key: string | undefined, read: () => Promise<TaskResult<T>>): Loaded<T> & { set: (value: T) => void } {
+export function useTasksRead<T>(key: string | undefined, read: () => Promise<TaskResult<T>>): Loaded<T> & { set: (value: T) => void } {
   const [state, setState] = useState<{ key?: string; value?: T; error?: string }>({});
   const readRef = useRef(read);
   readRef.current = read;

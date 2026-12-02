@@ -74,6 +74,7 @@
 @import "./views/chat-sessions/side-panel.css" layer(components);
 @import "./views/chat-sessions/subagents.css" layer(components);
 @import "./views/tasks/task-panel.css" layer(components);
+@import "./views/tasks/board.css" layer(components);
 @import "./views/chat-sessions/member-tasks.css" layer(components);
 @import "./views/chat-sessions/accord.css" layer(components);
 @import "./views/chat-sessions/title-menu.css" layer(components);

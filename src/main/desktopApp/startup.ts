@@ -503,7 +503,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     });
 
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      // The task board open alone: the Dock icon still brings the app's window back.
+      if (!BrowserWindow.getAllWindows().some((window) => window !== desktopApp.boardWindow)) {
         createWindow(desktopApp);
       }
     });

@@ -8,7 +8,7 @@ export interface AppNavigation {
   openSettingsSection: (section: SettingsSection) => void;
   returnToChats: () => void;
   openChat: (conversationId: string) => void;
-  openChatMessage: (match: ChatSearchMessageMatch) => void;
+  openChatMessage: (match: Pick<ChatSearchMessageMatch, "conversationId" | "messageId" | "threadRootId">) => void;
 }
 
 type NavigationState = Pick<

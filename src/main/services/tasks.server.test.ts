@@ -201,6 +201,32 @@ test("a member's task is on its chat's project board, seen and changed by that p
   refused(await machineLink.tasks({ action: "list", conversationId: CHAT_C, participantId: drew.id }), "access_denied");
 });
 
+test("Start on the board: the User's backlog task gets a chat of its project, its main session and the first open column", async (t) => {
+  const { desktopLink, machineLink } = await setup(t);
+  const task = ok<TaskRecord>(await desktopLink.tasks({ action: "create", requestId: "board-new-1", project: PROJECT, title: "Board on the phone" }));
+  assert.equal(task.labels.column, "Backlog");
+  assert.equal(task.conversationId, undefined);
+  // No chat yet: nobody to give it to.
+  refused(await desktopLink.tasks({ action: "update", requestId: "early", taskId: task.id, assignee: { participantId: main.id, handle: main.handle } }), "invalid_request");
+  // A chat of another project is not its chat.
+  refused(await desktopLink.tasks({ action: "update", requestId: "other", taskId: task.id, chat: CHAT_C }), "invalid_request");
+  // A member never moves a task to a chat, even its own.
+  refused(await machineLink.tasks({ action: "update", conversationId: CHAT_A, participantId: drew.id, requestId: "member", taskId: task.id, chat: CHAT_A }), "access_denied");
+  const started = ok<TaskRecord>(await desktopLink.tasks({
+    action: "update", requestId: "start-1", taskId: task.id, chat: CHAT_B, startOpen: true, assignee: { participantId: main.id, handle: main.handle }
+  }));
+  assert.equal(started.conversationId, CHAT_B);
+  assert.equal(started.labels.column, "In progress");
+  assert.equal(started.assignee?.participantId, main.id);
+  assert.deepEqual(started.history.slice(-3).map((entry) => entry.text), ["Started in a chat", "Moved to In progress", "Assigned to @main"]);
+  // Moved on to a chat the server has not heard of yet (just made on her
+  // computer): taken on her word, and its old chat's assignee leaves with it.
+  const moved = ok<TaskRecord>(await desktopLink.tasks({ action: "update", requestId: "start-2", taskId: task.id, chat: "0f0e0d0c-aaaa-4bbb-8ccc-123456789abc" }));
+  assert.equal(moved.conversationId, "0f0e0d0c-aaaa-4bbb-8ccc-123456789abc");
+  assert.equal(moved.assignee, undefined);
+  assert.equal(moved.history[moved.history.length - 1].text, "Moved to another chat");
+});
+
 test("rewrites need the version read; retries change nothing twice; limits are kept", async (t) => {
   const { tool } = await setup(t);
   const task = ok<{ id: string; version: number }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Board on the phone", requestId: "create-1" }));

@@ -357,6 +357,15 @@ export interface AppBridge {
   /** This window shows tasks (or stopped): changes are looked for more often. */
   watchTasks(watching: boolean): Promise<void>;
   onTasksUpdated(callback: (event: import("../tasks").TasksUpdatedEvent) => void): () => void;
+  /** The task board window, opened (or brought forward) at a place. */
+  openTasksBoard(target?: import("../tasks").TasksBoardTarget): Promise<void>;
+  /** The board window: told where to go when it is opened again. */
+  onTasksBoardTarget(callback: (target: import("../tasks").TasksBoardTarget) => void): () => void;
+  /** From the board: the main window comes forward on a chat. */
+  openTaskChat(target: import("../tasks").TaskChatTarget): Promise<void>;
+  /** The main window: a chat the board asked for (also one asked for while
+   *  it was opening). */
+  onTaskChatOpen(callback: (target: import("../tasks").TaskChatTarget) => void): () => void;
   // Search by meaning (Settings → General): the User's OpenAI key, kept on her server.
   getSemanticSearchSettings(): Promise<import("../memory").SemanticSettingsResult>;
   setSemanticSearchKey(request: { key: string }): Promise<import("../memory").MemoryResult<import("../memory").SemanticSettingsView>>;

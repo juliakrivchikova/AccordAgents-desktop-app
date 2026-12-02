@@ -33,6 +33,8 @@ export class TaskSync {
   constructor(private readonly options: {
     access: () => TaskServerAccess | undefined;
     log: (event: string, payload: Record<string, unknown>) => void;
+    /** Told after the server took a change of plan or live state. */
+    onSynced?: () => void;
     debounceMs?: number;
     now?: () => Date;
   }) {}
@@ -167,6 +169,13 @@ export class TaskSync {
       if (entry.live) {
         task.live = entry.live;
         if (this.lives.get(task.taskId) === entry.live) this.lives.delete(task.taskId);
+      }
+    }
+    if (result.value.updated > 0) {
+      try {
+        this.options.onSynced?.();
+      } catch {
+        // An observer never stops the sync.
       }
     }
   }

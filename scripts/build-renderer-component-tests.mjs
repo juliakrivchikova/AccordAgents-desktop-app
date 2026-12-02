@@ -44,6 +44,7 @@ await build({
     "renderer/components/chat/chat-sessions-view.test.tsx",
     "renderer/components/chat/chat-sessions-panels.test.tsx",
     "renderer/components/tasks/chat-tasks.test.tsx",
+    "renderer/components/tasks/board/board.test.tsx",
     "renderer/components/chat/chat-background-tasks-line.test.tsx",
     "renderer/components/chat/chat-composer-controls.test.tsx",
     "renderer/components/chat/chat-composer-focus.test.tsx",

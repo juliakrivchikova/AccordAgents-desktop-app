@@ -140,6 +140,7 @@ export function ChatSessionsRightPanel(props: {
         onBack={rightPanel.openMembers}
         onClose={rightPanel.close}
         onOpenMember={rightPanel.openMember}
+        onOpenOnBoard={() => void window.consensus.openTasksBoard({ project: conversation.repoPath ?? "", taskId: panel.taskId })}
       />
     );
   }
@@ -161,7 +162,8 @@ export function ChatSessionsRightPanel(props: {
         key={conversation.id}
         conversationId={conversation.id}
         tasks={chatTasks.board && (chatTasks.tasks.length > 0 || chatTasks.closedTotal > 0)
-          ? { tasks: chatTasks.tasks, board: chatTasks.board, closedTotal: chatTasks.closedTotal, lives: chatTasks.lives, onOpenTask: rightPanel.openTask }
+          ? { tasks: chatTasks.tasks, board: chatTasks.board, closedTotal: chatTasks.closedTotal, lives: chatTasks.lives, onOpenTask: rightPanel.openTask,
+            onOpenBoard: () => void window.consensus.openTasksBoard({ project: conversation.repoPath ?? "", chat: conversation.id }) }
           : undefined}
         accord={props.latestAccord}
         onOpenAccord={props.onOpenAccord}
