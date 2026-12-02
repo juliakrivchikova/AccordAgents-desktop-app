@@ -856,7 +856,7 @@ test("Runs on waits for the save: Cloud run prepares its machine only after the 
   }
 });
 
-test("a member's … menu restarts it as the classic roster does: idle only, never Antigravity, naming the background work it stops", () => {
+test("a member's … menu restarts it as the classic roster does: idle only, not an Antigravity member on a Gemini API key, naming the background work it stops", () => {
   const restarts: Array<[string, boolean]> = [];
   const stops: string[] = [];
   let closed = 0;
@@ -874,7 +874,10 @@ test("a member's … menu restarts it as the classic roster does: idle only, nev
   assert.equal(tasks[0]!.label, "Restart (stops 2 background tasks)", "said before it is chosen");
   tasks[0]!.onSelect();
   assert.deepEqual(restarts.at(-1), ["p-1", true]);
-  assert.deepEqual(memberSettingsActions({ ...base, participant: { id: "p-2", kind: "gemini-cli" }, status: "idle" }), [], "Antigravity starts a process per message: nothing to restart");
+  assert.deepEqual(memberSettingsActions({ ...base, participant: { id: "p-2", kind: "gemini-cli" }, status: "idle" }).map((action) => action.label), ["Restart"],
+    "Antigravity over ACP keeps a live process: it restarts");
+  assert.deepEqual(memberSettingsActions({ ...base, participant: { id: "p-3", kind: "gemini-cli", hostId: "host-google" }, status: "idle" }), [],
+    "Antigravity on a Gemini API key starts a process per message: nothing to restart");
   const waiting = memberSettingsActions({ ...base, status: "idle", restartStatus: { runId: "r-9", message: "Waiting for machine Box", waiting: true } });
   assert.equal(waiting[0]!.label, "Stop restarting");
   waiting[0]!.onSelect();
@@ -907,12 +910,11 @@ test("Fork to new chat sits in a member's … menu (the main session's in the ch
   assert.equal(closed, 1, "the settings close: the new chat opens");
   // The main session's actions (the chat title's menu): no Remove, still Fork.
   assert.deepEqual(memberSettingsActions({ ...base, participant: { id: MAIN.id, kind: MAIN.kind } }).map((action) => action.label), ["Restart", FORK_TO_NEW_CHAT_LABEL]);
-  // Antigravity: nothing to restart, and the fork disabled with why.
+  // Antigravity: Restart (over ACP), and the fork disabled with why.
   const agy = memberSettingsActions({ ...base, participant: { id: TAYLOR.id, kind: TAYLOR.kind }, forkToNewChatDisabledReason: "Antigravity has no session fork." });
-  assert.equal(agy.length, 1);
-  assert.equal(agy[0]!.label, FORK_TO_NEW_CHAT_LABEL);
-  assert.equal(agy[0]!.disabled, true);
-  assert.equal(agy[0]!.detail, "Antigravity has no session fork.", "the reason in its place");
+  assert.deepEqual(agy.map((action) => action.label), ["Restart", FORK_TO_NEW_CHAT_LABEL]);
+  assert.equal(agy[1]!.disabled, true);
+  assert.equal(agy[1]!.detail, "Antigravity has no session fork.", "the reason in its place");
   assert.deepEqual(memberSettingsActions({ ...base, onForkToNewChat: undefined }).map((action) => action.label), ["Restart"], "only where it is wired");
 });
 
