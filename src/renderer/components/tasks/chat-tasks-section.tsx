@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRightIcon, CaretRightIcon } from "@phosphor-icons/react";
 
-import { chatTaskGroups, taskDayLabel, taskStatus, type TaskStatusView } from "../../../shared/taskView";
+import { chatTaskGroups, commentsLabel, taskDayLabel, taskStatus, type TaskStatusView } from "../../../shared/taskView";
 import type { TaskBoard, TaskLive, TaskSummary } from "../../../shared/tasks";
 
 export interface ChatTasksSectionProps {
@@ -86,6 +86,7 @@ const ChatTaskRow = (props: { task: TaskSummary; status: TaskStatusView; pressed
   if (task.labels.priority && task.labels.priorityRed) parts.push(<span key="priority" className="is-red">{task.labels.priority}</span>);
   if (status.label) parts.push(<span key="status" className={`chat-task-status is-${status.tone}`}>{status.label}</span>);
   if (progress) parts.push(<span key="progress" className="tabular-nums">{progress}</span>);
+  if (task.commentCount) parts.push(<span key="comments" className="tabular-nums">{commentsLabel(task.commentCount)}</span>);
   if (status.detail) parts.push(<span key="detail" className="chat-task-detail">{status.detail}</span>);
   return (
     <li>

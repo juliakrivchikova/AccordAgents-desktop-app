@@ -109,6 +109,10 @@ export interface ChatMessageMetadata {
   /** The line that told the chat's main session a task got to a blocked or
    *  done column (ChatTasks): once per move. */
   taskWake?: { taskId: string; columnSeq: number; column: string; movedBy: string };
+  /** A comment under a task the member works on or follows, or its move to
+   *  a blocked or done column (shared/tasks.ts TaskNotice): written into the
+   *  member's chat by the User's server alone, with the turn that wakes it. */
+  taskNotice?: import("../tasks").TaskNotice;
   /** The chat's main session stopped or killed a member
    *  (app_chat_stop_participant): shown in the chat, desktop and phone. */
   memberStop?: ChatMemberStopNote;

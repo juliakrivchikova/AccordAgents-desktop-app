@@ -26,6 +26,7 @@ import {
 } from "../../shared/chatParticipantRequestThreads";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
 import { isChatProviderKind } from "../../shared/chatProviders";
+import { taskNoticeOfMessage, type TaskNotice } from "../../shared/tasks";
 
 /**
  * What the phone reads of the chats, as the User's server answers it: the
@@ -492,7 +493,9 @@ function timelineEventFromMessage(
     ...(typeof message.metadata?.threadId === "string" && message.metadata.threadId !== message.id ? { threadId: message.metadata.threadId } : {}),
     ...(message.role === "participant" && typeof message.metadata?.sourceMessageId === "string" && message.metadata.sourceMessageId
       ? { sourceMessageId: message.metadata.sourceMessageId } : {}),
-    content: compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"
+    // A task's notice reads to the User as its card does on the desktop,
+    // without what the app tells the member in it.
+    content: taskNoticeOfMessage(message) ? taskNoticePhoneText(taskNoticeOfMessage(message)!) : compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"
       ? message.content
       : pendingParticipantContent(message.participantLabel),
     ...(attachments.length > 0 ? { attachments } : {}),
@@ -627,4 +630,12 @@ function mobileEventIdFromSourceMessage(message: ChatMessage, conversation?: Con
   }
   const sourceRunId = typeof source.metadata?.runId === "string" ? source.metadata.runId : "";
   return mobileEventIdFromMessage(source, sourceRunId);
+}
+
+/** A task's notice on the phone: the comment with where it came from, or
+ *  the move in one line (chat-task-notice-card.tsx on the desktop). */
+function taskNoticePhoneText(notice: TaskNotice): string {
+  const from = notice.byThisChat ? `${notice.by}, this chat` : notice.byChatTitle ? `${notice.by} in ${notice.byChatTitle}` : notice.by;
+  if (notice.kind === "moved") return `Task “${notice.taskTitle}” moved to ${notice.column} by ${from}`;
+  return `Comment on task “${notice.taskTitle}” from ${from}:\n\n${notice.body ?? ""}`;
 }

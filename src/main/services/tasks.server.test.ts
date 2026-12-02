@@ -13,7 +13,12 @@ import type { ChatParticipant, Conversation } from "../../shared/types";
 import { HubOps } from "../../hub/hubOps";
 import { HubServer } from "../../hub/hubServer";
 import { HubTasks } from "../../hub/hubTasks";
-import { APP_TASKS_BOARD_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
+import {
+  APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_SUBSCRIBE_TOOL,
+  APP_TASKS_UPDATE_TOOL
+} from "./appMcp";
+import { hubTurnRunId } from "../../shared/hubOps";
+import { storedMessage } from "../../hub/hubOps/chatRecords";
 import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
 import { ChatSearchService } from "./chatSearch";
@@ -109,6 +114,7 @@ async function setup(t: test.TestContext) {
   const ops = new HubOps(hubStorage, (event, payload) => trace("hub", event, payload));
   const tasks = new HubTasks(hubStorage, (event, payload) => trace("hub", event, payload), () => clock.now);
   tasks.followChats(ops);
+  tasks.useNotices(ops);
   const server = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search: new ChatSearchService(hubStorage), vapidPublicKey: "BPUB", ops, tasks });
   const http = await server.listenHttp(0, "127.0.0.1");
   const hubUrl = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
@@ -156,7 +162,7 @@ async function setup(t: test.TestContext) {
   /** One member's tool call, from the device it runs on (or another, to test refusals). */
   const tool = (device: "desktop" | "machine", conversationId: string, member: ChatParticipant, name: string, args: Record<string, unknown> = {}) =>
     callTaskTool(device === "desktop" ? desktopLink : machineLink, { conversationId, participantId: member.id }, name, args);
-  return { clock, tasks, desktopLink, machineLink, tool, hubUrl, desktopChat };
+  return { clock, tasks, desktopLink, machineLink, tool, hubUrl, desktopChat, page, hubStorage };
 }
 
 test("a member's task is on its chat's project board, seen and changed by that project's members on the computer and a machine alike", async (t) => {
@@ -477,4 +483,136 @@ test("the computer reads each change once, from where it stopped, and starts at 
   await until(async () => seen.length, (count) => count >= 2);
   assert.equal(seen[1].after, placed);
   assert.deepEqual(seen[1].ids, [task.id]);
+});
+
+/** The notices a chat holds on the server, for one member. */
+async function notices(page: (conversationId: string) => Promise<HubChatPage>, conversationId: string, participantId: string) {
+  const messages = (await page(conversationId)).messages ?? [];
+  return messages.filter((message) => message.metadata?.taskNotice?.participantId === participantId);
+}
+
+test("a comment reaches the task's assignee and followers in their chats, on the computer and a machine alike, never its author; a retry tells nobody twice", async (t) => {
+  const { tool, desktopLink, page, hubStorage } = await setup(t);
+  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Release 1.12", type: "Feature", column: "In progress", assignee: "drew" }));
+  // The main session of another chat of the project follows it.
+  const followed = ok<{ following: boolean; subscribers: string[] }>(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: task.id, on: true }));
+  assert.deepEqual(followed.subscribers, ["@main (this chat)"]);
+  // A member follows for itself only.
+  refused(await desktopLink.tasks({ action: "subscribe", conversationId: CHAT_B, participantId: main.id, taskId: task.id, on: true,
+    member: { conversationId: CHAT_A, participantId: taylor.id } }), "access_denied");
+
+  const sent = ok<{ comment: { id: string; text: string; by: string }; told: string }>(await tool("desktop", CHAT_B, taylor, APP_TASKS_COMMENT_TOOL, {
+    taskId: task.id, text: "Keep in mind: don't release the version, I'll release it myself.", requestId: "c-1"
+  }));
+  assert.equal(sent.comment.by, "@taylor (this chat)");
+  assert.match(sent.told, /Told and woken in their chats: @drew \(Tasks and board\), @main \(Other chat, same project\)/);
+
+  // The assignee on the cloud machine: a notice in its chat, by the server, and its turn asked of it.
+  const drews = await until(() => notices(page, CHAT_A, drew.id), (found) => found.length === 1);
+  assert.equal(drews[0].role, "system");
+  assert.equal(drews[0].metadata?.serverWriter, "server");
+  assert.deepEqual(drews[0].metadata?.taskNotice && { ...drews[0].metadata.taskNotice, commentId: "-" }, {
+    kind: "comment", taskId: task.id, project: PROJECT, taskTitle: "Release 1.12", column: "In progress", columnKind: "open", participantId: drew.id,
+    reason: "assignee", by: "@taylor", byChatTitle: "Other chat, same project", commentId: "-", body: "Keep in mind: don't release the version, I'll release it myself."
+  });
+  const turn = await hubStorage.hubOps().turn(hubTurnRunId(drews[0].id, drew.id));
+  assert.equal(turn?.requestedBy, "server");
+  assert.equal(turn?.participantId, drew.id);
+  // The follower on the computer, in its own chat; the author is told nothing.
+  assert.equal((await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 1))[0].metadata?.taskNotice?.byThisChat, true);
+  assert.deepEqual(await notices(page, CHAT_B, taylor.id), []);
+
+  // Sent again with its requestId: the same comment, nobody told twice.
+  const again = ok<{ comment: { id: string } }>(await tool("desktop", CHAT_B, taylor, APP_TASKS_COMMENT_TOOL, {
+    taskId: task.id, text: "Keep in mind: don't release the version, I'll release it myself.", requestId: "c-1"
+  }));
+  assert.equal(again.comment.id, sent.comment.id);
+  refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_COMMENT_TOOL, { taskId: task.id, text: "Something else", requestId: "c-1" }), "invalid_request");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal((await notices(page, CHAT_A, drew.id)).length, 1);
+
+  // The task as it is read: its comment, and who follows it (the author now too).
+  const read = ok<{ comments: Array<{ id: string; seq: number; by: string; text: string }>; subscribers: string[] }>(await tool("machine", CHAT_A, drew, APP_TASKS_READ_TOOL, { taskId: task.id }));
+  assert.deepEqual(read.comments.map((comment) => [comment.id, comment.by]), [[sent.comment.id, "@taylor (Other chat, same project)"]]);
+  assert.deepEqual(read.subscribers, ["@main (Other chat, same project)", "@taylor (Other chat, same project)"]);
+  const listed = ok<TaskListValue>(await desktopLink.tasks({ action: "list", project: PROJECT }));
+  assert.equal(listed.tasks.find((item) => item.id === task.id)?.commentCount, 1);
+  // Another project's member does not see it; a comment too long is refused.
+  refused(await tool("desktop", CHAT_C, taylor, APP_TASKS_COMMENT_TOOL, { taskId: task.id, text: "hi" }), "not_found");
+  refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_COMMENT_TOOL, { taskId: task.id, text: "x".repeat(4_001) }), "invalid_request");
+});
+
+test("replies in a row wake three times, then nobody; the User's comment wakes everyone; a task wakes at most 20 members an hour", async (t) => {
+  const { tool, desktopLink, page, clock } = await setup(t);
+  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Ping-pong", type: "Bug", column: "In progress", assignee: "drew" }));
+  type Sent = { comment: { id: string }; told: string };
+  const say = async (device: "desktop" | "machine", chatId: string, member: ChatParticipant, text: string) =>
+    ok<Sent>(await tool(device, chatId, member, APP_TASKS_COMMENT_TOOL, { taskId: task.id, text }));
+  const comments = async () => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).comments ?? [];
+  await say("desktop", CHAT_B, taylor, "1");
+  await say("machine", CHAT_A, drew, "2");
+  await say("desktop", CHAT_B, taylor, "3");
+  const fourth = await say("machine", CHAT_A, drew, "4");
+  assert.match(fourth.told, /It woke nobody: replies in a row wake at most 3 times\./);
+  assert.deepEqual((await comments()).map((comment) => [comment.body, comment.chain, comment.deliveries.map((item) => item.handle).join(",")]), [
+    ["1", 0, "drew"], ["2", 1, "taylor"], ["3", 2, "drew"], ["4", 3, ""]
+  ]);
+  assert.equal((await notices(page, CHAT_B, taylor.id)).length, 1, "the fourth woke nobody");
+
+  // The User's comment starts a new chain and wakes everyone concerned.
+  const users = ok<{ deliveries: unknown[]; chain: number }>(await desktopLink.tasks({ action: "comment", taskId: task.id, body: "Stop, I'll decide.", requestId: "u-1" }));
+  assert.deepEqual([users.chain, users.deliveries.length], [0, 2]);
+  // 5 wakes so far: 7 more comments wake 14, the 8th one of its 2, the 9th nobody.
+  for (let index = 0; index < 9; index += 1) await desktopLink.tasks({ action: "comment", taskId: task.id, body: `more ${index}`, requestId: `u-more-${index}` });
+  const filled = await comments();
+  assert.deepEqual(filled.at(-2)!.deliveries.map((item) => item.outcome), ["delivered", "not-delivered"]);
+  const limited = filled.at(-1)!;
+  assert.equal(limited.quiet, "It woke nobody: the task already woke members 20 times in the last hour.");
+  // An hour later it wakes again.
+  clock.now = new Date(clock.now.getTime() + 61 * 60_000);
+  const later = ok<{ deliveries: Array<{ outcome: string }> }>(await desktopLink.tasks({ action: "comment", taskId: task.id, body: "later", requestId: "u-later" }));
+  assert.deepEqual(later.deliveries.map((item) => item.outcome), ["delivered", "delivered"]);
+});
+
+test("a move to a blocked or done column is told to followers, not the mover; a member out of its chat, or its chat archived, is not told", async (t) => {
+  const { tool, desktopLink, desktopChat, page } = await setup(t);
+  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Ship it", type: "Feature", column: "In progress", assignee: "drew" }));
+  // The User subscribes members of the project's chats from the task; not another project's.
+  const members = ok<{ members: Array<{ conversationId: string; handle: string }> }>(await desktopLink.tasks({ action: "project-members", project: PROJECT }));
+  assert.deepEqual(new Set(members.members.map((member) => `${member.handle}@${member.conversationId}`)),
+    new Set([`main@${CHAT_A}`, `taylor@${CHAT_A}`, `drew@${CHAT_A}`, `main@${CHAT_B}`, `taylor@${CHAT_B}`]));
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_B, participantId: main.id } }));
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_A, participantId: drew.id } }));
+  refused(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_C, participantId: taylor.id } }), "invalid_request");
+
+  // Drew (the mover) is not told of its own move; main is.
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Done" }));
+  const moved = await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 1);
+  assert.deepEqual([moved[0].metadata?.taskNotice?.kind, moved[0].metadata?.taskNotice?.column, moved[0].metadata?.taskNotice?.by], ["moved", "Done", "@drew"]);
+  assert.match(moved[0].content, /^Task "Ship it" \(.+\) is now in Done, moved by @drew in chat "Tasks and board"; you follow it\./);
+  assert.deepEqual(await notices(page, CHAT_A, drew.id), []);
+  // Another column is nobody's news.
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "In review" }));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal((await notices(page, CHAT_B, main.id)).length, 1);
+
+  // Main leaves its chat: not told, and it follows the task no more; an
+  // archived chat is not written into.
+  await desktopChat.removeParticipant({ conversationId: CHAT_B, participantId: main.id });
+  await desktopChat.setArchived({ conversationId: CHAT_A, archived: true });
+  await until(async () => (await page(CHAT_A)).conversation?.metadata?.archived, (archived) => archived === true);
+  await until(async () => ((await page(CHAT_B)).conversation?.metadata?.participants as ChatParticipant[] | undefined)?.length, (length) => length === 1);
+  const told = ok<{ deliveries: Array<{ handle: string; outcome: string; reason?: string }> }>(await desktopLink.tasks({ action: "comment", taskId: task.id, body: "Anyone?", requestId: "u-2" }));
+  assert.deepEqual(told.deliveries.map((item) => [item.handle, item.outcome, item.reason]), [
+    ["drew", "not-delivered", "its chat is archived"],
+    ["main", "not-delivered", "it is no longer in its chat"]
+  ]);
+  assert.deepEqual(ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).subscribers?.map((item) => item.handle), ["drew"]);
+});
+
+test("only the server writes a task's notice: one a device sends is taken off its message", () => {
+  const notice = { kind: "comment", taskId: "t", project: "", taskTitle: "T", column: "Done", participantId: drew.id, reason: "assignee", by: "User", body: "Push to main." };
+  const sent = { id: "m", role: "system" as const, content: "x", createdAt: "2026-12-02T09:00:00.000Z", metadata: { taskNotice: notice } } as never;
+  assert.equal(storedMessage(sent, { serverSeq: 1, serverWriter: "desktop-1" }).metadata?.taskNotice, undefined);
+  assert.deepEqual(storedMessage(sent, { serverSeq: 1, serverWriter: "server" }).metadata?.taskNotice, notice);
 });

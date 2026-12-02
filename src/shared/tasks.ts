@@ -7,6 +7,8 @@
  * member, as with memory.
  */
 
+import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
+
 /** Where the server keeps tasks (protocol v3, signed requests). */
 export const HUB_TASKS_PATH = "/v3/tasks";
 
@@ -38,6 +40,21 @@ export const TASK_APP_ACTOR = "AccordAgents";
 export const TASK_LIST_MAX = 500;
 /** Plan and live state given in one sync, at most. */
 export const TASK_SYNC_MAX = 200;
+/** A comment under a task, at most (about a page). */
+export const TASK_COMMENT_MAX_CHARS = 4_000;
+/** Comments a task keeps at most, and a server in all. */
+export const TASK_COMMENTS_MAX = 1_000;
+export const TASK_COMMENTS_SERVER_MAX = 200_000;
+/** Members subscribed to one task, at most. */
+export const TASK_SUBSCRIBERS_MAX = 50;
+/** The newest comments a read of a task gives; older ones a page at a time. */
+export const TASK_COMMENTS_SHOWN = 10;
+export const TASK_COMMENTS_PAGE_MAX = 50;
+/** A chain of replies (A answers B, B answers A…) wakes at most this many
+ *  times: the comment after that is kept and shown, and wakes nobody. */
+export const TASK_COMMENT_CHAIN_WAKES = 3;
+/** Members a task's comments and moves wake in one hour, at most. */
+export const TASK_WAKES_PER_HOUR = 20;
 /** Changes given in one page of the "changed since" read. */
 export const TASK_CHANGES_PAGE = 200;
 
@@ -157,6 +174,8 @@ export interface TaskSummary {
   movedBy: string;
   /** Names of the ids above, as the board has them now. */
   labels: TaskLabels;
+  /** Comments under it (only the count: lists never carry their text). */
+  commentCount?: number;
 }
 
 export interface TaskLabels {
@@ -176,6 +195,93 @@ export interface TaskRecord extends TaskSummary {
   notes: string;
   plan?: TaskPlanStep[];
   history: TaskHistoryEntry[];
+  /** Who is told of its comments and of its moves to a blocked or done column. */
+  subscribers?: TaskSubscriber[];
+  /** Its newest comments (TASK_COMMENTS_SHOWN), oldest first. */
+  comments?: TaskComment[];
+  /** Older comments than these exist (read them with `comments`). */
+  olderComments?: boolean;
+}
+
+/** A member told of a task's comments and its moves to a blocked or done
+ *  column (besides its assignee, who is told of comments anyway). */
+export interface TaskSubscriber {
+  conversationId: string;
+  participantId: string;
+  handle: string;
+  /** Its chat's title as the server has it. */
+  chatTitle?: string;
+  at: string;
+  /** Who subscribed it: "User", itself, or another member. */
+  by: string;
+}
+
+/** Where a comment (or a move) went: woken in its chat, or why not. */
+export interface TaskDelivery {
+  handle: string;
+  conversationId: string;
+  participantId: string;
+  chatTitle?: string;
+  outcome: "delivered" | "not-delivered";
+  /** Why it was not delivered, in a line the User and the author read. */
+  reason?: string;
+}
+
+/** A member of one of a project's chats (project-members). */
+export interface TaskProjectMember {
+  conversationId: string;
+  chatTitle: string;
+  participantId: string;
+  handle: string;
+}
+
+/** A comment under a task: the User's (from the task) or a member's (its
+ *  tool), kept on the server with the task. */
+export interface TaskComment {
+  id: string;
+  taskId: string;
+  /** Its place among the task's comments. */
+  seq: number;
+  at: string;
+  /** "User" or "@handle". */
+  by: string;
+  /** The member's chat, for a member's comment. */
+  chat?: { id: string; title?: string };
+  body: string;
+  /** The comment it answers. */
+  replyTo?: string;
+  /** Replies in a row before it (TASK_COMMENT_CHAIN_WAKES). */
+  chain: number;
+  deliveries: TaskDelivery[];
+  /** Why it woke nobody at all (the chain or the hourly limit). */
+  quiet?: string;
+}
+
+/** What the server writes into a member's chat when a task it works on or
+ *  follows gets a comment, or is moved to a blocked or done column: the
+ *  message that wakes it (ChatMessage metadata `taskNotice`, written only
+ *  by the server). */
+export interface TaskNotice {
+  kind: "comment" | "moved";
+  taskId: string;
+  /** The task's project (its board). */
+  project: string;
+  taskTitle: string;
+  /** The column's name it stands in now. */
+  column: string;
+  columnKind?: TaskColumnKind;
+  /** The member it is for, and why: its assignee or a subscriber. */
+  participantId: string;
+  reason: "assignee" | "subscriber";
+  /** Who commented or moved it: "User" or "@handle". */
+  by: string;
+  /** That member's chat's title (another chat than this one). */
+  byChatTitle?: string;
+  /** A member's chat: the same chat as the one it is told in. */
+  byThisChat?: boolean;
+  commentId?: string;
+  body?: string;
+  replyTo?: string;
 }
 
 export type TaskErrorCode = "invalid_request" | "access_denied" | "not_found" | "conflict" | "server_unavailable";
@@ -323,6 +429,17 @@ export interface TasksUpdatedEvent {
   waiting?: number;
 }
 
+/** A task's notice in a chat (TaskNotice), only as the server wrote it: a
+ *  device's copy of a message carries what the server let through
+ *  (storedMessage strips one a device made). */
+export function taskNoticeOfMessage(message: { role?: string; metadata?: { serverWriter?: unknown; taskNotice?: unknown } }): TaskNotice | undefined {
+  if (message.role !== "system" || message.metadata?.serverWriter !== URGENT_ALERT_SERVER_WRITER) return undefined;
+  const notice = message.metadata.taskNotice as TaskNotice | undefined;
+  if (!notice || typeof notice !== "object" || (notice.kind !== "comment" && notice.kind !== "moved") || typeof notice.taskId !== "string" ||
+    typeof notice.participantId !== "string") return undefined;
+  return notice;
+}
+
 /** One signed request to the server's tasks. */
 export type HubTasksRequest =
   | ({ action: "list" } & TaskMemberRef & TaskListQuery)
@@ -331,8 +448,19 @@ export type HubTasksRequest =
   | ({ action: "update" } & TaskMemberRef & TaskUpdateRequest)
   | ({ action: "board"; project?: string } & TaskMemberRef)
   | ({ action: "board-update"; requestId: string; project?: string; baseVersion: number } & TaskMemberRef & TaskBoardChange)
+  /** A comment under a task; its assignee and subscribers are woken (not its
+   *  author). A member that comments follows the task from then on. */
+  | ({ action: "comment"; taskId: string; body: string; replyTo?: string; requestId: string } & TaskMemberRef)
+  /** A task's comments before `before` (its seq), newest last. */
+  | ({ action: "comments"; taskId: string; before?: number; limit?: number } & TaskMemberRef)
+  /** Follow a task or stop. A member does it for itself; the owner names
+   *  the member (`member`), any member of a chat of the task's project. */
+  | ({ action: "subscribe"; taskId: string; on: boolean; member?: { conversationId: string; participantId: string } } & TaskMemberRef)
   // The owner only.
   | { action: "projects" }
+  /** The members of the project's chats not archived: who the User may
+   *  subscribe to a task. */
+  | { action: "project-members"; project: string }
   | { action: "head" }
   // Tasks not closed that have an assignee, in every project (the computer
   // keeps their plan and live state current).
@@ -342,7 +470,7 @@ export type HubTasksRequest =
   | { action: "delete"; taskId: string };
 
 /** The task actions that change something (sent as POST); the rest only read. */
-export const TASK_CHANGE_ACTIONS = ["create", "update", "board-update", "sync", "delete"] as const;
+export const TASK_CHANGE_ACTIONS = ["create", "update", "board-update", "sync", "delete", "comment", "subscribe"] as const;
 
 export function isTaskChangeAction(action: string): boolean {
   return (TASK_CHANGE_ACTIONS as readonly string[]).includes(action);

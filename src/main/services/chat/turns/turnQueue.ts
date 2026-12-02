@@ -3,7 +3,7 @@ import type { ChatMessage, ChatParticipant, Conversation } from "../../../../sha
 import { CHAT_PROMPT_SUGGESTION_LOCAL_SOURCE } from "../../chatPromptSuggestions";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
 import { chatParticipants } from "../members/identity";
-import { deliversNow, memberDeliveryWay, participantTurnMode } from "../members/roleRuntime";
+import { deliversNow, memberDeliveryWay, participantTurnMode, takesTaskNoticeMidTurn } from "../members/roleRuntime";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import { turnSegmentKey } from "../requests/delegationGroups";
 import { abortableWait } from "../runs/abortableWait";
@@ -230,6 +230,9 @@ export class TurnQueue {
     // next; Claude Code gets the CLI's send-now once the message is in its
     // queue (onCliMessageWritten below).
     const delivery = this.deliveryPriority(participant, triggerMessage, conversation);
+    // A comment under its task: typed into the running turn, never its
+    // send-now, never a cut, never a card answered for it.
+    const taskNotice = takesTaskNoticeMidTurn(participant, triggerMessage);
     let turnController: { signal: AbortSignal; cleanup: () => void } | undefined;
     // Whether the turn this run took on the server was ended there.
     let serverTurnEnded = false;
@@ -335,7 +338,11 @@ export class TurnQueue {
             turnSegmentId,
             combinedTriggers,
             queuedInCli: Boolean(reservation.behindMemberTurn),
-            ...(delivery === "live" && participant.kind === "codex-cli" ? {
+            ...(delivery === "live" && taskNotice ? participant.kind === "codex-cli" ? {
+              // Codex steers its running turn with it; when it cannot, it
+              // runs right after that turn.
+              steerIntoRunningTurn: () => undefined
+            } : {} : delivery === "live" && participant.kind === "codex-cli" ? {
               // Codex steers its running turn with it; when it cannot, the
               // running turn is cut and this one runs next, in its session.
               steerIntoRunningTurn: (outcome: "steered" | "not-steered" | "after-turn") => {
@@ -700,9 +707,12 @@ export class TurnQueue {
   reserveTurnFor(conversation: Conversation, participant: ChatParticipant, triggerMessage: ChatMessage): ParticipantTurnReservation {
     const mode = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "");
     const priority = this.deliveryPriority(participant, triggerMessage, conversation);
+    // A comment under a task goes into the running turn without being a
+    // request delivered now: nothing is cut or answered for it.
+    const taskNotice = takesTaskNoticeMidTurn(participant, triggerMessage);
     return this.reserveParticipantTurn(conversation.id, participant.id, mode, {
       ...(priority ? { priority } : {}),
-      ...(priority === "live" || priority === "next" ? { deliveredNow: true } : {}),
+      ...((priority === "live" || priority === "next") && !taskNotice ? { deliveredNow: true } : {}),
       ...(triggerMessage.role === "user" ? { byUser: true } : {}),
       // A native goal runs in a process of its own: a message delivered now
       // waits for it.
@@ -715,6 +725,9 @@ export class TurnQueue {
    *  its running turn (which is cut for it), or, for a member on another
    *  device, as that device orders it. */
   deliveryPriority(participant: ChatParticipant, triggerMessage: ChatMessage, conversation?: Conversation): TurnPriority | undefined {
+    // A comment under its task: into the running turn of a CLI that takes a
+    // message mid-turn (takesTaskNoticeMidTurn), as a message typed there.
+    if (takesTaskNoticeMidTurn(participant, triggerMessage)) return this.chat.host.runsHere(participant) ? "live" : "elsewhere";
     if (!deliversNow(triggerMessage, participant.id, conversation ? mainSessionParticipantId(conversation.metadata) ?? "" : undefined)) return undefined;
     if (!this.chat.host.runsHere(participant)) return "elsewhere";
     return memberDeliveryWay(participant) === "into-running-turn" ? "live" : "next";

@@ -31,7 +31,7 @@ export function runningReplyOf<T extends WaitingSource>(messages: readonly T[], 
     Boolean(message.metadata?.runId) && !isWaitingReply(message));
 }
 
-/** The User's messages (and a scheduled task's posts) one member has not
+/** The User's messages (and a scheduled task's posts, a task's notices) one member has not
  *  taken yet, by the message's id (a message to several members waits in each
  *  one's session on its own). What another member asked waits without a line:
  *  its task says so. */
@@ -39,7 +39,11 @@ export function waitingMessages(messages: readonly WaitingSource[], participantI
   const waiting = new Map<string, WaitingMessage>();
   const replies = messages.filter((message) => message.participantId === participantId && isWaitingReply(message));
   if (replies.length === 0) return waiting;
-  const asked = new Set(messages.filter((message) => message.role === "user" || message.role === "script").map((message) => message.id));
+  // A task's notice (a comment, a move) waits as the User's message does:
+  // a member that cannot take it mid-turn takes it after its running turn,
+  // unless she sends it now.
+  const asked = new Set(messages.filter((message) => message.role === "user" || message.role === "script" ||
+    (message.role === "system" && message.metadata?.taskNotice?.participantId === participantId)).map((message) => message.id));
   const running = runningReplyOf(messages, participantId);
   for (const { metadata } of replies) {
     if (!metadata?.runId || !metadata.sourceMessageId || !asked.has(metadata.sourceMessageId)) continue;

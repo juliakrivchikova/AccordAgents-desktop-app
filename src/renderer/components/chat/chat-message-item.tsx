@@ -43,6 +43,8 @@ import { ChatArtifactNoteCard, artifactNoteCardForMessage } from "./chat-artifac
 import { ChatTurnFinishedNote } from "./chat-turn-finished-note";
 import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
 import { urgentAlertOfMessage } from "../../../shared/urgentAlerts";
+import { taskNoticeOfMessage } from "../../../shared/tasks";
+import { ChatTaskNoticeCard } from "./chat-task-notice-card";
 import { ChatAccordLaunchCard, accordLaunchCardForMessage } from "./chat-accord-launch-card";
 import { ChatAccordClosedLine } from "./chat-accord-closed-line";
 import { accordClosedLaunchId } from "../../../shared/accordProgress";
@@ -174,6 +176,13 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
   const urgentAlert = urgentAlertOfMessage(message);
   if (urgentAlert) {
     return <ChatUrgentAlertCard conversationId={props.conversationId} message={message} alert={urgentAlert} participant={props.participants?.find((item) => item.id === message.participantId)} />;
+  }
+  const taskNotice = taskNoticeOfMessage(message);
+  if (taskNotice) {
+    return (
+      <ChatTaskNoticeCard message={message} notice={taskNotice} waitingRunId={props.waitingRunId} waitingBehindRunId={props.waitingBehindRunId}
+        onStopRun={props.onStopRun} onSendNow={props.onSendNow} />
+    );
   }
   if (accordClosedLaunchId(message)) {
     return <ChatAccordClosedLine message={message} />;

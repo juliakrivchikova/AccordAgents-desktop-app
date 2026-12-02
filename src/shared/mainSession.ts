@@ -198,6 +198,12 @@ export function sessionsViewLane(message: ChatMessage, index: SessionsViewIndex)
     }
     return { kind: "member", participantId: message.participantId };
   }
+  // A task's notice (a comment, a move) is part of the session of the
+  // member it woke.
+  const noticed = message.role === "system" ? message.metadata?.taskNotice?.participantId : undefined;
+  if (typeof noticed === "string" && noticed && noticed !== mainId) {
+    return { kind: "member", participantId: noticed };
+  }
   const compacted = message.role === "system" ? message.metadata?.compaction?.participantId : undefined;
   if (typeof compacted === "string" && compacted && compacted !== mainId) {
     return { kind: "member", participantId: compacted };

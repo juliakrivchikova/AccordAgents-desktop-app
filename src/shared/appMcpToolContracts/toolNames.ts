@@ -57,6 +57,8 @@ export const APP_TASKS_READ_TOOL = "app_tasks_read";
 export const APP_TASKS_CREATE_TOOL = "app_tasks_create";
 export const APP_TASKS_UPDATE_TOOL = "app_tasks_update";
 export const APP_TASKS_BOARD_TOOL = "app_tasks_board";
+export const APP_TASKS_COMMENT_TOOL = "app_tasks_comment";
+export const APP_TASKS_SUBSCRIBE_TOOL = "app_tasks_subscribe";
 export const APP_MEMORY_SEARCH_TOOL = "app_memory_search";
 export const APP_MEMORY_READ_TOOL = "app_memory_read";
 export const APP_MEMORY_WRITE_TOOL = "app_memory_write";
@@ -85,7 +87,9 @@ export const APP_TASK_TOOL_NAMES = [
   APP_TASKS_READ_TOOL,
   APP_TASKS_CREATE_TOOL,
   APP_TASKS_UPDATE_TOOL,
-  APP_TASKS_BOARD_TOOL
+  APP_TASKS_BOARD_TOOL,
+  APP_TASKS_COMMENT_TOOL,
+  APP_TASKS_SUBSCRIBE_TOOL
 ] as const;
 
 export const APP_SCRIPT_TOOL_NAMES = [

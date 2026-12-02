@@ -31,7 +31,7 @@ export interface ChatTaskPanelProps {
  *  the cards its assignee waits on, the same cards as in the chat and
  *  answered the same way, each with "Open in chat". */
 export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
-  const { value: task, error, update } = useTaskRecord(props.taskId);
+  const { value: task, error, update, reload } = useTaskRecord(props.taskId);
   const board = props.board;
   const assigneeId = task?.conversationId === props.conversation.id ? task.assignee?.participantId : undefined;
   const assignees = useMemo(() => props.participants.map((member) => ({ id: member.id, handle: member.handle })), [props.participants]);
@@ -60,6 +60,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             board={board}
             live={props.live}
             update={update}
+            reload={reload}
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
             cards={cards.length > 0 ? <ChatTaskCards cards={cards} messageContext={props.messageContext} /> : undefined}
             {...(assigneeId && memberHere ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}

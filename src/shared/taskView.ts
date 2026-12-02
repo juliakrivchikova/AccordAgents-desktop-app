@@ -129,3 +129,8 @@ export function chatTaskGroups<T extends Pick<TaskSummary, "id" | "column" | "up
   closed.sort((left, right) => right.columnAt.localeCompare(left.columnAt));
   return { open, closed };
 }
+
+/** A task's comments on its card and row: "1 comment", "3 comments". */
+export function commentsLabel(count: number): string {
+  return `${count} ${count === 1 ? "comment" : "comments"}`;
+}

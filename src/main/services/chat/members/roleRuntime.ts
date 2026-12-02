@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { taskNoticeOfMessage } from "../../../../shared/tasks";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatBehaviorRuleSnapshot, ChatMessage, ChatParticipant, ChatParticipantRequestPermission,
   ChatParticipantSession, ChatProviderKind, ChatRoleConfig, ChatRoleRuntime, Conversation, ParticipantConfig
@@ -288,6 +289,11 @@ export function participantTurnMode(participant: ChatParticipant, triggerMessage
   if (participant.kind === "claude-code" && deliversNow(triggerMessage, participant.id, mainSessionId)) {
     return "shared";
   }
+  // A comment under its task goes into a Claude Code member's live CLI as a
+  // message typed there mid-turn (TurnQueue `live`, never its send-now).
+  if (participant.kind === "claude-code" && takesTaskNoticeMidTurn(participant, triggerMessage)) {
+    return "shared";
+  }
   // Only the User's own messages: a request from another member, a resume
   // after an approval or a continuation is not something the User types
   // into the CLI, and it still waits for the member's running turn.
@@ -323,4 +329,17 @@ export type DeliveryWay = "into-running-turn" | "interrupt-and-restart";
 
 export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind">): DeliveryWay {
   return participant.kind === "claude-code" || participant.kind === "codex-cli" ? "into-running-turn" : "interrupt-and-restart";
+}
+
+/** A comment under a task the member works on or follows reaches it as a
+ *  message typed into its CLI mid-turn does, nothing more: Claude Code's
+ *  queue hands it to the running step at the next tool result, Codex steers
+ *  its running turn with it (Enter mid-turn); neither is cut and no card is
+ *  answered for it. A CLI that cannot take a message mid-turn (Grok,
+ *  Antigravity) takes it after its running turn, where the User may press
+ *  Send now on it (decided 2026-12-02). A move notice wakes a member that
+ *  is idle and waits for one at work. */
+export function takesTaskNoticeMidTurn(participant: Pick<ChatParticipant, "id" | "kind">, triggerMessage: ChatMessage): boolean {
+  const notice = taskNoticeOfMessage(triggerMessage);
+  return notice?.kind === "comment" && notice.participantId === participant.id && memberDeliveryWay(participant) === "into-running-turn";
 }

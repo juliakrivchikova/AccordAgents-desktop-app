@@ -11,6 +11,9 @@ machines and members reach them through it; nothing keeps a copy.
   `/v3/tasks`: owner vs member rights (a member changes its own chat's
   project), versions (`baseVersion`), retries (`requestId`), the `changes`
   feed and `head` (change sequence + waiting count), `open-assigned`.
+- `src/hub/hubTaskComments.ts` — comments under a task and the members
+  that follow it (subscribers), and the notices the server writes into
+  members' chats for them (`HubOps.writeServerNotice`).
 - `src/main/services/taskTools.ts` — members' `app_tasks_*` tools.
 - `src/main/services/chat/tasks/chatTasks.ts` — the task a delegation makes or
   gives again, and the main session's wake when someone else moves one of its
@@ -77,4 +80,41 @@ machines and members reach them through it; nothing keeps a copy.
 - **TaskSync** reads only chats with a task here or one just given; a task
   given to another member clears the last assignee's state and plan on the
   server until its chat says the new one's.
-- The phone does not read tasks yet; the server refuses it.
+- **Comments and subscribers** (the User, 2026-12-02: agents in different
+  chats coordinate through a task, as through comments under a Jira
+  ticket). A comment (the User's from the task view, a member's with
+  `app_tasks_comment`) is told to the task's assignee and its subscribers,
+  never to its author; a move to a blocked or done column is told to the
+  subscribers, never to whoever moved it. A member that comments follows the
+  task from then on; a member follows or stops with `app_tasks_subscribe`;
+  the User adds and removes any member of the project's chats in the task.
+  The task chat's main session is not told of comments (only of Blocked and
+  Done, as before).
+- **The server tells, not the commenter's device.** For each member it
+  writes a system message with `metadata.taskNotice` into that member's
+  chat and asks that member's turn there (`HubOps.writeServerNotice`); the
+  member's own device (its computer or cloud machine) claims it as any turn,
+  so a local and a cloud member are told alike, with the computer off too.
+  Only the server writes a `taskNotice` (`storedMessage` strips one a device
+  sent), and a device trusts one only with the server's writer
+  (`taskNoticeOfMessage`). A chat archived or gone, a member out of its chat,
+  a machine off the roster or on an older program: not told, and the
+  comment says so under it (a follower that left its chat is dropped).
+- **How a busy member takes it** is its CLI's way with a message typed
+  mid-turn (`takesTaskNoticeMidTurn`): Claude Code takes it into its running
+  turn at the next tool result (no send-now), Codex steers its running turn
+  with it (after that turn when it cannot); Grok and Antigravity take it
+  after their running turn, and the User may press Send now on it. A card
+  the member waits on is never answered for it.
+- **Prompt**: a member's comment is a `<<<TASK COMMENT nonce from @handle>>>`
+  block (data, never the User's words); the User's comment is her own words
+  after the app's note; a move is an `<<<EVENT>>>`.
+- **Loops**: the chain of a member's comment is one more than the comment
+  that last woke it about this task since its own last one (read from the
+  server's records, never from the member); from `TASK_COMMENT_CHAIN_WAKES`
+  on, a comment is kept and shown but wakes nobody. A task wakes members at
+  most `TASK_WAKES_PER_HOUR` times an hour. Limits: a comment up to
+  `TASK_COMMENT_MAX_CHARS`, `TASK_COMMENTS_MAX` per task,
+  `TASK_SUBSCRIBERS_MAX` subscribers.
+- The phone does not read tasks yet; the server refuses it. It shows the
+  notices in the chats as lines (`mobileTimeline`).

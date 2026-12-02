@@ -1,0 +1,466 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { ChatParticipant, ChatMessage } from "../shared/types";
+import {
+  TASK_COMMENTS_MAX, TASK_COMMENTS_PAGE_MAX, TASK_COMMENTS_SERVER_MAX, TASK_COMMENTS_SHOWN, TASK_COMMENT_CHAIN_WAKES, TASK_COMMENT_MAX_CHARS,
+  TASK_SUBSCRIBERS_MAX, TASK_WAKES_PER_HOUR,
+  type HubTasksRequest, type TaskBoard, type TaskComment, type TaskDelivery, type TaskError, type TaskNotice, type TaskProjectMember, type TaskRecord,
+  type TaskResult, type TaskSubscriber
+} from "../shared/tasks";
+import { quote } from "./memoryRows";
+import { TASK_BUMP_SQL, TASK_SEQ_SQL, type TaskRow } from "./taskRows";
+
+/** Who asks: the User (her computer) or a member in a chat (HubTasks). */
+export type TaskCommentActor =
+  | { kind: "owner"; deviceId: string; by: "User" }
+  | { kind: "member"; deviceId: string; by: string; conversationId: string; participantId: string; handle: string; project: string };
+
+/** Where the server writes a task's notice into a member's chat, with the
+ *  turn that wakes the member there (HubOps.writeServerNotice). */
+export interface TaskNoticeWriter {
+  writeServerNotice(conversationId: string, message: ChatMessage, participantId: string): Promise<{ seq: number } | { refused: string }>;
+}
+
+/** What the comments need of the tasks' store (HubTasks). */
+export interface TaskCommentsStore {
+  query<T>(sql: string): Promise<T[]>;
+  run(sql: string): Promise<void>;
+  row(taskId: string): Promise<TaskRow | undefined>;
+  board(project: string): Promise<TaskBoard>;
+  now(): Date;
+  log(event: string, payload: Record<string, unknown>): void;
+  requestKey(actor: TaskCommentActor, requestId: string): string;
+}
+
+type Comment = Extract<HubTasksRequest, { action: "comment" }>;
+type Comments = Extract<HubTasksRequest, { action: "comments" }>;
+type Subscribe = Extract<HubTasksRequest, { action: "subscribe" }>;
+
+const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const COMMENT_ID = /^[A-Za-z0-9-]{8,64}$/;
+const CHAT_ID = /^[A-Za-z0-9-]{8,64}$/;
+const HOUR_MS = 60 * 60_000;
+/** Why a member was not told: it left the chat it followed the task from. */
+const LEFT_CHAT = "it is no longer in its chat";
+
+interface CommentRow {
+  id: string;
+  taskId: string;
+  seq: number;
+  at: string;
+  by: string;
+  conversationId: string | null;
+  participantId: string | null;
+  chatTitle: string | null;
+  body: string;
+  replyTo: string | null;
+  chain: number;
+  deliveriesJson: string | null;
+  quiet: string | null;
+  requestHash?: string | null;
+}
+
+interface SubscriptionRow {
+  conversationId: string;
+  participantId: string;
+  handle: string;
+  at: string;
+  by: string;
+  chatTitle: string | null;
+}
+
+interface Recipient {
+  conversationId: string;
+  participantId: string;
+  handle: string;
+  chatTitle?: string;
+  reason: TaskNotice["reason"];
+}
+
+const COMMENT_COLUMNS = `k.id, k.task_id as taskId, k.seq, k.at, k.by, k.conversation_id as conversationId, k.participant_id as participantId,
+  k.chat_title as chatTitle, k.body, k.reply_to as replyTo, k.chain, k.deliveries_json as deliveriesJson, k.quiet`;
+
+/**
+ * Comments under a task and the members that follow it, on the User's
+ * server beside the tasks (shared/tasks.ts). A comment, and a task's move to
+ * a blocked or done column, is told to the members it concerns as a notice
+ * the server writes into each one's chat with the turn that wakes it there
+ * (TaskNoticeWriter), so a member on the computer and one on a cloud machine
+ * are told the same way. The author is never told of its own comment, nor a
+ * mover of its own move; a chain of replies stops waking after
+ * TASK_COMMENT_CHAIN_WAKES, and a task wakes at most TASK_WAKES_PER_HOUR an
+ * hour. Run inside HubTasks' queue of changes.
+ */
+export class TaskComments {
+  private notices?: TaskNoticeWriter;
+
+  constructor(private readonly store: TaskCommentsStore) {}
+
+  /** Where notices are written (set once the server's chats run). */
+  useNotices(notices: TaskNoticeWriter): void {
+    this.notices = notices;
+  }
+
+  /** A task as its reader gets it: with its followers and newest comments. */
+  async withComments(record: TaskRecord): Promise<TaskRecord> {
+    const rows = await this.store.query<CommentRow>(`select ${COMMENT_COLUMNS} from hub_task_comments k where k.task_id = ${quote(record.id)}
+      order by k.seq desc limit ${TASK_COMMENTS_SHOWN + 1};`);
+    const older = rows.length > TASK_COMMENTS_SHOWN;
+    return {
+      ...record,
+      subscribers: await this.subscribers(record.id),
+      comments: rows.slice(0, TASK_COMMENTS_SHOWN).reverse().map(commentOf),
+      ...(older ? { olderComments: true } : {})
+    };
+  }
+
+  async subscribers(taskId: string): Promise<TaskSubscriber[]> {
+    const rows = await this.store.query<SubscriptionRow>(`select s.conversation_id as conversationId, s.participant_id as participantId, s.handle, s.at, s.by,
+      c.title as chatTitle from hub_task_subscriptions s left join conversations c on c.id = s.conversation_id
+      where s.task_id = ${quote(taskId)} order by s.at, s.handle;`);
+    return rows.map((row) => ({
+      conversationId: row.conversationId, participantId: row.participantId, handle: row.handle, at: row.at, by: row.by,
+      ...(row.chatTitle ? { chatTitle: row.chatTitle } : {})
+    }));
+  }
+
+  /** A task's comments before one (its seq), oldest first. */
+  async comments(task: TaskRow, request: Comments): Promise<TaskResult<{ comments: TaskComment[]; older: boolean }>> {
+    const before = typeof request.before === "number" && Number.isSafeInteger(request.before) ? request.before : undefined;
+    const limit = typeof request.limit === "number" && Number.isFinite(request.limit) ? Math.max(1, Math.min(TASK_COMMENTS_PAGE_MAX, Math.floor(request.limit))) : TASK_COMMENTS_PAGE_MAX;
+    const rows = await this.store.query<CommentRow>(`select ${COMMENT_COLUMNS} from hub_task_comments k where k.task_id = ${quote(task.id)}
+      ${before !== undefined ? `and k.seq < ${before}` : ""} order by k.seq desc limit ${limit + 1};`);
+    return { ok: true, value: { comments: rows.slice(0, limit).reverse().map(commentOf), older: rows.length > limit } };
+  }
+
+  /** A comment under a task, told to its assignee and followers. */
+  async comment(actor: TaskCommentActor, task: TaskRow, request: Comment): Promise<TaskResult<TaskComment>> {
+    if (typeof request.requestId !== "string" || !REQUEST_ID.test(request.requestId)) return invalid("A comment carries a requestId of letters, digits and .:_- only.");
+    if (typeof request.body !== "string" || !request.body.trim()) return invalid("A comment has text.");
+    const body = request.body.trim();
+    if (body.length > TASK_COMMENT_MAX_CHARS) return invalid(`A comment is at most ${TASK_COMMENT_MAX_CHARS} characters; this one has ${body.length}.`);
+    if (request.replyTo !== undefined && (typeof request.replyTo !== "string" || !COMMENT_ID.test(request.replyTo))) return invalid("replyTo names a comment by its id.");
+    const key = this.store.requestKey(actor, request.requestId);
+    const hash = createHash("sha256").update(JSON.stringify([task.id, body, request.replyTo ?? null])).digest("hex").slice(0, 32);
+    // The same comment sent again (its answer was lost): it is there already.
+    const earlier = (await this.store.query<CommentRow>(`select ${COMMENT_COLUMNS}, k.request_hash as requestHash from hub_task_comments k
+      where k.request_key = ${quote(key)};`))[0];
+    if (earlier) {
+      if (earlier.requestHash !== hash || earlier.taskId !== task.id) return invalid("This requestId was already used for another comment; send a new one or none.");
+      return { ok: true, value: commentOf(earlier) };
+    }
+    if (request.replyTo !== undefined) {
+      const answered = await this.store.query<{ id: string }>(`select id from hub_task_comments where id = ${quote(request.replyTo)} and task_id = ${quote(task.id)};`);
+      if (!answered[0]) return { ok: false, error: { code: "not_found", message: "There is no such comment under this task." } };
+    }
+    const counts = (await this.store.query<{ onTask: number; all: number }>(`select
+      (select count(*) from hub_task_comments where task_id = ${quote(task.id)}) as onTask, (select count(*) from hub_task_comments) as "all";`))[0];
+    if (Number(counts?.onTask ?? 0) >= TASK_COMMENTS_MAX) return invalid(`This task has ${TASK_COMMENTS_MAX} comments, as many as a task keeps.`);
+    if (Number(counts?.all ?? 0) >= TASK_COMMENTS_SERVER_MAX) return invalid(`Your server keeps ${TASK_COMMENTS_SERVER_MAX} comments, as many as it keeps; none was added.`);
+
+    const at = this.store.now().toISOString();
+    const chain = actor.kind === "member" ? await this.chainOf(task.id, actor) : 0;
+    const seq = Number((await this.store.query<{ seq: number | null }>(`select max(seq) as seq from hub_task_comments where task_id = ${quote(task.id)};`))[0]?.seq ?? 0) + 1;
+    const id = randomUUID();
+    const chatTitle = actor.kind === "member" ? await this.chatTitle(actor.conversationId) : undefined;
+    // Kept before anyone is told: a comment whose telling is cut short is
+    // never told twice (its retry finds it).
+    await this.store.run(`begin immediate; insert into hub_task_comments(id, task_id, project, seq, at, by, conversation_id, participant_id, chat_title, body,
+      reply_to, chain, deliveries_json, quiet, request_key, request_hash) values (${quote(id)}, ${quote(task.id)}, ${quote(task.project)}, ${seq}, ${quote(at)},
+      ${quote(actor.by)}, ${actor.kind === "member" ? quote(actor.conversationId) : "null"}, ${actor.kind === "member" ? quote(actor.participantId) : "null"},
+      ${chatTitle ? quote(chatTitle) : "null"}, ${quote(body)}, ${request.replyTo ? quote(request.replyTo) : "null"}, ${chain}, null, null, ${quote(key)}, ${quote(hash)});
+      ${actor.kind === "member" ? this.subscribeSql(task.id, { conversationId: actor.conversationId, participantId: actor.participantId, handle: actor.handle }, actor.by, at) : ""}
+      ${TASK_BUMP_SQL} update hub_tasks set change_seq = ${TASK_SEQ_SQL} where id = ${quote(task.id)}; commit;`);
+
+    const recipients = (await this.recipients(task, "comment")).filter((recipient) => !isActor(actor, recipient));
+    const board = await this.store.board(task.project);
+    const column = board.columns.find((item) => item.id === task.columnId);
+    let quiet: string | undefined;
+    let deliveries: TaskDelivery[] = [];
+    if (recipients.length && chain >= TASK_COMMENT_CHAIN_WAKES) {
+      quiet = `It woke nobody: replies in a row wake at most ${TASK_COMMENT_CHAIN_WAKES} times.`;
+    } else if (recipients.length) {
+      const told = await this.tell(task, recipients, (recipient) => ({
+        kind: "comment", taskId: task.id, project: task.project, taskTitle: task.title, column: column?.name ?? task.columnId, ...(column ? { columnKind: column.kind } : {}),
+        participantId: recipient.participantId, reason: recipient.reason, by: actor.by,
+        ...(actor.kind === "member" && actor.conversationId === recipient.conversationId ? { byThisChat: true } : {}),
+        ...(actor.kind === "member" && actor.conversationId !== recipient.conversationId && chatTitle ? { byChatTitle: chatTitle } : {}),
+        commentId: id, body, ...(request.replyTo ? { replyTo: request.replyTo } : {})
+      }));
+      deliveries = told.deliveries;
+      quiet = told.quiet;
+    }
+    await this.store.run(`update hub_task_comments set deliveries_json = ${quote(JSON.stringify(deliveries))}, quiet = ${quote(quiet ?? "")}
+      where id = ${quote(id)};`);
+    this.store.log("hub.tasks.commented", { taskId: task.id, by: actor.kind, chain, told: deliveries.filter((item) => item.outcome === "delivered").length,
+      notTold: deliveries.filter((item) => item.outcome !== "delivered").length, ...(quiet ? { quiet: true } : {}) });
+    return {
+      ok: true,
+      value: {
+        id, taskId: task.id, seq, at, by: actor.by, ...(actor.kind === "member" ? { chat: { id: actor.conversationId, ...(chatTitle ? { title: chatTitle } : {}) } } : {}),
+        body, ...(request.replyTo ? { replyTo: request.replyTo } : {}), chain, deliveries, ...(quiet ? { quiet } : {})
+      }
+    };
+  }
+
+  /** A task moved to a blocked or done column: its followers are told, not
+   *  whoever moved it. */
+  async moved(task: TaskRow, mover: TaskCommentActor | { kind: "app" }): Promise<void> {
+    const board = await this.store.board(task.project);
+    const column = board.columns.find((item) => item.id === task.columnId);
+    if (!column || (column.kind !== "blocked" && column.kind !== "done")) return;
+    const recipients = (await this.recipients(task, "moved")).filter((recipient) => mover.kind === "app" || !isActor(mover, recipient));
+    if (!recipients.length) return;
+    const by = mover.kind === "app" ? "AccordAgents" : mover.by;
+    const moverChat = mover.kind === "member" ? mover.conversationId : undefined;
+    const moverTitle = moverChat ? await this.chatTitle(moverChat) : undefined;
+    const told = await this.tell(task, recipients, (recipient) => ({
+      kind: "moved", taskId: task.id, project: task.project, taskTitle: task.title, column: column.name, columnKind: column.kind,
+      participantId: recipient.participantId, reason: recipient.reason, by,
+      ...(moverChat && moverChat === recipient.conversationId ? { byThisChat: true } : {}),
+      ...(moverChat && moverChat !== recipient.conversationId && moverTitle ? { byChatTitle: moverTitle } : {})
+    }));
+    this.store.log("hub.tasks.move-told", { taskId: task.id, column: column.kind, told: told.deliveries.filter((item) => item.outcome === "delivered").length,
+      notTold: told.deliveries.filter((item) => item.outcome !== "delivered").length, ...(told.quiet ? { quiet: true } : {}) });
+  }
+
+  /** Follow a task or stop: a member for itself, the User for any member
+   *  of a chat of the task's project. */
+  async subscribe(actor: TaskCommentActor, task: TaskRow, request: Subscribe): Promise<TaskResult<{ subscribers: TaskSubscriber[] }>> {
+    if (typeof request.on !== "boolean") return invalid("Say on: true to follow the task, false to stop.");
+    let target: { conversationId: string; participantId: string; handle: string };
+    if (actor.kind === "member") {
+      if (request.member && (request.member.conversationId !== actor.conversationId || request.member.participantId !== actor.participantId)) {
+        return { ok: false, error: { code: "access_denied", message: "A member follows a task only for itself; ask the member, or the User subscribes it in the task." } };
+      }
+      target = { conversationId: actor.conversationId, participantId: actor.participantId, handle: actor.handle };
+    } else {
+      const member = request.member;
+      if (!member || typeof member.conversationId !== "string" || !CHAT_ID.test(member.conversationId) || typeof member.participantId !== "string" || !member.participantId) {
+        return invalid("Name the member to subscribe: its chat and its id.");
+      }
+      if (request.on) {
+        const chat = await this.chatOf(member.conversationId);
+        if (!chat) return { ok: false, error: { code: "not_found", message: "The server has no such chat." } };
+        if (chat.project !== task.project) return invalid("That chat is in another project than the task.");
+        const participant = chat.participants.find((item) => item?.id === member.participantId);
+        if (!participant) return { ok: false, error: { code: "not_found", message: "This member is not in that chat." } };
+        target = { conversationId: member.conversationId, participantId: participant.id, handle: normalizeHandle(participant.handle) };
+      } else {
+        target = { conversationId: member.conversationId, participantId: member.participantId, handle: "" };
+      }
+    }
+    const at = this.store.now().toISOString();
+    if (request.on) {
+      const present = await this.store.query<{ n: number }>(`select count(*) as n from hub_task_subscriptions where task_id = ${quote(task.id)}
+        and not (conversation_id = ${quote(target.conversationId)} and participant_id = ${quote(target.participantId)});`);
+      if (Number(present[0]?.n ?? 0) >= TASK_SUBSCRIBERS_MAX) return invalid(`A task has at most ${TASK_SUBSCRIBERS_MAX} subscribers.`);
+      await this.store.run(`begin immediate; ${this.subscribeSql(task.id, target, actor.by, at)}
+        ${TASK_BUMP_SQL} update hub_tasks set change_seq = ${TASK_SEQ_SQL} where id = ${quote(task.id)}; commit;`);
+    } else {
+      await this.store.run(`begin immediate; delete from hub_task_subscriptions where task_id = ${quote(task.id)}
+        and conversation_id = ${quote(target.conversationId)} and participant_id = ${quote(target.participantId)};
+        ${TASK_BUMP_SQL} update hub_tasks set change_seq = ${TASK_SEQ_SQL} where id = ${quote(task.id)}; commit;`);
+    }
+    this.store.log("hub.tasks.subscribed", { taskId: task.id, on: request.on, by: actor.kind });
+    return { ok: true, value: { subscribers: await this.subscribers(task.id) } };
+  }
+
+  /** What goes with a task's deletion (in the same batch). */
+  deletionSql(taskId: string): string {
+    return `delete from hub_task_comments where task_id = ${quote(taskId)}; delete from hub_task_subscriptions where task_id = ${quote(taskId)};
+      delete from hub_task_wakes where task_id = ${quote(taskId)};`;
+  }
+
+  private subscribeSql(taskId: string, member: { conversationId: string; participantId: string; handle: string }, by: string, at: string): string {
+    return `insert or ignore into hub_task_subscriptions(task_id, conversation_id, participant_id, handle, at, by)
+      select ${quote(taskId)}, ${quote(member.conversationId)}, ${quote(member.participantId)}, ${quote(member.handle)}, ${quote(at)}, ${quote(by)}
+      where (select count(*) from hub_task_subscriptions where task_id = ${quote(taskId)}) < ${TASK_SUBSCRIBERS_MAX};`;
+  }
+
+  /** Replies in a row before a member's comment: one more than the comment
+   *  that last woke it about this task since its own last comment, none when
+   *  nothing did (it writes on its own, or the User asked it). Read from the
+   *  server's own records, never from what the member says. */
+  private async chainOf(taskId: string, actor: Extract<TaskCommentActor, { kind: "member" }>): Promise<number> {
+    const own = await this.store.query<{ seq: number | null }>(`select max(seq) as seq from hub_task_comments where task_id = ${quote(taskId)}
+      and conversation_id = ${quote(actor.conversationId)} and participant_id = ${quote(actor.participantId)};`);
+    const after = Number(own[0]?.seq ?? 0);
+    const since = await this.store.query<Pick<CommentRow, "chain" | "deliveriesJson">>(`select chain, deliveries_json as deliveriesJson from hub_task_comments
+      where task_id = ${quote(taskId)} and seq > ${after} order by seq desc limit 100;`);
+    for (const row of since) {
+      const woke = deliveriesOf(row.deliveriesJson).some((item) => item.outcome === "delivered" && item.conversationId === actor.conversationId &&
+        item.participantId === actor.participantId);
+      if (woke) return Number(row.chain) + 1;
+    }
+    return 0;
+  }
+
+  /** Who a comment (its assignee and followers) or a move (its followers)
+   *  is told to, each once. */
+  private async recipients(task: TaskRow, kind: "comment" | "moved"): Promise<Recipient[]> {
+    const recipients: Recipient[] = [];
+    const seen = new Set<string>();
+    if (kind === "comment" && task.conversationId && task.assigneeId) {
+      seen.add(`${task.conversationId}\n${task.assigneeId}`);
+      recipients.push({ conversationId: task.conversationId, participantId: task.assigneeId, handle: task.assigneeHandle ?? "?",
+        ...(task.chatTitle ? { chatTitle: task.chatTitle } : {}), reason: "assignee" });
+    }
+    for (const subscriber of await this.subscribers(task.id)) {
+      const key = `${subscriber.conversationId}\n${subscriber.participantId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      recipients.push({ conversationId: subscriber.conversationId, participantId: subscriber.participantId, handle: subscriber.handle,
+        ...(subscriber.chatTitle ? { chatTitle: subscriber.chatTitle } : {}), reason: "subscriber" });
+    }
+    return recipients;
+  }
+
+  /** Writes a notice for each member into its chat, within the task's
+   *  hourly limit of wakes. */
+  private async tell(task: TaskRow, recipients: Recipient[], noticeFor: (recipient: Recipient) => TaskNotice): Promise<{ deliveries: TaskDelivery[]; quiet?: string }> {
+    const now = this.store.now();
+    const hourAgo = new Date(now.getTime() - HOUR_MS).toISOString();
+    await this.store.run(`delete from hub_task_wakes where at <= ${quote(hourAgo)};`);
+    const woken = Number((await this.store.query<{ n: number }>(`select count(*) as n from hub_task_wakes where task_id = ${quote(task.id)};`))[0]?.n ?? 0);
+    const limitNote = `It woke nobody: the task already woke members ${TASK_WAKES_PER_HOUR} times in the last hour.`;
+    if (woken >= TASK_WAKES_PER_HOUR) return { deliveries: [], quiet: limitNote };
+    const deliveries: TaskDelivery[] = [];
+    let left = TASK_WAKES_PER_HOUR - woken;
+    for (const recipient of recipients) {
+      const base = { handle: recipient.handle, conversationId: recipient.conversationId, participantId: recipient.participantId,
+        ...(recipient.chatTitle ? { chatTitle: recipient.chatTitle } : {}) };
+      if (left <= 0) {
+        deliveries.push({ ...base, outcome: "not-delivered", reason: `the task already woke members ${TASK_WAKES_PER_HOUR} times in the last hour` });
+        continue;
+      }
+      const notice = noticeFor(recipient);
+      const message: ChatMessage = {
+        id: randomUUID(),
+        role: "system",
+        content: noticeText(notice, task.id),
+        createdAt: now.toISOString(),
+        status: "done",
+        metadata: { taskNotice: notice, askedParticipantIds: [recipient.participantId] }
+      };
+      const outcome = this.notices
+        ? await this.notices.writeServerNotice(recipient.conversationId, message, recipient.participantId).catch((error: unknown) => ({
+          refused: `your server could not write it (${error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200)})`
+        }))
+        : { refused: "your server does not deliver task notices yet" };
+      if ("refused" in outcome) {
+        deliveries.push({ ...base, outcome: "not-delivered", reason: outcome.refused });
+        // A follower that left its chat follows the task no more.
+        if (recipient.reason === "subscriber" && (outcome.refused === LEFT_CHAT || outcome.refused === "its chat was deleted")) {
+          await this.store.run(`delete from hub_task_subscriptions where task_id = ${quote(task.id)} and conversation_id = ${quote(recipient.conversationId)}
+            and participant_id = ${quote(recipient.participantId)};`);
+        }
+        continue;
+      }
+      left -= 1;
+      deliveries.push({ ...base, outcome: "delivered" });
+      await this.store.run(`insert into hub_task_wakes(task_id, at) values (${quote(task.id)}, ${quote(now.toISOString())});`);
+    }
+    const quiet = deliveries.length > 0 && deliveries.every((item) => item.outcome !== "delivered") && left <= 0 ? limitNote : undefined;
+    return { deliveries, ...(quiet ? { quiet } : {}) };
+  }
+
+  /** The members of a project's chats not archived, by chat (newest chat
+   *  first): who the User may subscribe to its tasks. */
+  async projectMembers(project: string): Promise<TaskProjectMember[]> {
+    const rows = await this.store.query<{ id: string; title: string | null; participantsJson: string | null }>(`select id, title,
+      json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.participants') as participantsJson from conversations
+      where kind = 'chat' and trim(coalesce(repo_path, '')) = ${quote(project)}
+      and coalesce(json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.archived'), 0) != 1
+      order by updated_at desc limit 200;`);
+    const members: TaskProjectMember[] = [];
+    for (const row of rows) {
+      let participants: unknown[] = [];
+      try {
+        const parsed = row.participantsJson ? JSON.parse(row.participantsJson) as unknown : [];
+        if (Array.isArray(parsed)) participants = parsed;
+      } catch {
+        participants = [];
+      }
+      for (const participant of participants as Array<{ id?: unknown; handle?: unknown }>) {
+        if (typeof participant?.id !== "string" || typeof participant.handle !== "string") continue;
+        members.push({ conversationId: row.id, chatTitle: row.title ?? "", participantId: participant.id, handle: normalizeHandle(participant.handle) });
+      }
+    }
+    return members.slice(0, 1_000);
+  }
+
+  private async chatTitle(conversationId: string): Promise<string | undefined> {
+    const rows = await this.store.query<{ title: string | null }>(`select title from conversations where id = ${quote(conversationId)};`);
+    return rows[0]?.title ?? undefined;
+  }
+
+  private async chatOf(conversationId: string): Promise<{ project: string; participants: ChatParticipant[] } | undefined> {
+    const rows = await this.store.query<{ kind: string; repoPath: string | null; participantsJson: string | null }>(`select kind, repo_path as repoPath,
+      json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.participants') as participantsJson from conversations where id = ${quote(conversationId)};`);
+    const row = rows[0];
+    if (!row || row.kind !== "chat") return undefined;
+    let participants: ChatParticipant[] = [];
+    try {
+      const parsed = row.participantsJson ? JSON.parse(row.participantsJson) as unknown : [];
+      if (Array.isArray(parsed)) participants = parsed as ChatParticipant[];
+    } catch {
+      participants = [];
+    }
+    return { project: (row.repoPath ?? "").trim(), participants };
+  }
+}
+
+/** The notice's words in the member's chat (and its prompt on a program from
+ *  before notices, which gives it as an app event). */
+export function noticeText(notice: TaskNotice, taskId: string): string {
+  const why = notice.reason === "assignee" ? "you are its assignee" : "you follow it";
+  const where = notice.byThisChat ? " in this chat" : notice.byChatTitle ? ` in chat "${notice.byChatTitle}"` : "";
+  if (notice.kind === "moved") {
+    return `Task "${notice.taskTitle}" (${taskId}) is now in ${notice.column}, moved by ${notice.by}${where}; ${why}. Read it with app_tasks_read (taskId ${taskId}) if it changes anything for you.`;
+  }
+  return [
+    `${notice.by}${where} commented on task "${notice.taskTitle}" (${taskId}, ${notice.column}); ${why}:`,
+    "",
+    notice.body ?? "",
+    "",
+    `Answer under the task with app_tasks_comment (taskId ${taskId}) when it needs an answer: your reply in this chat reaches nobody else.`
+  ].join("\n");
+}
+
+function commentOf(row: CommentRow): TaskComment {
+  return {
+    id: row.id,
+    taskId: row.taskId,
+    seq: Number(row.seq),
+    at: row.at,
+    by: row.by,
+    ...(row.conversationId ? { chat: { id: row.conversationId, ...(row.chatTitle ? { title: row.chatTitle } : {}) } } : {}),
+    body: row.body,
+    ...(row.replyTo ? { replyTo: row.replyTo } : {}),
+    chain: Number(row.chain),
+    deliveries: deliveriesOf(row.deliveriesJson),
+    ...(row.quiet ? { quiet: row.quiet } : {})
+  };
+}
+
+function deliveriesOf(json: string | null | undefined): TaskDelivery[] {
+  if (!json) return [];
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return Array.isArray(parsed) ? parsed as TaskDelivery[] : [];
+  } catch {
+    return [];
+  }
+}
+
+function isActor(actor: TaskCommentActor, recipient: { conversationId: string; participantId: string }): boolean {
+  return actor.kind === "member" && actor.conversationId === recipient.conversationId && actor.participantId === recipient.participantId;
+}
+
+function normalizeHandle(handle: unknown): string {
+  return typeof handle === "string" ? handle.trim().replace(/^@+/, "").toLowerCase() : "";
+}
+
+function invalid(message: string): { ok: false; error: TaskError } {
+  return { ok: false, error: { code: "invalid_request", message } };
+}

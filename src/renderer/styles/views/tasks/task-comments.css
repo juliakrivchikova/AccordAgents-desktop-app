@@ -1,0 +1,187 @@
+/* Comments under a task and who follows it (task-comments.tsx). */
+
+.task-subscribers {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 4px;
+  font-size: 13px;
+}
+
+.task-subscribers > .task-error {
+  grid-column: 2;
+}
+
+.task-subscriber-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.task-subscriber {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.task-subscriber .aa-icon-button {
+  opacity: 0;
+}
+
+.task-subscriber:hover .aa-icon-button,
+.task-subscriber:focus-within .aa-icon-button {
+  opacity: 1;
+}
+
+.task-comments {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-comment {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-panel);
+}
+
+.task-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.task-comment-head b {
+  color: var(--ui-text);
+  font-weight: 500;
+}
+
+.task-comment-head .task-muted {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-comment-at {
+  flex: none;
+  color: var(--ui-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-comment-reply-button {
+  opacity: 0;
+}
+
+.task-comment:hover .task-comment-reply-button,
+.task-comment:focus-within .task-comment-reply-button {
+  opacity: 1;
+}
+
+.task-comment-answers,
+.task-comment-problem {
+  margin: 0;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+.task-comment-body {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.task-comment-form {
+  display: grid;
+  gap: 6px;
+}
+
+.task-comment-replying {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+@media (hover: none) {
+  .task-subscriber .aa-icon-button,
+  .task-comment-reply-button {
+    opacity: 1;
+  }
+}
+
+/* In a member's chat: a comment under a task it works on or follows, as a
+   card, and its task's move to a blocked or done column, as a muted line
+   (chat-task-notice-card.tsx). */
+.chat-task-notice-card {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-panel);
+}
+
+.chat-task-notice-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.chat-task-notice-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-task-notice-from {
+  flex: none;
+}
+
+.chat-task-notice-head .message-link,
+.chat-task-notice-line .message-link {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+}
+
+.chat-task-notice-body {
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.chat-task-notice-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 12px;
+  color: var(--ui-text-3);
+  font-size: 13px;
+  line-height: 18px;
+}
