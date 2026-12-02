@@ -12,7 +12,7 @@ import { findModelId } from "../models/modelLists";
 import { emitLiveOutput, failedCompact, reportSessionId, truncateText } from "../runs/outputText";
 import { asRecord, findSessionId, stringField, uuidText } from "../runs/records";
 import type { ClaudePermissionDenialLayer, CliAgentCompactResult, CliAgentRunOptions, WarmAgentEntry } from "../types";
-import { extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText } from "./streamText";
+import { applyClaudeNarration, extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText } from "./streamText";
 
 export async function compactClaudeThroughProcess(
   entry: WarmAgentEntry,
@@ -133,6 +133,8 @@ export function handleClaudeOneShotStreamLine(
     state.streamedText += streamDelta;
     emitLiveOutput(options.onOutput, "text", streamDelta, state.streamedText);
   }
+  // The model's words the CLI sends as narration (narration_block_indexes).
+  applyClaudeNarration(state, event, options.onOutput);
   const assistantText = extractClaudeWarmAssistantText(event);
   if (assistantText) {
     state.messages.push(assistantText);

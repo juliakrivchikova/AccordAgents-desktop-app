@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { handleClaudeOneShotStreamLine } from "./cliAgents/claude/output";
 import { cliParts } from "./cliAgents/test/cliParts";
 import { makeClaudeWarmHarness } from "./cliAgents/test/claudeWarmHarness";
 import { makeRunner } from "./cliAgents/test/runnerFixtures";
@@ -720,4 +721,76 @@ test("claude warm: without the CLI's command lifecycle, the oldest written messa
   send({ type: "system", subtype: "init" });
   send({ type: "stream_event", event: { type: "message_start" } });
   assert.equal(turns.length, 1, "with nothing written, a step the CLI starts is its own");
+});
+
+// Claude Code 2.1.333 sends some of the model's words between tool calls as
+// thinking blocks the server tagged `narration`, listed by index in the
+// frame's `narration_block_indexes` (one content block per frame, as here);
+// its terminal shows them as the model's words. Seen on Opus 5.5: the words
+// right after a message the CLI handed to the running step came only so.
+const NARRATION_SIGNATURE = Buffer.from("\u0008\u0004\u0012\u0000B\u0009narration").toString("base64");
+const narrationFrame = (text: string) => ({
+  type: "assistant",
+  message: { role: "assistant", content: [{ type: "thinking", thinking: text, signature: NARRATION_SIGNATURE }] },
+  narration_block_indexes: [0]
+});
+
+test("claude warm: words the CLI sends as narration are the reply's text, live and kept, where the CLI shows them", () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner, { lifecycle: true });
+  const { send } = harness;
+  const first = harness.addReply();
+  const second = harness.addReply();
+  send({ type: "command_lifecycle", command_uuid: "cmd-1", state: "started" });
+  send({ type: "system", subtype: "init" });
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "thinking", thinking: "", signature: "c2ln" }] } });
+  send(narrationFrame("Checking the branches first."));
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", name: "Bash", input: { command: "git log" } }] } });
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "queued" });
+  send({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "x", content: "ok" }] } });
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "started" });
+  // The first reply ends where the message joined: its words were narration only.
+  assert.equal(first.resolved[0].content, "Checking the branches first.");
+  assert.equal(first.outputs.filter((event) => event.kind === "text").at(-1)?.cumulative, "Checking the branches first.");
+  // The words right after the message: narration, then a tool, then text.
+  send(narrationFrame("Yes: stable is built only from branches without the tasks work."));
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", name: "Bash", input: { command: "git merge" } }] } });
+  send({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "y", content: "ok" }] } });
+  send({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
+  send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Merged." } } });
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Merged." }] } });
+  send({ type: "command_lifecycle", command_uuid: "cmd-2", state: "completed" });
+  send({ type: "result", subtype: "success", result: "Merged." });
+  assert.equal(second.resolved[0].content, "Merged.");
+  assert.equal(
+    second.outputs.filter((event) => event.kind === "text").at(-1)?.cumulative,
+    "Yes: stable is built only from branches without the tasks work.\n\nMerged.",
+    "the narration is in the reply's text, before what followed it, and nothing of the first reply"
+  );
+});
+
+test("claude warm: reasoning stays hidden: a thinking block that is not listed as narration, or is listed with no text", () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner);
+  const reply = harness.addReply();
+  const { send } = harness;
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "thinking", thinking: "Private reasoning.", signature: "c2ln" }] } });
+  send({ ...narrationFrame(""), narration_block_indexes: [0] });
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "thinking", thinking: "Unlisted.", signature: NARRATION_SIGNATURE }] }, narration_block_indexes: [3, "0"] });
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Answer." }] } });
+  send({ type: "result", subtype: "success", result: "Answer." });
+  assert.equal(reply.resolved[0].content, "Answer.");
+  assert.equal(reply.outputs.some((event) => event.kind === "text" && /reasoning|Unlisted/.test(event.cumulative ?? event.text)), false);
+});
+
+test("claude /goal run: words the CLI sends as narration are in its streamed text and its messages too", () => {
+  const outputs: Array<{ kind: string; cumulative?: string }> = [];
+  const state = { buffer: "", streamedText: "", toolContext: { cwd: "/w", mcpServers: [] } as never, messages: [] as string[], nextTextBlockStartsBlock: false };
+  const options = { onOutput: (event: { kind: string; cumulative?: string }) => outputs.push(event) } as never;
+  const participant = { id: "p", kind: "claude-code", model: "opus" } as never;
+  handleClaudeOneShotStreamLine(JSON.stringify(narrationFrame("Running the goal's first check.")), state, participant, options);
+  handleClaudeOneShotStreamLine(JSON.stringify({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } }), state, participant, options);
+  handleClaudeOneShotStreamLine(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Goal met." } } }), state, participant, options);
+  assert.equal(outputs.filter((event) => event.kind === "text").at(-1)?.cumulative, "Running the goal's first check.\n\nGoal met.");
+  assert.deepEqual(state.messages, ["Running the goal's first check."]);
 });

@@ -9,7 +9,7 @@ import { finalTextFromMessageItems, textWithAgentMessageBoundary, trailingTextBl
 import { emitLiveOutput, reportSessionId } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import type { ClaudeWarmReply, CliAgentOutputCallback, CliAgentReplyStart, CliAgentWarmOptions } from "../types";
-import { extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText, extractClaudeWarmResultText } from "./streamText";
+import { applyClaudeNarration, extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText, extractClaudeWarmResultText } from "./streamText";
 
 // Claude background tasks (Agent/Bash `run_in_background`) on the warm transport.
 // Verified on Claude Code 2.1.257 and 2.1.280: the CLI resumes the model with
@@ -53,6 +53,8 @@ export function applyClaudeWarmReplyEvent(reply: ClaudeWarmReply, event: unknown
     reply.streamedText += streamDelta;
     emitLiveOutput(onOutput, "text", streamDelta, reply.streamedText);
   }
+  // The model's words the CLI sends as narration (narration_block_indexes).
+  applyClaudeNarration(reply, event, onOutput);
   const assistantText = extractClaudeWarmAssistantText(event);
   if (assistantText) {
     reply.messages.push(assistantText);
