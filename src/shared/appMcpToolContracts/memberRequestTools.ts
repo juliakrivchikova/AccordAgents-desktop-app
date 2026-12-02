@@ -63,7 +63,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
           "deliver": {
             "type": "string",
             "enum": ["queue", "now"],
-            "description": "For every target (each request may set its own). Only the chat's main session delivers now; another requester's request is queued. Defaults to queue: a busy target takes the request after the work it already has. now: it takes it at once, the way its CLI takes a message typed mid-turn. Claude Code gets it in its running turn at the next tool result (its own send-now). A CLI that cannot take a message mid-turn has its running turn interrupted (what it wrote stays) and goes on with this request at once in the same session. Work already waiting runs after it. The reply still comes back to you; the result's delivery says which way it went."
+            "description": "For every target (each request may set its own). Only the chat's main session delivers now; another requester's request is queued. Defaults to queue: a busy target takes the request after the work it already has. now: it takes it at once, the way its CLI's own send-now takes a message typed mid-turn. Claude Code gets it in its running turn at the next tool result; Codex steers its running turn with it; Antigravity takes it into its running turn after its current step. Grok Build, whose own send-now cancels the turn, and a CLI that cannot take a message mid-turn have the running turn interrupted (what it wrote stays) and go on with this request at once in the same session. Work already waiting runs after it. The reply still comes back to you; the result's delivery says which way it went."
           }
         },
         "required": [

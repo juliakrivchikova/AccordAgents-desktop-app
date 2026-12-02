@@ -161,12 +161,10 @@ export class SelfResumedTurns {
       const writtenBeforeEnd = pendingMessage.content;
       pendingMessage.content = result.content;
       const sentNow = controller.signal.aborted && this.chat.activeRuns.sentNowRunIds.has(runId);
-      if (sentNow || (result.ok && result.cutBySendNow)) {
+      if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
         // on the chat as saved now (the card was saved on another copy).
         await this.retireApprovalsCutBySendNow(conversation, participant, runId);
-      }
-      if (sentNow) {
         // What it had written stays, never the CLI's cancellation notice.
         if (!(result.ok && result.content.trim())) {
           pendingMessage.content = writtenBeforeEnd.trim() ? writtenBeforeEnd : progressSink.processingTranscript(now)?.content ?? "";

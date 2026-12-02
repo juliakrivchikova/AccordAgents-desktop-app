@@ -5,7 +5,7 @@ import { spawnNativeProcess } from "../../nativeProcess";
 import { usesNativeProcessRegistry } from "../../nativeProcessRegistry";
 import { terminateCapturedPosixProcesses } from "../../processTermination";
 import { type ClaudePermissionMode, isClaudePermissionMode } from "../claude/permissionModes";
-import type { ClaudeSendNowOutcome, CliAgentOutputCallback, CliAgentRunOptions, WarmAgentEntry } from "../types";
+import type { CliAgentOutputCallback, CliAgentRunOptions, WarmAgentEntry } from "../types";
 import { claudeBypassKey, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
@@ -269,15 +269,6 @@ export class WarmAgents {
     return entry?.control ? entry.control(request, timeoutMs, signal) : undefined;
   }
 
-  /** Send now on the member's live Claude Code process that answers now
-   *  (WarmAgentEntry.sendNow); `unsupported` with none answering here. */
-  async memberClaudeSendNow(conversationId: string, participantId: string, waitingRunId?: string, runningRunId?: string): Promise<ClaudeSendNowOutcome> {
-    const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
-    const entry = Array.from(this.entries.values()).find((item) => item.scopeKey === scopeKey && !item.closed &&
-      item.process.exitCode === null && item.isReplyIdle?.() === false && item.sendNow);
-    return entry?.sendNow ? entry.sendNow(waitingRunId, runningRunId) : "unsupported";
-  }
-
   /** A changed agent environment waits for a busy member process (answering,
    *  or carrying background tasks) the way a Chrome switch does: the member's
    *  messages keep going into the session already running, which keeps the
@@ -348,13 +339,43 @@ export class WarmAgents {
     await this.environment.waitForClosing(scopeKey);
   }
 
+  /** Retires a member's process after a run found it unusable (or without
+   *  the app's tools): now, unless it works on a message taken into that
+   *  run's turn (steer), whose reply closing it would end; then once that
+   *  reply ends. Meanwhile a new run of
+   *  the member waits for it (`retiring`, outside its preparation, so a quit
+   *  or a chat's close never waits for it) and starts a new process. */
+  async retireWarmAgent(key: string, entry: WarmAgentEntry, reason: string): Promise<void> {
+    const retire = async (): Promise<void> => {
+      if (this.entries.get(key) === entry) this.entries.delete(key);
+      await this.cli.warmAgentClose.closeWarmAgent(entry, reason);
+    };
+    if (entry.retiring) return;
+    if (!entry.servesJoinedReply?.() || entry.closed || entry.process.exitCode !== null) {
+      await retire();
+      return;
+    }
+    void this.cli.cliRuns.writeDebugLog("cli-agent-warm-retire-deferred", { providerKind: entry.providerKind, reason });
+    // Free once the joined reply has ended (a run queued behind it then
+    // starts anew, as one queued behind a turn retired at once does).
+    const whenFree = async (): Promise<void> => {
+      while (!entry.closed && entry.process.exitCode === null && entry.servesJoinedReply?.()) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      if (!entry.closed) await retire();
+    };
+    entry.retiring = whenFree().catch(() => undefined);
+  }
+
   scheduleWarmIdleTimer(entry: WarmAgentEntry, idleTimeoutMs: number): void {
     this.clearWarmIdleTimer(entry);
     entry.idleTimer = setTimeout(() => {
       entry.idleTimer = undefined;
-      if (entry.isIdle?.() === false) {
-        // Still answering or still carrying background work: closing now would
-        // destroy it. The process re-arms the timer when it becomes idle.
+      // Still answering or still carrying background work: closing now would
+      // destroy it. The process re-arms the timer when it becomes idle. A run
+      // still admitted on it (a message taken into the turn of the run that
+      // armed this, which ended first) re-arms it as it ends.
+      if (entry.isIdle?.() === false || (entry.activeRuns ?? 0) > 0) {
         return;
       }
       this.entries.delete(entry.key);

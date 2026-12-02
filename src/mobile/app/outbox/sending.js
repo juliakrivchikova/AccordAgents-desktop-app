@@ -61,7 +61,8 @@ export async function messageOutboxEntries(input) {
  *  the message it answers and the member (`rowRunId` is the run id the row on
  *  screen carries, which may be the device's own name for the run). With
  *  `sendNow` it is the User's Send now on a message waiting behind the turn,
- *  not her Stop: the member's device lets it take that message now. */
+ *  not her Stop (sent as `turn.sendNow`): the member's device takes that
+ *  message into the member's running turn. */
 export function enqueueTurnStop(input) {
   return createOutboxEvent({
     conversationId: input.conversationId,

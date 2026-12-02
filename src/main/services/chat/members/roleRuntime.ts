@@ -39,8 +39,11 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  that pictures come as images; only Antigravity in print mode gets them
  *  by attachment ID (messageDeliveryInstructions). 31: a request still
  *  waiting is withdrawn or delivered now with app_chat_change_request, never
- *  sent again. */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 31;
+ *  sent again. 32: Grok takes a request delivered now into its running turn
+ *  too; a turn is cut for it only when its CLI cannot take it there, and a
+ *  request answered in a turn that went on gets the reply the turn ends
+ *  with. */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 32;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
@@ -319,30 +322,36 @@ export function deliversNow(triggerMessage: ChatMessage, participantId: string, 
   return batch?.items.some((item) => item.targetParticipantId === participantId && item.deliver === "now" && !item.replyMessageId) === true;
 }
 
-/** How a busy member takes a message delivered now, as its dedicated CLI
- *  takes one typed mid-turn: Claude Code into its running turn (its queue
- *  hands it to the running step at the next tool result, and its send-now
- *  makes that happen now); Codex steers its running turn with it (Enter
- *  mid-turn in its CLI, `turn/steer`); Antigravity on its own sign-in steers
- *  its live `agy acp` turn with a second `session/prompt` (Send Now / Send
- *  Immediately in its CLI); a CLI that cannot take a message in the middle
- *  of a turn (Grok, or Antigravity on a Gemini API key in print mode) has
- *  the turn cut as Stop cuts it, and goes on with the message at once in the
- *  same session. */
+/** How a busy member takes a message delivered now, or one the User sent
+ *  now: it joins the running work and nothing is cut (the User, 2026-12-02:
+ *  the same for every CLI). Claude Code takes it into its running turn (its
+ *  queue hands it to the running step at the next tool result); Codex steers
+ *  its running turn with it (`turn/steer`, the Codex app's Steer);
+ *  Antigravity over ACP takes it into its running turn (a second
+ *  `session/prompt`, as its alt+m / Send Now joins the current turn); Grok
+ *  too (`_x.ai/interject`, as Send now in its agents window: "delivered at
+ *  the next tool call"). When the CLI cannot take it there (it refuses, or
+ *  the turn runs on a process with other settings), and always for a CLI
+ *  that runs a process per turn (Antigravity on a Gemini API key, print
+ *  mode), the turn is cut as Stop cuts it (what it wrote stays) and the
+ *  member goes on with the message at once in the same session: Send now
+ *  always takes effect (the User, 2026-12-02). */
 export type DeliveryWay = "into-running-turn" | "interrupt-and-restart";
 
 export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "hostId">): DeliveryWay {
-  if (participant.kind === "claude-code" || participant.kind === "codex-cli") return "into-running-turn";
-  return participant.kind === "gemini-cli" && !participant.hostId ? "into-running-turn" : "interrupt-and-restart";
+  if (participant.kind === "claude-code" || participant.kind === "codex-cli" || participant.kind === "grok-cli") return "into-running-turn";
+  // A member on an added provider (a Gemini API key) runs agy in print mode.
+  if (participant.kind === "gemini-cli" && !participant.hostId) return "into-running-turn";
+  return "interrupt-and-restart";
 }
 
 /** A comment under a task the member works on or follows reaches it as the
  *  User's plain send does (the User, 2026-12-02): a busy member takes it
  *  after its running turn, where the User may press Send now on it, which
- *  takes it as it takes any message (RunCancel.sendNow): Codex's and
- *  Antigravity's running turn is joined (`turn/steer`, a second
- *  `session/prompt`); Grok's, and Antigravity's on a Gemini API key, which
- *  cannot take one, is cut. Claude
+ *  takes it as it takes any message (RunCancel.sendNow): Codex's,
+ *  Antigravity's and Grok's running turn is joined (`turn/steer`, a second
+ *  `session/prompt`, `_x.ai/interject`); Antigravity's on a Gemini API key,
+ *  which cannot take one, is cut. Claude
  *  Code is her conscious exception: its queue hands the comment to the
  *  running step at the next tool result, with no send-now and no card
  *  answered for it. A move notice wakes a member that is idle and waits for

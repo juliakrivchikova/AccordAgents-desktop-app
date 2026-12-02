@@ -141,17 +141,54 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
 - **A request can reach a busy member now** (the User, 2026-11-27):
   `app_chat_request_participants` with `deliver: "now"` (for every target,
   or on one request: members put it there) gives it to the member at once, the way its CLI takes a message typed mid-turn, and the
-  reply still goes back to the requester. A Claude Code member gets it in its
-  live CLI (TurnQueue `live`): once the message is in the CLI's queue the app
-  sends the CLI's own send-now for it (`RunCancel.deliverNow`), so the running
-  step takes it at its next tool result or is cut for it. A Codex member's
+  reply still goes back to the requester. It joins the member's running work
+  and nothing is cut, as the User's own Send now does (the User, 2026-12-02;
+  `docs/parity-requirements.md`, "A plain send waits for the turn; Send now
+  joins it"). A Claude Code member gets it in its live CLI (TurnQueue
+  `live`), whose queue hands it to the running step at its next tool result
+  (not the CLI's `interrupt` with `send_now`, which may end the step). A Codex member's
   running turn is steered with it (`turn/steer`, Enter mid-turn in its CLI):
   the reply so far ends as a turn that goes on and the rest of the turn is the
   request's reply, split as Claude's is (`AppServerTurns.steer`, handed over
   as Codex's answer is read); while the turn waits on an approval card it is
   not steered: the card is answered Cancel ("No, and tell Codex what to do
   differently", which ends its turn) and the request runs right after; when
-  Codex cannot take it (no turn yet, it refuses) the turn is cut as below.
+  Codex cannot take it (it refuses, or the turn runs on a process with other
+  settings) its running turn is cut and the request runs at once (the User,
+  2026-12-02: Send now always takes effect). A Codex member's messages go to
+  it in the order sent (`PromptContext.openMessageWriteGate`): one joins a
+  turn only once that turn's prompt is in Codex, and a start that hangs is
+  cut after the Send now deadline (`RunCancel.cutIfPromptStalls`); the same
+  holds for Antigravity over ACP and Grok.
+  An Antigravity member over ACP (agy's own sign-in) takes it into its running
+  turn the way agy's own send-now does (alt+m, Send Now, the Send Immediately
+  setting: "your message joins the current turn and the agent reads it after
+  its current step"): the request goes to its live `agy acp` as a second
+  `session/prompt`, agy ends the running prompt at once (`end_turn`) while a
+  running command goes on, and the new prompt reads its result and goes on
+  with the work. The reply so far ends as a turn that goes on and the rest is
+  the request's reply (`AcpAgentProcess.steer`, probed on agy 1.5.22,
+  2026-12-02). agy refuses a message while its turn waits on a card ("the
+  running prompt is waiting for a permission or question answer"): the card is
+  answered Deny for the request (agy's Deny ends that turn) and the request runs
+  right after it; so does a second message while the first is still on its way
+  into the turn, and one agy holds and refuses later. A Stop of the turn the
+  request was joining ends the request with it (a stop: the process stays); a
+  Stop of the request while agy still holds it ends it at once, and agy's work
+  on it is cancelled as it goes on to it. A process that must be replaced (its
+  turn found the app's tools missing, or it became unusable) is closed only once
+  a reply taken into its turn has ended, for Codex too
+  (`WarmAgents.retireWarmAgent`). A Grok Build member takes it into its running turn the way Send now in Grok's
+  agents window does ("delivered at the next tool call", the turn not cut):
+  `_x.ai/interject` with the request's text and pictures, which Grok answers
+  `queued` at once and reads at the turn's next tool result, or after the reply
+  it is writing, in the same turn (`GrokAcpProcess.sendIntoTurn`, probed on
+  grok 1.0.98, 2026-12-02). The reply so far ends there as a turn that goes on
+  and the rest is the request's reply, handed over as Grok's answer is read;
+  a turn that ended just as it was sent has Grok run the request as a prompt
+  of its own (`interject-fallback-…`), which ends with its
+  `_x.ai/session/prompt_complete`. While the turn waits on a card the request
+  runs right after it, as for agy.
   Whatever the CLI, a card of its running turn is answered first with the
   CLI's "No, and tell it what to do differently" for the request
   (`MainApprovals.declineCardsForDeliverNow`, by the member's device through
@@ -164,14 +201,16 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   User by design (the User, 2026-11-30, who rejected the earlier "waits for
   her answer", decided without her on 2026-11-27). The card says it was
   declined by the main session for its request. Only a request the
-  main session wrote delivers now (the server vouches for who wrote it). A member whose CLI
-  cannot take a message in the middle of a turn (Grok, Antigravity on a Gemini
-  API key, which runs a process per turn) has its running turn cut as Send now cuts it (it keeps what it
-  wrote and its run settles) and goes on with the request at once in the same
-  session (`next`). Either way nothing is stopped for the User or for a
-  request the earlier turn answered, as in the CLI, where a message typed
-  mid-turn stops nothing (the User, 2026-12-02): the reply of a message
-  delivered now names the runs it went on from
+  main session wrote delivers now (the server vouches for who wrote it). A
+  member whose CLI cannot take the message into its running turn (it refuses
+  it, or the turn runs on a process with other settings; always Antigravity
+  on a Gemini API key, which runs a process per turn) has its running turn
+  cut as Send now cuts it there (it keeps what it wrote and its run settles)
+  and goes on with the request at once in the same session (`next`): Send now
+  always takes effect (the User, 2026-12-02). Either way nothing is stopped
+  for the User or for a request the earlier turn answered, as in the CLI,
+  where a message typed mid-turn stops nothing (the User, 2026-12-02): the
+  reply of a message delivered now names the runs it went on from
   (`ChatMessageMetadata.continuesRunIds`), a request whose reply ended as a
   turn that goes on waits for the reply that ends that turn and is answered
   with it (`requests/joinedTurns.ts`), and the sessions view shows the
@@ -194,7 +233,7 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   it takes a request as any running turn does. While the compaction still
   waits for the turn that asked for it (a member that works on although it was
   told to end), a member whose CLI takes a message mid-turn (Claude Code,
-  Codex) takes the request into that turn as into any running turn, and the
+  Codex, Antigravity over ACP, Grok) takes the request into that turn as into any running turn, and the
   User's own message to a Claude Code member goes there too: the compaction
   begins once nothing of the member runs, and the member shows as working,
   not compacting, until then. A member
@@ -993,17 +1032,23 @@ chats made before; Settings no longer shows them.
     Stop or copy on a running reply (the composer stops it, also with
     text typed; a member's session head stops the member). A reply that
     has not started has no row (the User, 2026-11-25: as Claude does, no
-    "Queued"); the message it answers has "Send now", the CLI's own
-    send-now, and a × that takes the message back (`waitingMessages.ts`,
-    desktop and phone). Send now is not a Stop (`RunCancel.sendNow`): a
-    Claude Code member gets `interrupt` with `send_now` and the waiting
-    message's uuid (interrupt_send_now_v1), which ends no background agent
-    and often lets the running step take the message in; a member of
-    another CLI, or a Claude Code without it, has its reply stopped for
-    the message. Either way the reply keeps what it wrote and ends as a
-    turn that goes on (`turnContinues`), never "stopped by user"; a member
-    on another device gets it as `turn.stop` with `sendNow` through the
-    server. A Stop of a Claude Code member sends `spare_background_tasks`,
+    "Queued"); the message it answers has "Send now" and a × that takes the
+    message back (`waitingMessages.ts`, desktop and phone). Send now is not a
+    Stop (`RunCancel.sendNow`): the message goes into the member's running
+    turn the same way a request the main session delivers now goes there
+    (`TurnQueue.joinRunningTurn`: Claude Code's live CLI, Codex's steer,
+    agy's second prompt, Grok's interject), read after the current step, and
+    nothing is cut (the User, 2026-12-02); a Claude Code member's plain send
+    already goes into its live CLI, so a message waits there only behind a
+    turn of its own (another member's request). A reply is cut for the
+    message only when its CLI cannot take it into the running turn (always
+    for Antigravity on a Gemini API key): it keeps what it wrote and ends as
+    a turn that goes on (`turnContinues`), never "stopped by user".
+    A member on another device gets it as `turn.sendNow` through the server
+    (a server of an older program, which does not know it, gets `turn.stop`
+    with `sendNow`, which it also never took for a Stop); the server's feed
+    carries it in the form every program reads (a `turn.stop` entry whose turn
+    says `sendNowRequestedAt`), so a machine not upgraded yet hears it too. A Stop of a Claude Code member sends `spare_background_tasks`,
     so its background agents keep running, as with Esc in the CLI (since
     2.1.329 a plain interrupt from a client ends them). In the
     composer Enter sends and waits, Cmd or Ctrl with Enter sends now, and

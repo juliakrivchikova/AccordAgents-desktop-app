@@ -135,9 +135,9 @@ machines and members reach them through it; nothing keeps a copy.
 - **How a busy member takes it** is how it takes the User's plain send (her
   rule, 2026-12-02; `takesTaskNoticeMidTurn`): it waits for the end of the
   running turn, and the User may press Send now on it, which takes it as it
-  takes any message: Codex's and Antigravity's running turn is joined
-  (`turn/steer`, a second `session/prompt`); Grok's, and Antigravity's on a
-  Gemini API key, which cannot take one, is cut. Claude Code is her
+  takes any message: Codex's, Antigravity's and Grok's running turn is
+  joined (`turn/steer`, a second `session/prompt`, `_x.ai/interject`);
+  Antigravity's on a Gemini API key, which cannot take one, is cut. Claude Code is her
   conscious exception: its queue hands the comment
   to the running step at the next tool result (no send-now); with nothing
   running it waits for the member's own compaction that has not begun, as a

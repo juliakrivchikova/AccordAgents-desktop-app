@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { createDeviceIdentity } from "../main/services/deviceIdentity";
 import { signHubRequest } from "../main/services/hubAuth";
-import { hubTurnRunId, type HubChatPage, type HubFeedResponse, type HubOp, type HubOpsResponse } from "../shared/hubOps";
+import { hubTurnRunId, type HubChatPage, type HubFeedResponse, type HubOp, type HubOpsResponse, type HubTurn } from "../shared/hubOps";
 import type { ChatMessage } from "../shared/types";
 import { createChat, hub, id, type Identity, members, reply, userMessage } from "./hubOps/test/hubOpsFixtures";
 
@@ -279,6 +279,41 @@ test("a request withdrawn before its member started: a turn nobody took ends wit
   // An ended turn stays as it is.
   const again = await write(h.owner, { kind: "turn.withdraw", runId: boxRun, participantId: "p-box" });
   assert.equal((again.body.results[0] as { turn?: { state: string } }).turn?.state, "finished");
+});
+
+test("Send now is a command of its own (turn.sendNow): its executor hears it in the feed, the turn is not stopped; the older way (turn.stop sendNow) is read the same", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  await h.write(h.owner, createChat(chat));
+  await h.write(h.phone, { opId: id("op"), kind: "message.create", conversationId: chat, message: userMessage("u1", "@box go", ["p-box"]) });
+  const boxRun = hubTurnRunId("u1", "p-box");
+  const waitingRun = hubTurnRunId("u2", "p-box");
+  // Not taken yet: nothing to send now.
+  const early = await h.write(h.phone, { opId: id("op"), kind: "turn.sendNow", conversationId: chat, runId: boxRun, messageId: "u1", participantId: "p-box", waitingRunId: waitingRun });
+  assert.equal(early.body.results[0].status, "accepted");
+  assert.equal((early.body.results[0] as { turn?: HubTurn }).turn?.sendNowRequestedAt, undefined, "nothing placed while nobody runs it");
+  await h.write(h.machine, { opId: id("op"), kind: "turn.claim", conversationId: chat, runId: boxRun, messageId: "u1", participantId: "p-box" });
+  const before = (await h.call<HubFeedResponse>(h.machine, "GET", "/v3/feed?after=0")).body.entries.length;
+  const sent = await h.write(h.phone, { opId: id("op"), kind: "turn.sendNow", conversationId: chat, runId: boxRun, messageId: "u1", participantId: "p-box", waitingRunId: waitingRun });
+  const turn = (sent.body.results[0] as { turn?: HubTurn }).turn;
+  assert.ok(turn?.sendNowRequestedAt);
+  assert.equal(turn?.sendNowWaitingRunId, waitingRun);
+  assert.equal(turn?.stopRequestedAt, undefined, "Send now is never a Stop");
+  assert.equal(turn?.state, "claimed");
+  const older = await h.write(h.phone, { opId: id("op"), kind: "turn.stop", conversationId: chat, runId: boxRun, messageId: "u1", participantId: "p-box", sendNow: true });
+  assert.equal((older.body.results[0] as { turn?: HubTurn }).turn?.stopRequestedAt, undefined, "a device of an older program asks for the same");
+  const feed = (await h.call<HubFeedResponse>(h.machine, "GET", "/v3/feed?after=0")).body.entries.slice(before);
+  // In the feed as before, which a machine on an older program reads too.
+  assert.deepEqual(feed.map((entry) => entry.effect.kind), ["turn.stop", "turn.stop"]);
+  for (const entry of feed) {
+    const fed = (entry.effect as { turn: HubTurn }).turn;
+    assert.ok(fed.sendNowRequestedAt && !fed.stopRequestedAt, "read as Send now, never a Stop");
+  }
+  const bad = await h.write(h.phone, { opId: id("op"), kind: "turn.sendNow", conversationId: chat, runId: boxRun, messageId: "u1", participantId: "p-box", waitingRunId: "not a run" } as never);
+  assert.equal(bad.body.results[0].status, "rejected");
+  // A Stop after it is still a Stop.
+  const stop = await h.write(h.phone, { opId: id("op"), kind: "turn.stop", conversationId: chat, runId: boxRun, messageId: "u1", participantId: "p-box" });
+  assert.ok((stop.body.results[0] as { turn?: HubTurn }).turn?.stopRequestedAt);
 });
 
 test("the feed gives every device the same order, waits for news, and says when it was forgotten", async (t) => {
