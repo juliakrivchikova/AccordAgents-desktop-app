@@ -163,8 +163,10 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
     // 15,550 (measured up to 15,455 with both): members' memory says a note about one project is
     // filed under it, never global, and a global one of the member's project
     // is moved there; who merges or releases updates the status notes it
-    // ships; where knowledge goes, in order (2026-11-27).
-    assert.ok(parts.sections.staticEnvelope < 15550, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
+    // ships; where knowledge goes, in order (2026-11-27); 15,700 (measured
+    // 15,668): the TASK COMMENT block named with the others (comments under
+    // a task, 2026-12-02).
+    assert.ok(parts.sections.staticEnvelope < 15700, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
   }
   assert.match(fullRepoRead.prompt, /Repository: \/repo \(repoRead allowed\)/);
   assert.match(fullNoRepoRead.prompt, /Repository: \/repo \(repoRead blocked\)/);
