@@ -183,9 +183,12 @@ export class AcpRuns {
     }
     // One being retired still serves a joined reply: the next starts after
     // it (waited for before preparing, which a quit waits for).
-    await this.cli.warmAgents.entries.get(key)?.retiring;
-    if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
-      throw new Error("Native sessions are shutting down; this command did not start.");
+    const retiring = this.cli.warmAgents.entries.get(key)?.retiring;
+    if (retiring) {
+      await retiring;
+      if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
+        throw new Error("Native sessions are shutting down; this command did not start.");
+      }
     }
     const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
     try {
