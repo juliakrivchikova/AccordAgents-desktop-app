@@ -9,6 +9,7 @@
   "repository": "https://github.com/juliakrivchikova/AccordAgents-desktop-app.git",
   "main": "dist/main/main/launcher.js",
   "scripts": {
+    "postinstall": "node scripts/sign-dev-electron.mjs",
     "build": "npm run build:main && vite build && npm run build:mobile && node scripts/build-machine-bundle.mjs && node scripts/build-hub-bundle.mjs && node scripts/build-whisper.mjs",
     "build:whisper": "node scripts/build-whisper.mjs",
     "test:speech": "npm run build:main && node --test dist/main/shared/speechToText.test.js dist/main/main/services/speechToText.test.js dist/main/main/services/whisperServer.test.js",

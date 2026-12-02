@@ -235,6 +235,15 @@ npm rebuild electron --foreground-scripts
 Do not accept the success line as proof: the file and signature checks are the
 completion gate.
 
+macOS rejects the Electron 31.7.7 build npm downloads (`spctl -a -vv` says
+"notarization indicates this code has been revoked") and removes a fresh
+`Electron.app` within seconds of its first launch (seen 2026-12-01/02; the
+app's own code and tests are not involved). `npm install`/`npm ci` therefore
+signs the development copy again, ad hoc, in the `postinstall` step
+(`scripts/sign-dev-electron.mjs`; skipped on CI, never touching release
+builds). After `npm rebuild electron` or `node node_modules/electron/install.js`
+run `node scripts/sign-dev-electron.mjs` again before launching.
+
 If the worktree copy is still incomplete, do not keep repeating the install.
 Use `node_modules/electron/cli.js` from another AccordAgents checkout only after
 confirming both checkouts resolve the exact same Electron version:
