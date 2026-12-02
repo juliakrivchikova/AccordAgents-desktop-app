@@ -170,7 +170,7 @@ export class AppServerTurns {
       closed: false,
       compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId),
       run: (...args) => this.run(...args),
-      steer: (...args) => this.steer(...args)
+      steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images) => this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images)
     };
   }
 
@@ -189,7 +189,7 @@ export class AppServerTurns {
     timeoutMsOverride?: number,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
     images?: CliAgentImageInput[]
-  ): Promise<Promise<ParticipantRunResult> | "after-turn" | undefined> {
+  ): Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined> {
     // A turn Codex is still starting (its `turn/start` not answered yet) is
     // steered once it has its id: cutting it then could leave it running.
     const starting = this.pendingTurn;
@@ -219,7 +219,7 @@ export class AppServerTurns {
       void this.launch.debugLogs?.write("cli.codex-app-server.steer-refused", { threadId: running.threadId, turnId, message: errorText(error) });
       return undefined;
     }
-    return reply;
+    return reply ? { reply } : undefined;
   }
 
   private handOverSteeredTurn(

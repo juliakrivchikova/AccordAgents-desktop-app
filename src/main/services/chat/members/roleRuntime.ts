@@ -311,16 +311,22 @@ export function deliversNow(triggerMessage: ChatMessage, participantId: string, 
   return batch?.items.some((item) => item.targetParticipantId === participantId && item.deliver === "now" && !item.replyMessageId) === true;
 }
 
-/** How a busy member takes a message delivered now, as its dedicated CLI
- *  takes one typed mid-turn: Claude Code into its running turn (its queue
- *  hands it to the running step at the next tool result, and its send-now
- *  makes that happen now); Codex steers its running turn with it (Enter
- *  mid-turn in its CLI, `turn/steer`); a CLI that cannot take a message in
- *  the middle of a turn (Antigravity runs a process per turn) has the turn
- *  cut as Stop cuts it, and goes on with the message at once in the same
- *  session. */
+/** How a busy member takes a message delivered now, as its dedicated CLI's
+ *  own send-now takes one typed mid-turn (probed 2026-12-02): Claude Code
+ *  into its running turn (its queue hands it to the running step at the next
+ *  tool result, and its send-now makes that happen now); Codex steers its
+ *  running turn with it (Enter mid-turn in its CLI, `turn/steer`);
+ *  Antigravity over ACP takes it into its running turn (a second
+ *  `session/prompt`, as its alt+m / Send Now joins the current turn). A CLI
+ *  whose own send-now cancels the turn (Grok Build: Ctrl+Enter "cancels the
+ *  current turn and sends the prompt") or that runs a process per turn
+ *  (Antigravity on a Gemini API key, print mode) has the turn cut as Stop
+ *  cuts it, and goes on with the message at once in the same session. */
 export type DeliveryWay = "into-running-turn" | "interrupt-and-restart";
 
-export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind">): DeliveryWay {
-  return participant.kind === "claude-code" || participant.kind === "codex-cli" ? "into-running-turn" : "interrupt-and-restart";
+export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "hostId">): DeliveryWay {
+  if (participant.kind === "claude-code" || participant.kind === "codex-cli") return "into-running-turn";
+  // A member on an added provider (a Gemini API key) runs agy in print mode.
+  if (participant.kind === "gemini-cli" && !participant.hostId) return "into-running-turn";
+  return "interrupt-and-restart";
 }

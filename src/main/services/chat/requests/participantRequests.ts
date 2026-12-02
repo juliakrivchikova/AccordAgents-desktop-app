@@ -223,14 +223,18 @@ export class ParticipantRequests {
           way: "into-running-turn",
           note: target.kind === "codex-cli"
             ? `${handle} is working: the request goes into its running turn now, as a message typed into Codex mid-turn (Codex steers the turn with it). If that turn waits on an approval card, the card is answered Cancel ("No, and tell Codex what to do differently") for your request and it takes the request at once. If Codex cannot take it there, the running turn is interrupted (what it wrote stays) and it goes on at once in the same session with this request.`
-            : `${handle} is working: the request goes into its running turn now, as a message typed into Claude Code mid-turn (it takes it at its next tool result, or its step is cut for it). If it waits on an approval card, the card is answered No for your request and it takes the request at once.`
+            : target.kind === "gemini-cli"
+              ? `${handle} is working: the request goes into its running turn now, as Antigravity's own send-now does (the message joins the current turn and the agent reads it after its current step). If that turn waits on an approval card, the card is answered Deny for your request and it takes the request at once. If Antigravity cannot take it there, the running turn is interrupted (what it wrote stays) and it goes on at once in the same session with this request.`
+              : `${handle} is working: the request goes into its running turn now, as a message typed into Claude Code mid-turn (it takes it at its next tool result, or its step is cut for it). If it waits on an approval card, the card is answered No for your request and it takes the request at once.`
         }];
       }
-      const cli = target.kind === "gemini-cli" ? "Antigravity" : target.kind === "grok-cli" ? "Grok" : target.kind === "codex-cli" ? "Codex" : "its CLI";
+      const how = target.kind === "grok-cli"
+        ? "as Grok's own send-now (Ctrl+Enter) does, its running turn is interrupted"
+        : `${target.kind === "gemini-cli" ? "Antigravity on an API key" : "its CLI"} cannot take a message in the middle of a turn: its running turn is interrupted`;
       return [{
         target: handle,
         way: "interrupted-and-restarted",
-        note: `${handle} is working, and ${cli} cannot take a message in the middle of a turn: its running turn is interrupted (what it wrote stays, as after a Stop${target.kind === "grok-cli" || (target.kind === "gemini-cli" && !target.hostId) ? "; an approval card it waits on is answered No for your request" : ""}) and it goes on at once in the same session with this request. Work that was waiting for it runs after.`
+        note: `${handle} is working, and ${how} (what it wrote stays, as after a Stop${target.kind === "grok-cli" ? "; an approval card it waits on is answered No for your request" : ""}) and it goes on at once in the same session with this request. Work that was waiting for it runs after.`
       }];
     });
   }

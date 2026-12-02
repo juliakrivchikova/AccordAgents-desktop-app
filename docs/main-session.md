@@ -152,6 +152,21 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   not steered: the card is answered Cancel ("No, and tell Codex what to do
   differently", which ends its turn) and the request runs right after; when
   Codex cannot take it (no turn yet, it refuses) the turn is cut as below.
+  An Antigravity member over ACP (agy's own sign-in) takes it into its running
+  turn the way agy's own send-now does (alt+m, Send Now, the Send Immediately
+  setting: "your message joins the current turn and the agent reads it after
+  its current step"): the request goes to its live `agy acp` as a second
+  `session/prompt`, agy ends the running prompt at once (`end_turn`) while a
+  running command goes on, and the new prompt reads its result and goes on
+  with the work. The reply so far ends as a turn that goes on and the rest is
+  the request's reply (`AcpAgentProcess.steer`, probed on agy 1.5.22,
+  2026-12-02). agy refuses a message while its turn waits on a card ("the
+  running prompt is waiting for a permission or question answer"): the card is
+  answered Deny for the request (agy's Deny ends that turn) and the request runs
+  right after it. A Grok Build member's running turn is cut as below: that is
+  Grok's own send-now (Ctrl+Enter "cancels the turn and sends the prompt"; its
+  plain Enter queues until the turn ends, and only its non-default
+  `follow_up_behavior = "steer"` would inject mid-turn, through `_x.ai/interject`).
   Whatever the CLI, a card of its running turn is answered first with the
   CLI's "No, and tell it what to do differently" for the request
   (`MainApprovals.declineCardsForDeliverNow`, by the member's device through
@@ -164,9 +179,10 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   User by design (the User, 2026-11-30, who rejected the earlier "waits for
   her answer", decided without her on 2026-11-27). The card says it was
   declined by the main session for its request. Only a request the
-  main session wrote delivers now (the server vouches for who wrote it). A member whose CLI
-  cannot take a message in the middle of a turn (Antigravity runs a process
-  per turn) has its running turn cut as Send now cuts it (it keeps what it
+  main session wrote delivers now (the server vouches for who wrote it). A member whose CLI's
+  own send-now cancels the turn (Grok Build) or that cannot take a message in
+  the middle of a turn (Antigravity on a Gemini API key runs a process per
+  turn) has its running turn cut as Send now cuts it (it keeps what it
   wrote, its run settles, a request it answered ends interrupted) and goes on
   with the request at once in the same session (`next`). A turn whose prompt
   has not reached its CLI yet (still preparing, or its CLI still starting) is
@@ -186,7 +202,7 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   it takes a request as any running turn does. While the compaction still
   waits for the turn that asked for it (a member that works on although it was
   told to end), a member whose CLI takes a message mid-turn (Claude Code,
-  Codex) takes the request into that turn as into any running turn, and the
+  Codex, Antigravity over ACP) takes the request into that turn as into any running turn, and the
   User's own message to a Claude Code member goes there too: the compaction
   begins once nothing of the member runs, and the member shows as working,
   not compacting, until then. A member

@@ -12,6 +12,9 @@ import { AntigravityAcpProcess, antigravityLaunchArgs, antigravityLaunchKey, ant
 import { withoutGoalMarker } from "./cliAgents/gemini/geminiRuns";
 import { acpAutoAnswer } from "./cliAgents/acp/acpRights";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
+import { CliAgentRunner } from "./cliAgents";
+import { cliParts } from "./cliAgents/test/cliParts";
+import type { ParticipantRunResult } from "./providers";
 
 const participant = { id: "agy-1", label: "Antigravity", kind: "gemini-cli", enabled: true } as ParticipantConfig;
 
@@ -85,7 +88,14 @@ const log = process.argv[2];
 const known = new Set(["known-session"]);
 let buffer = "";
 let pending = null;
-const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+// What answers one message goes out in one write when it takes over a running
+// prompt: that prompt's answer and the new one's output arrive in one read.
+let batch = null;
+const flush = () => { if (batch) { const out = batch.join(""); batch = null; process.stdout.write(out); } };
+const send = (message) => {
+  const line = JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n";
+  if (batch) batch.push(line); else process.stdout.write(line);
+};
 const update = (sessionId, update) => send({ method: "session/update", params: { sessionId, update } });
 const opened = (sessionId) => ({ sessionId, models: { currentModelId: "gemini-4-neon-high" }, modes: { currentModeId: "accept-edits" } });
 const asks = { WRITE: ${JSON.stringify(WRITE)}, SHELL: ${JSON.stringify(LS)}, APPTOOL: ${JSON.stringify(APP_TOOL)}, LAZYAPP: ${JSON.stringify(LAZY_APP_TOOL)}, LAZYOTHER: ${JSON.stringify(LAZY_OTHER_MCP)} };
@@ -93,6 +103,7 @@ process.stdin.on("data", (chunk) => {
   buffer += chunk;
   let index;
   while ((index = buffer.indexOf("\n")) >= 0) {
+    flush();
     const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
     if (!line.trim()) continue;
     const message = JSON.parse(line);
@@ -112,7 +123,21 @@ process.stdin.on("data", (chunk) => {
     else if (message.method === "session/set_mode" || message.method === "session/set_model") send({ id: message.id, result: {} });
     else if (message.method === "session/prompt") {
       const text = message.params.prompt.map((block) => block.text || "").join("");
+      // agy 1.5.22 with a prompt running: one waiting on an answer refuses
+      // the new message; otherwise the running prompt comes back at once and
+      // the work goes on as the new one's.
+      if (pending && (pending.ask || pending.held)) {
+        send({ id: message.id, error: { code: -32603, message: "Can't add this prompt to session " + sid + ": the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again" } });
+        continue;
+      }
+      if (pending) { batch = []; send({ id: pending.id, result: { stopReason: "end_turn" } }); }
       pending = { id: message.id, sid };
+      if (text.includes("LATER")) {
+        const later = pending;
+        setTimeout(() => { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Late" } }); send({ id: later.id, result: { stopReason: "end_turn" } }); if (pending === later) pending = null; }, 600);
+        continue;
+      }
+      if (text.includes("HELD")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Which file?" } }); pending.held = true; continue; }
       update(sid, { sessionUpdate: "usage_update", used: 0, size: 1048576 });
       if (text.includes("ONLYALWAYS")) {
         update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
@@ -149,6 +174,7 @@ process.stdin.on("data", (chunk) => {
     }
     else if (message.method === "session/cancel" && pending) { send({ id: pending.id, result: { stopReason: "cancelled" } }); pending = null; }
   }
+  flush();
 });
 `;
 
@@ -407,4 +433,144 @@ test("switching Antigravity own modes keeps one warm process and updates live vi
     const modes = (await log()).filter((message) => message.method === "session/set_mode").map((message) => message.params.modeId);
     assert.deepEqual(modes, ["default", "accept-edits", "plan"]);
   });
+});
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const steer = (entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onTaken?: () => void) =>
+  entry.steer!(prompt, signal, undefined, undefined, undefined, undefined, undefined, onTaken);
+/** The reply of a message the CLI took into its turn. */
+const joinedReply = async (taken: ReturnType<typeof steer>): Promise<ParticipantRunResult> => {
+  const outcome = await taken;
+  assert.equal(typeof outcome, "object", "taken into the running turn");
+  return (outcome as { reply: Promise<ParticipantRunResult> }).reply;
+};
+
+test("a message sent while agy works joins its running turn, as agy's own send-now: the reply so far goes on, the rest is the message's, nothing is cancelled", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const first = run(entry, "SLOW");
+    await pause(150);
+    let taken = 0;
+    const [before, after] = await Promise.all([first, joinedReply(steer(entry, "Take this now", undefined, () => { taken += 1; }))]);
+    assert.deepEqual([before.ok, before.content, before.turnContinues], [true, "working", true]);
+    assert.deepEqual([after.ok, after.content, after.sessionId, after.turnContinues], [true, "Hello", "known-session", undefined]);
+    assert.equal(taken, 1, "told as soon as agy took it");
+    const sent = await log();
+    assert.deepEqual(sent.filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text), ["SLOW", "Take this now"]);
+    assert.equal(sent.some((message) => message.method === "session/cancel"), false);
+    // The session goes on as usual afterwards.
+    assert.equal((await run(entry, "again")).content, "Hello");
+  });
+});
+
+test("agy does not take a message while its turn waits on a card or a question: the card goes first and the message after that turn, or the caller runs it itself", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    // A card the app shows: not sent at all.
+    let answer!: (value: unknown) => void;
+    const card = new Promise((resolve) => { answer = resolve; });
+    const writing = run(entry, "WRITE", () => card as never);
+    await pause(150);
+    assert.equal(await steer(entry, "Take this now"), "after-turn");
+    answer({ outcome: { outcome: "selected", optionId: "deny" } });
+    assert.equal((await writing).content, "Hello\n\nIt was denied.");
+    // A question agy holds that the app does not know of: agy refuses it.
+    const asking = run(entry, "HELD");
+    await pause(150);
+    assert.equal(await steer(entry, "Take this now"), "after-turn");
+    const prompts = (await log()).filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text);
+    assert.deepEqual(prompts, ["WRITE", "HELD", "Take this now"]);
+    // With no turn running there is nothing to join.
+    const controller = new AbortController();
+    controller.abort();
+    assert.equal(await steer(entry, "late", controller.signal), undefined);
+    void asking.catch(() => undefined);
+  });
+});
+
+test("Stop of a message that joined agy's turn stops the work it took over", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const first = run(entry, "SLOW");
+    await pause(150);
+    const controller = new AbortController();
+    const joined = joinedReply(steer(entry, "SLOW too", controller.signal));
+    assert.equal((await first).turnContinues, true);
+    await pause(100);
+    controller.abort();
+    await assert.rejects(joined, /agy turn was cancelled/);
+    assert.equal((await log()).filter((message) => message.method === "session/cancel").length, 1);
+    assert.equal((await run(entry, "again")).content, "Hello");
+  });
+});
+
+/** The runner's own path for a request delivered now to an agy member:
+ *  `steerIntoRunningTurn` is told how it went, as for Codex. */
+async function withAgyRunner<T>(
+  work: (run: (prompt: string, extra?: CliAgentRunOptions) => Promise<ParticipantRunResult>, log: () => Promise<Array<Record<string, any>>>, runner: CliAgentRunner) => Promise<T>,
+  idleTimeoutMs = 60_000
+): Promise<T> {
+  const dir = await mkdtemp(path.join(tmpdir(), "agy-acp-runner-"));
+  const script = path.join(dir, "agy.js");
+  const logFile = path.join(dir, "log.jsonl");
+  await writeFile(script, FAKE_AGY, "utf8");
+  await writeFile(path.join(dir, "agy"), `#!/bin/sh\nexec "${process.execPath}" "${script}" "${logFile}"\n`, { mode: 0o755 });
+  const runner = new CliAgentRunner();
+  // Only this fake: never an agy found on the machine.
+  cliParts(runner).cliRuns.providerExecutableForRun = async () => path.join(dir, "agy");
+  const warm = { conversationId: "chat-agy", participantId: participant.id, contextKey: "context-agy", idleTimeoutMs };
+  const run = (prompt: string, extra: CliAgentRunOptions = {}) => runner.run(participant, prompt, dir, undefined, "chat", undefined, {
+    ...access("default"), sessionId: "known-session", warm, ...extra
+  });
+  const log = async () => (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  try {
+    const result = await work(run, log, runner);
+    assert.equal((await log()).some((message) => message.method === "initialize"), true, "the fake agy ran");
+    return result;
+  } finally {
+    await runner.shutdownWarmAgents().catch(() => undefined);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test("a request delivered now to an agy member goes into its running turn through the runner; while a card waits it runs right after that turn", async () => {
+  await withAgyRunner(async (run, log) => {
+    let streamed!: () => void;
+    const working = new Promise<void>((resolve) => { streamed = resolve; });
+    const first = run("SLOW", { onOutput: () => streamed() });
+    await working;
+    const outcomes: string[] = [];
+    const second = await run("Correction", { steerIntoRunningTurn: (outcome) => outcomes.push(outcome) });
+    assert.deepEqual([(await first).turnContinues, second.content, outcomes], [true, "Hello", ["steered"]]);
+    // A card the turn waits on: answered first (by RunCancel), then the request runs.
+    let answer!: (value: unknown) => void;
+    let asked!: () => void;
+    const cardShown = new Promise<void>((resolve) => { asked = resolve; });
+    const writing = run("WRITE", { onCodexServerRequest: () => { asked(); return new Promise((resolve) => { answer = resolve; }) as never; } });
+    await cardShown;
+    const after: string[] = [];
+    const request = run("Correction after the card", { steerIntoRunningTurn: (outcome) => { after.push(outcome); answer({ outcome: { outcome: "selected", optionId: "deny" } }); } });
+    assert.equal((await writing).content, "Hello\n\nIt was denied.");
+    assert.deepEqual([(await request).content, after], ["Hello", ["after-turn"]]);
+    const prompts = (await log()).filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text);
+    assert.equal(prompts.filter((text: string) => text.includes("Correction after the card")).length, 1, "sent once, after the card's turn");
+    assert.equal((await log()).some((message) => message.method === "session/cancel"), false, "nothing was cut");
+  });
+});
+
+test("the idle timer the reply that was taken over arms never closes agy while the message that joined it still works; it does once that ends", async () => {
+  await withAgyRunner(async (run, _log, runner) => {
+    let streamed!: () => void;
+    const working = new Promise<void>((resolve) => { streamed = resolve; });
+    const first = run("SLOW", { onOutput: () => streamed() });
+    await working;
+    const second = run("LATER please", { steerIntoRunningTurn: () => undefined });
+    assert.equal((await first).turnContinues, true);
+    // The first reply's run armed the 150 ms idle timer; the message still works.
+    await pause(400);
+    assert.equal(cliParts(runner).warmAgents.entries.size, 1, "not closed under the running message");
+    assert.equal((await second).content, "Late");
+    for (let tries = 0; tries < 50 && cliParts(runner).warmAgents.entries.size > 0; tries += 1) await pause(20);
+    assert.equal(cliParts(runner).warmAgents.entries.size, 0, "closed by the timer its end armed");
+  }, 150);
 });

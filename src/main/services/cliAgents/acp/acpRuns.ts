@@ -51,6 +51,18 @@ export class AcpRuns {
     }
     const key = this.warmKey(participant, repoPath, kind, options);
     const scopeKey = warmAgentScopeKey(warm);
+    // A request delivered now goes into the turn that runs, for a CLI that
+    // takes a message mid-turn (WarmAgentEntry.steer).
+    let steering = options.steerIntoRunningTurn;
+    const busyOther = steering && [...this.cli.warmAgents.entries.values()]
+      .find((item) => item.scopeKey === scopeKey && item.key !== key && !item.closed && (item.activeRuns ?? 0) > 0);
+    if (busyOther && steering) {
+      // The turn runs on a process started with other settings: it is not
+      // taken there, it is cut (the caller does), and this one starts after it.
+      steering("not-steered");
+      steering = undefined;
+      await busyOther.queue.catch(() => undefined);
+    }
     let entry: WarmAgentEntry;
     try {
       entry = await this.liveEntry(key, scopeKey, participant, repoPath, kind, options);
@@ -60,33 +72,52 @@ export class AcpRuns {
       });
       return this.cli.cliRuns.failed(participant, error);
     }
-    return this.cli.warmAgents.enqueueWarmRun(entry, async () => {
-      this.cli.warmAgents.clearWarmIdleTimer(entry);
-      entry.setTurnOptions?.(options);
+    const live = entry;
+    const runNow = (): Promise<ParticipantRunResult> => {
+      live.setTurnOptions?.(options);
+      return live.run(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, undefined, options.onCodexServerRequest, undefined, options.images?.items);
+    };
+    // Into the turn that runs, not behind it; with nothing to take it, it
+    // runs as soon as that turn ends.
+    const earlier = live.queue;
+    const reply = async (): Promise<ParticipantRunResult> => {
+      if (!steering) return runNow();
+      const taken = await live.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items, options.onPromptSent)
+        .catch(() => undefined);
+      const steered = taken === "after-turn" ? undefined : taken;
+      // In the CLI's running turn now: its prompt went there.
+      if (steered) options.onPromptSent?.();
+      // Stopped meanwhile: nothing is cut for it.
+      if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");
+      if (steered) return steered.reply;
+      await earlier.catch(() => undefined);
+      return runNow();
+    };
+    const task = async (): Promise<ParticipantRunResult> => {
+      this.cli.warmAgents.clearWarmIdleTimer(live);
       try {
-        const result = withAppMcpClientStatus(
-          await entry.run(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, undefined, options.onCodexServerRequest, undefined, options.images?.items),
-          participant,
-          options
-        );
-        if (entry.unusable || result.appMcpClientFailed) {
+        const result = withAppMcpClientStatus(await reply(), participant, options);
+        if (live.unusable || result.appMcpClientFailed) {
           this.cli.warmAgents.entries.delete(key);
-          await this.cli.warmAgentClose.closeWarmAgent(entry, entry.unusable ? "unusable" : "app-mcp-unavailable");
+          await this.cli.warmAgentClose.closeWarmAgent(live, live.unusable ? "unusable" : "app-mcp-unavailable");
           return result;
         }
-        this.cli.warmAgents.scheduleWarmIdleTimer(entry, warm.idleTimeoutMs);
+        this.cli.warmAgents.scheduleWarmIdleTimer(live, warm.idleTimeoutMs);
         return result;
       } catch (error) {
-        if (entry.unusable || entry.process.exitCode !== null || !signal?.aborted) {
+        if (live.unusable || live.process.exitCode !== null || !signal?.aborted) {
           this.cli.warmAgents.entries.delete(key);
-          await this.cli.warmAgentClose.closeWarmAgent(entry, signal?.aborted ? "aborted" : "failed");
+          await this.cli.warmAgentClose.closeWarmAgent(live, signal?.aborted ? "aborted" : "failed");
         } else {
           // Stopped, and the CLI said so: the process keeps the session for the next message.
-          this.cli.warmAgents.scheduleWarmIdleTimer(entry, warm.idleTimeoutMs);
+          this.cli.warmAgents.scheduleWarmIdleTimer(live, warm.idleTimeoutMs);
         }
         return this.cli.cliRuns.failed(participant, error);
       }
-    });
+    };
+    return steering
+      ? this.cli.warmAgents.trackWarmRun(live, task, Promise.resolve())
+      : this.cli.warmAgents.enqueueWarmRun(live, task);
   }
 
   async compact(

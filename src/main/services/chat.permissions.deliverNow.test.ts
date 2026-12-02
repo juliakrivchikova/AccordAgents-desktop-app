@@ -8,10 +8,10 @@ import { chatParticipant, selfCompactingChat, waitFor } from "./chat/test/compac
 
 const ASKS = { permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" }) };
 
-/** A worker busy with a long turn (Antigravity unless said: a CLI that cannot
- *  take a message mid-turn), a request that waits for it, and a correction
+/** A worker busy with a long turn (Grok Build unless said: a CLI whose own
+ *  send-now cancels the turn), a request that waits for it, and a correction
  *  delivered now. */
-function busyWorkerChat(kind: "gemini-cli" | "codex-cli" = "gemini-cli") {
+function busyWorkerChat(kind: "grok-cli" | "gemini-cli" | "codex-cli" = "grok-cli") {
   const queued = chatParticipant({ id: "asker-queued", handle: "queued", ...ASKS });
   const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
   const boss = chatParticipant({ id: "asker-boss", handle: "boss", ...ASKS });
@@ -69,7 +69,7 @@ test("deliver now cuts a busy member's running turn and runs the request next, b
   assert.deepEqual(results.urgent.delivery, [{
     target: "@worker",
     way: "interrupted-and-restarted",
-    note: "@worker is working, and Antigravity cannot take a message in the middle of a turn: its running turn is interrupted (what it wrote stays, as after a Stop; an approval card it waits on is answered No for your request) and it goes on at once in the same session with this request. Work that was waiting for it runs after."
+    note: "@worker is working, and as Grok's own send-now (Ctrl+Enter) does, its running turn is interrupted (what it wrote stays, as after a Stop; an approval card it waits on is answered No for your request) and it goes on at once in the same session with this request. Work that was waiting for it runs after."
   }]);
   const workerPrompts = chat.prompts.filter((item) => item.participantId === "worker").map((item) => item.prompt);
   assert.match(workerPrompts[1], /Urgent correction/, "the request delivered now runs right after the cut turn");
@@ -163,18 +163,22 @@ test("a run that calls its CLI again has to send its prompt again before a cut f
   runs.chatRunControllers.delete("retried-run");
 });
 
-for (const refuseSteer of [false, true]) {
+const TAKES_MID_TURN = {
+  "codex-cli": { name: "Codex", said: /as a message typed into Codex mid-turn \(Codex steers the turn with it\)/ },
+  "gemini-cli": { name: "Antigravity", said: /as Antigravity's own send-now does \(the message joins the current turn and the agent reads it after its current step\)/ }
+} as const;
+for (const [kind, cli] of Object.entries(TAKES_MID_TURN) as Array<[keyof typeof TAKES_MID_TURN, (typeof TAKES_MID_TURN)[keyof typeof TAKES_MID_TURN]]>) for (const refuseSteer of [false, true]) {
   test(refuseSteer
-    ? "a Codex member that cannot be steered has its running turn cut instead, and takes the request next"
-    : "deliver now steers a busy Codex member's running turn: the reply so far goes on in the request's reply, nothing is cut", async () => {
-    const { chat, results } = busyWorkerChat("codex-cli");
+    ? `a ${cli.name} member that cannot take it in its running turn has that turn cut instead, and takes the request next`
+    : `deliver now goes into a busy ${cli.name} member's running turn: the reply so far goes on in the request's reply, nothing is cut`, async () => {
+    const { chat, results } = busyWorkerChat(kind);
     results.refuseSteer = refuseSteer;
     await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@boss have worker build the old variant" });
     await waitFor(() => chat.prompts.filter((item) => item.participantId === "worker").length === 1, 5_000);
     await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "urgent-run", content: "@urgent tell worker now" });
     await waitFor(() => results.urgent !== undefined, 5_000);
     assert.equal(results.urgent.delivery?.[0]?.way, "into-running-turn");
-    assert.match(results.urgent.delivery?.[0]?.note, /as a message typed into Codex mid-turn \(Codex steers the turn with it\)/);
+    assert.match(results.urgent.delivery?.[0]?.note, cli.said);
     await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
     const cut = chat.storage.current.messages.find((message: any) => message.content === "Half of the old variant.");
     assert.equal(cut.metadata.turnContinues, true);
@@ -293,7 +297,11 @@ test("a Claude Code member takes a request delivered now in its live CLI: the CL
     { targetParticipantId: "claude-worker", deliver }, { targetParticipantId: "codex-admin", deliver }
   ] } } }) as never;
   assert.equal(parts.turnQueue.deliveryPriority(claude, forced("now")), "live");
-  assert.equal(parts.turnQueue.deliveryPriority(chatParticipant({ kind: "gemini-cli" }), forced("now")), "next");
+  // Antigravity over ACP takes it into its running turn; Grok's own send-now
+  // and agy in print mode (a member on a Gemini API key) cut the turn.
+  assert.equal(parts.turnQueue.deliveryPriority(chatParticipant({ kind: "gemini-cli" }), forced("now")), "live");
+  assert.equal(parts.turnQueue.deliveryPriority(chatParticipant({ kind: "gemini-cli", hostId: "gemini-key" }), forced("now")), "next");
+  assert.equal(parts.turnQueue.deliveryPriority(chatParticipant({ kind: "grok-cli" }), forced("now")), "next");
   assert.equal(parts.turnQueue.deliveryPriority(claude, forced()), undefined);
   // Only the request's first turn: one it starts later (an approval's resume)
   // waits its turn.

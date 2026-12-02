@@ -329,8 +329,9 @@ export class TurnQueue {
             turnSegmentId,
             combinedTriggers,
             queuedInCli: Boolean(reservation.behindMemberTurn),
-            ...(delivery === "live" && participant.kind === "codex-cli" ? {
-              // Codex steers its running turn with it; when it cannot, the
+            ...(delivery === "live" && participant.kind !== "claude-code" ? {
+              // Codex steers its running turn with it, agy takes it into its
+              // running turn (a second prompt); when the CLI cannot, the
               // running turn is cut and this one runs next, in its session.
               steerIntoRunningTurn: (outcome: "steered" | "not-steered" | "after-turn") => {
                 void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, outcome === "not-steered" ? "interrupt-and-restart" : outcome, triggerMessage.id).catch(() => undefined);

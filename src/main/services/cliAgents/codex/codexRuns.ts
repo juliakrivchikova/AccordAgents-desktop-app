@@ -283,7 +283,7 @@ export class CodexRuns {
       if (steered) options.onPromptSent?.();
       // Stopped meanwhile: nothing is cut for it.
       if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");
-      if (steered) return steered;
+      if (steered) return steered.reply;
       await earlier.catch(() => undefined);
       return runNow(target);
     };

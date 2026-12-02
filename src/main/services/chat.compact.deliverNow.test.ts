@@ -12,7 +12,7 @@ const GO_ON = /goes on after the compaction it asked for/;
 /** A worker that compacts its own context and goes on, and a main session
  *  that delivers a request to it now. `goOnUntilCut`: the turn it goes on in
  *  runs until it is cut. */
-function compactingWorkerChat(kind: "gemini-cli" | "claude-code", goOnUntilCut: boolean) {
+function compactingWorkerChat(kind: "grok-cli" | "claude-code", goOnUntilCut: boolean) {
   const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
   let releaseCompaction!: () => void;
   const compactionGate = new Promise<void>((resolve) => { releaseCompaction = resolve; });
@@ -51,7 +51,7 @@ function compactingWorkerChat(kind: "gemini-cli" | "claude-code", goOnUntilCut: 
   return { chat, results, releaseCompaction, workerPrompts, settled };
 }
 
-for (const kind of ["gemini-cli", "claude-code"] as const) {
+for (const kind of ["grok-cli", "claude-code"] as const) {
   test(`a request delivered now while a member compacts its own context runs right after the compaction, before the turn it goes on in, which follows it (${kind})`, async () => {
     const { chat, results, releaseCompaction, workerPrompts, settled } = compactingWorkerChat(kind, false);
     await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@worker do both stages" });
@@ -77,7 +77,7 @@ for (const kind of ["gemini-cli", "claude-code"] as const) {
 }
 
 test("a request delivered now while the member goes on after its own compaction cuts that turn at once (a CLI that cannot take it mid-turn)", async () => {
-  const { chat, results, releaseCompaction, workerPrompts, settled } = compactingWorkerChat("gemini-cli", true);
+  const { chat, results, releaseCompaction, workerPrompts, settled } = compactingWorkerChat("grok-cli", true);
   releaseCompaction();
   await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@worker do both stages" });
   await waitFor(() => workerPrompts().length === 2, 8_000);
@@ -137,7 +137,7 @@ test("a request delivered now while a member's own compaction waits behind the t
   const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
   const results: Record<string, any> = {};
   const chat = selfCompactingChat({
-    participant: { id: "worker", handle: "worker", kind: "gemini-cli", ...ALLOWED },
+    participant: { id: "worker", handle: "worker", kind: "grok-cli", ...ALLOWED },
     others: [urgent],
     turn: async ({ participantId, prompt, actor, service, call, signal }) => {
       if (participantId === "asker-urgent") {

@@ -344,9 +344,11 @@ export class WarmAgents {
     this.clearWarmIdleTimer(entry);
     entry.idleTimer = setTimeout(() => {
       entry.idleTimer = undefined;
-      if (entry.isIdle?.() === false) {
-        // Still answering or still carrying background work: closing now would
-        // destroy it. The process re-arms the timer when it becomes idle.
+      // Still answering or still carrying background work: closing now would
+      // destroy it. The process re-arms the timer when it becomes idle. A run
+      // still admitted on it (a message taken into the turn of the run that
+      // armed this, which ended first) re-arms it as it ends.
+      if (entry.isIdle?.() === false || (entry.activeRuns ?? 0) > 0) {
         return;
       }
       this.entries.delete(entry.key);

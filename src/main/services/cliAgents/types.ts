@@ -93,8 +93,8 @@ export interface CliAgentRunOptions {
   nativeGoal?: NativeGoalRun;
   onProviderActivity?: () => void;
   onCodexServerRequest?: CliAgentCodexServerRequestCallback;
-  /** Codex only: a request delivered now goes into the member's running turn
-   *  (WarmAgentEntry.steer); told whether it did, before the reply ends. */
+  /** Codex and Antigravity over ACP: a request delivered now goes into the
+   *  member's running turn (WarmAgentEntry.steer); told whether it did. */
   steerIntoRunningTurn?: (outcome: "steered" | "not-steered" | "after-turn") => void;
   /** This run's prompt went to the CLI (written to its process, taken as a
    *  turn): a cut from then on keeps it in the member's session. */
@@ -305,15 +305,17 @@ export interface WarmAgentEntry {
    *  becomes idle after work it did on its own. */
   idleTimeoutMs?: number;
   compact?: (instructions?: string, signal?: AbortSignal, onSessionId?: CliAgentSessionIdCallback) => Promise<CliAgentCompactResult>;
-  /** Codex only: a message typed into the running turn, as Codex's own steer
-   *  (`turn/steer`, Enter mid-turn in its CLI). The running reply ends there
+  /** Codex and Antigravity over ACP: a message typed into the running turn,
+   *  as Codex's own steer (`turn/steer`, Enter mid-turn in its CLI) or agy's
+   *  send-now (a second `session/prompt`, AcpAgentProcess.steer). The running reply ends there
    *  as a turn that goes on (`turnContinues`) and the rest of the turn is
    *  this message's reply, as Claude Code's transcript splits a step a
    *  message joined. `after-turn` while the turn waits on the User's
    *  approval (the CLI's prompt holds what is typed then): the message runs
    *  right after that turn. Undefined when there is no turn to steer (none
    *  runs, or Codex refused it): the caller runs the message as a turn of its
-   *  own. */
+   *  own. Once taken, its `reply` is the message's reply, failed or not: it is
+   *  never sent again. */
   steer?: (
     prompt: string,
     signal?: AbortSignal,
@@ -321,8 +323,10 @@ export interface WarmAgentEntry {
     onSessionId?: CliAgentSessionIdCallback,
     timeoutMs?: number,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-    images?: CliAgentImageInput[]
-  ) => Promise<Promise<ParticipantRunResult> | "after-turn" | undefined>;
+    images?: CliAgentImageInput[],
+    /** The CLI took the message (ACP): told at once, not when its reply ends. */
+    onTaken?: () => void
+  ) => Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined>;
   /** Claude only: the context the live session holds now, as the CLI's own
    *  `/context` counts it (`get_context_usage`); after a `/compact`, the
    *  compacted figure. Undefined when the CLI does not answer it. */
