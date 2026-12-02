@@ -37,8 +37,14 @@
   max-height: none;
 }
 
-.chat-message.is-sessions.participant .message-body {
-  padding-left: 0;
+/* Sessions view puts message actions under the message, not at its top right:
+   replies and system messages fill the reading column with no right gutter. */
+.chat-message.is-sessions:not(.user) .message-body {
+  padding: 0;
+}
+
+.chat-message.is-sessions:not(.user) .message-content {
+  padding-right: 0;
 }
 
 .chat-choice-row.is-sessions {
@@ -50,12 +56,6 @@
 }
 
 .chat-view.is-sessions-view .chat-thinking-row {
-  margin-left: 0;
-}
-
-/* Rows that kept the avatar column's indent start at the edge, as the
-   messages do. */
-.chat-view.is-sessions-view .chat-turn-finished-note {
   margin-left: 0;
 }
 
@@ -75,8 +75,8 @@
   line-height: 18px;
 }
 
-/* Cards and their folded lines take the whole reading column. */
-.chat-view.is-sessions-view :is(.chat-accord-line, .chat-used-approval, .chat-urgent-alert, .chat-artifact-note) {
+/* Cards, notes and transcripts take the whole reading column. */
+.chat-view.is-sessions-view :is(.chat-accord-line, .chat-used-approval, .chat-urgent-alert, .chat-artifact-note, .chat-turn-finished-note) {
   max-width: none;
   margin-left: 0;
 }
@@ -86,7 +86,23 @@
   max-width: none;
 }
 
-.chat-view.is-sessions-view :is(.chat-card-row, .chat-urgent-alert-folded, .chat-urgent-alert-panel) {
+.chat-view.is-sessions-view :is(
+  .chat-card-row,
+  .chat-urgent-alert-folded,
+  .chat-urgent-alert-panel,
+  .chat-accord-launch-card,
+  .chat-approval-box,
+  .chat-inline-transcript,
+  .chat-inline-activity-event,
+  .chat-inline-activity-group,
+  .chat-processing-transcript-notices
+) {
+  max-width: none;
+}
+
+.chat-view.is-sessions-view .chat-accord-line.is-open .chat-accord-dock,
+.chat-view.is-sessions-view .chat-cloud-preparation > p,
+.chat-view.is-sessions-view .chat-app-tool-approval-panel :is(h3, .chat-app-tool-approval-reason) {
   max-width: none;
 }
 
