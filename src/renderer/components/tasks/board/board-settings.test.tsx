@@ -143,13 +143,15 @@ test("removing a type tasks have asks which type they move to, as Jira does; one
 });
 
 /** The Types tab of an open settings dialog, with the board's reads and saves recorded. */
-async function typesTab(use: () => Record<string, number> | undefined | "unreachable") {
+async function typesTab(use: () => Record<string, number> | undefined | "unreachable", refuse?: () => string | undefined) {
   const requests: HubTasksRequest[] = [];
   (window as unknown as { consensus: unknown }).consensus = {
     tasksRequest: async (request: HubTasksRequest) => {
       requests.push(request);
-      const counts = use();
-      if (request.action === "board" && counts === "unreachable") return { ok: false, error: { code: "server_unavailable", message: "The server cannot be reached." } };
+      const refusal = request.action === "board-update" ? refuse?.() : undefined;
+      if (refusal) return { ok: false, error: { code: "invalid_request", message: refusal } };
+      const counts = request.action === "board" ? use() : undefined;
+      if (counts === "unreachable") return { ok: false, error: { code: "server_unavailable", message: "The server cannot be reached." } };
       return { ok: true, value: request.action === "board" ? { ...board, ...(counts ? { typeUse: counts } : {}) } : board };
     }
   };
@@ -268,6 +270,25 @@ test("a count read that fails at Save falls back on the last one, and with none 
     assert.deepEqual((await unknown.save()).at(-1)?.typeReplacements, { analysis: "bug" });
   } finally {
     await unknown.view.done();
+  }
+});
+
+test("a save the server refuses for a type that got tasks asks where they go, not in the tool's words; the ask goes once answered", async () => {
+  const reads: Array<Record<string, number> | "unreachable"> = [{ bug: 1, feature: 1 }, "unreachable", { analysis: 2, bug: 1, feature: 1 }];
+  let refusal: string | undefined = 'Type "Analysis" is used by 2 tasks. Name the type they move to in typeReplacements, e.g. {"Analysis": "Bug"}.';
+  const tab = await typesTab(() => reads.length > 1 ? reads.shift()! : reads[0], () => refusal);
+  try {
+    await tab.removeAt(2);
+    await tab.removeAt(0, "Feature");
+    assert.equal((await tab.save()).length, 1, "sent on the last counts, refused by the server");
+    assert.equal(tab.dialog.querySelector("[role=alert]")?.textContent, "A removed type has tasks now: choose in Types where they move.");
+    assert.match(tab.dialog.querySelector("[data-testid=tasks-settings-type-unplaced]")?.textContent ?? "", /“Analysis” is the type of 2 tasks now/);
+    refusal = undefined;
+    await choose(tab.dialog.querySelector<HTMLElement>("[data-testid=tasks-settings-type-unplaced-target]")!, "Feature");
+    assert.equal(tab.dialog.querySelector("[role=alert]"), null);
+    assert.deepEqual((await tab.save()).at(-1)?.typeReplacements, { bug: "feature", analysis: "feature" });
+  } finally {
+    await tab.view.done();
   }
 });
 

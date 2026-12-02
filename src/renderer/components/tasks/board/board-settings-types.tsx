@@ -132,7 +132,7 @@ export const BoardTypesTab = (props: {
             <span className="grow">
               {savedTargets.length
                 ? `“${type.name}” is the type of ${tasks(count)} now. Move ${count === 1 ? "it" : "them"} to`
-                : `“${type.name}” is the type of ${tasks(count)} now, and there is no other saved type to move ${count === 1 ? "it" : "them"} to: add “${type.name}” back.`}
+                : `“${type.name}” is the type of ${tasks(count)} now, and there is no other saved type to move ${count === 1 ? "it" : "them"} to: add “${type.name}” back, or Cancel to leave the board as it is.`}
             </span>
             {savedTargets.length > 0 && (
               <AppSelect size="sm" value="" ariaLabel="Move its tasks to" placeholder="Type" testId="tasks-settings-type-unplaced-target"

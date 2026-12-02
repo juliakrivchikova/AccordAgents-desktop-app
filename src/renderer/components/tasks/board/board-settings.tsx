@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -28,6 +28,8 @@ function draftOf(board: TaskBoard): Draft {
   };
 }
 
+const UNPLACED = "A removed type has tasks now: choose in Types where they move.";
+
 /** How many tasks have each type; null from a server that does not count them yet. */
 async function readTypeUse(project: string): Promise<TypeUse> {
   const result = await tasksRequest<TaskBoard>({ action: "board", project, typeUse: true });
@@ -48,13 +50,15 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
     void readTypeUse(props.board.project).then((use) => { if (live) setTypeUse(use); });
     return () => { live = false; };
   }, [props.board.project]);
+  // The draft as it is now: a save sends the edits made while it read the counts.
+  const latest = useRef(draft);
+  latest.current = draft;
   const set = <K extends keyof Draft>(key: K) => (items: Draft[K]): void => setDraft((current) => ({ ...current, [key]: items }));
+  const unplacedIn = (now: Draft, use: TypeUse): boolean => Boolean(use) && unplacedTypes(now.types, now.typeReplacements, props.board.types, use!).length > 0;
   const save = async (): Promise<void> => {
     setSaving(true);
     setError(undefined);
-    const typeReplacements = sentReplacements(draft.types, draft.typeReplacements, props.board.types);
-    const removed = removedTypes(draft.types, props.board.types);
-    if (removed.length) {
+    if (removedTypes(latest.current.types, props.board.types).length) {
       // The counts again: a type removed while it had no tasks may have some now.
       // A read that fails falls back on the last one; with none, nothing is sent.
       const fresh = await readTypeUse(props.board.project);
@@ -64,28 +68,31 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
         ? "Could not check which types have tasks. Try Save again."
         : use === null
           ? "Your server has not updated yet: removing a type now would leave its tasks without a type. Remove it once the server updates."
-          : unplacedTypes(draft.types, draft.typeReplacements, props.board.types, use).length
-            ? "A removed type has tasks now: choose in Types where they move."
-            : undefined;
+          : unplacedIn(latest.current, use) ? UNPLACED : undefined;
       if (stop) {
         setError(stop);
         setSaving(false);
         return;
       }
     }
+    const now = latest.current;
     const result = await tasksRequest<TaskBoard>({
       action: "board-update", requestId: crypto.randomUUID(), project: props.board.project, baseVersion: props.board.version,
-      columns: draft.columns.map((column) => ({ ...column, name: column.name.trim() })),
-      types: draft.types.map((type) => ({ ...type, name: type.name.trim() })),
-      priorities: draft.priorities.map((priority) => ({ ...priority, name: priority.name.trim() })),
-      fields: draft.fields.map((field) => ({ ...field, name: field.name.trim() })),
-      typeReplacements
+      columns: now.columns.map((column) => ({ ...column, name: column.name.trim() })),
+      types: now.types.map((type) => ({ ...type, name: type.name.trim() })),
+      priorities: now.priorities.map((priority) => ({ ...priority, name: priority.name.trim() })),
+      fields: now.fields.map((field) => ({ ...field, name: field.name.trim() })),
+      typeReplacements: sentReplacements(now.types, now.typeReplacements, props.board.types)
     });
-    setSaving(false);
     if (!result.ok) {
-      setError(result.error.message);
+      // Refused for a type that got tasks after the count: ask where they go, in her words.
+      const fresh = removedTypes(now.types, props.board.types).length ? await readTypeUse(props.board.project) : undefined;
+      if (fresh !== undefined) setTypeUse(fresh);
+      setError(unplacedIn(now, fresh) ? UNPLACED : result.error.message);
+      setSaving(false);
       return;
     }
+    setSaving(false);
     props.onSaved();
     props.onClose();
   };
@@ -95,39 +102,37 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
         <DialogHeader>
           <DialogTitle>Board settings · {taskProjectName(props.board.project)}</DialogTitle>
         </DialogHeader>
-        {/* Nothing changes while a save is under way: it sends the draft as Save found it. */}
-        <fieldset className="tasks-settings-body" disabled={saving}>
-          <Tabs defaultValue="columns">
-            <TabsList variant="line">
-              <TabsTrigger value="columns">Columns</TabsTrigger>
-              <TabsTrigger value="types">Types</TabsTrigger>
-              <TabsTrigger value="fields">Fields</TabsTrigger>
-            </TabsList>
-            <TabsContent value="columns">
-              <Entries<Column> items={draft.columns} onChange={set("columns")} addLabel="Add column" testId="tasks-settings-columns"
-                make={() => ({ name: "", kind: "open" })}
-                row={(column, change) => (
-                  <>
-                    <Input aria-label="Column name" value={column.name} onChange={(event) => change({ ...column, name: event.target.value })} />
-                    <AppSelect size="sm" value={column.kind} ariaLabel="Kind" placeholder="Kind"
-                      options={TASK_COLUMN_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
-                      onValueChange={(kind) => change({ ...column, kind: kind as TaskColumnKind })} />
-                  </>
-                )} />
-              <p className="task-muted">A kind says what a column means: new tasks land in Backlog, delegated work in the first Open one, and the main session hears of a move to Blocked or Done.</p>
-            </TabsContent>
-            <TabsContent value="types">
-              <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}
-                onChange={(types, typeReplacements) => {
-                  setDraft((current) => ({ ...current, types, typeReplacements }));
-                  setError(undefined);
-                }} />
-            </TabsContent>
-            <TabsContent value="fields">
-              <BoardFieldsTab fields={draft.fields} priorities={draft.priorities} onFields={set("fields")} onPriorities={set("priorities")} />
-            </TabsContent>
-          </Tabs>
-        </fieldset>
+        <Tabs defaultValue="columns">
+          <TabsList variant="line">
+            <TabsTrigger value="columns">Columns</TabsTrigger>
+            <TabsTrigger value="types">Types</TabsTrigger>
+            <TabsTrigger value="fields">Fields</TabsTrigger>
+          </TabsList>
+          <TabsContent value="columns">
+            <Entries<Column> items={draft.columns} onChange={set("columns")} addLabel="Add column" testId="tasks-settings-columns"
+              make={() => ({ name: "", kind: "open" })}
+              row={(column, change) => (
+                <>
+                  <Input aria-label="Column name" value={column.name} onChange={(event) => change({ ...column, name: event.target.value })} />
+                  <AppSelect size="sm" value={column.kind} ariaLabel="Kind" placeholder="Kind"
+                    options={TASK_COLUMN_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
+                    onValueChange={(kind) => change({ ...column, kind: kind as TaskColumnKind })} />
+                </>
+              )} />
+            <p className="task-muted">A kind says what a column means: new tasks land in Backlog, delegated work in the first Open one, and the main session hears of a move to Blocked or Done.</p>
+          </TabsContent>
+          <TabsContent value="types">
+            <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}
+              onChange={(types, typeReplacements) => {
+                setDraft((current) => ({ ...current, types, typeReplacements }));
+                // The ask goes once every removed type with tasks has its move.
+                if (error === UNPLACED && !unplacedIn({ ...draft, types, typeReplacements }, typeUse)) setError(undefined);
+              }} />
+          </TabsContent>
+          <TabsContent value="fields">
+            <BoardFieldsTab fields={draft.fields} priorities={draft.priorities} onFields={set("fields")} onPriorities={set("priorities")} />
+          </TabsContent>
+        </Tabs>
         {error && <p className="task-error" role="alert">{error}</p>}
         <DialogFooter>
           <Button variant="ghost" onClick={props.onClose}>Cancel</Button>

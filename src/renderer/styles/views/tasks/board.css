@@ -411,14 +411,6 @@
   flex: 1;
 }
 
-/* The dialog's tabs, held while a save is under way. */
-.tasks-settings-body {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
 /* Removing a type tasks have: where they move to, in place of its row. */
 .tasks-settings-remove {
   flex-wrap: wrap;
