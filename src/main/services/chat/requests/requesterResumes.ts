@@ -204,7 +204,7 @@ export class RequesterResumes {
           // and how it ended (stopped, failed, answered), one task too; so
           // does a board task given to a member already in the chat.
           group.length > 1 || batch.delegation || batch.items.some((item) => item.taskId)
-            ? delegationGroupResumeText(conversation, requester, group, stillInWork ?? new Map())
+            ? delegationGroupResumeText(conversation, requester, group, stillInWork ?? new Map(), (item) => this.chat.tasks.backgroundWorkOn(conversationId, item))
             : [
                 `Auto-resumed @${requester.handle} after member request.`,
                 "Target replies/errors are in the transcript above. Continue from your request using the available answers and errors.",

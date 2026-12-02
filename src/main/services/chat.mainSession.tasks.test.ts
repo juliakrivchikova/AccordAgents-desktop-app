@@ -322,6 +322,7 @@ test("finished work nobody moved: a task answered while still In progress has it
   chatParts(service).backgroundTasks.handleBackgroundTasksChanged("conversation-1", other.id, [{ id: "b1", label: "Soak test", startedAt: "2026-12-02T09:00:00.000Z" }]);
   const soaking = await resumeOf("Soaking");
   assert.doesNotMatch(soaking, /still in In progress/, "background work alone keeps it In progress (the User, 2026-12-02)");
+  assert.match(soaking, /answered \(message [^)]+\); its background work on task \S+ still runs: the work is not over, leave the task where it stands/);
 });
 
 test("background work a member's turn on a request started counts as work on its task; another turn's does not", () => {
