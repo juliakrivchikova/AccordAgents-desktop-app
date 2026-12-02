@@ -1,4 +1,4 @@
-import type { AgentContextUsage, AgentContextUsageSource, ChatAgentActivityKind, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { AgentContextUsage, ChatAgentActivityKind, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import type { CodexServerRequestDelivery } from "../../codexApprovals";
 import type { ParticipantRunResult } from "../../providers";
 import { CLI_AGENT_COMPACT_TIMEOUT_MS, MAX_CLI_ERROR_CHARS } from "../constants";
@@ -11,6 +11,7 @@ import type {
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
 import type { AcpAutoAnswer } from "./acpRights";
+import { acpErrorText, acpOptionId, acpPermissionRefusal, acpPromptBlocks } from "./acpMessages";
 
 /** How long the CLI has to answer the start of a session (initialize, new, resume). */
 export const ACP_SESSION_TIMEOUT_MS = 120_000;
@@ -66,9 +67,11 @@ interface PendingRequest {
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
   timer?: NodeJS.Timeout;
+  /** Told as the answer is read, before anything the CLI sends after it. */
+  onAnswer?: (result: unknown) => void;
 }
 
-interface AcpTurn extends AcpTurnTokens {
+export interface AcpTurn extends AcpTurnTokens {
   sessionId: string;
   text: string;
   /** The next text chunk starts a new block (a tool ran since the last). */
@@ -105,6 +108,17 @@ interface AcpTurn extends AcpTurnTokens {
   /** A message stopped while it waited to join this turn: the CLI goes on
    *  with its prompt once this one ends, which is cancelled then. */
   dropJoined?: boolean;
+  /** Its `_x.ai/interject` is on its way (Grok): the turn it joins may end
+   *  meanwhile without failing it, and does not hand over to it then. */
+  joining?: boolean;
+  /** A message that joined without a prompt of its own took it over: this
+   *  turn's prompt ends that message's turn (promptOwner). */
+  takenOverBy?: AcpTurn;
+  /** It ends with the CLI's own prompt for it (endOwnPrompt), not a
+   *  `session/prompt` of the app's. */
+  ownPrompt?: boolean;
+  /** Its prompt's answer was read (it ends with it). */
+  promptAnswered?: boolean;
 }
 
 /** What a turn reports to, and how long it may take. */
@@ -294,10 +308,12 @@ export abstract class AcpAgentProcess {
     });
   }
 
-  protected request(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
+  /** `onAnswer`: the CLI's successful answer as it is read, before what it
+   *  sends after it (a turn taken over there gets that). */
+  protected request(method: string, params: unknown, timeoutMs?: number, onAnswer?: (result: unknown) => void): Promise<unknown> {
     const id = this.nextRequestId++;
     return new Promise<unknown>((resolve, reject) => {
-      const entry: PendingRequest = { method, resolve, reject };
+      const entry: PendingRequest = { method, resolve, reject, onAnswer };
       if (timeoutMs && timeoutMs > 0) {
         entry.timer = setTimeout(() => {
           this.pending.delete(id);
@@ -355,12 +371,14 @@ export abstract class AcpAgentProcess {
     // The running prompt came back for a message typed into its turn: what
     // the CLI sends from here (in this very read too) is that message's.
     const running = this.turn;
-    if (running?.handover && running.promptRequestId === id) this.handOver(running);
+    if (running && running.promptRequestId === id) running.promptAnswered = true;
+    if (running?.handover && !running.handover.joining && running.promptRequestId === id) this.handOver(running);
     const error = asRecord(record.error);
     if (error) {
       pending.reject(new Error(acpErrorText(error) ?? `${this.names.cli} ${pending.method} failed`));
       return;
     }
+    pending.onAnswer?.(record.result);
     pending.resolve(record.result);
   }
 
@@ -674,13 +692,14 @@ export abstract class AcpAgentProcess {
     this.request("session/prompt", { sessionId: turn.sessionId, prompt: blocks })
       .then((result) => {
         const record = asRecord(result) ?? {};
-        this.notePromptResult(turn, record);
-        turn.resolve(stringField(record, "stopReason") ?? "end_turn");
+        const owner = promptOwner(turn);
+        this.notePromptResult(owner, record);
+        owner.resolve(stringField(record, "stopReason") ?? "end_turn");
       })
       .catch((error) => {
         const failure = error instanceof Error ? error : new Error(String(error));
         if (refused?.(failure)) return;
-        turn.reject(failure);
+        promptOwner(turn).reject(failure);
       });
   }
 
@@ -720,7 +739,7 @@ export abstract class AcpAgentProcess {
         if (stopReason === "max_tokens" || stopReason === "max_turn_requests" || stopReason === "refusal") {
           turn.warnings.push(`${this.names.display} ended the turn early (${stopReason.replace(/_/g, " ")}).`);
         }
-        resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: Boolean(turn.handover) });
+        resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: Boolean(turn.handover && !turn.handover.joining) });
       }),
       reject: (error) => finish(() => rejectDone(error)),
       activate: () => {
@@ -750,7 +769,7 @@ export abstract class AcpAgentProcess {
         // cancel it did not answer, its exit): a message waiting to join it
         // never did, and fails rather than reading what is left of this one.
         const waiting = turn.handover;
-        if (waiting && !waiting.ended) waiting.reject(new Error(`The ${this.names.display} turn ended before the message could join it.`));
+        if (waiting && !waiting.ended && !waiting.joining) waiting.reject(new Error(`The ${this.names.display} turn ended before the message could join it.`));
       }
       const context = this.contextUsage(turn.compaction ? turn.compactedTokens : turn.usedTokens);
       turn.context = context;
@@ -762,11 +781,47 @@ export abstract class AcpAgentProcess {
 
   /** The turn the CLI works on is over: a message typed into it (steer) is
    *  the turn from here, else none runs. */
-  private handOver(turn: AcpTurn): void {
+  protected handOver(turn: AcpTurn): void {
     if (this.turn !== turn) return;
     const next = turn.handover && !turn.handover.ended ? turn.handover : undefined;
     this.turn = next;
     next?.activate();
+  }
+
+  /** How a message typed into the running turn goes to the CLI (steer): a
+   *  second `session/prompt`, which takes the turn over once the running
+   *  prompt comes back. `refused`: the CLI did not take it. */
+  protected sendIntoTurn(_running: AcpTurn, next: AcpTurn, blocks: Array<Record<string, unknown>>, refused: (error: Error) => boolean): void {
+    this.sendPrompt(next, blocks, refused);
+  }
+
+  /** The CLI took a message without a prompt of its own (Grok's
+   *  `_x.ai/interject`): the turn it works on goes on as that message's (the
+   *  reply so far ends as a turn that goes on); with none running any more,
+   *  the CLI runs it as a prompt of its own (endOwnPrompt ends it). */
+  protected joinedWithoutPrompt(running: AcpTurn, next: AcpTurn): void {
+    next.joining = false;
+    if (running.handover === next) running.handover = undefined;
+    if (next.ended) return;
+    const current = this.turn;
+    if (current && !current.ended && !current.promptAnswered && !current.compaction) {
+      current.handover = next;
+      next.promptRequestId = current.promptRequestId;
+      current.takenOverBy = next;
+      this.handOver(current);
+      current.resolve("end_turn");
+      return;
+    }
+    // The turn it was to join ended (its answer read just before, the turn
+    // itself settling right after): Grok runs it as a prompt of its own.
+    next.ownPrompt = true;
+    this.turn = next;
+    next.activate();
+  }
+
+  /** The CLI's own prompt for a joined message came back (endOwnPrompt). */
+  protected endOwnPrompt(stopReason: string): void {
+    if (this.turn?.ownPrompt) this.turn.resolve(stopReason);
   }
 
   /**
@@ -824,9 +879,9 @@ export abstract class AcpAgentProcess {
     running.handover = next;
     // Taken once the running prompt comes back for it (at once for agy; a
     // CLI that holds it does so until the step or turn it waits for ends).
-    this.sendPrompt(next, acpPromptBlocks(prompt, images), (error) => {
+    this.sendIntoTurn(running, next, acpPromptBlocks(prompt, images), (error) => {
       // Refused before it took over: the running turn goes on without it.
-      if (this.turn !== running || running.handover !== next) return false;
+      if (running.handover !== next || (this.turn !== running && !next.joining)) return false;
       void this.launch.debugLogs?.write(`${this.names.log}.steer-refused`, { sessionId, error: errorText(error) });
       running.handover = undefined;
       next.reject(error);
@@ -914,61 +969,10 @@ export abstract class AcpAgentProcess {
   }
 }
 
-/** The prompt of one ACP `session/prompt`: the text, then the pictures. */
-export function acpPromptBlocks(prompt: string, images: CliAgentImageInput[] | undefined): Array<Record<string, unknown>> {
-  const blocks: Array<Record<string, unknown>> = [];
-  if (prompt) blocks.push({ type: "text", text: prompt });
-  for (const image of images ?? []) {
-    blocks.push({ type: "image", mimeType: image.mimeType, data: image.dataBase64 });
-  }
-  if (blocks.length === 0) blocks.push({ type: "text", text: "" });
-  return blocks;
-}
-
-/** The id of the CLI's first offered choice of these kinds. */
-function acpOptionId(params: Record<string, unknown>, kinds: string[]): string | undefined {
-  const options = Array.isArray(params.options) ? params.options.map(asRecord) : [];
-  for (const kind of kinds) {
-    const option = options.find((item) => item && stringField(item, "kind") === kind);
-    const id = option ? stringField(option, "optionId") : undefined;
-    if (id) return id;
-  }
-  return undefined;
-}
-
-/** What the CLI gets when nobody can answer its prompt: its own "No"
- *  (reject once), or a cancel where it offers none. */
-function acpPermissionRefusal(params: Record<string, unknown>): unknown {
-  const optionId = acpOptionId(params, ["reject_once", "reject_always"]);
-  return optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } };
-}
-
-/** A JSON-RPC error as the CLI's terminal says it: the message ("Rate
- *  limited") with what it carries ("API error (status 429 ...): You've used
- *  all the included free usage ..."). */
-export function acpErrorText(error: Record<string, unknown>): string | undefined {
-  const message = stringField(error, "message")?.trim();
-  const data = error.data;
-  const detail = (typeof data === "string" ? data : stringField(asRecord(data) ?? {}, "message"))?.trim();
-  if (!detail || message?.includes(detail)) return message || undefined;
-  return message ? `${message}: ${detail}` : detail;
-}
-
-/** The context a session holds, from the count and window the CLI gave. */
-export function acpContextUsage(
-  source: AgentContextUsageSource,
-  usedTokens: number | undefined,
-  windowTokens: number | undefined,
-  model: string | undefined
-): AgentContextUsage | undefined {
-  if (!usedTokens || usedTokens <= 0 || !windowTokens || windowTokens <= 0) return undefined;
-  return {
-    usedTokens,
-    contextWindowTokens: windowTokens,
-    percentage: Math.min(100, Math.round((usedTokens / windowTokens) * 1000) / 10),
-    source,
-    updatedAt: new Date().toISOString(),
-    ...(model ? { model } : {}),
-    windowFromCli: true
-  };
+/** The turn a prompt's answer ends: a message that joined without a prompt
+ *  of its own took it over (`_x.ai/interject`). */
+function promptOwner(turn: AcpTurn): AcpTurn {
+  let owner = turn;
+  while (owner.takenOverBy) owner = owner.takenOverBy;
+  return owner;
 }

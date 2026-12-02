@@ -16,6 +16,7 @@ import { noteHandOverRequestStarted } from "../sync/serverReads.js";
 // --- what this phone writes: operations on the User's server --------------
 // Everything this phone does to a chat is one operation the server owns
 // (agreements Д1, Д10): a message is `message.create`, a Stop `turn.stop`,
+// a Send now `turn.sendNow`,
 // an answer to a card `card.answer`. Each waits in the queue under its own
 // id until the server answers it. Accepted, or a repeat of one it already
 // took, is "Sent" (Д3); rejected is not taken, and says the server's
@@ -268,8 +269,12 @@ async function operationOf(entry, client) {
   if (entry.kind === "message.system") return { ...base, kind: "message.create", message: payload.message };
   if (entry.kind === "conversation.create") return { ...base, kind: "conversation.create", conversation: payload.conversation };
   if (entry.kind === "turn.stop") {
-    return { ...base, kind: "turn.stop", runId: payload.runId, messageId: payload.messageId, participantId: payload.participantId,
-      ...(payload.sendNow ? { sendNow: true } : {}), ...(payload.sendNow && payload.waitingRunId ? { waitingRunId: payload.waitingRunId } : {}) };
+    const named = { ...base, runId: payload.runId, messageId: payload.messageId, participantId: payload.participantId };
+    const waiting = payload.sendNow && payload.waitingRunId ? { waitingRunId: payload.waitingRunId } : {};
+    // Send now is a command of its own, never a Stop (turn.sendNow); a
+    // server of an older program takes it as a mark on a Stop (flushOutboxToServer).
+    if (payload.sendNow && !entry.olderSendNow) return { ...named, kind: "turn.sendNow", ...waiting };
+    return { ...named, kind: "turn.stop", ...(payload.sendNow ? { sendNow: true, ...waiting } : {}) };
   }
   // The User's Stop of a member waiting on its own requests in a task: the
   // device that wrote the task ends it.
@@ -416,6 +421,11 @@ export async function flushOutboxToServer(entries) {
           await settleOutboxEntry(item.entry, { status: OUTBOX_SENT, ack: { seq: result.seq, status: result.status } });
           statusOf.set(item.entry.eventId, OUTBOX_SENT);
           sent += 1;
+        } else if (result && result.status === "rejected" && item.op.kind === "turn.sendNow" && result.reason === "Unknown operation kind.") {
+          // A server of an older program knows Send now only as a mark on a
+          // Stop (`turn.stop` `sendNow`, never a Stop there either): asked
+          // that way in the next pass.
+          later.push({ ...item.entry, olderSendNow: true });
         } else if (result && result.status === "rejected") {
           const reason = String(result.reason || "No reason was given.");
           await settleOutboxEntry(item.entry, { status: OUTBOX_REFUSED, lastError: reason });

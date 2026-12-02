@@ -8,8 +8,9 @@ import { errorText } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import type { CliAgentRunOptions } from "../types";
 import {
-  ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, acpContextUsage, type AcpAgentNames, type AcpToolActivity
+  ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity
 } from "../acp/acpAgentProcess";
+import { acpContextUsage } from "../acp/acpMessages";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
 import type { AcpRunsProvider } from "../acp/acpRuns";
 

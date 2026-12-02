@@ -20,7 +20,7 @@ export class Turns {
 
   async applyTurn(
     device: HubDevice,
-    op: Extract<HubOp, { kind: "turn.request" | "turn.claim" | "turn.stop" | "turn.finish" }>,
+    op: Extract<HubOp, { kind: "turn.request" | "turn.claim" | "turn.stop" | "turn.sendNow" | "turn.finish" }>,
     devices: HubDevice[],
     place: { opId: string; seq: number; acceptedAt: string }
   ): Promise<Outcome> {
@@ -32,11 +32,13 @@ export class Turns {
     const unchanged = (claim?: ReturnType<typeof claimOutcomeFor>) => ({
       result: { opId, status: "accepted" as const, seq: head, ...(claim ? { claim } : {}), ...(current ? { turn: current } : {}) }
     });
+    // Send now asked the old way (turn.stop `sendNow`) is heard as itself.
+    const kind = op.kind === "turn.stop" && op.sendNow === true ? "turn.sendNow" : op.kind;
     const place_ = async (turn: HubTurn, claim?: ReturnType<typeof claimOutcomeFor>, alsoSql = ""): Promise<Outcome> => {
-      const effect: HubOpEffect = { kind: op.kind, turn } as HubOpEffect;
+      const effect: HubOpEffect = { kind, turn } as HubOpEffect;
       const result: HubOpResult = { opId, status: "accepted", seq, ...(claim ? { claim } : {}), turn };
       const entry: HubFeedEntry = { seq, opId, deviceId: device.deviceId, conversationId: op.conversationId, acceptedAt, effect };
-      await store.execute(`${store.turnSql(turn)} ${alsoSql} ${store.insertSql({ ...entry, kind: op.kind, result })}`);
+      await store.execute(`${store.turnSql(turn)} ${alsoSql} ${store.insertSql({ ...entry, kind, result })}`);
       return { result, applied: { deviceId: device.deviceId, entry } };
     };
 
@@ -52,13 +54,14 @@ export class Turns {
       return reject(opId, "This turn belongs to another message.");
     }
 
+    if (kind === "turn.sendNow") {
+      // Send now is not a Stop: the turn stays as it is (a Stop after it is
+      // still heard), and its device hears it once, in the feed.
+      if (!current || current.state !== "claimed" || current.stopRequestedAt) return unchanged();
+      const waitingRunId = op.kind === "turn.sendNow" || op.kind === "turn.stop" ? op.waitingRunId : undefined;
+      return place_({ ...current, sendNowRequestedAt: acceptedAt, ...(waitingRunId ? { sendNowWaitingRunId: waitingRunId } : {}) });
+    }
     if (op.kind === "turn.stop") {
-      if (op.sendNow === true) {
-        // Send now is not a Stop: the turn stays as it is (a Stop after it is
-        // still heard), and its device hears it once, in the feed.
-        if (!current || current.state !== "claimed" || current.stopRequestedAt) return unchanged();
-        return place_({ ...current, sendNowRequestedAt: acceptedAt, ...(op.waitingRunId ? { sendNowWaitingRunId: op.waitingRunId } : {}) });
-      }
       if (!current) {
         return place_({ runId: op.runId, conversationId: op.conversationId, messageId: op.messageId, participantId: op.participantId,
           state: "stopped", finishedAt: acceptedAt, outcome: "stopped" });

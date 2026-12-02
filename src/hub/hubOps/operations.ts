@@ -183,7 +183,7 @@ export class Operations {
       return { result: outcome.result, ...(outcome.entry ? { applied: { deviceId: device.deviceId, entry: outcome.entry } } : {}) };
     }
     if (op.kind === "card.raise" || op.kind === "card.answer" || op.kind === "card.settle") return this.ops.cards.applyCard(device, op, devices, { opId, seq, acceptedAt });
-    if (op.kind === "turn.request" || op.kind === "turn.stop" || op.kind === "turn.claim" || op.kind === "turn.finish") {
+    if (op.kind === "turn.request" || op.kind === "turn.stop" || op.kind === "turn.sendNow" || op.kind === "turn.claim" || op.kind === "turn.finish") {
       return this.ops.turns.applyTurn(device, op, devices, { opId, seq, acceptedAt });
     }
 
