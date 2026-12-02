@@ -47,9 +47,11 @@ export async function callTaskTool(access: TaskServerAccess | undefined, actor: 
       return { ok: true, value: listForMember(result.value, actor.conversationId) };
     }
     case APP_TASKS_READ_TOOL: {
-      if (typeof args.commentsBefore === "number") {
+      // Any value given is the server's to check: one that is no comment's
+      // number is refused, never read as the newest page.
+      if (args.commentsBefore !== undefined && args.commentsBefore !== null) {
         const page = await access.tasks<{ comments: TaskComment[]; older: boolean }>({
-          action: "comments", ...member, taskId: text(args.taskId) ?? "", before: args.commentsBefore
+          action: "comments", ...member, taskId: text(args.taskId) ?? "", before: args.commentsBefore as number
         });
         if (!page.ok) return page;
         return {

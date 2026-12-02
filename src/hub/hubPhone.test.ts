@@ -357,6 +357,27 @@ test("a phone's message for a machine member that is not reading makes the serve
   assert.match(wake.message, /no key/);
 });
 
+test("a task's notice for a member on a machine makes the server wake that machine, as the User's message does; one for a member of the computer wakes none", async (t) => {
+  const h = await hub(t);
+  const machine = createDeviceIdentity(new Date().toISOString());
+  await seedChat(h, machine);
+  const waiting = (h.waker as unknown as { waiting: Map<string, { hubSeq: number }> }).waiting;
+  const notice = (id: string, participantId: string) => ({
+    id, role: "system", content: "User commented on task \"Ship\"", createdAt: new Date().toISOString(), status: "done",
+    metadata: { taskNotice: { kind: "comment", taskId: "t1", project: "/p", taskTitle: "Ship", column: "Backlog", participantId, reason: "assignee", by: "User", body: "Hold the release." } }
+  }) as ChatMessage;
+  const written = await h.ops.writeServerNotice("chat-1", notice("notice-1", machineMember.id), machineMember.id);
+  assert.ok("seq" in written, JSON.stringify(written));
+  for (let i = 0; i < 50 && !waiting.has("m-1"); i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(waiting.get("m-1")?.hubSeq, written.seq, "the notice is work for the member's machine");
+  waiting.clear();
+  const local = await h.ops.writeServerNotice("chat-1", notice("notice-2", localMember.id), localMember.id);
+  assert.ok("seq" in local, JSON.stringify(local));
+  await h.settle();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(waiting.size, 0, "a member of the computer wakes no machine");
+});
+
 test("a desktop's card for its own member rings once however often it is raised, and a phone can neither raise one for a member nor post progress, which a machine can", async (t) => {
   const h = await hub(t);
   const machine = createDeviceIdentity(new Date().toISOString());

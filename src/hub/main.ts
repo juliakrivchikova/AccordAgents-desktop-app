@@ -14,7 +14,7 @@ import { HubAlerts, type HubAlertsOptions } from "./hubAlerts";
 import { HubPush, loadOrCreateVapidKeys } from "./hubPush";
 import { HubRetention, hubRetentionConfig } from "./hubRetention";
 import { HubChangeFeed, HubPhoneApi } from "./hubPhone";
-import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice } from "./hubPhoneState";
+import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turnHomes } from "./hubPhoneState";
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import { HubServer } from "./hubServer";
 import { loadOrCreateHubKey, type HubKey } from "./hubKey";
@@ -213,6 +213,12 @@ export function composeHub(options: {
     // Work for a member on a machine that is not reading: woken soon.
     if (effect.kind === "message.create" && message.role === "user") {
       for (const machineId of phoneMessageHomes(conversation, message)) waker.noteWork(machineId, entry.seq);
+    }
+    // A task's notice the server wrote (a comment under the task, its move)
+    // carries the turn that wakes its member: work for that member's
+    // machine as the User's message is, so a stopped machine is woken for it.
+    if (effect.kind === "message.create" && message.role === "system" && effect.turns?.length) {
+      for (const machineId of turnHomes(conversation, effect.turns)) waker.noteWork(machineId, entry.seq);
     }
   });
   const search = new ChatSearchService(storage);

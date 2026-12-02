@@ -582,10 +582,12 @@ export class TurnQueue {
     // The messages that went into the member's running turn while its own
     // compaction waited for that turn to end: the compaction waits for them.
     if (ownCompaction(self)) return [...(this.runningTurns.get(key) ?? [])].filter((turn) => turn !== self && wentIntoRunningTurn(turn));
-    // A message into the member's live CLI goes into the turn that runs, as
-    // it goes into any, while the member's own compaction waits for that
-    // turn to end; with nothing running, it goes right after the compaction.
-    if (self.deliveredNow && self.priority === "live") {
+    // A message into the member's live CLI (a request delivered now, a
+    // comment under a task) goes into the turn that runs, as it goes into
+    // any, while the member's own compaction waits for that turn to end; with
+    // nothing running, it goes right after the compaction (a turn on the
+    // near-full context it was about to compact helps nobody).
+    if (self.priority === "live") {
       return priority.filter((turn) => ownCompaction(turn) && (turn.running || !this.memberTurnRuns(key)) && !this.waitsOn(key, turn, self));
     }
     if (self.deliveredNow) return priority.filter((turn) => ownCompaction(turn) && !this.waitsOn(key, turn, self));
@@ -708,7 +710,8 @@ export class TurnQueue {
     const mode = participantTurnMode(participant, triggerMessage, mainSessionParticipantId(conversation.metadata) ?? "");
     const priority = this.deliveryPriority(participant, triggerMessage, conversation);
     // A comment under a task goes into the running turn without being a
-    // request delivered now: nothing is cut or answered for it.
+    // request delivered now: nothing is cut or answered for it, and it does
+    // not go before the turn the member goes on in after its compaction.
     const taskNotice = takesTaskNoticeMidTurn(participant, triggerMessage);
     return this.reserveParticipantTurn(conversation.id, participant.id, mode, {
       ...(priority ? { priority } : {}),

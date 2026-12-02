@@ -334,7 +334,15 @@ export class HubTasks {
     const done = `${key}:${requestHash(request)}`;
     const board = await this.board(found.project);
     // The same change sent again (its answer was lost): it is done already.
-    if (found.lastRequest === done) return { ok: true, value: await this.full(found, board) };
+    // A move it made whose telling a server stop cut short is told now (the
+    // task is still at the version it made); a follower told already is not
+    // told twice.
+    if (found.lastRequest === done) {
+      const untold = await this.query<{ n: number }>(`select count(*) as n from hub_task_move_tells where task_id = ${quote(found.id)}
+        and version = ${Number(found.version)} and request = ${quote(done)} and told = 0;`);
+      if (Number(untold[0]?.n ?? 0) > 0) await this.tellMove(found, actor);
+      return { ok: true, value: await this.full(found, board) };
+    }
     if (found.lastRequest?.startsWith(`${key}:`)) return invalid("This requestId was already used for another change; send a new one or none.");
     if (request.baseVersion !== undefined && !Number.isSafeInteger(request.baseVersion)) return invalid("baseVersion is the version the change is based on.");
     const rewrites = request.title !== undefined || request.notes !== undefined || request.links !== undefined;
@@ -361,7 +369,9 @@ export class HubTasks {
       links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},
       updated_by = ${quote(actor.by)}, last_request = ${quote(done)}, change_seq = ${TASK_SEQ_SQL}
-      where id = ${quote(found.id)} and version = ${Number(found.version)};`);
+      where id = ${quote(found.id)} and version = ${Number(found.version)};
+      ${columnMoved ? `insert or replace into hub_task_move_tells(task_id, version, request, told) select id, version, last_request, 0 from hub_tasks
+        where id = ${quote(found.id)} and last_request = ${quote(done)};` : ""}`);
     const after = await this.row(found.id);
     if (!after) return { ok: false, error: { code: "not_found", message: "The task was deleted meanwhile." } };
     if (after.lastRequest !== done) {
@@ -370,10 +380,21 @@ export class HubTasks {
     this.log("hub.tasks.updated", { taskId: found.id, version: after.version, moved: columnMoved, deviceId: actor.deviceId, by: actor.kind });
     // Its followers hear of a move to a blocked or done column; a notice
     // that cannot be written never undoes the move.
-    if (columnMoved) {
-      await this.comments.moved(after, actor).catch((error: unknown) => this.log("hub.tasks.move-tell-error", { taskId: found.id, message: error instanceof Error ? error.message : String(error) }));
-    }
+    if (columnMoved) await this.tellMove(after, actor);
     return { ok: true, value: await this.full(after, board) };
+  }
+
+  /** A task's followers hear of its move to a blocked or done column; a
+   *  notice that cannot be written never undoes the move. */
+  private async tellMove(task: TaskRow, actor: Actor): Promise<void> {
+    try {
+      await this.comments.moved(task, actor);
+    } catch (error) {
+      // Left untold: the same change sent again finishes it.
+      this.log("hub.tasks.move-tell-error", { taskId: task.id, message: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    await this.run(`update hub_task_move_tells set told = 1 where task_id = ${quote(task.id)} and version = ${Number(task.version)};`);
   }
 
   /** Takes every chat change the server applies (HubOps): one of a chat's
@@ -427,6 +448,10 @@ export class HubTasks {
       moved += 1;
       this.log("hub.tasks.unassigned", { taskId: found.id, conversationId, reason: change.archived ? "archived" : "member-removed" });
     }
+    // A member out of the chat follows no task from it any more (an archived
+    // chat's members keep following: it may be restored, and a comment says
+    // it did not reach them meanwhile).
+    if (change.removed.length) await this.comments.unfollowRemoved(conversationId, change.removed);
     return moved;
   }
 

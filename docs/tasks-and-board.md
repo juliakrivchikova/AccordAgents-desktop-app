@@ -89,12 +89,25 @@ machines and members reach them through it; nothing keeps a copy.
   task from then on; a member follows or stops with `app_tasks_subscribe`;
   the User adds and removes any member of the project's chats in the task.
   The task chat's main session is not told of comments (only of Blocked and
-  Done, as before).
+  Done, as before, by its own computer: a move notice never goes to it, even
+  when it follows the task). A member taken out of a chat follows none of
+  its tasks from then on; an archived chat's members keep following (it may
+  be restored), and a comment says it did not reach them.
 - **The server tells, not the commenter's device.** For each member it
   writes a system message with `metadata.taskNotice` into that member's
   chat and asks that member's turn there (`HubOps.writeServerNotice`); the
   member's own device (its computer or cloud machine) claims it as any turn,
-  so a local and a cloud member are told alike, with the computer off too.
+  so a local and a cloud member are told alike, with the computer off too;
+  a stopped cloud machine is woken for it, as for the User's message
+  (`turnHomes`). Each member's notice of one comment or move has one id, so
+  a telling a server stop cut short is finished when the comment or the
+  change is sent again with its `requestId` (a comment's record has no
+  deliveries yet; a move's is in `hub_task_move_tells`), nobody told twice.
+  A telling that fails after the comment is kept answers `server_unavailable`
+  so the author sends it again with the same `requestId`, never a second
+  comment. Telling takes a write per member (0.1 to 0.4 s each on a small
+  chat), inside the tasks' queue: at the cap of followers the answer can
+  come after the client's 30 s, and the same `requestId` then gets it.
   Only the server writes a `taskNotice` (`storedMessage` strips one a device
   sent), and a device trusts one only with the server's writer
   (`taskNoticeOfMessage`). A chat archived or gone, a member out of its chat,
@@ -104,8 +117,10 @@ machines and members reach them through it; nothing keeps a copy.
   mid-turn (`takesTaskNoticeMidTurn`): Claude Code takes it into its running
   turn at the next tool result (no send-now), Codex steers its running turn
   with it (after that turn when it cannot); Grok and Antigravity take it
-  after their running turn, and the User may press Send now on it. A card
-  the member waits on is never answered for it.
+  after their running turn, and the User may press Send now on it. With
+  nothing running it waits for the member's own compaction that has not
+  begun, as a message delivered now does, but it is not one: nothing is cut
+  for it. A card the member waits on is never answered for it.
 - **Where the User sees it**: the notice is a card (a comment) or a line (a
   move) that the timeline shows although it is a system message
   (`isChatMessageHiddenFromTimeline`); with a main session it is in the woken
@@ -123,5 +138,8 @@ machines and members reach them through it; nothing keeps a copy.
   most `TASK_WAKES_PER_HOUR` times an hour. Limits: a comment up to
   `TASK_COMMENT_MAX_CHARS`, `TASK_COMMENTS_MAX` per task,
   `TASK_SUBSCRIBERS_MAX` subscribers.
-- The phone does not read tasks yet; the server refuses it. It shows the
-  notices in the chats as lines (`mobileTimeline`).
+- The phone does not read tasks yet; the server refuses it. It shows a
+  notice in its chat as text worded as the card is (`taskNoticeUserText`),
+  in the woken member's session as on the desktop (the event names that
+  member: `taskNotice.participantId`), waiting there with Send now while
+  the member's turn runs.

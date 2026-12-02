@@ -135,6 +135,9 @@ export class Operations {
     if (!loaded) return { refused: "its chat is not on the server" };
     if (loaded.metadata?.archived === true) return { refused: "its chat is archived" };
     if (loaded.messages.some((item) => item.id === message.id)) return { refused: "A message with this id already exists." };
+    // A notice told again (its first telling was cut short) that the User
+    // removed meanwhile stays removed.
+    if (await this.deps.storage.hubOps().isRemoved(conversationId, message.id)) return { refused: "This message was removed." };
     const participants = Array.isArray(loaded.metadata?.participants) ? loaded.metadata.participants as Array<{ id?: unknown }> : [];
     if (!participants.some((item) => item?.id === participantId)) return { refused: "it is no longer in its chat" };
     const devices = await this.deps.storage.hub().devices();

@@ -269,6 +269,7 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
     const interimPosts = event.role === "participant" ? interimPostsOfEvent(event) : {};
     const activity = event.role === "participant" ? { ...activityOfEvent(event), ...activityOrderOfEvent(event) } : {};
     const compaction = compactionOfEvent(event);
+    const taskNotice = taskNoticeOfEvent(event);
     // A picture with no caption is still a message. Requiring text dropped it.
     if (!content && attachments.length === 0) {
       // A turn that ended with nothing to say travels hidden and empty: it
@@ -375,7 +376,7 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       // A compaction's line: the sessions view shows it in that member's session.
       ...(compaction ? { compaction: compaction } : {}),
       // A task's notice: the sessions view shows it in the session of the member it woke.
-      ...(taskNoticeOfEvent(event) ? { taskNotice: taskNoticeOfEvent(event) } : {}),
+      ...(taskNotice ? { taskNotice: taskNotice } : {}),
       // Who leads that Accord and who is in it: its card without its launch.
       ...(role === "system" && event.accordLaunch && typeof event.accordLaunch.facilitator === "string" && Array.isArray(event.accordLaunch.members)
         ? { accordLaunch: { facilitator: event.accordLaunch.facilitator, members: event.accordLaunch.members.filter(function (member) { return typeof member === "string"; }) } }

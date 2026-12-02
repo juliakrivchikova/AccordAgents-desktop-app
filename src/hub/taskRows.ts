@@ -95,6 +95,9 @@ export const TASK_SCHEMA_SQL = `
   create index if not exists hub_task_subscriptions_chat on hub_task_subscriptions(conversation_id);
   create table if not exists hub_task_wakes (task_id text not null, at text not null);
   create index if not exists hub_task_wakes_task on hub_task_wakes(task_id, at);
+  -- A task's last move by a change, until its followers were told of it:
+  -- the same change sent again finishes a telling a server stop cut short.
+  create table if not exists hub_task_move_tells (task_id text primary key, version integer not null, request text not null, told integer not null);
 `;
 
 /** Takes the next place in the order of changes; sent in the same batch as

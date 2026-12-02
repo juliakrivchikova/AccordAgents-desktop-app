@@ -163,7 +163,10 @@ async function setup(t: test.TestContext) {
   /** One member's tool call, from the device it runs on (or another, to test refusals). */
   const tool = (device: "desktop" | "machine", conversationId: string, member: ChatParticipant, name: string, args: Record<string, unknown> = {}) =>
     callTaskTool(device === "desktop" ? desktopLink : machineLink, { conversationId, participantId: member.id }, name, args);
-  return { clock, tasks, desktopLink, machineLink, tool, hubUrl, desktopChat, page, hubStorage };
+  /** The User's computer as the server knows it (a request of hers made
+   *  without the link, to a HubTasks of its own: the server after a restart). */
+  const owner = { deviceId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64, role: "owner" as const, name: "Desktop", addedAt: "" };
+  return { clock, tasks, desktopLink, machineLink, tool, hubUrl, desktopChat, page, hubStorage, ops, owner };
 }
 
 test("a member's task is on its chat's project board, seen and changed by that project's members on the computer and a machine alike", async (t) => {
@@ -542,6 +545,10 @@ test("a comment reaches the task's assignee and followers in their chats, on the
   // Another project's member does not see it; a comment too long is refused.
   refused(await tool("desktop", CHAT_C, taylor, APP_TASKS_COMMENT_TOOL, { taskId: task.id, text: "hi" }), "not_found");
   refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_COMMENT_TOOL, { taskId: task.id, text: "x".repeat(4_001) }), "invalid_request");
+  // Older than a number that is no comment's: refused, never read as the newest.
+  for (const before of [3.5, 0, -1, "2"]) refused(await desktopLink.tasks({ action: "comments", taskId: task.id, before } as never), "invalid_request");
+  assert.equal(ok<{ comments: unknown[] }>(await desktopLink.tasks({ action: "comments", taskId: task.id, before: null } as never)).comments.length, 1, "null is no number: the newest");
+  assert.equal(ok<{ comments: unknown[] }>(await desktopLink.tasks({ action: "comments", taskId: task.id, before: 2 })).comments.length, 1);
 
   // A task with as many followers as it keeps: the author is told it does not follow it.
   const full = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Crowded", type: "Feature", column: "In progress" }));
@@ -607,25 +614,124 @@ test("a move to a blocked or done column is told to followers, not the mover; a 
   assert.deepEqual([moved[0].metadata?.taskNotice?.kind, moved[0].metadata?.taskNotice?.column, moved[0].metadata?.taskNotice?.by], ["moved", "Done", "@drew"]);
   assert.match(moved[0].content, /^Task "Ship it" \(.+\) is now in Done, moved by @drew in chat "Tasks and board"; you follow it\./);
   assert.deepEqual(await notices(page, CHAT_A, drew.id), []);
+  // The main session of the task's chat hears of a move from its own chat
+  // (its computer's taskWake): a server notice would wake it twice.
+  const CHAT_E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const led = chat(CHAT_E, PROJECT, [{ ...main, roleConfigId: "main-session" }, drew], "Led chat");
+  led.metadata.mainSessionParticipantId = main.id;
+  await save(desktopChat, led);
+  await until(async () => (await page(CHAT_E)).conversation?.metadata?.mainSessionParticipantId, (id) => id === main.id);
+  const ledTask = ok<{ id: string }>(await tool("machine", CHAT_E, drew, APP_TASKS_CREATE_TOOL, { title: "Led task", type: "Feature", column: "In progress", assignee: "self" }));
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: ledTask.id, on: true, member: { conversationId: CHAT_E, participantId: main.id } }));
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: ledTask.id, on: true, member: { conversationId: CHAT_B, participantId: main.id } }));
+  ok(await tool("machine", CHAT_E, drew, APP_TASKS_UPDATE_TOOL, { taskId: ledTask.id, column: "Done" }));
+  await until(async () => (await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === ledTask.id), (found) => found.length === 1);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual((await notices(page, CHAT_E, main.id)).filter((message) => message.metadata?.taskNotice?.kind === "moved"), [], "not the task chat's main session");
+
   // Another column is nobody's news.
   ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "In review" }));
   await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal((await notices(page, CHAT_B, main.id)).length, 1);
+  assert.equal((await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === task.id).length, 1);
 
-  // Main leaves its chat: not told, and it follows the task no more; an
-  // archived chat is not written into.
+  // Main leaves its chat: it follows the task no more, at once; an archived
+  // chat is not written into (its members keep following: it may be restored).
   await desktopChat.removeParticipant({ conversationId: CHAT_B, participantId: main.id });
+  await until(async () => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).subscribers?.map((item) => item.handle).join(","),
+    (handles) => handles === "drew");
   await desktopChat.setArchived({ conversationId: CHAT_A, archived: true });
   await until(async () => (await page(CHAT_A)).conversation?.metadata?.archived, (archived) => archived === true);
-  await until(async () => ((await page(CHAT_B)).conversation?.metadata?.participants as ChatParticipant[] | undefined)?.length, (length) => length === 1);
   const told = ok<{ deliveries: Array<{ handle: string; outcome: string; reason?: string }> }>(await desktopLink.tasks({ action: "comment", taskId: task.id, body: "Anyone?", requestId: "u-2" }));
-  assert.deepEqual(told.deliveries.map((item) => [item.handle, item.outcome, item.reason]), [
-    ["drew", "not-delivered", "its chat is archived"],
-    ["main", "not-delivered", "it is no longer in its chat"]
-  ]);
+  assert.deepEqual(told.deliveries.map((item) => [item.handle, item.outcome, item.reason]), [["drew", "not-delivered", "its chat is archived"]]);
   assert.deepEqual(ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).subscribers?.map((item) => item.handle), ["drew"]);
   // Nobody is subscribed into an archived chat (the task view does not offer one).
   refused(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_A, participantId: taylor.id } }), "invalid_request");
+});
+
+test("a comment or a move whose telling the server's stop cut short is finished when it is sent again: the members not told yet are told, nobody twice", async (t) => {
+  const { tool, desktopLink, page, hubStorage, ops, owner, clock } = await setup(t);
+  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Cut short", type: "Feature", column: "In progress", assignee: "drew" }));
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_B, participantId: main.id } }));
+  /** The server as it runs until it stops: its first notice is written,
+   *  the next never is (the process is gone). */
+  const stopsAfterOne = () => {
+    const server = new HubTasks(hubStorage, (event, payload) => trace("hub", event, payload), () => clock.now);
+    let written = 0;
+    server.useNotices({ writeServerNotice: (conversationId, message, participantId) =>
+      written++ === 0 ? ops.writeServerNotice(conversationId, message, participantId) : new Promise(() => undefined) });
+    return server;
+  };
+  const restarted = () => {
+    const server = new HubTasks(hubStorage, (event, payload) => trace("hub", event, payload), () => clock.now);
+    server.useNotices(ops);
+    return server;
+  };
+  const comment = { action: "comment", taskId: task.id, body: "Hold the release.", requestId: "cut-1" };
+  void stopsAfterOne().handle(owner, comment);
+  await until(() => notices(page, CHAT_A, drew.id), (found) => found.length === 1);
+  // Sent again to the restarted server: the follower not told yet is told; the assignee not twice.
+  const again = ok<{ deliveries: Array<{ handle: string; outcome: string }>; quiet?: string }>(await restarted().handle(owner, comment));
+  assert.deepEqual(again.deliveries.map((item) => [item.handle, item.outcome]), [["drew", "delivered"], ["main", "delivered"]]);
+  assert.equal(again.quiet, undefined);
+  assert.equal((await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 1)).length, 1);
+  // Sent once more: its record says whom it reached; nobody is told again.
+  const third = ok<{ deliveries: Array<{ handle: string; outcome: string }> }>(await restarted().handle(owner, comment));
+  assert.deepEqual(third.deliveries.map((item) => [item.handle, item.outcome]), [["drew", "delivered"], ["main", "delivered"]]);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual([(await notices(page, CHAT_A, drew.id)).length, (await notices(page, CHAT_B, main.id)).length], [1, 1]);
+
+  // A telling that fails after the comment is kept: the author is asked to
+  // send it again with its requestId, which tells the members once.
+  const failing = new HubTasks(hubStorage, (event, payload) => trace("hub", event, payload), () => clock.now);
+  failing.useNotices(ops);
+  (failing as unknown as { comments: { tellComment: () => Promise<never> } }).comments.tellComment = async () => { throw new Error("database is locked"); };
+  const failed = { action: "comment", taskId: task.id, body: "Told after a failure.", requestId: "fail-1" };
+  const refusedTelling = refused(await failing.handle(owner, failed), "server_unavailable");
+  assert.match(refusedTelling.message, /kept the comment.+same requestId/);
+  const finished = ok<{ deliveries: Array<{ handle: string; outcome: string }> }>(await restarted().handle(owner, failed));
+  assert.deepEqual(finished.deliveries.map((item) => [item.handle, item.outcome]), [["drew", "delivered"], ["main", "delivered"]]);
+  const listedOnce = ok<{ comments: Array<{ body: string }> }>(await desktopLink.tasks({ action: "comments", taskId: task.id }));
+  assert.equal(listedOnce.comments.filter((item) => item.body === "Told after a failure.").length, 1, "kept once");
+  await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 2);
+
+  // A notice the User removed before the comment is sent again stays
+  // removed: that member counts as told.
+  const removedFirst = { action: "comment", taskId: task.id, body: "Hold it once more.", requestId: "cut-2" };
+  void stopsAfterOne().handle(owner, removedFirst);
+  const second = await until(() => notices(page, CHAT_A, drew.id), (found) => found.length === 3);
+  const removedId = second.find((message) => message.metadata?.taskNotice?.body === "Hold it once more.")!.id;
+  const removal = await ops.apply(owner, { ops: [{ opId: "remove-notice", kind: "message.remove", conversationId: CHAT_A, messageId: removedId }] });
+  assert.equal(removal.results[0]?.status, "accepted", JSON.stringify(removal));
+  const afterRemoval = ok<{ deliveries: Array<{ handle: string; outcome: string }> }>(await restarted().handle(owner, removedFirst));
+  assert.deepEqual(afterRemoval.deliveries.map((item) => [item.handle, item.outcome]), [["drew", "delivered"], ["main", "delivered"]]);
+  await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 3);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal((await notices(page, CHAT_A, drew.id)).some((message) => message.id === removedId), false, "the removed notice is not written again");
+
+  // A move to Done the same way: its followers (main and drew now).
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_A, participantId: drew.id } }));
+  const move = { action: "update", taskId: task.id, requestId: "move-1", column: "Done" };
+  void stopsAfterOne().handle(owner, move);
+  const movedNotices = async () => [...await notices(page, CHAT_A, drew.id), ...await notices(page, CHAT_B, main.id)].filter((message) => message.metadata?.taskNotice?.kind === "moved");
+  await until(movedNotices, (found) => found.length === 1);
+  ok(await restarted().handle(owner, move));
+  await until(movedNotices, (found) => found.length === 2);
+  ok(await restarted().handle(owner, move));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal((await movedNotices()).length, 2, "each follower told of the move once");
+  // A move told in full is not told again when its change is sent again,
+  // nor to a member that follows the task since.
+  const another = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Told in full", type: "Feature", column: "In progress" }));
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: another.id, on: true, member: { conversationId: CHAT_B, participantId: main.id } }));
+  const full = { action: "update", taskId: another.id, requestId: "move-2", column: "Done" };
+  ok(await restarted().handle(owner, full));
+  const toldOf = async () => [...await notices(page, CHAT_A, drew.id), ...await notices(page, CHAT_B, main.id)]
+    .filter((message) => message.metadata?.taskNotice?.taskId === another.id);
+  await until(toldOf, (found) => found.length === 1);
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: another.id, on: true, member: { conversationId: CHAT_A, participantId: drew.id } }));
+  ok(await restarted().handle(owner, full));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal((await toldOf()).length, 1, "nobody is told of it again");
 });
 
 test("only the server writes a task's notice: one a device sends is taken off its message", () => {
