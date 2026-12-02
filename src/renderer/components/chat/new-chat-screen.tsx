@@ -134,6 +134,8 @@ export function NewChatScreen(props: {
   onSelectedParticipantRuntimeOverridesChange: Dispatch<SetStateAction<Record<string, ChatParticipantRuntimeOverride>>>;
   /** What a branch switch returns: the folder as it is now. */
   onRepoInfoChange?: (info: GitRepoInfo) => void;
+  /** A branch the User switched here: the folder stays with the draft. */
+  onBranchSwitch?: () => void;
   /** Stops a chat being made (its CLI check or its creation). */
   onStopStart?: () => void;
   /** Opens one of the folder's recent chats listed under the heading. */
@@ -151,8 +153,9 @@ export function NewChatScreen(props: {
   // that folder is still the one on screen.
   const repoPathRef = useRef(props.repoPath);
   repoPathRef.current = props.repoPath;
+  const onScreen = (info: GitRepoInfo): boolean => normalizeProjectPath(info.repoPath) === normalizeProjectPath(repoPathRef.current);
   const keepRepoInfo = (info: GitRepoInfo): void => {
-    if (normalizeProjectPath(info.repoPath) === normalizeProjectPath(repoPathRef.current)) props.onRepoInfoChange?.(info);
+    if (onScreen(info)) props.onRepoInfoChange?.(info);
   };
   const shownRepoInfo = props.repoInfo && normalizeProjectPath(props.repoInfo.repoPath) === normalizeProjectPath(props.repoPath) ? props.repoInfo : undefined;
   const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
@@ -231,20 +234,9 @@ export function NewChatScreen(props: {
     }
     onMainSessionOverrideForChange?.(mainProviderKey);
   }, [mainProviderKey, mainSessionOverrideFor, onMainSessionOverrideForChange, onSelectedParticipantRuntimeOverridesChange]);
-  // Leaving New chat without sending: the chip choice was for the chat about
-  // to be made, so the next New chat starts from Settings again.
-  const leaveRef = useRef({ sessionsView, onSelectedParticipantRuntimeOverridesChange, onMainSessionProviderChange: props.onMainSessionProviderChange });
-  leaveRef.current = { sessionsView, onSelectedParticipantRuntimeOverridesChange, onMainSessionProviderChange: props.onMainSessionProviderChange };
-  useEffect(() => () => {
-    const leaving = leaveRef.current;
-    if (!leaving.sessionsView) return;
-    leaving.onMainSessionProviderChange?.(undefined);
-    leaving.onSelectedParticipantRuntimeOverridesChange((current) => {
-      if (!(NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID in current)) return current;
-      const { [NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID]: _chosenForThatChat, ...rest } = current;
-      return rest;
-    });
-  }, []);
+  // Leaving New chat without sending keeps the chip's choices with the
+  // unsent draft until a chat is made from it (the User, 2026-12-02;
+  // app/new-chat-draft.ts).
   const mainSessionOverride = overrideForOtherProvider ? undefined : props.selectedParticipantRuntimeOverrides[NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID];
   const machineList = useMachineList();
   // How Settings → General → New chats starts it on this provider: the
@@ -524,7 +516,7 @@ export function NewChatScreen(props: {
                 must not be switched), and only for a main session on this
                 computer: a machine's copy is not this checkout. */}
             {!mainSessionRemote && (
-              <ComposerBranchMenu repo={shownRepoInfo} onRepoChange={keepRepoInfo}
+              <ComposerBranchMenu repo={shownRepoInfo} onRepoChange={keepRepoInfo} onSwitched={(info) => { if (onScreen(info)) props.onBranchSwitch?.(); }}
                 lockedReason={folderBusy(props.summaries, props.repoPath) ? FOLDER_BUSY_REASON : undefined} />
             )}
           </>

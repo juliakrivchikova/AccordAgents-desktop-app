@@ -20,6 +20,7 @@ import { compareConversationSummaries, conversationTimeValue, normalizeProjectPa
 import { persistLastViewedAt } from "./storage";
 import { focusConversationMessage } from "./focus-conversation-message";
 import { dropComposerFocusRequestsExcept } from "./composer-focus-request";
+import { keptNewChatFolder, newChatDraftFolder } from "./new-chat-draft";
 
 export interface ConversationActions {
   refreshAll: () => Promise<void>;
@@ -33,6 +34,10 @@ export interface ConversationActions {
   loadConversationMessagePageForMessage: (messageId: string) => Promise<boolean>;
   jumpToParticipantLastMessage: (participantId: string) => void;
   selectRepo: () => Promise<void>;
+  /** The folder chosen on New chat (its menu): it stays with the draft. */
+  chooseNewChatFolder: (path: string) => void;
+  /** A branch switched on New chat: its folder stays with the draft. */
+  keepNewChatBranch: () => void;
   inspectRepo: (path?: string, options?: { remember?: boolean }) => Promise<void>;
   rememberRepoPath: (path: string) => Promise<void>;
   cancelReview: () => Promise<void>;
@@ -97,7 +102,13 @@ export function useConversationActions(state: AppState): ConversationActions {
       applySummaryRefresh(nextSummaries, summaryRequestId, revisionsAtStart);
       const explicitRepoPath = (seededSettings.lastRepoPath ?? nextSettings.lastRepoPath)?.trim();
       const rememberedRepoPath = explicitRepoPath || nextSummaries.find((summary) => summary.repoPath?.trim())?.repoPath?.trim();
-      if (!state.repoPath.trim() && rememberedRepoPath) {
+      // An unsent New chat opens in its own folder (none: without one), read
+      // now: drafts slow to load may arrive after the first render.
+      const draftFolder = keptNewChatFolder();
+      if (draftFolder) {
+        state.setRepoPath(draftFolder.repoPath);
+        if (draftFolder.repoPath.trim()) await inspectRepo(draftFolder.repoPath, { remember: false });
+      } else if (!state.repoPath.trim() && rememberedRepoPath) {
         state.setRepoPath(rememberedRepoPath);
         await inspectRepo(rememberedRepoPath, { remember: !explicitRepoPath });
       }
@@ -356,8 +367,18 @@ export function useConversationActions(state: AppState): ConversationActions {
   async function selectRepo(): Promise<void> {
     const selected = await window.consensus.selectRepoDirectory();
     if (!selected) return;
-    state.setRepoPath(selected);
+    chooseNewChatFolder(selected);
     await inspectRepo(selected);
+  }
+
+  function chooseNewChatFolder(path: string): void {
+    state.setRepoPath(path);
+    state.setRepoInfo(undefined);
+    state.setNewChatFolder({ repoPath: path });
+  }
+
+  function keepNewChatBranch(): void {
+    state.setNewChatFolder({ repoPath: state.repoPath });
   }
 
   async function inspectRepo(path: string = state.repoPath, options: { remember?: boolean } = {}): Promise<void> {
@@ -403,7 +424,8 @@ export function useConversationActions(state: AppState): ConversationActions {
     await refreshSettingsForNewChat();
     // A chat opened after New chat was clicked is the User's later choice.
     if (state.openConversationRequestRef.current !== openRequestAtClick) return false;
-    const nextRepoPath = preferredNewChatRepoPath();
+    // An unsent draft comes back in its own folder, else the open chat's.
+    const nextRepoPath = newChatDraftFolder(state) ?? preferredNewChatRepoPath();
     resetNewChatState();
     await applyNewChatRepoPath(nextRepoPath);
     return true;
@@ -415,6 +437,8 @@ export function useConversationActions(state: AppState): ConversationActions {
     await refreshSettingsForNewChat();
     if (state.openConversationRequestRef.current !== openRequestAtClick) return;
     const nextRepoPath = normalizeProjectPath(projectRepoPath) ?? "";
+    // A project's New chat replaces any earlier folder pick on New chat.
+    state.setNewChatFolder(undefined);
     resetNewChatState();
     await applyNewChatRepoPath(nextRepoPath);
   }
@@ -494,7 +518,7 @@ export function useConversationActions(state: AppState): ConversationActions {
 
   return {
     refreshAll, refreshAgents, refreshConversations, openConversation, openConversationAndFocusMessage, markConversationViewed, clearChatMessageFocus, loadOlderConversationMessages,
-    loadConversationMessagePageForMessage, jumpToParticipantLastMessage, selectRepo,
+    loadConversationMessagePageForMessage, jumpToParticipantLastMessage, selectRepo, chooseNewChatFolder, keepNewChatBranch,
     inspectRepo, rememberRepoPath, cancelReview, newChatSession, newProjectSession,
     updateSelectedChatParticipantConfigIds: state.setSelectedChatParticipantConfigIds
   };

@@ -7,8 +7,10 @@ import type { Conversation } from "../../shared/types";
 import { useAppState, type AppState } from "./app-state";
 import { useChatActions, type ChatActions } from "./use-chat-actions";
 import { draftKey, isEmptyDraftList, setStoredDraft, storedDraft } from "./composer-draft-store";
+import { NEW_CHAT_FOLDER_KEY, type NewChatFolder } from "./new-chat-draft";
 import { useChatComposerImages, type PendingChatImage } from "../components/chat/use-chat-composer-images";
-import type { ConversationActions } from "./use-conversation-actions";
+import { useConversationActions, type ConversationActions } from "./use-conversation-actions";
+import { DEFAULT_SETTINGS } from "./constants";
 
 function chat(id: string): Conversation {
   return {
@@ -156,5 +158,132 @@ test("a picture removed in one thread's composer leaves another thread's draft a
   act(() => { images?.removePendingImage("b"); });
   assert.deepEqual(storedDraft(draftKey("images", "thread:c:b"), [] as PendingChatImage[]), []);
   assert.deepEqual(storedDraft(draftKey("images", "thread:c:a"), [] as PendingChatImage[]).map((image) => image.id), ["a"]);
+  renderer.unmount();
+});
+
+const MAIN = "__new-chat-main-session__";
+
+/** App's state and its New chat actions over a bridge that opens each chat in
+ *  a folder of its own name and answers every folder with its branch. */
+function newChatHarness() {
+  installMemoryLocalStorage();
+  Object.assign((globalThis as any).window, {
+    setTimeout,
+    consensus: {
+      getSettings: async () => ({ ...DEFAULT_SETTINGS, lastRepoPath: "/remembered" }),
+      detectAgents: async () => [],
+      listConversations: async () => [],
+      inspectRepo: async (path: string) => ({ repoPath: path, isRepo: true, currentBranch: `main-of-${path}`, branches: [], statusLines: [] }),
+      updateLastRepoPath: async () => undefined,
+      openConversation: async (id: string) => ({ conversation: { ...chat(id), repoPath: `/${id}` } })
+    }
+  });
+  (globalThis as any).requestAnimationFrame = (callback: () => void) => setTimeout(callback, 0);
+  let state: AppState | undefined;
+  let actions: ConversationActions | undefined;
+  const Harness = (): null => {
+    state = useAppState();
+    actions = useConversationActions(state);
+    return null;
+  };
+  return {
+    Harness,
+    state: (): AppState => { assert.ok(state); return state; },
+    /** Opens a chat, then comes back through New chat. */
+    away: async (chatId: string) => {
+      await act(async () => { await actions?.openConversation(chatId); });
+      assert.equal(state?.conversation?.id, chatId);
+      await act(async () => { await actions?.newChatSession(); });
+    },
+    act: async (step: (state: AppState, actions: ConversationActions) => unknown) => {
+      await act(async () => { await step(state!, actions!); });
+    }
+  };
+}
+
+test("New chat comes back in its own folder and branch with what was chosen on it; with nothing unsent, in the open chat's", async () => {
+  const h = newChatHarness();
+  const renderer = create(<h.Harness />);
+  await h.act((state) => { state.setQuestion(""); });
+
+  // She picks a folder and the main session's provider, model, effort and mode.
+  await h.act((state, actions) => {
+    actions.chooseNewChatFolder("/a");
+    state.setNewChatMainSessionProvider({ kind: "claude-code" });
+    state.setSelectedChatParticipantRuntimeOverrides({ [MAIN]: { model: "haiku", reasoningEffort: "low", agentMode: "plan" } });
+    state.setNewChatMainSessionOverrideFor("claude-code\u0000");
+  });
+  await h.away("chat-b");
+  assert.equal(h.state().repoPath, "/a", "not the open chat's folder");
+  assert.equal(h.state().repoInfo?.currentBranch, "main-of-/a", "that folder's branch");
+  assert.deepEqual(h.state().newChatMainSessionProvider, { kind: "claude-code" });
+  assert.deepEqual(h.state().selectedChatParticipantRuntimeOverrides[MAIN], { model: "haiku", reasoningEffort: "low", agentMode: "plan" });
+  assert.equal(h.state().newChatMainSessionOverrideFor, "claude-code\u0000");
+
+  // Without a folder is a choice too.
+  await h.act((_state, actions) => { actions.chooseNewChatFolder(""); });
+  await h.away("chat-b");
+  assert.equal(h.state().repoPath, "");
+
+  // Nothing chosen and nothing unsent: the open chat's folder, as before.
+  await h.act((state) => {
+    state.setNewChatFolder(undefined);
+    state.setNewChatMainSessionProvider(undefined);
+    state.setSelectedChatParticipantRuntimeOverrides({});
+  });
+  await h.away("chat-b");
+  assert.equal(h.state().repoPath, "/chat-b");
+
+  // Text typed there keeps that folder when she comes back from another chat.
+  await h.act((state) => { state.setQuestion("fix the login"); });
+  await h.away("chat-c");
+  assert.equal(h.state().repoPath, "/chat-b");
+
+  // A project's New chat with nothing unsent replaces an earlier folder pick and is no choice to keep.
+  await h.act((_state, actions) => { actions.chooseNewChatFolder("/a"); });
+  await h.act((state) => { state.setQuestion(""); });
+  await h.act((_state, actions) => actions.newProjectSession("/project"));
+  assert.equal(h.state().repoPath, "/project");
+  await h.away("chat-c");
+  assert.equal(h.state().repoPath, "/chat-c");
+
+  // A branch switched there keeps its folder with nothing unsent.
+  await h.act((_state, actions) => { actions.keepNewChatBranch(); });
+  await h.away("chat-b");
+  assert.equal(h.state().repoPath, "/chat-c");
+  renderer.unmount();
+});
+
+test("after the app opens again New chat has its folder, even without one, and what was chosen on it", async () => {
+  const h = newChatHarness();
+  let renderer = create(<h.Harness />);
+  await h.act((state, actions) => {
+    actions.chooseNewChatFolder("/a");
+    state.setNewChatMainSessionProvider({ kind: "codex-cli" });
+    state.setSelectedChatParticipantRuntimeOverrides({ [MAIN]: { reasoningEffort: "high" } });
+  });
+  renderer.unmount();
+
+  renderer = create(<h.Harness />);
+  await h.act((_state, actions) => actions.refreshAll());
+  assert.equal(h.state().repoPath, "/a", "not the remembered folder");
+  assert.equal(h.state().repoInfo?.currentBranch, "main-of-/a");
+  assert.deepEqual(h.state().newChatMainSessionProvider, { kind: "codex-cli" });
+  assert.deepEqual(h.state().selectedChatParticipantRuntimeOverrides[MAIN], { reasoningEffort: "high" });
+
+  await h.act((_state, actions) => { actions.chooseNewChatFolder(""); });
+  renderer.unmount();
+  renderer = create(<h.Harness />);
+  await h.act((_state, actions) => actions.refreshAll());
+  assert.equal(h.state().repoPath, "", "without a folder, as she left it");
+  renderer.unmount();
+
+  // Drafts that load after the window is drawn: the folder is read as the
+  // app settles, not only when it is first drawn.
+  setStoredDraft<NewChatFolder | undefined>(NEW_CHAT_FOLDER_KEY, undefined, undefined, (value) => value === undefined);
+  renderer = create(<h.Harness />);
+  await h.act(() => { setStoredDraft<NewChatFolder | undefined>(NEW_CHAT_FOLDER_KEY, { repoPath: "/late" }, undefined, (value) => value === undefined); });
+  await h.act((_state, actions) => actions.refreshAll());
+  assert.equal(h.state().repoPath, "/late");
   renderer.unmount();
 });

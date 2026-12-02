@@ -1242,14 +1242,23 @@ provider from its own, and a choice made there wins for that chat.
   providers first: every ready CLI and every added provider whose CLI is
   ready and which has its key (`mainSessionProviderOptions`). The default provider is Settings →
   General → New chats' Provider (`resolveMainSessionProvider`); the
-  controls' choice is for that one chat and never changes the setting, and
-  is forgotten when the User leaves New chat without sending. What was set
+  controls' choice is for that one chat and never changes the setting. It
+  stays with the unsent New chat, as its text does, when the User opens
+  another chat or Settings and comes back and when she quits the app, until
+  a chat is made from it (the User, 2026-12-02;
+  `src/renderer/app/new-chat-draft.ts`). What was set
   for one provider (model, effort, access, where it runs) is dropped when
   another is in effect, also between visits. A chosen or shown provider
   that stops being ready is said on the screen and the send is refused,
-  never made on another one silently. The
+  never made on another one silently; so is a chosen machine that is no
+  longer set up. The
   chat is made with that main session alone; an @handle in the first
-  message picks nobody. Folder and attach stay.
+  message picks nobody. Folder and attach stay. The folder stays with the
+  unsent draft too: New chat comes back in the folder chosen there (its
+  menu, Browse, a branch switched there; without a folder too), else in
+  the one it showed while it holds anything unsent; with nothing unsent it
+  opens in the open chat's folder as before, and a project's New chat in
+  that project.
 - The classic New chat with its members picker is no longer reached
   (every new chat opens in the sessions view since 2026-11-22).
 - **The phone** gets the same from the New chat offer
