@@ -470,8 +470,9 @@ export class ChatService {
     return this.modules.selfCompaction.requestSelfCompactionFromTool(actor, rawRequest);
   }
 
-  participantRequestStatusForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    return this.modules.participantRequests.participantRequestStatusForTool(actor, rawRequest);
+  /** A member's look at its requests (app_chat_get_participant_request_status) or its change of one still waiting (app_chat_change_request). */
+  memberRequestFromTool(tool: "status" | "change", actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    return tool === "status" ? this.modules.participantRequests.participantRequestStatusForTool(actor, rawRequest) : this.modules.requestChanges.changeRequestFromTool(actor, rawRequest);
   }
 
   describeRosterOptionsForTool(actor: ChatAppMcpActor): Promise<ChatRosterAvailableOptions> {

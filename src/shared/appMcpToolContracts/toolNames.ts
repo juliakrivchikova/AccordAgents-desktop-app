@@ -18,6 +18,7 @@ export const APP_ARTIFACT_SIGN_TOOL = "app_artifact_sign";
 export const APP_CHAT_ANSWER_APPROVAL_TOOL = "app_chat_answer_approval";
 export const APP_CHAT_COMPACT_PARTICIPANT_TOOL = "app_chat_compact_participant";
 export const APP_CHAT_DELEGATE_TASK_TOOL = "app_chat_delegate_task";
+export const APP_CHAT_CHANGE_REQUEST_TOOL = "app_chat_change_request";
 export const APP_CHAT_EXPORT_ATTACHMENT_TOOL = "app_chat_export_attachment";
 export const APP_CHAT_GET_CONTEXT_TOOL = "app_chat_get_context";
 export const APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL = "app_chat_get_participant_activity";

@@ -100,6 +100,10 @@ export class AppMcpService {
     this.modules.toolHandlers.setChatParticipantRequestStatusHandler(handler);
   }
 
+  setChatChangeRequestHandler(handler: AppChatParticipantRequestStatusHandler): void {
+    this.modules.toolHandlers.setChatChangeRequestHandler(handler);
+  }
+
   setChatReactHandler(handler: AppChatReactHandler): void {
     this.modules.toolHandlers.setChatReactHandler(handler);
   }

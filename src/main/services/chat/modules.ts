@@ -53,6 +53,7 @@ import { ReplicatedChats } from "./conversations/replicatedChats";
 import { RequestGrants } from "./store/requestGrants";
 import { RequestRecovery } from "./requests/requestRecovery";
 import { RequesterResumes } from "./requests/requesterResumes";
+import { RequestChanges } from "./requests/requestChanges";
 import { RequestSettling } from "./requests/requestSettling";
 import { RosterChanges } from "./members/rosterChanges";
 import { RosterTools } from "./members/rosterTools";
@@ -110,6 +111,7 @@ export interface ChatModules {
   readonly requestRecovery: RequestRecovery;
   readonly requesterResumes: RequesterResumes;
   readonly requestSettling: RequestSettling;
+  readonly requestChanges: RequestChanges;
   readonly delegation: Delegation;
   readonly inferredRequests: InferredRequests;
   readonly accord: ChatAccord;
@@ -189,6 +191,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.requestRecovery = new RequestRecovery(modules, deps);
   modules.requesterResumes = new RequesterResumes(modules, deps);
   modules.requestSettling = new RequestSettling(modules, deps);
+  modules.requestChanges = new RequestChanges(modules, deps);
   modules.delegation = new Delegation(modules, deps);
   modules.inferredRequests = new InferredRequests(modules, deps);
   modules.accord = new ChatAccord(modules, deps);

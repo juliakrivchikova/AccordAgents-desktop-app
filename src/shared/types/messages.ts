@@ -122,7 +122,7 @@ export interface ChatMessageMetadata {
   serverWriter?: string;
   /** This device's view of the turns the message asked for, by member (who
    *  took each, whether it was asked to stop). Never sent to the server. */
-  serverTurns?: Record<string, { runId: string; state: "requested" | "claimed" | "stopped" | "finished"; executorDeviceId?: string; stopRequested?: boolean; outcome?: "done" | "error" | "stopped" | "interrupted" }>;
+  serverTurns?: Record<string, { runId: string; state: "requested" | "claimed" | "stopped" | "finished"; executorDeviceId?: string; stopRequested?: boolean; outcome?: "done" | "error" | "stopped" | "interrupted" | "withdrawn" }>;
   /** A bubble shown here for a member that runs on another device, until that
    *  device writes the real one. Never sent to the server. */
   serverPlaceholder?: boolean;

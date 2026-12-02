@@ -6,6 +6,7 @@ import { chatParticipants } from "../members/identity";
 import { deliversNow, memberDeliveryWay, participantTurnMode } from "../members/roleRuntime";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import { turnSegmentKey } from "../requests/delegationGroups";
+import { isRequestWithdrawal } from "../requests/requestAnswers";
 import { abortableWait } from "../runs/abortableWait";
 import { turnShown } from "../runs/runOwnerRecords";
 import { chainParticipantTurn, offersPromptSuggestionAfter, waitForParticipantTurnReservation } from "./turnOrder";
@@ -299,7 +300,10 @@ export class TurnQueue {
       if (opened.kind !== "local") serverTurnEnded = true;
       if (opened.kind === "stopped" || opened.kind === "skip") {
         this.chat.serverTurns.serverTurnOpens.delete(runId);
-        if (opened.kind === "stopped" && !options.existingPendingMessage && !turnShown(conversation, triggerMessage, participant, opened.serverRunId)) {
+        // A request withdrawn before its member took it says so on itself:
+        // no line that the member was stopped.
+        if (opened.kind === "stopped" && !opened.withdrawn && !options.existingPendingMessage &&
+          !turnShown(conversation, triggerMessage, participant, opened.serverRunId)) {
           await this.chat.serverTurns.noteTurnStoppedBeforeStart(conversation, triggerMessage, participant);
         }
         return [];
@@ -380,17 +384,19 @@ export class TurnQueue {
       // Taken on the server before it waited its turn here (a send takes it
       // first), and stopped or failed before it ran: ended there too, never
       // left taken with every device showing it busy.
-      if (!serverTurnEnded) await this.endServerTurnNotRun(runId, stopped);
+      if (!serverTurnEnded) await this.endServerTurnNotRun(runId, stopped ? (isRequestWithdrawal(signal?.reason) ? "withdrawn" : "stopped") : "error");
       this.chat.delegation.liveTurnSegments.delete(liveTurnKey);
       this.chat.requesterResumes.resumeDelegationsOfEndedTurn(liveTurnKey);
     }
   }
 
-  private async endServerTurnNotRun(runId: string, stopped: boolean): Promise<void> {
+  /** `withdrawn`: its requester withdrew the request while it waited here
+   *  (ServerTurns.withdrawTakenTurn). */
+  private async endServerTurnNotRun(runId: string, outcome: "stopped" | "withdrawn" | "error"): Promise<void> {
     const opening = this.chat.serverTurns.serverTurnOpens.get(runId);
     if (!opening) return;
     const opened = await opening.catch(() => undefined);
-    if (opened?.kind === "local") this.chat.serverTurns.finishServerTurn(runId, stopped ? "stopped" : "error");
+    if (opened?.kind === "local") this.chat.serverTurns.finishServerTurn(runId, outcome);
     else this.chat.serverTurns.serverTurnOpens.delete(runId);
   }
 

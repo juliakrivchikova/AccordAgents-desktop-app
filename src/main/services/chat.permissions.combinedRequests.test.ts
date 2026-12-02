@@ -474,7 +474,7 @@ test("a joined request waiting while the member goes on after compacting itself 
       if (call === 1) { await busy; return "Busy work done."; }
       if (call === 2) { await service.requestSelfCompactionFromTool(actor, { instructions: "Answer both." }); return "Looked into both."; }
       // While it goes on, asker2 checks on its request (which sweeps orphaned requests).
-      checked = await service.participantRequestStatusForTool(askerActors.asker2, { requestId: asked.asker2.requestId });
+      checked = await service.memberRequestFromTool("status", askerActors.asker2, { requestId: asked.asker2.requestId });
       return "Answered both after compacting.";
     }
   });

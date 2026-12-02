@@ -3,6 +3,7 @@ import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, Convers
 import { formatHandleList } from "../members/identity";
 import { participantTurnMode } from "../members/roleRuntime";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
+import { isRequestWithdrawal } from "../requests/requestAnswers";
 import { turnShown } from "../runs/runOwnerRecords";
 import { RemoteTurnNotStartedError } from "../server/remoteTurnErrors";
 import { recordLastMessageByParticipant, repairLastMessagePointerAfterRemoval } from "../store/lastMessages";
@@ -85,13 +86,15 @@ export class ParticipantBatch {
       participants.map(async (participant) => {
         const targetRunId = options.targetRunIds?.get(participant.id) ?? randomUUID();
         const targetController = new AbortController();
+        // Why it stops goes with it (a request withdrawn before the member
+        // took it leaves no "stopped" line, discardStoppedTargetRun).
         const onParentAbort = (): void => {
           if (!targetController.signal.aborted) {
-            targetController.abort();
+            targetController.abort(signal?.reason);
           }
         };
         if (signal?.aborted) {
-          targetController.abort();
+          targetController.abort(signal.reason);
         } else {
           signal?.addEventListener("abort", onParentAbort, { once: true });
         }
@@ -136,7 +139,8 @@ export class ParticipantBatch {
             else serverTurn = { kind: "stopped", serverRunId: "" };
           }
           if (serverTurn.kind === "stopped" || serverTurn.kind === "skip") {
-            if (serverTurn.kind === "stopped" && !turnShown(conversation, triggerMessage, participant, serverTurn.serverRunId)) {
+            if (serverTurn.kind === "stopped" && !serverTurn.withdrawn && !isRequestWithdrawal(targetController.signal.reason) &&
+              !turnShown(conversation, triggerMessage, participant, serverTurn.serverRunId)) {
               await this.chat.serverTurns.noteTurnStoppedBeforeStart(conversation, triggerMessage, participant);
             }
             this.chat.serverTurns.serverTurnOpens.delete(targetRunId);
@@ -223,7 +227,7 @@ export class ParticipantBatch {
             // The member's own device wrote its reply and ran what follows it.
             await this.chat.serverPlaceholders.dropServerPlaceholder(conversation, pendingMessage.id);
           } else if (targetController.signal.aborted && !this.chat.activeRuns.sentNowRunIds.has(targetRunId)) {
-            await this.discardStoppedTargetRun(conversation, targetRunId, participant, pendingMessage.id);
+            await this.discardStoppedTargetRun(conversation, targetRunId, participant, pendingMessage.id, isRequestWithdrawal(targetController.signal.reason));
           } else {
             // A reply Send now cut short is a finished reply whose turn goes on.
             await appendCompletedTurn(participant, messages);
@@ -235,7 +239,7 @@ export class ParticipantBatch {
             await this.chat.serverPlaceholders.dropServerPlaceholder(conversation, pendingMessage.id);
             if (!targetController.signal.aborted) warnings.push(error instanceof Error ? error.message : String(error));
           } else if (targetController.signal.aborted) {
-            await this.discardStoppedTargetRun(conversation, targetRunId, participant, pendingMessage.id);
+            await this.discardStoppedTargetRun(conversation, targetRunId, participant, pendingMessage.id, isRequestWithdrawal(targetController.signal.reason));
           } else {
             await this.chat.pendingReplies.finalizeFailedPrecreatedPendingMessage(conversation, pendingMessage.id, participant, error);
             throw error;
@@ -266,7 +270,9 @@ export class ParticipantBatch {
     conversation: Conversation,
     runId: string,
     participant: ChatParticipant,
-    pendingMessageIdOverride?: string
+    pendingMessageIdOverride?: string,
+    /** Its request was withdrawn before the member took it: nobody was stopped. */
+    withdrawn = false
   ): Promise<void> {
     const meta = this.chat.activeRuns.chatRunMeta.get(runId);
     const pendingMessageId = pendingMessageIdOverride ?? meta?.pendingMessageId;
@@ -314,7 +320,7 @@ export class ParticipantBatch {
       );
       // Send now stopped it for the message waiting behind it: its reply ends
       // as a turn that goes on, not as a Stop.
-      if (!keptStoppedParticipantMessage && !this.chat.activeRuns.sentNowRunIds.has(runId)) {
+      if (!keptStoppedParticipantMessage && !withdrawn && !this.chat.activeRuns.sentNowRunIds.has(runId)) {
         conversation.messages.push(createChatMessage(
           "system",
           memberStoppedText(participant.handle, conversation.metadata.archived === true),

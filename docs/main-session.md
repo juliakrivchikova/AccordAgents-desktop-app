@@ -193,6 +193,29 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   on a machine gets the same there (its device orders its turns). The tool's
   result says per target which way it went (`delivery`: `started`,
   `into-running-turn`, `interrupted-and-restarted`, `after-operation`).
+- **A request still waiting can be withdrawn or delivered now instead**
+  (`app_chat_change_request`, 2026-12-02: a request queued behind a busy
+  member could not be taken back or made urgent, so the main session asked it
+  again and the member got it twice). Only its requester changes it, and only
+  while nothing took it: waiting for the User's approval (its card closes once
+  nothing of the request waits for it), waiting for the member's turn on the
+  requester's device (its run is stopped before it begins, checked and
+  stopped in one step), or asked of the member's own device through the
+  User's server (`turn.withdraw`: a turn nobody took ends at once, `outcome:
+  "withdrawn"`, and nobody ever takes it; a taken one is withdrawn by that
+  device only while it still waits for the member's turn there
+  (`ServerTurns.withdrawTakenTurn`), otherwise it goes on and its reply comes
+  back as usual). A withdrawal is never a Stop: no "stopped" line, the
+  member's going on after its own compaction is not cancelled, and its
+  waiting bubble goes. The item ends interrupted, saying it was withdrawn; a
+  requester that withdrew all of a request is not woken for it
+  (`RequesterResumes` "all-items-withdrawn"); one that serves another request
+  still goes on to that one's answer. `deliver_now` (the main session only)
+  withdraws it and asks the same prompt again with `deliver: "now"`, as a new
+  request. A server older than this refuses `turn.withdraw` (unknown kind):
+  the requester is told, and the request waits as before. A member that
+  started on it is not taken back: the tool says to deliver what changes now
+  or to stop it.
 - **It answers members' approval cards and stops members** (the User,
   2026-11-30: «я вообще с этими сессиями не собираюсь взаимодействовать», «она
   должна иметь возможность их решать, все остальное - предмет договоренности

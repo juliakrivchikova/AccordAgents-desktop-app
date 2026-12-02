@@ -13,7 +13,9 @@ export type ServerTurnOpen =
   | { kind: "none" }
   | { kind: "local"; serverRunId: string }
   | { kind: "remote"; serverRunId: string; canonical: boolean }
-  | { kind: "stopped"; serverRunId: string }
+  /** `withdrawn`: its requester withdrew the request before anyone took it
+   *  (turn.withdraw): nobody was stopped. */
+  | { kind: "stopped"; serverRunId: string; withdrawn?: boolean }
   | { kind: "skip"; serverRunId: string; reason: string };
 
 export interface ResolvedChatParticipantRole {

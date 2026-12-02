@@ -546,7 +546,7 @@ test("a request whose member waits on the User's permission card is left to the 
   }];
   const { service, storage, runs } = testService({ conversation: waiting });
   await chatParts(service).store.requireChat("conversation-1");
-  await service.participantRequestStatusForTool(mainActor(), {});
+  await service.memberRequestFromTool("status", mainActor(), {});
   await new Promise((resolve) => setTimeout(resolve, 80));
   assert.ok(leftAlone(service), "not weighed while the card waits");
   assert.equal(resumesOf(runs, "main-id").length, 0);
@@ -561,9 +561,9 @@ test("after the chat's first look, a request whose run is found gone resumes its
   // by the requester's status check.
   const running = quitRequestChat("running").messages.filter((message) => message.id === "request-1" || message.id === "helper-reply");
   storage.current = { ...storage.current, messages: [...storage.current.messages, ...running] };
-  await service.participantRequestStatusForTool(mainActor(), {});
+  await service.memberRequestFromTool("status", mainActor(), {});
   await waitFor(() => Boolean(requestBatch(storage.current).autoResumeMessageId));
-  await service.participantRequestStatusForTool(mainActor(), {});
+  await service.memberRequestFromTool("status", mainActor(), {});
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(resumesOf(runs, "main-id").length, 1);
 });

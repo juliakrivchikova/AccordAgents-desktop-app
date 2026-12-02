@@ -39,8 +39,8 @@ export class ParticipantRequests {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appQuit" | "chatHistory" | "host" | "pendingReplies" | "requestRecovery" | "requesterResumes" | "requestSettling"
-      | "selfCompaction" | "serverTurns" | "store" | "turnQueue"
+      | "activeRuns" | "appQuit" | "chatHistory" | "host" | "pendingReplies" | "requestChanges" | "requestRecovery" | "requesterResumes"
+      | "requestSettling" | "selfCompaction" | "serverTurns" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "settings">
   ) {}
@@ -582,8 +582,12 @@ export class ParticipantRequests {
           // a turn stopped before its member started (no reply at all), here
           // or on a machine alike; one that did not start otherwise failed.
           const notRun = !reply;
+          // Withdrawn by its requester while it waited on its member's
+          // device (RequestChanges): it did not run, and nobody stopped it.
+          const withdrawal = notRun ? this.chat.requestChanges.withdrawalOf(targetRunId!) : undefined;
+          const stopReason = withdrawal ?? targetController!.signal.reason;
           const stoppedByUser = reply?.metadata?.terminalReason === "user-stopped" || reply?.metadata?.turnContinues === true ||
-            (notRun && targetController!.signal.aborted);
+            (notRun && (targetController!.signal.aborted || Boolean(withdrawal)));
           continues = !waitingOnPermissionApproval && !stoppedByUser && Boolean(reply?.metadata?.selfCompaction && reply.metadata.runId);
           // Its turn ended while requests it made answering this one will
           // resume it: the item waits, and ends by its later reply's mark
@@ -609,7 +613,7 @@ export class ParticipantRequests {
                       ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION
                       : stoppedByUser
                         ? (reply?.metadata?.turnContinues === true || (notRun && this.chat.activeRuns.sentNowRunIds.has(targetRunId!))
-                          ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : requestStopText(conversation, targetController!.signal.reason))
+                          ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : requestStopText(conversation, stopReason))
                         : reply?.status === "error" ? reply.content : notRun ? `@${target.handle} did not start on this request.` : undefined,
                   updatedAt: now
                 }
@@ -634,7 +638,8 @@ export class ParticipantRequests {
           error: reply?.status === "error" ? reply.content
             // Cut short for a message the User sent now: what it wrote is not its answer.
             : reply?.metadata?.turnContinues === true ? `@${target.handle} was interrupted before it finished: it was sent a message to take now (by the User, or a request delivered now).`
-            : !reply ? (!targetController.signal.aborted ? `@${target.handle} did not start on this request.`
+            : !reply ? (this.chat.requestChanges.withdrawalOf(targetRunId) ? requestStopText(conversation, this.chat.requestChanges.withdrawalOf(targetRunId))
+              : !targetController.signal.aborted ? `@${target.handle} did not start on this request.`
               : this.chat.activeRuns.sentNowRunIds.has(targetRunId) ? PARTICIPANT_REQUEST_CUT_BY_SEND_NOW : requestStopText(conversation, targetController.signal.reason)) : undefined
         });
       } catch (error) {
@@ -664,6 +669,7 @@ export class ParticipantRequests {
           await this.chat.activeRuns.endChatRun(conversation, targetRunId);
         }
         if (targetRunId && targetController) {
+          this.chat.requestChanges.forgetRun(targetRunId);
           this.chat.activeRuns.unregisterTargetRun(targetRunId, targetController);
           this.chat.turnQueue.endJoinedRun(targetRunId);
           const targetRuns = this.requestTargetRuns.get(requestMessageId);

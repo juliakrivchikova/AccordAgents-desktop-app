@@ -1,7 +1,10 @@
 import type {
   ChatAppToolApproval, ChatMessage, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatRequestAnswer, Conversation
 } from "../../../../shared/types";
-import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
+import {
+  CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER, PARTICIPANT_REQUEST_WITHDRAWN,
+  PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
+} from "../constants";
 import { chatParticipants } from "../members/identity";
 import { runIdBase, selfCompactionResumeRunId } from "../compaction/selfCompactionMarks";
 import { chatAppToolApprovals, isParticipantRequestApprovalRequest, upsertAppToolApproval } from "../approvals/approvalRecords";
@@ -27,9 +30,27 @@ import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, r
 /** The abort reason of runs the archiving of their chat stopped. */
 export const ARCHIVE_STOP = "chat-archived";
 
-/** What a stop says: the archiving of the chat, or the User's Stop. */
+/** The abort reasons of a request's waiting run its requester withdrew
+ *  (app_chat_change_request): withdrawn, or withdrawn to be delivered now. */
+export const REQUEST_WITHDRAWN = "request-withdrawn";
+export const REQUEST_WITHDRAWN_FOR_NOW = "request-withdrawn-for-now";
+
+export function isRequestWithdrawal(reason: unknown): boolean {
+  return reason === REQUEST_WITHDRAWN || reason === REQUEST_WITHDRAWN_FOR_NOW;
+}
+
+/** What a stop says: the archiving of the chat, its requester's withdrawal
+ *  of the request, or the User's Stop. */
 export function requestStopText(conversation: Pick<Conversation, "metadata">, reason?: unknown): string {
-  return reason === ARCHIVE_STOP || conversation.metadata.archived === true ? CHAT_ARCHIVED_INTERRUPTION : PARTICIPANT_REQUEST_STOPPED_BY_USER;
+  if (reason === ARCHIVE_STOP || conversation.metadata.archived === true) return CHAT_ARCHIVED_INTERRUPTION;
+  if (reason === REQUEST_WITHDRAWN) return PARTICIPANT_REQUEST_WITHDRAWN;
+  if (reason === REQUEST_WITHDRAWN_FOR_NOW) return PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW;
+  return PARTICIPANT_REQUEST_STOPPED_BY_USER;
+}
+
+/** An item its requester withdrew before its member started on it. */
+export function isWithdrawnItem(item: Pick<ChatParticipantRequestItem, "status" | "error">): boolean {
+  return item.status === "interrupted" && (item.error === PARTICIPANT_REQUEST_WITHDRAWN || item.error === PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW);
 }
 
 function messageById(conversation: Pick<Conversation, "messages">, id: string | undefined): ChatMessage | undefined {

@@ -29,6 +29,8 @@ export class ToolHandlers {
   chatParticipantRequestHandler?: AppChatParticipantRequestHandler;
   chatCompactionRequestHandler?: AppChatCompactionRequestHandler;
   chatParticipantRequestStatusHandler?: AppChatParticipantRequestStatusHandler;
+  /** A requester's change of its request still waiting (app_chat_change_request). */
+  chatChangeRequestHandler?: AppChatParticipantRequestStatusHandler;
   chatReactHandler?: AppChatReactHandler;
   chatSendMessageHandler?: AppChatSendMessageHandler;
   chatSetTitleHandler?: AppChatSetTitleHandler;
@@ -119,6 +121,10 @@ export class ToolHandlers {
 
   setChatParticipantRequestStatusHandler(handler: AppChatParticipantRequestStatusHandler): void {
     this.chatParticipantRequestStatusHandler = handler;
+  }
+
+  setChatChangeRequestHandler(handler: AppChatParticipantRequestStatusHandler): void {
+    this.chatChangeRequestHandler = handler;
   }
 
   setChatReactHandler(handler: AppChatReactHandler): void {

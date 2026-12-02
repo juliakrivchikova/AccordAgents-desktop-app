@@ -36,8 +36,10 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  (app_chat_answer_approval, app_chat_stop_participant), and deliver now
  *  answers a waiting card No. 30: Antigravity over ACP (and Grok) is told
  *  that pictures come as images; only Antigravity in print mode gets them
- *  by attachment ID (messageDeliveryInstructions). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 30;
+ *  by attachment ID (messageDeliveryInstructions). 31: a request still
+ *  waiting is withdrawn or delivered now with app_chat_change_request, never
+ *  sent again. */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 31;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
