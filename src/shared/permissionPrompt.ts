@@ -63,6 +63,9 @@ function chatShellPermissionLine(options: ChatPermissionPromptLinesOptions): str
   if (agentMode === "full-access" && providerKind === "grok-cli") {
     return "Grok Always-approve: tool calls run without asking, as in Grok's own Always-approve mode. Shell deny rules hold only for a call Grok asks about, so none holds here: do not run what one names.";
   }
+  if (agentMode === "full-access" && providerKind === "gemini-cli") {
+    return "Antigravity Skip permissions (`--dangerously-skip-permissions`): tool calls, MCP tools included, run without asking, as agy runs with that flag in its terminal. Shell deny rules are not checked here: do not run what one names.";
+  }
   if (agentMode === "auto" && providerKind === "grok-cli") {
     return "Auto-review runs Grok under its own classifier: it approves safe tool calls without prompting and asks User about the rest, as in its terminal. Shell deny rules hold only for a call it asks about: do not run what one names.";
   }

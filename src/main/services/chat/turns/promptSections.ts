@@ -446,10 +446,10 @@ export function antigravityAccessLines(repoPath: string | undefined, agentMode: 
   const mode = chatAgentModeForKind("gemini-cli", agentMode);
   const permissions = effectiveChatAgentPermissionsForProvider("gemini-cli", mode, runPermissions);
   const lines: string[] = [];
-  if (repoPath && mode !== "auto" && permissions.workspaceWrite) {
+  if (repoPath && mode !== "auto" && mode !== "full-access" && permissions.workspaceWrite) {
     lines.push(`File modifications are limited to the selected repository workspace (${repoPath}). Do not create, modify, move, or delete files outside that workspace.`);
   }
-  if (!printMode) return lines;
+  if (!printMode || mode === "full-access") return lines;
   if (runPermissions.cliApprovals === true) {
     // agy's own mode decides; what it would ask about, print mode refuses.
     lines.push("Antigravity runs in its own permission mode and cannot ask User for approval: an edit or command the mode would ask about is refused, so say what you need instead of retrying it.");
@@ -466,7 +466,7 @@ export function antigravityReadOnly(agentMode: ChatAgentMode, runPermissions: Ch
   if (runPermissions.cliApprovals === true) return false;
   const mode = chatAgentModeForKind("gemini-cli", agentMode);
   const permissions = effectiveChatAgentPermissionsForProvider("gemini-cli", mode, runPermissions);
-  return mode !== "auto" && !permissions.workspaceWrite;
+  return mode !== "auto" && mode !== "full-access" && !permissions.workspaceWrite;
 }
 
 export function chatAssistantPermissionPolicy(

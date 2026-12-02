@@ -622,7 +622,14 @@ chats made before; Settings no longer shows them.
       changes."). Print mode cannot ask, so what a mode would ask about is
       refused (agy 1.5.14, 2026-11-21: Default refuses edits and commands,
       Accept-edits mode refuses commands); the menu says so under the list
-      ("Antigravity cannot ask for approval here, …").
+      ("Antigravity cannot ask for approval here, …"). After them Skip
+      permissions ("Auto-approve all tool permission requests without
+      prompting.", agy 1.5.22's `--help` words): agy's launch flag
+      `--dangerously-skip-permissions`, not in its Shift+Tab cycle, so the
+      member's `agy acp` starts anew with it (same session, `session/resume`)
+      in agy's Default mode; chosen without Codex's Full Access question,
+      since agy asks nothing for the flag (the User, 2026-12-02: agy's Auto
+      still asks before each MCP tool without an "Always allow" rule).
     A new main session starts in the mode its CLI starts in with the
     User's own config on the device that runs it (the User, 2026-11-22:
     "a new session must start in the mode, model and effort its CLI would

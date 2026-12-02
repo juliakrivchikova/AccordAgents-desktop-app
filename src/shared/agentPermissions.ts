@@ -69,14 +69,14 @@ export function normalizeChatAgentMode(value: unknown): ChatAgentMode {
   return value === "plan" || value === "auto" || value === "default" || value === "full-access" ? value : DEFAULT_CHAT_AGENT_MODE;
 }
 
-/** The mode a member really runs in on its CLI: Codex's Full Access (and
- *  Grok's Always-approve, the same never-asking mode) is theirs alone (no
- *  other CLI offers it without extra flags), so a member
- *  on another CLI asked for it (a Codex main session's mode handed to a
- *  member it makes) runs Auto, the broadest mode that CLI offers. */
+/** The mode a member really runs in on its CLI: Codex's Full Access, Grok's
+ *  Always-approve and Antigravity's `--dangerously-skip-permissions` (the
+ *  same never-asking mode) are theirs; a member on Claude Code asked for it
+ *  (a Codex main session's mode handed to a member it makes) runs Auto, the
+ *  broadest mode its menu offers. */
 export function chatAgentModeForKind(kind: ChatProviderKind | undefined, mode: ChatAgentMode | undefined): ChatAgentMode {
   const normalized = normalizeChatAgentMode(mode);
-  return normalized === "full-access" && kind !== "codex-cli" && kind !== "grok-cli" ? "auto" : normalized;
+  return normalized === "full-access" && kind !== "codex-cli" && kind !== "grok-cli" && kind !== "gemini-cli" ? "auto" : normalized;
 }
 
 /** A mode a member or a machine names (a tool's input, a member it adds or
@@ -342,7 +342,8 @@ export function clampChatAgentAccess(
   requested: { agentMode?: ChatAgentMode; permissions: ChatAgentPermissions },
   ceiling: { agentMode?: ChatAgentMode; permissions: ChatAgentPermissions }
 ): { agentMode: ChatAgentMode; permissions: ChatAgentPermissions } {
-  // Full Access is Codex's alone: on another CLI, Auto (never above it).
+  // Full Access (Grok's Always-approve, agy's Skip permissions) only under
+  // a Full Access ceiling; on Claude Code, Auto (never above it).
   const agentMode = chatAgentModeForKind(kind, clampChatAgentMode(requested.agentMode, ceiling.agentMode));
   const permissions = clampChatAgentPermissions(requested.permissions, ceiling.permissions);
   if (kind !== "gemini-cli") {

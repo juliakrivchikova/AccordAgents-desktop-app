@@ -103,7 +103,8 @@ function keepAntigravityMode(next: ChatParticipant, current: ChatParticipant): C
   if (current.kind !== "gemini-cli" || next.kind !== "gemini-cli") return next;
   const had = normalizeChatAgentPermissions(current.permissions);
   const wanted = normalizeChatAgentPermissions(next.permissions);
-  if (!had.cliApprovals || wanted.cliApprovals || (!wanted.workspaceWrite && chatAgentModeForKind("gemini-cli", next.agentMode) !== "auto")) return next;
+  const mode = chatAgentModeForKind("gemini-cli", next.agentMode);
+  if (!had.cliApprovals || wanted.cliApprovals || (!wanted.workspaceWrite && mode !== "auto" && mode !== "full-access")) return next;
   return { ...next, permissions: { ...permissionsOf(next), cliApprovals: true } as unknown as ChatParticipant["permissions"] };
 }
 

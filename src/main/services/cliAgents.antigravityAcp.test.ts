@@ -389,6 +389,14 @@ test("lazy call_mcp_tool for preauthorized accord_agents tools auto-approves, wh
   });
 });
 
+test("Skip permissions starts agy anew with --dangerously-skip-permissions, in its Default mode, and the app answers nothing", () => {
+  const skip = access("skip-permissions");
+  assert.deepEqual(antigravityLaunchArgs("/repo", "chat", skip), ["acp", "--dangerously-skip-permissions", "--add-dir", "/repo"]);
+  const session = antigravitySession("chat", skip);
+  assert.deepEqual([session.mode, session.skipsConfirmations, session.policy.ownMode, session.policy.rightsAnswer], ["default", true, true, false]);
+  assert.notEqual(antigravityLaunchKey("chat", skip), antigravityLaunchKey("chat", access("auto")), "the flag is read only at launch: a new process");
+});
+
 test("switching Antigravity own modes keeps one warm process and updates live via session/set_mode", async () => {
   const keys = [
     ...["default", "accept-edits", "auto", "plan"].map((id) => antigravityLaunchKey("chat", access(id))),

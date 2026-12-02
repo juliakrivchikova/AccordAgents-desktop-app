@@ -22,7 +22,12 @@ import type { ChatAgentMode, ChatAgentPermissions, ChatProviderKind } from "./ty
  *   Shift+Tab), on top of any of these, not one of them.
  * - Antigravity 1.5.14 (`agy --mode`, its Default being `agentMode: ""`;
  *   Shift+Tab cycles Default, Accept-edits mode, Auto mode, Plan mode): the
- *   descriptions of its `/config` → Agent Mode. The app runs `agy acp` (agy
+ *   descriptions of its `/config` → Agent Mode. Skip permissions is agy's
+ *   launch flag `--dangerously-skip-permissions`, not in its cycle, described
+ *   in its `--help` words (agy 1.5.22): the process starts anew with it. Its
+ *   Auto mode still asks before every MCP tool without an "Always allow"
+ *   rule, and over ACP agy offers no "Always allow" (docs/parity-requirements.md).
+ *   The app runs `agy acp` (agy
  *   1.5.21), whose prompts reach the User as approval cards; a member on a
  *   Gemini API key still runs `agy --print`, which cannot ask, so what a mode
  *   would ask about is refused there (docs/parity-requirements.md, known
@@ -105,7 +110,8 @@ const ANTIGRAVITY_ACCESS: ChatAccessModeSet = {
     { id: "default", label: "Default", detail: "Standard behavior.", agentMode: "default", workspaceWrite: false },
     { id: "accept-edits", label: "Accept-edits mode", detail: "Auto-approve file edits, prompt for commands.", agentMode: "default", workspaceWrite: true },
     { id: "auto", label: "Auto mode", detail: "Auto-approve edits and safe commands, prompt on irreversible actions.", agentMode: "auto" },
-    { id: "plan", label: "Plan mode", detail: "Research and plan without making changes.", agentMode: "plan" }
+    { id: "plan", label: "Plan mode", detail: "Research and plan without making changes.", agentMode: "plan" },
+    { id: "skip-permissions", label: "Skip permissions", detail: "Auto-approve all tool permission requests without prompting.", agentMode: "full-access" }
   ],
   note: "On a Gemini API key Antigravity cannot ask for approval here, so what a mode would prompt for is refused."
 };
@@ -140,6 +146,14 @@ export const FULL_ACCESS_CONFIRMATION = {
   confirm: { label: "Yes, continue anyway", detail: "Apply full access for this session" },
   cancel: { label: "Cancel", detail: "Go back without enabling full access" }
 } as const;
+
+/** Whether choosing this mode asks first, in place of the list: Codex's Full
+ *  Access, in Codex's words (FULL_ACCESS_CONFIRMATION), and Grok's
+ *  Always-approve with it. Antigravity's Skip permissions asks nothing: agy
+ *  takes `--dangerously-skip-permissions` without a question. */
+export function confirmsBeforeChoosing(kind: ChatProviderKind, option: Pick<ChatAccessOption, "agentMode">): boolean {
+  return option.agentMode === "full-access" && kind !== "gemini-cli";
+}
 
 /** Why a member cannot be given Codex's Full Access or Plan mode where it
  *  runs: a machine whose program is from before they existed (its last
@@ -192,9 +206,8 @@ export function cliModesSupportFromHello(hello: { cliModesSupported?: boolean } 
  *  Only) and Codex's Plan mode (dropped: it would run Default, editing).
  *  None when such a program runs the member as its controls say. Pass the
  *  member as it runs now (memberAsItRunsNow): one held to its main session's
- *  mode is judged by that. Another CLI never has Full Access (it stores and
- *  runs Auto, chatAgentModeForKind); one stored so anyway reads as Default
- *  there, which runs nothing wider. */
+ *  mode is judged by that. agy's Skip permissions is not checked here yet:
+ *  a program from before it runs it as Auto, which asks more, never less. */
 export function modeNeedingCliModes(member: { kind: ChatProviderKind; agentMode?: ChatAgentMode; permissions?: ChatAgentPermissions }): string | undefined {
   if (member.kind !== "codex-cli") return undefined;
   if (normalizeChatAgentMode(member.agentMode) === "full-access") {

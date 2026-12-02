@@ -167,7 +167,8 @@ export function buildGeminiInteractiveGoalInvocation(
  * the mode would ask about, print mode refuses, as `agy -p` does in a
  * terminal (agy 1.5.14, 2026-11-21). The classic controls keep the app's
  * own mapping: granted writes and Auto-review skip every confirmation, else
- * a read-only instruction.
+ * a read-only instruction. Skip permissions (`full-access`) is agy's
+ * `--dangerously-skip-permissions` in either, in agy's Default mode.
  */
 function geminiPermissionArgs(
   kind: ConversationKind,
@@ -179,6 +180,9 @@ function geminiPermissionArgs(
   const args: string[] = [];
   let modeSettings: Record<string, unknown> | undefined;
   const ownMode = kind === "chat" && permissions.cliApprovals === true;
+  // Print mode cannot answer interactive tool confirmations, so granted-write
+  // and Auto-review runs of the classic controls skip them entirely.
+  const skipsConfirmations = mode === "full-access" || (!ownMode && (mode === "auto" || permissions.workspaceWrite));
   if (ownMode) {
     const agyMode = geminiAgentMode(mode, permissions);
     if (agyMode) {
@@ -186,16 +190,12 @@ function geminiPermissionArgs(
     } else {
       modeSettings = { agentMode: "" };
     }
-  } else if (mode === "auto" || permissions.workspaceWrite) {
-    // Print mode cannot answer interactive tool confirmations, so granted-write
-    // and Auto-review runs must skip the confirmation prompts entirely.
-    args.push("--dangerously-skip-permissions");
   }
+  if (skipsConfirmations) args.push("--dangerously-skip-permissions");
   // No `--sandbox` in any mode, as agy's terminal runs by default (the User,
   // 2026-12-01). A read-only member: what agy's Default would ask about,
   // print mode refuses, and the rule is in its instructions and with every
   // chat message (ANTIGRAVITY_READ_ONLY_NOTE).
-  const skipsConfirmations = !ownMode && (mode === "auto" || permissions.workspaceWrite);
   const appTools = skipsConfirmations ? undefined : geminiAppToolSettings(options);
   const sessionSettings = geminiSessionSettings(participant, appTools);
   const settings = sessionSettings || modeSettings ? { ...(sessionSettings ?? {}), ...(modeSettings ?? {}) } : undefined;
@@ -206,8 +206,9 @@ function geminiPermissionArgs(
 }
 
 /** agy's `--mode` for a member's mode and file-edit right; none for its
- *  Default. */
+ *  Default, which Skip permissions runs in (its flag approves everything). */
 export function geminiAgentMode(mode: ChatAgentMode, permissions: Pick<ChatAgentPermissions, "workspaceWrite">): "accept-edits" | "auto" | "plan" | undefined {
+  if (mode === "full-access") return undefined;
   if (mode === "auto") return "auto";
   if (mode === "plan") return "plan";
   return permissions.workspaceWrite ? "accept-edits" : undefined;
@@ -562,7 +563,7 @@ export function geminiPrompt(
 }
 
 function agentModeForRun(kind: ConversationKind, options: GeminiExecOptions): ChatAgentMode {
-  // Codex's Full Access is not an agy mode: Auto, the broadest agy offers.
+  // Full Access is agy's Skip permissions (--dangerously-skip-permissions).
   return kind === "chat" ? chatAgentModeForKind("gemini-cli", options.agentMode) : "plan";
 }
 

@@ -13,6 +13,7 @@ import {
   chatAccessMenuOptions,
   chatAccessModeSet,
   codexModesUnavailableReason,
+  confirmsBeforeChoosing,
   FULL_ACCESS_CONFIRMATION,
   startChatAccessOption,
   type ChatAccessOption
@@ -201,7 +202,7 @@ function SubagentDefaultRow(props: {
             }
             const option = chatAccessMenuOptions(kind, access).find((item) => item.id === value);
             if (!option || option.id === savedAccess?.id) return;
-            if (option.agentMode === "full-access") props.onConfirmFullAccess(option);
+            if (confirmsBeforeChoosing(kind, option)) props.onConfirmFullAccess(option);
             else void props.setSubagentDefault({ kind, access: option.id });
           }}
         />
