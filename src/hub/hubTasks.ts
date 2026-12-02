@@ -354,10 +354,12 @@ export class HubTasks {
   followChats(ops: { onApplied: (listener: (applied: HubOpApplied) => void) => void }): void {
     ops.onApplied(({ entry, conversation, before, previous }) => {
       const effect = entry.effect as { kind: string; metadata?: Record<string, unknown>; message?: ChatMessage };
-      // A request whose member's turn on a task was stopped or failed: the
-      // member cannot move its task, so the server does (turnsEnded).
+      // A member's turn (a request's, or one of its own) was stopped or
+      // failed: it cannot move its task, so the server does (turnsEnded).
       if (effect.kind === "message.update" && conversation && effect.message) {
-        const ends = taskTurnEnds(previous, effect.message);
+        // An archived chat's tasks go back to the backlog (chatChanged).
+        if (conversation.metadata?.archived === true) return;
+        const ends = taskTurnEnds(previous, effect.message, conversation.messages);
         if (ends.length) {
           void this.serialize(() => this.turnsEnded(conversation.id, ends))
             .catch((error) => this.log("hub.tasks.turn-ended-error", { message: error instanceof Error ? error.message : String(error) }));
@@ -417,40 +419,47 @@ export class HubTasks {
 
   /** Tasks whose assignee's turn on them was stopped or failed (the User,
    *  2026-12-02: "stopped, error, limit" are not In progress, and the
-   *  assignee, which moves its own task, cannot then): one still in its
-   *  board's Working column with that assignee, in that chat, goes to the
+   *  assignee, which moves its own task, cannot then): the task its request
+   *  was given with, or for a turn given without one every task of that
+   *  assignee in that chat, still in its board's Working column, goes to the
    *  Paused column after a Stop and to the first Blocked one after a
    *  failure, a usage limit, the turn's time limit or a quit, with why on
    *  its card (columnNote) and in its history. A board with no column of
    *  that kind keeps it where it is, its card saying why. Tasks in any other
    *  column (the project's own, Other) are never moved. Done here, as the
-   *  server takes the request's change, for members on the computer and on
+   *  server takes the chat's change, for members on the computer and on
    *  machines alike. */
   async turnsEnded(conversationId: string, ends: readonly TaskTurnEnd[]): Promise<number> {
     await this.init();
     let moved = 0;
     for (const end of ends) {
-      const found = await this.row(end.taskId);
-      if (!found || found.conversationId !== conversationId || found.assigneeId !== end.participantId) continue;
-      const board = await this.board(found.project);
-      const work = workColumn(board);
-      if (!work || found.columnId !== work.id) continue;
-      const moveTo = appMoveColumn(board, end.to);
-      const target = moveTo ?? work;
-      const at = this.now().toISOString();
-      const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text: moveTo
-        ? `${end.note}: moved to ${moveTo.name}` : `${end.note}: stays in ${work.name} (the board has no ${end.to === "paused" ? "Paused" : "Blocked"} column)` }]);
-      const moveSql = moveTo ? `column_id = ${quote(moveTo.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(TASK_APP_ACTOR)},` : "";
-      await this.run(`${TASK_BUMP_SQL} update hub_tasks set ${moveSql}
-        column_note = ${quote(end.note)}, history_json = ${quote(JSON.stringify(history))}, version = version + 1,
-        updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)}, change_seq = ${TASK_SEQ_SQL}
-        where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
-      const after = await this.row(found.id);
-      if (!after || after.version !== Number(found.version) + 1 || after.columnId !== target.id) continue;
-      if (moveTo) moved += 1;
-      this.log("hub.tasks.turn-ended", { taskId: found.id, conversationId, to: target.id, note: end.note });
+      const rows = end.taskId ? [await this.row(end.taskId)] : await this.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM}
+        where t.conversation_id = ${quote(conversationId)} and t.assignee_id = ${quote(end.participantId)};`);
+      for (const found of rows) if (found && await this.turnEndedOn(found, conversationId, end)) moved += 1;
     }
     return moved;
+  }
+
+  /** One task of an ended turn: whether it moved. */
+  private async turnEndedOn(found: TaskRow, conversationId: string, end: TaskTurnEnd): Promise<boolean> {
+    if (found.conversationId !== conversationId || found.assigneeId !== end.participantId) return false;
+    const board = await this.board(found.project);
+    const work = workColumn(board);
+    if (!work || found.columnId !== work.id) return false;
+    const moveTo = appMoveColumn(board, end.to);
+    const target = moveTo ?? work;
+    const at = this.now().toISOString();
+    const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text: moveTo
+      ? `${end.note}: moved to ${moveTo.name}` : `${end.note}: stays in ${work.name} (the board has no ${end.to === "paused" ? "Paused" : "Blocked"} column)` }]);
+    const moveSql = moveTo ? `column_id = ${quote(moveTo.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(TASK_APP_ACTOR)},` : "";
+    await this.run(`${TASK_BUMP_SQL} update hub_tasks set ${moveSql}
+      column_note = ${quote(end.note)}, history_json = ${quote(JSON.stringify(history))}, version = version + 1,
+      updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)}, change_seq = ${TASK_SEQ_SQL}
+      where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
+    const after = await this.row(found.id);
+    if (!after || after.version !== Number(found.version) + 1 || after.columnId !== target.id) return false;
+    this.log("hub.tasks.turn-ended", { taskId: found.id, conversationId, to: target.id, note: end.note });
+    return Boolean(moveTo);
   }
 
   /** The task worked in another chat of its project: the User only (Start on

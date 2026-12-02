@@ -64,8 +64,12 @@ machines and members reach them through it; nothing keeps a copy.
   (tasks wait), Working (its assignee works on it right now; the default In
   progress), Paused (put aside; On hold), Blocked, Done, and Other for any
   column the project gives its own meaning (In review, Waiting to deploy, a
-  custom "Auto review"). A board has at most one Backlog, Working and Paused
-  column; Blocked and Done may repeat; it keeps a column that is not Done.
+  custom "Auto review"). A board has one Backlog and one Working column, at
+  most one Paused, and at least one Done; Blocked and Done may repeat
+  (`missingColumnKind`: Board settings will not remove or re-kind the last
+  one of these, and `app_tasks_board` refuses it in the same words, since
+  removing the only Done column would put its tasks back among the open
+  ones; @main, 2026-12-02).
   A board stored before kinds were the contract ("open" for every column
   where work went on) reads as Working for In progress, Paused for On hold
   (by id, else by name), Other for every other one (`migratedColumns`, on
@@ -98,15 +102,21 @@ machines and members reach them through it; nothing keeps a copy.
   tasks, Done when nothing is left. Its task note (`delegatedTaskNote`), the
   members' instructions and `app_tasks_update` say so, for every CLI, here
   and on machines alike.
-- **The app moves a task only when its assignee cannot**: a request with a
-  task whose item goes from running to interrupted or failed
-  (`taskTurnEnds`) moves the task, if it still stands in the Working column
-  with that assignee, to the Paused column after a Stop ("Stopped by you", "Stopped by the main
+- **The app moves a task only when its assignee cannot**: a turn of the
+  assignee in the task's chat that ends stopped or failed (`taskTurnEnds`):
+  a request's item that goes from running to interrupted or failed (the
+  task it was given with; a request given without one, once its turn ran,
+  every task of its member there), or the member's own reply that ends in
+  an error and answers no request (the User's message to it, its
+  follow-up; quits and restarts say "Interrupted"). A member with another
+  turn still running in the chat works on: nothing moves. It moves the
+  task, if it still stands in the Working column with that assignee, to the
+  Paused column after a Stop ("Stopped by you", "Stopped by the main
   session"), else to the first blocked column ("Usage limit until …" in the
   CLI's words, "Timed out" for the turn's time limit, "Interrupted" for a
   quit, a crash or a restart, "Did not start", "CLI error"). A board with
   no column of that kind keeps the task where it is, the reason on its card
-  and in its history. Tasks in any other column are never moved. The server does it as it takes the request
+  and in its history. Tasks in any other column are never moved. The server does it as it takes the
   message's change (`HubTasks.turnsEnded`), so members on the computer and on
   machines are moved alike, with a history line by AccordAgents and the
   reason on the card (`columnNote`, cleared by the next move; members read it

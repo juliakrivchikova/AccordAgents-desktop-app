@@ -47,12 +47,30 @@ export const TASK_CHANGES_PAGE = 200;
  *  where an assignee works on its task right now (In progress), Paused where
  *  it put it aside (On hold); Blocked where it waits for someone; Done;
  *  Other for any column the project gives its own meaning (In review,
- *  Waiting to deploy, "Auto review"). A board has at most one Backlog, one
- *  Working and one Paused column. */
+ *  Waiting to deploy, "Auto review"). A board has one Backlog, one Working
+ *  and at least one Done column, and at most one Paused column. */
 export type TaskColumnKind = "backlog" | "working" | "paused" | "blocked" | "done" | "other";
 export const TASK_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "working", "paused", "blocked", "done", "other"];
 /** Kinds a board has at most one column of. */
 export const TASK_SINGLE_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "working", "paused"];
+/** Kinds a board always keeps a column of (@main, 2026-12-02): without its
+ *  Done column, removing it would put its tasks back among the open ones. */
+export const TASK_REQUIRED_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "working", "done"];
+/** Each kind's name, as Board settings shows it. */
+export const TASK_COLUMN_KIND_NAMES: Record<TaskColumnKind, string> = {
+  backlog: "Backlog", working: "Working", paused: "Paused", blocked: "Blocked", done: "Done", other: "Other"
+};
+const REQUIRED_KIND_PLACE: Partial<Record<TaskColumnKind, string>> = {
+  backlog: "new tasks wait there", working: "tasks being worked on are there", done: "finished tasks are there"
+};
+
+/** Why columns of these kinds are not a board: one of the kinds it always
+ *  keeps is missing (the same words in Board settings and to agents). */
+export function missingColumnKind(kinds: Iterable<unknown>): string | undefined {
+  const have = new Set(kinds);
+  const missing = TASK_REQUIRED_COLUMN_KINDS.find((kind) => !have.has(kind));
+  return missing ? `A board keeps a ${TASK_COLUMN_KIND_NAMES[missing]} column (${REQUIRED_KIND_PLACE[missing]}): keep one, or give another column that kind.` : undefined;
+}
 
 /** A column's kind as stored before kinds were the contract ("open" for
  *  every column where work went on): the default In progress is Working,

@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  TASK_COLUMN_KINDS, taskProjectName, type TaskBoard, type TaskBoardChange, type TaskColumnKind
+  TASK_COLUMN_KINDS, TASK_COLUMN_KIND_NAMES, missingColumnKind, taskProjectName, type TaskBoard, type TaskBoardChange, type TaskColumnKind
 } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
@@ -13,12 +13,14 @@ import { Entries } from "./board-settings-entries";
 import { BoardFieldsTab } from "./board-settings-fields";
 import { BoardTypesTab, removedTypes, sentReplacements, unplacedTypes, type TypeUse } from "./board-settings-types";
 
-const KIND_LABELS: Record<TaskColumnKind, string> = {
-  backlog: "Backlog", working: "Working", paused: "Paused", blocked: "Blocked", done: "Done", other: "Other"
-};
-
 type Draft = Required<TaskBoardChange>;
 type Column = Draft["columns"][number];
+
+/** Why a change of the columns is refused here: it takes away the board's
+ *  last column of a kind it keeps (its only Done column, say). */
+function lostKind(before: readonly Column[], after: readonly Column[]): string | undefined {
+  return missingColumnKind(before.map((column) => column.kind)) ? undefined : missingColumnKind(after.map((column) => column.kind));
+}
 
 function draftOf(board: TaskBoard): Draft {
   return {
@@ -111,17 +113,24 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
             <TabsTrigger value="fields">Fields</TabsTrigger>
           </TabsList>
           <TabsContent value="columns">
-            <Entries<Column> items={draft.columns} onChange={set("columns")} addLabel="Add column" testId="tasks-settings-columns"
+            <Entries<Column> items={draft.columns} testId="tasks-settings-columns" addLabel="Add column"
+              onChange={(columns) => {
+                // The board's last Backlog, Working or Done column stays (its only Done one, say).
+                const lost = lostKind(draft.columns, columns);
+                if (lost) return setError(lost);
+                if (error?.startsWith("A board keeps a ")) setError(undefined);
+                set("columns")(columns);
+              }}
               make={() => ({ name: "", kind: "other" })}
               row={(column, change) => (
                 <>
                   <Input aria-label="Column name" value={column.name} onChange={(event) => change({ ...column, name: event.target.value })} />
                   <AppSelect size="sm" value={column.kind} ariaLabel="Kind" placeholder="Kind"
-                    options={TASK_COLUMN_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
+                    options={TASK_COLUMN_KINDS.map((kind) => ({ value: kind, label: TASK_COLUMN_KIND_NAMES[kind] }))}
                     onValueChange={(kind) => change({ ...column, kind: kind as TaskColumnKind })} />
                 </>
               )} />
-            <p className="task-muted">A kind says what a column means to agents and the app: tasks wait in Backlog, an agent works on one in Working and puts it aside in Paused; the app moves a task out of Working when its agent cannot (to Paused, Blocked or Backlog); Other columns mean what the project's own rules say. One Backlog, Working and Paused column at most.</p>
+            <p className="task-muted">A kind says what a column means to agents and the app: tasks wait in Backlog, an agent works on one in Working and puts it aside in Paused; the app moves a task out of Working when its agent cannot (to Paused, Blocked or Backlog); Other columns mean what the project's own rules say. One Backlog and one Working column, at most one Paused, and at least one Done.</p>
           </TabsContent>
           <TabsContent value="types">
             <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}
