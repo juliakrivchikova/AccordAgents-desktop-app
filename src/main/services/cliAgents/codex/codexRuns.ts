@@ -228,8 +228,10 @@ export class CodexRuns {
     const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
     try {
       await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
+      // One being retired still serves a joined reply: the next starts after it.
+      await this.cli.warmAgents.entries.get(key)?.retiring;
       entry = this.cli.warmAgents.entries.get(key);
-      if (!entry || entry.closed || entry.process.exitCode !== null) {
+      if (!entry || entry.closed || entry.retiring || entry.process.exitCode !== null) {
         if (entry) {
           this.cli.warmAgents.entries.delete(key);
           await this.cli.warmAgentClose.closeWarmAgent(entry, "stale");

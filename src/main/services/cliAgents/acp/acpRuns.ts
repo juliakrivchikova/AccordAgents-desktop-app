@@ -182,8 +182,10 @@ export class AcpRuns {
     const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
     try {
       await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
+      // One being retired still serves a joined reply: the next starts after it.
+      await this.cli.warmAgents.entries.get(key)?.retiring;
       const existing = this.cli.warmAgents.entries.get(key);
-      if (existing && !existing.closed && !existing.unusable && existing.process.exitCode === null) return existing;
+      if (existing && !existing.closed && !existing.unusable && !existing.retiring && existing.process.exitCode === null) return existing;
       if (existing) {
         this.cli.warmAgents.entries.delete(key);
         await this.cli.warmAgentClose.closeWarmAgent(existing, existing.unusable ? "unusable" : "stale");

@@ -102,6 +102,12 @@ interface AcpTurn extends AcpTurnTokens {
   steered?: boolean;
   /** The id of its `session/prompt`. */
   promptRequestId?: number;
+  /** A joined message's prompt, sent again when the CLI did not run it:
+   *  refused after it counted as taken (`resendOnHandover`: sent as the turn
+   *  it was to join ends), or cancelled with that turn (`resent`: once). */
+  blocks?: Array<Record<string, unknown>>;
+  resendOnHandover?: boolean;
+  resent?: boolean;
 }
 
 /** What a turn reports to, and how long it may take. */
@@ -203,7 +209,13 @@ export abstract class AcpAgentProcess {
       compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId),
       setTurnOptions: (options) => this.setTurnOptions(options),
       ...(this.takesMessagesMidTurn
-        ? { steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken) => this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken) }
+        ? {
+            steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken) => this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken),
+            servesJoinedReply: () => {
+              const turn = this.turn;
+              return Boolean(turn && !turn.ended && (turn.steered || (turn.handover && !turn.handover.ended)));
+            }
+          }
         : {})
     };
     return this.entry;
@@ -701,19 +713,29 @@ export abstract class AcpAgentProcess {
       onTaken: input.onTaken,
       timeoutMs: input.timeoutMs,
       ended: false,
-      resolve: (stopReason) => finish(() => {
-        // Stop. A "No" to one of its prompts may end the CLI's turn too
-        // (`cancelled`), as in its terminal: that turn ends as it is. A
-        // message typed into a turn that was stopped meanwhile ends with it.
-        if (turn.cancelled || (turn.steered && stopReason === "cancelled")) {
-          rejectDone(new Error(turn.compaction ? `${this.names.display} compaction was cancelled` : `${this.names.cli} turn was cancelled`));
+      resolve: (stopReason) => {
+        // A joined message cancelled with the turn it was to join (a Stop of
+        // that turn reached it before the CLI ran it): sent once more, as
+        // the turn it now is.
+        if (turn.steered && stopReason === "cancelled" && !turn.cancelled && !turn.resent && turn.blocks && this.turn === turn) {
+          turn.resent = true;
+          void this.launch.debugLogs?.write(`${this.names.log}.steer-resent`, { sessionId, why: "cancelled-with-turn" });
+          this.sendPrompt(turn, turn.blocks);
           return;
         }
-        if (stopReason === "max_tokens" || stopReason === "max_turn_requests" || stopReason === "refusal") {
-          turn.warnings.push(`${this.names.display} ended the turn early (${stopReason.replace(/_/g, " ")}).`);
-        }
-        resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: Boolean(turn.handover) });
-      }),
+        finish(() => {
+          // Stop. A "No" to one of its prompts may end the CLI's turn too
+          // (`cancelled`), as in its terminal: that turn ends as it is.
+          if (turn.cancelled || (turn.steered && stopReason === "cancelled")) {
+            rejectDone(new Error(turn.compaction ? `${this.names.display} compaction was cancelled` : `${this.names.cli} turn was cancelled`));
+            return;
+          }
+          if (stopReason === "max_tokens" || stopReason === "max_turn_requests" || stopReason === "refusal") {
+            turn.warnings.push(`${this.names.display} ended the turn early (${stopReason.replace(/_/g, " ")}).`);
+          }
+          resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: Boolean(turn.handover) });
+        });
+      },
       reject: (error) => finish(() => rejectDone(error)),
       activate: () => {
         if (turn.ended) return;
@@ -730,7 +752,14 @@ export abstract class AcpAgentProcess {
       input.signal?.removeEventListener("abort", onAbort);
       for (const controller of turn.asks.values()) controller.abort(new Error(`${this.names.display} turn ended before the approval was answered.`));
       turn.asks.clear();
-      if (this.turn === turn) this.handOver(turn);
+      if (this.turn === turn) {
+        this.turn = undefined;
+        // Ended here, not by the CLI's answer to its prompt (a timeout, a
+        // cancel it did not answer, its exit): a message waiting to join it
+        // never did, and fails rather than reading what is left of this one.
+        const waiting = turn.handover;
+        if (waiting && !waiting.ended) waiting.reject(new Error(`The ${this.names.display} turn ended before the message could join it.`));
+      }
       const context = this.contextUsage(turn.compaction ? turn.compactedTokens : turn.usedTokens);
       turn.context = context;
       if (context) this.lastContext = context;
@@ -746,6 +775,12 @@ export abstract class AcpAgentProcess {
     const next = turn.handover && !turn.handover.ended ? turn.handover : undefined;
     this.turn = next;
     next?.activate();
+    // Refused after it counted as taken: it is the next turn now.
+    if (next?.resendOnHandover && next.blocks) {
+      next.resendOnHandover = false;
+      void this.launch.debugLogs?.write(`${this.names.log}.steer-resent`, { sessionId: next.sessionId, why: "refused-late" });
+      this.sendPrompt(next, next.blocks);
+    }
   }
 
   /**
@@ -773,18 +808,28 @@ export abstract class AcpAgentProcess {
   ): Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined> {
     const running = this.turn;
     const sessionId = this.sessionId;
-    if (!running || running.ended || running.compaction || running.cancelled || running.handover || !sessionId || running.sessionId !== sessionId ||
+    if (!running || running.ended || running.compaction || running.cancelled || !sessionId || running.sessionId !== sessionId ||
       this.closed || signal?.aborted) return undefined;
-    if (running.asks.size > 0) return "after-turn";
+    // Waiting on a card (agy refuses a message then), or another message is
+    // still on its way into this turn: this one runs right after the turn,
+    // nothing is cut for it.
+    if (running.asks.size > 0 || (running.handover && !running.handover.ended)) return "after-turn";
     const startedAt = Date.now();
     const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
-    let decide!: (outcome: "taken" | "after-turn" | undefined) => void;
-    const decided = new Promise<"taken" | "after-turn" | undefined>((resolve) => { decide = resolve; });
+    let decidedAs: "taken" | "after-turn" | undefined | null = null;
+    let settleDecision!: (outcome: "taken" | "after-turn" | undefined) => void;
+    const decided = new Promise<"taken" | "after-turn" | undefined>((resolve) => { settleDecision = resolve; });
+    const decide = (outcome: "taken" | "after-turn" | undefined): void => {
+      if (decidedAs !== null) return;
+      decidedAs = outcome;
+      settleDecision(outcome);
+    };
     let next!: AcpTurn;
     const done = new Promise<AcpPromptDone>((resolve, reject) => {
       next = this.openTurn(sessionId, { signal, onOutput, onRequest, timeoutMs, compaction: false }, resolve, reject);
     });
     next.steered = true;
+    next.blocks = acpPromptBlocks(prompt, images);
     const activate = next.activate;
     // Taken: the running prompt came back for it.
     next.activate = () => {
@@ -792,25 +837,31 @@ export abstract class AcpAgentProcess {
       decide("taken");
     };
     running.handover = next;
-    this.sendPrompt(next, acpPromptBlocks(prompt, images), (error) => {
-      // Refused before it took over: the running turn goes on without it.
+    this.sendPrompt(next, next.blocks, (error) => {
       if (this.turn !== running || running.handover !== next) return false;
+      void this.launch.debugLogs?.write(`${this.names.log}.steer-refused`, { sessionId, error: errorText(error), late: decidedAs === "taken" });
+      // Refused after it counted as taken (the requester was told so): it
+      // runs as the next turn, sent again as the running one ends.
+      if (decidedAs === "taken") {
+        next.resendOnHandover = true;
+        return true;
+      }
+      // Refused at once: the running turn goes on without it.
       running.handover = undefined;
       next.reject(error);
-      void this.launch.debugLogs?.write(`${this.names.log}.steer-refused`, { sessionId, error: errorText(error) });
       decide(this.refusedWhileAsking(error) ? "after-turn" : undefined);
       return true;
     });
+    // It failed before the CLI took it (the turn it was to join ended here
+    // first): its reply says so (a refusal decided first stands).
+    void done.catch(() => decide("taken"));
     // A CLI that holds the message instead (until its step or turn ends) has
     // it all the same: it counts as taken once it was not refused at once.
     const wait = setTimeout(() => decide("taken"), ACP_STEER_REFUSAL_WAIT_MS);
     wait.unref();
     const outcome = await decided;
     clearTimeout(wait);
-    if (outcome !== "taken") {
-      done.catch(() => undefined);
-      return outcome;
-    }
+    if (outcome !== "taken") return outcome;
     void this.launch.debugLogs?.write(`${this.names.log}.steered`, { sessionId });
     reportSessionId(onSessionId, sessionId);
     onTaken?.();

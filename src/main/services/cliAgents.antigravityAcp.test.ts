@@ -126,12 +126,33 @@ process.stdin.on("data", (chunk) => {
       // agy 1.5.22 with a prompt running: one waiting on an answer refuses
       // the new message; otherwise the running prompt comes back at once and
       // the work goes on as the new one's.
+      // A running prompt agy holds new messages behind (its own queue): they
+      // run once it ends; LATEREFUSE refuses one after a while instead.
+      if (pending && pending.holdJoin) {
+        const held = { id: message.id, sid, text };
+        if (pending.lateRefuse) {
+          setTimeout(() => send({ id: held.id, error: { code: -32603, message: "Can't add this prompt to session " + sid + ": the running prompt is waiting for a permission or question answer" } }), 5300);
+        } else pending.queued.push(held);
+        continue;
+      }
       if (pending && (pending.ask || pending.held)) {
         send({ id: message.id, error: { code: -32603, message: "Can't add this prompt to session " + sid + ": the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again" } });
         continue;
       }
       if (pending) { batch = []; send({ id: pending.id, result: { stopReason: "end_turn" } }); }
       pending = { id: message.id, sid };
+      if (text.includes("HOLDJOIN")) {
+        const running = pending;
+        running.holdJoin = true; running.queued = []; running.lateRefuse = text.includes("LATEREFUSE");
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "holding" } });
+        const ms = Number((text.match(/HOLDJOIN(\d+)/) || [])[1] || 700);
+        running.timer = setTimeout(() => {
+          if (pending !== running) return;
+          send({ id: running.id, result: { stopReason: "end_turn" } }); pending = null;
+          for (const held of running.queued) { update(held.sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Joined" } }); send({ id: held.id, result: { stopReason: "end_turn" } }); }
+        }, ms);
+        continue;
+      }
       if (text.includes("LATER")) {
         const later = pending;
         setTimeout(() => { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Late" } }); send({ id: later.id, result: { stopReason: "end_turn" } }); if (pending === later) pending = null; }, 600);
@@ -172,7 +193,13 @@ process.stdin.on("data", (chunk) => {
       update(pending.sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: allowed ? "Done." : "It was denied." } });
       send({ id: pending.id, result: { stopReason: "end_turn" } }); pending = null;
     }
-    else if (message.method === "session/cancel" && pending) { send({ id: pending.id, result: { stopReason: "cancelled" } }); pending = null; }
+    else if (message.method === "session/cancel" && pending) {
+      if (pending.timer) clearTimeout(pending.timer);
+      send({ id: pending.id, result: { stopReason: "cancelled" } });
+      // What it held behind the cancelled prompt is cancelled with it.
+      for (const held of pending.queued || []) send({ id: held.id, result: { stopReason: "cancelled" } });
+      pending = null;
+    }
   }
   flush();
 });
@@ -604,5 +631,58 @@ test("a reply that finds the app's tools missing retires agy only after the mess
     assert.deepEqual([after.ok, after.content], [true, "Late"]);
     for (let tries = 0; tries < 50 && cliParts(runner).warmAgents.entries.size > 0; tries += 1) await pause(20);
     assert.equal(cliParts(runner).warmAgents.entries.size, 0, "retired once that message ended");
+  });
+});
+
+test("a second message while the first is still on its way into agy's turn waits for that turn instead of cutting it", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const first = run(entry, "HOLDJOIN700");
+    await pause(150);
+    const joining = steer(entry, "First correction");
+    await pause(50);
+    assert.equal(await steer(entry, "Second correction"), "after-turn", "nothing is cut for it");
+    assert.equal((await first).turnContinues, true);
+    assert.equal((await joinedReply(joining)).content, "Joined");
+    assert.equal((await log()).some((message) => message.method === "session/cancel"), false);
+  });
+});
+
+test("a message agy refuses after it counted as taken is sent again as the turn it was to join ends", { timeout: 20_000 }, async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const first = run(entry, "HOLDJOIN6000 LATEREFUSE");
+    await pause(150);
+    const joined = joinedReply(steer(entry, "Late correction"));
+    assert.equal((await first).turnContinues, true);
+    assert.equal((await joined).content, "Hello");
+    const prompts = (await log()).filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text);
+    assert.deepEqual(prompts, ["HOLDJOIN6000 LATEREFUSE", "Late correction", "Late correction"]);
+  });
+});
+
+test("Stop of agy's turn while a message waits to join it: the message is sent again and answered, not lost", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const controller = new AbortController();
+    const first = run(entry, "HOLDJOIN5000", undefined, undefined, controller.signal);
+    await pause(150);
+    const joining = steer(entry, "Correction");
+    await pause(50);
+    controller.abort();
+    await assert.rejects(first, /agy turn was cancelled/);
+    assert.equal((await joinedReply(joining)).content, "Hello");
+    assert.equal((await log()).filter((message) => message.method === "session/prompt" && message.params.prompt[0].text === "Correction").length, 2);
+  });
+});
+
+test("a turn that ends here before agy answered it (its time ran out) never hands what is left of it to the message waiting to join", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const first = entry.run("HOLDJOIN5000", undefined, undefined, undefined, 400, undefined, undefined, undefined, undefined);
+    await pause(150);
+    const joining = steer(entry, "Correction");
+    await assert.rejects(first, /timed out/);
+    await assert.rejects(joinedReply(joining), /ended before the message could join it/);
   });
 });

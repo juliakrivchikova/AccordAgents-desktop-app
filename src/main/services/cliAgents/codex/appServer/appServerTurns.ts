@@ -170,7 +170,8 @@ export class AppServerTurns {
       closed: false,
       compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId),
       run: (...args) => this.run(...args),
-      steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images) => this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images)
+      steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images) => this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images),
+      servesJoinedReply: () => this.pendingTurn?.steered === true
     };
   }
 
@@ -236,6 +237,7 @@ export class AppServerTurns {
     reportSessionId(onSessionId, running.threadId);
     const reply = new Promise<ParticipantRunResult>((resolve, reject) => {
       this.pendingTurn = {
+        steered: true,
         startedAt,
         threadId: running.threadId,
         cwd: running.cwd,

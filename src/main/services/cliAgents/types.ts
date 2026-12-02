@@ -305,6 +305,12 @@ export interface WarmAgentEntry {
    *  becomes idle after work it did on its own. */
   idleTimeoutMs?: number;
   compact?: (instructions?: string, signal?: AbortSignal, onSessionId?: CliAgentSessionIdCallback) => Promise<CliAgentCompactResult>;
+  /** Codex and Antigravity over ACP: the process works on a message that
+   *  was taken into a turn (steer), or one waits to join the running turn. */
+  servesJoinedReply?: () => boolean;
+  /** Settles once a process retired while it served a joined reply is closed
+   *  (WarmAgents.retireWarmAgent): a new run waits for it, then starts anew. */
+  retiring?: Promise<void>;
   /** Codex and Antigravity over ACP: a message typed into the running turn,
    *  as Codex's own steer (`turn/steer`, Enter mid-turn in its CLI) or agy's
    *  send-now (a second `session/prompt`, AcpAgentProcess.steer). The running reply ends there
