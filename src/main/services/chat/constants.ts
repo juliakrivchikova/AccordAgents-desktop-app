@@ -16,9 +16,6 @@ export const CHAT_ADMINISTRATOR_ROLE_ID = "administrator";
 export const GENERIC_PARTICIPANT_ROLE_ID = "generic-participant";
 
 export const PARTICIPANT_REQUEST_STOPPED_BY_USER = "Stopped by User.";
-/** A request whose member the chat's main session stopped
- *  (app_chat_stop_participant): its task goes On hold saying who. */
-export const PARTICIPANT_REQUEST_STOPPED_BY_MAIN = "Stopped by the main session.";
 /** A turn, wait or request the archiving of the chat stopped (the User,
  *  2026-11-28: nothing blocks archiving; it stops the chat's work as Stop all
  *  does, and what it interrupted says why). */

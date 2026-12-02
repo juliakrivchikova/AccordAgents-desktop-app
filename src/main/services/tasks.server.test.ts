@@ -13,6 +13,7 @@ import type { ChatMessage, ChatParticipant, ChatParticipantRequestItem, Conversa
 import { HubOps } from "../../hub/hubOps";
 import { HubServer } from "../../hub/hubServer";
 import { HubTasks } from "../../hub/hubTasks";
+import { changedBoard } from "../../hub/taskRows";
 import { taskTurnEnds } from "../../hub/taskTurnEnds";
 import { APP_TASKS_BOARD_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
 import { ChatService } from "./chat";
@@ -425,6 +426,10 @@ test("column kinds: a board stored with \"open\" columns reads In progress as Wo
   assert.equal(noDone.message, "A board keeps a Done column (finished tasks are there): keep one, or give another column that kind.");
   const rekinded = refused(await tool("desktop", CHAT_C, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 1, change: { columns: legacy.columns.map((column) => column.kind === "working" ? { ...column, kind: "other" } : column) } }), "invalid_request");
   assert.match(rekinded.message, /^A board keeps a Working column \(tasks being worked on are there\)/);
+  // A board stored without one of them (before this rule) is taken as it is.
+  const stored = { ...legacy, columns: legacy.columns.filter((column) => column.kind !== "done") };
+  const kept = changedBoard(stored, { columns: [...stored.columns, { name: "Shipped", kind: "other" }] });
+  assert.ok(!("error" in kept), "error" in kept ? kept.error : "");
   // The member works in Doing; its Stop finds no Paused column on this board.
   const taskId = ok<{ id: string }>(await tool("desktop", CHAT_C, taylor, APP_TASKS_CREATE_TOOL, { title: "Parked review", type: "Bug", column: "Doing", assignee: "self" })).id;
   const conversation = await chatParts(desktopChat).store.requireChat(CHAT_C);
@@ -443,6 +448,15 @@ test("column kinds: a board stored with \"open\" columns reads In progress as Wo
   const stayed = await until(() => desktopLink.tasks({ action: "read", taskId }).then((result) => ok<TaskRecord>(result)), (task) => task.columnNote === "Stopped by you");
   assert.equal(stayed.column, "in-progress", "no Paused column: it stays");
   assert.equal(stayed.history.at(-1)?.text, "Stopped by you: stays in Doing (the board has no Paused column)");
+  // Its member works on it again: a turn begun after the note clears it; one
+  // from before the Stop, its state sent late, does not.
+  const noteAt = Date.parse(stayed.history.at(-1)!.at);
+  const synced = async (since: number) => {
+    ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId, live: { state: "running", since: new Date(since).toISOString() } }] }));
+    return ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId })).columnNote;
+  };
+  assert.equal(await synced(noteAt - 60_000), "Stopped by you", "a turn from before the Stop");
+  assert.equal(await synced(noteAt + 60_000), undefined, "its next turn");
   // A task the member parked in the project's own column (Other) is never moved by the app.
   ok(await tool("desktop", CHAT_C, taylor, APP_TASKS_UPDATE_TOOL, { taskId, column: "Auto review" }));
   const parked = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
@@ -455,13 +469,14 @@ test("which request ends move a task, and why its card says so", () => {
   const message = (...items: ChatParticipantRequestItem[]) => ({ metadata: { participantRequest: { items } } }) as unknown as ChatMessage;
   const ends = (before: ChatParticipantRequestItem, after: ChatParticipantRequestItem) => taskTurnEnds(message(before), message(after)).map((end) => `${end.to}: ${end.note}`);
   assert.deepEqual(ends(item("running"), item("interrupted", "Stopped by User.")), ["paused: Stopped by you"]);
-  assert.deepEqual(ends(item("running"), item("interrupted", "Stopped by the main session.")), ["paused: Stopped by the main session"]);
   assert.deepEqual(ends(item("running"), item("interrupted", "Request was interrupted before completion.")), ["blocked: Interrupted"]);
   assert.deepEqual(ends(item("running"), item("failed", "@nora: Claude AI usage limit reached|1764680400")), ["blocked: Usage limit"]);
   assert.deepEqual(ends(item("running"), item("failed", "@nora: You've hit your usage limit. Try again in 2 hours.")), ["blocked: Usage limit · resets in 2 hours"]);
   assert.deepEqual(ends(item("running"), item("failed", "@nora: Claude Code timed out after 24h.")), ["blocked: Timed out"]);
   assert.deepEqual(ends(item("running"), item("failed", "@nora did not start on this request.")), ["blocked: Did not start"]);
   assert.deepEqual(ends(item("running"), item("failed", "@nora: Codex exited with code 1.")), ["blocked: CLI error"]);
+  // A failed item holds its reply's whole text: only its end says why.
+  assert.deepEqual(ends(item("running"), item("failed", `The API quota is 100/min, I'll try again in the next step. ${"Work. ".repeat(120)}@nora: Codex exited with code 1.`)), ["blocked: CLI error"]);
   // Not an end of the member's work on it: withdrawn, cut for a message
   // taken now, archived (followChats moves those), answered, or already ended.
   assert.deepEqual(ends(item("pending_approval"), item("interrupted", "Withdrawn by its requester before the member started on it.")), []);
@@ -472,8 +487,8 @@ test("which request ends move a task, and why its card says so", () => {
   // A request given without a task: its member's tasks in the chat, once its turn on it ran.
   const plain = (status: ChatParticipantRequestItem["status"], error?: string, replyMessageId?: string) =>
     ({ ...item(status, error), taskId: undefined, ...(replyMessageId ? { replyMessageId } : {}) }) as ChatParticipantRequestItem;
-  assert.deepEqual(taskTurnEnds(message(plain("running")), message(plain("interrupted", "Stopped by the main session.", "reply-1"))),
-    [{ participantId: "nora-id", to: "paused", note: "Stopped by the main session" }]);
+  assert.deepEqual(taskTurnEnds(message(plain("running")), message(plain("interrupted", "Stopped by User.", "reply-1"))),
+    [{ participantId: "nora-id", to: "paused", note: "Stopped by you" }]);
   assert.deepEqual(taskTurnEnds(message(plain("running")), message(plain("failed", "@nora did not start on this request."))), [], "it did not run");
   assert.deepEqual(taskTurnEnds(message(plain("pending_approval")), message(plain("interrupted", "Stopped by User.", "reply-1"))), []);
 

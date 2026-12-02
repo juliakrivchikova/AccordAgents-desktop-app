@@ -251,7 +251,8 @@ export class TaskSync {
    * "Background stopped", with what it was, kept until its member works on
    * the task again or the task moves. A normal end (the CLI's own report
    * cleared it before its process went away) is not; work not heard of yet
-   * (a machine that has not sent its list) keeps what the server has.
+   * (a machine that has not sent its list) keeps what the server has of it,
+   * as background work only: the turn beside it has ended.
    */
   private stoppedOr(conversation: SyncedChat, participantId: string, before: TaskLive | undefined, live: TaskLive, now: string): TaskLive {
     if (live.state !== "idle" || live.waitsFor?.length) return live;
@@ -259,7 +260,12 @@ export class TaskSync {
     if (!hadBackground(before)) return live;
     const end = this.backgroundEnds.get(memberKey(conversation.id, participantId));
     if (end === "finished") return live;
-    if (end !== "lost" && !this.backgroundKnown(conversation, participantId)) return before;
+    if (end !== "lost" && !this.backgroundKnown(conversation, participantId)) {
+      return before.state === "background" ? before : {
+        state: "background", backgroundTasks: before.backgroundTasks,
+        ...(before.backgroundLabels?.length ? { backgroundLabels: [...before.backgroundLabels] } : {}), since: now
+      };
+    }
     return { state: "background-stopped", ...(before.backgroundLabels?.length ? { backgroundLabels: [...before.backgroundLabels] } : {}), since: now };
   }
 

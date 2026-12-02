@@ -66,14 +66,15 @@ machines and members reach them through it; nothing keeps a copy.
   column the project gives its own meaning (In review, Waiting to deploy, a
   custom "Auto review"). A board has one Backlog and one Working column, at
   most one Paused, and at least one Done; Blocked and Done may repeat
-  (`missingColumnKind`: Board settings will not remove or re-kind the last
+  (`lostColumnKind`: Board settings will not remove or re-kind the last
   one of these, and `app_tasks_board` refuses it in the same words, since
   removing the only Done column would put its tasks back among the open
-  ones; @main, 2026-12-02).
+  ones; @main, 2026-12-02; a board stored without one is taken as it is).
   A board stored before kinds were the contract ("open" for every column
-  where work went on) reads as Working for In progress, Paused for On hold
-  (by id, else by name), Other for every other one (`migratedColumns`, on
-  every read; a change sent with "open" is taken the same way). The tools
+  where work went on) reads its first open column, the work column then (In
+  progress by default), as Working, On hold (by id, else by name) as
+  Paused, every other one as Other (`migratedColumnKinds`, on every read; a
+  change sent with "open" is taken the same way). The tools
   and the assignee's task note give each column's kind. The project's own
   rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come
   first in the task note and the tool descriptions: a task an agent parks
@@ -111,8 +112,9 @@ machines and members reach them through it; nothing keeps a copy.
   follow-up; quits and restarts say "Interrupted"). A member with another
   turn still running in the chat works on: nothing moves. It moves the
   task, if it still stands in the Working column with that assignee, to the
-  Paused column after a Stop ("Stopped by you", "Stopped by the main
-  session"), else to the first blocked column ("Usage limit until …" in the
+  Paused column after a Stop ("Stopped by you", the User's or the main
+  session's, for members here and on machines alike, as their replies say
+  "stopped by user"), else to the first blocked column ("Usage limit until …" in the
   CLI's words, "Timed out" for the turn's time limit, "Interrupted" for a
   quit, a crash or a restart, "Did not start", "CLI error"). A board with
   no column of that kind keeps the task where it is, the reason on its card

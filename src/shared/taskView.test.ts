@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { chatTaskGroups, taskAge, taskDayLabel, taskFieldChipText, taskLinkPlace, taskStatus } from "./taskView";
-import { appMoveColumn, defaultTaskBoard, migratedColumns, workColumn, type TaskLive, type TaskSummary } from "./tasks";
+import { appMoveColumn, defaultTaskBoard, lostColumnKind, migratedColumns, workColumn, type TaskLive, type TaskSummary } from "./tasks";
 
 const NOW = new Date(2026, 11, 2, 12, 0, 0).getTime();
 const at = (hoursAgo: number): string => new Date(NOW - hoursAgo * 3_600_000).toISOString();
@@ -124,6 +124,15 @@ test("a board's column kinds are the contract: a stored board of before them rea
     ["backlog: backlog", "in-progress: working", "in-review: other", "blocked: blocked", "hold: paused", "auto: other", "done: done"]);
   // A second "In progress" by name is no second Working column.
   assert.deepEqual(migratedColumns([{ id: "a", name: "In progress", kind: "open" }, { id: "in-progress", name: "Doing", kind: "open" }]).map((column) => column.kind), ["working", "other"]);
+  // The work column was the first open one, whatever its name: a board
+  // without In progress keeps it; one with a Working column takes no second.
+  assert.deepEqual(migratedColumns([{ id: "backlog", name: "Backlog", kind: "backlog" }, { id: "doing", name: "Doing", kind: "open" },
+    { id: "later", name: "On hold", kind: "open" }, { id: "done", name: "Done", kind: "done" }]).map((column) => column.kind), ["backlog", "working", "paused", "done"]);
+  assert.deepEqual(migratedColumns([{ id: "w", name: "Work", kind: "working" }, { id: "in-progress", name: "In progress", kind: "open" }]).map((column) => column.kind), ["working", "other"]);
+  // Its last Backlog, Working or Done column stays; a board stored without
+  // one is taken as it is.
+  assert.match(lostColumnKind(["backlog", "working", "done"], ["backlog", "working", "other"]) ?? "", /keeps a Done column/);
+  assert.equal(lostColumnKind(["backlog", "working", "other"], ["backlog", "working", "blocked"]), undefined);
   const board = defaultTaskBoard("");
   assert.equal(workColumn(board)?.id, "in-progress");
   assert.equal(appMoveColumn(board, "paused")?.id, "on-hold");

@@ -64,39 +64,55 @@ const REQUIRED_KIND_PLACE: Partial<Record<TaskColumnKind, string>> = {
   backlog: "new tasks wait there", working: "tasks being worked on are there", done: "finished tasks are there"
 };
 
-/** Why columns of these kinds are not a board: one of the kinds it always
- *  keeps is missing (the same words in Board settings and to agents). */
-export function missingColumnKind(kinds: Iterable<unknown>): string | undefined {
-  const have = new Set(kinds);
-  const missing = TASK_REQUIRED_COLUMN_KINDS.find((kind) => !have.has(kind));
-  return missing ? `A board keeps a ${TASK_COLUMN_KIND_NAMES[missing]} column (${REQUIRED_KIND_PLACE[missing]}): keep one, or give another column that kind.` : undefined;
+/** The same words in Board settings and to agents. */
+function keptKindText(kind: TaskColumnKind): string {
+  return `A board keeps a ${TASK_COLUMN_KIND_NAMES[kind]} column (${REQUIRED_KIND_PLACE[kind]}): keep one, or give another column that kind.`;
 }
 
-/** A column's kind as stored before kinds were the contract ("open" for
- *  every column where work went on): the default In progress is Working,
- *  On hold Paused (by id, else by name), every other one Other. `taken`:
- *  the kinds the board's earlier columns took (one Working, one Paused). */
-export function migratedColumnKind(column: { id?: unknown; name?: unknown; kind?: unknown }, taken: ReadonlySet<TaskColumnKind>): TaskColumnKind | undefined {
-  if (TASK_COLUMN_KINDS.includes(column.kind as TaskColumnKind)) return column.kind as TaskColumnKind;
-  if (column.kind !== "open") return undefined;
-  const name = typeof column.name === "string" ? column.name.trim().toLowerCase() : "";
-  if ((column.id === "in-progress" || name === "in progress") && !taken.has("working")) return "working";
-  if ((column.id === TASK_ON_HOLD_COLUMN_ID || name === "on hold") && !taken.has("paused")) return "paused";
-  return "other";
+/** Why a change of a board's columns is refused: it takes away the last
+ *  column of a kind the board keeps and had (its only Done column, say). A
+ *  board stored without one before this rule is taken as it is. */
+export function lostColumnKind(before: Iterable<unknown>, after: Iterable<unknown>): string | undefined {
+  const had = new Set(before);
+  const has = new Set(after);
+  const lost = TASK_REQUIRED_COLUMN_KINDS.find((kind) => had.has(kind) && !has.has(kind));
+  return lost ? keptKindText(lost) : undefined;
 }
 
-/** A board's columns with their kinds as they are now (migratedColumnKind);
+type StoredColumn = { id?: unknown; name?: unknown; kind?: unknown } | null | undefined;
+
+/** Columns' kinds as stored before kinds were the contract ("open" for every
+ *  column where work went on): the first open column, the work column then
+ *  (the default In progress), is Working; On hold (by id, else by name)
+ *  Paused; every other open one Other. A board that has a Working or Paused
+ *  column already takes no second one. Undefined for a column with no kind
+ *  it can have. */
+export function migratedColumnKinds(columns: ReadonlyArray<StoredColumn>): Array<TaskColumnKind | undefined> {
+  const stored = columns.map((column) => column?.kind);
+  const open = columns.map((column, index) => ({ column, index })).filter(({ index }) => stored[index] === "open");
+  const working = stored.includes("working") ? undefined : open[0]?.index;
+  const held = open.filter(({ index }) => index !== working);
+  const name = (column: StoredColumn) => typeof column?.name === "string" ? column.name.trim().toLowerCase() : "";
+  const paused = stored.includes("paused") ? undefined
+    : (held.find(({ column }) => column?.id === TASK_ON_HOLD_COLUMN_ID) ?? held.find(({ column }) => name(column) === "on hold"))?.index;
+  return stored.map((kind, index) => {
+    if (TASK_COLUMN_KINDS.includes(kind as TaskColumnKind)) return kind as TaskColumnKind;
+    if (kind !== "open") return undefined;
+    return index === working ? "working" : index === paused ? "paused" : "other";
+  });
+}
+
+/** A board's columns with their kinds as they are now (migratedColumnKinds);
  *  a column with no kind it can have is left out. */
-export function migratedColumns(columns: ReadonlyArray<{ id?: unknown; name?: unknown; kind?: unknown }>): TaskColumn[] {
-  const taken = new Set<TaskColumnKind>();
+export function migratedColumns(columns: ReadonlyArray<StoredColumn>): TaskColumn[] {
+  const named = columns.filter((column): column is { id: string; name: string; kind?: unknown } =>
+    Boolean(column) && typeof column!.id === "string" && typeof column!.name === "string");
+  const kinds = migratedColumnKinds(named);
   const out: TaskColumn[] = [];
-  for (const column of columns as Array<Partial<TaskColumn>>) {
-    if (!column || typeof column.id !== "string" || typeof column.name !== "string") continue;
-    const kind = migratedColumnKind(column, taken);
-    if (!kind) continue;
-    taken.add(kind);
-    out.push({ id: column.id, name: column.name, kind });
-  }
+  named.forEach((column, index) => {
+    const kind = kinds[index];
+    if (kind) out.push({ id: column.id, name: column.name, kind });
+  });
   return out;
 }
 

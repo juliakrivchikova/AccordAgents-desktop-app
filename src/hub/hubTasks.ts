@@ -329,11 +329,12 @@ export class HubTasks {
     if (typeof request.historyNote === "string" && request.historyNote.trim()) history.push({ at, by: actor.by, text: oneLine(request.historyNote, 300) });
     if (!history.length) return { ok: true, value: recordOfTask(found, board) };
     const columnMoved = row.columnId !== found.columnId;
+    // A move clears the app's note, and "Background stopped" (it lasts until
+    // the task moves; TaskSync keeps it till then).
+    const moveSql = columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}, column_note = null, column_note_at = null,
+      live_json = case when json_extract(live_json, '$.state') = 'background-stopped' then null else live_json end` : "";
     await this.run(`${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
-      conversation_id = ${nullable(row.conversationId)},
-      column_id = ${quote(row.columnId)}${columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}, column_note = null` : ""},${
-  // "Background stopped" lasts until the task moves (TaskSync keeps it till then).
-  columnMoved ? ` live_json = case when json_extract(live_json, '$.state') = 'background-stopped' then null else live_json end,` : ""}
+      conversation_id = ${nullable(row.conversationId)}, column_id = ${quote(row.columnId)}${moveSql},
       fields_json = ${quote(row.fieldsJson)}, assignee_id = ${nullable(row.assigneeId)}, assignee_handle = ${nullable(row.assigneeHandle)},
       links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},
@@ -406,7 +407,7 @@ export class HubTasks {
       const text = backlog ? `${why}: back in ${backlog.name}${change.archived ? ", unassigned" : ""}` : `${why}: unassigned, stays in ${work.name} (the board has no Backlog column)`;
       const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text }]);
       await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(target.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
-        moved_by = ${quote(TASK_APP_ACTOR)}, column_note = ${backlog ? "null" : quote(why)}, assignee_id = null, assignee_handle = null, live_json = null,
+        moved_by = ${quote(TASK_APP_ACTOR)}, column_note = ${backlog ? "null" : quote(why)}, column_note_at = ${backlog ? "null" : quote(at)}, assignee_id = null, assignee_handle = null, live_json = null,
         history_json = ${quote(JSON.stringify(history))}, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)},
         change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
       const after = await this.row(found.id);
@@ -453,7 +454,7 @@ export class HubTasks {
       ? `${end.note}: moved to ${moveTo.name}` : `${end.note}: stays in ${work.name} (the board has no ${end.to === "paused" ? "Paused" : "Blocked"} column)` }]);
     const moveSql = moveTo ? `column_id = ${quote(moveTo.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(TASK_APP_ACTOR)},` : "";
     await this.run(`${TASK_BUMP_SQL} update hub_tasks set ${moveSql}
-      column_note = ${quote(end.note)}, history_json = ${quote(JSON.stringify(history))}, version = version + 1,
+      column_note = ${quote(end.note)}, column_note_at = ${quote(at)}, history_json = ${quote(JSON.stringify(history))}, version = version + 1,
       updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)}, change_seq = ${TASK_SEQ_SQL}
       where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
     const after = await this.row(found.id);
@@ -673,13 +674,16 @@ export class HubTasks {
   }
 
   /** Plan and live state the computer sees in its chats: last write wins,
-   *  never a new version (an edit made meanwhile is never refused for it). */
+   *  never a new version (an edit made meanwhile is never refused for it).
+   *  A turn of its assignee on it that began after the app wrote why it
+   *  stands where it is clears that note: it no longer says how it is (a
+   *  turn's state from before it, sent late, does not). */
   private async sync(entries: unknown): Promise<TaskResult<{ updated: number }>> {
     if (!Array.isArray(entries) || entries.length > TASK_SYNC_MAX) return invalid(`A sync gives at most ${TASK_SYNC_MAX} tasks.`);
     const ids = entries.map((entry) => (entry as { taskId?: unknown } | null)?.taskId).filter((id): id is string => typeof id === "string" && TASK_ID.test(id));
     if (!ids.length) return { ok: true, value: { updated: 0 } };
-    const rows = await this.query<{ id: string; planJson: string | null; liveJson: string | null }>(`select id, plan_json as planJson, live_json as liveJson
-      from hub_tasks where id in (${ids.map(quote).join(", ")});`);
+    const rows = await this.query<{ id: string; planJson: string | null; liveJson: string | null; columnNote: string | null; noteAt: string | null }>(`select id,
+      plan_json as planJson, live_json as liveJson, column_note as columnNote, column_note_at as noteAt from hub_tasks where id in (${ids.map(quote).join(", ")});`);
     const known = new Map(rows.map((row) => [row.id, row]));
     const statements: string[] = [];
     for (const raw of entries as Array<{ taskId?: unknown; plan?: unknown; live?: unknown }>) {
@@ -688,9 +692,10 @@ export class HubTasks {
       const plan = raw.plan === undefined ? row.planJson : raw.plan === null ? null : JSON.stringify(checkedPlan(raw.plan) ?? []);
       const liveValue = raw.live === undefined ? undefined : raw.live === null ? null : checkedLive(raw.live);
       const live = liveValue === undefined ? row.liveJson : liveValue === null ? null : JSON.stringify(liveValue);
-      if (plan === row.planJson && live === row.liveJson) continue;
-      statements.push(`${TASK_BUMP_SQL} update hub_tasks set plan_json = ${nullable(plan)}, live_json = ${nullable(live)}, change_seq = ${TASK_SEQ_SQL}
-        where id = ${quote(row.id)};`);
+      const noteOver = Boolean(row.columnNote) && liveValue?.state === "running" && Date.parse(liveValue.since) > Date.parse(row.noteAt ?? "");
+      if (plan === row.planJson && live === row.liveJson && !noteOver) continue;
+      statements.push(`${TASK_BUMP_SQL} update hub_tasks set plan_json = ${nullable(plan)}, live_json = ${nullable(live)},${noteOver ? " column_note = null, column_note_at = null," : ""}
+        change_seq = ${TASK_SEQ_SQL} where id = ${quote(row.id)};`);
     }
     if (statements.length) await this.run(`begin immediate; ${statements.join("\n")} commit;`);
     return { ok: true, value: { updated: statements.length } };

@@ -1,5 +1,5 @@
 import {
-  PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_MAIN, PARTICIPANT_REQUEST_STOPPED_BY_USER
+  PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER
 } from "../main/services/chat/constants";
 import { INTERRUPTED_REPLY_TEXT } from "../main/services/chat/runs/interruptions";
 import type { ChatMessage, ChatParticipantRequestItem } from "../shared/types";
@@ -61,7 +61,8 @@ function requestEnds(previous: TurnMessage | undefined, message: TurnMessage): T
     if (!was || !OPEN.has(was.status) || (item.status !== "interrupted" && item.status !== "failed")) continue;
     // A request given without a task counts once its member's turn on it ran.
     if (!item.taskId && (was.status !== "running" || !item.replyMessageId)) continue;
-    const end = item.status === "interrupted" ? interruption(item.error) : failure(item.error);
+    // A failed item holds its reply's whole text: why it failed is at its end.
+    const end = item.status === "interrupted" ? interruption(item.error) : failure(item.error?.slice(-REPLY_ERROR_TAIL_CHARS));
     if (end) ends.push({ ...(item.taskId ? { taskId: item.taskId } : {}), participantId: item.targetParticipantId, ...end });
   }
   return ends;
@@ -88,7 +89,6 @@ function replyEnds(previous: TurnMessage | undefined, message: TurnMessage): Tas
 
 function interruption(error: string | undefined): Pick<TaskTurnEnd, "to" | "note"> | undefined {
   if (error === PARTICIPANT_REQUEST_STOPPED_BY_USER) return { to: "paused", note: "Stopped by you" };
-  if (error === PARTICIPANT_REQUEST_STOPPED_BY_MAIN) return { to: "paused", note: "Stopped by the main session" };
   // A quit, a crash or a restart of the device it ran on.
   if (error === PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION) return { to: "blocked", note: "Interrupted" };
   return undefined;

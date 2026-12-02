@@ -3,7 +3,7 @@ import {
   TASK_BOARD_COLUMNS_MAX, TASK_BOARD_FIELDS_MAX, TASK_BOARD_NAME_MAX_CHARS, TASK_BOARD_PRIORITIES_MAX, TASK_BOARD_TYPES_MAX,
   TASK_BOARD_VALUES_MAX, TASK_COLUMN_KINDS, TASK_FIELD_KINDS, TASK_FIELD_TEXT_MAX_CHARS, TASK_HISTORY_MAX, TASK_LINKS_MAX,
   TASK_LINK_LABEL_MAX_CHARS, TASK_LINK_URL_MAX_CHARS, TASK_LIVE_STEP_MAX_CHARS, TASK_PLAN_MAX_STEPS, TASK_PLAN_STEP_MAX_CHARS,
-  TASK_SINGLE_COLUMN_KINDS, boardEntry, migratedColumnKind, migratedColumns, missingColumnKind, taskProgress,
+  TASK_SINGLE_COLUMN_KINDS, boardEntry, lostColumnKind, migratedColumnKinds, migratedColumns, taskProgress,
   type TaskBoard, type TaskBoardChange, type TaskColumn, type TaskField, type TaskFieldValue, type TaskHistoryEntry, type TaskLabels,
   type TaskLink, type TaskLive, type TaskLiveState, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
 } from "../shared/tasks";
@@ -70,8 +70,10 @@ export const TASK_SCHEMA_SQL = `
  *  each a server's table lacks). */
 export const TASK_ADDED_COLUMNS: ReadonlyArray<{ column: string; definition: string }> = [
   // Why the app put the task in its column (taskTurnEnds); cleared by the
-  // next move.
-  { column: "column_note", definition: "text" }
+  // next move, or when its assignee works on it again.
+  { column: "column_note", definition: "text" },
+  // When the app wrote it.
+  { column: "column_note_at", definition: "text" }
 ];
 
 /** Takes the next place in the order of changes; sent in the same batch as
@@ -372,10 +374,11 @@ export function changedBoard(board: TaskBoard, change: TaskBoardChange): Checked
     if (isError(named)) return named;
     if (!named.length) return { error: "A board keeps at least one column." };
     // A kind of before kinds were the contract ("open") is taken as it is
-    // read from a stored board (migratedColumnKind).
+    // read from a stored board (migratedColumnKinds).
+    const kinds = migratedColumnKinds(named);
     const taken = new Set<TaskColumn["kind"]>();
-    for (const column of named) {
-      const kind = migratedColumnKind(column, taken);
+    for (const [index, column] of named.entries()) {
+      const kind = kinds[index];
       if (!kind) return { error: `Column "${column.name}" has a kind: ${TASK_COLUMN_KINDS.join(", ")}.` };
       if (TASK_SINGLE_COLUMN_KINDS.includes(kind) && taken.has(kind)) {
         return { error: `A board has one ${kind} column at most; "${column.name}" is a second one. Give it another kind (other for a column of the project's own meaning).` };
@@ -383,8 +386,10 @@ export function changedBoard(board: TaskBoard, change: TaskBoardChange): Checked
       taken.add(kind);
       column.kind = kind;
     }
-    const missing = missingColumnKind(taken);
-    if (missing) return { error: missing };
+    // Its last Backlog, Working or Done column stays (a board stored without
+    // one is taken as it is).
+    const lost = lostColumnKind(board.columns.map((column) => column.kind), taken);
+    if (lost) return { error: lost };
     columns = withIds(named, board.columns).map((column) => ({ id: column.id, name: column.name, kind: column.kind as TaskColumn["kind"] }));
   }
   let types: TaskType[] = board.types;

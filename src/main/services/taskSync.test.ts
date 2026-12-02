@@ -429,7 +429,9 @@ test("background work that went away without its CLI saying it ended is \"Backgr
 test("after a start, background work the server still has for a task is stopped once its member's work is known: here at once, on a machine once it sent its list", async () => {
   const sent: Array<Extract<HubTasksRequest, { action: "sync" }>> = [];
   const stored = { state: "background" as const, backgroundTasks: 1, backgroundLabels: ["tail -f server.log"], since: "2026-12-02T09:00:00.000Z" };
-  const open = [task({ live: stored }), task({ id: "task-0002", assignee: { participantId: "drew-id", handle: "drew" }, live: stored })];
+  // The machine's member was in a turn beside its background work when the computer went away.
+  const storedRunning = { ...stored, state: "running" as const, step: "Reading server.log" };
+  const open = [task({ live: stored }), task({ id: "task-0002", assignee: { participantId: "drew-id", handle: "drew" }, live: storedRunning })];
   const access = {
     async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
       if (request.action === "open-assigned") return { ok: true, value: { tasks: open } as T };
@@ -449,7 +451,9 @@ test("after a start, background work the server still has for a task is stopped 
   assert.deepEqual(read, ["chat-1"], "the chat nothing changed in yet is read once");
   const lives = () => new Map(sent.flatMap((request) => request.entries).map((entry) => [entry.taskId, entry.live?.state]));
   assert.equal(lives().get("task-0001"), "background-stopped", "a member of this computer: its work died with the quit");
-  assert.equal(lives().has("task-0002"), false, "a machine's member: not heard of yet, the server's state stays");
+  assert.equal(lives().get("task-0002"), "background", "a machine's member: not heard of yet, its background work stays, its turn has ended");
+  const kept = sent.flatMap((request) => request.entries).find((entry) => entry.taskId === "task-0002")?.live;
+  assert.deepEqual(kept && { tasks: kept.backgroundTasks, labels: kept.backgroundLabels }, { tasks: 1, labels: ["tail -f server.log"] });
   sync.noteMachineReported("box");
   await sync.settle();
   assert.equal(lives().get("task-0002"), "background-stopped");

@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  TASK_COLUMN_KINDS, TASK_COLUMN_KIND_NAMES, missingColumnKind, taskProjectName, type TaskBoard, type TaskBoardChange, type TaskColumnKind
+  TASK_COLUMN_KINDS, TASK_COLUMN_KIND_NAMES, lostColumnKind, taskProjectName, type TaskBoard, type TaskBoardChange, type TaskColumnKind
 } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
@@ -19,7 +19,7 @@ type Column = Draft["columns"][number];
 /** Why a change of the columns is refused here: it takes away the board's
  *  last column of a kind it keeps (its only Done column, say). */
 function lostKind(before: readonly Column[], after: readonly Column[]): string | undefined {
-  return missingColumnKind(before.map((column) => column.kind)) ? undefined : missingColumnKind(after.map((column) => column.kind));
+  return lostColumnKind(before.map((column) => column.kind), after.map((column) => column.kind));
 }
 
 function draftOf(board: TaskBoard): Draft {

@@ -305,7 +305,7 @@ export class ParticipantTurn {
           promptContextBlock: preparedPromptContext.resumeFallbackBlock,
           memoryIndexBlock,
           moveNoteBlock,
-              ...imageOptions,
+          ...imageOptions,
           ...(forkSource ? { identityNoteBlock: forkStartedCleanIdentityNote(conversation, participant, session) } : {})
         })
       : undefined;
