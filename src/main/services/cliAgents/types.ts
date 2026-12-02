@@ -429,6 +429,9 @@ export interface ClaudeWarmReply {
   messages: string[];
   streamedText: string;
   nextTextBlockStartsBlock: boolean;
+  /** See ClaudeStreamedWords (claude/streamText.ts). */
+  lastNarration?: string;
+  paragraphBeforeNextText?: boolean;
   resultEvents: unknown[];
   /** The uuid of the reply's last assistant message in the session (not a
    *  subagent's): where its session stood when it ended (sessionCut). */

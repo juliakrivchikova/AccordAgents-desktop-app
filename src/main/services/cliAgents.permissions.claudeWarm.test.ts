@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { handleClaudeOneShotStreamLine } from "./cliAgents/claude/output";
+import { claudeFinalText } from "./cliAgents/claude/streamText";
 import { cliParts } from "./cliAgents/test/cliParts";
 import { makeClaudeWarmHarness } from "./cliAgents/test/claudeWarmHarness";
 import { makeRunner } from "./cliAgents/test/runnerFixtures";
@@ -793,4 +794,42 @@ test("claude /goal run: words the CLI sends as narration are in its streamed tex
   handleClaudeOneShotStreamLine(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Goal met." } } }), state, participant, options);
   assert.equal(outputs.filter((event) => event.kind === "text").at(-1)?.cumulative, "Running the goal's first check.\n\nGoal met.");
   assert.deepEqual(state.messages, ["Running the goal's first check."]);
+  // Its last words narration, the CLI's result text empty: they are its final text.
+  handleClaudeOneShotStreamLine(JSON.stringify(narrationFrame("All goal checks pass.")), state, participant, options);
+  assert.equal(claudeFinalText(state, ""), "All goal checks pass.");
+  assert.equal(claudeFinalText({ ...state, lastNarration: undefined }, ""), "", "no narration last: the CLI's result text, as before");
+});
+
+test("claude warm: narration is a block of its own, before and after, whatever the text around it ends with, and a subagent's is not the member's", () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner);
+  const reply = harness.addReply();
+  const { send } = harness;
+  send({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
+  send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Let me look at the branches:" } } });
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Let me look at the branches:" }] } });
+  send({ ...narrationFrame("Checking main"), parent_tool_use_id: null });
+  send({ ...narrationFrame("A subagent's own words."), parent_tool_use_id: "toolu_agent" });
+  // The next text block began before the narration frame came.
+  send({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
+  send(narrationFrame("then the tags"));
+  send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "done" } } });
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "done" }] } });
+  send({ type: "result", subtype: "success", result: "done" });
+  assert.equal(
+    reply.outputs.filter((event) => event.kind === "text").at(-1)?.cumulative,
+    "Let me look at the branches:\n\nChecking main\n\nthen the tags\n\ndone"
+  );
+  assert.equal(reply.resolved[0].content, "done");
+});
+
+test("claude warm: a reply whose last words were narration ends with them, the CLI's result text being empty", () => {
+  const runner = makeRunner() as any;
+  const harness = makeClaudeWarmHarness(runner);
+  const reply = harness.addReply();
+  const { send } = harness;
+  send({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Starting." }] } });
+  send(narrationFrame("Both checks passed, nothing else to do."));
+  send({ type: "result", subtype: "success", result: "" });
+  assert.equal(reply.resolved[0].content, "Both checks passed, nothing else to do.");
 });
