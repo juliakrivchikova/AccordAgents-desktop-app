@@ -24,9 +24,16 @@ export type TaskStatusPlace = "panel" | "board";
 
 const DAY_MS = 86_400_000;
 
-/** How long, as the side panel's rows say it ("5m", "2h"), then in days ("3d"). */
+/** The default board's On hold column (its id stays when it is renamed). */
+const ON_HOLD_COLUMN_ID = "on-hold";
+
+const HOUR_MS = 3_600_000;
+
+/** How long, as the side panel's rows say it ("5m", "2h"), then in days ("3d"):
+ *  whole hours and days (mockup v5: "2h", "6d"). */
 export function taskAge(ms: number): string {
-  return ms >= DAY_MS ? `${Math.floor(ms / DAY_MS)}d` : sessionsCompactDuration(ms);
+  if (ms >= DAY_MS) return `${Math.floor(ms / DAY_MS)}d`;
+  return ms >= HOUR_MS ? `${Math.floor(ms / HOUR_MS)}h` : sessionsCompactDuration(ms);
 }
 
 function startOfDay(at: Date): number {
@@ -62,7 +69,7 @@ function elapsed(iso: string | undefined, nowMs: number): string | undefined {
 /** A task's status line. `live` is how its assignee is doing (the chat as
  *  this window has it when the chat is open, else as the server has it). */
 export function taskStatus(
-  task: Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress">,
+  task: Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> & Partial<Pick<TaskSummary, "column">>,
   live: TaskLive | undefined,
   nowMs: number,
   place: TaskStatusPlace
@@ -78,10 +85,18 @@ export function taskStatus(
   }
   if (kind === "backlog") return { tone: "quiet", label: place === "panel" ? column : "Not started" };
   if (!task.assignee) return { tone: "quiet", label: place === "panel" ? column : "No assignee" };
-  // Its agent stopped with steps of its plan left, in a column where work
-  // goes on: nobody is at it.
+  // Put on hold: how long it has waited there (mockup v5, "Paused 6d").
+  if (task.column === ON_HOLD_COLUMN_ID && place === "board") {
+    const paused = elapsed(task.columnAt, nowMs);
+    return { tone: "quiet", label: paused ? `Paused ${paused}` : "Paused" };
+  }
+  // Nobody at it in the work column, or its agent stopped with steps of its
+  // plan left in a column where work goes on (mockup v5: "Not running · 2h";
+  // "Since …" is for the columns where it waits).
   const unfinished = task.progress !== undefined && task.progress.done < task.progress.total;
-  if (kind === "open" && unfinished) return { tone: "stale", label: "Not running", ...withDetail(elapsed(live?.since ?? task.columnAt, nowMs)) };
+  if (kind === "open" && (task.labels.work === true || unfinished)) {
+    return { tone: "stale", label: "Not running", ...withDetail(elapsed(live?.since ?? task.columnAt, nowMs)) };
+  }
   const since = sinceLabel(task.columnAt, nowMs);
   return place === "panel"
     ? { tone: "quiet", label: column, ...withDetail(since) }

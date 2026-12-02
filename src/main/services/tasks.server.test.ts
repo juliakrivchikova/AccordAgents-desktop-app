@@ -108,6 +108,7 @@ async function setup(t: test.TestContext) {
   const clock = { now: new Date("2026-12-02T09:00:00.000Z") };
   const ops = new HubOps(hubStorage, (event, payload) => trace("hub", event, payload));
   const tasks = new HubTasks(hubStorage, (event, payload) => trace("hub", event, payload), () => clock.now);
+  tasks.followChats(ops);
   const server = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search: new ChatSearchService(hubStorage), vapidPublicKey: "BPUB", ops, tasks });
   const http = await server.listenHttp(0, "127.0.0.1");
   const hubUrl = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
@@ -155,7 +156,7 @@ async function setup(t: test.TestContext) {
   /** One member's tool call, from the device it runs on (or another, to test refusals). */
   const tool = (device: "desktop" | "machine", conversationId: string, member: ChatParticipant, name: string, args: Record<string, unknown> = {}) =>
     callTaskTool(device === "desktop" ? desktopLink : machineLink, { conversationId, participantId: member.id }, name, args);
-  return { clock, tasks, desktopLink, machineLink, tool, hubUrl };
+  return { clock, tasks, desktopLink, machineLink, tool, hubUrl, desktopChat };
 }
 
 test("a member's task is on its chat's project board, seen and changed by that project's members on the computer and a machine alike", async (t) => {
@@ -281,6 +282,38 @@ test("every task has a type of its board: a new one without it is refused, its p
   ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: board.version, change: { types: [] } }));
   const untyped = ok<{ type?: string; priority: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Anything" }));
   assert.deepEqual([untyped.type, untyped.priority], [undefined, "Major"]);
+});
+
+test("an assignee removed from its chat, or the chat archived, sends its task in the work column back to the backlog, unassigned; other columns stay", async (t) => {
+  const { tool, desktopLink, desktopChat } = await setup(t);
+  const make = async (title: string, column: string, assignee: string): Promise<string> =>
+    ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title, type: "Bug", column, assignee })).id;
+  const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
+  const drewsWork = await make("Drew's work", "In progress", "drew");
+  const drewsReview = await make("Drew's review", "In review", "drew");
+  const taylorsWork = await make("Taylor's work", "In progress", "self");
+
+  // The User, 2026-12-02: a removed member's task is no longer In progress.
+  await desktopChat.removeParticipant({ conversationId: CHAT_A, participantId: drew.id });
+  const back = await until(() => read(drewsWork), (task) => task.column === "backlog");
+  assert.equal(back.assignee, undefined);
+  assert.equal(back.live, undefined);
+  assert.match(back.history.at(-1)?.text ?? "", /^Assignee @drew removed from the chat: back in Backlog$/);
+  assert.equal(back.history.at(-1)?.by, "AccordAgents");
+  const review = await read(drewsReview);
+  assert.deepEqual([review.column, review.assignee?.handle], ["in-review", "drew"], "a task in another column stays, its assignee named");
+  assert.equal((await read(taylorsWork)).column, "in-progress", "a member still in the chat keeps its task");
+
+  // An archived chat: nobody works on its tasks any more.
+  await desktopChat.setArchived({ conversationId: CHAT_A, archived: true });
+  const archived = await until(() => read(taylorsWork), (task) => task.column === "backlog");
+  assert.equal(archived.assignee, undefined);
+  assert.match(archived.history.at(-1)?.text ?? "", /^Chat archived: back in Backlog, unassigned$/);
+  assert.equal((await read(drewsReview)).column, "in-review");
+  // Unarchived: nothing goes back.
+  await desktopChat.setArchived({ conversationId: CHAT_A, archived: false });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.deepEqual([(await read(taylorsWork)).column, (await read(drewsWork)).column], ["backlog", "backlog"]);
 });
 
 test("the board is the project's: columns, types, priorities and fields change by tool, tasks follow", async (t) => {

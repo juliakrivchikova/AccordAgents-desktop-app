@@ -246,7 +246,7 @@
 
 .tasks-board-card-status {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   overflow: hidden;
   color: var(--ui-text-3);
@@ -261,6 +261,11 @@
 
 .tasks-board-card-status .chat-task-status.is-quiet {
   font-weight: 400;
+}
+
+/* "Not running · 2h", "Running · Code review" (mockup v5). */
+.tasks-board-card-status .chat-task-detail::before {
+  content: "· ";
 }
 
 .tasks-board-card-status .chat-task-detail {

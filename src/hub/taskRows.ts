@@ -3,7 +3,7 @@ import {
   TASK_BOARD_COLUMNS_MAX, TASK_BOARD_FIELDS_MAX, TASK_BOARD_NAME_MAX_CHARS, TASK_BOARD_PRIORITIES_MAX, TASK_BOARD_TYPES_MAX,
   TASK_BOARD_VALUES_MAX, TASK_COLUMN_KINDS, TASK_FIELD_KINDS, TASK_FIELD_TEXT_MAX_CHARS, TASK_HISTORY_MAX, TASK_LINKS_MAX,
   TASK_LINK_LABEL_MAX_CHARS, TASK_LINK_URL_MAX_CHARS, TASK_LIVE_STEP_MAX_CHARS, TASK_PLAN_MAX_STEPS, TASK_PLAN_STEP_MAX_CHARS,
-  boardEntry, taskProgress,
+  boardEntry, firstOpenColumn, taskProgress,
   type TaskBoard, type TaskBoardChange, type TaskColumn, type TaskField, type TaskFieldValue, type TaskHistoryEntry, type TaskLabels,
   type TaskLink, type TaskLive, type TaskLiveState, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
 } from "../shared/tasks";
@@ -155,7 +155,7 @@ export function labelsOf(row: Pick<TaskRow, "columnId" | "type" | "priority" | "
   const fields: Record<string, TaskFieldValue> = {};
   for (const field of board.fields) if (values[field.id] !== undefined) fields[field.name] = values[field.id];
   return {
-    ...(column ? { column: column.name, columnKind: column.kind } : {}),
+    ...(column ? { column: column.name, columnKind: column.kind, ...(column.id === firstOpenColumn(board).id ? { work: true } : {}) } : {}),
     ...(type ? { type: type.name } : {}),
     ...(priority ? { priority: priority.name, priorityRed: priority.red } : {}),
     ...(Object.keys(fields).length ? { fields } : {})

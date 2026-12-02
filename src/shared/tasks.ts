@@ -31,6 +31,9 @@ export const TASK_BOARD_NAME_MAX_CHARS = 60;
 export const TASKS_MAX = 20_000;
 /** Closed tasks given per closed column unless more are asked for. */
 export const TASK_DONE_SHOWN = 5;
+/** Who a change the app makes by itself is by, in a task's history (a task
+ *  back in the backlog when its chat was archived). */
+export const TASK_APP_ACTOR = "AccordAgents";
 /** A list gives at most this many tasks. */
 export const TASK_LIST_MAX = 500;
 /** Plan and live state given in one sync, at most. */
@@ -159,6 +162,9 @@ export interface TaskSummary {
 export interface TaskLabels {
   column?: string;
   columnKind?: TaskColumnKind;
+  /** Its column is the board's work column (the first open one, where
+   *  delegated work lands): nobody at it there is "Not running". */
+  work?: boolean;
   type?: string;
   priority?: string;
   priorityRed?: boolean;

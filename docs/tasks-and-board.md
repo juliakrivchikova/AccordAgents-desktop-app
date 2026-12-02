@@ -40,6 +40,21 @@ machines and members reach them through it; nothing keeps a copy.
   with the board's first type. The priority is Major unless named
   (`defaultTaskPriority`). Tasks made before this keep no type: nothing is
   filled in for them, their type picker shows empty.
+- **A task nobody can work on leaves the work column** (the User,
+  2026-12-02). When its assignee is removed from its chat, or the chat is
+  archived, a task in the board's work column (the first open one, In
+  progress) goes back to the backlog, unassigned, with a history line by
+  AccordAgents; tasks in other columns stay with their grey note; an
+  unarchive moves nothing back. The server does it as it takes the chat's
+  change (`HubTasks.followChats`), for members here and on machines alike.
+- **Finished work nobody moved**: when a delegated request is answered and
+  its task still stands in the work column, the main session's resume line
+  names the task and asks it to move it (`ChatTasks.stillInWork`, read from
+  the server, at most 3 s; nothing when it does not answer). The app does
+  not move it itself.
+- **Status words on a card**: in the work column nobody at it is "Not
+  running · 2h" (amber); On hold (column id `on-hold`) is "Paused 6d"; the
+  columns where a task waits say "Since …".
 - **The board looks as mockup v5** (`design/tasks-board/v5`, 03 to 07): seven
   214 px columns on one screen (narrowed to 150 px before it scrolls; a task
   open in the drawer keeps their width), chips of 18 px (the type outlined,

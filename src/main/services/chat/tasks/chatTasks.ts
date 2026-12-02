@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
-import { taskTypeRefusal, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskRecord, type TaskResult, type TaskSummary } from "../../../../shared/tasks";
+import {
+  firstOpenColumn, taskTypeRefusal, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskListValue, type TaskRecord, type TaskResult, type TaskSummary
+} from "../../../../shared/tasks";
+
+/** How long a resume waits for the board's word on its tasks. */
+const STILL_IN_WORK_WAIT_MS = 3000;
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, Conversation } from "../../../../shared/types";
 import type { TaskServerAccess } from "../../taskTools";
 import { chatParticipants } from "../members/identity";
@@ -68,6 +73,25 @@ export class ChatTasks {
     if (!server) return undefined;
     const read = await server.tasks<TaskBoard>({ action: "board", conversationId: task.conversationId, participantId: task.mainId });
     return read.ok ? taskTypeRefusal(read.value, task.type, !task.rework) : undefined;
+  }
+
+  /** Of these tasks of a chat, those still in their board's work column,
+   *  with its name: a request answered while its task stands there is
+   *  finished work nobody moved (the User, 2026-12-02), and the main
+   *  session's resume asks it to move the task. Nothing when the server
+   *  does not answer at once: the app does not guess. */
+  async stillInWork(conversationId: string, mainId: string, taskIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const server = this.server();
+    if (!server || taskIds.length === 0) return new Map();
+    const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), STILL_IN_WORK_WAIT_MS).unref?.());
+    const read = await Promise.race([
+      server.tasks<TaskListValue>({ action: "list", conversationId, participantId: mainId, chat: conversationId, doneLimit: 0 }).catch(() => undefined),
+      timeout
+    ]);
+    if (!read?.ok || !read.value.board?.columns?.length || !Array.isArray(read.value.tasks)) return new Map();
+    const work = firstOpenColumn(read.value.board);
+    return new Map(read.value.tasks.filter((task) => taskIds.includes(task.id) && task.column === work.id && work.kind === "open")
+      .map((task) => [task.id, task.labels?.column ?? work.name]));
   }
 
   /** The task of a delegation, made (or given again for rework) on the

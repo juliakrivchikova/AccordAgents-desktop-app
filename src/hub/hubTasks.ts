@@ -4,11 +4,12 @@ import type { HubDevice } from "../shared/hubProtocol";
 import type { ChatParticipant, Conversation } from "../shared/types";
 import {
   TASKS_MAX, TASK_CHANGES_PAGE, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
-  backlogColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, firstOpenColumn, taskTypeRefusal,
+  TASK_APP_ACTOR, backlogColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, firstOpenColumn, taskTypeRefusal,
   type HubTasksRequest, type TaskBoard, type TaskChangesValue, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
   type TaskLink, type TaskListValue, type TaskProjectsValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../shared/tasks";
 import { homeDeviceId } from "./hubOps";
+import type { HubOpApplied } from "./hubOps/types";
 import { quote } from "./memoryRows";
 import {
   TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
@@ -319,6 +320,54 @@ export class HubTasks {
     }
     this.log("hub.tasks.updated", { taskId: found.id, version: after.version, moved: columnMoved, deviceId: actor.deviceId, by: actor.kind });
     return { ok: true, value: recordOfTask(after, board) };
+  }
+
+  /** Takes every chat change the server applies (HubOps): one of a chat's
+   *  members or of its archive moves its tasks nobody can work on any more
+   *  (chatChanged). */
+  followChats(ops: { onApplied: (listener: (applied: HubOpApplied) => void) => void }): void {
+    ops.onApplied(({ entry, conversation }) => {
+      const effect = entry.effect as { kind: string; metadata?: Record<string, unknown> };
+      if (effect.kind !== "conversation.update" || !conversation || !effect.metadata) return;
+      if (effect.metadata.participants === undefined && effect.metadata.archived === undefined) return;
+      void this.chatChanged(conversation).catch((error) => this.log("hub.tasks.chat-changed-error", { message: error instanceof Error ? error.message : String(error) }));
+    });
+  }
+
+  /** A chat's members or its archive changed (the User, 2026-12-02): its
+   *  tasks in their board's work column (the first open one) whose assignee
+   *  left the chat, or all of them once the chat is archived, go back to the
+   *  backlog, unassigned, with a line in their history; Start or a new
+   *  assignee takes them on from there. Tasks in other columns stay where
+   *  they are; an unarchive moves nothing back. Done here, as the server
+   *  takes the chat's change, for members here and on machines alike. */
+  async chatChanged(conversation: Pick<Conversation, "id" | "metadata">): Promise<number> {
+    await this.init();
+    const rows = await this.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM}
+      where t.conversation_id = ${quote(conversation.id)} and t.assignee_id is not null;`);
+    if (!rows.length) return 0;
+    const archived = conversation.metadata?.archived === true;
+    const members = new Set((Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as Array<{ id?: unknown }> : [])
+      .map((member) => member?.id).filter((id): id is string => typeof id === "string"));
+    let moved = 0;
+    for (const found of rows) {
+      const gone = !members.has(found.assigneeId ?? "");
+      if (!archived && !gone) continue;
+      const board = await this.board(found.project);
+      const work = firstOpenColumn(board);
+      if (work.kind !== "open" || found.columnId !== work.id) continue;
+      const backlog = backlogColumn(board);
+      const at = this.now().toISOString();
+      const text = archived ? `Chat archived: back in ${backlog.name}, unassigned` : `Assignee @${found.assigneeHandle ?? "?"} removed from the chat: back in ${backlog.name}`;
+      const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text }]);
+      await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(backlog.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
+        moved_by = ${quote(TASK_APP_ACTOR)}, assignee_id = null, assignee_handle = null, live_json = null,
+        history_json = ${quote(JSON.stringify(history))}, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)},
+        change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
+      moved += 1;
+      this.log("hub.tasks.unassigned", { taskId: found.id, conversationId: conversation.id, reason: archived ? "archived" : "member-removed" });
+    }
+    return moved;
   }
 
   /** The task worked in another chat of its project: the User only (Start on

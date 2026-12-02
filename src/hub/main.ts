@@ -231,6 +231,9 @@ export function composeHub(options: {
   const memory = new HubMemory(storage, log, undefined, { semantic, chatSearch: search });
   // Tasks and their boards, beside memory (shared/tasks.ts).
   const tasks = new HubTasks(storage, log);
+  // A chat's members or archive changed: its tasks nobody can work on any
+  // more leave the work column (HubTasks.chatChanged).
+  tasks.followChats(ops);
   // Urgent alerts: Telegram, then calls (shared/urgentAlerts.ts). Local QA
   // gives the address a tunnel reaches this server at.
   const publicUrlOverride = options.alerts && "publicUrlOverride" in options.alerts

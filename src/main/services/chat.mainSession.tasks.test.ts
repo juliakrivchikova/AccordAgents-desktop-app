@@ -18,10 +18,21 @@ import {
 /** The User's server as the chat service reaches it: what was asked, and a task back. */
 function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined) {
   const asked: HubTasksRequest[] = [];
+  /** Where each task stands on the board (In progress unless set). */
+  const columns = new Map<string, string>();
   const access = {
     async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
       // The board a delegation's type is checked against, before anything is asked.
       if (request.action === "board") return { ok: true, value: defaultTaskBoard("") as unknown as T };
+      // The chat's tasks a resume reads (ChatTasks.stillInWork).
+      if (request.action === "list") {
+        const board = defaultTaskBoard("");
+        const tasks = asked.flatMap((entry) => entry.action === "create" && entry.id ? [entry.id] : []).map((id) => {
+          const column = board.columns.find((entry) => entry.id === (columns.get(id) ?? "in-progress"))!;
+          return { id, column: column.id, labels: { column: column.name, columnKind: column.kind } };
+        });
+        return { ok: true, value: { board, tasks, doneTotals: {} } as unknown as T };
+      }
       asked.push(JSON.parse(JSON.stringify(request)) as HubTasksRequest);
       const refusal = refuse?.(request);
       if (refusal) return { ok: false, error: { code: "invalid_request", message: refusal } };
@@ -30,7 +41,7 @@ function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined) {
       return { ok: true, value: record as unknown as T };
     }
   };
-  return { asked, access };
+  return { asked, access, columns };
 }
 
 function summary(patch: Partial<TaskSummary>): TaskSummary {
@@ -214,6 +225,7 @@ test("a move while the task's member still works is folded into the resume that 
     // The member moves its task to Blocked while it works, then answers.
     run: async (participant, prompt) => {
       if (participant.id === other.id) {
+        server.columns.set(taskId, "blocked");
         await service.tasks.tasksChanged({ tasks: [summary({ id: taskId, movedBy: "@other", labels: { column: "Blocked", columnKind: "blocked" }, columnAt: new Date().toISOString() })], deleted: [], boards: [], head: 12 }, 11);
       }
       return { participant, ok: true, content: participant.id === other.id ? "Blocked on the server." : `Done: ${prompt.slice(0, 20)}`, durationMs: 1 };
@@ -232,6 +244,26 @@ test("a move while the task's member still works is folded into the resume that 
   assert.equal(mainTurns.length, 1, mainTurns.map((run) => run.prompt.slice(0, 120)).join(" | "));
   assert.match(mainTurns[0].prompt, /its task is now in Blocked \(moved by @other\)/);
   assert.ok(storage.current.messages.some((message) => message.metadata?.taskWake?.taskId === taskId));
+});
+
+test("finished work nobody moved: a task answered while still In progress has its resume ask the main session to move it", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const server = fakeServer();
+  service.tasks.setAccess(() => server.access);
+  const resumeOf = async (title: string): Promise<string> => {
+    const given = await service.delegateTaskFromTool(mainActor(), { title, task: `Do ${title}.`, assignee: "other", type: "Bug" });
+    assert.equal(given.ok, true, JSON.stringify(given));
+    if (title === "Reviewed") server.columns.set(String(given.taskId), "in-review");
+    await waitFor(() => runs.some((run) => run.participant.id === main.id && run.prompt.includes(`task "${title}"`)), 5000);
+    return runs.find((run) => run.participant.id === main.id && run.prompt.includes(`task "${title}"`))!.prompt;
+  };
+  // The User, 2026-12-02: agents keep their tasks current, the app does not guess.
+  const stuck = await resumeOf("Left behind");
+  assert.match(stuck, /answered \(message [^)]+\); its task \S+ is still in In progress on the board: move it to where the work stands \(In review, Done or Blocked\) with app_tasks_update/);
+  const moved = await resumeOf("Reviewed");
+  assert.doesNotMatch(moved, /still in In progress/, "a task its member moved on is not asked about");
 });
 
 test("a resume is due until it went out: an answered task whose resume went out wakes the main session", () => {

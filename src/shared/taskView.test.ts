@@ -7,7 +7,7 @@ import { defaultTaskBoard, type TaskLive, type TaskSummary } from "./tasks";
 const NOW = new Date(2026, 11, 2, 12, 0, 0).getTime();
 const at = (hoursAgo: number): string => new Date(NOW - hoursAgo * 3_600_000).toISOString();
 
-function task(patch: Partial<TaskSummary> = {}): Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> {
+function task(patch: Partial<TaskSummary> = {}): Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> & Partial<Pick<TaskSummary, "column">> {
   return { labels: { column: "In progress", columnKind: "open" }, assignee: { participantId: "p", handle: "nora" }, columnAt: at(30), ...patch };
 }
 
@@ -22,6 +22,15 @@ test("a task's status: purple only while its agent works, yellow while it waits,
   assert.deepEqual(taskStatus(task({ progress: { done: 5, total: 5 } }), live("idle"), NOW, "panel"), { tone: "quiet", label: "In progress", detail: "since yesterday" });
   assert.deepEqual(taskStatus(task({ labels: { column: "Blocked", columnKind: "blocked" }, progress: { done: 1, total: 5 } }), live("idle"), NOW, "board"),
     { tone: "quiet", label: "Since yesterday" });
+  // In the work column (In progress) nobody at it is "Not running", whatever its plan
+  // (mockup v5); "Since …" is for the columns where a task waits.
+  const work = { column: "In progress", columnKind: "open" as const, work: true };
+  assert.deepEqual(taskStatus(task({ labels: work }), live("idle"), NOW, "board"), { tone: "stale", label: "Not running", detail: "2h" });
+  assert.deepEqual(taskStatus(task({ labels: work, progress: { done: 5, total: 5 } }), undefined, NOW, "board"), { tone: "stale", label: "Not running", detail: "1d" });
+  assert.deepEqual(taskStatus(task({ labels: { column: "Waiting to deploy", columnKind: "open" } }), live("idle"), NOW, "board"), { tone: "quiet", label: "Since yesterday" });
+  // On hold: how long it waits there.
+  assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "On hold", columnKind: "open" }, progress: { done: 5, total: 9 } }), live("idle"), NOW, "board"),
+    { tone: "quiet", label: "Paused 1d" });
   assert.deepEqual(taskStatus(task(), live("removed"), NOW, "panel"), { tone: "quiet", label: "Assignee removed" });
   assert.deepEqual(taskStatus(task(), live("archived"), NOW, "panel"), { tone: "quiet", label: "Chat archived" });
   assert.deepEqual(taskStatus(task({ labels: { column: "Backlog", columnKind: "backlog" }, assignee: undefined }), undefined, NOW, "board"), { tone: "quiet", label: "Not started" });
@@ -31,6 +40,7 @@ test("a task's status: purple only while its agent works, yellow while it waits,
 test("ages and days read as the side panel says them", () => {
   assert.equal(taskAge(90_000), "1m");
   assert.equal(taskAge(2 * 3_600_000), "2h");
+  assert.equal(taskAge(8.1 * 3_600_000), "8h", "whole hours, as the mockup says them");
   assert.equal(taskAge(6 * 86_400_000 + 5), "6d");
   assert.equal(taskDayLabel(at(1), NOW), "Today");
   assert.equal(taskDayLabel(at(24), NOW), "Yesterday");

@@ -46,12 +46,17 @@ export function delegationTurnGroup(
 export function delegationGroupResumeText(
   conversation: Conversation,
   requester: ChatParticipant,
-  group: Array<{ message: ChatMessage; batch: ChatParticipantRequestBatch }>
+  group: Array<{ message: ChatMessage; batch: ChatParticipantRequestBatch }>,
+  /** Answered tasks still in the board's work column, with its name
+   *  (ChatTasks.stillInWork): their resume line asks to move them. */
+  stillInWork: ReadonlyMap<string, string> = new Map()
 ): string {
   const items = group.flatMap((entry) => entry.batch.items);
   const moved = (item: ChatParticipantRequestItem): string => {
     const entry = group.find((candidate) => candidate.batch.items.includes(item));
-    return entry ? taskMoveNote(conversation, entry.message, item) : "";
+    const note = entry ? taskMoveNote(conversation, entry.message, item) : "";
+    const column = item.taskId && (item.status === "answered" || item.status === "completed") ? stillInWork.get(item.taskId) : undefined;
+    return column ? `${note}; its task ${item.taskId} is still in ${column} on the board: move it to where the work stands (In review, Done or Blocked) with app_tasks_update` : note;
   };
   const outcome = (item: ChatParticipantRequestItem): string => {
     const reply = item.replyMessageId ? conversation.messages.find((message) => message.id === item.replyMessageId) : undefined;
