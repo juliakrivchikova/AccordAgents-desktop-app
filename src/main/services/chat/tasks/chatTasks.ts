@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
-import type { TaskAssignee, TaskChangesValue, TaskRecord, TaskResult, TaskSummary } from "../../../../shared/tasks";
+import { taskTypeRefusal, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskRecord, type TaskResult, type TaskSummary } from "../../../../shared/tasks";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, Conversation } from "../../../../shared/types";
 import type { TaskServerAccess } from "../../taskTools";
 import { chatParticipants } from "../members/identity";
@@ -59,6 +59,17 @@ export class ChatTasks {
     }
   }
 
+  /** Why a delegation's type cannot be taken (a new task needs one of its
+   *  board's), read before anything is done; nothing when the server cannot
+   *  say (it checks the type itself as the task is made). */
+  async typeRefusal(task: { conversationId: string; mainId: string; type?: string; rework: boolean }): Promise<string | undefined> {
+    if (task.rework && !task.type) return undefined;
+    const server = this.server();
+    if (!server) return undefined;
+    const read = await server.tasks<TaskBoard>({ action: "board", conversationId: task.conversationId, participantId: task.mainId });
+    return read.ok ? taskTypeRefusal(read.value, task.type, !task.rework) : undefined;
+  }
+
   /** The task of a delegation, made (or given again for rework) on the
    *  User's server. A server that cannot take it leaves the delegation as
    *  it is: the answer says so. */
@@ -66,15 +77,17 @@ export class ChatTasks {
     const server = this.server();
     if (!server) return { taskError: "This device is not linked to your server, so no task was put on the board." };
     const member = { conversationId: task.conversationId, participantId: task.mainId };
-    const send = (withLabels: boolean): Promise<TaskResult<TaskRecord>> => task.rework
+    // The type was checked before (typeRefusal); a priority the board does
+    // not have is left out on a second try.
+    const send = (withPriority: boolean): Promise<TaskResult<TaskRecord>> => task.rework
       ? server.tasks<TaskRecord>({
         action: "update", ...member, requestId: task.requestId, taskId: task.taskId, startOpen: true, assignee: task.assignee,
         historyNote: `Given again to @${task.assignee.handle}: ${task.title}`,
-        ...(withLabels && task.type ? { type: task.type } : {}), ...(withLabels && task.priority ? { priority: task.priority } : {})
+        ...(task.type ? { type: task.type } : {}), ...(withPriority && task.priority ? { priority: task.priority } : {})
       })
       : server.tasks<TaskRecord>({
         action: "create", ...member, requestId: task.requestId, id: task.taskId, title: task.title, notes: task.brief, startOpen: true,
-        assignee: task.assignee, ...(withLabels && task.type ? { type: task.type } : {}), ...(withLabels && task.priority ? { priority: task.priority } : {})
+        assignee: task.assignee, ...(task.type ? { type: task.type } : {}), ...(withPriority && task.priority ? { priority: task.priority } : {})
       });
     let result = await send(true);
     // A new task the server did not confirm may be there all the same: read
@@ -84,8 +97,8 @@ export class ChatTasks {
       if (read.ok) result = read;
     }
     let note: string | undefined;
-    // A type or priority the board does not have: the task is made without it.
-    if (!result.ok && result.error.code === "invalid_request" && (task.type || task.priority) && /no (type|priority)/.test(result.error.message)) {
+    // A priority the board does not have: the task is made without it.
+    if (!result.ok && result.error.code === "invalid_request" && task.priority && /no priority/.test(result.error.message)) {
       note = `${result.error.message} The task was put on the board without it; set it with app_tasks_update.`;
       result = await send(false);
     }

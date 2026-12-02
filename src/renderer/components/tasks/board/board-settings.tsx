@@ -4,20 +4,18 @@ import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "@phosphor-icons
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  TASK_COLUMN_KINDS, taskProjectName, type TaskBoard, type TaskBoardChange, type TaskColumnKind, type TaskFieldKind
+  TASK_COLUMN_KINDS, taskProjectName, type TaskBoard, type TaskBoardChange, type TaskColumnKind
 } from "../../../../shared/tasks";
 import { AppSelect, IconButton } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
+import { BoardFieldsTab } from "./board-settings-fields";
 
 const KIND_LABELS: Record<TaskColumnKind, string> = { backlog: "Backlog", open: "Open", blocked: "Blocked", done: "Done" };
-const FIELD_KIND_LABELS: Record<TaskFieldKind, string> = { list: "List of values", number: "Number", text: "Text" };
 
 type Draft = Required<TaskBoardChange>;
 type Column = Draft["columns"][number];
-type Field = Draft["fields"][number];
 
 function draftOf(board: TaskBoard): Draft {
   return {
@@ -62,7 +60,7 @@ const Entries = <T,>(props: {
 );
 
 /** A board's settings (mockup v5, 07): its columns with the kind each has,
- *  its types, priorities and fields, saved together. An agent changes the
+ *  its types, and its fields with the built-in Priority, saved together. An agent changes the
  *  same with app_tasks_board. */
 export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => void; onSaved: () => void }): JSX.Element => {
   const [draft, setDraft] = useState<Draft>(() => draftOf(props.board));
@@ -88,15 +86,14 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
-      <DialogContent className="tasks-settings sm:max-w-[720px]" data-testid="tasks-board-settings">
+      <DialogContent className="tasks-settings sm:max-w-[760px]" data-testid="tasks-board-settings">
         <DialogHeader>
-          <DialogTitle>Board settings: {taskProjectName(props.board.project)}</DialogTitle>
+          <DialogTitle>Board settings · {taskProjectName(props.board.project)}</DialogTitle>
         </DialogHeader>
         <Tabs defaultValue="columns">
           <TabsList variant="line">
             <TabsTrigger value="columns">Columns</TabsTrigger>
             <TabsTrigger value="types">Types</TabsTrigger>
-            <TabsTrigger value="priorities">Priorities</TabsTrigger>
             <TabsTrigger value="fields">Fields</TabsTrigger>
           </TabsList>
           <TabsContent value="columns">
@@ -116,36 +113,8 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
             <Entries items={draft.types} onChange={set("types")} addLabel="Add type" testId="tasks-settings-types" make={() => ({ name: "" })}
               row={(type, change) => <Input aria-label="Type name" value={type.name} onChange={(event) => change({ ...type, name: event.target.value })} />} />
           </TabsContent>
-          <TabsContent value="priorities">
-            <Entries items={draft.priorities} onChange={set("priorities")} addLabel="Add priority" testId="tasks-settings-priorities"
-              make={() => ({ name: "", red: false })}
-              row={(priority, change) => (
-                <>
-                  <Input aria-label="Priority name" value={priority.name} onChange={(event) => change({ ...priority, name: event.target.value })} />
-                  <label className="tasks-settings-switch">
-                    <Switch checked={priority.red === true} onChange={(event) => change({ ...priority, red: event.target.checked })} />Red
-                  </label>
-                </>
-              )} />
-          </TabsContent>
           <TabsContent value="fields">
-            <Entries<Field> items={draft.fields} onChange={set("fields")} addLabel="Add field" testId="tasks-settings-fields"
-              make={() => ({ name: "", kind: "list", values: [], onCards: true })}
-              row={(field, change) => (
-                <>
-                  <Input aria-label="Field name" value={field.name} onChange={(event) => change({ ...field, name: event.target.value })} />
-                  <AppSelect size="sm" value={field.kind} ariaLabel="Field kind" placeholder="Kind"
-                    options={(Object.keys(FIELD_KIND_LABELS) as TaskFieldKind[]).map((kind) => ({ value: kind, label: FIELD_KIND_LABELS[kind] }))}
-                    onValueChange={(kind) => change({ ...field, kind: kind as TaskFieldKind })} />
-                  {field.kind === "list"
-                    ? <ValuesInput key={(field.values ?? []).join(",")} values={field.values ?? []} onChange={(values) => change({ ...field, values })} />
-                    : <span className="grow" />}
-                  <label className="tasks-settings-switch">
-                    <Switch checked={field.onCards === true} onChange={(event) => change({ ...field, onCards: event.target.checked })} />On cards
-                  </label>
-                </>
-              )} />
-            <p className="task-muted">An agent can do the same: “add a Size field with S, M, L and show it on cards”.</p>
+            <BoardFieldsTab fields={draft.fields} priorities={draft.priorities} onFields={set("fields")} onPriorities={set("priorities")} />
           </TabsContent>
         </Tabs>
         {error && <p className="task-error" role="alert">{error}</p>}
@@ -155,16 +124,5 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-};
-
-/** A list field's values as one line, comma-separated; kept as typed until
- *  it loses focus. */
-const ValuesInput = (props: { values: string[]; onChange: (values: string[]) => void }): JSX.Element => {
-  const [text, setText] = useState(props.values.join(", "));
-  return (
-    <Input aria-label="Values" placeholder="Low, Medium, High" value={text}
-      onChange={(event) => setText(event.target.value)}
-      onBlur={() => props.onChange(text.split(",").map((value) => value.trim()).filter(Boolean))} />
   );
 };

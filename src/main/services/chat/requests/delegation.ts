@@ -75,6 +75,10 @@ export class Delegation {
     } catch (error) {
       return delegationRefusal("invalid_request", error instanceof Error ? error.message : String(error));
     }
+    // Every task has a type of its board (the User, 2026-12-02): checked
+    // before a member is added or asked.
+    const typeRefused = await this.chat.tasks.typeRefusal({ conversationId: conversation.id, mainId: caller.id, type: input.type, rework: Boolean(input.taskId) });
+    if (typeRefused) return delegationRefusal("invalid_request", typeRefused);
     // A member already in the chat, or the main session itself: no member is added.
     if (input.assignee) return this.delegateToMember(actor, conversation, caller, input);
     const taskId = input.taskId ?? randomUUID();

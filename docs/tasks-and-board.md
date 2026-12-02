@@ -33,6 +33,19 @@ machines and members reach them through it; nothing keeps a copy.
   member gets the "This request is task …" app note) only when the board has
   it. Do not strip or add the id on a request after it is written: another
   in-memory copy of the chat can write the old one back.
+- **Every task has a type of its board** (the User, 2026-12-02). The server
+  refuses a new task without one (`taskTypeRefusal`) and a change that clears
+  it; a board with no types left takes tasks without one. A delegation checks
+  the type against the board before it adds or asks anyone; New task starts
+  with the board's first type. The priority is Major unless named
+  (`defaultTaskPriority`). Tasks made before this keep no type: nothing is
+  filled in for them, their type picker shows empty.
+- **The board looks as mockup v5** (`design/tasks-board/v5`, 03 to 07): seven
+  214 px columns on one screen (narrowed to 150 px before it scrolls; a task
+  open in the drawer keeps their width), chips of 18 px (the type outlined,
+  the priority, the fields marked "on cards"), a closed column as one line a
+  task. Styles under `styles/views/tasks` sit in the components layer: a kit
+  control (an input, a select) is restyled with utility classes, not there.
 - **Which task a member's work belongs to** (`ChatTaskWork`): a turn belongs to
   the tasks of the requests it answers (its trigger, requests combined into it,
   the batch a resumed turn carries, a member's own question followed to the

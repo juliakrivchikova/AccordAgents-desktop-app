@@ -373,6 +373,24 @@ export function defaultTaskBoard(project: string): TaskBoard {
   };
 }
 
+/** The priority a new task gets when none is named (the User, 2026-12-02:
+ *  Major), if the board still has it. */
+export function defaultTaskPriority(board: Pick<TaskBoard, "priorities">): TaskPriority | undefined {
+  return boardEntry(board.priorities, "major");
+}
+
+/** Why a new task cannot have this type (every task has one of its board's,
+ *  the User, 2026-12-02), or nothing when it can. A board without types
+ *  takes tasks without one. */
+export function taskTypeRefusal(board: Pick<TaskBoard, "types">, asked: unknown, isNew: boolean): string | undefined {
+  const names = board.types.map((type) => type.name).join(", ");
+  if (asked === undefined && !isNew) return undefined;
+  if (typeof asked !== "string" || !asked.trim()) {
+    return board.types.length > 0 ? `A task needs a type: one of ${names}.` : undefined;
+  }
+  return boardEntry(board.types, asked) ? undefined : `The board has no type "${asked.trim().slice(0, 60)}". Types: ${names || "none"}.`;
+}
+
 /** The column a new task lands in from the board: the first backlog one,
  *  else the first one. */
 export function backlogColumn(board: TaskBoard): TaskColumn {

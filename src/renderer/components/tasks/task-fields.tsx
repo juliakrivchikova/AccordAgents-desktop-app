@@ -45,11 +45,12 @@ export const TaskPickers = (props: { task: TaskRecord; board: TaskBoard; update:
   <div className="task-pickers">
     <TaskSelect
       value={props.task.type ?? ""}
-      options={[...props.board.types.map((type) => ({ value: type.id, label: type.name })), { value: "", label: "No type" }]}
+      // Every task has a type; one made before that shows the picker empty.
+      options={props.board.types.map((type) => ({ value: type.id, label: type.name }))}
       placeholder="Type"
       ariaLabel="Type"
       testId="task-type"
-      onChange={(value) => props.update({ type: value || null })}
+      onChange={(value) => props.update({ type: value })}
     />
     <TaskSelect
       value={props.task.column}
@@ -74,7 +75,7 @@ export const TaskFieldGrid = (props: { task: TaskRecord; board: TaskBoard; updat
           options={[...props.board.priorities.map((entry) => ({ value: entry.id, label: entry.name })), { value: "", label: "None" }]}
           placeholder="None"
           ariaLabel="Priority"
-          className={priority?.red ? "is-red" : undefined}
+          className={priority?.red ? "is-red text-ui-danger" : undefined}
           testId="task-priority"
           onChange={(value) => props.update({ priority: value || null })}
         />
@@ -141,11 +142,12 @@ const TaskFieldInput = (props: { field: TaskField; value: TaskFieldValue | undef
   };
   return (
     <Input
-      className="task-field-input"
+      // Reads as a value; a box only while it is edited.
+      className="task-field-input h-6.5 max-w-55 border-transparent bg-transparent px-1.5 hover:bg-ui-row-hover focus-visible:border-ui-border focus-visible:bg-ui-bg"
       inputMode={props.field.kind === "number" ? "decimal" : undefined}
       aria-label={props.field.name}
       value={draft}
-      placeholder="None"
+      placeholder="—"
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}
       onKeyDown={(event) => {

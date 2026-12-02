@@ -1,5 +1,5 @@
 import { useContext, useMemo } from "react";
-import { ArrowLeftIcon, ArrowUpRightIcon, XIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, XIcon } from "@phosphor-icons/react";
 
 import type { TaskBoard, TaskLive } from "../../../shared/tasks";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
@@ -9,7 +9,7 @@ import { ChatMessageItem } from "../chat/chat-message-item";
 import { panelMessageProps, type ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { IconButton } from "../primitives";
 import { ApprovalLinkContext } from "./task-card-links";
-import { taskCardKey, taskCards } from "./task-cards-data";
+import { taskCardKey, taskCards, type TaskCard } from "./task-cards-data";
 import { TaskView } from "./task-view";
 import { useTaskRecord } from "./use-tasks";
 
@@ -36,17 +36,18 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
   const assigneeId = task?.conversationId === props.conversation.id ? task.assignee?.participantId : undefined;
   const assignees = useMemo(() => props.participants.map((member) => ({ id: member.id, handle: member.handle })), [props.participants]);
   const memberHere = assigneeId ? props.participants.some((member) => member.id === assigneeId) : false;
+  const cards = useMemo(() => assigneeId ? taskCards(props.conversation, assigneeId, props.taskId) : [], [props.conversation, assigneeId, props.taskId]);
   return (
     <section className="chat-thread-panel chat-task-panel" aria-label="Task" data-testid="chat-task-panel">
       <header className="thread-panel-head chat-thread-head chat-member-session-head" data-titlebar>
         <div>
-          <IconButton icon={ArrowLeftIcon} label="Back to tasks" tooltip="Back to tasks" data-testid="chat-task-back" onClick={props.onBack} />
+          <IconButton icon={CaretLeftIcon} label="Back to tasks" tooltip="Back to tasks" data-testid="chat-task-back" onClick={props.onBack} />
           <h2 className="chat-task-panel-crumb">Tasks</h2>
         </div>
         <div className="thread-panel-actions">
           {props.onOpenOnBoard && (
             <button type="button" className="message-link chat-tasks-board-link" onClick={props.onOpenOnBoard}>
-              Open on the board<ArrowUpRightIcon size={11} aria-hidden="true" />
+              Open on the board
             </button>
           )}
           <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
@@ -60,7 +61,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             live={props.live}
             update={update}
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
-            cards={assigneeId ? <ChatTaskCards conversation={props.conversation} assigneeId={assigneeId} taskId={props.taskId} messageContext={props.messageContext} /> : undefined}
+            cards={cards.length > 0 ? <ChatTaskCards cards={cards} messageContext={props.messageContext} /> : undefined}
             {...(assigneeId && memberHere ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
           />
         ) : error ? (
@@ -75,12 +76,10 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
  *  choices and mention questions (with the words they came with) and its
  *  pending requests (questions, permissions). Marked as copies, so a jump
  *  to a card marks the chat's own. */
-const ChatTaskCards = (props: { conversation: Conversation; assigneeId: string; taskId: string; messageContext: ChatPanelMessageContext }): JSX.Element | null => {
+const ChatTaskCards = (props: { cards: readonly TaskCard[]; messageContext: ChatPanelMessageContext }): JSX.Element => {
   const focusMessage = useFocusChatMessage();
   const focusApproval = useContext(ApprovalLinkContext);
-  const { conversation, assigneeId, taskId, messageContext } = props;
-  const cards = useMemo(() => taskCards(conversation, assigneeId, taskId), [conversation, assigneeId, taskId]);
-  if (cards.length === 0) return null;
+  const { cards, messageContext } = props;
   return (
     <div className="task-cards" data-card-copy data-testid="task-cards">
       {cards.map((card) => (

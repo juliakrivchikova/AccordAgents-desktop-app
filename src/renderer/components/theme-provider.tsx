@@ -24,6 +24,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }): JSX.
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   }, [theme]);
 
+  // The theme switched in another window of the app (the main one, while the
+  // task board is open): this one follows.
+  useEffect(() => {
+    const follow = (event: StorageEvent): void => {
+      if (event.key === THEME_STORAGE_KEY && (event.newValue === "dark" || event.newValue === "light")) setThemeState(event.newValue);
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
+  }, []);
+
   const value = useMemo<ThemeProviderValue>(() => ({
     theme,
     setTheme: setThemeState,

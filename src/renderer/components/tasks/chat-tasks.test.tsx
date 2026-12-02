@@ -151,7 +151,7 @@ test("a task waiting for the User shows its assignee's card, answered as in the 
     assert.deepEqual(answers, [{ id: "question-1", approve: false }]);
     await domAct(async () => { host.querySelector<HTMLButtonElement>("[data-testid=task-card-open-in-chat]")!.click(); });
     assert.deepEqual(focused, ["question-1"]);
-    assert.match(host.querySelector("[data-testid=task-status]")?.textContent ?? "", /Waits for your answer/);
+    assert.match(host.querySelector("[data-testid=task-waiting]")?.textContent ?? "", /Waits for your answer/);
     assert.match(host.querySelector("[data-testid=task-plan]")?.textContent ?? "", /0\/1Choose/);
     assert.equal(host.querySelector("[data-testid=task-column]")?.textContent, "Blocked");
   } finally {

@@ -203,7 +203,7 @@ test("a member's task is on its chat's project board, seen and changed by that p
 
 test("Start on the board: the User's backlog task gets a chat of its project, its main session and the first open column", async (t) => {
   const { desktopLink, machineLink } = await setup(t);
-  const task = ok<TaskRecord>(await desktopLink.tasks({ action: "create", requestId: "board-new-1", project: PROJECT, title: "Board on the phone" }));
+  const task = ok<TaskRecord>(await desktopLink.tasks({ action: "create", type: "feature", requestId: "board-new-1", project: PROJECT, title: "Board on the phone" }));
   assert.equal(task.labels.column, "Backlog");
   assert.equal(task.conversationId, undefined);
   // No chat yet: nobody to give it to.
@@ -229,15 +229,15 @@ test("Start on the board: the User's backlog task gets a chat of its project, it
 
 test("rewrites need the version read; retries change nothing twice; limits are kept", async (t) => {
   const { tool } = await setup(t);
-  const task = ok<{ id: string; version: number }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Board on the phone", requestId: "create-1" }));
+  const task = ok<{ id: string; version: number }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Board on the phone", requestId: "create-1" }));
   // The same create sent again: the same task.
-  assert.equal(ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Board on the phone", requestId: "create-1" })).id, task.id);
-  refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Something else", requestId: "create-1" }), "invalid_request");
+  assert.equal(ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Board on the phone", requestId: "create-1" })).id, task.id);
+  refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Something else", requestId: "create-1" }), "invalid_request");
   // Another member's requestId is its own.
-  assert.notEqual(ok<{ id: string }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { title: "Board on the phone", requestId: "create-1" })).id, task.id);
+  assert.notEqual(ok<{ id: string }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Board on the phone", requestId: "create-1" })).id, task.id);
 
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, notes: "No version" }), "invalid_request");
-  const changed = ok<{ version: number; notes: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, {
+  const changed = ok<{ version: number; notes: string; history: unknown[] }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, {
     taskId: task.id, baseVersion: task.version, notes: "Columns as swipeable pages.", requestId: "notes-1"
   }));
   assert.equal(changed.version, 2);
@@ -246,18 +246,41 @@ test("rewrites need the version read; retries change nothing twice; limits are k
     taskId: task.id, baseVersion: task.version, notes: "Columns as swipeable pages.", requestId: "notes-1"
   }));
   assert.equal(again.version, 2);
-  assert.equal(again.history.length, 2);
+  assert.equal(again.history.length, changed.history.length);
   const stale = refused(await tool("desktop", CHAT_A, main, APP_TASKS_UPDATE_TOOL, { taskId: task.id, baseVersion: 1, notes: "Overwrite" }), "conflict");
   assert.equal((stale.current as { notes: string }).notes, "Columns as swipeable pages.");
   // A move needs no version; an unchanged value is no change.
   assert.equal(ok<{ version: number }>(await tool("desktop", CHAT_A, main, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Backlog" })).version, 2);
 
-  refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "x".repeat(201) }), "invalid_request");
+  refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "x".repeat(201) }), "invalid_request");
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, baseVersion: 2, notes: "x".repeat(20_001) }), "invalid_request");
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, addLinks: [{ label: "x", url: "javascript:alert(1)" }] }), "invalid_request");
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Nowhere" }), "invalid_request");
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, assignee: "nobody" }), "invalid_request");
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, type: "Epic" }), "invalid_request");
+});
+
+test("every task has a type of its board: a new one without it is refused, its priority is Major unless named, its type is never cleared", async (t) => {
+  const { tool, desktopLink } = await setup(t);
+  // The User, 2026-12-02: the agent picks one of the project's types.
+  assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "No type" }), "invalid_request").message,
+    /needs a type: one of Bug, Feature, Analysis/);
+  assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Epic", type: "Epic" }), "invalid_request").message, /no type "Epic"/);
+  assert.match(refused(await desktopLink.tasks({ action: "create", requestId: "untyped", project: PROJECT, title: "From the board" }), "invalid_request").message, /needs a type/);
+  const made = ok<{ id: string; type: string; priority: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Typed", type: "analysis" }));
+  assert.deepEqual([made.type, made.priority], ["Analysis", "Major"]);
+  const named = ok<{ priority: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Urgent", type: "Bug", priority: "Critical" }));
+  assert.equal(named.priority, "Critical");
+  // "No priority" picked on purpose stays so.
+  const plain = ok<TaskRecord>(await desktopLink.tasks({ action: "create", requestId: "no-priority", project: PROJECT, title: "Plain", type: "bug", priority: null }));
+  assert.equal(plain.priority, undefined);
+  assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, type: "" }), "invalid_request").message, /keeps a type/);
+  assert.equal(ok<{ type: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, type: "Feature" })).type, "Feature");
+  // A board with no types left takes tasks without one.
+  const board = ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL));
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: board.version, change: { types: [] } }));
+  const untyped = ok<{ type?: string; priority: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Anything" }));
+  assert.deepEqual([untyped.type, untyped.priority], [undefined, "Major"]);
 });
 
 test("the board is the project's: columns, types, priorities and fields change by tool, tasks follow", async (t) => {
@@ -292,14 +315,14 @@ test("the board is the project's: columns, types, priorities and fields change b
   assert.equal(ok<TaskBoard>(await tool("desktop", CHAT_C, taylor, APP_TASKS_BOARD_TOOL)).version, 0);
   assert.equal(ok<TaskBoard>(await desktopLink.tasks({ action: "board", project: PROJECT })).version, 1);
   // Chats without a project share one board.
-  ok(await tool("desktop", CHAT_D, taylor, APP_TASKS_CREATE_TOOL, { title: "Loose end" }));
+  ok(await tool("desktop", CHAT_D, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Loose end" }));
   const projects = ok<TaskProjectsValue>(await desktopLink.tasks({ action: "projects" })).projects;
   assert.deepEqual(projects.map((entry) => [entry.project, entry.open]), [["/work/accord", 1], ["/work/other", 0], ["", 1]]);
 });
 
 test("plan and live state are the computer's, never a new version; the changes and the waiting count are read from the head", async (t) => {
   const { tool, desktopLink } = await setup(t);
-  const task = ok<{ id: string; version: number }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { title: "Stop doesn't end a waiting task", column: "In progress", assignee: "taylor" }));
+  const task = ok<{ id: string; version: number }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Stop doesn't end a waiting task", column: "In progress", assignee: "taylor" }));
   const head = ok<TaskHeadValue>(await desktopLink.tasks({ action: "head" }));
   assert.equal(head.waiting, 0);
   ok(await desktopLink.tasks({
@@ -339,9 +362,9 @@ test("plan and live state are the computer's, never a new version; the changes a
 
 test("the computer's open tasks are every open assigned one, however many closed tasks keep their assignee", async (t) => {
   const { tool, desktopLink, tasks, clock } = await setup(t);
-  const open = ok<{ id: string }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { title: "Waits in review", column: "In review", assignee: "taylor" }));
+  const open = ok<{ id: string }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Waits in review", column: "In review", assignee: "taylor" }));
   clock.now = new Date("2026-12-02T10:00:00.000Z");
-  const closed = ok<{ id: string }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { title: "Done long ago", column: "Done", assignee: "taylor" }));
+  const closed = ok<{ id: string }>(await tool("desktop", CHAT_A, main, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Done long ago", column: "Done", assignee: "taylor" }));
   // Months of delegations: thousands of closed tasks, each changed after the open one.
   await (tasks as unknown as { run(sql: string): Promise<void> }).run(`with recursive n(i) as (select 1 union all select i + 1 from n where i < 2100)
     insert into hub_tasks(id, project, title, column_id, column_at, conversation_id, assignee_id, assignee_handle, version, created_at, updated_at, created_by, updated_by)
@@ -376,19 +399,19 @@ test("the computer's windows are told of changes made here at once, and of other
   desktop.start();
   await until(async () => events.length, (count) => count >= 1);
   // A window's request is the User's: a member's name in it is dropped.
-  const created = ok<TaskRecord>(await desktop.request({ action: "create", project: PROJECT, requestId: "w-1", title: "From the board", conversationId: CHAT_A, participantId: taylor.id } as never));
+  const created = ok<TaskRecord>(await desktop.request({ action: "create", type: "feature", project: PROJECT, requestId: "w-1", title: "From the board", conversationId: CHAT_A, participantId: taylor.id } as never));
   assert.equal(created.createdBy, "User");
   assert.equal(created.conversationId, undefined);
   assert.deepEqual(events.at(-1), {});
   // A member on the machine changes a task: the poll sees the new head.
   const before = events.length;
-  ok(await tool("machine", CHAT_A, drew, APP_TASKS_CREATE_TOOL, { title: "From the machine" }));
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "From the machine" }));
   await until(async () => events.slice(before).some((event) => typeof event.head === "number"), Boolean);
 });
 
 test("the computer reads each change once, from where it stopped, and starts at the head the first time", async (t) => {
   const { tool, desktopLink } = await setup(t);
-  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Before the computer looked" }));
+  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Before the computer looked" }));
   const kept: { place?: number } = {};
   const seen: Array<{ after: number; ids: string[] }> = [];
   const make = () => new DesktopTasks({

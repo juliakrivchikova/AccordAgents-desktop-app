@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRightIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
+import { XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import type { TaskBoard, TaskLive, TaskRecord } from "../../../../shared/tasks";
+import { taskProjectName, type TaskBoard, type TaskLive, type TaskRecord } from "../../../../shared/tasks";
 import type {
   ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatParticipant, ChatUserQuestionAnswers, Conversation
 } from "../../../../shared/types";
@@ -65,16 +65,18 @@ export const BoardDrawer = (props: {
   };
   return (
     <aside className="tasks-board-drawer" aria-label="Task" data-testid="tasks-board-drawer">
+      {/* Its chat, or its column while it has none (mockup v5, 04 and 06). */}
       <header className="tasks-board-drawer-head">
-        {conversationId && (
-          <button type="button" className="message-link tasks-board-chat-link" onClick={() => openInChat()} data-testid="tasks-board-open-in-chat">
-            {props.chatTitle || "Open in chat"}<ArrowUpRightIcon size={11} aria-hidden="true" />
-          </button>
-        )}
-        {/* A task without a chat, or whose chat went to the archive, starts in a new one. */}
-        {task && (!conversationId || props.live?.state === "archived") && (
-          <Button size="sm" onClick={() => props.onStart(task)} disabled={props.starting} data-testid="tasks-board-start"><PlayIcon size={14} aria-hidden="true" />Start</Button>
-        )}
+        {conversationId
+          ? (
+            <>
+              <span className="task-label">Chat</span>
+              <button type="button" className="message-link tasks-board-chat-link" onClick={() => openInChat()} data-testid="tasks-board-open-in-chat">
+                {props.chatTitle || "Open in chat"}
+              </button>
+            </>
+          )
+          : task && <span className="task-label">{task.labels.column}</span>}
         <span className="grow" />
         <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
       </header>
@@ -89,6 +91,15 @@ export const BoardDrawer = (props: {
               ? <BoardTaskCards conversationId={conversationId} participants={chatParticipants(chat.conversation)} cards={cards} onAnswered={chat.reload} onOpenInChat={openInChat} />
               : undefined}
             {...(conversationId && assigneeId ? { onOpenSession: () => openInChat() } : {})}
+            start={!conversationId || props.live?.state === "archived"
+              ? (
+                // A task without a chat, or whose chat went to the archive, starts in a new one.
+                <div className="task-start">
+                  <Button size="sm" onClick={() => props.onStart(task)} disabled={props.starting} data-testid="tasks-board-start">Start</Button>
+                  <p className="task-muted">Opens a new chat in {taskProjectName(task.project)}; its main session takes the task and picks who does it.</p>
+                </div>
+              )
+              : undefined}
           />
         ) : error ? <p className="task-error" role="alert">{error}</p> : null}
       </div>

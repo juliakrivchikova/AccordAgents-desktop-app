@@ -4,7 +4,7 @@ import type { HubDevice } from "../shared/hubProtocol";
 import type { ChatParticipant, Conversation } from "../shared/types";
 import {
   TASKS_MAX, TASK_CHANGES_PAGE, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
-  backlogColumn, boardEntry, defaultTaskBoard, firstOpenColumn,
+  backlogColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, firstOpenColumn, taskTypeRefusal,
   type HubTasksRequest, type TaskBoard, type TaskChangesValue, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
   type TaskLink, type TaskListValue, type TaskProjectsValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../shared/tasks";
@@ -254,7 +254,12 @@ export class HubTasks {
       fieldsJson: "{}", conversationId: chat ?? null, assigneeId: null, assigneeHandle: null, linksJson: "[]", planJson: null, liveJson: null,
       version: 0, createdAt: at, updatedAt: at, createdBy: actor.by, updatedBy: actor.by, historyJson: "[]", notes: ""
     };
-    const applied = await this.applied(empty, request, board, actor, at);
+    // Every task has a type of its board, named by whoever makes it; its
+    // priority is Major unless named (the User, 2026-12-02).
+    const typeRefused = taskTypeRefusal(board, request.type, true);
+    if (typeRefused) return invalid(typeRefused);
+    const priority = request.priority === undefined ? defaultTaskPriority(board) : undefined;
+    const applied = await this.applied(empty, priority ? { ...request, priority: priority.id } : request, board, actor, at);
     if ("code" in applied) return { ok: false, error: applied };
     const { row, history } = applied;
     const created: TaskHistoryEntry = { at, by: actor.by, text: `Created in ${board.columns.find((column) => column.id === row.columnId)?.name ?? "the board"}` };
@@ -379,6 +384,7 @@ export class HubTasks {
       if (asked === undefined) continue;
       const entries = what === "type" ? board.types : board.priorities;
       const entry = asked === null || asked === "" ? null : typeof asked === "string" ? boardEntry(entries, asked) : undefined;
+      if (what === "type" && entry === null && board.types.length > 0) return bad(`A task keeps a type: one of ${board.types.map((item) => item.name).join(", ")}.`);
       if (entry === undefined) return bad(`The board has no ${what} "${oneLine(String(asked), 60)}". ${what === "type" ? "Types" : "Priorities"}: ${entries.map((item) => item.name).join(", ") || "none"}.`);
       const id = entry?.id ?? null;
       if (id !== row[what]) {

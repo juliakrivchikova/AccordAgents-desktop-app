@@ -73,15 +73,15 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
         "properties": {
           "title": { "type": "string", "description": "Short and specific, at most 200 characters." },
           "notes": { "type": "string", "description": "The task's text: what is asked, then where the work stands. At most 20,000 characters." },
-          "type": { "type": "string", "description": "A type of the board, e.g. Bug, Feature, Analysis." },
-          "priority": { "type": "string", "description": "A priority of the board, e.g. Blocker, Critical, Major, Minor, Trivial." },
+          "type": { "type": "string", "description": "Required: a type of the board (app_tasks_board), e.g. Bug, Feature, Analysis; pick the one that fits the work." },
+          "priority": { "type": "string", "description": "A priority of the board, e.g. Blocker, Critical, Major, Minor, Trivial; Major when left out." },
           "column": { "type": "string", "description": "A column of the board; default the backlog one." },
           "fields": FIELDS,
           "links": { "type": "array", "items": LINK, "maxItems": 50 },
           "assignee": { "type": "string", "description": "A member of this chat by handle, or \"self\"." },
           "requestId": { "type": "string", "description": "Optional; send the same value again when retrying the same create." }
         },
-        "required": ["title"]
+        "required": ["title", "type"]
       },
       "annotations": CHANGES
     }
@@ -101,7 +101,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
           "baseVersion": { "type": "integer", "minimum": 1, "description": "The version you read; required with title, notes or links." },
           "title": { "type": "string" },
           "notes": { "type": "string", "description": "The whole new text (replaces the notes)." },
-          "type": { "type": "string", "description": "A type of the board; \"\" clears it." },
+          "type": { "type": "string", "description": "A type of the board (every task has one)." },
           "priority": { "type": "string", "description": "A priority of the board; \"\" clears it." },
           "column": { "type": "string" },
           "fields": FIELDS,

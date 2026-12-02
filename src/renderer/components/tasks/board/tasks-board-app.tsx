@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { MagnifyingGlassIcon, PlusIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
+import { MagnifyingGlassIcon, PlusIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -102,8 +102,19 @@ export const TasksBoardApp = (): JSX.Element => {
             testId="tasks-board-project" onValueChange={(value) => { setProject(value); setChat(""); setOpenTaskId(undefined); }} />
         )}
         <span className="grow" />
-        <AppSelect variant="ghost" size="sm" value={chat} options={chatOptions} placeholder="Chat" ariaLabel="Chat" prefix="Chat:"
-          testId="tasks-board-chat" onValueChange={setChat} />
+        {/* A board filtered to a chat says so in a chip; × shows every chat again (mockup v5, 04). */}
+        {chat
+          ? (
+            <span className="tasks-board-filter-chip" data-testid="tasks-board-chat-chip">
+              <span className="tasks-board-filter-chip-label">Chat: {chatOptions.find((option) => option.value === chat)?.label ?? "This chat"}</span>
+              <button type="button" className="tasks-board-filter-chip-clear" aria-label="Show all chats" title="Show all chats"
+                onClick={() => setChat("")} data-testid="tasks-board-chat-clear">
+                <XIcon size={12} aria-hidden="true" />
+              </button>
+            </span>
+          )
+          : <AppSelect variant="ghost" size="sm" value={chat} options={chatOptions} placeholder="Chat" ariaLabel="Chat" prefix="Chat:"
+            testId="tasks-board-chat" onValueChange={setChat} />}
         <AppSelect variant="ghost" size="sm" value={type} placeholder="Type" ariaLabel="Type" prefix="Type:" testId="tasks-board-type"
           options={[{ value: "", label: "All" }, ...(board?.types ?? []).map((entry) => ({ value: entry.id, label: entry.name }))]} onValueChange={setType} />
         <AppSelect variant="ghost" size="sm" value={priority} placeholder="Priority" ariaLabel="Priority" prefix="Priority:" testId="tasks-board-priority"

@@ -35,6 +35,50 @@
   font-weight: 600;
 }
 
+.tasks-board-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 320px;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  border-radius: 999px;
+  background: var(--ui-bg-muted);
+  color: var(--ui-text);
+  font-size: 12px;
+}
+
+.tasks-board-filter-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tasks-board-filter-chip-clear {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-text-3);
+  cursor: pointer;
+}
+
+.tasks-board-filter-chip-clear:hover {
+  background: var(--ui-row-hover);
+  color: var(--ui-text);
+}
+
+.tasks-board-filter-chip-clear:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .tasks-board-search {
   width: 200px;
 }
@@ -61,31 +105,40 @@
   min-height: 0;
 }
 
+/* Seven narrow columns on one screen (mockup v5, 03: 214 px each); a
+   narrower window narrows them down to 150 px before it scrolls. */
 .tasks-board-columns {
   display: flex;
   flex: 1;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  padding: 16px;
+  padding: 14px 16px 16px;
   overflow: auto;
 }
 
 .tasks-board-column {
   display: grid;
-  flex: 0 0 260px;
-  gap: 10px;
-  min-width: 0;
+  flex: 0 1 214px;
+  gap: 8px;
+  min-width: 150px;
+}
+
+/* A task open in the drawer: the columns keep their width, the board
+   scrolls under it (mockup v5, 04 and 06). */
+.tasks-board-main:has(.tasks-board-drawer) .tasks-board-column {
+  flex-shrink: 0;
 }
 
 .tasks-board-column-head {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
   margin: 0;
   padding: 0 4px;
   color: var(--ui-text-2);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -106,12 +159,13 @@
 
 .tasks-board-card {
   display: grid;
-  gap: 8px;
+  gap: 7px;
   width: 100%;
-  padding: 10px 12px;
+  min-width: 0;
+  padding: 10px 11px;
   border: 1px solid var(--ui-border-subtle);
-  border-radius: var(--ui-radius-8);
-  background: var(--ui-bg-panel);
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg-elevated);
   color: var(--ui-text);
   font: inherit;
   text-align: left;
@@ -124,9 +178,11 @@
   background: var(--ui-card-hover-bg);
 }
 
+/* The open task: neutral, as every selection here (purple is only for
+   an agent at work). */
 .tasks-board-card[aria-pressed="true"] {
-  border-color: var(--ui-card-hover-border);
-  background: var(--ui-row-active);
+  border-color: var(--ui-border-strong);
+  background: var(--ui-bg-muted);
 }
 
 /* Waiting for the User: a yellow edge on the left. */
@@ -146,10 +202,10 @@
   overflow: hidden;
   font-size: 13px;
   font-weight: 500;
-  line-height: 18px;
+  line-height: 1.35;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
 }
 
 .tasks-board-chips {
@@ -159,12 +215,21 @@
 }
 
 .tasks-board-chip {
-  padding: 1px 6px;
-  border-radius: var(--ui-radius-6);
-  background: var(--ui-bg-subtle);
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--ui-radius-4);
+  background: var(--ui-bg-muted);
   color: var(--ui-text-2);
   font-size: 11px;
-  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tasks-board-card[aria-pressed="true"] .tasks-board-chip:not(.is-type) {
+  background: var(--ui-bg-elevated);
 }
 
 .tasks-board-chip.is-type {
@@ -176,6 +241,7 @@
 .tasks-board-chip.is-red {
   background: color-mix(in srgb, var(--ui-danger) 14%, transparent);
   color: var(--ui-danger);
+  font-weight: 500;
 }
 
 .tasks-board-card-status {
@@ -188,6 +254,15 @@
   white-space: nowrap;
 }
 
+.tasks-board-card-status .chat-task-status {
+  flex: none;
+  font-weight: 500;
+}
+
+.tasks-board-card-status .chat-task-status.is-quiet {
+  font-weight: 400;
+}
+
 .tasks-board-card-status .chat-task-detail {
   min-width: 0;
   overflow: hidden;
@@ -197,7 +272,8 @@
 .tasks-board-card-foot {
   display: flex;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
   color: var(--ui-text-3);
   font-size: 12px;
 }
@@ -209,12 +285,14 @@
   white-space: nowrap;
 }
 
+/* A closed column: one line a task, its type, title and day. */
 .tasks-board-done-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 8px;
+  gap: 7px;
   width: 100%;
-  padding: 4px 6px;
+  padding: 6px 8px;
   border: 0;
   border-radius: var(--ui-radius-8);
   background: transparent;
@@ -232,12 +310,14 @@
 
 .tasks-board-done-type,
 .tasks-board-done-at {
-  flex: none;
   color: var(--ui-text-3);
 }
 
+.tasks-board-done-type {
+  font-size: 11px;
+}
+
 .tasks-board-done-title {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -246,7 +326,8 @@
 
 .tasks-board-more {
   justify-self: start;
-  padding: 4px 6px;
+  height: 30px;
+  padding: 0 6px;
   border: 0;
   background: transparent;
   color: var(--ui-text-3);
@@ -259,10 +340,18 @@
   color: var(--ui-text);
 }
 
+/* A column with nothing in it. */
+.tasks-board-column-empty {
+  margin: 0;
+  padding: 4px 6px;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
 .tasks-board-drawer {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  flex: 0 0 440px;
+  flex: 0 0 420px;
   min-height: 0;
   border-left: 1px solid var(--ui-border-subtle);
   background: var(--ui-bg-panel);
@@ -329,4 +418,106 @@
 .tasks-new-task-pickers {
   display: flex;
   gap: 8px;
+}
+
+/* Board settings, Fields: a table (mockup v5, 07). */
+.tasks-fields {
+  display: grid;
+  padding-top: 12px;
+}
+
+.tasks-fields-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 80px 112px;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 6px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.tasks-fields-head {
+  min-height: 26px;
+  border-top: 0;
+  color: var(--ui-text-3);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.tasks-fields-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tasks-fields-values {
+  overflow: hidden;
+  color: var(--ui-text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tasks-fields-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+}
+
+.tasks-fields-note {
+  margin-right: auto;
+  color: var(--ui-text-3);
+  font-size: 11px;
+}
+
+/* A row's buttons show on hover, as the rest of the table stays quiet. */
+.tasks-fields-tools {
+  display: inline-flex;
+  gap: 2px;
+  opacity: 0;
+}
+
+.tasks-fields-row:hover .tasks-fields-tools,
+.tasks-fields-row:focus-within .tasks-fields-tools {
+  opacity: 1;
+}
+
+.tasks-fields-editor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 12px;
+}
+
+.tasks-fields-editor.is-list {
+  display: grid;
+  gap: 6px;
+}
+
+.tasks-fields-new {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+}
+
+.tasks-fields-new-title {
+  color: var(--ui-text-3);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.tasks-fields-new-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tasks-fields-new-form > input:first-child {
+  flex: 0 0 150px;
+}
+
+.tasks-fields-new-form .grow {
+  flex: 1;
 }

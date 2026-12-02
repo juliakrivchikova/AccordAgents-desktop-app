@@ -150,8 +150,11 @@
 }
 
 .chat-task-type {
-  margin-right: 6px;
   color: var(--ui-text-3);
+}
+
+.chat-task-type::after {
+  content: " · ";
 }
 
 /* A folded group under the tasks: Closed, History, the Agents. */
@@ -195,6 +198,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* "Closed · 12", "History · 5", "Agents · 1 running" (mockup v5). */
+.chat-tasks-fold-count::before,
+.chat-tasks-fold .chat-subagents-running::before {
+  content: "· ";
+  color: var(--ui-text-3);
+}
+
+.chat-tasks-fold .chat-subagents-running > i {
+  display: none;
+}
+
 
 .chat-subagents-head .chat-tasks-fold {
   flex: 1;
@@ -234,9 +248,9 @@
   min-width: 0;
   margin: 0;
   color: var(--ui-text);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 22px;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
@@ -256,17 +270,9 @@
   margin: -10px 0 0 -8px;
 }
 
-.task-status-line {
-  display: flex;
-  gap: 6px;
-  margin: -8px 0 0;
-  color: var(--ui-text-3);
-  font-size: 12px;
-}
-
 .task-fields {
   display: grid;
-  grid-template-columns: minmax(96px, 140px) 1fr;
+  grid-template-columns: 96px minmax(0, 1fr);
   align-items: center;
   gap: 2px 8px;
   margin: 0;
@@ -284,8 +290,45 @@
 }
 
 .task-field-input {
-  max-width: 220px;
-  margin-left: 8px;
+  margin-left: 2px;
+}
+
+/* What she has to answer (mockup v5, 02). */
+.task-waitbox {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 35%, transparent);
+  border-radius: var(--ui-radius-12);
+  background: color-mix(in srgb, var(--ui-warning) 7%, transparent);
+}
+
+.task-waitbox-title {
+  margin: 0;
+  color: var(--ui-warning);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.task-assignee-state {
+  color: var(--ui-text-3);
+}
+
+.task-assignee-state.is-stale {
+  color: var(--app-warning);
+}
+
+.task-description {
+  color: var(--ui-text);
+  font-size: 13px;
+}
+
+.task-start {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
 }
 
 .task-cards {

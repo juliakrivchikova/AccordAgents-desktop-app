@@ -23,6 +23,8 @@ export interface TaskViewProps {
   assignees?: ReadonlyArray<{ id: string; handle: string }>;
   /** Opens the assignee's session. */
   onOpenSession?: () => void;
+  /** What starts a task nobody works on yet (the board's Start), under its notes. */
+  start?: ReactNode;
 }
 
 /** One task, as the chat's side panel and the board's drawer show it
@@ -33,6 +35,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
   const { task, board } = props;
   const [editing, setEditing] = useState(false);
   const status = taskStatus(task, props.live, Date.now(), "board");
+  const notStarted = task.labels.columnKind === "backlog" && !task.assignee;
   // Why the last change was refused (a conflict, an address the server
   // does not take), until the next one goes through.
   const [error, setError] = useState<string>();
@@ -53,22 +56,27 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         )}
       <TaskPickers task={task} board={board} update={update} />
       {error && <p className="task-error" role="alert" data-testid="task-error">{error}</p>}
-      {status.label && task.labels.columnKind !== "done" && (
-        <p className="task-status-line" data-testid="task-status">
-          <span className={`chat-task-status is-${status.tone}`}>{status.label}</span>
-          {status.detail && <span className="chat-task-detail">{status.detail}</span>}
-        </p>
-      )}
       <TaskFieldGrid task={task} board={board} update={update} />
-      {props.cards}
-      <TaskAssignee task={task} assignees={props.assignees} update={update} onOpenSession={props.onOpenSession} />
-      {task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
-      {!editing && (
-        <section className="task-section" data-testid="task-notes">
-          <TaskSectionHead title="Notes" />
-          {task.notes.trim() ? <MarkdownText content={task.notes} /> : <p className="task-muted">No notes yet.</p>}
+      {/* Her answer it waits for, in a yellow box with how long (mockup v5, 02). */}
+      {props.cards && (
+        <section className="task-waitbox" data-testid="task-waiting">
+          <p className="task-waitbox-title">Waits for your answer{status.tone === "wait" && status.detail ? ` · ${status.detail}` : ""}</p>
+          {props.cards}
         </section>
       )}
+      <TaskAssignee task={task} assignees={props.assignees} update={update} onOpenSession={props.onOpenSession}
+        state={status.tone === "run" ? "working" : status.tone === "stale" ? "not running" : undefined} />
+      {task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
+      {/* A task not started yet: its notes say what it is, under no heading (mockup v5, 06). */}
+      {!editing && (notStarted
+        ? task.notes.trim() && <div className="task-description" data-testid="task-notes"><MarkdownText content={task.notes} /></div>
+        : (
+          <section className="task-section" data-testid="task-notes">
+            <TaskSectionHead title="Notes" />
+            {task.notes.trim() ? <MarkdownText content={task.notes} /> : <p className="task-muted">No notes yet.</p>}
+          </section>
+        ))}
+      {props.start}
       <TaskLinks
         links={task.links}
         onAdd={(link) => props.update({ addLinks: [link] })}
@@ -86,11 +94,13 @@ const TaskAssignee = (props: {
   assignees?: ReadonlyArray<{ id: string; handle: string }>;
   update: TaskUpdate;
   onOpenSession?: () => void;
+  /** How it is doing, in a word after its handle. */
+  state?: string;
 }): JSX.Element => {
   const current = props.task.assignee;
   const [shown, setShown] = useState<string>();
   const options = props.assignees
-    ? [...props.assignees.map((member) => ({ value: member.id, label: member.handle })), { value: "", label: "Nobody" }]
+    ? [...props.assignees.map((member) => ({ value: member.id, label: member.handle })), { value: "", label: "Not assigned" }]
     : undefined;
   // A member no longer in the chat stays named.
   if (options && current && !options.some((option) => option.value === current.participantId)) {
@@ -105,7 +115,7 @@ const TaskAssignee = (props: {
           size="sm"
           value={shown ?? current?.participantId ?? ""}
           options={options}
-          placeholder="Nobody"
+          placeholder="not assigned yet"
           ariaLabel="Assignee"
           onValueChange={(value) => {
             if (value === (current?.participantId ?? "")) return;
@@ -113,7 +123,8 @@ const TaskAssignee = (props: {
             void props.update({ assignee: value || null }).finally(() => setShown(undefined));
           }}
         />
-      ) : <span>{current?.handle ?? "Nobody"}</span>}
+      ) : current ? <span>{current.handle}</span> : <span className="task-muted">not assigned yet</span>}
+      {current && props.state && <span className={`task-assignee-state${props.state === "not running" ? " is-stale" : ""}`}>· {props.state}</span>}
       <span className="grow" />
       {current && props.onOpenSession && (
         <button type="button" className="message-link" onClick={props.onOpenSession} data-testid="task-open-session">Open session</button>

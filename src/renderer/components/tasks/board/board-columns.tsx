@@ -33,6 +33,7 @@ export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
               <span className={`tasks-board-column-count${column.kind === "blocked" && count > 0 ? " is-blocked" : ""}`}>{count}</span>
             </h2>
             <div className="tasks-board-column-body">
+              {count === 0 && <p className="tasks-board-column-empty" aria-label="No tasks">—</p>}
               {column.kind === "done"
                 ? <DoneRows column={column} tasks={cards} total={count} now={now} openTaskId={props.openTaskId} onOpenTask={props.onOpenTask} onShowMore={props.onShowMore} />
                 : cards.map((task) => (

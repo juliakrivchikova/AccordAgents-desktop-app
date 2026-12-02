@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { backlogColumn, TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, taskProjectName, type TaskBoard, type TaskRecord } from "../../../../shared/tasks";
+import { backlogColumn, defaultTaskPriority, TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, taskProjectName, type TaskBoard, type TaskRecord } from "../../../../shared/tasks";
 import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
 
@@ -12,8 +12,10 @@ import { tasksRequest } from "../use-tasks";
  *  no chat and no assignee; Start gives it a chat later. */
 export const NewTaskDialog = (props: { board: TaskBoard; onClose: () => void; onCreated: (task: TaskRecord) => void }): JSX.Element => {
   const [title, setTitle] = useState("");
-  const [type, setType] = useState("");
-  const [priority, setPriority] = useState("");
+  // Every task has a type: the board's first unless she picks another; Major
+  // unless she picks another priority (the User, 2026-12-02).
+  const [type, setType] = useState(props.board.types[0]?.id ?? "");
+  const [priority, setPriority] = useState(defaultTaskPriority(props.board)?.id ?? "");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -22,7 +24,7 @@ export const NewTaskDialog = (props: { board: TaskBoard; onClose: () => void; on
     setSaving(true);
     const result = await tasksRequest<TaskRecord>({
       action: "create", requestId: crypto.randomUUID(), project: props.board.project, title: title.trim(), notes,
-      ...(type ? { type } : {}), ...(priority ? { priority } : {})
+      ...(type ? { type } : {}), priority: priority || null
     });
     setSaving(false);
     if (!result.ok) {
@@ -42,9 +44,10 @@ export const NewTaskDialog = (props: { board: TaskBoard; onClose: () => void; on
           <Input autoFocus aria-label="Title" placeholder="Title" value={title} maxLength={TASK_TITLE_MAX_CHARS} onChange={(event) => setTitle(event.target.value)} />
           <div className="tasks-new-task-pickers">
             <AppSelect size="sm" value={type} placeholder="Type" ariaLabel="Type"
-              options={[{ value: "", label: "No type" }, ...props.board.types.map((entry) => ({ value: entry.id, label: entry.name }))]} onValueChange={setType} />
+              options={props.board.types.map((entry) => ({ value: entry.id, label: entry.name }))} onValueChange={setType} testId="tasks-new-task-type" />
             <AppSelect size="sm" value={priority} placeholder="Priority" ariaLabel="Priority"
-              options={[{ value: "", label: "No priority" }, ...props.board.priorities.map((entry) => ({ value: entry.id, label: entry.name }))]} onValueChange={setPriority} />
+              options={[...props.board.priorities.map((entry) => ({ value: entry.id, label: entry.name })), { value: "", label: "No priority" }]} onValueChange={setPriority}
+              testId="tasks-new-task-priority" />
           </div>
           <Textarea aria-label="Notes" placeholder="Notes" rows={6} maxLength={TASK_NOTES_MAX_CHARS} value={notes} onChange={(event) => setNotes(event.target.value)} />
           <p className="task-muted">It lands in {backlogColumn(props.board).name}. Start it from there to give it a chat.</p>
