@@ -13,7 +13,7 @@ import { grokAutoAnswer, grokLaunchArgs, grokLaunchKey, grokMcpServers, grokPerm
 import { grokModelCatalog, grokStartAccess, parseGrokModelDetails, parseGrokModelList } from "./cliAgents/grok/grokModels";
 import { grokCommandEnv } from "./cliAgents/grok/grokExecutable";
 import { GrokAcpProcess } from "./cliAgents/grok/grokAcpProcess";
-import { acpErrorText } from "./cliAgents/acp/acpMessages";
+import { acpErrorText } from "./cliAgents/acp/acpProtocol";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
 import type { ParticipantRunResult } from "./providers";
 

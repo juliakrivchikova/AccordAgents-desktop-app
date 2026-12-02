@@ -215,6 +215,13 @@ export interface ChatMessageMetadata {
    *  its own and its steps stay open; the turn's "Worked for" is on its last
    *  part (counted from the turn's start, turnStartedAt). */
   turnContinues?: true;
+  /** A reply to a message delivered now (Send now, a request with `deliver:
+   *  "now"`): the runs of its member's turn that were running when it was
+   *  delivered. One of them that ends as a turn that goes on (turnContinues)
+   *  goes on in this reply, so a request it answered gets the answer this
+   *  turn ends with, as in the CLI, where a message typed mid-turn stops
+   *  nothing. */
+  continuesRunIds?: string[];
   /** A member's reply that ended a turn: where its CLI session stood then,
    *  so Fork to new chat copies the session up to it. Written by the device
    *  that ran the turn, when its CLI said (Claude Code's stream, Codex's

@@ -433,7 +433,9 @@ export class ClaudeProcess {
           if (signal?.aborted) throw new Error(CLAUDE_WARM_CANCELLED_MESSAGE);
           if (!response) throw new ClaudeControlError(`Claude Code did not answer ${String(request.subtype)} in time.`, { timedOut: true });
           if (stringField(response, "subtype") !== "success") {
-            throw new ClaudeControlError(stringField(response, "error") || `Claude Code refused ${String(request.subtype)}.`, { code: stringField(response, "code") });
+            // Claude Code 2.1.329 names its reason `error_code` (`bypass_not_launched`).
+            throw new ClaudeControlError(stringField(response, "error") || `Claude Code refused ${String(request.subtype)}.`,
+              { code: stringField(response, "error_code") ?? stringField(response, "code") });
           }
           const answer = asRecord(response.response) ?? {};
           if (requestedMode) {
@@ -585,10 +587,12 @@ export class ClaudeProcess {
       state.permissionMode = reportedMode;
       if (reportedMode === "auto") state.autoModeSeen = true;
       // A switch the CLI made itself (a plan the User approved): the member's
-      // mode follows it. Not its start (`system/init`), and not a switch the
-      // app asked for.
+      // mode follows it. Not its start (`system/init`), not a switch the app
+      // asked for, and never into Bypass permissions, which only the User's
+      // own choice in a menu sets, after Claude Code's warning (its next
+      // message switches the process back to the member's mode).
       if (subtype === "status" && previous !== undefined && previous !== reportedMode &&
-        !state.requestedPermissionModes.has(reportedMode) && isClaudePermissionMode(reportedMode)) {
+        !state.requestedPermissionModes.has(reportedMode) && isClaudePermissionMode(reportedMode) && reportedMode !== "bypassPermissions") {
         void this.cli.cliRuns.writeDebugLog("cli.claude.permission-mode-moved", { participantId: participant.id, from: previous, to: reportedMode });
         try {
           state.onCliPermissionMode?.(reportedMode);

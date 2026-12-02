@@ -6,7 +6,7 @@ import { usesNativeProcessRegistry } from "../../nativeProcessRegistry";
 import { terminateCapturedPosixProcesses } from "../../processTermination";
 import { type ClaudePermissionMode, isClaudePermissionMode } from "../claude/permissionModes";
 import type { CliAgentOutputCallback, CliAgentRunOptions, WarmAgentEntry } from "../types";
-import { warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
+import { claudeBypassKey, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
 import type { CliDependencies } from "../dependencies";
@@ -242,6 +242,14 @@ export class WarmAgents {
       .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && entry.process.exitCode === null && entry.control);
     const mode = (live.find((item) => item.isReplyIdle?.() === false) ?? live[0])?.permissionMode?.();
     return mode && isClaudePermissionMode(mode) ? mode : undefined;
+  }
+
+  /** Whether a live Claude Code process of the member was started in Bypass
+   *  permissions (its key, warmAgentKey): one where Plan runs without asking. */
+  memberClaudeBypassLaunched(conversationId: string, participantId: string): boolean {
+    const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
+    return Array.from(this.entries.values()).some((entry) => entry.scopeKey === scopeKey && !entry.closed &&
+      entry.process.exitCode === null && claudeBypassKey(entry.key));
   }
 
   /** One of the CLI's own control requests, sent to the member's live Claude

@@ -1,7 +1,7 @@
 import type { AgentContextUsage, ChatAgentActivityKind } from "../../../../shared/types";
 import { asRecord, stringField } from "../runs/records";
 import type { AcpToolActivity } from "../acp/acpAgentProcess";
-import { acpContextUsage } from "../acp/acpMessages";
+import { acpContextUsage } from "../acp/acpProtocol";
 
 /** The ACP request Grok sends before a tool the mode asks about runs, and its
  *  plan approval, as the chat's approval callback receives them

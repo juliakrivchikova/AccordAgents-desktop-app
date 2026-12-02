@@ -1,9 +1,9 @@
 import type { ChatAgentMode, ChatAgentPermissions } from "../../../../shared/types";
 import {
-  chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions
+  chatAgentModeAsRun, effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions
 } from "../../../../shared/agentPermissions";
 
-export type ClaudePermissionMode = "default" | "plan" | "acceptEdits" | "auto";
+export type ClaudePermissionMode = "default" | "plan" | "acceptEdits" | "auto" | "bypassPermissions";
 
 /** A control request the member's live Claude Code process did not carry
  *  out: it refused it (`code`: Claude Code 2.1.330's reason, such as
@@ -27,7 +27,7 @@ export function isClaudeAutoModeRefusal(code: string | undefined): boolean {
 }
 
 export function isClaudePermissionMode(value: string): value is ClaudePermissionMode {
-  return value === "default" || value === "plan" || value === "acceptEdits" || value === "auto";
+  return value === "default" || value === "plan" || value === "acceptEdits" || value === "auto" || value === "bypassPermissions";
 }
 
 /** Each mode as Claude Code names it (src/shared/chatAccessModes.ts). */
@@ -35,24 +35,29 @@ export const CLAUDE_PERMISSION_MODE_LABELS: Readonly<Record<ClaudePermissionMode
   default: "Manual",
   acceptEdits: "Accept edits",
   plan: "Plan",
-  auto: "Auto"
+  auto: "Auto",
+  bypassPermissions: "Bypass permissions"
 };
 
 /** How much a mode lets Claude Code do without asking: Plan edits nothing,
  *  Manual asks before edits and commands, Accept edits makes edits, Auto
- *  decides commands too. */
+ *  decides commands too, Bypass permissions asks about nothing. */
 export function claudePermissionModeRank(mode: ClaudePermissionMode): number {
-  return mode === "plan" ? 0 : mode === "default" ? 1 : mode === "acceptEdits" ? 2 : 3;
+  return mode === "plan" ? 0 : mode === "default" ? 1 : mode === "acceptEdits" ? 2 : mode === "auto" ? 3 : 4;
 }
 
 /** Claude Code's `--permission-mode` for a chat member's mode and rights:
- *  Manual (`default`) or Accept edits by the file-edit right, Plan, or Auto.
- *  Codex's Full Access is not a Claude Code mode: Auto, the broadest one
- *  Claude Code offers without extra flags. */
+ *  Manual (`default`) or Accept edits by the file-edit right, Plan, Auto, or
+ *  Bypass permissions for the never-asking mode, only as the User's menu
+ *  sets it (the CLI's own mode, as Codex's Full Access); anywhere else no
+ *  wider than Auto. */
 export function claudeCodePermissionMode(agentMode: ChatAgentMode | undefined, permissions: ChatAgentPermissions | undefined): ClaudePermissionMode {
-  const mode = chatAgentModeForKind("claude-code", agentMode);
+  const mode = chatAgentModeAsRun("claude-code", agentMode, permissions);
   if (mode === "plan") {
     return "plan";
+  }
+  if (mode === "full-access") {
+    return "bypassPermissions";
   }
   if (mode === "auto") {
     // Native Claude auto mode: a classifier auto-approves safe tool calls (incl. Bash)

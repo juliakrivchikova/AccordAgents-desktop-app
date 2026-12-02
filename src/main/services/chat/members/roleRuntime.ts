@@ -38,7 +38,9 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  that pictures come as images; only Antigravity in print mode gets them
  *  by attachment ID (messageDeliveryInstructions). 31 is taken by the
  *  own-list change on beta. 32: Grok takes a request delivered now into its
- *  running turn too; only Antigravity on a Gemini API key has its step cut. */
+ *  running turn too; a turn is cut for it only when its CLI cannot take it
+ *  there, and a request answered in a turn that went on gets the reply the
+ *  turn ends with. */
 const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 32;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
@@ -321,9 +323,12 @@ export function deliversNow(triggerMessage: ChatMessage, participantId: string, 
  *  Antigravity over ACP takes it into its running turn (a second
  *  `session/prompt`, as its alt+m / Send Now joins the current turn); Grok
  *  too (`_x.ai/interject`, as Send now in its agents window: "delivered at
- *  the next tool call"). A CLI that runs a process per turn (Antigravity on a
- *  Gemini API key, print mode) cannot: its turn is cut as Stop cuts it, and
- *  it goes on with the message at once in the same session. */
+ *  the next tool call"). When the CLI cannot take it there (it refuses, or
+ *  the turn runs on a process with other settings), and always for a CLI
+ *  that runs a process per turn (Antigravity on a Gemini API key, print
+ *  mode), the turn is cut as Stop cuts it (what it wrote stays) and the
+ *  member goes on with the message at once in the same session: Send now
+ *  always takes effect (the User, 2026-12-02). */
 export type DeliveryWay = "into-running-turn" | "interrupt-and-restart";
 
 export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "hostId">): DeliveryWay {

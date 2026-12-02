@@ -120,6 +120,14 @@ const config = {
       CFBundleDisplayName: productName,
       CFBundleName: productName,
       LSMinimumSystemVersion: "13.0",
+      // macOS gives every process started from this binary the type this
+      // plist names, before any of our code runs. The helpers it also runs
+      // (the native process supervisor, agy's MCP proxy) would each check in
+      // as a Foreground app and flash a Dock icon of their own, which the
+      // Dock sometimes keeps as a second AccordAgents icon. They start
+      // without one; the desktop makes itself a regular app first thing
+      // (src/main/launcher.ts).
+      LSUIElement: true,
       NSMicrophoneUsageDescription: "AccordAgents uses the microphone to dictate messages. Speech is recognized on this Mac."
     },
     ignore: [

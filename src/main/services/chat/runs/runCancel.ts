@@ -108,6 +108,13 @@ export class RunCancel {
     this.cutForMessageTakenNow(targetRunId, () => stillWanted() && waits());
   }
 
+  /** A steer waits for the original turn to start. Recover a hung start
+   *  using the same deadline as Send now, but let a successful start be steered. */
+  cutIfPromptStalls(runId: string, waiting: AbortSignal): void {
+    const sent = this.chat.activeRuns.promptSentRunIds;
+    if (!sent.has(runId)) this.cutForMessageTakenNow(runId, () => !waiting.aborted && !sent.has(runId));
+  }
+
   /**
    * Cuts a member's running turn for a message it takes now (Send now, a
    * request delivered now): it keeps what it wrote and goes on in that

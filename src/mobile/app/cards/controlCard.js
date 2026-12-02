@@ -155,16 +155,11 @@ function permissionCardWithBox(wrap, card, sent) {
   input.type = "checkbox";
   input.checked = cardChatScopeTicked.has(card.id);
   input.disabled = sent;
-  const declines = [];
-  // The box goes with the primary answer only (Compact): while it is ticked,
-  // the other answer cannot be given (the User, 2026-11-30).
-  const holdDeclines = function () {
-    for (const button of declines) button.disabled = sent || input.checked;
-  };
+  // The box goes with either answer: Compact and Not now alike hold for the
+  // rest of the chat while it is ticked (the User, 2026-12-02).
   input.addEventListener("change", function () {
     if (input.checked) cardChatScopeTicked.add(card.id);
     else cardChatScopeTicked.delete(card.id);
-    holdDeclines();
   });
   const boxText = document.createElement("span");
   boxText.textContent = card.chatScopeLabel;
@@ -182,13 +177,11 @@ function permissionCardWithBox(wrap, card, sent) {
     button.dataset.optionId = option.id;
     button.textContent = cardAppText(card, option.label) || option.id;
     button.disabled = sent;
-    if (option.id !== card.primaryOptionId) declines.push(button);
     button.addEventListener("click", function () {
       void answerControlCard(card, { optionId: option.id, chatScope: cardChatScopeTicked.has(card.id) });
     });
     actions.append(button);
   }
-  holdDeclines();
   wrap.append(actions);
 }
 

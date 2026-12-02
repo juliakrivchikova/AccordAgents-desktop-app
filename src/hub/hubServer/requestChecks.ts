@@ -4,7 +4,8 @@ import {
   type HubMemberRules, type HubPlanUsagePut, type HubRosterRequest
 } from "../../shared/hubProtocol";
 import { normalizePlanUsageSnapshot } from "../../shared/planUsage";
-import type { PlanUsageSnapshot } from "../../shared/types";
+import { isChatProviderKind } from "../../shared/chatProviders";
+import type { ChatProviderKind, PlanUsageSnapshot } from "../../shared/types";
 import { deviceIdForPublicKey } from "../../main/services/hubAuth";
 import { CONTROL_CHARACTER } from "./constants";
 import { HubRequestError } from "./httpAnswers";
@@ -110,9 +111,17 @@ export function validMemberRules(value: unknown): HubMemberRules {
       if (id(machineId) && typeof runs === "boolean") machineCliModes[machineId] = runs;
     }
   }
+  const machineNeverAsking: Record<string, ChatProviderKind[]> = {};
+  const neverAsking = (value as { machineNeverAsking?: unknown } | undefined)?.machineNeverAsking;
+  if (isRecord(neverAsking)) {
+    for (const [machineId, kinds] of Object.entries(neverAsking).slice(0, 500)) {
+      if (id(machineId) && Array.isArray(kinds)) machineNeverAsking[machineId] = [...new Set(kinds.slice(0, 16).filter(isChatProviderKind))];
+    }
+  }
   return {
     version: 1, roles, presets,
     ...(Object.keys(machineCliModes).length > 0 ? { machineCliModes } : {}),
+    ...(Object.keys(machineNeverAsking).length > 0 ? { machineNeverAsking } : {}),
     ...((value as { accordFromAnySession?: unknown } | undefined)?.accordFromAnySession === true ? { accordFromAnySession: true as const } : {})
   };
 }

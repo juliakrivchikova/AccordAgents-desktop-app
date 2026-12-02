@@ -14,6 +14,7 @@ import { hasPendingPermissionApprovalForParticipantTurn } from "../approvals/app
 import { participantForMentionHandle } from "../choices/mentions";
 import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION } from "../constants";
 import { requesterReplyText } from "./delegationGroups";
+import { answerThroughJoinedTurn, continuesTurn, settleJoinedTurnItem } from "./joinedTurns";
 import { chatParticipants, participantForRun } from "../members/identity";
 import { memberDeliveryWay } from "../members/roleRuntime";
 import { CombinedTurnStopped } from "../turns/turnQueue";
@@ -222,11 +223,11 @@ export class ParticipantRequests {
           target: handle,
           way: "into-running-turn",
           note: target.kind === "codex-cli"
-            ? `${handle} is working: the request goes into its running turn now, as a message typed into Codex mid-turn (Codex steers the turn with it). If that turn waits on an approval card, the card is answered Cancel ("No, and tell Codex what to do differently") for your request and it takes the request at once. If Codex cannot take it there, it takes the request right after that turn; nothing it is doing is cut.`
+            ? `${handle} is working: the request goes into its running turn now, as a message typed into Codex mid-turn (Codex steers the turn with it). If that turn waits on an approval card, the card is answered Cancel ("No, and tell Codex what to do differently") for your request and it takes the request at once. If Codex cannot take it there, its running turn is interrupted (what it wrote stays) and it goes on at once in the same session with this request.`
             : target.kind === "gemini-cli"
-              ? `${handle} is working: the request goes into its running turn now, as Antigravity's own send-now does (the message joins the current turn and the agent reads it after its current step). If that turn waits on an approval card, the card is answered Deny for your request and it takes the request at once. If Antigravity cannot take it there, it takes the request right after that turn; nothing it is doing is cut.`
+              ? `${handle} is working: the request goes into its running turn now, as Antigravity's own send-now does (the message joins the current turn and the agent reads it after its current step). If that turn waits on an approval card, the card is answered Deny for your request and it takes the request at once. If Antigravity cannot take it there, its running turn is interrupted (what it wrote stays) and it goes on at once in the same session with this request.`
               : target.kind === "grok-cli"
-                ? `${handle} is working: the request goes into its running turn now, as Grok's own Send now does (it reads the message at its next tool call, or once the reply it is writing is done, in the same turn). If that turn waits on an approval card, the card is answered No for your request and it takes the request at once. If Grok cannot take it there, it takes the request right after that turn; nothing it is doing is cut.`
+                ? `${handle} is working: the request goes into its running turn now, as Grok's own Send now does (it reads the message at its next tool call, or once the reply it is writing is done, in the same turn). If that turn waits on an approval card, the card is answered No for your request and it takes the request at once. If Grok cannot take it there, its running turn is interrupted (what it wrote stays) and it goes on at once in the same session with this request.`
                 : `${handle} is working: the request goes into its running turn now, as a message typed into Claude Code mid-turn (it takes it at its next tool result; nothing it is doing is cut). If it waits on an approval card, the card is answered No for your request and it takes the request at once.`
         }];
       }
@@ -568,6 +569,10 @@ export class ParticipantRequests {
         // A reply that asked to compact the member's context is not its
         // answer yet: the one it goes on to is (continueAfterSelfCompaction).
         let continues = false;
+        // Its turn went on in the reply of a message delivered now (the CLI
+        // took it mid-turn, or ran it right after cutting the turn): the
+        // request waits for the answer that turn ends with (joinedTurns.ts).
+        let joined = false;
         await this.chat.store.withChatMutation(conversation, async () => {
           participantRequestsToRun = await this.chat.pendingReplies.appendParticipantTurnMessages(conversation, target, messages);
           const waitingOnPermissionApproval = hasPendingPermissionApprovalForParticipantTurn(
@@ -581,25 +586,28 @@ export class ParticipantRequests {
           // A reply the User's quit ended is interrupted, as the requests the
           // quit itself ends are (endTurnsForQuit), however it ended first.
           const endedByQuit = this.chat.appQuit.endsByQuit(reply?.metadata?.runId) && reply?.metadata?.terminalReason === "user-stopped";
-          // A reply cut short for a message the User sent now (or joined by
-          // one) did not finish answering: the request is interrupted. So is
-          // a turn stopped before its member started (no reply at all), here
-          // or on a machine alike; one that did not start otherwise failed.
+          // A reply a message delivered now joined (or cut short for it)
+          // did not end the member's turn: the request waits for the reply
+          // that ends it. One the User stopped meanwhile is interrupted. So
+          // is a turn stopped before its member started (no reply at all),
+          // here or on a machine alike; one that did not start otherwise failed.
           const notRun = !reply;
-          const stoppedByUser = reply?.metadata?.terminalReason === "user-stopped" || reply?.metadata?.turnContinues === true ||
+          joined = !waitingOnPermissionApproval && continuesTurn(reply) &&
+            (!targetController!.signal.aborted || this.chat.activeRuns.sentNowRunIds.has(targetRunId!));
+          const stoppedByUser = reply?.metadata?.terminalReason === "user-stopped" || (reply?.metadata?.turnContinues === true && !joined) ||
             (notRun && targetController!.signal.aborted);
-          continues = !waitingOnPermissionApproval && !stoppedByUser && Boolean(reply?.metadata?.selfCompaction && reply.metadata.runId);
+          continues = !waitingOnPermissionApproval && !stoppedByUser && !joined && Boolean(reply?.metadata?.selfCompaction && reply.metadata.runId);
           // Its turn ended while requests it made answering this one will
           // resume it: the item waits, and ends by its later reply's mark
           // (RequestSettling), wherever the member runs.
-          const waitsOnOwnQuestions = !waitingOnPermissionApproval && !stoppedByUser && !continues && reply?.status !== "error" &&
+          const waitsOnOwnQuestions = !waitingOnPermissionApproval && !stoppedByUser && !continues && !joined && reply?.status !== "error" &&
             reply?.metadata?.requestAnswer?.state === "interim";
           updateParticipantRequestBatch(conversation, requestMessageId, (current) => ({
             ...current,
             items: current.items.map((candidate) => candidate.targetParticipantId === item.targetParticipantId
               ? {
                   ...candidate,
-                  status: waitingOnPermissionApproval || remoteReplyStillRunning || continues || waitsOnOwnQuestions
+                  status: waitingOnPermissionApproval || remoteReplyStillRunning || continues || joined || waitsOnOwnQuestions
                     ? "running"
                     : stoppedByUser
                       ? "interrupted"
@@ -607,7 +615,7 @@ export class ParticipantRequests {
                         ? "failed"
                         : "answered",
                   replyMessageId: reply?.id,
-                  error: waitingOnPermissionApproval || remoteReplyStillRunning || continues || waitsOnOwnQuestions
+                  error: waitingOnPermissionApproval || remoteReplyStillRunning || continues || joined || waitsOnOwnQuestions
                     ? undefined
                     : endedByQuit
                       ? PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION
@@ -625,11 +633,22 @@ export class ParticipantRequests {
         // What it wrote before each compaction of its own; the last reply is
         // its answer.
         const earlier: ChatMessage[] = [];
+        if (joined && reply) {
+          const through = await answerThroughJoinedTurn(this.chat, conversation.id, target.id, reply, targetRunId,
+            targetController.signal.aborted ? undefined : targetController.signal);
+          reply = through.reply;
+          earlier.push(...through.earlier);
+          // The turn it went on in asked to compact the member's context:
+          // its answer is the reply the member goes on to, as for its own turn.
+          continues = !through.stopped && Boolean(reply.metadata?.selfCompaction && reply.metadata.runId) && reply.metadata?.terminalReason !== "user-stopped";
+          if (!continues) await settleJoinedTurnItem(this.chat, conversation, requestMessageId, batch.id, target, through);
+        }
         if (continues && reply) {
           const through = await this.chat.selfCompaction.answerThroughSelfCompactions(conversation.id, target.id, reply, targetController.signal);
           reply = through.reply;
+          const throughEarlier = [...earlier, ...through.earlier];
           earlier.push(...through.earlier);
-          await this.chat.selfCompaction.settleSelfCompactedItem(conversation, requestMessageId, batch.id, target, through);
+          await this.chat.selfCompaction.settleSelfCompactedItem(conversation, requestMessageId, batch.id, target, { ...through, earlier: throughEarlier });
         }
         replies.push({
           targetHandle: target.handle,

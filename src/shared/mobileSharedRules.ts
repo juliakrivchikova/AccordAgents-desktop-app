@@ -25,6 +25,9 @@ export { stripChatControlBlocks } from "./chatControlBlocks";
 export { CHAT_DELIVERY_POLICY_OPTIONS, chatParticipantForMentionHandle, resolveChatDeliveryTargets } from "./chatDeliveryPolicy";
 // `@handle /compact` from any composer is for that member: the desktop's reading.
 export { compactCommandText } from "./compactCommand";
+// How a compaction card answered with "Don't ask again in this chat" reads
+// once folded, the desktop's words (src/shared/compactionCard.ts).
+export { compactionAnswerForChat } from "./compactionCard";
 // `/goal` from the phone: the same parse and objective the desktop's composer
 // makes, carried on the message.
 export { nativeGoalObjective, parseNativeGoalCommand } from "./nativeGoalCommand";
@@ -33,7 +36,7 @@ export { nativeGoalObjective, parseNativeGoalCommand } from "./nativeGoalCommand
 // title (the User, 2026-10-29).
 // The sessions view's access, in each CLI's own terms: the same modes and
 // words in the phone's New chat sheet as in the computer's picker.
-export { applyChatAccessOptionById, chatAccessModeSet, chatAccessOptions, confirmsBeforeChoosing, currentChatAccessId, defaultChatAccessOption, FULL_ACCESS_CONFIRMATION, selectedChatAccessOption, startChatAccessOption } from "./chatAccessModes";
+export { accessConfirmation, applyChatAccessOptionById, chatAccessModeSet, chatAccessOptions, confirmsBeforeChoosing, currentChatAccessId, defaultChatAccessOption, FULL_ACCESS_CONFIRMATION, selectedChatAccessOption, startChatAccessOption } from "./chatAccessModes";
 export { newChatIntro, newChatLeadStart, newChatMainSessionFor, newChatMemberFitsProject, newChatMetadata, newChatParticipants, newChatPickedMembers, newChatTitle } from "./newChat";
 // The list row of a chat the phone started, as the server will list it.
 export { mobileChatGroupLabel, mobileSnippet } from "./mobileChatRow";

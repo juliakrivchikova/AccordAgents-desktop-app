@@ -1,4 +1,4 @@
-import type { AgentContextUsage, ChatAgentActivityKind, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { AgentContextUsage } from "../../../../shared/types";
 import type { CodexServerRequestDelivery } from "../../codexApprovals";
 import type { ParticipantRunResult } from "../../providers";
 import { CLI_AGENT_COMPACT_TIMEOUT_MS, MAX_CLI_ERROR_CHARS } from "../constants";
@@ -8,10 +8,8 @@ import type {
   CliAgentCodexServerRequestCallback, CliAgentCompactResult, CliAgentImageInput, CliAgentOutputCallback, CliAgentRunOptions,
   CliAgentSessionIdCallback, WarmAgentEntry
 } from "../types";
-import type { CliModules } from "../modules";
-import type { CliDependencies } from "../dependencies";
 import type { AcpAutoAnswer } from "./acpRights";
-import { acpErrorText, acpOptionId, acpPermissionRefusal, acpPromptBlocks } from "./acpMessages";
+import { acpErrorText, acpOptionId, acpPermissionRefusal, acpPromptBlocks } from "./acpProtocol";
 
 /** How long the CLI has to answer the start of a session (initialize, new, resume). */
 export const ACP_SESSION_TIMEOUT_MS = 120_000;
@@ -19,48 +17,8 @@ export const ACP_SESSION_TIMEOUT_MS = 120_000;
  *  process is given up for another turn. */
 const ACP_CANCEL_GRACE_MS = 10_000;
 
-/** What one ACP agent process is started with. */
-export interface AcpProcessLaunch {
-  readonly cli: Pick<CliModules, "cliRuns" | "warmAgentClose">;
-  readonly debugLogs: CliDependencies["debugLogs"];
-  readonly child: Awaited<ReturnType<CliModules["warmAgents"]["spawnResidentProcess"]>>;
-  readonly key: string;
-  readonly scopeKey: string;
-  readonly participant: ParticipantConfig;
-  readonly repoPath: string | undefined;
-  readonly kind: ConversationKind;
-  readonly options: CliAgentRunOptions;
-}
-
-/** How a CLI is named in what the app says and logs. */
-export interface AcpAgentNames {
-  /** The process in errors: "grok agent". */
-  readonly process: string;
-  /** The CLI in short errors: "grok". */
-  readonly cli: string;
-  /** The CLI as the User reads it: "Grok". */
-  readonly display: string;
-  /** The debug-log event prefix: "cli.grok". */
-  readonly log: string;
-  /** The approval method its permission prompts reach the chat with. */
-  readonly permissionMethod: string;
-}
-
-export interface AcpToolActivity {
-  label: string;
-  kind: ChatAgentActivityKind;
-  detail?: string;
-  status?: "started" | "completed" | "failed";
-}
-
-/** What a CLI's own updates may note on the running turn. */
-export interface AcpTurnTokens {
-  readonly compaction: boolean;
-  /** The context the session holds now. */
-  usedTokens?: number;
-  /** A compaction's figure after it. */
-  compactedTokens?: number;
-}
+export type { AcpAgentNames, AcpProcessLaunch, AcpToolActivity, AcpTurnTokens } from "./acpTypes";
+import type { AcpAgentNames, AcpProcessLaunch, AcpToolActivity, AcpTurnTokens } from "./acpTypes";
 
 interface PendingRequest {
   method: string;

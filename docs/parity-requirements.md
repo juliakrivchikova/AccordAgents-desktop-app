@@ -87,16 +87,17 @@ work the same for every provider (the User, 2026-12-02: «есть обычны�
   its next tool result (not Claude Code's `interrupt` with `send_now`, which may
   end the step). Codex: `turn/steer`, the Codex app's Steer. Antigravity over
   ACP: a second `session/prompt`, as its own Send Now. Grok: `_x.ai/interject`,
-  as Send now in its agents window ("delivered at the next tool call"). When the
-  CLI cannot take it there (no turn of its runs any more, a turn on a process
-  with other settings), the message runs right after that turn, still without
-  cutting it. A card the turn waits on is answered "No" first only for a
-  request of the main session; her own Send now leaves her cards to her.
-- **The only member whose turn is cut** for a message sent now is Antigravity
-  on a Gemini API key, which runs a process per turn (`agy --print`) and
-  cannot take a message mid-turn: its running turn stops as Stop stops it
-  (what it wrote stays, never "stopped by user") and the message runs at once
-  in the same session.
+  as Send now in its agents window ("delivered at the next tool call"). A card
+  the turn waits on is answered "No" first only for a request of the main
+  session; her own Send now leaves her cards to her.
+- **A turn is cut for a message sent now only when its CLI cannot take it
+  there** (the User, 2026-12-02: «это значит что у нас send now просто не
+  сработает? если так то берем его»): the CLI refuses it, or the turn runs on
+  a process with other settings, and always for Antigravity on a Gemini API
+  key, which runs a process per turn (`agy --print`). The running turn then
+  stops as Stop stops it (what it wrote stays, never "stopped by user") and
+  the message runs at once in the same session, so Send now always takes
+  effect instead of waiting for the end of the turn.
 - **A member on a cloud machine behaves the same.** Send now is one command
   through the User's server (`turn.sendNow`, never `turn.stop`, which stays
   only for Stop); the member's own device takes the message into its running

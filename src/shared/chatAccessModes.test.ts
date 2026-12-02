@@ -24,8 +24,10 @@ import {
   chatAccessMenuOptions,
   chatAccessModeSet,
   chatAccessOptions,
-  codexModesUnavailableReason,
+  machineModesUnavailableReason,
+  accessConfirmation,
   confirmsBeforeChoosing,
+  neverAskingModesFromHello,
   cliModesSupportFromHello,
   cliModesTurnRefusal,
   modeNeedingCliModes,
@@ -47,12 +49,13 @@ import type { ChatAgentMode, ChatAgentPermissions, ChatParticipant } from "./typ
 
 test("each CLI's modes by its own names and in its own order, described in the vendor's words, and the one it starts in", () => {
   // Claude Code 2.1.330's Shift+Tab cycle and the Claude desktop app's Code sessions.
-  assert.deepEqual(chatAccessOptions("claude-code").map((option) => option.label), ["Manual", "Accept edits", "Plan", "Auto"]);
+  assert.deepEqual(chatAccessOptions("claude-code").map((option) => option.label), ["Manual", "Accept edits", "Plan", "Auto", "Bypass permissions"]);
   assert.deepEqual(chatAccessOptions("claude-code").map((option) => option.detail), [
     "Always ask before making changes",
     "Automatically accept all file edits",
     "Create a plan before making changes",
-    "Claude handles permission decisions"
+    "Claude handles permission decisions",
+    "Accepts all permissions"
   ]);
   assert.equal(chatAccessModeSet("claude-code").title, "Permission mode");
   // Codex 0.155.1's /permissions picker; Read Only is a preset it no longer offers.
@@ -123,17 +126,30 @@ test("Codex's Full Access is the broadest mode, Codex's alone: a ceiling below i
   assert.equal(clampChatAgentMode("full-access", "full-access"), "full-access");
   assert.equal(chatAgentModeWithin("auto", "full-access"), true);
   assert.equal(chatAgentModeWithin("full-access", "auto"), false);
-  assert.equal(chatAgentModeForKind("claude-code", "full-access"), "auto");
+  assert.equal(chatAgentModeForKind("claude-code", "full-access"), "full-access", "Claude Code's Bypass permissions");
   assert.equal(chatAgentModeForKind("gemini-cli", "full-access"), "full-access", "agy's Skip permissions");
   assert.equal(chatAgentModeForKind("codex-cli", "full-access"), "full-access");
   const effective = effectiveChatAgentPermissionsForProvider("codex-cli", "full-access", full.permissions);
   assert.deepEqual([effective.workspaceWrite, effective.shell.enabled, effective.webAccess], [true, true, true]);
-  // A Claude member a Codex main session in Full Access makes: Auto, never more.
+  // A Claude member given its never-asking mode under a Full Access ceiling
+  // keeps it (Bypass permissions); under Auto it is held to Auto.
   const member = clampChatAgentAccess("claude-code", { agentMode: "full-access", permissions: full.permissions }, { agentMode: "full-access", permissions: effective });
-  assert.equal(member.agentMode, "auto");
+  assert.equal(member.agentMode, "full-access");
+  assert.equal(clampChatAgentAccess("claude-code", { agentMode: "full-access", permissions: full.permissions }, { agentMode: "auto", permissions: effective }).agentMode, "auto");
   const held = clampChatAgentAccess("codex-cli", full, applyChatAccessOptionById("codex-cli", "workspace-write", defaultChatAgentPermissions()));
   assert.equal(held.agentMode, "default", "under Ask for approval: not Full Access");
-  assert.equal(selectedChatAccessOption("claude-code", "full-access", full.permissions)?.id, "auto", "a Claude member stored so reads as Auto");
+  assert.equal(selectedChatAccessOption("claude-code", "full-access", { ...full.permissions, cliApprovals: true })?.id, "bypassPermissions");
+});
+
+test("Claude Code's Bypass permissions is asked about first in Claude Code's own words, going back first", () => {
+  const bypass = chatAccessOptions("claude-code").find((option) => option.id === "bypassPermissions")!;
+  assert.deepEqual([bypass.label, bypass.detail, bypass.agentMode], ["Bypass permissions", "Accepts all permissions", "full-access"]);
+  assert.equal(confirmsBeforeChoosing("claude-code", bypass), true);
+  const words = accessConfirmation("claude-code");
+  assert.equal(words.title, "WARNING: Claude Code running in Bypass Permissions mode");
+  assert.equal(words.confirm.label, "Yes, I accept");
+  assert.equal(words.cancelFirst, true);
+  assert.equal(accessConfirmation("codex-cli").title, "Enable full access?", "Codex keeps its own question");
 });
 
 test("Antigravity's Skip permissions is its never-asking mode, chosen without Codex's question", () => {
@@ -277,13 +293,22 @@ test("a member or a machine never names Codex's Full Access: only the User's men
   assert.equal(chatAgentModeFromAgent("nonsense"), "default");
 });
 
-test("a Codex member on a machine whose program is older is not given Full Access or Plan mode", () => {
+test("a member on a machine whose program is older is not given its CLI's never-asking mode or Codex's Plan mode", () => {
   const member = { kind: "codex-cli" as const, homeMachineId: "m-box" };
-  assert.match(codexModesUnavailableReason(member, { name: "Box", lastHello: {} }) ?? "", /^Box runs an older program: Settings → Machines → Upgrade runtime\.$/);
-  assert.match(codexModesUnavailableReason(member, undefined) ?? "", /Upgrade runtime/, "a machine never heard from");
-  assert.equal(codexModesUnavailableReason(member, { name: "Box", lastHello: { cliModesSupported: true } }), undefined);
-  assert.equal(codexModesUnavailableReason({ kind: "codex-cli" }, undefined), undefined, "on this computer");
-  assert.equal(codexModesUnavailableReason({ kind: "claude-code", homeMachineId: "m-box" }, undefined), undefined, "only Codex has them");
+  assert.match(machineModesUnavailableReason(member, { name: "Box", lastHello: {} }) ?? "", /^Box runs an older program: Settings → Machines → Upgrade runtime\.$/);
+  assert.match(machineModesUnavailableReason(member, undefined) ?? "", /Upgrade runtime/, "a machine never heard from");
+  assert.equal(machineModesUnavailableReason(member, { name: "Box", lastHello: { cliModesSupported: true } }), undefined);
+  assert.equal(machineModesUnavailableReason({ kind: "codex-cli" }, undefined), undefined, "on this computer");
+  // Claude Code's Bypass permissions and agy's Skip permissions came later:
+  // a program runs them once its hello lists the CLI.
+  for (const kind of ["claude-code", "gemini-cli"] as const) {
+    const later = { kind, homeMachineId: "m-box" };
+    assert.match(machineModesUnavailableReason(later, { name: "Box", lastHello: { cliModesSupported: true } }) ?? "", /^Box runs an older program/, `${kind}: before the list`);
+    assert.match(machineModesUnavailableReason(later, undefined) ?? "", /Upgrade runtime/, `${kind}: a machine never heard from`);
+    assert.equal(machineModesUnavailableReason(later, { name: "Box", lastHello: { cliModesSupported: true, neverAskingModes: [kind] } }), undefined, `${kind}: listed`);
+    assert.equal(machineModesUnavailableReason({ kind }, undefined), undefined, `${kind}: on this computer`);
+  }
+  assert.equal(machineModesUnavailableReason({ kind: "grok-cli", homeMachineId: "m-box" }, undefined), undefined, "Grok's is left as it was");
 });
 
 test("a stored mode a machine's older program would run otherwise refuses its turn there, with what to do", () => {
@@ -314,6 +339,19 @@ test("a stored mode a machine's older program would run otherwise refuses its tu
   assert.equal(cliModesTurnRefusal(member, { name: "Box", support: "unknown" }), undefined, "never greeted: set up by this computer with its own program");
   assert.equal(cliModesTurnRefusal({ kind: "codex-cli", agentMode: "auto", permissions: own }, { name: "Box", support: "outdated" }), undefined, "Approve for me runs there");
   assert.match(cliModesTurnRefusal(member, { support: "outdated" }) ?? "", /^Its machine runs an older program/);
+  // Claude Code's Bypass permissions and agy's Skip permissions: refused
+  // where the program does not list the CLI, never where it is not known.
+  for (const [kind, label] of [["claude-code", "Bypass permissions"], ["gemini-cli", "Skip permissions"]] as const) {
+    const later = { kind, agentMode: "full-access" as const, permissions: own };
+    assert.equal(cliModesTurnRefusal(later, { name: "Box", support: "supported", neverAsking: [] }),
+      `Box runs an older program that cannot run ${label}: Settings → Machines → Upgrade runtime, or choose another mode.`);
+    assert.equal(cliModesTurnRefusal(later, { name: "Box", support: "supported", neverAsking: [kind] }), undefined);
+    assert.equal(cliModesTurnRefusal(later, { name: "Box", support: "outdated" }), undefined, `${kind}: a server or computer that does not know the list holds nothing back`);
+    assert.equal(cliModesTurnRefusal({ ...later, agentMode: "auto" }, { name: "Box", support: "supported", neverAsking: [] }), undefined, `${kind}: Auto runs there`);
+  }
+  assert.deepEqual(neverAskingModesFromHello(undefined), undefined, "never greeted");
+  assert.deepEqual(neverAskingModesFromHello({}), [], "a program from before");
+  assert.deepEqual(neverAskingModesFromHello({ neverAskingModes: ["claude-code", "nope"] }), ["claude-code"]);
 });
 
 test("a new main session starts in the mode the User's own config starts its CLI in, read where it runs", () => {
@@ -446,7 +484,8 @@ test("a member with rights set in the classic view runs in its CLI's own mode, t
     ["Claude Code editing", "claude-code", "default", classic({ workspaceWrite: true }), "acceptEdits"],
     ["Claude Code read-only", "claude-code", "default", classic({ workspaceWrite: false }), "manual"],
     ["Claude Code planning", "claude-code", "plan", classic(), "plan"],
-    ["Claude Code stored with Codex's Full Access", "claude-code", "full-access", classic(), "auto"],
+    // Without its own mode Claude Code ran full-access as Auto: not Bypass.
+    ["Claude Code stored with full-access in the classic view", "claude-code", "full-access", classic(), "auto"],
     ["Codex editing", "codex-cli", "default", classic({ workspaceWrite: true }), "workspace-write"],
     ["Codex read-only", "codex-cli", "default", classic({ workspaceWrite: false }), "read-only"],
     // Without its own mode Codex ran these as Approve for me and Read Only

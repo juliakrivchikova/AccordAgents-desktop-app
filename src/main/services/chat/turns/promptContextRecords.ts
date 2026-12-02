@@ -9,7 +9,7 @@ import { requesterReplyText } from "../requests/delegationGroups";
 import { messageAuthor } from "../members/identity";
 import { lastMessageTimestamp, latestTimestamp } from "../store/lastMessages";
 import { appNotesBlock, newMessageNonce } from "./promptSections";
-import type { ClaudeWriteGate } from "./types";
+import type { MessageWriteGate } from "./types";
 import type { ChatPromptContextScope } from "../types";
 
 /** A message a turn reads as chat context; `interimPostsOnly`: the posts of
@@ -30,7 +30,7 @@ export function forgetPromptContextPointers(conversation: Conversation, particip
   conversation.metadata = { ...conversation.metadata, promptContextPointers: pointers };
 }
 
-export async function waitForEarlierClaudeMessages(gate: ClaudeWriteGate, signal: AbortSignal | undefined): Promise<void> {
+export async function waitForEarlierMessages(gate: MessageWriteGate, signal: AbortSignal | undefined): Promise<void> {
   let onAbort: (() => void) | undefined;
   try {
     await Promise.race([

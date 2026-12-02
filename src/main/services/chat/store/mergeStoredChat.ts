@@ -146,7 +146,8 @@ function mergeStoredChatMessageMetadata(
     !storedMetadata?.urgentAlert &&
     !storedMetadata?.selfCompaction &&
     !storedMetadata?.requestAnswer &&
-    !storedMetadata?.followUpWake
+    !storedMetadata?.followUpWake &&
+    !storedMetadata?.continuesRunIds
   ) {
     return undefined;
   }
@@ -167,6 +168,9 @@ function mergeStoredChatMessageMetadata(
   // ended (it ran, or did not), are written once and never taken back
   // (requestAnswers): an older copy without them keeps them.
   if (!merged.requestAnswer && storedMetadata?.requestAnswer) merged.requestAnswer = cloneJsonValue(storedMetadata.requestAnswer);
+  // The turns a reply goes on from are written once as its run starts: an
+  // older copy of the pending reply (one created before) keeps them.
+  if (!merged.continuesRunIds && storedMetadata?.continuesRunIds) merged.continuesRunIds = [...storedMetadata.continuesRunIds];
   if (storedMetadata?.followUpWake) {
     const stored = storedMetadata.followUpWake;
     const current = merged.followUpWake;

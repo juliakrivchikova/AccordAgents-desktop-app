@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -124,12 +124,14 @@ async function crashCleanup(appPath, dir) {
 export async function verifyPackagedNativeProcess(appPath) {
   const fuses = await getCurrentFuseWire(appPath);
   assert.equal(fuses[FuseV1Options.RunAsNode], FuseState.DISABLE, "RunAsNode must stay disabled");
+  const uiElement = spawnSync("/usr/bin/plutil", ["-extract", "LSUIElement", "raw", path.join(appPath, "Contents/Info.plist")], { encoding: "utf8" }).stdout.trim();
+  assert.equal(uiElement, "true", "LSUIElement keeps the supervisor and the MCP proxy out of the Dock");
   const dir = await mkdtemp(path.join(os.tmpdir(), "accord-packaged-native-"));
   try {
     await echoAndClose(appPath, dir);
     await crashCleanup(appPath, dir);
     await echoAndClose(appPath, dir); // same session can restart after durable closure
-    console.log("Packaged native process PASS: binary IPC, durable closure, controller crash, restart; RunAsNode disabled");
+    console.log("Packaged native process PASS: binary IPC, durable closure, controller crash, restart; RunAsNode disabled; helpers start without a Dock icon");
   } catch (error) { cleanupReceipt(dir); throw error; }
   finally { await rm(dir, { recursive: true, force: true }); }
 }

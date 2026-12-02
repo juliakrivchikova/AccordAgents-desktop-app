@@ -561,10 +561,11 @@ export function sessionsReplyEntry(
   appText: (text: string) => string = (text) => text,
   wordsText: (text: string) => string = (text) => text
 ): SessionsReplyEntry {
-  // A part a "send now" cut is stopped: its member was told the answer
-  // was interrupted (participantRequests.ts, PARTICIPANT_REQUEST_CUT_BY_SEND_NOW).
+  // A part of a turn a message delivered now joined is not stopped: the
+  // turn goes on in that message's reply, as in the CLI, where a message
+  // typed mid-turn stops nothing.
   const status: SessionsReplyEntry["status"] = isPendingReply(message) ? "running"
-    : message.metadata?.terminalReason === "user-stopped" || message.metadata?.turnContinues === true ? "stopped"
+    : message.metadata?.terminalReason === "user-stopped" ? "stopped"
       : message.status === "error" ? "failed" : "done";
   const first = firstTextLine(message.content);
   const line = status === "stopped" ? SESSIONS_WORK_STATUS_LABELS.stopped

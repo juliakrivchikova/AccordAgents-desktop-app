@@ -34,7 +34,7 @@ import {
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { createChatMessage } from "../store/messages";
 import {
-  commitPromptContextPointerAdvance, forgetPromptContextPointers, promptContextScopeForTrigger, waitForEarlierClaudeMessages
+  commitPromptContextPointerAdvance, forgetPromptContextPointers, promptContextScopeForTrigger, waitForEarlierMessages
 } from "./promptContextRecords";
 import {
   antigravityPrintMode, appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, COMBINED_ARGUMENT_PROMPT_MAX_BYTES, combinedChainRootIds,
@@ -45,7 +45,7 @@ import {
   processingTranscriptWithTerminalMessage, withCliStartedReplyStart
 } from "./replyMessages";
 import { takenBackMark } from "./takenBackMessages";
-import type { ClaudeWriteGate } from "./types";
+import type { MessageWriteGate } from "./types";
 import type { ChatAppMcpTokenGrant, ChatMemberAccess, ChatPromptContextScope, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -95,7 +95,7 @@ export class ParticipantTurn {
       turnSegmentId: string;
       queuedBehindHandle?: string;
       existingPendingMessage?: ChatMessage;
-      writeGate?: ClaudeWriteGate;
+      writeGate?: MessageWriteGate;
       /** Its message waits in the member's CLI behind the running step
        *  (ParticipantTurnReservation.behindMemberTurn): the reply stays
        *  queued until the CLI starts it. */
@@ -108,6 +108,7 @@ export class ParticipantTurn {
       steerIntoRunningTurn?: (outcome: "steered" | "not-steered" | "after-turn") => void;
       /** Requests that go out with the trigger (TurnQueue takeCombinableTurns). */
       combinedTriggers?: ChatMessage[];
+      /** Its message joins the member's running turns (ChatMessageMetadata.continuesRunIds). */ continuesRunIds?: string[];
     }
   ): Promise<ChatMessage[]> {
     this.chat.host.assertOwnsParticipant(participant);
@@ -351,7 +352,7 @@ export class ParticipantTurn {
           participantRequestDepth: requestDepth,
           participantRequestBatchId: options.participantRequestBatchId,
           chainRootId: options.chainRootId,
-          combinedRequestMessageIds
+          combinedRequestMessageIds, continuesRunIds: options.continuesRunIds
         },
         { keepQueued: Boolean(options.queuedInCli) }
       );
@@ -372,7 +373,7 @@ export class ParticipantTurn {
           participantRequestDepth: requestDepth,
           participantRequestBatchId: options.participantRequestBatchId,
           participantRequestChainRootId: options.chainRootId,
-          combinedRequestMessageIds,
+          combinedRequestMessageIds, ...(options.continuesRunIds?.length ? { continuesRunIds: options.continuesRunIds } : {}),
           queuedBehind: options.queuedBehindHandle ? { handle: options.queuedBehindHandle } : undefined,
           turnQueued: options.queuedBehindHandle ? true : undefined
         },
@@ -456,7 +457,7 @@ export class ParticipantTurn {
       return { ...appMcpGrant, agentMode: access.agentMode, runPermissions: effectiveChatAgentPermissionsForProvider(participant.kind, access.agentMode, access.permissions) };
     };
     const existingConnection = this.chat.appMcpGrants.appMcpTokens.has(memberKey) ? this.chat.appMcpGrants.appMcpConnections.get(memberKey) : undefined;
-    const grantAtReplyStart = participant.kind === "claude-code" && !nativeGoal && Boolean(existingConnection);
+    const grantAtReplyStart = (participant.kind === "claude-code" || (participant.kind === "codex-cli" && Boolean(options.steerIntoRunningTurn))) && !nativeGoal && Boolean(existingConnection);
     const grantThisRun = (): void => {
       const grant = grantNow();
       this.chat.appMcpGrants.issueAppMcpConnection(conversation, participant, grant);
@@ -561,7 +562,7 @@ export class ParticipantTurn {
         executionLease
       };
       if (options.writeGate) {
-        await waitForEarlierClaudeMessages(options.writeGate, signal);
+        await waitForEarlierMessages(options.writeGate, signal);
       }
       // A main session made by Fork to new chat whose member's session is
       // not here starts clean: the chat says so before the turn runs, as the
@@ -601,7 +602,7 @@ export class ParticipantTurn {
         nativeGoal,
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
         // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
-        onPromptSent: () => this.chat.activeRuns.promptSent(runId),
+        onPromptSent: () => { this.chat.activeRuns.promptSent(runId); if (participant.kind === "codex-cli") { options.writeGate?.markWritten(); if (grantAtReplyStart) grantThisRun(); } },
         onOutput: progressSink.emit,
         onSessionId: persistSessionId,
         onCodexServerRequest: (request) => this.chat.codexApprovals.requestCodexApprovalFromCli(

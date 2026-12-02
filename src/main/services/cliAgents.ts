@@ -212,6 +212,12 @@ export class CliAgentRunner {
     return this.modules.warmAgents.memberClaudeAutoModeAvailable(conversationId, participantId);
   }
 
+  /** Whether the member's live Claude Code process was started in Bypass
+   *  permissions (only such a process can be in it). */
+  memberClaudeBypassLaunched(conversationId: string, participantId: string): boolean {
+    return this.modules.warmAgents.memberClaudeBypassLaunched(conversationId, participantId);
+  }
+
   /** The permission mode the member's live Claude Code process is in (the one
    *  memberClaudeControl talks to), as far as the app knows; undefined with
    *  none live here. */

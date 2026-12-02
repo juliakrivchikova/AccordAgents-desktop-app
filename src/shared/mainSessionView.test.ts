@@ -344,7 +344,7 @@ test("a Replied row reads like a task's: the member's title and logo, the answer
   const stopped = sessionsReplyEntry(message("a", "participant", 31, { ...base, status: "error", content: "partial", metadata: { ...base.metadata, terminalReason: "user-stopped" } }), member);
   assert.deepEqual([stopped.status, stopped.line, stopped.lineMuted], ["stopped", "Stopped", true]);
   const cut = sessionsReplyEntry(message("a", "participant", 31, { ...base, content: "Use the", metadata: { ...base.metadata, turnContinues: true } }), member);
-  assert.deepEqual([cut.status, cut.line], ["stopped", "Stopped"], "a part a send-now cut: its member was told it was interrupted");
+  assert.deepEqual([cut.status, cut.line], ["done", "Use the"], "a part a message delivered now joined: the turn goes on, nothing was stopped");
   const removed = sessionsReplyEntry(message("a", "participant", 31, { ...base, content: "" }), { id: "p-gone", title: "Agent" });
   assert.equal(removed.kind, undefined, "no provider known: no logo");
   assert.equal(removed.line, undefined, "nothing written: no line");

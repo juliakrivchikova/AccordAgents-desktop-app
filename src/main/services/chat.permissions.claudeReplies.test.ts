@@ -327,9 +327,9 @@ test("only the User's own messages reach a busy Claude member at once; a member 
 
 test("overlapping messages to a Claude member reach its CLI in the order they were sent", async () => {
   const { service } = testService();
-  const first = chatParts(service).promptContext.openClaudeWriteGate("conversation", "member");
-  const second = chatParts(service).promptContext.openClaudeWriteGate("conversation", "member");
-  const third = chatParts(service).promptContext.openClaudeWriteGate("conversation", "member");
+  const first = chatParts(service).promptContext.openMessageWriteGate("conversation", "member");
+  const second = chatParts(service).promptContext.openMessageWriteGate("conversation", "member");
+  const third = chatParts(service).promptContext.openMessageWriteGate("conversation", "member");
   const order: string[] = [];
   void second.previous.then(() => order.push("second may write"));
   void third.previous.then(() => order.push("third may write"));

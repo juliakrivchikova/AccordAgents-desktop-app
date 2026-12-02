@@ -92,9 +92,12 @@ export function ChatCompactionApprovalCard(props: {
 
   const percentage = request.contextPercentage;
   const lastRefusal = approval.cardRefusals?.at(-1);
-  const compact = (): void => {
-    if (!props.submitting) void props.onRespond(approval.id, true, dontAskAgain ? "chat" : "once");
+  // The box goes with either answer: Compact and Not now alike hold for the
+  // rest of the chat while it is ticked (the User, 2026-12-02).
+  const answer = (approve: boolean): void => {
+    if (!props.submitting) void props.onRespond(approval.id, approve, dontAskAgain ? "chat" : "once");
   };
+  const compact = (): void => answer(true);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     // Enter is Compact, as its key hint says: on the card itself while its
     // ring shows (keyboard focus, or Activity's Open in chat). Never on a
@@ -154,11 +157,8 @@ export function ChatCompactionApprovalCard(props: {
               onChange={(event) => setDontAskAgain(event.target.checked)} />
             <span>{COMPACTION_CARD_CHAT_SCOPE}</span>
           </label>
-          {/* The box goes with Compact only: while it is ticked, Not now
-              cannot be given (the User, 2026-11-30: ticked with Not now,
-              the card came back). */}
-          <button type="button" className="chat-compaction-card-not-now" disabled={props.submitting || dontAskAgain}
-            onClick={() => void props.onRespond(approval.id, false)}>
+          <button type="button" className="chat-compaction-card-not-now" disabled={props.submitting}
+            onClick={() => answer(false)}>
             {COMPACTION_CARD_NOT_NOW}
           </button>
           <Button type="button" variant="default" size="sm" className="chat-compaction-card-compact" disabled={props.submitting} onClick={compact}>

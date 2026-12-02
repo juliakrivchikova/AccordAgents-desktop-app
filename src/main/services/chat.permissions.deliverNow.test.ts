@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { CliAgentRunner } from "./cliAgents";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { chatDependencies, chatParts } from "./chat/test/chatParts";
 import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW } from "./chat/constants";
 import { delegationGroupResumeText } from "./chat/requests/delegationGroups";
 import { chatParticipant, selfCompactingChat, waitFor } from "./chat/test/compactionFixtures";
+import { mergeStoredChatMessages } from "./chat/store/mergeStoredChat";
+import { turnContinuationOf } from "./chat/requests/joinedTurns";
 
 const ASKS = { permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestParticipants: "allow" }) };
 
@@ -84,10 +87,17 @@ test("deliver now cuts a busy member's running turn and runs the request next, b
   const itemOf = (prompt: string): any => batches.flatMap((batch: any) => batch.items).find((item: any) => item.prompt === prompt);
   assert.equal(itemOf("Urgent correction").status, "answered");
   assert.equal(itemOf("Queued question").status, "answered");
-  assert.equal(itemOf("Build the old variant").status, "interrupted");
-  // Its requester is told why the reply it gets back ended early.
+  // Nothing was stopped: the member's turn went on in the reply to the
+  // request delivered now, and that answer is the earlier request's too, as
+  // in the CLI, where a message typed mid-turn stops nothing.
+  const took = chat.storage.current.messages.find((message: any) => message.content === "Took the correction.");
+  assert.deepEqual(took.metadata.continuesRunIds?.length, 1, "it names the turn it goes on from");
+  const built = itemOf("Build the old variant");
+  assert.equal(built.status, "answered");
+  assert.equal(built.replyMessageId, took.id);
+  assert.deepEqual(built.earlierReplyMessageIds, [cut.id]);
   const resume = chat.storage.current.messages.find((message: any) => message.role === "system" && message.content.startsWith("Auto-resumed @boss after member request."));
-  assert.match(resume.content, /\n@worker: Interrupted before it finished: the member was sent a message to take now/);
+  assert.doesNotMatch(resume.content, /Interrupted before it finished/);
   assert.equal(chat.debugEvents.some(({ event, payload }) => event === "chat.deliver-now" && (payload.cutRunIds as string[] | undefined)?.length === 1), true);
 });
 
@@ -163,6 +173,130 @@ test("a run that calls its CLI again has to send its prompt again before a cut f
   runs.chatRunControllers.delete("retried-run");
 });
 
+test("User Send now steers a Codex turn started by a deliver-now request and its final reply answers the original requester", async () => {
+  const { chat, results, releaseLong } = busyWorkerChat("codex-cli");
+  const conversationId = chat.conversation.id;
+  await chat.service.sendMessage({ conversationId, runId: "ask", content: "@urgent tell worker now" });
+  await waitFor(() => Boolean(results.steer), 5_000);
+  const queue = chatParts(chat.service).turnQueue;
+  const [running] = queue.runningTurnRunIds(conversationId, "worker");
+  await chat.service.sendMessage({ conversationId, runId: "follow-up", content: "@worker Urgent correction two" });
+  await waitFor(() => queue.memberActivity(conversationId, "worker").waiting === 1, 5_000);
+  const sent = chat.service.sendNow(running!);
+  try {
+    await waitFor(() => chat.debugEvents.some(({ event, payload }) => event === "chat.send-now.requested" && payload.outcome === "steered"), 5_000);
+  } finally {
+    releaseLong();
+    await sent;
+  }
+  await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
+  const messages = chat.storage.current.messages;
+  const finalReply = messages.find((message: any) => message.content === "Took the correction.");
+  const request = messages.find((message: any) => message.metadata?.participantRequest)?.metadata.participantRequest.items[0];
+  assert.deepEqual(finalReply?.metadata?.continuesRunIds, [running]);
+  assert.equal(request.status, "answered");
+  assert.equal(request.replyMessageId, finalReply.id);
+});
+
+test("an unnamed Send now delivers all waiting Codex messages in order once the first prompt reaches its CLI", async () => {
+  const received: string[] = [];
+  const grants: string[] = [];
+  let endSegment = () => {};
+  const chat = selfCompactingChat({
+    participant: { id: "worker", handle: "worker", kind: "codex-cli" },
+    turn: async ({ prompt, options, call, actor }) => {
+      received.push(prompt.match(/TASK_[ABC]/g)!.at(-1)!);
+      grants.push(actor.runId);
+      if (call > 1) {
+        (options.steerIntoRunningTurn as (outcome: "steered") => void)("steered");
+        endSegment();
+      }
+      if (call === 3) return "All three done.";
+      await new Promise<void>((resolve) => { endSegment = resolve; });
+      return { content: "Progress.", turnContinues: true };
+    }
+  });
+  const runner = chatDependencies(chat.service).cliRunner;
+  const run = runner.run.bind(runner);
+  let acceptFirst!: () => void;
+  runner.run = (...args: Parameters<CliAgentRunner["run"]>) => {
+    if (!acceptFirst) {
+      acceptFirst = args[6]?.onPromptSent ?? (() => {});
+      args[6] = { ...args[6], onPromptSent: undefined };
+    }
+    return run(...args);
+  };
+  const id = chat.conversation.id;
+  const send = (task: string) => chat.service.sendMessage({ conversationId: id, runId: task, content: `@worker ${task}` });
+  await send("TASK_A");
+  await waitFor(() => received.length === 1, 5_000);
+  const queue = chatParts(chat.service).turnQueue;
+  const [original] = queue.runningTurnRunIds(id, "worker");
+  await send("TASK_B");
+  await send("TASK_C");
+  await waitFor(() => queue.memberActivity(id, "worker").waiting === 2, 5_000);
+  const sent = chat.service.sendNow(original!);
+  try {
+    await waitFor(() => queue.memberActivity(id, "worker").waiting === 0, 5_000);
+    assert.deepEqual(received, ["TASK_A"]);
+    acceptFirst();
+    await waitFor(() => received.length === 3, 5_000);
+    assert.deepEqual(received, ["TASK_A", "TASK_B", "TASK_C"]);
+    assert.equal(grants[1], original, "before Codex accepts the second message the original run owns app tools");
+    assert.notEqual(grants[2], original, "the second message owns app tools after acceptance");
+  } finally {
+    acceptFirst();
+    endSegment();
+    await sent;
+  }
+  await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
+});
+
+for (const stalledStart of [false, true]) {
+  test(stalledStart
+    ? "Send now recovers a Codex start that never acknowledges the original prompt"
+    : "Send now acts on the first refused Codex steer while another input waits for its fallback", async () => {
+    const { chat } = busyWorkerChat("codex-cli");
+    const { turnQueue, runCancel } = chatParts(chat.service);
+    runCancel.promptSentWaitMs = 100;
+    const calls: string[] = [];
+    let releaseOriginal!: () => void;
+    const originalEnded = new Promise<void>((resolve) => { releaseOriginal = resolve; });
+    chatDependencies(chat.service).cliRunner.run = async (...args: Parameters<CliAgentRunner["run"]>) => {
+      const [participant, prompt, , , , signal, options] = args;
+      const task = prompt.match(/TASK_[ABC]/g)!.at(-1)!;
+      calls.push(task);
+      if (task === "TASK_A") {
+        if (!stalledStart) options?.onPromptSent?.();
+        signal!.addEventListener("abort", releaseOriginal, { once: true });
+        await originalEnded;
+      } else {
+        options?.steerIntoRunningTurn?.("not-steered");
+        await originalEnded;
+        options?.onPromptSent?.();
+      }
+      return { participant, ok: true, content: task, durationMs: 1 };
+    };
+    const conversationId = chat.conversation.id;
+    const send = (task: string) => chat.service.sendMessage({ conversationId, runId: task, content: `@worker ${task}` });
+    await send("TASK_A");
+    await waitFor(() => calls.length === 1, 5_000);
+    const [original] = turnQueue.runningTurnRunIds(conversationId, "worker");
+    await send("TASK_B");
+    await send("TASK_C");
+    await waitFor(() => turnQueue.memberActivity(conversationId, "worker").waiting === 2, 5_000);
+    const sent = chat.service.sendNow(original!);
+    try {
+      await waitFor(() => calls.length === 3, 5_000);
+      assert.deepEqual(calls, ["TASK_A", "TASK_B", "TASK_C"]);
+      assert.ok(chat.debugEvents.some(({ event, payload }) => event === "chat.cancel.requested" && payload.runId === original));
+    } finally {
+      releaseOriginal();
+      await sent;
+    }
+  });
+}
+
 const TAKES_MID_TURN = {
   "codex-cli": { name: "Codex", said: /as a message typed into Codex mid-turn \(Codex steers the turn with it\)/ },
   "gemini-cli": { name: "Antigravity", said: /as Antigravity's own send-now does \(the message joins the current turn and the agent reads it after its current step\)/ },
@@ -170,9 +304,9 @@ const TAKES_MID_TURN = {
 } as const;
 for (const [kind, cli] of Object.entries(TAKES_MID_TURN) as Array<[keyof typeof TAKES_MID_TURN, (typeof TAKES_MID_TURN)[keyof typeof TAKES_MID_TURN]]>) for (const refuseSteer of [false, true]) {
   test(refuseSteer
-    ? `a ${cli.name} member that cannot take it in its running turn takes the request right after that turn, which is never cut for it`
+    ? `a ${cli.name} member that cannot take it in its running turn has that turn cut for it and takes the request at once (Send now always takes effect)`
     : `deliver now goes into a busy ${cli.name} member's running turn: the reply so far goes on in the request's reply, nothing is cut`, async () => {
-    const { chat, results, releaseLong } = busyWorkerChat(kind);
+    const { chat, results } = busyWorkerChat(kind);
     results.refuseSteer = refuseSteer;
     await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@boss have worker build the old variant" });
     await waitFor(() => chat.prompts.filter((item) => item.participantId === "worker").length === 1, 5_000);
@@ -180,20 +314,20 @@ for (const [kind, cli] of Object.entries(TAKES_MID_TURN) as Array<[keyof typeof 
     await waitFor(() => results.urgent !== undefined, 5_000);
     assert.equal(results.urgent.delivery?.[0]?.way, "into-running-turn");
     assert.match(results.urgent.delivery?.[0]?.note, cli.said);
-    assert.doesNotMatch(results.urgent.delivery?.[0]?.note, /interrupted/);
-    await waitFor(() => chat.debugEvents.some(({ event }) => event === "chat.deliver-now"), 5_000);
-    // Not taken in: the running turn goes on to its own end.
-    if (refuseSteer) releaseLong();
+    assert.match(results.urgent.delivery?.[0]?.note, new RegExp(`If ${cli.name} cannot take it there, its running turn is interrupted`));
     await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
-    assert.equal(results.longAborted, undefined, "the running turn is never cut");
+    assert.equal(results.longAborted, refuseSteer ? true : undefined, refuseSteer ? "cut for the request" : "the running turn is never cut");
     const before = chat.storage.current.messages.find((message: any) => message.content === "Half of the old variant.");
-    assert.equal(before.metadata.turnContinues, refuseSteer ? undefined : true);
+    assert.equal(before.metadata.turnContinues, true, "the reply so far goes on in the request's reply");
     assert.notEqual(before.metadata.terminalReason, "user-stopped");
     const items = chat.storage.current.messages.map((message: any) => message.metadata?.participantRequest).filter(Boolean).flatMap((batch: any) => batch.items);
-    assert.equal(items.find((item: any) => item.prompt === "Build the old variant").status, refuseSteer ? "answered" : "interrupted");
+    const took = chat.storage.current.messages.find((message: any) => message.content === "Took the correction.");
+    const built = items.find((item: any) => item.prompt === "Build the old variant");
+    assert.equal(built.status, "answered", "the turn went on, nothing was stopped: the earlier request gets the answer it ended with");
+    assert.equal(built.replyMessageId, took.id);
     assert.equal(items.find((item: any) => item.prompt === "Urgent correction").status, "answered");
     const said = chat.debugEvents.filter(({ event }) => event === "chat.deliver-now").map(({ payload }) => payload.way);
-    assert.deepEqual(said, refuseSteer ? ["not-steered"] : ["steered"]);
+    assert.deepEqual(said, refuseSteer ? ["interrupt-and-restart"] : ["steered"]);
   });
 }
 
@@ -307,4 +441,25 @@ test("the main session's task cut for a message to take now says so when it resu
   const item = { targetParticipantId: "worker", targetHandle: "worker", prompt: "Build it", status: "interrupted", error: PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, replyMessageId: "reply", createdAt: "", updatedAt: "" };
   const text = delegationGroupResumeText({ messages: [] } as never, chatParticipant({ handle: "main" }), [{ message: {} as never, batch: { items: [item] } as never }]);
   assert.match(text, /- @worker \(task "Build it"\): interrupted \(message reply\): Interrupted before it finished: the member was sent a message to take now/);
+});
+
+
+test("a pending reply keeps the turns it goes on from when an older copy of it is merged in", () => {
+  // Its run stamped them as it started, while another run of the member still
+  // held the copy from before: saving that copy must not drop them, or the
+  // request its turn went on from ends interrupted.
+  const pending = (metadata: Record<string, unknown>) => ({ id: "r2", role: "participant", participantId: "worker", content: "", status: "pending", createdAt: "2026-12-02T10:00:00.000Z", metadata }) as any;
+  const stored = [pending({ runId: "run-2", continuesRunIds: ["run-1"] })];
+  const current = [pending({ runId: "run-2" })];
+  assert.deepEqual(mergeStoredChatMessages(stored, current)[0]!.metadata?.continuesRunIds, ["run-1"]);
+});
+
+
+test("the reply a turn goes on in is one whose message reached the CLI: one that failed before it is passed over", () => {
+  // Two messages were delivered while run-1's turn ran; the first failed
+  // while it was prepared, the second joined the turn.
+  const reply = (id: string, status: string) => ({ id, role: "participant", participantId: "worker", content: "", status, createdAt: "2026-12-02T10:00:00.000Z", metadata: { continuesRunIds: ["run-1"] } }) as any;
+  const chat = { messages: [reply("failed", "error"), reply("joined", "done")] } as any;
+  assert.equal(turnContinuationOf(chat, "worker", "run-1")?.id, "joined");
+  assert.equal(turnContinuationOf({ messages: [reply("failed", "error")] } as any, "worker", "run-1")?.id, "failed", "every one failed: the turn ended with that failure");
 });

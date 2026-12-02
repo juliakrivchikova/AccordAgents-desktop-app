@@ -130,6 +130,26 @@ test("a member the main session gives no permissions inherits its rights, and me
   assert.equal(granted.manageRolesParticipants, "deny");
 });
 
+test("a main session in its CLI's never-asking mode gives every member it makes its own CLI's never-asking mode, one rule for all", async () => {
+  // The User, 2026-12-02: the same rule for every CLI, Claude Code's Bypass
+  // permissions included, whatever CLI the main session runs.
+  for (const mainKind of ["codex-cli", "claude-code"] as const) {
+    for (const memberKind of ["claude-code", "codex-cli", "gemini-cli"] as const) {
+      const main = mainSession(mainKind, { agentMode: "full-access", permissions: { ...defaultChatAgentPermissions(), cliApprovals: true } });
+      const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
+      chatDependencies(service).cliRunner.detectAgents = async () => [
+        { kind: "codex-cli", label: "Codex CLI", installed: true },
+        { kind: "claude-code", label: "Claude Code", installed: true },
+        { kind: "gemini-cli", label: "Antigravity", installed: true }
+      ];
+      const result = await service.delegateTaskFromTool(mainActor(), { task: "Check it.", kind: memberKind });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      const child = participantsOf(storage.current).find((participant) => participant.id === result.participantId)!;
+      assert.equal(child.agentMode, "full-access", `a ${memberKind} member under a ${mainKind} main session`);
+    }
+  }
+});
+
 test("a member given a task is a generic member: a chat with a main session uses no roles, and one named in the call is not taken", async () => {
   const main = mainSession();
   const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });

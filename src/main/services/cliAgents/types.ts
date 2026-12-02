@@ -93,8 +93,10 @@ export interface CliAgentRunOptions {
   nativeGoal?: NativeGoalRun;
   onProviderActivity?: () => void;
   onCodexServerRequest?: CliAgentCodexServerRequestCallback;
-  /** Codex and Antigravity over ACP: a request delivered now goes into the
-   *  member's running turn (WarmAgentEntry.steer); told whether it did. */
+  /** Codex (`turn/steer`), Antigravity over ACP (a second `session/prompt`)
+   *  and Grok (`_x.ai/interject`): a request delivered now or the User's
+   *  Send now goes into the member's running turn (WarmAgentEntry.steer);
+   *  told whether it did. */
   steerIntoRunningTurn?: (outcome: "steered" | "not-steered" | "after-turn") => void;
   /** This run's prompt went to the CLI (written to its process, taken as a
    *  turn): a cut from then on keeps it in the member's session. */
@@ -324,7 +326,8 @@ export interface WarmAgentEntry {
     timeoutMs?: number,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
     images?: CliAgentImageInput[],
-    /** The CLI took the message (ACP): told at once, not when its reply ends. */
+    /** The CLI took the message (Codex's answer to `turn/steer`, agy's or
+     *  Grok's hand-over): told at once, not when its reply ends. */
     onTaken?: () => void
   ) => Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined>;
   /** Claude only: the context the live session holds now, as the CLI's own

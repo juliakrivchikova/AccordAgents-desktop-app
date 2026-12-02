@@ -9,7 +9,7 @@ import { turnSegmentKey } from "../requests/delegationGroups";
 import { abortableWait } from "../runs/abortableWait";
 import { turnShown } from "../runs/runOwnerRecords";
 import { chainParticipantTurn, offersPromptSuggestionAfter, waitForParticipantTurnReservation } from "./turnOrder";
-import type { ClaudeWriteGate } from "./types";
+import type { MessageWriteGate } from "./types";
 import type { ChatPromptContextScope, ParticipantTurnReservation, ProgressCallback, ServerTurnOpen } from "../types";
 import type { ChatModules } from "../modules";
 
@@ -107,7 +107,7 @@ interface SerializedTurnOptions {
   queuedBehindHandle?: string;
   existingPendingMessage?: ChatMessage;
   turnReservation?: ParticipantTurnReservation;
-  writeGate?: ClaudeWriteGate;
+  writeGate?: MessageWriteGate;
   /** A Claude Code member's write gate is opened as the turn takes its place
    *  (the turn a member goes on in after its own compaction, which takes it
    *  only as it runs): her message sent as it starts is written to the CLI
@@ -246,11 +246,18 @@ export class TurnQueue {
     // next; one that can takes it into its running turn (below), as a message
     // sent now (joinRunningTurn) goes there.
     const delivery = this.deliveryPriority(participant, triggerMessage, conversation);
+    // The member's turns running as it is delivered now, or as its message
+    // goes into the CLI behind a running step (a Claude Code CLI hands it to
+    // that step): the one it joins (or cuts) goes on in its reply
+    // (ChatMessageMetadata.continuesRunIds).
+    const continuesRunIds = delivery === "live" || delivery === "next"
+      ? this.runningTurnRunIds(conversation.id, participant.id).filter((id) => id !== runId)
+      : [];
     let turnController: { signal: AbortSignal; cleanup: () => void } | undefined;
     // Whether the turn this run took on the server was ended there.
     let serverTurnEnded = false;
     let runningHere = false;
-    let placedGate: ClaudeWriteGate | undefined;
+    let placedGate: MessageWriteGate | undefined;
     try {
       turnController = this.chat.participantBatch.ensureChatTurnController(conversation, participant, runId, signal);
       // The running turn is cut, the one that asked for the member's own
@@ -284,10 +291,27 @@ export class TurnQueue {
         this.answeredTogether.add(runId);
         return messages;
       }
+      // Capture the running turns again when the message reaches the CLI.
+      if (reservation.behindMemberTurn || held?.joinNow || delivery === "live") {
+        for (const id of this.runningTurnRunIds(conversation.id, participant.id)) {
+          if (id !== runId && !continuesRunIds.includes(id)) continuesRunIds.push(id);
+        }
+      }
       setOf(this.runningTurnRuns, runKey).add(runId);
       runningHere = true;
-      if (options.writeGateWhenPlaced && participant.kind === "claude-code") {
-        placedGate = this.chat.promptContext.openClaudeWriteGate(conversation.id, participant.id, false);
+      // A member whose CLI takes a message into its running turn by a
+      // request of its own (Codex's steer, agy's second prompt, Grok's
+      // interject) gets its messages in the order sent: one joins a turn
+      // only once that turn's prompt is in the CLI.
+      const steersHere = participant.kind !== "claude-code" && memberDeliveryWay(participant) === "into-running-turn" &&
+        this.chat.host.runsHere(participant);
+      if (steersHere || (options.writeGateWhenPlaced && participant.kind === "claude-code")) {
+        placedGate = this.chat.promptContext.openMessageWriteGate(conversation.id, participant.id, steersHere);
+        if (steersHere) {
+          const earlierRun = continuesRunIds.find((id) => this.runningTurnRuns.get(runKey)?.has(id));
+          if (earlierRun) this.chat.runCancel.cutIfPromptStalls(earlierRun, turnController.signal);
+          await abortableWait(placedGate.previous, turnController.signal);
+        }
         options = { ...options, writeGate: placedGate };
       }
       if (options.combine && !options.combinedTriggers) {
@@ -350,12 +374,16 @@ export class TurnQueue {
             turnSegmentId,
             combinedTriggers,
             queuedInCli: Boolean(reservation.behindMemberTurn),
+            ...(continuesRunIds.length > 0 ? { continuesRunIds } : {}),
             ...(joins && participant.kind !== "claude-code" ? {
               // Codex steers its running turn with it, agy takes it into its
-              // running turn (a second prompt), Grok too (its interject); when
-              // the CLI cannot, it runs right after that turn, never cutting it.
+              // running turn (a second prompt), Grok too (its interject). When
+              // the CLI cannot take it there, its running turn is cut and this
+              // one runs next, in its session: Send now always takes effect
+              // (the User, 2026-12-02).
               steerIntoRunningTurn: (outcome: "steered" | "not-steered" | "after-turn") => {
-                void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, outcome, requestId).catch(() => undefined);
+                const way = outcome === "not-steered" ? "interrupt-and-restart" : outcome;
+                void this.chat.runCancel.deliverNow(conversation.id, participant.id, runId, way, requestId).catch(() => undefined);
               }
             } : joins ? {
               // Into the live Claude Code CLI, which hands it to the running
@@ -540,14 +568,19 @@ export class TurnQueue {
     const reservation: ParticipantTurnReservation = {
       queued: chained.queued || (this.priorityTurns.get(key)?.size ?? 0) > 0,
       wait: async () => {
-        // Sent now (joinRunningTurn): it does not wait for the turn it joins.
-        if (!held.combinedInto && !held.joinNow) await Promise.race([chained.wait(), new Promise<void>((resolve) => { held.wake = resolve; })]);
+        // Its wait ends as it is taken into another turn, or sent now
+        // (joinRunningTurn): then it does not wait for the turn it joins.
+        let woken = new Promise<void>((resolve) => { held.wake = resolve; });
+        if (!held.combinedInto && !held.joinNow) await Promise.race([chained.wait(), woken]);
         if (ended || held.running || held.combinedInto) return;
         setOf(this.readyTurns, key).add(held);
         const first = (): HeldTurn[] => held.joinNow ? this.joinWaitsFor(key, held) : this.blockingPriorityTurns(key, held);
-        for (let waiting = first(); waiting.length > 0; waiting = first()) {
-          await Promise.all(waiting.map((turn) => turn.done));
+        for (let waiting = first(); waiting.length > 0 && !ended && !held.combinedInto; waiting = first()) {
+          // Sent now while it waits behind other turns: it stops waiting for them.
+          woken = new Promise<void>((resolve) => { held.wake = resolve; });
+          await Promise.race([Promise.all(waiting.map((turn) => turn.done)), woken]);
         }
+        if (ended || held.combinedInto) return;
         if (held.joinNow) held.joinedBehind = this.memberTurnRuns(key);
         begin();
       },

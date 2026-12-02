@@ -13,7 +13,7 @@
  */
 
 import type { CliStartDefaultsByKind } from "./cliStartDefaults";
-import type { ChatBackgroundTask, ChatMessage } from "./types";
+import type { ChatBackgroundTask, ChatMessage, ChatProviderKind } from "./types";
 import type { MachineProgressFrame } from "./machineProgress";
 import type { TrustedDeviceRecord } from "./machineTrust";
 
@@ -109,6 +109,12 @@ export interface MachineHelloBody {
    *  view's menus set them (src/shared/chatAccessModes.ts); absent before,
    *  when Full Access ran as Ask for approval and Plan mode was dropped. */
   cliModesSupported?: boolean;
+  /** The CLIs whose never-asking mode this runtime runs as the menus set it
+   *  (agentMode `full-access`): Claude Code's Bypass permissions and
+   *  Antigravity's Skip permissions are checked by it
+   *  (machineModesUnavailableReason, cliModesTurnRefusal); absent before,
+   *  when they ran as Auto. */
+  neverAskingModes?: ChatProviderKind[];
   /** This runtime sets a Claude Code member's new permission mode in its live
    *  process while its turn runs (`set_permission_mode`, as Shift+Tab does);
    *  absent before, when the mode applied only to the member's next turn, in

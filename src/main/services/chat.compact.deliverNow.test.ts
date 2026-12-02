@@ -206,7 +206,7 @@ test("a member on a machine compacting there is said to be compacting, as one he
 
 /** A worker whose turn asked to compact its own context and works on (it does
  *  not end its reply as it was told) until the test lets it end. */
-function askingTurnWorksOnChat(kind: "claude-code" | "codex-cli") {
+function askingTurnWorksOnChat(kind: "claude-code" | "codex-cli" | "gemini-cli") {
   const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
   let releaseAsking!: () => void;
   const asking = new Promise<void>((resolve) => { releaseAsking = resolve; });
@@ -236,7 +236,7 @@ function askingTurnWorksOnChat(kind: "claude-code" | "codex-cli") {
   return { chat, results, releaseAsking, workerPrompts };
 }
 
-for (const kind of ["claude-code", "codex-cli"] as const) {
+for (const kind of ["claude-code", "codex-cli", "gemini-cli"] as const) {
   test(`a request delivered now while the turn that asked for the member's own compaction works on goes into that turn, as into any running turn; the compaction comes after (${kind})`, async () => {
     const { chat, results, releaseAsking, workerPrompts } = askingTurnWorksOnChat(kind);
     await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@worker do both stages" });

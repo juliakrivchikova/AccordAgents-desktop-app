@@ -170,7 +170,7 @@ export class AppServerTurns {
       closed: false,
       compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId),
       run: (...args) => this.run(...args),
-      steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images) => this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images),
+      steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken) => this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken),
       servesJoinedReply: () => this.pendingTurn?.steered === true
     };
   }
@@ -189,7 +189,8 @@ export class AppServerTurns {
     onSessionId?: CliAgentSessionIdCallback,
     timeoutMsOverride?: number,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-    images?: CliAgentImageInput[]
+    images?: CliAgentImageInput[],
+    onAccepted?: () => void
   ): Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined> {
     // A turn Codex is still starting (its `turn/start` not answered yet) is
     // steered once it has its id: cutting it then could leave it running.
@@ -214,6 +215,7 @@ export class AppServerTurns {
         const current = this.pendingTurn;
         if (answer.ok && current && current.threadId === running.threadId && current.turnId === turnId) {
           reply = this.handOverSteeredTurn(current, signal, onOutput, onSessionId, timeoutMsOverride, onCodexServerRequest);
+          onAccepted?.();
         }
       });
     } catch (error) {
@@ -248,6 +250,7 @@ export class AppServerTurns {
         visibleTranscript: "",
         // A step that started before the message ends in this reply.
         activityItems: new Map(running.activityItems),
+        streamingAgentItem: running.streamingAgentItem && { ...running.streamingAgentItem, beforeSegment: running.streamingAgentItem.receivedLength },
         completedAgentMessages: [],
         nextAgentMessageStartsBlock: false,
         model: running.model,
