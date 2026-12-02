@@ -114,7 +114,8 @@ export class HubTasks {
         if (request.action === "board") {
           const project = projectOf(actor, request.project);
           if (typeof project !== "string") return { ok: false, error: project };
-          return { ok: true, value: { ...await this.board(project), typeUse: Object.fromEntries(await this.typeUse(project)) } };
+          const board = await this.board(project);
+          return { ok: true, value: request.typeUse === true ? { ...board, typeUse: Object.fromEntries(await this.typeUse(project)) } : board };
         }
         if (request.action === "create") return this.serialize(() => this.create(actor, request));
         if (request.action === "update") return this.serialize(() => this.update(actor, request));

@@ -11,7 +11,7 @@ import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
 import { Entries } from "./board-settings-entries";
 import { BoardFieldsTab } from "./board-settings-fields";
-import { BoardTypesTab, sentReplacements } from "./board-settings-types";
+import { BoardTypesTab, own, removedTypes, sentReplacements, type TypeUse } from "./board-settings-types";
 
 const KIND_LABELS: Record<TaskColumnKind, string> = { backlog: "Backlog", open: "Open", blocked: "Blocked", done: "Done" };
 
@@ -28,6 +28,12 @@ function draftOf(board: TaskBoard): Draft {
   };
 }
 
+/** How many tasks have each type; null from a server that does not count them yet. */
+async function readTypeUse(project: string): Promise<TypeUse> {
+  const result = await tasksRequest<TaskBoard>({ action: "board", project, typeUse: true });
+  return result.ok ? result.value.typeUse ?? null : undefined;
+}
+
 /** A board's settings (mockup v5, 07): its columns with the kind each has,
  *  its types, and its fields with the built-in Priority, saved together. An agent changes the
  *  same with app_tasks_board. */
@@ -36,24 +42,35 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   // How many tasks have each type, read fresh: removing a used one asks where they go.
-  const [typeUse, setTypeUse] = useState<Record<string, number>>();
+  const [typeUse, setTypeUse] = useState<TypeUse>();
   useEffect(() => {
     let live = true;
-    void tasksRequest<TaskBoard>({ action: "board", project: props.board.project }).then((result) => {
-      if (live && result.ok) setTypeUse(result.value.typeUse);
-    });
+    void readTypeUse(props.board.project).then((use) => { if (live) setTypeUse(use); });
     return () => { live = false; };
   }, [props.board.project]);
   const set = <K extends keyof Draft>(key: K) => (items: Draft[K]): void => setDraft((current) => ({ ...current, [key]: items }));
   const save = async (): Promise<void> => {
     setSaving(true);
+    const typeReplacements = sentReplacements(draft.types, draft.typeReplacements, props.board.types);
+    // A type removed while it had no tasks may have got some since: it comes
+    // back to the list, to be removed again with a type to move them to.
+    const use = await readTypeUse(props.board.project);
+    if (use !== undefined) setTypeUse(use);
+    const back = use ? removedTypes(draft.types, props.board.types).filter((type) => (own(use, type.id) ?? 0) > 0 && own(typeReplacements, type.id) === undefined) : [];
+    if (back.length) {
+      setDraft((current) => ({ ...current, types: [...current.types, ...back.map((type) => ({ ...type }))] }));
+      const names = back.map((type) => `“${type.name}”`).join(", ");
+      setError(`${names} ${back.length === 1 ? "has tasks now: remove it" : "have tasks now: remove them"} again to choose where they move.`);
+      setSaving(false);
+      return;
+    }
     const result = await tasksRequest<TaskBoard>({
       action: "board-update", requestId: crypto.randomUUID(), project: props.board.project, baseVersion: props.board.version,
       columns: draft.columns.map((column) => ({ ...column, name: column.name.trim() })),
       types: draft.types.map((type) => ({ ...type, name: type.name.trim() })),
       priorities: draft.priorities.map((priority) => ({ ...priority, name: priority.name.trim() })),
       fields: draft.fields.map((field) => ({ ...field, name: field.name.trim() })),
-      typeReplacements: sentReplacements(draft.types, draft.typeReplacements, props.board.types)
+      typeReplacements
     });
     setSaving(false);
     if (!result.ok) {

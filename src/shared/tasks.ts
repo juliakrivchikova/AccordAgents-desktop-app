@@ -88,7 +88,7 @@ export interface TaskBoard {
   updatedAt?: string;
   updatedBy?: string;
   /** How many tasks have each type, by type id (types no task has are left
-   *  out). Given by the board read only, for removing a type. */
+   *  out). Given by a board read that asks for it, for removing a type. */
   typeUse?: Record<string, number>;
 }
 
@@ -336,7 +336,7 @@ export type HubTasksRequest =
   | ({ action: "read"; taskId: string } & TaskMemberRef)
   | ({ action: "create" } & TaskMemberRef & TaskCreateRequest)
   | ({ action: "update" } & TaskMemberRef & TaskUpdateRequest)
-  | ({ action: "board"; project?: string } & TaskMemberRef)
+  | ({ action: "board"; project?: string; /** With typeUse (removing a type). */ typeUse?: boolean } & TaskMemberRef)
   | ({ action: "board-update"; requestId: string; project?: string; baseVersion: number } & TaskMemberRef & TaskBoardChange)
   // The owner only.
   | { action: "projects" }

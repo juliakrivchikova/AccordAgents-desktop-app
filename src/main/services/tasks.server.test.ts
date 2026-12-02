@@ -373,7 +373,9 @@ test("the board is the project's: columns, types, priorities and fields change b
 
   // Another project's board is untouched; the owner reads every board.
   assert.equal(ok<TaskBoard>(await tool("desktop", CHAT_C, taylor, APP_TASKS_BOARD_TOOL)).version, 0);
-  assert.equal(ok<TaskBoard>(await desktopLink.tasks({ action: "board", project: PROJECT })).version, 1);
+  const owners = ok<TaskBoard>(await desktopLink.tasks({ action: "board", project: PROJECT }));
+  assert.deepEqual([owners.version, owners.typeUse], [1, undefined], "a read that does not ask counts nothing (a delegation's type check)");
+  assert.deepEqual(ok<TaskBoard>(await desktopLink.tasks({ action: "board", project: PROJECT, typeUse: true })).typeUse, { feature: 1 });
   // Chats without a project share one board.
   ok(await tool("desktop", CHAT_D, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Loose end" }));
   const projects = ok<TaskProjectsValue>(await desktopLink.tasks({ action: "projects" })).projects;
