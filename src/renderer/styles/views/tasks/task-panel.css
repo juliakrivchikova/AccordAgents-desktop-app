@@ -225,10 +225,9 @@
 
 /* One task */
 
-.chat-task-panel-crumb.chat-task-panel-crumb {
+.chat-task-panel-crumb {
   color: var(--ui-text-3);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12px;
 }
 
 .task-view {
@@ -310,6 +309,18 @@
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+}
+
+/* "· 2h" keeps its letters small (mockup v5, 02). */
+.task-waitbox-age {
+  text-transform: none;
+}
+
+/* Every card here is the assignee's: no name, CLI and time over it. */
+.task-card .chat-app-tool-approval-card > .chat-app-tool-approval-avatar,
+.task-card .chat-app-tool-approval-card > .chat-provider-icon,
+.task-card .chat-app-tool-approval-meta {
+  display: none;
 }
 
 .task-assignee-state {

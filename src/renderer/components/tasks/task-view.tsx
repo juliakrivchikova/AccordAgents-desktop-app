@@ -44,6 +44,10 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
     setError(refused);
     return refused;
   };
+  const assignee = (
+    <TaskAssignee task={task} assignees={props.assignees} update={update} onOpenSession={props.onOpenSession}
+      state={assigneeState(status.tone, props.live?.state)} />
+  );
   return (
     <div className="task-view" data-testid="task-view" data-task-id={task.id}>
       {editing
@@ -60,12 +64,14 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
       {/* Her answer it waits for, in a yellow box with how long (mockup v5, 02). */}
       {props.cards && (
         <section className="task-waitbox" data-testid="task-waiting">
-          <p className="task-waitbox-title">Waits for your answer{status.tone === "wait" && status.detail ? ` · ${status.detail}` : ""}</p>
+          <p className="task-waitbox-title">
+            Waits for your answer
+            {status.tone === "wait" && status.detail && <span className="task-waitbox-age"> · {status.detail}</span>}
+          </p>
           {props.cards}
         </section>
       )}
-      <TaskAssignee task={task} assignees={props.assignees} update={update} onOpenSession={props.onOpenSession}
-        state={assigneeState(status.tone, props.live?.state)} />
+      {!notStarted && assignee}
       {task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
       {/* A task not started yet: its notes say what it is, under no heading (mockup v5, 06). */}
       {!editing && (notStarted
@@ -77,6 +83,8 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
           </section>
         ))}
       {props.start}
+      {/* Nobody on it yet: who will be, under its Start (mockup v5, 06). */}
+      {notStarted && assignee}
       <TaskLinks
         links={task.links}
         onAdd={(link) => props.update({ addLinks: [link] })}

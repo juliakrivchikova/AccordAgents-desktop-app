@@ -15,7 +15,7 @@ import { ChatTaskPanel } from "./chat-task-panel";
 import { ApprovalLinkContext } from "./task-card-links";
 import { taskCards } from "./task-cards-data";
 import { TaskView } from "./task-view";
-import { chatTaskLiveState } from "./use-chat-task-lives";
+import { chatTaskLiveState, useChatTaskLives, type ChatTaskLiveInputs } from "./use-chat-task-lives";
 
 const noop = (): void => undefined;
 const textOf = (node: ReactTestInstance | string): string => typeof node === "string" ? node : node.children.map(textOf).join("");
@@ -153,6 +153,8 @@ test("a task waiting for the User shows its assignee's card, answered as in the 
     await domAct(async () => { host.querySelector<HTMLButtonElement>("[data-testid=task-card-open-in-chat]")!.click(); });
     assert.deepEqual(focused, ["question-1"]);
     assert.match(host.querySelector("[data-testid=task-waiting]")?.textContent ?? "", /Waits for your answer/);
+    assert.match(host.querySelector("[data-testid=task-waiting] .task-waitbox-age")?.textContent ?? "", /^ · \d+[smhd]/, "its age apart, small letters (mockup v5, 02)");
+    assert.equal(host.querySelector(".chat-task-panel-crumb")?.tagName, "SPAN", "a crumb, not the header's title");
     assert.match(host.querySelector("[data-testid=task-plan]")?.textContent ?? "", /0\/1Choose/);
     assert.equal(host.querySelector("[data-testid=task-column]")?.textContent, "Blocked");
   } finally {
@@ -213,4 +215,23 @@ test("an open task says after its assignee how it is doing: working, not running
   } finally {
     Date.now = realNow;
   }
+});
+
+test("a running task's step in the side panel: the window's own, else the server's when the window missed it (as the board shows it)", () => {
+  const task = summary("Running one", { assignee: drew, live: { state: "running", step: "Drawing mockups", since: "2026-12-02T11:00:00.000Z" } });
+  const read = (status: "running" | "idle", step: string | undefined): TaskLive | undefined => {
+    const inputs: ChatTaskLiveInputs = {
+      archived: false, memberIds: new Set(["p-drew"]), statusById: new Map([["p-drew", status]]), waitingSince: new Map(), currentStep: () => step
+    };
+    let value: ReadonlyMap<string, TaskLive> | undefined;
+    const Probe = (): null => { value = useChatTaskLives([task], "chat-1", inputs); return null; };
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    domAct(() => root.render(<Probe />));
+    domAct(() => root.unmount());
+    return value?.get("Running one");
+  };
+  assert.equal(read("running", undefined)?.step, "Drawing mockups", "opened while the step ran: the server's");
+  assert.equal(read("running", "Code review")?.step, "Code review", "its own when it has one");
+  assert.equal(read("idle", undefined)?.step, undefined, "not running: no step");
 });

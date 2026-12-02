@@ -55,7 +55,10 @@ export function useChatTaskLives(tasks: readonly TaskSummary[] | undefined, conv
       const local = chatTaskLiveState(inputs, task.assignee.participantId, task.id);
       const before = seen.current.get(task.id) ?? task.live;
       const since = local.since ?? (before?.state === local.state ? before.since : now);
-      next.set(task.id, { state: local.state, since, ...(local.step ? { step: local.step } : {}) });
+      // A step this window has not seen (it opened while the step was
+      // running): the one the server has, as the board shows it.
+      const step = local.step ?? (local.state === "running" && task.live?.state === "running" ? task.live.step : undefined);
+      next.set(task.id, { state: local.state, since, ...(step ? { step } : {}) });
     }
     seen.current = next;
     return next;

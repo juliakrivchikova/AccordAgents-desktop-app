@@ -42,7 +42,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
       <header className="thread-panel-head chat-thread-head chat-member-session-head" data-titlebar>
         <div>
           <IconButton icon={CaretLeftIcon} label="Back to tasks" tooltip="Back to tasks" data-testid="chat-task-back" onClick={props.onBack} />
-          <h2 className="chat-task-panel-crumb">Tasks</h2>
+          <span className="chat-task-panel-crumb">Tasks</span>
         </div>
         <div className="thread-panel-actions">
           {props.onOpenOnBoard && (

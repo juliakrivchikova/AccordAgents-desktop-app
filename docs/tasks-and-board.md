@@ -78,7 +78,16 @@ machines and members reach them through it; nothing keeps a copy.
   open in the drawer keeps their width), chips of 18 px (the type outlined,
   the priority, the fields marked "on cards"), a closed column as one line a
   task. Styles under `styles/views/tasks` sit in the components layer: a kit
-  control (an input, a select) is restyled with utility classes, not there.
+  control (an input, a select) is restyled with utility classes, not there,
+  and an unlayered rule of the chat (the side panel header's `h2`) wins over
+  them, so the task panel's crumb is a `span`. A field named "Story points"
+  (or "Points") shows its number with its unit on cards, "1 pt", "8 pts"
+  (`taskFieldChipText`). A link says where it points after its label
+  (`taskLinkPlace`): a GitHub repository and branch, the repository of a
+  pull request or issue, "Jira", "Linear", a Sentry issue's id, else its host
+  and path. A task not started yet shows its assignee under Start. The side
+  panel takes a running task's step from the server when its window has not
+  seen the step yet (opened while it ran), as the board does.
 - **Which task a member's work belongs to** (`ChatTaskWork`): a turn belongs to
   the tasks of the requests it answers (its trigger, requests combined into it,
   the batch a resumed turn carries, a member's own question followed to the

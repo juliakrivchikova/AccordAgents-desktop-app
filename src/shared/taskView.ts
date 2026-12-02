@@ -1,5 +1,5 @@
 import { sessionsCompactDuration } from "./mainSessionView";
-import type { TaskBoard, TaskLive, TaskSummary } from "./tasks";
+import type { TaskBoard, TaskField, TaskFieldValue, TaskLive, TaskSummary } from "./tasks";
 
 /**
  * How a task reads in a list (the chat's side panel, the board's cards):
@@ -52,6 +52,48 @@ export function taskDayLabel(iso: string, nowMs: number): string {
   if (days < 7) return at.toLocaleDateString("en-US", { weekday: "short" });
   return at.toLocaleDateString("en-US", at.getFullYear() === now.getFullYear()
     ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+}
+
+/** A field's value on a card's chip: story points with their unit, "1 pt",
+ *  "8 pts" (mockup v5, 03), any other field as it is. */
+export function taskFieldChipText(field: Pick<TaskField, "name">, value: TaskFieldValue): string {
+  const text = String(value).trim();
+  const points = /^(story\s+)?points?$/i.test(field.name.trim());
+  if (!points || !/^\d+(\.\d+)?$/.test(text)) return text;
+  return `${text} ${Number(text) === 1 ? "pt" : "pts"}`;
+}
+
+/** What a task's link points at, short, after its label (mockup v5, 02 and
+ *  04): a GitHub repository and branch ("AccordAgents · nora/fix"), or the
+ *  repository of a pull request or issue; "Jira" or "Linear" for an issue
+ *  there; a Sentry issue's id; else its host and path. */
+export function taskLinkPlace(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (parsed.protocol === "mailto:") return parsed.pathname;
+  const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+  const parts = parsed.pathname.split("/").filter(Boolean).map((part) => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return part;
+    }
+  });
+  if (host === "github.com" && parts.length >= 2) {
+    const repo = parts[1]!;
+    if (parts[2] === "tree" && parts.length > 3) return `${repo} · ${parts.slice(3).join("/")}`;
+    if (parts[2] === "commit" && parts[3]) return `${repo} · ${parts[3].slice(0, 7)}`;
+    return repo;
+  }
+  if (host.endsWith(".atlassian.net") && parts[0] === "browse") return "Jira";
+  if (host === "linear.app" && parts[1] === "issue") return "Linear";
+  if (host.endsWith("sentry.io") && parts[0] === "issues" && parts[1]) return parts[1];
+  if (host.endsWith("sentry.io") && parts[0] === "organizations" && parts[2] === "issues" && parts[3]) return parts[3];
+  return `${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`;
 }
 
 /** "since 14:05" today, else "since yesterday", "since Fri", "since Nov 22". */

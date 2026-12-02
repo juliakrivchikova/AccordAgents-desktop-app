@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { chatTaskGroups, taskAge, taskDayLabel, taskStatus } from "./taskView";
+import { chatTaskGroups, taskAge, taskDayLabel, taskFieldChipText, taskLinkPlace, taskStatus } from "./taskView";
 import { defaultTaskBoard, type TaskLive, type TaskSummary } from "./tasks";
 
 const NOW = new Date(2026, 11, 2, 12, 0, 0).getTime();
@@ -61,4 +61,27 @@ test("a chat's tasks: waiting first, then at work, then by the board's columns, 
   ], board, (item) => tones[item.id]);
   assert.deepEqual(open.map((item) => item.id), ["c", "b", "d", "a"]);
   assert.deepEqual(closed.map((item) => item.id), ["f", "e"]);
+});
+
+test("a card's field chip: story points with their unit, other fields as they are (mockup v5, 03)", () => {
+  assert.equal(taskFieldChipText({ name: "Story points" }, "8"), "8 pts");
+  assert.equal(taskFieldChipText({ name: "Story points" }, "1"), "1 pt");
+  assert.equal(taskFieldChipText({ name: " points " }, 13), "13 pts");
+  assert.equal(taskFieldChipText({ name: "Story points" }, "?"), "?", "not a number: as it is");
+  assert.equal(taskFieldChipText({ name: "Size" }, "L"), "L");
+  assert.equal(taskFieldChipText({ name: "Estimate" }, "8"), "8");
+});
+
+test("a link says where it points as the mockup does: repository and branch, Jira, a Sentry issue", () => {
+  assert.equal(taskLinkPlace("https://github.com/accordagents/AccordAgents/tree/nora/sentry-sqlite-xterm"), "AccordAgents · nora/sentry-sqlite-xterm");
+  assert.equal(taskLinkPlace("https://github.com/accordagents/accord-hub/pull/88"), "accord-hub");
+  assert.equal(taskLinkPlace("https://github.com/accordagents/AccordAgents/commit/4de04bd6f00d"), "AccordAgents · 4de04bd");
+  assert.equal(taskLinkPlace("https://accordagents.atlassian.net/browse/ACC-231"), "Jira");
+  assert.equal(taskLinkPlace("https://linear.app/acme/issue/ENG-12/title"), "Linear");
+  assert.equal(taskLinkPlace("https://accordagents.sentry.io/issues/ACCORDAGENTS-DESKTOP-D/"), "ACCORDAGENTS-DESKTOP-D");
+  assert.equal(taskLinkPlace("https://sentry.io/organizations/acme/issues/4242/"), "4242");
+  assert.equal(taskLinkPlace("https://example.com/docs/a"), "example.com/docs/a");
+  assert.equal(taskLinkPlace("https://example.com/"), "example.com");
+  assert.equal(taskLinkPlace("mailto:qa@example.com"), "qa@example.com");
+  assert.equal(taskLinkPlace("not a url"), "not a url");
 });
