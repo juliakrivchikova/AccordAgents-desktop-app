@@ -308,9 +308,13 @@
   cursor: pointer;
 }
 
-.tasks-board-done-row:hover,
-.tasks-board-done-row[aria-pressed="true"] {
+.tasks-board-done-row:hover {
   background: var(--ui-row-hover);
+}
+
+/* The open one: neutral, as the open card above. */
+.tasks-board-done-row[aria-pressed="true"] {
+  background: var(--ui-bg-muted);
 }
 
 .tasks-board-done-type,

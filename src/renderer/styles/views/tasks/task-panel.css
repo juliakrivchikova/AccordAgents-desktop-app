@@ -300,6 +300,12 @@
 
 /* What she has to answer (mockup v5, 02). */
 .task-waitbox {
+  /* Grey, as in mockup v5, what the chat's cards tint purple: a chosen
+     option, an approval card's label and marks. Purple stays for
+     "Running" (the User, 2026-12-02). */
+  --ui-select-bg: var(--ui-bg-muted);
+  --ui-select-fg: var(--ui-text);
+  --ui-link: var(--ui-text-2);
   display: grid;
   gap: 10px;
   padding: 12px 14px;
@@ -572,8 +578,10 @@
   margin-top: 0;
 }
 
+/* The step at work is drawn like the others, only brighter (mockup v5):
+   purple stays for the word "Running". */
 .task-plan-mark.is-in-progress {
-  color: var(--ui-link);
+  color: var(--ui-text);
 }
 
 .task-muted {
