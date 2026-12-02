@@ -40,6 +40,9 @@ test("a task's live state on the board is put right by the chat list", () => {
   assert.equal(boardTaskLive(running, chat({ running: false }))?.state, "idle", "a quit cut its turn");
   assert.equal(boardTaskLive(running, chat({ archived: true }))?.state, "archived");
   assert.equal(boardTaskLive(running, undefined)?.state, "running", "a chat this computer does not list: the server's");
+  // Its turn over, its CLI's background tasks still run: their own state.
+  const withBackground = summary("b", { assignee: { participantId: "p", handle: "nora" }, live: { state: "running", backgroundTasks: 2, since: "2026-12-02T10:00:00.000Z" } });
+  assert.deepEqual(boardTaskLive(withBackground, chat({ running: false })), { state: "background", backgroundTasks: 2, since: "2026-12-02T10:00:00.000Z" });
 });
 
 test("Start's first message is the task as written, with its id", () => {

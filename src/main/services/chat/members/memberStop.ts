@@ -8,6 +8,7 @@ import { MEMBER_RESTART_TURN_KIND, type MemberRestartTurnRequest } from "../../.
 import { CliAgentRunner } from "../../cliAgents";
 import { participantForMentionHandle } from "../choices/mentions";
 import { compactionAnchor } from "../compaction/compactionText";
+import { MAIN_SESSION_STOP } from "../requests/requestAnswers";
 import { chatParticipants } from "./identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor } from "../types";
@@ -117,7 +118,9 @@ export class MemberStop {
    */
   async stopHere(conversationId: string, target: Pick<ChatParticipant, "id" | "handle">, force: boolean): Promise<MemberStopResult> {
     const runIds = this.memberRuns(conversationId, target.id);
-    for (const runId of runIds) this.chat.runCancel.cancelRun(runId);
+    // Its requests end saying the main session stopped it (its tasks go
+    // On hold saying so).
+    for (const runId of runIds) this.chat.runCancel.cancelRun(runId, MAIN_SESSION_STOP);
     const notStopped: string[] = [];
     await this.chat.requestSettling.stopWaitingTasks({ conversationId, participantId: target.id }).catch((error) => {
       notStopped.push(`its waiting tasks could not be stopped (${error instanceof Error ? error.message : String(error)})`);
@@ -193,7 +196,7 @@ export class MemberStop {
         opId: newOpId(), kind: "turn.stop" as const, conversationId: conversation.id, runId: turn.runId, messageId: turn.messageId, participantId: turn.participantId
       }))).catch(() => undefined);
     }
-    for (const runId of this.memberRuns(conversation.id, target.id)) this.chat.runCancel.cancelRun(runId);
+    for (const runId of this.memberRuns(conversation.id, target.id)) this.chat.runCancel.cancelRun(runId, MAIN_SESSION_STOP);
     const notStopped: string[] = [];
     await this.chat.requestSettling.stopWaitingTasks({ conversationId: conversation.id, participantId: target.id }).catch((error) => {
       notStopped.push(`its waiting tasks could not be stopped (${error instanceof Error ? error.message : String(error)})`);

@@ -144,6 +144,8 @@ function summaryForMember(task: TaskSummary, conversationId: string): Record<str
     ...(task.labels.type ? { type: task.labels.type } : {}),
     ...(task.labels.priority ? { priority: task.labels.priority } : {}),
     column: task.labels.column ?? task.column,
+    // The app moved it there, its assignee unable to: why.
+    ...(task.columnNote ? { movedBecause: task.columnNote } : {}),
     ...(task.labels.fields ? { fields: task.labels.fields } : {}),
     chat: task.conversationId ? (task.conversationId === conversationId ? "this chat" : task.chatTitle ?? task.conversationId) : "none",
     ...(task.assignee ? { assignee: `@${task.assignee.handle}` } : {}),

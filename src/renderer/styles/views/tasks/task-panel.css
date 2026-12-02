@@ -133,8 +133,9 @@
   color: var(--ui-warning);
 }
 
-.chat-task-status.is-stale {
-  color: var(--app-warning);
+/* Only the agent's background tasks run (no turn): neutral, not Running. */
+.chat-task-status.is-background {
+  color: var(--ui-text-2);
 }
 
 .chat-task-row.is-closed {
@@ -325,10 +326,6 @@
 
 .task-assignee-state {
   color: var(--ui-text-3);
-}
-
-.task-assignee-state.is-stale {
-  color: var(--app-warning);
 }
 
 .task-description {

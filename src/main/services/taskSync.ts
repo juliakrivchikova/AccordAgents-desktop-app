@@ -1,7 +1,7 @@
 import { activeRunSummaryForConversation } from "../../shared/chatActiveRuns";
 import { chatTaskWork, sameTaskLive, taskLiveFor } from "../../shared/taskLive";
 import type { TaskLive, TaskPlanStep, TaskSummary, TaskSyncEntry } from "../../shared/tasks";
-import type { Conversation, ReviewProgress } from "../../shared/types";
+import type { ChatBackgroundTask, Conversation, ReviewProgress } from "../../shared/types";
 import type { TaskServerAccess } from "./taskTools";
 
 /** How far back a chat is looked at for a task given in it but not read here yet. */
@@ -24,8 +24,10 @@ interface OpenTask {
 }
 
 function busy(live: TaskLive | undefined): boolean {
-  return live?.state === "running" || live?.state === "waiting";
+  return live?.state === "running" || live?.state === "waiting" || live?.state === "background";
 }
+
+type SyncedChat = Pick<Conversation, "id" | "metadata" | "messages">;
 
 /**
  * The computer keeps its chats' tasks current on the User's server: each
@@ -46,6 +48,9 @@ export class TaskSync {
   private readonly working = new Map<string, ReadonlyMap<string, readonly string[]>>();
   private readonly steps = new Map<string, string>();
   private readonly lives = new Map<string, TaskLive>();
+  /** The chats read last, while they are read (noteBackground reads one
+   *  again when its members' background work changes). */
+  private readonly chats = new Map<string, SyncedChat>();
   /** Tasks whose server live state was the last assignee's. */
   private readonly cleared = new Set<string>();
   private loading?: Promise<void>;
@@ -58,6 +63,8 @@ export class TaskSync {
     log: (event: string, payload: Record<string, unknown>) => void;
     /** Told after the server took a change of plan or live state. */
     onSynced?: () => void;
+    /** A chat's members' live background tasks, by member id. */
+    backgroundTasks?: (conversationId: string) => Readonly<Record<string, readonly ChatBackgroundTask[]>>;
     debounceMs?: number;
     now?: () => Date;
   }) {}
@@ -144,11 +151,22 @@ export class TaskSync {
     if (changed) this.schedule();
   }
 
+  /** A chat's members' background work changed: its tasks read it again. */
+  noteBackground(conversationId: string): void {
+    const conversation = this.chats.get(conversationId);
+    if (conversation) this.noteChat(conversation);
+  }
+
   /** A chat as this computer has it now: its tasks' assignees' live state. */
-  noteChat(conversation: Pick<Conversation, "id" | "metadata" | "messages">): void {
+  noteChat(conversation: SyncedChat): void {
     // Read only for a chat with a task here, or one just given in it (its
     // member's first plan is its): it goes over the whole chat.
-    if (!this.tracks(conversation)) return;
+    if (!this.tracks(conversation)) {
+      this.chats.delete(conversation.id);
+      return;
+    }
+    this.chats.set(conversation.id, conversation);
+    const background = this.backgroundOf(conversation.id);
     const now = (this.options.now?.() ?? new Date()).toISOString();
     let changed = false;
     // As the side panel reads it (the runs live in the chat), for every
@@ -159,12 +177,21 @@ export class TaskSync {
     for (const task of this.open.values()) {
       if (task.conversationId !== conversation.id) continue;
       const before = this.lives.get(task.taskId) ?? task.live;
-      const live = taskLiveFor(conversation, work, { taskId: task.taskId, participantId: task.assigneeId }, before, this.steps.get(task.assigneeId), now);
+      const live = taskLiveFor(conversation, work, { taskId: task.taskId, participantId: task.assigneeId }, before, this.steps.get(task.assigneeId), now,
+        background[task.assigneeId]?.length ?? 0);
       if (sameTaskLive(before, live)) continue;
       this.lives.set(task.taskId, live);
       changed = true;
     }
     if (changed) this.schedule();
+  }
+
+  private backgroundOf(conversationId: string): Readonly<Record<string, readonly ChatBackgroundTask[]>> {
+    try {
+      return this.options.backgroundTasks?.(conversationId) ?? {};
+    } catch {
+      return {};
+    }
   }
 
   private tracks(conversation: Pick<Conversation, "id" | "messages">): boolean {

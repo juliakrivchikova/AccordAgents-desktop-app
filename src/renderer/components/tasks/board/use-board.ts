@@ -60,7 +60,10 @@ export function boardTaskLive(task: TaskSummary, chat: ConversationSummary | und
   const live = task.live;
   if (!live || !chat || !task.assignee) return live;
   if (chat.archived === true) return live.state === "archived" ? live : { state: "archived", since: live.since };
-  if (live.state === "running" && chat.running !== true && chat.replyPending !== true) return { state: "idle", since: live.since };
+  // Its turn ended: its CLI's background tasks may still run (their own state).
+  if (live.state === "running" && chat.running !== true && chat.replyPending !== true) {
+    return live.backgroundTasks ? { state: "background", backgroundTasks: live.backgroundTasks, since: live.since } : { state: "idle", since: live.since };
+  }
   return live;
 }
 

@@ -66,6 +66,14 @@ export const TASK_SCHEMA_SQL = `
   insert or ignore into hub_task_counter(key, value) values ('change_seq', 0);
 `;
 
+/** Columns added to hub_tasks after it was first made (HubTasks.init adds
+ *  each a server's table lacks). */
+export const TASK_ADDED_COLUMNS: ReadonlyArray<{ column: string; definition: string }> = [
+  // Why the app put the task in its column (taskTurnEnds); cleared by the
+  // next move.
+  { column: "column_note", definition: "text" }
+];
+
 /** Takes the next place in the order of changes; sent in the same batch as
  *  the change that uses TASK_SEQ_SQL (changes are made one at a time). */
 export const TASK_BUMP_SQL = "update hub_task_counter set value = value + 1 where key = 'change_seq';";
@@ -81,6 +89,7 @@ export interface TaskRow {
   columnAt: string;
   columnSeq: number;
   movedBy: string;
+  columnNote?: string | null;
   fieldsJson: string;
   conversationId: string | null;
   chatTitle?: string | null;
@@ -103,7 +112,7 @@ export interface TaskRow {
 
 /** A task's columns without its notes and history (lists). */
 export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priority, t.column_id as columnId, t.column_at as columnAt,
-  t.column_seq as columnSeq, t.moved_by as movedBy, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
+  t.column_seq as columnSeq, t.moved_by as movedBy, t.column_note as columnNote, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
   t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.version,
   t.created_at as createdAt, t.updated_at as updatedAt, t.created_by as createdBy, t.updated_by as updatedBy, t.change_seq as changeSeq`;
 export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, t.history_json as historyJson, t.notes, t.last_request as lastRequest`;
@@ -190,6 +199,7 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
     columnAt: row.columnAt,
     columnSeq: Number(row.columnSeq),
     movedBy: row.movedBy,
+    ...(row.columnNote ? { columnNote: row.columnNote } : {}),
     labels: labelsOf(row, board)
   };
 }
@@ -253,14 +263,24 @@ export function checkedPlan(value: unknown): TaskPlanStep[] | undefined {
   return steps;
 }
 
-const LIVE_STATES: readonly TaskLiveState[] = ["running", "waiting", "idle", "removed", "archived"];
+const LIVE_STATES: readonly TaskLiveState[] = ["running", "waiting", "background", "idle", "removed", "archived"];
+/** Members a task's assignee waits for, at most. */
+const LIVE_WAITS_FOR_MAX = 10;
+const HANDLE = /^[A-Za-z0-9_-]{1,32}$/;
 
 export function checkedLive(value: unknown): TaskLive | undefined {
   const live = value as Partial<TaskLive> | null;
   if (!live || typeof live !== "object" || !LIVE_STATES.includes(live.state as TaskLiveState)) return undefined;
   const since = typeof live.since === "string" && !Number.isNaN(Date.parse(live.since)) ? new Date(live.since).toISOString() : new Date(0).toISOString();
   const step = typeof live.step === "string" && live.step.trim() ? oneLine(live.step, TASK_LIVE_STEP_MAX_CHARS) : undefined;
-  return { state: live.state as TaskLiveState, ...(step ? { step } : {}), since };
+  const background = typeof live.backgroundTasks === "number" && Number.isSafeInteger(live.backgroundTasks) && live.backgroundTasks > 0
+    ? Math.min(live.backgroundTasks, 999) : undefined;
+  const waitsFor = Array.isArray(live.waitsFor)
+    ? [...new Set(live.waitsFor.filter((handle): handle is string => typeof handle === "string" && HANDLE.test(handle)))].slice(0, LIVE_WAITS_FOR_MAX) : [];
+  return {
+    state: live.state as TaskLiveState, ...(step ? { step } : {}), ...(background ? { backgroundTasks: background } : {}),
+    ...(waitsFor.length ? { waitsFor } : {}), since
+  };
 }
 
 /** Field values set by field id or name; null clears one. */

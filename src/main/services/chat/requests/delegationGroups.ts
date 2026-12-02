@@ -4,7 +4,8 @@ import type {
 } from "../../../../shared/types";
 import { chatMessageTurnText } from "../../../../shared/interimPosts";
 import {
-  PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_STOPPED_BY_USER, PARTICIPANT_REQUEST_WITHDRAWN, PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
+  PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_STOPPED_BY_MAIN, PARTICIPANT_REQUEST_STOPPED_BY_USER, PARTICIPANT_REQUEST_WITHDRAWN,
+  PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
 } from "../constants";
 import { taskMoveNote } from "../tasks/chatTasks";
 
@@ -74,6 +75,7 @@ export function delegationGroupResumeText(
         // no words at all).
         if (item.error === PARTICIPANT_REQUEST_WITHDRAWN || item.error === PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW) return `withdrawn by you${where}`;
         return item.error === PARTICIPANT_REQUEST_STOPPED_BY_USER ? `stopped by User${where}`
+          : item.error === PARTICIPANT_REQUEST_STOPPED_BY_MAIN ? `stopped by the main session${where}`
           : item.error === PARTICIPANT_REQUEST_CUT_BY_SEND_NOW ? `interrupted${where}: ${item.error}` : `interrupted${where}`;
       default:
         // A reply carries its own error; without one, the app's reason.

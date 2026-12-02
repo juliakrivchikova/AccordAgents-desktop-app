@@ -9,10 +9,11 @@ import type { HubChatPage } from "../../shared/hubOps";
 import type {
   TaskBoard, TaskChangesValue, TaskHeadValue, TaskListValue, TaskProjectsValue, TaskRecord, TaskResult, TasksUpdatedEvent
 } from "../../shared/tasks";
-import type { ChatParticipant, Conversation } from "../../shared/types";
+import type { ChatMessage, ChatParticipant, ChatParticipantRequestItem, Conversation } from "../../shared/types";
 import { HubOps } from "../../hub/hubOps";
 import { HubServer } from "../../hub/hubServer";
 import { HubTasks } from "../../hub/hubTasks";
+import { taskTurnEnds } from "../../hub/taskTurnEnds";
 import { APP_TASKS_BOARD_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
 import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
@@ -323,6 +324,81 @@ test("an assignee removed from its chat, or the chat archived, sends its task in
   await desktopChat.setArchived({ conversationId: CHAT_A, archived: false });
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.deepEqual([(await read(taylorsWork)).column, (await read(drewsWork)).column], ["backlog", "backlog"]);
+});
+
+test("a stopped, failed or cut-off turn on a task in the work column moves it: On hold after a Stop, Blocked with the reason otherwise (the User, 2026-12-02)", async (t) => {
+  const { tool, desktopLink, desktopChat } = await setup(t);
+  const make = async (title: string, column: string, member: ChatParticipant): Promise<string> =>
+    ok<{ id: string }>(await tool(member === drew ? "machine" : "desktop", CHAT_A, member, APP_TASKS_CREATE_TOOL, { title, type: "Bug", column, assignee: "self" })).id;
+  const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
+  const stopped = await make("Stopped work", "In progress", taylor);
+  const limited = await make("Limited work", "In progress", taylor);
+  const quit = await make("Work a quit cut", "In progress", drew);
+  const cut = await make("Work cut for a message", "In progress", taylor);
+  const reviewed = await make("Work in review", "In review", taylor);
+  // The main session's requests to them, one per task, running.
+  const conversation = await chatParts(desktopChat).store.requireChat(CHAT_A);
+  const request = (taskId: string, target: ChatParticipant): ChatMessage => ({
+    id: `request-${taskId}`, role: "participant", participantId: main.id, participantLabel: "@main", content: "Do it.", createdAt: "2026-12-02T09:00:00.000Z", status: "done",
+    metadata: { participantRequest: { id: `batch-${taskId}`, requesterParticipantId: main.id, requesterHandle: "main", status: "running", createdAt: "2026-12-02T09:00:00.000Z",
+      updatedAt: "2026-12-02T09:00:00.000Z", items: [{ targetParticipantId: target.id, targetHandle: target.handle, prompt: "Do it.", status: "running", taskId,
+        createdAt: "2026-12-02T09:00:00.000Z", updatedAt: "2026-12-02T09:00:00.000Z" }] } }
+  } as unknown as ChatMessage);
+  const requests = [request(stopped, taylor), request(limited, taylor), request(quit, drew), request(cut, taylor), request(reviewed, taylor)];
+  conversation.messages.push(...requests);
+  await save(desktopChat, conversation);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  const end = (message: ChatMessage, status: ChatParticipantRequestItem["status"], error: string) => {
+    const batch = message.metadata!.participantRequest!;
+    message.metadata = { ...message.metadata, participantRequest: { ...batch, status, items: batch.items.map((item) => ({ ...item, status, error })) } };
+  };
+  end(requests[0], "interrupted", "Stopped by User.");
+  end(requests[1], "failed", "@taylor: You've hit your session limit · resets 3pm (Europe/Nicosia)");
+  end(requests[2], "interrupted", "Request was interrupted before completion.");
+  end(requests[3], "interrupted", "Interrupted before it finished: the member was sent a message to take now (by the User, or a request delivered now).");
+  end(requests[4], "failed", "@taylor: Claude Code exited with code 1.");
+  await save(desktopChat, conversation);
+
+  const onHold = await until(() => read(stopped), (task) => task.column === "on-hold");
+  assert.equal(onHold.columnNote, "Stopped by you");
+  assert.equal(onHold.movedBy, "AccordAgents");
+  assert.deepEqual([onHold.history.at(-1)?.by, onHold.history.at(-1)?.text], ["AccordAgents", "Stopped by you: moved to On hold"]);
+  const blocked = await until(() => read(limited), (task) => task.column === "blocked");
+  assert.equal(blocked.columnNote, "Usage limit until 3pm (Europe/Nicosia)");
+  // A machine member's turn cut by a quit or a restart: Blocked, Interrupted.
+  const interrupted = await until(() => read(quit), (task) => task.column === "blocked");
+  assert.equal(interrupted.columnNote, "Interrupted");
+  assert.equal(interrupted.assignee?.handle, "drew", "its assignee keeps it");
+  // Cut for a message to take now (its member goes on), or in another column: where it was.
+  assert.equal((await read(cut)).column, "in-progress");
+  assert.equal((await read(reviewed)).column, "in-review");
+
+  // The assignee moves it on: the app's reason goes with the move.
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: stopped, column: "In progress" }));
+  const taken = await read(stopped);
+  assert.deepEqual([taken.column, taken.columnNote, taken.movedBy], ["in-progress", undefined, "@taylor"]);
+});
+
+test("which request ends move a task, and why its card says so", () => {
+  const item = (status: ChatParticipantRequestItem["status"], error?: string): ChatParticipantRequestItem =>
+    ({ targetParticipantId: "nora-id", targetHandle: "nora", prompt: "Do it.", status, taskId: "task-1", createdAt: "", updatedAt: "", ...(error ? { error } : {}) }) as ChatParticipantRequestItem;
+  const message = (...items: ChatParticipantRequestItem[]) => ({ metadata: { participantRequest: { items } } }) as unknown as ChatMessage;
+  const ends = (before: ChatParticipantRequestItem, after: ChatParticipantRequestItem) => taskTurnEnds(message(before), message(after)).map((end) => `${end.to}: ${end.note}`);
+  assert.deepEqual(ends(item("running"), item("interrupted", "Stopped by User.")), ["hold: Stopped by you"]);
+  assert.deepEqual(ends(item("running"), item("interrupted", "Stopped by the main session.")), ["hold: Stopped by the main session"]);
+  assert.deepEqual(ends(item("running"), item("interrupted", "Request was interrupted before completion.")), ["blocked: Interrupted"]);
+  assert.deepEqual(ends(item("running"), item("failed", "@nora: Claude AI usage limit reached|1764680400")), ["blocked: Usage limit"]);
+  assert.deepEqual(ends(item("running"), item("failed", "@nora: You've hit your usage limit. Try again in 2 hours.")), ["blocked: Usage limit · resets in 2 hours"]);
+  assert.deepEqual(ends(item("running"), item("failed", "@nora: Claude Code timed out after 24h.")), ["blocked: Timed out"]);
+  assert.deepEqual(ends(item("running"), item("failed", "@nora did not start on this request.")), ["blocked: Did not start"]);
+  assert.deepEqual(ends(item("running"), item("failed", "@nora: Codex exited with code 1.")), ["blocked: CLI error"]);
+  // Not an end of the member's work on it: withdrawn, cut for a message
+  // taken now, archived (followChats moves those), answered, or already ended.
+  assert.deepEqual(ends(item("pending_approval"), item("interrupted", "Withdrawn by its requester before the member started on it.")), []);
+  assert.deepEqual(ends(item("running"), item("interrupted", "Interrupted: the chat was archived.")), []);
+  assert.deepEqual(ends(item("running"), item("answered")), []);
+  assert.deepEqual(ends(item("failed", "x"), item("failed", "x")), []);
+  assert.deepEqual(taskTurnEnds(undefined, message(item("failed", "x"))), [], "a request first seen ended moves nothing");
 });
 
 test("the board is the project's: columns, types, priorities and fields change by tool, tasks follow", async (t) => {

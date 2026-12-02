@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { chatTaskWork } from "../../../shared/taskLive";
 import type { TaskBoard, TaskLive, TaskSummary } from "../../../shared/tasks";
 import type { SessionsMemberActivity } from "../../../shared/mainSessionView";
-import type { ChatParticipant, Conversation } from "../../../shared/types";
+import type { ChatBackgroundTask, ChatParticipant, Conversation } from "../../../shared/types";
 import type { ChatParticipantRosterStatus } from "../chat/chat-roster-status";
 import { useChatTaskLives } from "./use-chat-task-lives";
 import { useTaskList } from "./use-tasks";
@@ -28,6 +28,8 @@ export function useChatPanelTasks(input: {
   /** What the agent rows read as live and as each member's turn in progress. */
   liveRunIds?: ReadonlySet<string>;
   activity?: SessionsMemberActivity;
+  /** Each member's background tasks running now. */
+  backgroundTasks?: ReadonlyMap<string, readonly ChatBackgroundTask[]>;
 }): ChatPanelTasks {
   const { conversation } = input;
   const list = useTaskList(input.enabled ? { project: conversation.repoPath ?? "", chat: conversation.id } : undefined);
@@ -48,7 +50,8 @@ export function useChatPanelTasks(input: {
     statusById: input.statusById,
     waitingSince: input.waitingSince,
     currentStep: input.currentStep,
-    work
+    work,
+    backgroundTasks: (participantId) => input.backgroundTasks?.get(participantId)?.length ?? 0
   });
   const value = list.value;
   const closedTotal = value

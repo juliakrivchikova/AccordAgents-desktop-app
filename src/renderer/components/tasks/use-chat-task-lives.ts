@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 
-import { waitingOnTask, worksOnAnother, type ChatTaskWork } from "../../../shared/taskLive";
-import type { TaskLive, TaskLiveState, TaskSummary } from "../../../shared/tasks";
+import { waitingOnTask, waitsForOnTask, worksOnAnother, type ChatTaskWork } from "../../../shared/taskLive";
+import type { TaskLive, TaskSummary } from "../../../shared/tasks";
 import type { ChatParticipantRosterStatus } from "../chat/chat-roster-status";
 
 /** What the open chat says of its members, as its agent rows read it. */
@@ -15,15 +15,20 @@ export interface ChatTaskLiveInputs {
   currentStep: (participantId: string) => string | undefined;
   /** Which of its tasks each member's turn and cards belong to. */
   work?: ChatTaskWork;
+  /** Each member's background tasks running now (its agent row's count). */
+  backgroundTasks?: (participantId: string) => number;
 }
 
-const RUNNING: ReadonlySet<ChatParticipantRosterStatus> = new Set(["running", "compacting", "background", "pending"]);
+/** A turn of the member runs (its background tasks alone are not one). */
+const TURN: ReadonlySet<ChatParticipantRosterStatus> = new Set(["running", "compacting", "pending"]);
+
+type LocalLive = Pick<TaskLive, "state" | "step" | "backgroundTasks" | "waitsFor"> & { since?: string };
 
 /** How a task's assignee is doing in the open chat: the same states the
  *  server keeps (shared/taskLive.ts, written by this computer a second
  *  later), read from what this window shows now, so the task's status and
  *  its agent's row never disagree. */
-export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: string, taskId?: string): { state: TaskLiveState; since?: string; step?: string } {
+export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: string, taskId?: string): LocalLive {
   if (inputs.archived) return { state: "archived" };
   if (!inputs.memberIds.has(participantId)) return { state: "removed" };
   const { work } = inputs;
@@ -32,11 +37,18 @@ export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: str
   const onTask = work && taskId ? waitingOnTask(work, participantId, taskId) : inputs.waitingSince.get(participantId);
   if (onTask !== undefined) return { state: "waiting", ...(onTask ? { since: onTask } : {}) };
   const status = inputs.statusById.get(participantId);
+  const turn = status !== undefined && TURN.has(status);
+  const background = inputs.backgroundTasks?.(participantId) ?? 0;
   // At work on another of its tasks: not on this one.
-  if (status && RUNNING.has(status) && !(work && taskId && worksOnAnother(work, participantId, taskId))) {
+  if (turn && !(work && taskId && worksOnAnother(work, participantId, taskId))) {
     const step = inputs.currentStep(participantId);
-    return { state: "running", ...(step ? { step } : {}) };
+    return { state: "running", ...(step ? { step } : {}), ...(background > 0 ? { backgroundTasks: background } : {}) };
   }
+  // Its turn on the task ended waiting on members it asked.
+  const waitsFor = work && taskId ? waitsForOnTask(work, participantId, taskId) : [];
+  if (waitsFor.length) return { state: "idle", waitsFor: [...waitsFor] };
+  // Only its CLI's background tasks run (the User, 2026-12-02: not Running).
+  if (!turn && background > 0) return { state: "background", backgroundTasks: background };
   return { state: "idle" };
 }
 
@@ -58,7 +70,10 @@ export function useChatTaskLives(tasks: readonly TaskSummary[] | undefined, conv
       // A step this window has not seen (it opened while the step was
       // running): the one the server has, as the board shows it.
       const step = local.step ?? (local.state === "running" && task.live?.state === "running" ? task.live.step : undefined);
-      next.set(task.id, { state: local.state, since, ...(step ? { step } : {}) });
+      next.set(task.id, {
+        state: local.state, since, ...(step ? { step } : {}),
+        ...(local.backgroundTasks ? { backgroundTasks: local.backgroundTasks } : {}), ...(local.waitsFor?.length ? { waitsFor: local.waitsFor } : {})
+      });
     }
     seen.current = next;
     return next;

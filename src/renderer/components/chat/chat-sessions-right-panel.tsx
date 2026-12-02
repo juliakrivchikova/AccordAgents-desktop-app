@@ -12,7 +12,7 @@ import type { ChatAgentDetail } from "./chat-agent-row";
 import { ChatMembersPanel } from "./chat-members-panel";
 import { ChatMemberSessionPanel, type ChatMemberSendRequest } from "./chat-member-session-panel";
 import { chatRoleLabel, participantProviderLabel } from "./chat-mention-directory";
-import type { ChatParticipantRosterStatus } from "./chat-roster-status";
+import { ChatBackgroundTasksContext, type ChatParticipantRosterStatus } from "./chat-roster-status";
 import { isWaitingReply, waitingMessages } from "../../../shared/waitingMessages";
 import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 import { composerSendNow } from "./chat-waiting-message";
@@ -88,6 +88,7 @@ export function ChatSessionsRightPanel(props: {
   const { rightPanel, sessions, conversation, messageContext } = props;
   const settings = messageContext.settings;
   const accordLines = useContext(AccordLinesContext);
+  const backgroundTasks = useContext(ChatBackgroundTasksContext);
   const panel = rightPanel.panel;
   const memberId = panel?.kind === "member" ? panel.participantId : undefined;
   const participant = memberId ? props.participants.find((candidate) => candidate.id === memberId) : undefined;
@@ -126,7 +127,7 @@ export function ChatSessionsRightPanel(props: {
   const chatTasks = useChatPanelTasks({
     conversation, enabled: panel?.kind === "members" || panel?.kind === "task", participants: props.participants,
     statusById: props.participantStatusById, waitingSince: sessions.waitingSince, currentStep,
-    liveRunIds: sessions.liveRunIds, activity: sessions.activity
+    liveRunIds: sessions.liveRunIds, activity: sessions.activity, backgroundTasks
   });
   if (panel?.kind === "task") {
     return (

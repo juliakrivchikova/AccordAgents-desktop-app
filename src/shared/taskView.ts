@@ -1,13 +1,15 @@
 import { sessionsCompactDuration } from "./mainSessionView";
-import type { TaskBoard, TaskField, TaskFieldValue, TaskLive, TaskSummary } from "./tasks";
+import { TASK_ON_HOLD_COLUMN_ID, type TaskBoard, type TaskField, type TaskFieldValue, type TaskLive, type TaskSummary } from "./tasks";
 
 /**
  * How a task reads in a list (the chat's side panel, the board's cards):
  * its status in words and the colour they take (mockups v5, the User's
- * concept 2026-12-01): purple only while its agent works now, yellow while it
- * waits for her answer, amber for work left with nobody at it, the rest grey.
+ * concept 2026-12-01 and 2026-12-02): purple only while its agent's turn
+ * works on it now, yellow while it waits for her answer, the neutral
+ * "background" while only its CLI's background tasks run, the rest grey.
+ * The column says where the work stands; nothing here contradicts it.
  */
-export type TaskStatusTone = "run" | "wait" | "stale" | "quiet";
+export type TaskStatusTone = "run" | "wait" | "background" | "quiet";
 
 export interface TaskStatusView {
   tone: TaskStatusTone;
@@ -23,9 +25,6 @@ export interface TaskStatusView {
 export type TaskStatusPlace = "panel" | "board";
 
 const DAY_MS = 86_400_000;
-
-/** The default board's On hold column (its id stays when it is renamed). */
-const ON_HOLD_COLUMN_ID = "on-hold";
 
 const HOUR_MS = 3_600_000;
 
@@ -108,10 +107,15 @@ function elapsed(iso: string | undefined, nowMs: number): string | undefined {
   return Number.isFinite(at) ? taskAge(Math.max(0, nowMs - at)) : undefined;
 }
 
+/** "1 background task", "2 background tasks" (Claude Code's own words). */
+export function taskBackgroundLabel(count: number): string {
+  return count === 1 ? "1 background task" : `${count} background tasks`;
+}
+
 /** A task's status line. `live` is how its assignee is doing (the chat as
  *  this window has it when the chat is open, else as the server has it). */
 export function taskStatus(
-  task: Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> & Partial<Pick<TaskSummary, "column">>,
+  task: Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> & Partial<Pick<TaskSummary, "column" | "columnNote">>,
   live: TaskLive | undefined,
   nowMs: number,
   place: TaskStatusPlace
@@ -123,21 +127,34 @@ export function taskStatus(
   if (task.assignee && live?.state === "removed") return { tone: "quiet", label: "Assignee removed" };
   if (task.assignee && live?.state === "waiting") return { tone: "wait", label: "Waits for your answer", ...withDetail(elapsed(live.since, nowMs)) };
   if (task.assignee && live?.state === "running") {
-    return { tone: "run", label: place === "panel" ? column : "Running", ...withDetail(live.step ?? task.progress?.current) };
+    // Its turn and, beside it, its CLI's background tasks ("Running · step ·
+    // 2 background tasks").
+    const background = live.backgroundTasks ? taskBackgroundLabel(live.backgroundTasks) : undefined;
+    const detail = [live.step ?? task.progress?.current, background].filter(Boolean).join(" · ");
+    return { tone: "run", label: place === "panel" ? column : "Running", ...withDetail(detail) };
+  }
+  // Its turn ended waiting on members it asked (it moves the task to Blocked).
+  if (task.assignee && live?.waitsFor?.length) {
+    const waits = `Waits for ${live.waitsFor.map((handle) => `@${handle}`).join(", ")}`;
+    return place === "panel" ? { tone: "quiet", label: column, detail: waits } : { tone: "quiet", label: waits };
+  }
+  // Only background tasks of its CLI run, no turn (the User, 2026-12-02):
+  // where work goes on, not On hold, where its agent put it aside.
+  if (task.assignee && live?.state === "background" && live.backgroundTasks && kind === "open" && task.column !== TASK_ON_HOLD_COLUMN_ID) {
+    return { tone: "background", label: "Background", detail: live.backgroundTasks === 1 ? "1 task" : `${live.backgroundTasks} tasks` };
   }
   if (kind === "backlog") return { tone: "quiet", label: place === "panel" ? column : "Not started" };
   if (!task.assignee) return { tone: "quiet", label: place === "panel" ? column : "No assignee" };
+  // Moved by the app, its assignee unable to: why ("Stopped by you",
+  // "Usage limit until 15:00", "CLI error", "Interrupted"), since when.
+  if (task.columnNote) {
+    const age = elapsed(task.columnAt, nowMs);
+    return place === "panel" ? { tone: "quiet", label: column, detail: task.columnNote } : { tone: "quiet", label: task.columnNote, ...withDetail(age) };
+  }
   // Put on hold: how long it has waited there (mockup v5, "Paused 6d").
-  if (task.column === ON_HOLD_COLUMN_ID && place === "board") {
+  if (task.column === TASK_ON_HOLD_COLUMN_ID && place === "board") {
     const paused = elapsed(task.columnAt, nowMs);
     return { tone: "quiet", label: paused ? `Paused ${paused}` : "Paused" };
-  }
-  // Nobody at it in the work column, or its agent stopped with steps of its
-  // plan left in a column where work goes on (mockup v5: "Not running · 2h";
-  // "Since …" is for the columns where it waits).
-  const unfinished = task.progress !== undefined && task.progress.done < task.progress.total;
-  if (kind === "open" && (task.labels.work === true || unfinished)) {
-    return { tone: "stale", label: "Not running", ...withDetail(elapsed(live?.since ?? task.columnAt, nowMs)) };
   }
   const since = sinceLabel(task.columnAt, nowMs);
   return place === "panel"
@@ -150,7 +167,7 @@ function withDetail(detail: string | undefined): { detail?: string } {
   return text ? { detail: text } : {};
 }
 
-const TONE_ORDER: Record<TaskStatusTone, number> = { wait: 0, run: 1, stale: 2, quiet: 3 };
+const TONE_ORDER: Record<TaskStatusTone, number> = { wait: 0, run: 1, background: 2, quiet: 3 };
 
 /** A chat's tasks as its side panel lists them: the open ones (waiting for
  *  her first, then those at work, then by the board's column order, the

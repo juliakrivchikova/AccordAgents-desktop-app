@@ -13,9 +13,12 @@ machines and members reach them through it; nothing keeps a copy.
   feed and `head` (change sequence + waiting count), `open-assigned`.
 - `src/main/services/taskTools.ts` — members' `app_tasks_*` tools.
 - `src/main/services/chat/tasks/chatTasks.ts` — the task a delegation makes or
-  gives again, and the main session's wake when someone else moves one of its
+  gives again, the main session's wake when someone else moves one of its
   tasks to a blocked or done column (once per move, folded into a resume that
-  is due anyway).
+  is due anyway), and the note an assignee gets about tasks its turns left In
+  progress (`leftInWork`).
+- `src/hub/taskTurnEnds.ts` — which ends of a task's request the server moves
+  the task for (`HubTasks.turnsEnded`).
 - `src/main/services/desktopTasks.ts` — the User's own requests from her
   windows and the poll of the server's `head`/`changes`.
 - `src/main/services/taskSync.ts` — the computer writes each open task's plan
@@ -65,14 +68,52 @@ machines and members reach them through it; nothing keeps a copy.
   and only for what that change did: a member in its copy of the chat before
   and not after it. A member the main session has just added can have its
   task there before the chat's copy lists it; that is not a removal.
+- **The column is the truth; the assignee moves its own task** (the User,
+  2026-12-02: "the member is responsible for statuses: it takes the task and
+  moves it to In progress itself"; "stopped, error, limit are not the In
+  Progress column"; "if the agent does not work because it waits for
+  someone, it is blocked"; busy with another of its tasks, "Paused fits
+  better"). In progress means its assignee works on it right now. A task a
+  delegation gives waits in the backlog; one given again (rework) stays where
+  it stands. The assignee moves it: In progress as it starts (rework too), In
+  review when it hands the work back, Blocked while it waits for another
+  member or the main session, On hold when it switches to another of its
+  tasks, Done when nothing is left. Its task note (`delegatedTaskNote`), the
+  members' instructions and `app_tasks_update` say so, for every CLI, here
+  and on machines alike.
+- **The app moves a task only when its assignee cannot**: a request with a
+  task whose item goes from running to interrupted or failed
+  (`taskTurnEnds`) moves the task, if it still stands in the work column with
+  that assignee, On hold after a Stop ("Stopped by you", "Stopped by the main
+  session"), else to the first blocked column ("Usage limit until …" in the
+  CLI's words, "Timed out" for the turn's time limit, "Interrupted" for a
+  quit, a crash or a restart, "Did not start", "CLI error"); the backlog when
+  the board has no such column. The server does it as it takes the request
+  message's change (`HubTasks.turnsEnded`), so members on the computer and on
+  machines are moved alike, with a history line by AccordAgents and the
+  reason on the card (`columnNote`, cleared by the next move; members read it
+  as `movedBecause`). A request withdrawn, cut for a message delivered now
+  (its member goes on) or ended by the archive moves nothing here. A removed
+  assignee or an archived chat sends a work-column task to the backlog
+  (above).
 - **Finished work nobody moved**: when a delegated request is answered and
   its task still stands in the work column, the main session's resume line
   names the task and asks it to move it (`ChatTasks.stillInWork`, read from
   the server, at most 3 s, with the chat's run lock let go; nothing when it
-  does not answer). The app does not move it itself.
-- **Status words on a card**: in the work column nobody at it is "Not
-  running · 2h" (amber); On hold (column id `on-hold`) is "Paused 6d"; the
-  columns where a task waits say "Since …".
+  does not answer), and the assignee's next turn carries an app note naming
+  its tasks still In progress, other than the ones that turn takes up
+  (`ChatTasks.leftInWork`, at most 1.5 s, read only for a member that has had
+  a task in the chat). The app does not move it itself.
+- **Status words on a card**: Running · step (with "· 2 background tasks"
+  when its CLI has background work beside the turn, Claude Code's words);
+  "Background · 2 tasks" in a neutral colour when only its CLI's background
+  tasks run, no turn (the User, 2026-12-02: background work alone is not
+  Running; not shown On hold); "Waits for your answer" (yellow); "Waits for
+  @handle" when its turn on the task ended waiting on members it asked
+  (`ChatTaskWork.waitsFor`, from `sessionsTaskWaitsOn`); the app's reason
+  when the app moved it; On hold (column id `on-hold`) "Paused 6d"; the
+  others "Since …". Nothing is amber: a task left In progress with nobody at
+  it says "Since …", and the reminders above go out.
 - **The board looks as mockup v5** (`design/tasks-board/v5`, 03 to 07): seven
   214 px columns on one screen (narrowed to 150 px before it scrolls; a task
   open in the drawer keeps their width), chips of 18 px (the type outlined,

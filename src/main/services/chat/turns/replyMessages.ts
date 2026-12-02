@@ -237,3 +237,12 @@ export function emitProgress(
     ...details
   });
 }
+
+/** The phone's event id of a message the User sent from it, if any. */
+export function mobileEventIdFromChatTrigger(triggerMessage: ChatMessage): string | undefined {
+  if (triggerMessage.metadata?.appMessageSource !== "mobile-relay") {
+    return undefined;
+  }
+  const id = triggerMessage.metadata?.mobileEventId;
+  return typeof id === "string" && id.trim() ? id.trim() : undefined;
+}

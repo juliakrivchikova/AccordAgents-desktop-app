@@ -105,13 +105,21 @@ export interface TaskPlanStep {
   status: TaskPlanStepStatus;
 }
 
-/** How the assignee is doing, as the app sees it in the chat. */
-export type TaskLiveState = "running" | "waiting" | "idle" | "removed" | "archived";
+/** How the assignee is doing, as the app sees it in the chat: its turn
+ *  runs, it waits for the User's answer, only its CLI's background tasks run
+ *  (no turn), nothing runs, it left the chat, the chat was archived. */
+export type TaskLiveState = "running" | "waiting" | "background" | "idle" | "removed" | "archived";
 
 export interface TaskLive {
   state: TaskLiveState;
   /** The live step line (what the CLI does now), while running. */
   step?: string;
+  /** Its CLI's background tasks running now, while running or in the
+   *  background (Claude Code's "2 background tasks"). */
+  backgroundTasks?: number;
+  /** Members (handles, no @) its turn on the task ended waiting for: it asked
+   *  them and goes on when they answer ("Waits for @nora"). */
+  waitsFor?: string[];
   /** When the assignee entered this state. */
   since: string;
 }
@@ -158,6 +166,10 @@ export interface TaskSummary {
   columnAt: string;
   columnSeq: number;
   movedBy: string;
+  /** Why the app moved it to its column, while it stays there (its
+   *  assignee could not: "Stopped by you", "Usage limit", "CLI error",
+   *  "Interrupted"). */
+  columnNote?: string;
   /** Names of the ids above, as the board has them now. */
   labels: TaskLabels;
 }
@@ -165,8 +177,9 @@ export interface TaskSummary {
 export interface TaskLabels {
   column?: string;
   columnKind?: TaskColumnKind;
-  /** Its column is the board's work column (the first open one, where
-   *  delegated work lands): nobody at it there is "Not running". */
+  /** Its column is the board's work column (the first open one, In
+   *  progress): its assignee is at it there, or the app moves it out when
+   *  its turn on it is stopped or fails (taskTurnEnds). */
   work?: boolean;
   type?: string;
   priority?: string;
@@ -410,9 +423,24 @@ export function backlogColumn(board: TaskBoard): TaskColumn {
   return board.columns.find((column) => column.kind === "backlog") ?? board.columns[0];
 }
 
-/** The column delegated work lands in: the first open one. */
+/** The board's work column: the first open one (In progress), where its
+ *  assignee puts a task it works on now (the User's Start puts it there). */
 export function firstOpenColumn(board: TaskBoard): TaskColumn {
   return board.columns.find((column) => column.kind === "open") ?? board.columns[0];
+}
+
+/** The default board's On hold column (its id stays when it is renamed). */
+export const TASK_ON_HOLD_COLUMN_ID = "on-hold";
+
+/** Where the app puts a task in the work column whose assignee cannot move
+ *  it (the User, 2026-12-02): On hold when its turn was stopped, the first
+ *  blocked column when it failed or was cut off; the backlog when the board
+ *  has no such column. */
+export function appMoveColumn(board: TaskBoard, to: "hold" | "blocked"): TaskColumn {
+  const column = to === "hold"
+    ? board.columns.find((entry) => entry.id === TASK_ON_HOLD_COLUMN_ID && entry.kind === "open")
+    : board.columns.find((entry) => entry.kind === "blocked");
+  return column ?? backlogColumn(board);
 }
 
 /** An entry of a board found by id or by name (any case). */

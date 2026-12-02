@@ -91,9 +91,12 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
   return [`<<<EVENT ${nonce}>>>`, text, `<<<END EVENT ${nonce}>>>`].join("\n");
 }
 
-/** The app's note with a request that is a task on the board. */
+/** The app's note with a request that is a task on the board: its assignee
+ *  keeps the task's column true itself (the User, 2026-12-02: "the member
+ *  is responsible for statuses: it takes the task and moves it to In
+ *  progress itself"). */
 export function delegatedTaskNote(taskId: string): string {
-  return `This request is task ${taskId} on the project's board, and you are its assignee. Keep it current with app_tasks_update (taskId ${taskId}): its notes as your work goes, and its column when that changes: when you finish, move it to the column where it now stands (a done column when nothing is left; app_tasks_list shows the board's columns), and to a blocked column when you cannot go on.`;
+  return `This request is task ${taskId} on the project's board, and you are its assignee: you keep its column true yourself, with app_tasks_update (taskId ${taskId}); the board is read by its columns. Move it to In progress as you start on it (now, and again whenever you take it up for rework); to In review when you hand the work back; to Blocked when you wait for another member or the main session; to On hold when you switch to another of your tasks; to Done when nothing is left. In progress means you are working on it right now. Keep its notes current as your work goes. (app_tasks_list shows the board's columns when they are named otherwise.)`;
 }
 
 /** Said with requests from other members that waited for the member while

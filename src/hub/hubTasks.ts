@@ -1,18 +1,19 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { StorageService } from "../main/services/storage";
 import type { HubDevice } from "../shared/hubProtocol";
-import type { ChatParticipant, Conversation } from "../shared/types";
+import type { ChatMessage, ChatParticipant, Conversation } from "../shared/types";
 import {
   TASKS_MAX, TASK_CHANGES_PAGE, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
-  TASK_APP_ACTOR, backlogColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, firstOpenColumn, taskTypeRefusal,
+  TASK_APP_ACTOR, appMoveColumn, backlogColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, firstOpenColumn, taskTypeRefusal,
   type HubTasksRequest, type TaskBoard, type TaskChangesValue, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
   type TaskLink, type TaskListValue, type TaskProjectsValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../shared/tasks";
 import { homeDeviceId } from "./hubOps";
 import type { HubOpApplied } from "./hubOps/types";
 import { quote } from "./memoryRows";
+import { taskTurnEnds, type TaskTurnEnd } from "./taskTurnEnds";
 import {
-  TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
+  TASK_ADDED_COLUMNS, TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
   changedBoard, checkedFieldValues, checkedLinks, checkedLive, checkedPlan, isError, oneLine, parseBoard, recordOfTask, rowFields,
   rowHistory, rowLinks, summaryOfTask, taskSearchText, typeMoves, withHistory, type TaskRow
 } from "./taskRows";
@@ -57,7 +58,13 @@ export class HubTasks {
   ) {}
 
   private init(): Promise<void> {
-    this.ready ??= this.run(TASK_SCHEMA_SQL).catch((error: unknown) => {
+    this.ready ??= (async () => {
+      await this.run(TASK_SCHEMA_SQL);
+      const columns = new Set((await this.query<{ name: string }>("pragma table_info(hub_tasks);")).map((row) => row.name));
+      for (const added of TASK_ADDED_COLUMNS) {
+        if (!columns.has(added.column)) await this.run(`alter table hub_tasks add column ${added.column} ${added.definition};`);
+      }
+    })().catch((error: unknown) => {
       this.ready = undefined;
       throw error;
     });
@@ -324,7 +331,7 @@ export class HubTasks {
     const columnMoved = row.columnId !== found.columnId;
     await this.run(`${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
       conversation_id = ${nullable(row.conversationId)},
-      column_id = ${quote(row.columnId)}${columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}` : ""},
+      column_id = ${quote(row.columnId)}${columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}, column_note = null` : ""},
       fields_json = ${quote(row.fieldsJson)}, assignee_id = ${nullable(row.assigneeId)}, assignee_handle = ${nullable(row.assigneeHandle)},
       links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},
@@ -343,8 +350,18 @@ export class HubTasks {
    *  members or of its archive moves its tasks nobody can work on any more
    *  (chatChanged). */
   followChats(ops: { onApplied: (listener: (applied: HubOpApplied) => void) => void }): void {
-    ops.onApplied(({ entry, conversation, before }) => {
-      const effect = entry.effect as { kind: string; metadata?: Record<string, unknown> };
+    ops.onApplied(({ entry, conversation, before, previous }) => {
+      const effect = entry.effect as { kind: string; metadata?: Record<string, unknown>; message?: ChatMessage };
+      // A request whose member's turn on a task was stopped or failed: the
+      // member cannot move its task, so the server does (turnsEnded).
+      if (effect.kind === "message.update" && conversation && effect.message) {
+        const ends = taskTurnEnds(previous, effect.message);
+        if (ends.length) {
+          void this.serialize(() => this.turnsEnded(conversation.id, ends))
+            .catch((error) => this.log("hub.tasks.turn-ended-error", { message: error instanceof Error ? error.message : String(error) }));
+        }
+        return;
+      }
       if (effect.kind !== "conversation.update" || !conversation || !effect.metadata) return;
       // Only what this change did: an archive, or members that were in the
       // server's copy of the chat and are not now. A member the main session
@@ -382,13 +399,46 @@ export class HubTasks {
       const text = change.archived ? `Chat archived: back in ${backlog.name}, unassigned` : `Assignee @${found.assigneeHandle ?? "?"} removed from the chat: back in ${backlog.name}`;
       const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text }]);
       await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(backlog.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
-        moved_by = ${quote(TASK_APP_ACTOR)}, assignee_id = null, assignee_handle = null, live_json = null,
+        moved_by = ${quote(TASK_APP_ACTOR)}, column_note = null, assignee_id = null, assignee_handle = null, live_json = null,
         history_json = ${quote(JSON.stringify(history))}, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)},
         change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
       const after = await this.row(found.id);
       if (!after || after.version !== Number(found.version) + 1 || after.columnId !== backlog.id) continue;
       moved += 1;
       this.log("hub.tasks.unassigned", { taskId: found.id, conversationId, reason: change.archived ? "archived" : "member-removed" });
+    }
+    return moved;
+  }
+
+  /** Tasks whose assignee's turn on them was stopped or failed (the User,
+   *  2026-12-02: "stopped, error, limit" are not In progress, and the
+   *  assignee, which moves its own task, cannot then): one still in its
+   *  board's work column with that assignee, in that chat, goes On hold
+   *  after a Stop and to Blocked after a failure, a usage limit, the turn's
+   *  time limit or a quit, with why on its card (columnNote) and in its
+   *  history. Done here, as the server takes the request's change, for
+   *  members on the computer and on machines alike. */
+  async turnsEnded(conversationId: string, ends: readonly TaskTurnEnd[]): Promise<number> {
+    await this.init();
+    let moved = 0;
+    for (const end of ends) {
+      const found = await this.row(end.taskId);
+      if (!found || found.conversationId !== conversationId || found.assigneeId !== end.participantId) continue;
+      const board = await this.board(found.project);
+      const work = firstOpenColumn(board);
+      if (work.kind !== "open" || found.columnId !== work.id) continue;
+      const target = appMoveColumn(board, end.to);
+      if (target.id === found.columnId) continue;
+      const at = this.now().toISOString();
+      const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text: `${end.note}: moved to ${target.name}` }]);
+      await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(target.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
+        moved_by = ${quote(TASK_APP_ACTOR)}, column_note = ${quote(end.note)}, history_json = ${quote(JSON.stringify(history))}, version = version + 1,
+        updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)}, change_seq = ${TASK_SEQ_SQL}
+        where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
+      const after = await this.row(found.id);
+      if (!after || after.version !== Number(found.version) + 1 || after.columnId !== target.id) continue;
+      moved += 1;
+      this.log("hub.tasks.turn-ended", { taskId: found.id, conversationId, to: target.id, note: end.note });
     }
     return moved;
   }
@@ -562,7 +612,7 @@ export class HubTasks {
       for (const row of rows) {
         const task = touch(row);
         task.history.push({ at, by: actor.by, text: `Moved to ${target.name} (column ${removed.name} removed)` });
-        task.sets.push(`column_id = ${quote(target.id)}, column_at = ${quote(at)}`);
+        task.sets.push(`column_id = ${quote(target.id)}, column_at = ${quote(at)}, column_note = null`);
         task.noted = true;
       }
     }

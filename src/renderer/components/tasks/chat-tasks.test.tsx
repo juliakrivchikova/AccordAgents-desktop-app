@@ -12,6 +12,7 @@ import type { AppSettings, ChatAppToolApproval, ChatParticipant, Conversation } 
 import { ChatMembersPanel } from "../chat/chat-members-panel";
 import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { ChatTaskPanel } from "./chat-task-panel";
+import { ChatTasksSection } from "./chat-tasks-section";
 import { ApprovalLinkContext } from "./task-card-links";
 import { taskCards } from "./task-cards-data";
 import { TaskView } from "./task-view";
@@ -188,7 +189,7 @@ test("a member's turn and cards show on the task of the request they answer: its
   assert.deepEqual(taskCards(conversation, "p-nora", "task-a").map((card) => card.kind), ["message"], "A's own choice stays A's");
 });
 
-test("an open task says after its assignee how it is doing: working, not running, removed from the chat, chat archived", () => {
+test("an open task says after its assignee how it is doing: working, background tasks, removed from the chat, chat archived; never \"not running\"", () => {
   const realNow = Date.now;
   Date.now = () => NOW;
   try {
@@ -207,7 +208,9 @@ test("an open task says after its assignee how it is doing: working, not running
       return state;
     };
     assert.equal(said(record({}), { state: "running", since: "2026-12-02T11:00:00.000Z" }), "· working");
-    assert.equal(said(record({}), { state: "idle", since: "2026-12-02T11:00:00.000Z" }), "· not running");
+    // The User, 2026-12-02: no "not running" in the work column; the column is the truth.
+    assert.equal(said(record({}), { state: "idle", since: "2026-12-02T11:00:00.000Z" }), undefined);
+    assert.equal(said(record({}), { state: "background", backgroundTasks: 2, since: "2026-12-02T11:00:00.000Z" }), "· background tasks");
     const onHold = record({ column: "on-hold", labels: { column: "On hold", columnKind: "open" } });
     assert.equal(said(onHold, { state: "removed", since: "2026-12-02T11:00:00.000Z" }), "· removed from the chat", "no status line: the assignee row says it");
     assert.equal(said(onHold, { state: "archived", since: "2026-12-02T11:00:00.000Z" }), "· chat archived");
@@ -234,4 +237,27 @@ test("a running task's step in the side panel: the window's own, else the server
   assert.equal(read("running", undefined)?.step, "Drawing mockups", "opened while the step ran: the server's");
   assert.equal(read("running", "Code review")?.step, "Code review", "its own when it has one");
   assert.equal(read("idle", undefined)?.step, undefined, "not running: no step");
+});
+
+test("background tasks alone are their own state in the side panel, neutral, not Running; beside a turn they are counted on its step (the User, 2026-12-02)", () => {
+  const inputs = (status: "running" | "background" | "idle", background: number): ChatTaskLiveInputs => ({
+    archived: false, memberIds: new Set(["p-drew"]), statusById: new Map([["p-drew", status]]), waitingSince: new Map(), currentStep: () => "Building",
+    backgroundTasks: () => background
+  });
+  assert.deepEqual(chatTaskLiveState(inputs("background", 2), "p-drew", "task-a"), { state: "background", backgroundTasks: 2 });
+  assert.deepEqual(chatTaskLiveState(inputs("running", 1), "p-drew", "task-a"), { state: "running", step: "Building", backgroundTasks: 1 });
+  assert.deepEqual(chatTaskLiveState(inputs("idle", 0), "p-drew", "task-a"), { state: "idle" });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const task = summary("Build", { assignee: drew, column: "in-progress", labels: { column: "In progress", columnKind: "open", work: true } });
+  domAct(() => {
+    root.render(<TooltipProvider><ChatTasksSection tasks={[task]} board={board} closedTotal={0}
+      lives={new Map([["Build", { state: "background", backgroundTasks: 2, since: "2026-12-02T11:00:00.000Z" }]])} onOpenTask={() => undefined} /></TooltipProvider>);
+  });
+  const status = host.querySelector("[data-testid=chat-task-row] .chat-task-status");
+  assert.equal(status?.className, "chat-task-status is-background");
+  assert.equal(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent, "Background·2 tasks");
+  domAct(() => root.unmount());
+  host.remove();
 });

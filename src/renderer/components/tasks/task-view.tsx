@@ -96,12 +96,12 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
 };
 
 /** How the assignee is doing, in a word or two after its handle: at work,
- *  not running in the work column, or out of the chat (in a grey note, as
- *  its card on the board says). */
+ *  only its background tasks running, or out of the chat (in a grey note,
+ *  as its card on the board says). */
 function assigneeState(tone: string, live: string | undefined): string | undefined {
   if (live === "removed") return "removed from the chat";
   if (live === "archived") return "chat archived";
-  return tone === "run" ? "working" : tone === "stale" ? "not running" : undefined;
+  return tone === "run" ? "working" : tone === "background" ? "background tasks" : undefined;
 }
 
 /** The assignee: a picker of the chat's members when the chat is open,
@@ -141,7 +141,7 @@ const TaskAssignee = (props: {
           }}
         />
       ) : current ? <span>{current.handle}</span> : <span className="task-muted">not assigned yet</span>}
-      {current && props.state && <span className={`task-assignee-state${props.state === "not running" ? " is-stale" : ""}`}>· {props.state}</span>}
+      {current && props.state && <span className="task-assignee-state">· {props.state}</span>}
       <span className="grow" />
       {current && props.onOpenSession && (
         <button type="button" className="message-link" onClick={props.onOpenSession} data-testid="task-open-session">Open session</button>

@@ -52,7 +52,7 @@ function summary(patch: Partial<TaskSummary>): TaskSummary {
   };
 }
 
-test("a task given to a new member is on the board, assigned to it in the first open column, and named on its request", async () => {
+test("a task given to a new member is on the board, assigned to it in the backlog until it takes it up, and named on its request", async () => {
   const main = mainSession();
   const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
   chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
@@ -67,7 +67,9 @@ test("a task given to a new member is on the board, assigned to it in the first 
   assert.equal(create.action, "create");
   assert.equal(create.id, item.taskId);
   assert.equal(create.participantId, main.id);
-  assert.equal(create.startOpen, true);
+  // The User, 2026-12-02: its assignee moves it to In progress itself.
+  assert.equal(create.startOpen, undefined);
+  assert.equal(create.column, undefined, "the backlog, where a new task lands");
   assert.deepEqual(create.assignee, { participantId: child.id, handle: child.handle });
   assert.equal(create.title, "Fix the stop path");
   assert.equal(create.notes, "Stop must end a waiting task.\nDetails…");
@@ -116,7 +118,8 @@ test("rework is the same task given again; a new task needs one of the board's t
   const update = server.asked[0] as Extract<HubTasksRequest, { action: "update" }>;
   assert.equal(update.action, "update");
   assert.equal(update.taskId, "task-0001");
-  assert.equal(update.startOpen, true);
+  assert.equal(update.startOpen, undefined, "given again where it stands: its assignee moves it to In progress as it takes the rework up");
+  assert.equal(update.column, undefined);
   assert.match(update.historyNote ?? "", /Given again to @other: Fix review findings/);
 
   // Every task has a type of its board (the User, 2026-12-02): none, or one
@@ -169,6 +172,51 @@ test("a member is told its task only when the board has it: not when the server 
   const notAllowed = await service.delegateTaskFromTool(mainActor(["participants.delegate"]), { title: "Not allowed", task: "Do it.", assignee: "other", type: "Bug" });
   assert.equal(notAllowed.code, "not_allowed");
   assert.equal(server.asked.length, asked, "no task was put on the board for them");
+});
+
+test("an assignee whose turn left its task In progress is told on its next turn; not of the task that turn takes up, nor of one it moved on (the User, 2026-12-02)", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const board = defaultTaskBoard("");
+  const columns = new Map<string, string>();
+  const titles = new Map<string, string>();
+  service.tasks.setAccess(() => ({
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      if (request.action === "board") return { ok: true, value: board as unknown as T };
+      if (request.action === "list") {
+        const tasks = [...columns].map(([id, columnId]) => {
+          const column = board.columns.find((entry) => entry.id === columnId)!;
+          return { id, title: titles.get(id), column: column.id, assignee: { participantId: other.id, handle: "other" }, labels: { column: column.name, columnKind: column.kind } };
+        });
+        return { ok: true, value: { board, tasks, doneTotals: {} } as unknown as T };
+      }
+      if (request.action === "create" && request.id) {
+        columns.set(request.id, "backlog");
+        titles.set(request.id, request.title ?? "");
+      }
+      const id = (request as { id?: string }).id ?? (request as { taskId?: string }).taskId ?? "task-x";
+      return { ok: true, value: { id, version: 1, labels: { column: "Backlog", columnKind: "backlog" } } as unknown as T };
+    }
+  }));
+  const give = async (title: string) => {
+    const given = await service.delegateTaskFromTool(mainActor(), { title, task: `Do ${title}.`, type: "Bug", assignee: "other" });
+    assert.equal(given.ok, true, JSON.stringify(given));
+    await waitFor(() => runs.some((run) => run.participant.id === other.id && run.prompt.includes(`Do ${title}.`)));
+    return { taskId: String(given.taskId), prompt: runs.find((run) => run.participant.id === other.id && run.prompt.includes(`Do ${title}.`))!.prompt };
+  };
+  const first = await give("Fix the stop");
+  assert.doesNotMatch(first.prompt, /still in In progress/, "nothing left before its first task");
+  // It took the task up and its turn ended with the task still In progress.
+  columns.set(first.taskId, "in-progress");
+  const second = await give("Fix the board");
+  assert.match(second.prompt, new RegExp(`Your task ${first.taskId} "Fix the stop" is still in In progress on the board, though your turn on it ended\\.`));
+  assert.doesNotMatch(second.prompt, new RegExp(`Your tasks? [^\\n]*${second.taskId}`), "not the task this turn takes up");
+  // Moved on to In review: nothing to say.
+  columns.set(first.taskId, "in-review");
+  columns.set(second.taskId, "in-review");
+  const third = await give("Fix the panel");
+  assert.doesNotMatch(third.prompt, /still in In progress/);
 });
 
 test("a new task the server took but did not confirm is read before it is taken for one not made", async () => {

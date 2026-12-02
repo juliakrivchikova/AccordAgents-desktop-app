@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
+import { turnTaskIds } from "../../../../shared/taskLive";
 import {
   firstOpenColumn, taskTypeRefusal, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskListValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../../../../shared/tasks";
 
 /** How long a resume waits for the board's word on its tasks. */
 const STILL_IN_WORK_WAIT_MS = 3000;
+/** How long a member's turn waits for the board's word on the tasks it left
+ *  In progress (its turn is not held up longer for a reminder). */
+const LEFT_IN_WORK_WAIT_MS = 1500;
+/** Tasks named in one reminder, at most. */
+const LEFT_IN_WORK_SHOWN = 5;
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, Conversation } from "../../../../shared/types";
 import type { TaskServerAccess } from "../../taskTools";
 import { chatParticipants } from "../members/identity";
@@ -98,9 +104,55 @@ export class ChatTasks {
       .map((task) => [task.id, task.labels?.column ?? work.name]));
   }
 
+  /** The tasks of a member still in its board's work column (In progress)
+   *  though its turns on them ended, for the app's note on its next turn
+   *  (the User, 2026-12-02: the main session is reminded, and so is the
+   *  assignee): not the tasks the turn takes up now. Read only for a member
+   *  that has had a task in this chat; nothing when the server does not
+   *  answer at once. */
+  async leftInWork(conversation: Pick<Conversation, "id" | "messages">, participantId: string, triggerMessageId: string,
+    turn: { combinedTriggers?: readonly Pick<ChatMessage, "id">[]; participantRequestBatchId?: string } = {}): Promise<string | undefined> {
+    // A reminder never holds up or fails the turn.
+    try {
+      return await this.readLeftInWork(conversation, participantId, turnTaskIds(conversation, participantId, {
+        triggerMessageId,
+        ...(turn.combinedTriggers?.length ? { combinedRequestMessageIds: turn.combinedTriggers.map((message) => message.id) } : {}),
+        ...(turn.participantRequestBatchId ? { participantRequestBatchId: turn.participantRequestBatchId } : {})
+      }));
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async readLeftInWork(conversation: Pick<Conversation, "id" | "messages">, participantId: string, currentTaskIds: readonly string[]): Promise<string | undefined> {
+    const hadTask = conversation.messages.some((message) => message.metadata?.participantRequest?.items.some((item) =>
+      item.taskId && item.targetParticipantId === participantId && !currentTaskIds.includes(item.taskId)));
+    if (!hadTask) return undefined;
+    const server = this.server();
+    if (!server) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), LEFT_IN_WORK_WAIT_MS);
+      timer.unref?.();
+    });
+    const read = await Promise.race([
+      server.tasks<TaskListValue>({ action: "list", conversationId: conversation.id, participantId, chat: conversation.id, assignee: participantId, doneLimit: 0 })
+        .catch(() => undefined),
+      timeout
+    ]).finally(() => clearTimeout(timer));
+    if (!read?.ok || !read.value.board?.columns?.length || !Array.isArray(read.value.tasks)) return undefined;
+    const work = firstOpenColumn(read.value.board);
+    if (work.kind !== "open") return undefined;
+    const left = read.value.tasks.filter((task) => task.column === work.id && task.assignee?.participantId === participantId && !currentTaskIds.includes(task.id));
+    return left.length ? leftInWorkNote(left.slice(0, LEFT_IN_WORK_SHOWN), work.name) : undefined;
+  }
+
   /** The task of a delegation, made (or given again for rework) on the
-   *  User's server. A server that cannot take it leaves the delegation as
-   *  it is: the answer says so. */
+   *  User's server: a new one in the backlog, a task given again where it
+   *  stands; its assignee moves it to In progress as it takes it up (the
+   *  User, 2026-12-02: "the member takes the task and moves it to In
+   *  progress itself"). A server that cannot take it leaves the delegation
+   *  as it is: the answer says so. */
   async delegated(task: DelegatedTask): Promise<Record<string, unknown>> {
     const server = this.server();
     if (!server) return { taskError: "This device is not linked to your server, so no task was put on the board." };
@@ -109,12 +161,12 @@ export class ChatTasks {
     // not have is left out on a second try.
     const send = (withPriority: boolean): Promise<TaskResult<TaskRecord>> => task.rework
       ? server.tasks<TaskRecord>({
-        action: "update", ...member, requestId: task.requestId, taskId: task.taskId, startOpen: true, assignee: task.assignee,
+        action: "update", ...member, requestId: task.requestId, taskId: task.taskId, assignee: task.assignee,
         historyNote: `Given again to @${task.assignee.handle}: ${task.title}`,
         ...(task.type ? { type: task.type } : {}), ...(withPriority && task.priority ? { priority: task.priority } : {})
       })
       : server.tasks<TaskRecord>({
-        action: "create", ...member, requestId: task.requestId, id: task.taskId, title: task.title, notes: task.brief, startOpen: true,
+        action: "create", ...member, requestId: task.requestId, id: task.taskId, title: task.title, notes: task.brief,
         assignee: task.assignee, ...(task.type ? { type: task.type } : {}), ...(withPriority && task.priority ? { priority: task.priority } : {})
       });
     let result = await send(true);
@@ -223,10 +275,19 @@ export class ChatTasks {
   }
 }
 
+/** The app's note to an assignee whose tasks still stand in the work column
+ *  though its turns on them ended. */
+export function leftInWorkNote(tasks: ReadonlyArray<Pick<TaskSummary, "id" | "title">>, column: string): string {
+  const named = tasks.map((task) => `${task.id} "${task.title}"`).join(", ");
+  const one = tasks.length === 1;
+  return `${one ? "Your task" : "Your tasks"} ${named} ${one ? "is" : "are"} still in ${column} on the board, though your turn on ${one ? "it" : "them"} ended. ${column} means you are working on it right now: unless this message is about ${one ? "it" : "them"}, move ${one ? "it" : "each"} with app_tasks_update to where the work stands (In review when you handed it back, Blocked while you wait for someone, On hold when you switched to other work, Done when nothing is left).`;
+}
+
 /** What the main session reads when a task got to a blocked or done column. */
-export function taskWakeText(task: Pick<TaskSummary, "id" | "title" | "movedBy">, column: string): string {
+export function taskWakeText(task: Pick<TaskSummary, "id" | "title" | "movedBy"> & Partial<Pick<TaskSummary, "columnNote">>, column: string): string {
   return [
-    `Task "${task.title}" is now in ${column}, moved by ${task.movedBy}.`,
+    // The app moved it (its assignee could not): why.
+    `Task "${task.title}" is now in ${column}, moved by ${task.movedBy}${task.columnNote ? ` (${task.columnNote})` : ""}.`,
     `Read it with app_tasks_read (taskId ${task.id}) if it changes anything for you; otherwise there is nothing to do.`
   ].join("\n");
 }

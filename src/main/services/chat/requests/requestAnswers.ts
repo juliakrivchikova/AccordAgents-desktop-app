@@ -2,7 +2,7 @@ import type {
   ChatAppToolApproval, ChatMessage, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatRequestAnswer, Conversation
 } from "../../../../shared/types";
 import {
-  CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER, PARTICIPANT_REQUEST_WITHDRAWN,
+  CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_MAIN, PARTICIPANT_REQUEST_STOPPED_BY_USER, PARTICIPANT_REQUEST_WITHDRAWN,
   PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
 } from "../constants";
 import { chatParticipants } from "../members/identity";
@@ -35,16 +35,21 @@ export const ARCHIVE_STOP = "chat-archived";
 export const REQUEST_WITHDRAWN = "request-withdrawn";
 export const REQUEST_WITHDRAWN_FOR_NOW = "request-withdrawn-for-now";
 
+/** The abort reason of runs the chat's main session stopped
+ *  (app_chat_stop_participant). */
+export const MAIN_SESSION_STOP = "main-session-stop";
+
 export function isRequestWithdrawal(reason: unknown): boolean {
   return reason === REQUEST_WITHDRAWN || reason === REQUEST_WITHDRAWN_FOR_NOW;
 }
 
 /** What a stop says: the archiving of the chat, its requester's withdrawal
- *  of the request, or the User's Stop. */
+ *  of the request, the main session's stop, or the User's Stop. */
 export function requestStopText(conversation: Pick<Conversation, "metadata">, reason?: unknown): string {
   if (reason === ARCHIVE_STOP || conversation.metadata.archived === true) return CHAT_ARCHIVED_INTERRUPTION;
   if (reason === REQUEST_WITHDRAWN) return PARTICIPANT_REQUEST_WITHDRAWN;
   if (reason === REQUEST_WITHDRAWN_FOR_NOW) return PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW;
+  if (reason === MAIN_SESSION_STOP) return PARTICIPANT_REQUEST_STOPPED_BY_MAIN;
   return PARTICIPANT_REQUEST_STOPPED_BY_USER;
 }
 
