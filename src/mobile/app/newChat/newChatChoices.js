@@ -157,8 +157,13 @@ export function newChatMainSelection(offer) {
   if (wantedHidden && !hiddenAccessOptions.some(function (item) { return item.id === wantedHidden.id; })) {
     hiddenAccessOptions.push(wantedHidden);
   }
+  // Claude Code's Bypass permissions and agy's Skip permissions came later:
+  // a machine runs them once its program lists the CLI (the computer's offer).
+  const laterNeverAsking = provider.kind === "claude-code" || provider.kind === "gemini-cli";
+  const neverAskingHere = !homeMachineId || Boolean(modes && modes.neverAsking && Array.isArray(modes.neverAsking[homeMachineId])
+    && modes.neverAsking[homeMachineId].indexOf(provider.kind) >= 0);
   const accessOptions = newChatAccessOptions(provider.kind).concat(hiddenAccessOptions)
-    .filter(function (item) { return modesHere || item.agentMode !== "full-access"; });
+    .filter(function (item) { return item.agentMode !== "full-access" || (modesHere && (!laterNeverAsking || neverAskingHere)); });
   const defaultAccess = accessOptions.length > 0 ? newChatDefaultAccess(provider.kind, start && start.access, accessOptions) : undefined;
   const accessChosen = accessWanted && accessOptions.some(function (item) { return item.id === accessWanted; }) ? accessWanted : undefined;
   const access = accessChosen || defaultAccess;

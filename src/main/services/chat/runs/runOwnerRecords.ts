@@ -142,14 +142,19 @@ export function markServerTurn(conversation: Conversation, turn: HubTurn): void 
  * claim failed) is also finished as stopped, since a Stop alone leaves
  * it taken, every device showing it busy.
  */
-export async function endAbortedServerTurn(link: ChatServerLink, turn: { conversationId: string; runId: string; messageId: string; participantId: string }, claimOpId?: string): Promise<void> {
+export async function endAbortedServerTurn(
+  link: ChatServerLink, turn: { conversationId: string; runId: string; messageId: string; participantId: string }, claimOpId?: string,
+  /** Its request was withdrawn (turn.withdraw, which the server has): it
+   *  ends withdrawn, never as a Stop. */
+  withdrawn = false
+): Promise<void> {
   const taken = claimOpId ? await link.withdraw?.(claimOpId) : undefined;
-  await link.enqueue([{ opId: newOpId(), kind: "turn.stop", ...turn }]);
+  if (!withdrawn) await link.enqueue([{ opId: newOpId(), kind: "turn.stop", ...turn }]);
   if (!claimOpId || !taken || taken.status === "missing" || (taken.status === "withdrawn" && !taken.attempted)) return;
   const outcome = taken.status === "withdrawn" ? undefined : taken.status === "answered" ? taken.outcome : await link.opAnswered(claimOpId);
   const given = !outcome || (outcome.status === "accepted" && (outcome.claim === "claimed" || outcome.claim === "already-yours")) ||
     (outcome.status === "rejected" && outcome.reason === HUB_OP_TAKEN_BACK);
-  if (given) await link.enqueue([{ opId: newOpId(), kind: "turn.finish", conversationId: turn.conversationId, runId: turn.runId, outcome: "stopped" }]);
+  if (given) await link.enqueue([{ opId: newOpId(), kind: "turn.finish", conversationId: turn.conversationId, runId: turn.runId, outcome: withdrawn ? "withdrawn" : "stopped" }]);
 }
 
 /** Whether a member's turn for a message already shows in the chat (its

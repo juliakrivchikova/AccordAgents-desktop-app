@@ -37,8 +37,10 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  (app_chat_answer_approval, app_chat_stop_participant), and deliver now
  *  answers a waiting card No. 30: Antigravity over ACP (and Grok) is told
  *  that pictures come as images; only Antigravity in print mode gets them
- *  by attachment ID (messageDeliveryInstructions). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 30;
+ *  by attachment ID (messageDeliveryInstructions). 31: a request still
+ *  waiting is withdrawn or delivered now with app_chat_change_request, never
+ *  sent again. */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 31;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
@@ -321,25 +323,29 @@ export function deliversNow(triggerMessage: ChatMessage, participantId: string, 
  *  takes one typed mid-turn: Claude Code into its running turn (its queue
  *  hands it to the running step at the next tool result, and its send-now
  *  makes that happen now); Codex steers its running turn with it (Enter
- *  mid-turn in its CLI, `turn/steer`); a CLI that cannot take a message in
- *  the middle of a turn (Antigravity runs a process per turn) has the turn
- *  cut as Stop cuts it, and goes on with the message at once in the same
- *  session. */
+ *  mid-turn in its CLI, `turn/steer`); Antigravity on its own sign-in steers
+ *  its live `agy acp` turn with a second `session/prompt` (Send Now / Send
+ *  Immediately in its CLI); a CLI that cannot take a message in the middle
+ *  of a turn (Grok, or Antigravity on a Gemini API key in print mode) has
+ *  the turn cut as Stop cuts it, and goes on with the message at once in the
+ *  same session. */
 export type DeliveryWay = "into-running-turn" | "interrupt-and-restart";
 
-export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind">): DeliveryWay {
-  return participant.kind === "claude-code" || participant.kind === "codex-cli" ? "into-running-turn" : "interrupt-and-restart";
+export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "hostId">): DeliveryWay {
+  if (participant.kind === "claude-code" || participant.kind === "codex-cli") return "into-running-turn";
+  return participant.kind === "gemini-cli" && !participant.hostId ? "into-running-turn" : "interrupt-and-restart";
 }
 
 /** A comment under a task the member works on or follows reaches it as a
  *  message typed into its CLI mid-turn does, nothing more: Claude Code's
  *  queue hands it to the running step at the next tool result, Codex steers
  *  its running turn with it (Enter mid-turn); neither is cut and no card is
- *  answered for it. A CLI that cannot take a message mid-turn (Grok,
- *  Antigravity) takes it after its running turn, where the User may press
- *  Send now on it (decided 2026-12-02). A move notice wakes a member that
- *  is idle and waits for one at work. */
+ *  answered for it. Grok and Antigravity take it after their running turn,
+ *  where the User may press Send now on it (decided 2026-12-02): Grok cannot
+ *  take a message mid-turn, and Antigravity takes one only by its own Send
+ *  now. A move notice wakes a member that is idle and waits for one at work. */
 export function takesTaskNoticeMidTurn(participant: Pick<ChatParticipant, "id" | "kind">, triggerMessage: ChatMessage): boolean {
   const notice = taskNoticeOfMessage(triggerMessage);
-  return notice?.kind === "comment" && notice.participantId === participant.id && memberDeliveryWay(participant) === "into-running-turn";
+  return notice?.kind === "comment" && notice.participantId === participant.id &&
+    (participant.kind === "claude-code" || participant.kind === "codex-cli");
 }

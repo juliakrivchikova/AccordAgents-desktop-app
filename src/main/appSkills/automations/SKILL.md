@@ -10,7 +10,7 @@ description: >
   "check X every minute", "watch this channel and react", "remind me", "poll
   this API". Proposes the task with app_scripts_request_change; the User
   approves it on a card and enters any keys there, unless your access says
-  she lets you create scheduled tasks without a card.
+  she lets you manage scheduled tasks without a card.
 ---
 
 # Automations: scheduled tasks
@@ -34,10 +34,11 @@ to outside events. If the User wants something done once, now, just do it.
 - You write the script and propose it with `app_scripts_request_change`. Nothing
   runs until the User approves the card, which shows the code, the schedule,
   the chats it posts to, the members it may wake and the keys it needs.
-  When your access says the User lets you create scheduled tasks without a
-  card, a `create` that needs no keys is added and switched on at once
-  (status `created`): nobody reads its code first, so check it yourself
-  before you send it.
+  When your access says the User lets you manage scheduled tasks without a
+  card, every `create`, `update`, `delete`, `enable` and `disable` that needs
+  no keys she has not entered is applied at once (status `created` for a new
+  task, `applied` for the others): nobody reads its code first, so check it
+  yourself before you send it.
 - In this version a script posts only into **existing chats**. It cannot create
   chats. Default target: the current chat.
 - A script may mention only the members listed in `members`. Mentions wake
@@ -47,6 +48,21 @@ to outside events. If the User wants something done once, now, just do it.
   Scheduled Tasks.
 - Key values (API tokens) are entered by the User on the card. You never see
   them. Name them in `secretNames`; the script reads them from its environment.
+- A key that is in Settings → Environment goes in `environmentNames` instead
+  (e.g. `["GH_TOKEN"]`): the script gets the variable's **current** value at
+  each run, under the same name, so when the User changes it in Settings the
+  next run gets the new value. There is nothing to enter on a card for it, and
+  while the variable is missing the task waits for it (status
+  `waiting-for-keys`). To put a value there yourself without seeing it, write
+  it into a file with your own command and save it with
+  `app_environment_save`, e.g. `(umask 077; gh auth token >
+  "${TMPDIR:-/tmp}/gh-token")`, then `app_environment_save` with
+  `{"name":"GH_TOKEN","fromFile":"<that path>","deleteFile":true}`. A new name
+  is saved at once when your access says the User lets you save without a
+  card, otherwise it waits for her card; replacing one, saving one the User
+  deleted, or a name that changes how programs start or which account or
+  backend they use (`NODE_OPTIONS`, `ANTHROPIC_*`, `AWS_*`, `*_HOST`...)
+  always waits for the User on a card that shows the name only.
 - The script runs with the User's full permissions on that computer. Keep it
   small, readable and limited to what it was asked to do.
 
@@ -80,12 +96,14 @@ Call `app_scripts_request_change` with:
 - Files total at most 64 KB. `timeoutSeconds` defaults to 300.
 - `op: "update"` with `scriptId` changes a script (send `files` to change the
   code). `delete`, `enable`, `disable` take only `scriptId`. Every one of these
-  needs the User's approval. `run_now` starts an approved, switched-on script
-  once without a card, for testing.
+  needs the User's approval, unless your access says she lets you manage
+  scheduled tasks without a card. `run_now` starts an approved, switched-on
+  script once without a card, for testing.
 - After proposing, tell the User in one or two sentences what the task does
   and that they approve it on the card (and enter the keys there, if any);
-  after a task created without a card, what it does, when it runs and that
-  it is in Settings → Scheduled Tasks.
+  after a change made without a card, what you did, what the task does and
+  when it runs (unless it is gone or switched off), and that it is in
+  Settings → Scheduled Tasks.
 
 Use `app_scripts_list` to see scripts and their status, and
 `app_scripts_read_runs` to read a script's history and last output when it is
@@ -93,7 +111,8 @@ failing or the User asks what it did.
 
 ## The script's environment
 
-The script gets only these environment variables, plus its keys:
+The script gets only these environment variables, plus its keys (those
+entered on the card and those named in `environmentNames`):
 
 | Variable | Meaning |
 |---|---|

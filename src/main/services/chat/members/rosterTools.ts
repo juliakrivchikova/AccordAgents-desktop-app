@@ -21,7 +21,7 @@ import { markAddedWithoutCard, prepareParticipantRemoval } from "./removalRules"
 import { manageRolesParticipantsResolutionForRole } from "./roleRuntime";
 import {
   normalizeParticipantChangeRequest, normalizeRoleChangeRequest, normalizeRosterChangeRequest,
-  pendingRoleApprovalForParticipantRequest, rosterParticipantSummary, splitParticipantRemovalInput
+  pendingRoleApprovalForParticipantRequest, rosterParticipantSummary, sessionsChatMemberChangeProblem, splitParticipantRemovalInput
 } from "./rosterRequests";
 import type { ParticipantRemovalInput } from "./types";
 import { createChatMessage } from "../store/messages";
@@ -432,7 +432,7 @@ export class RosterTools {
     const conversation = await this.chat.store.requireChat(actor.conversationId);
     const { requester, manageRolesParticipants } = await this.requireParticipantManager(conversation, actor);
     const { removal, additions, additionNumbers } = splitParticipantRemovalInput(rawRequest);
-    if (isSessionsChat(conversation) && (!removal || additions)) throw new Error(NO_ROLES_IN_SESSIONS_CHAT);
+    if (isSessionsChat(conversation) && (!removal || additions)) throw new Error(sessionsChatMemberChangeProblem(rawRequest) ?? NO_ROLES_IN_SESSIONS_CHAT);
     if (!removal) {
       return this.requestParticipantAdditionFromTool(conversation, requester, manageRolesParticipants, rawRequest);
     }

@@ -223,6 +223,7 @@ const bridge: AppBridge = {
   fileEditsFlushed: (requestId) => ipcRenderer.send("files:flush-done", requestId),
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
+  setClaudeSilentTurnReminderEveryMinute: (enabled: boolean) => ipcRenderer.invoke("settings:set-claude-silent-turn-reminder", enabled),
   dismissCrashReportsNotice: () => ipcRenderer.invoke("settings:dismiss-crash-reports-notice"),
   crashReportsActive,
   reportWindowScreen: (screen: string) => {

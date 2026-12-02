@@ -639,3 +639,56 @@ test("the relay machines that could not be removed are kept with their reason ac
     assert.deepEqual(await make().relayRemovalFailures(), []);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("Claude reports progress every minute: on by default, off sets nothing, read back after a restart and taken by a machine", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-claude-progress-"));
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  const at = (file: string): SettingsService => {
+    const service = new SettingsService();
+    settingsDependencies(service).settingsPath = path.join(dir, file);
+    return service;
+  };
+  const minute = { CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS: "60" };
+  try {
+    const desktop = at("desktop.json");
+    const machine = at("machine.json");
+    const on = await desktop.getManualAgentEnvironment();
+    assert.deepEqual(on.claudeDefaults, minute, "on unless she turned it off, as Oleg asked");
+    assert.equal(on.env.CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS, undefined, "a default, never a value that wins over the computer's");
+    assert.equal((await machine.getManualAgentEnvironment()).version, on.version);
+
+    assert.equal((await desktop.setClaudeSilentTurnReminderEveryMinute(false)).claudeSilentTurnReminderEveryMinute, false);
+    const off = await at("desktop.json").getManualAgentEnvironment();
+    assert.deepEqual(off.claudeDefaults, {}, "off: the app sets nothing, Claude Code does as in the terminal (read back after a restart)");
+    assert.notEqual(off.version, on.version, "a change replaces members' processes once they hold no work");
+
+    // The machine takes it with the settings it is given, and back on again.
+    await machine.importMachineSettingsSnapshot(await desktop.exportMachineSettingsSnapshot());
+    assert.deepEqual((await at("machine.json").getManualAgentEnvironment()).claudeDefaults, {});
+    assert.equal((await at("machine.json").getManualAgentEnvironment()).version, off.version);
+    await desktop.setClaudeSilentTurnReminderEveryMinute(true);
+    await machine.importMachineSettingsSnapshot(await desktop.exportMachineSettingsSnapshot());
+    assert.deepEqual((await at("machine.json").getManualAgentEnvironment()).claudeDefaults, minute);
+    assert.equal((await at("machine.json").getManualAgentEnvironment()).version, on.version);
+  } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
+});
+
+test("Settings → General's New chats switches reach a machine with its settings: the switch for Environment saves without asking, on and off again", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-env-switch-"));
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  const make = (file: string): SettingsService => {
+    const service = new SettingsService();
+    settingsDependencies(service).settingsPath = path.join(dir, file);
+    return service;
+  };
+  const computer = make("computer.json");
+  const machine = make("machine.json");
+  try {
+    await computer.setNewChatDefaults({ saveEnvironmentWithoutAsking: true });
+    await machine.importMachineSettingsSnapshot(await computer.exportMachineSettingsSnapshot());
+    assert.equal((await machine.getPublicSettings()).newChatDefaults?.saveEnvironmentWithoutAsking, true, "a member there saves a new variable at once");
+    await computer.setNewChatDefaults({ saveEnvironmentWithoutAsking: false });
+    await machine.importMachineSettingsSnapshot(await computer.exportMachineSettingsSnapshot());
+    assert.equal((await machine.getPublicSettings()).newChatDefaults?.saveEnvironmentWithoutAsking, undefined, "turned off there too: it asks again");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

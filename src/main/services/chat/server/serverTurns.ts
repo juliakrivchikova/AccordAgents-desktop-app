@@ -1,5 +1,5 @@
 import { newOpId, serverSeqOf } from "../../chatServerOps";
-import { ARCHIVE_STOP } from "../requests/requestAnswers";
+import { ARCHIVE_STOP, isRequestWithdrawal, REQUEST_WITHDRAWN } from "../requests/requestAnswers";
 import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
@@ -93,6 +93,11 @@ export class ServerTurns {
     return undefined;
   }
 
+  /** The server's turn of a run of this device, once it is asked for there. */
+  serverRunIdOfLocalRun(localRunId: string): string | undefined {
+    return this.serverRunOfLocal.get(localRunId)?.runId;
+  }
+
   /** A turn changed on the server: start it here when it is this device's
    *  to run, stop it when it was asked to stop, and tell whoever waits. */
   noteServerTurn(turn: HubTurn): void {
@@ -125,10 +130,21 @@ export class ServerTurns {
       void this.chat.runCancel.sendNow(this.localRunOfServer.get(turn.runId) ?? turn.runId, waiting ? this.localRunOfServer.get(waiting) ?? waiting : undefined);
       return;
     }
+    if (turn.state === "claimed" && turn.withdrawRequestedAt && !turn.stopRequestedAt && turn.executorDeviceId === me) {
+      this.withdrawTakenTurn(turn);
+      return;
+    }
     if (turn.state === "claimed" && turn.stopRequestedAt && turn.executorDeviceId === me) {
       // Asked by the device that archived the chat: its reply says so.
       const archived = this.chat.store.lastSavedSnapshots.get(turn.conversationId)?.snapshot.metadata.archived === true;
       this.chat.runCancel.cancelRun(this.localRunOfServer.get(turn.runId) ?? turn.runId, archived ? ARCHIVE_STOP : undefined);
+      return;
+    }
+    // Withdrawn by its requester before anyone took it: a start waiting here
+    // never begins, and nobody was stopped (nothing is said in the chat; the
+    // request says it was withdrawn).
+    if (turn.state === "stopped" && !turn.executorDeviceId && turn.outcome === "withdrawn") {
+      this.pendingServerTurns.get(turn.runId)?.abort(REQUEST_WITHDRAWN);
       return;
     }
     if (turn.state === "stopped" && !turn.executorDeviceId) {
@@ -138,6 +154,27 @@ export class ServerTurns {
       this.pendingServerTurns.get(turn.runId)?.abort();
       void this.noteServerTurnStoppedBeforeStart(turn).catch(() => undefined);
     }
+  }
+
+  /**
+   * A request's requester withdrew it while this device had taken its turn
+   * (turn.withdraw): withdrawn only while it still waits for the member's
+   * turn here, as on the device that asked for a member there
+   * (RequestChanges): its run ends withdrawn (no "stopped" line, its waiting
+   * bubble goes) and its turn ends so on the server. A turn that runs goes
+   * on: the requester gets its reply as usual.
+   */
+  private withdrawTakenTurn(turn: HubTurn): void {
+    const runId = this.localRunOfServer.get(turn.runId) ?? turn.runId;
+    const runs = this.chat.turnQueue.runningTurnRunIds(turn.conversationId, turn.participantId).includes(runId) || this.chat.turnQueue.isJoinedRun(runId);
+    const controllers = [...this.chat.activeRuns.chatRunControllers.get(runId) ?? []];
+    const pending = this.pendingServerTurns.get(turn.runId);
+    void this.deps.debugLogs.write("chat.server-turn.withdraw", {
+      conversationId: turn.conversationId, runId: turn.runId, participantId: turn.participantId, withdrawn: !runs && (controllers.length > 0 || Boolean(pending))
+    });
+    if (runs) return;
+    for (const controller of controllers) controller.abort(REQUEST_WITHDRAWN);
+    if (controllers.length === 0) pending?.abort(REQUEST_WITHDRAWN);
   }
 
   private async noteServerTurnStoppedBeforeStart(turn: HubTurn): Promise<void> {
@@ -506,13 +543,13 @@ export class ServerTurns {
       if (answer.status === "rejected") throw new Error(`The server did not give @${participant.handle} this turn: ${answer.reason}`);
       void this.deps.debugLogs.write("chat.server-turn.claim", { conversationId: conversation.id, runId: serverRunId, participantId: participant.id, claim: answer.claim });
       if (answer.claim === "claimed" || answer.claim === "already-yours") return { kind: "local", serverRunId };
-      if (answer.claim === "stopped") return { kind: "stopped", serverRunId };
+      if (answer.claim === "stopped") return { kind: "stopped", serverRunId, ...(answer.turn?.outcome === "withdrawn" ? { withdrawn: true } : {}) };
       return { kind: "skip", serverRunId, reason: answer.claim ?? "unknown" };
     } catch (error) {
       if (signal?.aborted) {
         // Stopped while waiting for the server: the turn never starts anywhere.
-        void endAbortedServerTurn(link, { conversationId: conversation.id, runId: serverRunId, messageId: triggerMessage.id, participantId: participant.id }, claimOpId)
-          .catch(() => undefined);
+        void endAbortedServerTurn(link, { conversationId: conversation.id, runId: serverRunId, messageId: triggerMessage.id, participantId: participant.id }, claimOpId,
+          isRequestWithdrawal(signal.reason)).catch(() => undefined);
       }
       this.serverRunOfLocal.delete(localRunId);
       this.localRunOfServer.delete(serverRunId);
@@ -521,7 +558,7 @@ export class ServerTurns {
   }
 
   /** The end of a turn this device ran, said on the server. */
-  finishServerTurn(localRunId: string, outcome: "done" | "error" | "stopped" | "interrupted", contextUsage?: AgentContextUsage): void {
+  finishServerTurn(localRunId: string, outcome: "done" | "error" | "stopped" | "interrupted" | "withdrawn", contextUsage?: AgentContextUsage): void {
     const queue = this.chat.serverLink.serverQueue();
     const server = this.serverRunOfLocal.get(localRunId);
     this.serverTurnOpens.delete(localRunId);

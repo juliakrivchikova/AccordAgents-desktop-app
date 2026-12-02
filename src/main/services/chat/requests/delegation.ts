@@ -415,6 +415,11 @@ export class Delegation {
     if (!input.kind && input.model && !sameProvider) {
       return refuse("invalid_request", `Name the provider (kind) for model ${input.model}: this chat's agents send the task to ${CLI_PROVIDER_SETUP[kind].label}, not your own CLI.`);
     }
+    // A member gets the main session's mode unless the task names another,
+    // never above it: under a main session in its never-asking mode (Codex's
+    // Full Access, Claude Code's Bypass permissions, Antigravity's Skip
+    // permissions, Grok's Always-approve) every CLI's member runs its own
+    // never-asking mode, one rule for all (the User, 2026-12-02).
     const access = clampChatAgentAccess(kind,
       { agentMode: input.agentMode ?? callerMode, permissions: delegationRequestedPermissions(input.permissions, ceiling) },
       { agentMode: callerMode, permissions: ceiling });

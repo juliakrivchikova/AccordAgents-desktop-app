@@ -6,11 +6,10 @@ import {
 } from "../../forkCut";
 import type { ForkCutDecision, ForkCutRequest } from "../../forkCut";
 import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
-import { chatAgentModeForKind } from "../../../../shared/agentPermissions";
 import { buildAgentContextUsage, contextWindowForModel } from "../../../../shared/agentContext";
 import { CommandError, ensureLoginShellEnvPrimed, runCommand } from "../../command";
 import type { ParticipantRunResult } from "../../providers";
-import { CLAUDE_CODE_COMMAND_ENV_OPTIONS } from "./commandEnvironment";
+import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
 import { CLAUDE_WARM_CANCELLED_MESSAGE, COMPACTION_CANCELLED } from "./constants";
 import {
   claudeLaunchArgs, claudeOwnMode, claudePermissionMode, claudeToolConfig, isClaudeAgentFlagUnsupported,
@@ -31,7 +30,7 @@ import { forkCopyNotMade, isForkSourceMissingError } from "../runs/forkSource";
 import { emitLiveOutput, errorText, failedCompact, isResumeMiss, reportSessionId, resumeOnlyMissError } from "../runs/outputText";
 import { stringField } from "../runs/records";
 import {
-  agentModeForRun, agentRunEnv, normalizedExtraReadableDirs, promptWithImageFallback, withAppMcpClientStatus
+  agentRunEnv, normalizedExtraReadableDirs, promptWithImageFallback, withAppMcpClientStatus
 } from "../runs/runEnvironment";
 import type { CliAgentCompactResult, CliAgentOutputCallback, CliAgentRunOptions, CliAgentWarmOptions, WarmAgentEntry } from "../types";
 import { warmAgentKey, warmAgentScopeKey, withoutWarm } from "../warm/warmKeys";
@@ -304,7 +303,7 @@ export class ClaudeRuns {
           timeoutMs: options.timeoutMs ?? this.cli.cliRuns.runTimeoutMs,
           allowNoTimeout: Boolean(options.nativeGoal),
           env: agentRunEnv(options),
-          envOptions: CLAUDE_CODE_COMMAND_ENV_OPTIONS,
+          envOptions: claudeCodeMemberEnvOptions(options.claudeEnvDefaults),
           killProcessGroup: true,
           signal,
           onStdout: (chunk) => {
@@ -369,7 +368,7 @@ export class ClaudeRuns {
           )
       }, participant, options), streamState?.resultEvent ?? result.stdout, participant, options.nativeGoal ? "one-shot-stream" : "one-shot");
     } catch (error) {
-      if (chatAgentModeForKind("claude-code", agentModeForRun(kind, options)) === "auto" && isClaudePermissionModeUnsupported(error)) {
+      if (claudePermissionMode(kind, options) === "auto" && isClaudePermissionModeUnsupported(error)) {
         // Fail loudly instead of silently downgrading: Auto-review must run as native
         // Claude auto, not a different mode under the same label.
         return this.cli.cliRuns.failed(
@@ -394,6 +393,7 @@ export class ClaudeRuns {
             permissions: options.permissions,
             appMcp: options.appMcp,
             agentEnv: options.agentEnv,
+            claudeEnvDefaults: options.claudeEnvDefaults,
             agentEnvKey: options.agentEnvKey,
             onOutput: options.onOutput,
             onSessionId: options.onSessionId,
@@ -425,6 +425,7 @@ export class ClaudeRuns {
           permissions: options.permissions,
           appMcp: options.appMcp,
           agentEnv: options.agentEnv,
+          claudeEnvDefaults: options.claudeEnvDefaults,
           agentEnvKey: options.agentEnvKey,
           onOutput: options.onOutput,
           onSessionId: options.onSessionId,
@@ -458,6 +459,11 @@ export class ClaudeRuns {
     if (!warm) {
       return this.runClaudeOneShot(participant, prompt, repoPath, kind, signal, options);
     }
+    // The member's mode as it is now chooses its process, as the alignment
+    // below switches it to that mode: Bypass permissions needs a process
+    // started in it, and every other mode one that was not (warmAgentKey).
+    const modeNow = claudeOwnMode(kind, options) ? warm.permissionMode?.() : undefined;
+    if (modeNow) options = withClaudePermissionMode(options, modeNow);
     const key = warmAgentKey(participant, repoPath, kind, options);
     const acquired = await this.acquireClaudeMemberProcess(participant, repoPath, kind, options, warm, signal, "applying the changed settings", options.onOutput);
     if ("error" in acquired) {

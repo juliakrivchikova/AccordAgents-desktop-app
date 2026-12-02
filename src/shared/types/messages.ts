@@ -74,6 +74,14 @@ export interface ChatSelfCompactionMark {
   error?: string;
 }
 
+/** A scheduled task's link to the request its creator made it for
+ *  (ChatMessageMetadata.scriptFollowUpOf). */
+export interface ChatScriptFollowUpLink {
+  requestMessageId: string;
+  /** The member that created the task: only its replies follow it up. */
+  participantId: string;
+}
+
 export interface ChatMessageMetadata {
   /** The launch of an Accord the chat's main session started
    *  (app_chat_start_accord, docs/main-session.md): written as its message,
@@ -124,7 +132,7 @@ export interface ChatMessageMetadata {
   serverWriter?: string;
   /** This device's view of the turns the message asked for, by member (who
    *  took each, whether it was asked to stop). Never sent to the server. */
-  serverTurns?: Record<string, { runId: string; state: "requested" | "claimed" | "stopped" | "finished"; executorDeviceId?: string; stopRequested?: boolean; outcome?: "done" | "error" | "stopped" | "interrupted" }>;
+  serverTurns?: Record<string, { runId: string; state: "requested" | "claimed" | "stopped" | "finished"; executorDeviceId?: string; stopRequested?: boolean; outcome?: "done" | "error" | "stopped" | "interrupted" | "withdrawn" }>;
   /** A bubble shown here for a member that runs on another device, until that
    *  device writes the real one. Never sent to the server. */
   serverPlaceholder?: boolean;
@@ -217,6 +225,13 @@ export interface ChatMessageMetadata {
    *  its own and its steps stay open; the turn's "Worked for" is on its last
    *  part (counted from the turn's start, turnStartedAt). */
   turnContinues?: true;
+  /** A reply to a message delivered now (Send now, a request with `deliver:
+   *  "now"`): the runs of its member's turn that were running when it was
+   *  delivered. One of them that ends as a turn that goes on (turnContinues)
+   *  goes on in this reply, so a request it answered gets the answer this
+   *  turn ends with, as in the CLI, where a message typed mid-turn stops
+   *  nothing. */
+  continuesRunIds?: string[];
   /** A member's reply that ended a turn: where its CLI session stood then,
    *  so Fork to new chat copies the session up to it. Written by the device
    *  that ran the turn, when its CLI said (Claude Code's stream, Codex's
@@ -243,6 +258,11 @@ export interface ChatMessageMetadata {
   /** Set on messages a scheduled script posted. */
   scriptId?: string;
   scriptName?: string;
+  /** On a scheduled task's message that wakes the member which created the
+   *  task while it answered a request: that request. Every reply of a turn
+   *  it wakes that member in is a follow-up of it, as a background command's
+   *  result is (requests/requestAnswers.ts, addedAnswerFor). */
+  scriptFollowUpOf?: ChatScriptFollowUpLink;
   artifactEventId?: string;
   /** An artifact note: the Accord launch message its document belongs to, so
    *  that Accord's card shows the step instead of a card of its own. */

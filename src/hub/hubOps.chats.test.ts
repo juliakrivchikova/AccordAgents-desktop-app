@@ -242,6 +242,45 @@ test("a turn is taken once, only where its member runs; a Stop before that keeps
   assert.equal(turns.get(deskRun)?.executorDeviceId, undefined);
 });
 
+test("a request withdrawn before its member started: a turn nobody took ends withdrawn; a taken one only asks its device; never a Stop", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  await h.write(h.owner, createChat(chat));
+  await h.write(h.phone, { opId: id("op"), kind: "message.create", conversationId: chat, message: userMessage("u1", "@box @desk go", ["p-box", "p-desk"]) });
+  const boxRun = hubTurnRunId("u1", "p-box");
+  const deskRun = hubTurnRunId("u1", "p-desk");
+  const write = (identity: Identity, op: Record<string, unknown>) => h.write(identity, { opId: id("op"), conversationId: chat, messageId: "u1", ...op } as HubOp);
+
+  // Nobody took it: it ends at once, withdrawn, and nobody ever takes it.
+  const withdrawn = await write(h.owner, { kind: "turn.withdraw", runId: deskRun, participantId: "p-desk" });
+  const turn = (withdrawn.body.results[0] as { turn?: { state: string; outcome?: string } }).turn;
+  assert.equal(turn?.state, "stopped");
+  assert.equal(turn?.outcome, "withdrawn");
+  const late = await write(h.owner, { kind: "turn.claim", runId: deskRun, participantId: "p-desk" });
+  assert.equal((late.body.results[0] as { claim?: string }).claim, "stopped");
+
+  // Taken: its device is asked (in the feed), and the turn is not stopped.
+  await write(h.machine, { kind: "turn.claim", runId: boxRun, participantId: "p-box" });
+  const asked = await write(h.owner, { kind: "turn.withdraw", runId: boxRun, participantId: "p-box" });
+  const askedTurn = (asked.body.results[0] as { turn?: { state: string; withdrawRequestedAt?: string; stopRequestedAt?: string } }).turn;
+  assert.equal(askedTurn?.state, "claimed");
+  assert.ok(askedTurn?.withdrawRequestedAt);
+  assert.equal(askedTurn?.stopRequestedAt, undefined, "a withdrawal is never a Stop");
+  const feed = await h.call<HubFeedResponse>(h.machine, "GET", "/v3/feed?after=0&waitMs=0");
+  const entry = feed.body.entries.find((item) => item.effect.kind === "turn.withdraw" && "turn" in item.effect && item.effect.turn.runId === boxRun);
+  assert.ok(entry, "the machine hears it in the feed");
+  // Its device withdrew it: it ends so.
+  const finished = await write(h.machine, { kind: "turn.finish", runId: boxRun, outcome: "withdrawn" });
+  assert.equal(finished.body.results[0].status, "accepted");
+  const page = await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`);
+  const turns = new Map(page.body.turns.map((item) => [item.runId, item]));
+  assert.equal(turns.get(boxRun)?.outcome, "withdrawn");
+  assert.equal(turns.get(deskRun)?.outcome, "withdrawn");
+  // An ended turn stays as it is.
+  const again = await write(h.owner, { kind: "turn.withdraw", runId: boxRun, participantId: "p-box" });
+  assert.equal((again.body.results[0] as { turn?: { state: string } }).turn?.state, "finished");
+});
+
 test("the feed gives every device the same order, waits for news, and says when it was forgotten", async (t) => {
   const h = await hub(t);
   const chat = id("chat");

@@ -1,3 +1,4 @@
+import { AGENT_ENV_KEY_PATTERN, agentEnvironmentKeyValidationError } from "../../../shared/agentEnvironment";
 import { validateScriptSchedule } from "../../../shared/scriptSchedule";
 import { SCRIPT_SECRET_NAME_PATTERN, isReservedScriptSecretName, type ScriptSchedule } from "../../../shared/scripts";
 import { runCommand } from "../command";
@@ -59,6 +60,28 @@ export function normalizeSecretNames(value: unknown): string[] {
     names.add(item);
   }
   if (names.size > MAX_SECRETS) throw new Error(`A script has at most ${MAX_SECRETS} keys.`);
+  return [...names].sort();
+}
+
+/** The Settings → Environment variables a task takes at each run. Any name
+ *  Settings → Environment can hold, except those that would change how the
+ *  script starts (the rule its own keys follow), and none of its own keys. */
+export function normalizeEnvironmentNames(value: unknown, secretNames: readonly string[]): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error("environmentNames must be a list of names.");
+  const names = new Set<string>();
+  for (const item of value) {
+    const name = typeof item === "string" ? item.trim() : "";
+    if (!AGENT_ENV_KEY_PATTERN.test(name) || agentEnvironmentKeyValidationError(name)) {
+      throw new Error(`"${String(item)}" is not a name Settings → Environment can hold.`);
+    }
+    if (isReservedScriptSecretName(name.toUpperCase())) {
+      throw new Error(`${name} would change how the script starts, so a task cannot take it.`);
+    }
+    if (secretNames.includes(name)) throw new Error(`${name} is both a key entered on the card and one from Settings → Environment; name it once.`);
+    names.add(name);
+  }
+  if (names.size + secretNames.length > MAX_SECRETS) throw new Error(`A script has at most ${MAX_SECRETS} keys.`);
   return [...names].sort();
 }
 

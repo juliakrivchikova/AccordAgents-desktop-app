@@ -40,7 +40,8 @@ function accessFor(kind: ChatProviderKind | undefined, value: unknown): string |
 
 /** What is stored, as Settings reads it: anything missing or invalid is the
  *  CLI's own; compaction without asking unless turned off, scheduled tasks
- *  without asking and Accords from any member only once turned on. */
+ *  and Environment saves without asking and Accords from any member only
+ *  once turned on. */
 export function normalizeNewChatDefaults(value: unknown): NewChatDefaults {
   const record = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const kind = isChatProviderKind(record.kind) ? record.kind : undefined;
@@ -56,6 +57,7 @@ export function normalizeNewChatDefaults(value: unknown): NewChatDefaults {
     ...(homeMachineId ? { homeMachineId } : {}),
     compactWithoutAsking: record.compactWithoutAsking !== false,
     ...(record.scheduleWithoutAsking === true ? { scheduleWithoutAsking: true as const } : {}),
+    ...(record.saveEnvironmentWithoutAsking === true ? { saveEnvironmentWithoutAsking: true as const } : {}),
     ...(record.accordFromAnySession === true ? { accordFromAnySession: true as const } : {})
   };
 }
@@ -75,6 +77,7 @@ export function applyNewChatDefaultsUpdate(current: unknown, update: NewChatDefa
     homeMachineId: base.homeMachineId,
     compactWithoutAsking: base.compactWithoutAsking,
     scheduleWithoutAsking: base.scheduleWithoutAsking,
+    saveEnvironmentWithoutAsking: base.saveEnvironmentWithoutAsking,
     accordFromAnySession: base.accordFromAnySession
   };
   for (const key of ["model", "reasoningEffort", "access", "homeMachineId"] as const) {
@@ -83,19 +86,21 @@ export function applyNewChatDefaultsUpdate(current: unknown, update: NewChatDefa
   }
   if (typeof update.compactWithoutAsking === "boolean") next.compactWithoutAsking = update.compactWithoutAsking;
   if (typeof update.scheduleWithoutAsking === "boolean") next.scheduleWithoutAsking = update.scheduleWithoutAsking;
+  if (typeof update.saveEnvironmentWithoutAsking === "boolean") next.saveEnvironmentWithoutAsking = update.saveEnvironmentWithoutAsking;
   if (typeof update.accordFromAnySession === "boolean") next.accordFromAnySession = update.accordFromAnySession;
   return normalizeNewChatDefaults(next);
 }
 
 /** The defaults with the CLI's model, effort and mode dropped: the provider
  *  changed, so they go back to that CLI's own (where it runs, compaction,
- *  scheduled tasks and Accords stay). */
+ *  scheduled tasks, Environment saves and Accords stay). */
 export function newChatDefaultsForProvider(current: unknown): NewChatDefaults {
-  const { homeMachineId, compactWithoutAsking, scheduleWithoutAsking, accordFromAnySession } = normalizeNewChatDefaults(current);
+  const { homeMachineId, compactWithoutAsking, scheduleWithoutAsking, saveEnvironmentWithoutAsking, accordFromAnySession } = normalizeNewChatDefaults(current);
   return {
     ...(homeMachineId ? { homeMachineId } : {}),
     compactWithoutAsking,
     ...(scheduleWithoutAsking ? { scheduleWithoutAsking } : {}),
+    ...(saveEnvironmentWithoutAsking ? { saveEnvironmentWithoutAsking } : {}),
     ...(accordFromAnySession ? { accordFromAnySession } : {})
   };
 }
@@ -105,6 +110,14 @@ export function newChatDefaultsForProvider(current: unknown): NewChatDefaults {
  *  not only the main session (the User, 2026-11-26). Off unless turned on. */
 export function accordFromAnySessionOn(defaults: unknown): boolean {
   return normalizeNewChatDefaults(defaults).accordFromAnySession === true;
+}
+
+/** Settings → General → New chats → "Save environment variables without
+ *  asking", as it is now (the User, 2026-12-02): a member in a mode that runs
+ *  commands without asking saves a new variable into Settings → Environment
+ *  without a card. Off unless turned on. */
+export function saveEnvironmentWithoutAskingOn(defaults: unknown): boolean {
+  return normalizeNewChatDefaults(defaults).saveEnvironmentWithoutAsking === true;
 }
 
 /** The main session's right to compact its context without a card. */
@@ -117,7 +130,7 @@ export function newChatCompactionPermission(defaults: Pick<NewChatDefaults, "com
  *  another CLI: those start from their own), where it runs (a machine that
  *  is still set up; none: this computer; an added provider always here: its
  *  key is this computer's, members on one run on this computer only), its
- *  compaction right and whether it creates scheduled tasks without a card. */
+ *  compaction right and whether it manages scheduled tasks without a card. */
 export interface NewChatMainSessionStart {
   model?: string;
   reasoningEffort?: ChatReasoningEffort;

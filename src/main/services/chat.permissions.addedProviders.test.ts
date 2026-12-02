@@ -400,3 +400,33 @@ test("a member on an added provider is refused on a machine runtime: the provide
   await waitFor(() => (storage.current.messages as ChatMessage[]).some((message) => message.status === "error"));
   assert.match((storage.current.messages as ChatMessage[]).find((message) => message.status === "error")?.content ?? "", /run on this computer only/);
 });
+
+test("only members on Claude get the progress reminder default, as a default beside their environment, and none while it is off", async () => {
+  const runs: Array<{ participant: ParticipantConfig; options: any }> = [];
+  const claude = chatParticipant("claude-code");
+  const codex: ChatParticipant = { ...chatParticipant("codex-cli"), id: "codex-participant", handle: "cody" };
+  const conversation = chatConversation([claude, codex]);
+  const { service, tempRoot } = testService({
+    conversation,
+    run: async (runParticipant, _prompt, _repoPath, _diffMode, _kind, _signal, options) => {
+      runs.push({ participant: runParticipant, options });
+      return { participant: runParticipant, ok: true, content: "ok", durationMs: 1 };
+    }
+  });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+  let claudeDefaults: Record<string, string> = { CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS: "60" };
+  chatDependencies(service).settings.getManualAgentEnvironment = async () => ({ env: { OTHER_VAR: "kept" }, version: "env-v1", removedKeys: [], claudeDefaults });
+
+  await service.sendMessage({ conversationId: conversation.id, runId: "run-on", content: "@drew @cody ping" });
+  await waitFor(() => runs.length === 2);
+  const claudeRun = runs.find((run) => run.participant.id === claude.id)!;
+  const codexRun = runs.find((run) => run.participant.id === codex.id)!;
+  assert.deepEqual(claudeRun.options.claudeEnvDefaults, { CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS: "60" });
+  assert.equal(claudeRun.options.agentEnv.CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS, undefined, "never a value that wins over the computer's");
+  assert.equal(codexRun.options.claudeEnvDefaults, undefined);
+
+  claudeDefaults = {};
+  await service.sendMessage({ conversationId: conversation.id, runId: "run-off", content: "@drew ping" });
+  await waitFor(() => runs.length === 3);
+  assert.equal(runs[2].options.claudeEnvDefaults, undefined, "off: the app sets nothing");
+});

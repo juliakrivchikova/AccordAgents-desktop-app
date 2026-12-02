@@ -152,6 +152,11 @@ export class CodexAppServerNotifications {
     if (method === "item/agentMessage/delta") {
       const delta = stringField(params, "delta");
       if (delta) {
+        const id = stringField(params, "itemId");
+        if (id) {
+          if (pending.streamingAgentItem?.id !== id) pending.streamingAgentItem = { id, receivedLength: 0, beforeSegment: 0 };
+          pending.streamingAgentItem.receivedLength += delta.length;
+        }
         appendCodexAppServerAgentTextDelta(pending, delta);
       }
       return;
@@ -190,7 +195,10 @@ export class CodexAppServerNotifications {
       const itemId = stringField(item ?? {}, "id");
       if (itemType === "agentMessage") {
         flushCodexAppServerAgentText(pending);
-        const text = stringField(item ?? {}, "text");
+        const streamed = pending.streamingAgentItem;
+        const offset = streamed && streamed.id === itemId ? streamed.beforeSegment : 0;
+        pending.streamingAgentItem = undefined;
+        const text = stringField(item ?? {}, "text")?.slice(offset);
         if (text) {
           const normalizedText = normalizeCodexAppServerCompleteText(text);
           pending.finalMessage = normalizedText;

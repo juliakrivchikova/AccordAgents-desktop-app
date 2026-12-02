@@ -39,6 +39,7 @@ import { createWindow, updatePromptWindow } from "./windows";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
 import type { AppUpdateState } from "../../shared/types";
+import { memberEnvironmentState, saveMemberEnvironment } from "./memberEnvironment";
 
 /** Starts everything once Electron is ready, then opens the window. */
 export function startWhenReady(desktopApp: DesktopApp): void {
@@ -202,6 +203,9 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // A member on a machine reads a picture attached here from here (one
         // the phone sent it reads from the server).
         readChatAttachment: (request) => desktopApp.chatService.readChatAttachment(request),
+        // A member on a machine saves into Settings → Environment, kept here.
+        saveMemberEnvironment: (name, value, replace) => saveMemberEnvironment(desktopApp, name, value, replace),
+        memberEnvironmentState: (name) => memberEnvironmentState(desktopApp, name),
         // Each machine's settings go to the User's server, sealed for it alone.
         publishSettings: async (machineId, sealed) => {
           const client = desktopApp.hubClient;
@@ -226,7 +230,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.chatService.setMachineMemberRestartSupport((machineId, feature) => machineLink.memberRestartSupport(machineId, feature));
       desktopApp.chatService.setMachineSessionMove((target) => machineLink.sessionMoveTarget(target));
       desktopApp.chatService.setMachineForkToNewChatSupport((machineId) => machineLink.forkToNewChatSupport(machineId));
-      desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId));
+      desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId), (machineId) => machineLink.neverAskingModes(machineId));
       desktopApp.chatService.setMachineCliStartDefaults((machineId) => machineLink.cliStartDefaults(machineId));
       // The machines are read before the link to the server starts, so their
       // keys are on the server's roster before anything is written for them;
@@ -254,7 +258,16 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       // member preset) reaches the machines at once, not only on their next
       // connection. Bursts of writes are sent once.
       let machineSettingsSync: ReturnType<typeof setTimeout> | undefined;
+      const environmentNamesNow = async (): Promise<string> => [...await desktopApp.settingsService.agentEnvironmentNames()].sort().join("\n");
+      let environmentNames = environmentNamesNow().catch(() => "");
       desktopApp.settingsService.onStoredChange(() => {
+        // A task waiting for a Settings → Environment variable is shown as
+        // it now is: only when the names there changed.
+        const before = environmentNames;
+        environmentNames = environmentNamesNow().catch(() => "");
+        void Promise.all([before, environmentNames]).then(([previous, now]) => {
+          if (previous !== now) desktopApp.scriptService?.environmentChanged();
+        });
         desktopApp.hubPhonePublisher.scheduleCatalog();
         desktopApp.hubMemberRulesPublisher.publish(2_000);
         if (machineSettingsSync) clearTimeout(machineSettingsSync);
@@ -287,7 +300,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       // server is told, unless nothing changed (an unchanged set is not sent).
       let machinePrograms = "";
       desktopApp.machineLinkService.onHello(() => {
-        const said = JSON.stringify(desktopApp.machineLinkService?.cliModesByMachine() ?? {});
+        const said = JSON.stringify([desktopApp.machineLinkService?.cliModesByMachine() ?? {}, desktopApp.machineLinkService?.neverAskingByMachine() ?? {}]);
         if (said === machinePrograms) return;
         machinePrograms = said;
         desktopApp.hubMemberRulesPublisher.publish(500);

@@ -86,6 +86,7 @@ export type HubOpKind =
   | "turn.request"
   | "turn.claim"
   | "turn.stop"
+  | "turn.withdraw"
   | "turn.finish"
   | "request.stop"
   | "chat.import"
@@ -106,6 +107,7 @@ export const HUB_OP_KINDS: readonly HubOpKind[] = [
   "turn.request",
   "turn.claim",
   "turn.stop",
+  "turn.withdraw",
   "turn.finish",
   "request.stop",
   "chat.import",
@@ -137,7 +139,9 @@ export interface HubReactionRemoved {
   actorId: string;
 }
 
-export type HubTurnOutcome = "done" | "error" | "stopped" | "interrupted";
+/** `withdrawn`: its requester withdrew the request before the member started
+ *  on it (turn.withdraw). */
+export type HubTurnOutcome = "done" | "error" | "stopped" | "interrupted" | "withdrawn";
 
 export type HubOpBody =
   | { kind: "conversation.create"; conversation: HubConversationFields }
@@ -153,6 +157,12 @@ export type HubOpBody =
    *  not her Stop: its device lets the member take that message now (the
    *  CLI's send-now) and the reply is not "stopped by user". */
   | { kind: "turn.stop"; runId: string; messageId: string; participantId: string; sendNow?: boolean; waitingRunId?: string }
+  /** The requester of a member's request withdraws it before the member
+   *  started on it (app_chat_change_request): a turn nobody took ends at
+   *  once, withdrawn, and nobody ever takes it; one its member's device took
+   *  is withdrawn there only while it still waits for the member's turn
+   *  (that device ends it withdrawn), otherwise it goes on. Never a Stop. */
+  | { kind: "turn.withdraw"; runId: string; messageId: string; participantId: string }
   /** `contextUsage`: the member's context use as its CLI reported it after
    *  the turn, which every device shows as it shows a local member's. */
   | { kind: "turn.finish"; runId: string; outcome: HubTurnOutcome; contextUsage?: Record<string, unknown> }
@@ -247,6 +257,10 @@ export interface HubTurn {
    *  never kept with the turn, which a Send now leaves as it is. */
   sendNowRequestedAt?: string;
   sendNowWaitingRunId?: string;
+  /** Its requester's withdrawal of the request while its device had taken
+   *  it (turn.withdraw): its executor withdraws it if it still waits for the
+   *  member's turn there. Carried in the feed only, as a Send now is. */
+  withdrawRequestedAt?: string;
   finishedAt?: string;
   outcome?: HubTurnOutcome;
   /** The member's context use after the turn, as its device said when it
@@ -266,6 +280,7 @@ export type HubOpEffect =
   | { kind: "turn.request"; turn: HubTurn }
   | { kind: "turn.claim"; turn: HubTurn }
   | { kind: "turn.stop"; turn: HubTurn }
+  | { kind: "turn.withdraw"; turn: HubTurn }
   | { kind: "turn.finish"; turn: HubTurn }
   | { kind: "request.stop"; requestMessageId: string; participantId: string }
   /** The chat changed as a whole (moved to the server): read it again. */
@@ -644,6 +659,7 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
       }
       return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";
     case "turn.claim":
+    case "turn.withdraw":
     case "turn.stop":
       if (value.kind === "turn.stop" && ((value.sendNow !== undefined && value.sendNow !== true) ||
         (value.waitingRunId !== undefined && (value.sendNow !== true || !isHubTurnRunId(value.waitingRunId))))) return "Invalid turn.";
@@ -676,7 +692,8 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
     }
     case "turn.finish":
       if (value.contextUsage !== undefined && (!isRecord(value.contextUsage) || JSON.stringify(value.contextUsage).length > 4_096)) return "Invalid context use.";
-      return isHubTurnRunId(value.runId) && (value.outcome === "done" || value.outcome === "error" || value.outcome === "stopped" || value.outcome === "interrupted")
+      return isHubTurnRunId(value.runId) && (value.outcome === "done" || value.outcome === "error" || value.outcome === "stopped" || value.outcome === "interrupted" ||
+        value.outcome === "withdrawn")
         ? undefined : "Invalid turn outcome.";
     case "artifact.import":
       return artifactImportProblem(value.rows);

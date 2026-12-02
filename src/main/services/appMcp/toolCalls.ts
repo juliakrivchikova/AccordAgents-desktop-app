@@ -3,12 +3,13 @@ import {
   APP_ROSTER_REQUEST_CHANGE_TOOL, APP_ROSTER_DESCRIBE_OPTIONS_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL,
   APP_ROLES_DESCRIBE_OPTIONS_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_PARTICIPANTS_DESCRIBE_OPTIONS_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL,
-  APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_CHAT_GET_PARTICIPANT_REQUEST_STATUS_TOOL,
+  APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_CHAT_GET_PARTICIPANT_REQUEST_STATUS_TOOL, APP_CHAT_CHANGE_REQUEST_TOOL,
   APP_CHAT_GET_CONTEXT_TOOL, APP_CHAT_GET_PARTICIPANTS_TOOL, APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL, APP_CHAT_READ_MESSAGES_TOOL,
   APP_CHAT_LIST_ATTACHMENTS_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_EXPORT_ATTACHMENT_TOOL, APP_CHAT_REACT_TOOL,
   APP_CHAT_SEND_MESSAGE_TOOL, APP_CHAT_SET_TITLE_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL,
   APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_ASK_USER_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
-  APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_TASK_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS
+  APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_TASK_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS,
+  APP_ENVIRONMENT_SAVE_TOOL
 } from "../../../shared/appMcpToolContracts";
 import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolTextResult } from "./toolResults";
 import type { AppMcpActor } from "./types";
@@ -111,6 +112,12 @@ export class ToolCalls {
       }
       return toolTextResult(await this.mcp.toolHandlers.scriptToolHandler(actor, record.name, record.arguments));
     }
+    if (record.name === APP_ENVIRONMENT_SAVE_TOOL) {
+      if (!this.mcp.toolHandlers.environmentToolHandler) {
+        throw new Error("Saving into Settings → Environment is not available on this host yet.");
+      }
+      return toolTextResult(await this.mcp.toolHandlers.environmentToolHandler(actor, record.arguments));
+    }
     if (
       record.name !== APP_ROSTER_DESCRIBE_OPTIONS_TOOL &&
       record.name !== APP_ROSTER_REQUEST_CHANGE_TOOL &&
@@ -124,6 +131,7 @@ export class ToolCalls {
       record.name !== APP_CHAT_REQUEST_PARTICIPANTS_TOOL &&
       record.name !== APP_CHAT_REQUEST_COMPACTION_TOOL &&
       record.name !== APP_CHAT_GET_PARTICIPANT_REQUEST_STATUS_TOOL &&
+      record.name !== APP_CHAT_CHANGE_REQUEST_TOOL &&
       record.name !== APP_CHAT_GET_CONTEXT_TOOL &&
       record.name !== APP_CHAT_GET_PARTICIPANTS_TOOL &&
       record.name !== APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL &&
@@ -292,6 +300,15 @@ export class ToolCalls {
         throw new Error("Chat member request status is not available.");
       }
       return toolTextResult(await this.mcp.toolHandlers.chatParticipantRequestStatusHandler(actor, record.arguments));
+    }
+    if (record.name === APP_CHAT_CHANGE_REQUEST_TOOL) {
+      if (!hasChatAppToolCapability(actor.capabilities, "participants.request")) {
+        throw new Error("This member is not allowed to request other members.");
+      }
+      if (!this.mcp.toolHandlers.chatChangeRequestHandler) {
+        throw new Error("Changing a member request is not available.");
+      }
+      return toolTextResult(await this.mcp.toolHandlers.chatChangeRequestHandler(actor, record.arguments));
     }
     if (record.name === APP_PERMISSIONS_REQUEST_CHANGE_TOOL) {
       if (!hasChatAppToolCapability(actor.capabilities, "permissions.request")) {

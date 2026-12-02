@@ -112,6 +112,10 @@ export interface ScheduledScriptSummary {
   secretNames: string[];
   /** Names of keys that already have a value. Values never leave the host. */
   savedSecretNames: string[];
+  /** Keys the task takes from Settings → Environment at each run, by name,
+   *  and those Settings → Environment does not have now. */
+  environmentNames?: string[];
+  missingEnvironmentNames?: string[];
   permissions: ScriptPermissions;
   /** Chat titles and member handles for display; ids stay authoritative. */
   chatLabels: Record<string, string>;
@@ -149,6 +153,9 @@ export interface ScriptChangeToolRequest {
   schedule?: ScriptSchedule;
   timeoutSeconds?: number;
   secretNames?: string[];
+  /** Settings → Environment variables the script gets at each run with
+   *  their current value, by the same name. */
+  environmentNames?: string[];
   /** Chat ids; the current chat is used when omitted. */
   chatIds?: string[];
   /** Member handles or ids the script may mention. */
@@ -177,12 +184,18 @@ export interface ChatScriptChangeRequest {
   scheduleText: string;
   timeoutSeconds: number;
   secretNames: string[];
+  /** Keys from Settings → Environment: nothing to enter on the card. */
+  environmentNames?: string[];
   permissions: ScriptPermissions;
   chatLabels: Record<string, string>;
   participantLabels: Record<string, string>;
   fileCount: number;
   totalBytes: number;
   reason?: string;
+  /** Switching on: the keys that were not saved when it was proposed, which
+   *  the User enters on its card (on the desktop, which saves them straight
+   *  to the computer that runs the task). */
+  keysToEnter?: string[];
 }
 
 /** The one shape check for a script approval's request, shared by the main
@@ -210,11 +223,18 @@ export function scriptChangeInstallsCode(request: ChatScriptChangeRequest): bool
   return request.op === "create" || request.op === "update";
 }
 
-/** The one rule for "only the desktop that shows the code may approve this":
- *  a scripts card that installs code, or one too damaged to tell. */
+/** True for switching on a task whose keys the User enters on its card:
+ *  only the desktop takes them, so the phone may only decline it. */
+export function scriptChangeTakesKeys(request: ChatScriptChangeRequest): boolean {
+  return request.op === "enable" && (request.keysToEnter?.length ?? 0) > 0;
+}
+
+/** The one rule for "only the desktop may approve this": a scripts card that
+ *  installs code (shown only there), one that takes keys (typed only there),
+ *  or one too damaged to tell. */
 export function approvalInstallsScriptCode(approval: { toolName?: string; request?: unknown } | undefined): boolean {
   return approval?.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL &&
-    (!isChatScriptChangeRequest(approval.request) || scriptChangeInstallsCode(approval.request));
+    (!isChatScriptChangeRequest(approval.request) || scriptChangeInstallsCode(approval.request) || scriptChangeTakesKeys(approval.request));
 }
 
 export interface ScriptRevisionContent {

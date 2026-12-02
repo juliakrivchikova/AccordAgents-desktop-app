@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 
 import { AppSelect } from "../primitives";
 import { ComposerMenu } from "./composer-menu";
+import { ComposerBranchMenu } from "./composer-context";
 
 test("a select opened from a composer menu takes its choice: its list, in a portal outside the menu, does not close the menu", async () => {
   const host = document.createElement("div");
@@ -57,6 +58,37 @@ test("a select opened from a composer menu takes its choice: its list, in a port
 
     await act(async () => { document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
     assert.equal(menuOpen(), false, "a press outside still closes the menu");
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+  }
+});
+
+test("opening the branch menu reads the folder again; only a branch chosen there is a switch", async () => {
+  // New chat keeps a folder whose branch she switched (the User, 2026-12-02),
+  // not one she only looked at.
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const repo = { repoPath: "/a", isRepo: true, currentBranch: "main", branches: [], localBranches: ["main", "feature"], statusLines: [] };
+  (window as unknown as { consensus: unknown }).consensus = {
+    inspectRepo: async () => repo,
+    switchGitBranch: async ({ branch }: { branch: string }) => ({ ...repo, currentBranch: branch })
+  };
+  const read: Array<string | undefined> = [];
+  const switched: Array<string | undefined> = [];
+  const settle = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); }); };
+  try {
+    await act(async () => {
+      root.render(<ComposerBranchMenu repo={repo} onRepoChange={(info) => read.push(info.currentBranch)} onSwitched={(info) => switched.push(info.currentBranch)} />);
+    });
+    await act(async () => { document.querySelector<HTMLButtonElement>("[data-testid=\"chat-composer-branch\"]")!.click(); });
+    await settle();
+    assert.deepEqual([read, switched], [["main"], []]);
+    const feature = [...document.querySelectorAll<HTMLElement>("[data-testid=\"chat-composer-branch-option\"]")].find((item) => item.textContent?.includes("feature"))!;
+    await act(async () => { feature.click(); });
+    await settle();
+    assert.deepEqual(switched, ["feature"]);
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();

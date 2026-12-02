@@ -40,7 +40,7 @@ import {
 import { acpApprovalCli, codexApprovalFacts, isCodexGuardianDeniedApprovalMethod } from "./codexApproval";
 import type { HubCard } from "./hubOps";
 import { MEMBER_CLI_CODEX_APPROVAL_TOOL, memberApprovalAnswer, memberApprovalChoices } from "./memberApprovalChoices";
-import { approvalInstallsScriptCode } from "./scripts";
+import { approvalInstallsScriptCode, isChatScriptChangeRequest, scriptChangeTakesKeys } from "./scripts";
 import { choiceOutcome } from "./usedCards";
 import { approvalHoldsTurn } from "./mainSessionView";
 
@@ -385,16 +385,20 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       createdAt: approval.createdAt
     };
   }
-  // A script that installs code is approved where its code can be read: the
-  // phone shows it as a card it may only decline.
+  // A script that installs code is approved where its code can be read, one
+  // switched on with keys where they are typed: the phone shows it as a card
+  // it may only decline.
   const desktopOnly = approvalInstallsScriptCode(approval);
+  const takesKeys = isChatScriptChangeRequest(approval.request) && scriptChangeTakesKeys(approval.request);
   return {
     id: approval.id,
     kind: "permission",
     conversationId,
     title: desktopOnly ? `Approve on the desktop: ${approval.summary}` : approval.summary || "Permission request",
     summary: desktopOnly
-      ? `${approval.summary}. The phone cannot show the task's code yet, so it is approved on the desktop. You can decline it here.`
+      ? takesKeys
+        ? `${approval.summary}. Its keys are entered on the desktop, so it is approved there. You can decline it here.`
+        : `${approval.summary}. The phone cannot show the task's code yet, so it is approved on the desktop. You can decline it here.`
       : approval.summary || "",
     requesterLabel: approval.requesterHandle ? `@${approval.requesterHandle}` : undefined,
     machineName: (approval as { machineName?: string }).machineName,

@@ -20,7 +20,7 @@ export class Turns {
 
   async applyTurn(
     device: HubDevice,
-    op: Extract<HubOp, { kind: "turn.request" | "turn.claim" | "turn.stop" | "turn.finish" }>,
+    op: Extract<HubOp, { kind: "turn.request" | "turn.claim" | "turn.stop" | "turn.withdraw" | "turn.finish" }>,
     devices: HubDevice[],
     place: { opId: string; seq: number; acceptedAt: string }
   ): Promise<Outcome> {
@@ -67,6 +67,20 @@ export class Turns {
       if (current.state === "requested") return place_({ ...current, state: "stopped", finishedAt: acceptedAt, outcome: "stopped" });
       if (current.state !== "claimed" || current.stopRequestedAt) return unchanged();
       return place_({ ...current, stopRequestedAt: acceptedAt });
+    }
+
+    if (op.kind === "turn.withdraw") {
+      // Nobody took it (or it is not asked for yet): it ends withdrawn, and
+      // nobody ever takes it. Taken: its device withdraws it only while it
+      // still waits for the member's turn there, and ends it withdrawn; a
+      // turn that runs goes on. Never a Stop.
+      if (!current) {
+        return place_({ runId: op.runId, conversationId: op.conversationId, messageId: op.messageId, participantId: op.participantId,
+          state: "stopped", finishedAt: acceptedAt, outcome: "withdrawn" });
+      }
+      if (current.state === "requested") return place_({ ...current, state: "stopped", finishedAt: acceptedAt, outcome: "withdrawn" });
+      if (current.state !== "claimed" || current.stopRequestedAt) return unchanged();
+      return place_({ ...current, withdrawRequestedAt: acceptedAt });
     }
 
     const trigger = conversation.messages.find((message) => message.id === op.messageId);

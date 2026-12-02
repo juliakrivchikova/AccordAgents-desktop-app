@@ -97,7 +97,7 @@ export async function callTaskTool(access: TaskServerAccess | undefined, actor: 
     }
     case APP_TASKS_BOARD_TOOL: {
       const change = args.change && typeof args.change === "object" && !Array.isArray(args.change) ? args.change as TaskBoardChange : undefined;
-      if (!change) return access.tasks<TaskBoard>({ action: "board", ...member });
+      if (!change) return access.tasks<TaskBoard>({ action: "board", ...member, typeUse: true });
       if (typeof args.baseVersion !== "number") {
         return { ok: false, error: { code: "invalid_request", message: "A board change names the version it is based on (baseVersion from app_tasks_board; 0 for a board never changed)." } };
       }
@@ -107,7 +107,8 @@ export async function callTaskTool(access: TaskServerAccess | undefined, actor: 
         ...(change.columns !== undefined ? { columns: change.columns } : {}),
         ...(change.types !== undefined ? { types: change.types } : {}),
         ...(change.priorities !== undefined ? { priorities: change.priorities } : {}),
-        ...(change.fields !== undefined ? { fields: change.fields } : {})
+        ...(change.fields !== undefined ? { fields: change.fields } : {}),
+        ...(change.typeReplacements !== undefined ? { typeReplacements: change.typeReplacements } : {})
       });
       return !result.ok && result.error.code === "server_unavailable" ? lostAnswer(result, requestId) : result;
     }

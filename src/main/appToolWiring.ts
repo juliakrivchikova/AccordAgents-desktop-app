@@ -73,7 +73,8 @@ export function wireChatAppToolHandlers(appMcpService: AppMcpService, chatServic
   appMcpService.setChatAttachmentExportHandler((actor, request) => chatService.exportChatAttachmentForTool(actor, request));
   appMcpService.setChatParticipantRequestHandler((actor, request) => chatService.requestParticipantsFromTool(actor, request));
   appMcpService.setChatCompactionRequestHandler((actor, request) => chatService.requestSelfCompactionFromTool(actor, request));
-  appMcpService.setChatParticipantRequestStatusHandler((actor, request) => chatService.participantRequestStatusForTool(actor, request));
+  appMcpService.setChatParticipantRequestStatusHandler((actor, request) => chatService.memberRequestFromTool("status", actor, request));
+  appMcpService.setChatChangeRequestHandler((actor, request) => chatService.memberRequestFromTool("change", actor, request));
   appMcpService.setChatReactHandler((actor, request) => chatService.reactToMessageFromTool(actor, request));
   appMcpService.setChatSendMessageHandler((actor, request) => chatService.sendChatMessageFromTool(actor, request));
   appMcpService.setChatSetTitleHandler((actor, request) => chatService.setChatTitleFromTool(actor, request));
@@ -84,6 +85,7 @@ export function wireChatAppToolHandlers(appMcpService: AppMcpService, chatServic
   appMcpService.setChatAskUserHandler((actor, request) => chatService.memberControlFromTool("ask", actor, request));
   appMcpService.setChatStopParticipantHandler((actor, request) => chatService.memberControlFromTool("stop", actor, request));
   appMcpService.setScriptToolHandler((actor, toolName, request) => chatService.scriptToolFromApp(actor, toolName, request));
+  appMcpService.setEnvironmentToolHandler((actor, request) => chatService.environmentSaves.environmentToolFromApp(actor, request));
 }
 
 /** Registers members' memory tools (shared/memory.ts) and gives the chat

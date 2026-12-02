@@ -188,8 +188,9 @@ export class AppServerTurns {
     onSessionId?: CliAgentSessionIdCallback,
     timeoutMsOverride?: number,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-    images?: CliAgentImageInput[]
-  ): Promise<Promise<ParticipantRunResult> | "after-turn" | undefined> {
+    images?: CliAgentImageInput[],
+    onAccepted?: () => void
+  ): Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined> {
     // A turn Codex is still starting (its `turn/start` not answered yet) is
     // steered once it has its id: cutting it then could leave it running.
     const starting = this.pendingTurn;
@@ -213,13 +214,15 @@ export class AppServerTurns {
         const current = this.pendingTurn;
         if (answer.ok && current && current.threadId === running.threadId && current.turnId === turnId) {
           reply = this.handOverSteeredTurn(current, signal, onOutput, onSessionId, timeoutMsOverride, onCodexServerRequest);
+          onAccepted?.();
         }
       });
     } catch (error) {
       void this.launch.debugLogs?.write("cli.codex-app-server.steer-refused", { threadId: running.threadId, turnId, message: errorText(error) });
       return undefined;
     }
-    return reply;
+    // The RPC acknowledges delivery while the native turn is still running.
+    return reply ? { reply } : undefined;
   }
 
   private handOverSteeredTurn(
@@ -246,6 +249,7 @@ export class AppServerTurns {
         visibleTranscript: "",
         // A step that started before the message ends in this reply.
         activityItems: new Map(running.activityItems),
+        streamingAgentItem: running.streamingAgentItem && { ...running.streamingAgentItem, beforeSegment: running.streamingAgentItem.receivedLength },
         completedAgentMessages: [],
         nextAgentMessageStartsBlock: false,
         model: running.model,

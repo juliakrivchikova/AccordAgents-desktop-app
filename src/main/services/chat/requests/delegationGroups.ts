@@ -3,7 +3,9 @@ import type {
   ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, Conversation
 } from "../../../../shared/types";
 import { chatMessageTurnText } from "../../../../shared/interimPosts";
-import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
+import {
+  PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_STOPPED_BY_USER, PARTICIPANT_REQUEST_WITHDRAWN, PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
+} from "../constants";
 import { taskMoveNote } from "../tasks/chatTasks";
 
 /** What a resume of the main session's tasks of one turn reads of their
@@ -70,6 +72,7 @@ export function delegationGroupResumeText(
       case "interrupted":
         // Why, when it was cut for a message to take now (its reply may hold
         // no words at all).
+        if (item.error === PARTICIPANT_REQUEST_WITHDRAWN || item.error === PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW) return `withdrawn by you${where}`;
         return item.error === PARTICIPANT_REQUEST_STOPPED_BY_USER ? `stopped by User${where}`
           : item.error === PARTICIPANT_REQUEST_CUT_BY_SEND_NOW ? `interrupted${where}: ${item.error}` : `interrupted${where}`;
       default:

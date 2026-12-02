@@ -240,7 +240,7 @@ export class ChatCreation {
    * `newChatDefaults`: a new chat (not a fork), which starts as Settings →
    * General → New chats says (src/shared/newChatDefaults.ts): without a row
    * from the screen, on its model, effort, mode and machine; always with its
-   * compaction right and whether it creates scheduled tasks without a card,
+   * compaction right and whether it manages scheduled tasks without a card,
    * which the screen has no control for.
    */
   async ensureMainSessionParticipant(

@@ -62,10 +62,10 @@ test("a member's report written between its steps reaches its requester whole, a
   // The request's status for that request gives the reply whole; the list of
   // recent requests its final text and how long the whole one is.
   const requestId = String(results.asked.requestId);
-  const one = await chat.service.participantRequestStatusForTool(askerActor(chat), { requestId }) as any;
+  const one = await chat.service.memberRequestFromTool("status", askerActor(chat), { requestId }) as any;
   assert.equal(one.requests[0].items[0].reply, `${STATUS}${REPORT}\n\n${FINAL}`);
   assert.equal(one.requests[0].items[0].replyTurnChars, undefined);
-  const recent = await chat.service.participantRequestStatusForTool(askerActor(chat), {}) as any;
+  const recent = await chat.service.memberRequestFromTool("status", askerActor(chat), {}) as any;
   assert.equal(recent.requests[0].items[0].reply, FINAL);
   assert.equal(recent.requests[0].items[0].replyTurnChars, `${STATUS}${REPORT}\n\n${FINAL}`.length);
   assert.match(recent.note, /Pass requestId/);

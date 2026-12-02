@@ -1,4 +1,5 @@
 import type { ChatScriptChangeRequest } from "../../../shared/scripts";
+import type { ChatScriptFollowUpLink } from "../../../shared/types";
 import type { MachineHostAdmission } from "../machineHostPower";
 import type { ScriptSecretStore, ScriptStore } from "../scriptStore";
 
@@ -32,7 +33,17 @@ export interface ScriptChatGateway {
     scriptName: string;
     content: string;
     participantIds: string[];
+    /** The request its creator's replies to this message follow up. */
+    followUpOf?: ChatScriptFollowUpLink;
   }): Promise<{ messageId: string }>;
+}
+
+/** Settings → Environment as scheduled tasks read it. */
+export interface ScriptEnvironmentSource {
+  /** The value of each named variable that is there and switched on. */
+  values(names: readonly string[]): Promise<Record<string, string>>;
+  /** The names that are there and switched on, without their values. */
+  names(): Promise<string[]>;
 }
 
 /** The local script API's tokens, served by AppMcpService. */
@@ -51,6 +62,11 @@ export interface ScriptServiceOptions {
   hostPhrase: string;
   tokens: ScriptApiTokenIssuer;
   chat: ScriptChatGateway;
+  /** Settings → Environment on this host (a machine: as the computer last
+   *  published it): the current value of each named variable that is there
+   *  and switched on. Read at every run, so a changed variable reaches the
+   *  next run. Absent: a task that takes one waits for it. */
+  environment?: ScriptEnvironmentSource;
   /** How to start a `node` script: `node` from the User's PATH on the
    *  desktop (the packaged app cannot run as Node), the Node running the
    *  machine runtime on a machine. */
@@ -75,6 +91,8 @@ export interface ProposeScriptChangeInput {
   conversationId: string;
   requesterParticipantId: string;
   requesterLabel: string;
+  /** The request the member was answering in the turn it proposes from. */
+  servesRequestMessageId?: string;
   request: unknown;
 }
 

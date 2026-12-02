@@ -1,5 +1,5 @@
 import {
-  APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
+  APP_CHAT_ASK_USER_TOOL, APP_CHAT_CHANGE_REQUEST_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
@@ -68,6 +68,45 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
         },
         "required": [
           "requests"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    name: APP_CHAT_CHANGE_REQUEST_TOOL,
+    policyOrder: 55,
+    effect: "app-managed",
+    capability: "participants.request",
+    desktop: {
+      "title": "Change a Member Request",
+      "description": "Change your own request that a member has not started on yet, instead of asking it again: withdraw takes it back (the member never gets it, and you are not woken for it); deliver_now (only the chat's main session) withdraws it and asks the same again with deliver: \"now\", so the member takes it at once. Works while the request waits for the User's approval or for its member's turn, on this computer or a cloud machine. A request its member has started on is not taken back: ask it with deliver: \"now\", or stop it with app_chat_stop_participant.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "description": "The requestId app_chat_request_participants (or app_chat_get_participant_request_status) returned."
+          },
+          "target": {
+            "type": "string",
+            "description": "The member whose part of the request changes, with or without @. Required when the request asked several members."
+          },
+          "change": {
+            "type": "string",
+            "enum": ["withdraw", "deliver_now"],
+            "description": "withdraw: take it back. deliver_now: take it back and ask the same again, delivered now (main session only)."
+          }
+        },
+        "required": [
+          "requestId",
+          "change"
         ]
       },
       "annotations": {

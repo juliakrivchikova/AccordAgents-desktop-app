@@ -7,7 +7,7 @@ import {
 } from "../../../../shared/scripts";
 import { newScriptId, scriptContentHash, validateScriptFiles, type ScriptRecord, type ScriptRevision } from "../../scriptStore";
 import { DESCRIPTION_MAX_CHARS, NAME_MAX_CHARS, REASON_MAX_CHARS } from "../constants";
-import { boundedInteger, iso, normalizeSchedule, normalizeSecretNames, trimmedString } from "../scriptText";
+import { boundedInteger, iso, normalizeEnvironmentNames, normalizeSchedule, normalizeSecretNames, trimmedString } from "../scriptText";
 import type { ProposeScriptChangeInput, ProposeScriptChangeResult, ScriptChatInfo } from "../types";
 import type { ScriptModules } from "../modules";
 import type { ScriptDependencies } from "../dependencies";
@@ -33,9 +33,15 @@ export class Proposals {
     if (op === "delete" || op === "enable" || op === "disable") {
       const record = await this.scripts.scriptRecords.requireChatScript(String(request.scriptId ?? ""), input.conversationId);
       if (!record.approvedHash && op !== "delete") throw new Error("The task has not been approved yet.");
-      const changeRequest = this.changeRequestFromRecord(record, op, reason);
       const verb = op === "delete" ? "Delete" : op === "enable" ? "Switch on" : "Switch off";
-      return { kind: "approval", request: changeRequest, summary: `${verb} the scheduled task "${record.name}"`, missingSecretNames: [] };
+      // Switched on, a task runs: one whose keys are missing asks the User
+      // for them on its card, as a new one does (the User, 2026-12-01: a
+      // card only when the task needs keys). Off and deleted need none.
+      const saved = op === "enable" ? await this.deps.options.secrets.savedNames(record.id) : [];
+      const missingSecretNames = op === "enable" ? record.secretNames.filter((name) => !saved.includes(name)) : [];
+      const changeRequest = { ...this.changeRequestFromRecord(record, op, reason), ...(missingSecretNames.length > 0 ? { keysToEnter: missingSecretNames } : {}) };
+      const summary = `${verb} the scheduled task "${record.name}"` + (missingSecretNames.length > 0 ? `; needs keys ${missingSecretNames.join(", ")}` : "");
+      return { kind: "approval", request: changeRequest, summary, missingSecretNames };
     }
     throw new Error("op must be create, update, delete, enable, disable or run_now.");
   }
@@ -65,6 +71,8 @@ export class Proposals {
     const schedule = request.schedule !== undefined ? normalizeSchedule(request.schedule) : current?.schedule ?? normalizeSchedule(undefined);
     const timeoutSeconds = boundedInteger(request.timeoutSeconds, "timeoutSeconds", SCRIPT_MIN_TIMEOUT_SECONDS, SCRIPT_MAX_TIMEOUT_SECONDS, current?.timeoutSeconds ?? SCRIPT_DEFAULT_TIMEOUT_SECONDS);
     const secretNames = request.secretNames !== undefined ? normalizeSecretNames(request.secretNames) : current?.secretNames ?? [];
+    const environmentNames = normalizeEnvironmentNames(request.environmentNames !== undefined ? request.environmentNames : current?.environmentNames ?? [], secretNames);
+    const fromEnvironment = environmentNames.length > 0 ? { environmentNames } : {};
     const permissions = await this.resolvePermissions(input, request, current);
     const id = current?.id ?? newScriptId();
     const contentHash = scriptContentHash(validated.runtime, validated.entry, validated.files);
@@ -80,6 +88,7 @@ export class Proposals {
       schedule,
       timeoutSeconds,
       secretNames,
+      ...fromEnvironment,
       permissions: permissions.permissions,
       chatLabels: permissions.chatLabels,
       participantLabels: permissions.participantLabels,
@@ -101,6 +110,7 @@ export class Proposals {
             schedule,
             timeoutSeconds,
             secretNames,
+            ...fromEnvironment,
             permissions: permissions.permissions,
             chatLabels: permissions.chatLabels,
             participantLabels: permissions.participantLabels,
@@ -108,6 +118,7 @@ export class Proposals {
             createdByParticipantId: input.requesterParticipantId,
             createdByLabel: input.requesterLabel,
             createdInChatId: input.conversationId,
+            ...(input.servesRequestMessageId ? { createdForRequestMessageId: input.servesRequestMessageId } : {}),
             createdAt: nowIso,
             updatedAt: nowIso
           };
@@ -138,6 +149,7 @@ export class Proposals {
       scheduleText: describeScriptSchedule(schedule),
       timeoutSeconds,
       secretNames,
+      ...fromEnvironment,
       permissions: permissions.permissions,
       chatLabels: permissions.chatLabels,
       participantLabels: permissions.participantLabels,
@@ -151,6 +163,7 @@ export class Proposals {
     const summary = `${verb} the scheduled task "${name}": ${describeScriptSchedule(schedule).toLowerCase()} on ${this.scripts.scriptHost.hostPhrase()}`
       + (members.length > 0 ? `, may wake ${members.join(", ")}` : "")
       + (secretNames.length > 0 ? `; needs keys ${secretNames.join(", ")}` : "")
+      + (environmentNames.length > 0 ? `; takes ${environmentNames.join(", ")} from Settings → Environment` : "")
       + ". Review the code and approve it on the desktop";
     return { kind: "approval", request: changeRequest, summary, missingSecretNames };
   }
@@ -218,6 +231,7 @@ export class Proposals {
       scheduleText: describeScriptSchedule(record.schedule),
       timeoutSeconds: record.timeoutSeconds,
       secretNames: record.secretNames,
+      ...(record.environmentNames?.length ? { environmentNames: record.environmentNames } : {}),
       permissions: record.permissions,
       chatLabels: record.chatLabels,
       participantLabels: record.participantLabels,

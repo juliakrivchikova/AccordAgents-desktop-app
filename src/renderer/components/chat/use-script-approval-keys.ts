@@ -17,9 +17,19 @@ export interface ScriptApprovalKeys {
   save: () => Promise<boolean>;
 }
 
-/** The keys a scheduled task asks for on its card: typed here, saved straight
- *  to the computer that runs the task; they never travel with the decision. */
-export function useScriptApprovalKeys(request: ChatScriptChangeRequest, hostId: string | undefined, asks: boolean): ScriptApprovalKeys {
+/** The keys a scheduled task asks for on its card (`names`; none: it asks
+ *  for none): typed here, saved straight to the computer that runs the task;
+ *  they never travel with the decision. With `untilKnown` it asks only for
+ *  those not saved, as that computer says now; until it has said, for
+ *  `untilKnown` (the ones missing when the card was raised). */
+export function useScriptApprovalKeys(
+  request: ChatScriptChangeRequest,
+  hostId: string | undefined,
+  allNames: string[],
+  untilKnown?: string[]
+): ScriptApprovalKeys {
+  const asks = allNames.length > 0;
+  const [known, setKnown] = useState(false);
   const [savedNames, setSavedNames] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string | undefined>>({});
   const [error, setError] = useState<string | undefined>();
@@ -31,7 +41,10 @@ export function useScriptApprovalKeys(request: ChatScriptChangeRequest, hostId: 
     let cancelled = false;
     const apply = (scripts: Array<{ id: string; savedSecretNames: string[] }>): void => {
       const summary = scripts.find((item) => item.id === scriptId);
-      if (!cancelled && summary) setSavedNames(summary.savedSecretNames);
+      if (!cancelled && summary) {
+        setSavedNames(summary.savedSecretNames);
+        setKnown(true);
+      }
     };
     void window.consensus.listScripts().then(apply).catch(() => undefined);
     const off = window.consensus.onScriptsUpdated((event) => apply(event.scripts));
@@ -41,7 +54,8 @@ export function useScriptApprovalKeys(request: ChatScriptChangeRequest, hostId: 
     };
   }, [asks, scriptId]);
 
-  const names = asks ? request.secretNames : [];
+  const names = untilKnown === undefined ? allNames
+    : !known ? untilKnown : allNames.filter((name) => !savedNames.includes(name) || drafts[name] !== undefined);
   const typed = (name: string): boolean => Boolean(drafts[name]?.trim());
   const save = async (): Promise<boolean> => {
     setSaving(true);

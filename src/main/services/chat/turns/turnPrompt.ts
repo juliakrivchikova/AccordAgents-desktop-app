@@ -7,11 +7,12 @@ import { isAdministratorSession } from "../members/identity";
 import { memoryIndexKey } from "../members/roleRuntime";
 import {
   ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityPrintMode, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
-  combinedRequestsNote, compactionAccessLines, handleWritingLines, idleLargeMembersNote, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand,
-  participantPermissionPolicy, participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines,
+  combinedRequestsNote, compactionAccessLines, handleWritingLines, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand,
+  participantPermissionPolicy, participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines, environmentAccessLines,
   skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
 } from "./promptSections";
 import type { ChatModules } from "../modules";
+import type { ChatMemberAccess } from "../types";
 import type { ChatDependencies } from "../dependencies";
 
 interface ChatPromptSectionSizes {
@@ -24,8 +25,6 @@ interface ChatPromptSectionSizes {
   moveNote: number;
   promptContext: number;
   closedChoices: number;
-  /** The main session's note of members idle long with a large context. */
-  idleLargeMembers: number;
   trigger: number;
   skills: number;
   mentions: number;
@@ -50,6 +49,7 @@ interface ChatPromptBuildOptions {
   turnNonce?: string;
   agentMode: ChatAgentMode;
   permissions: ChatAgentPermissions;
+  saveEnvironmentWithoutAsking?: boolean;
   promptContextBlock?: string;
   memoryIndexBlock?: string;
   moveNoteBlock?: string;
@@ -124,7 +124,6 @@ export class TurnPrompt {
     const memoryIndexBlock = options.memoryIndexBlock ?? "";
     const promptContextBlock = options.promptContextBlock ?? "";
     const closedChoicesNote = this.closedChoicesPromptSection(conversation, participant, triggerMessage);
-    const idleLargeNote = idleLargeMembersNote(conversation, participant, options.permissions);
     const autoTitleBlock = initialAutoTitlePromptSection(conversation, participant, triggerMessage);
     const combined = options.combinedTriggers ?? [];
     const triggerBlock = [triggerMessage, ...combined].map((message) => triggerPromptText(participant, message, nonce)).join("\n\n");
@@ -166,7 +165,7 @@ export class TurnPrompt {
       appNotesBlock(nonce, [identityNote, staticEnvelope, accessNote, moveNote]),
       memoryBlock,
       promptContextBlock,
-      appNotesBlock(nonce, [closedChoicesNote, idleLargeNote, autoTitleBlock, combinedNote]),
+      appNotesBlock(nonce, [closedChoicesNote, autoTitleBlock, combinedNote]),
       triggerBlock,
       appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote])
     ].filter(Boolean);
@@ -181,7 +180,6 @@ export class TurnPrompt {
         moveNote: moveNote.length,
         promptContext: promptContextBlock.length,
         closedChoices: closedChoicesNote.length,
-        idleLargeMembers: idleLargeNote.length,
         trigger: triggerBlock.length,
         skills: skillsBlock.length,
         mentions: mentionsBlock.length,
@@ -213,7 +211,7 @@ export class TurnPrompt {
     conversation: Conversation,
     participant: ChatParticipant,
     session: ChatParticipantSession,
-    options: { agentMode: ChatAgentMode; permissions: ChatAgentPermissions }
+    options: ChatMemberAccess
   ): string {
     const canRequestPermissions = this.chat.permissionRequests.canRequestPermissionChanges(session);
     if (isAdministratorSession(session)) {
@@ -229,6 +227,7 @@ export class TurnPrompt {
       ...(participant.kind === "gemini-cli" ? antigravityAccessLines(conversation.repoPath, options.agentMode, options.permissions, antigravityPrintMode(participant)) : []),
       ...compactionAccessLines(options.permissions, isMainSessionParticipant(conversation.metadata, participant.id), participant.kind),
       ...scheduledTaskAccessLines(participant.kind, options.agentMode, options.permissions),
+      ...environmentAccessLines(options.saveEnvironmentWithoutAsking === true),
       ...handleWritingLines(conversation)
     ].filter(Boolean).join("\n");
   }

@@ -313,7 +313,7 @@ input.on("line", (line) => {
   appendFileSync(${JSON.stringify(stdinLog)}, JSON.stringify({ pid: process.pid, type: message.type, request: message.request, text: message.message && message.message.content[0].text }) + "\\n");
   if (message.type === "control_request") {
     if (message.request.subtype === "set_permission_mode" && message.request.mode === "auto") {
-      send({ type: "control_response", response: { subtype: "error", request_id: message.request_id, error: "Cannot set permission mode to auto: auto mode is not available for this account", code: "auto_mode_unavailable" } });
+      send({ type: "control_response", response: { subtype: "error", request_id: message.request_id, error: "Cannot set permission mode to auto: auto mode is not available for this account", error_code: "auto_mode_unavailable" } });
       return;
     }
     if (message.request.subtype === "set_permission_mode" && existsSync(${JSON.stringify(refuseOnce)})) {

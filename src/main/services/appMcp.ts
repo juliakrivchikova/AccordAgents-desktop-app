@@ -4,7 +4,7 @@ import type {
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
   AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
-  AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler,
+  AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler, AppEnvironmentToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./appMcp/handlerTypes";
 import type { AppMcpClientStatus, AppMcpConnection, AppMcpDebugLogger, AppMcpTokenGrant, ScriptApiContext } from "./appMcp/types";
@@ -100,6 +100,10 @@ export class AppMcpService {
     this.modules.toolHandlers.setChatParticipantRequestStatusHandler(handler);
   }
 
+  setChatChangeRequestHandler(handler: AppChatParticipantRequestStatusHandler): void {
+    this.modules.toolHandlers.setChatChangeRequestHandler(handler);
+  }
+
   setChatReactHandler(handler: AppChatReactHandler): void {
     this.modules.toolHandlers.setChatReactHandler(handler);
   }
@@ -154,6 +158,10 @@ export class AppMcpService {
 
   setScriptToolHandler(handler: AppScriptToolHandler | undefined): void {
     this.modules.toolHandlers.setScriptToolHandler(handler);
+  }
+
+  setEnvironmentToolHandler(handler: AppEnvironmentToolHandler | undefined): void {
+    this.modules.toolHandlers.setEnvironmentToolHandler(handler);
   }
 
   setScriptApiHandler(handler: ScriptApiHandler | undefined): void {

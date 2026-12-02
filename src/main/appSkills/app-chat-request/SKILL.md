@@ -87,6 +87,11 @@ back in a fresh turn of their own. Do not include yourself as a target.
 Use `app_chat_get_participant_request_status` only to recover a previous
 request after timeout, interruption, approval delay, or session resume.
 
+A request you sent that still waits (a busy member has not started on it, or
+the User has not approved it) is never sent again: take it back with
+`app_chat_change_request` (`change: "withdraw"`), or, as the chat's main
+session, have it delivered now instead (`change: "deliver_now"`).
+
 ## What not to do
 
 - Do not rely on implicit mention detection for normal participant requests.

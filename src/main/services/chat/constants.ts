@@ -23,6 +23,12 @@ export const CHAT_ARCHIVED_INTERRUPTION = "Interrupted: the chat was archived.";
 /** A request whose reply was cut short for a message the User sent now. */
 export const PARTICIPANT_REQUEST_CUT_BY_SEND_NOW = "Interrupted before it finished: the member was sent a message to take now (by the User, or a request delivered now).";
 
+/** A request its requester withdrew before its member started on it
+ *  (app_chat_change_request), and one it withdrew to deliver it now instead,
+ *  as a new request. */
+export const PARTICIPANT_REQUEST_WITHDRAWN = "Withdrawn by its requester before the member started on it.";
+export const PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW = "Withdrawn by its requester to be delivered now instead, as a new request.";
+
 /** Why a request the app lost track of (a restart, a run gone) ended. */
 export const PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION = "Request was interrupted before completion.";
 

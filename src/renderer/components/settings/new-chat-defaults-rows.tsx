@@ -1,6 +1,6 @@
 // Settings → General → New chats: default provider for a new chat
 // (AppSettings.assistantProviderKind), where it runs, whether it compacts its
-// context and creates scheduled tasks without asking, and whether any agent
+// context and manages scheduled tasks without asking, and whether any agent
 // starts an Accord (src/shared/newChatDefaults.ts). Per-CLI model, effort and
 // permission mode defaults live in the Agents section right below so every CLI
 // (not only the default one) keeps its own settings.
@@ -30,7 +30,10 @@ export const COMPACT_WITHOUT_ASKING_DESCRIPTION =
   "The agent summarizes the older part of the conversation when the work ahead no longer needs it, for example before a new task or the next stage of a big one, like /compact in Claude Code, and goes on by itself. Off: it asks you first.";
 
 export const SCHEDULE_WITHOUT_ASKING_DESCRIPTION =
-  "In every chat, an agent in a mode that runs commands without asking (Auto, Approve for me, Full Access and the like) creates scheduled tasks on its own; their code runs with your permissions. Off, or in a mode that asks: it asks you first. A task that needs keys and any change to a task still ask.";
+  "In every chat, an agent in a mode that runs commands without asking (Auto, Approve for me, Full Access and the like) creates, changes, switches on or off and deletes scheduled tasks on its own; their code runs with your permissions. Off, or in a mode that asks: it asks you first. A task that needs keys still asks for them.";
+
+export const SAVE_ENVIRONMENT_WITHOUT_ASKING_DESCRIPTION =
+  "In every chat, an agent in a mode that runs commands without asking saves a new variable into Settings → Environment on its own, without seeing its value. Off, or in a mode that asks: it asks you first. Replacing a variable, and names that change how programs start or which account they use (ANTHROPIC_API_KEY, AWS_*, PATH and the like), always ask.";
 
 export const ACCORD_FROM_ANY_SESSION_DESCRIPTION =
   "In every chat, any agent starts an Accord itself, with the same card as your Accord button. Off: only the agent you talk to does; the others ask it.";
@@ -103,6 +106,8 @@ export function NewChatDefaultsRows(props: {
         <div className="gen-card-divider" />
         <ScheduleRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
         <div className="gen-card-divider" />
+        <SaveEnvironmentRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
+        <div className="gen-card-divider" />
         <AccordRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
       </Fragment>
     );
@@ -138,6 +143,8 @@ export function NewChatDefaultsRows(props: {
       <div className="gen-card-divider" />
       <ScheduleRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
       <div className="gen-card-divider" />
+      <SaveEnvironmentRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
+      <div className="gen-card-divider" />
       <AccordRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
     </Fragment>
   );
@@ -162,14 +169,31 @@ function CompactRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (upd
 
 function ScheduleRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void> }): JSX.Element {
   return (
-    <Row title="Create scheduled tasks without asking" description={SCHEDULE_WITHOUT_ASKING_DESCRIPTION}>
+    <Row title="Manage scheduled tasks without asking" description={SCHEDULE_WITHOUT_ASKING_DESCRIPTION}>
       <label className="toggle">
         <input
           type="checkbox"
-          aria-label="Create scheduled tasks without asking"
+          aria-label="Manage scheduled tasks without asking"
           data-testid="new-chat-schedule-toggle"
           checked={props.defaults.scheduleWithoutAsking === true}
           onChange={(event) => void props.setNewChatDefaults({ scheduleWithoutAsking: event.target.checked })}
+        />
+        <span />
+      </label>
+    </Row>
+  );
+}
+
+function SaveEnvironmentRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void> }): JSX.Element {
+  return (
+    <Row title="Save environment variables without asking" description={SAVE_ENVIRONMENT_WITHOUT_ASKING_DESCRIPTION}>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          aria-label="Save environment variables without asking"
+          data-testid="new-chat-save-environment-toggle"
+          checked={props.defaults.saveEnvironmentWithoutAsking === true}
+          onChange={(event) => void props.setNewChatDefaults({ saveEnvironmentWithoutAsking: event.target.checked })}
         />
         <span />
       </label>

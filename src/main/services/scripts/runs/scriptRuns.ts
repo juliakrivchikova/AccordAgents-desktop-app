@@ -66,11 +66,22 @@ export class ScriptRuns {
       }
       secretValues = await this.deps.options.secrets.values(id, record.secretNames);
       const missing = record.secretNames.filter((name) => secretValues[name] === undefined);
-      if (missing.length > 0) {
-        await this.recordRun(id, { status: "blocked", at: startedAt, messagesSent: 0, detail: `Waiting for keys: ${missing.join(", ")}.` });
+      // Keys from Settings → Environment: their value now, never a copy.
+      const environmentNames = record.environmentNames ?? [];
+      const environmentValues = environmentNames.length > 0 && this.deps.options.environment
+        ? await this.deps.options.environment.values(environmentNames)
+        : {};
+      const missingEnvironment = environmentNames.filter((name) => environmentValues[name] === undefined);
+      if (missing.length > 0 || missingEnvironment.length > 0) {
+        const waiting = [
+          ...(missing.length > 0 ? [`Waiting for keys: ${missing.join(", ")}.`] : []),
+          ...(missingEnvironment.length > 0 ? [`Waiting for ${missingEnvironment.join(", ")} in Settings → Environment.`] : [])
+        ];
+        await this.recordRun(id, { status: "blocked", at: startedAt, messagesSent: 0, detail: waiting.join(" ") });
         this.scripts.scriptHost.changed();
         return;
       }
+      secretValues = { ...secretValues, ...pickEnvironment(environmentValues, environmentNames) };
       const url = this.deps.options.tokens.scriptApiUrl();
       if (!url) throw new Error("The app's local API is not running.");
       apiUrl = url;
@@ -270,4 +281,13 @@ export class ScriptRuns {
       run.controller.abort();
     }
   }
+}
+
+/** Only the names the task takes, whatever the host answered. */
+function pickEnvironment(values: Record<string, string>, names: readonly string[]): Record<string, string> {
+  const picked: Record<string, string> = {};
+  for (const name of names) {
+    if (typeof values[name] === "string") picked[name] = values[name];
+  }
+  return picked;
 }

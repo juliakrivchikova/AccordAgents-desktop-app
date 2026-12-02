@@ -391,6 +391,18 @@ test("a change is checked like a new note: kind, scope and types, and a project 
   assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: note.id })).version, 1);
 });
 
+test("a call without a usable note id is told to pass it as noteId (members sent id or a title; 2026-12-01)", async (t) => {
+  const { tool } = await setup(t);
+  const note = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Fact", body: "x", scope: "chat" }));
+  const said = (result: unknown) => refused(result as never, "invalid_request").message;
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { id: note.id })), /^Pass the id of the note to read as noteId/);
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: "Fact as a title" })), /as noteId \(the id app_memory_search and the notes list give, not its title\)/);
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { id: note.id })), /^Pass the id of the note to archive as noteId/);
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { noteId: "Fact!", baseVersion: 1, body: "y" })), /^Pass the id of the note to change as noteId.* Omit noteId to write a new note\.$/);
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { id: note.id, baseVersion: 1, body: "y" })), /^Pass the id of the note to change as noteId.* Omit baseVersion to write a new note\.$/);
+  assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: note.id })).body, "x");
+});
+
 test("only the computer that set up the server deletes or opens every note; a phone has no memory at all; a GET never changes memory", async (t) => {
   const { tool, machineLink, desktopLink, memory } = await setup(t);
   const note = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Keep me", body: "x", scope: "global" }));

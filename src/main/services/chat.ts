@@ -18,7 +18,7 @@ import type {
   SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
   StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest,
-  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest
+  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest, ChatScriptFollowUpLink
 } from "../../shared/types";
 import type { ArtifactNoteLinks } from "./artifactClient";
 import type { DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
@@ -43,9 +43,7 @@ import type { ChatParticipantRun } from "./chat/runs/activeRuns";
 import type { RemoteTurns } from "./chat/server/remoteTurns";
 import type { ServerChat } from "./chat/server/serverChat";
 import type { ChatScriptHost } from "./chat/tools/scheduledTasks";
-import type {
-  ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback
-} from "./chat/types";
+import type { ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback } from "./chat/types";
 import type { AccordCollectionOrigin } from "./chat/accord/chatAccord";
 import { createChatModules, type ChatModules } from "./chat/modules";
 
@@ -63,8 +61,8 @@ export class ChatService {
   private readonly modules: ChatModules;
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
-  /** Tasks on the board: a delegation's task, the main session told of moves. */
-  readonly tasks: ChatModules["tasks"];
+  /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
+  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"];
 
   constructor(
     storage: StorageService,
@@ -79,6 +77,7 @@ export class ChatService {
   ) {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
+    this.environmentSaves = this.modules.environmentSaves;
     this.tasks = this.modules.tasks;
   }
 
@@ -205,8 +204,8 @@ export class ChatService {
   /** Desktop side: whether a machine runs Codex's Full Access and Plan mode
    *  (its last hello), for the phone's New chat offer and before a turn is
    *  asked of it (machineCliModesRefusal). */
-  setMachineCliModesSupport(lookup: ((machineId: string) => CliModesMachineSupport) | undefined): void {
-    this.modules.machineSupport.setMachineCliModesSupport(lookup);
+  setMachineCliModesSupport(lookup: ((machineId: string) => CliModesMachineSupport) | undefined, neverAsking?: (machineId: string) => readonly ChatProviderKind[] | undefined): void {
+    this.modules.machineSupport.setMachineCliModesSupport(lookup, neverAsking);
   }
 
   /** Desktop side: see beforeRemoteTurn and machineProjectReady. */
@@ -472,8 +471,9 @@ export class ChatService {
     return this.modules.selfCompaction.requestSelfCompactionFromTool(actor, rawRequest);
   }
 
-  participantRequestStatusForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    return this.modules.participantRequests.participantRequestStatusForTool(actor, rawRequest);
+  /** A member's look at its requests (app_chat_get_participant_request_status) or its change of one still waiting (app_chat_change_request). */
+  memberRequestFromTool(tool: "status" | "change", actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    return tool === "status" ? this.modules.participantRequests.participantRequestStatusForTool(actor, rawRequest) : this.modules.requestChanges.changeRequestFromTool(actor, rawRequest);
   }
 
   describeRosterOptionsForTool(actor: ChatAppMcpActor): Promise<ChatRosterAvailableOptions> {
@@ -508,6 +508,7 @@ export class ChatService {
     scriptName: string;
     content: string;
     participantIds: string[];
+    followUpOf?: ChatScriptFollowUpLink;
     progress?: ProgressCallback;
   }): Promise<{ messageId: string; runIds: string[] }> {
     return this.modules.scheduledTasks.postScriptMessage(input);

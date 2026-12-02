@@ -235,6 +235,15 @@ npm rebuild electron --foreground-scripts
 Do not accept the success line as proof: the file and signature checks are the
 completion gate.
 
+macOS rejects the Electron 31.7.7 build npm downloads (`spctl -a -vv` says
+"notarization indicates this code has been revoked") and removes a fresh
+`Electron.app` within seconds of its first launch (seen 2026-12-01/02; the
+app's own code and tests are not involved). `npm install`/`npm ci` therefore
+signs the development copy again, ad hoc, in the `postinstall` step
+(`scripts/sign-dev-electron.mjs`; skipped on CI, never touching release
+builds). After `npm rebuild electron` or `node node_modules/electron/install.js`
+run `node scripts/sign-dev-electron.mjs` again before launching.
+
 If the worktree copy is still incomplete, do not keep repeating the install.
 Use `node_modules/electron/cli.js` from another AccordAgents checkout only after
 confirming both checkouts resolve the exact same Electron version:
@@ -392,6 +401,25 @@ mv -- "$QA_DIR" "$HOME/.Trash/"
 
 Leave both the job and profile in place when the user asked to keep using the
 instance; clean them up only after they say it is no longer needed.
+
+When a QA run is over, remove the Claude Code session folders its members left
+in the User's `~/.claude/projects` (one per working folder a member ran in):
+pass the QA root, never a folder the User works in; it lists first, `--yes`
+removes:
+
+```bash
+node scripts/qa-cleanup-claude-projects.mjs --root "$QA_ROOT"        # QA profile and project folders
+node scripts/qa-cleanup-claude-projects.mjs --root "$QA_ROOT" --yes
+```
+
+`--orphans` removes the folders of temporary working folders that no longer
+exist. A test or development instance (its own `ACCORDAGENTS_USER_DATA_DIR`,
+or the app run from source) leaves a working `accord_agents` entry in
+`~/.gemini/config/mcp_config.json` as it is: every proxy is the same bridge, so
+the User's installed app keeps its entry. Its Antigravity members then reach
+the app through the installed app's `geminiMcpProxy.js`, not the worktree's:
+to QA a change to that proxy itself, point the entry at the worktree's build
+by hand for the QA and put the installed form back after it.
 
 ## Sanity check
 

@@ -42,8 +42,22 @@ machines and members reach them through it; nothing keeps a copy.
   the type against the board before it adds or asks anyone; New task starts
   with the board's first type. The priority is Major unless named
   (`defaultTaskPriority`). Tasks made before this keep no type: nothing is
-  filled in for them, their type picker shows empty. So do the tasks of a
-  type deleted in Board settings.
+  filled in for them, their type picker shows empty.
+- **A type tasks have is removed only with a type to move them to**, as
+  Jira does (the User, 2026-12-02). A board change that removes such a type
+  names the replacement in `typeReplacements` (removed type → kept type, ids
+  or names); the server moves its tasks in the same write, with a history
+  line "Type: Feature (type Bug removed)" on each (`typeMoves`). Without one
+  it refuses, saying how many tasks have the type, for an agent and the User
+  alike; with no type left to move them to it refuses too. A board read with
+  `typeUse: true` (Board settings, `app_tasks_board`) gives `typeUse`, tasks
+  per type id; a delegation's type check does not count. In Board settings
+  Remove on a used type asks in its row which saved type its tasks move to;
+  a type without tasks just goes. Save reads the counts again: a type that
+  got tasks since comes back to the list, to be removed with a replacement.
+  A server not updated yet (no `typeUse`) would clear the type, so the dialog
+  removes no saved type until it updates. A removed priority is still
+  cleared on its tasks.
 - **A task nobody can work on leaves the work column** (the User,
   2026-12-02). When its assignee is removed from its chat, or the chat is
   archived, a task in the board's work column (the first open one, In
@@ -117,7 +131,10 @@ machines and members reach them through it; nothing keeps a copy.
   mid-turn (`takesTaskNoticeMidTurn`): Claude Code takes it into its running
   turn at the next tool result (no send-now), Codex steers its running turn
   with it (after that turn when it cannot); Grok and Antigravity take it
-  after their running turn, and the User may press Send now on it. With
+  after their running turn (decided by the User), and the User may press
+  Send now on it, which joins Antigravity's running turn and cuts Grok's.
+  Joined, the turn goes on in the notice's reply (`continuesRunIds`), so a
+  request that turn was answering gets the reply it ends with. With
   nothing running it waits for the member's own compaction that has not
   begun, as a message delivered now does, but it is not one: nothing is cut
   for it. A card the member waits on is never answered for it.

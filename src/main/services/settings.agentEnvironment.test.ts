@@ -319,3 +319,53 @@ test("automatic variables and deleted names survive a restart of the app", async
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a member's save adds a new name at once and replaces an existing one only when approved", async () => {
+  const { service, stored } = serviceWithStoredSettings();
+  assert.equal(await service.saveMemberAgentEnvironmentVariable("GH_TOKEN", "first-value", false), "saved");
+  assert.equal(await service.saveMemberAgentEnvironmentVariable("GH_TOKEN", "second-value", false), "listed");
+  assert.deepEqual(await service.agentEnvironmentValues(["GH_TOKEN"]), { GH_TOKEN: "first-value" }, "an existing name is left as it is");
+  assert.equal(await service.saveMemberAgentEnvironmentVariable("GH_TOKEN", "second-value", true), "replaced");
+  assert.deepEqual(await service.agentEnvironmentValues(["GH_TOKEN"]), { GH_TOKEN: "second-value" });
+  assert.equal(JSON.stringify(stored()).includes("second-value"), false, "stored encoded");
+  await assert.rejects(service.saveMemberAgentEnvironmentVariable("PATH", "x", true), /cannot be configured/);
+  await assert.rejects(service.saveMemberAgentEnvironmentVariable("EMPTY_ONE", "", false), /empty/);
+  // Two members saving the same new name at once: one is new, the other is told it exists.
+  const both = await Promise.all([
+    service.saveMemberAgentEnvironmentVariable("RACE_TOKEN", "a", false),
+    service.saveMemberAgentEnvironmentVariable("RACE_TOKEN", "b", false)
+  ]);
+  assert.deepEqual(both.sort(), ["listed", "saved"]);
+});
+
+test("a member's save does not undo the User's deletion: a deleted name and one off until a new value is saved wait for her card", async () => {
+  const { service } = serviceWithStoredSettings();
+  await service.reconcileAutomaticAgentEnvironment({ OPENAI_KEY_X: "computer-value-0000000001" });
+  await service.deleteAgentEnvironmentVariable("OPENAI_KEY_X");
+  assert.equal(await service.agentEnvironmentNameState("OPENAI_KEY_X"), "deleted");
+  assert.equal(await service.saveMemberAgentEnvironmentVariable("OPENAI_KEY_X", "member-value", false), "deleted", "not saved without her card");
+  assert.deepEqual((await service.getManualAgentEnvironment()).removedKeys, ["OPENAI_KEY_X"], "her deletion stands");
+  assert.equal(await service.saveMemberAgentEnvironmentVariable("OPENAI_KEY_X", "member-value", true), "saved", "approved: saved again");
+  assert.deepEqual(await service.agentEnvironmentValues(["OPENAI_KEY_X"]), { OPENAI_KEY_X: "member-value" });
+
+  await service.saveAgentEnvironmentVariable({ key: "OFF_TOKEN", value: "her-value" });
+  const stored = await settingsParts(service).settingsStore.readStored();
+  stored.agentEnvironment.variables = stored.agentEnvironment.variables.map((variable: any) => variable.key === "OFF_TOKEN" ? { ...variable, enabled: false } : variable);
+  assert.equal(await service.agentEnvironmentNameState("OFF_TOKEN"), "switched-off");
+  assert.equal(await service.saveMemberAgentEnvironmentVariable("OFF_TOKEN", "member-value", false), "switched-off");
+  assert.equal(await service.saveMemberAgentEnvironmentVariable("OFF_TOKEN", "member-value", true), "replaced");
+  const off = (await service.listAgentEnvironmentVariables()).find((variable: { key: string }) => variable.key === "OFF_TOKEN") as { enabled?: boolean } | undefined;
+  assert.equal(off?.enabled, true, "the approved new value switches it on, as a save on the page does");
+  assert.deepEqual(await service.agentEnvironmentValues(["OFF_TOKEN"]), { OFF_TOKEN: "member-value" });
+  assert.equal(await service.agentEnvironmentNameState("NEVER_SEEN"), "absent");
+});
+
+test("a task reads only listed, switched-on Environment variables", async () => {
+  const { service } = serviceWithStoredSettings();
+  await service.saveAgentEnvironmentVariable({ key: "ON_TOKEN", value: "on-value" });
+  await service.saveAgentEnvironmentVariable({ key: "OFF_TOKEN", value: "off-value" });
+  const stored = await settingsParts(service).settingsStore.readStored();
+  stored.agentEnvironment.variables = stored.agentEnvironment.variables.map((variable: any) => variable.key === "OFF_TOKEN" ? { ...variable, enabled: false } : variable);
+  assert.deepEqual(await service.agentEnvironmentValues(["ON_TOKEN", "OFF_TOKEN", "NOT_THERE"]), { ON_TOKEN: "on-value" });
+  assert.deepEqual((await service.agentEnvironmentNames()).sort(), ["ON_TOKEN"]);
+});

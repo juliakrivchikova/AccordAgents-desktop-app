@@ -4,7 +4,7 @@ import type {
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
   AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
-  AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler,
+  AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler, AppEnvironmentToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./handlerTypes";
 
@@ -29,6 +29,8 @@ export class ToolHandlers {
   chatParticipantRequestHandler?: AppChatParticipantRequestHandler;
   chatCompactionRequestHandler?: AppChatCompactionRequestHandler;
   chatParticipantRequestStatusHandler?: AppChatParticipantRequestStatusHandler;
+  /** A requester's change of its request still waiting (app_chat_change_request). */
+  chatChangeRequestHandler?: AppChatParticipantRequestStatusHandler;
   chatReactHandler?: AppChatReactHandler;
   chatSendMessageHandler?: AppChatSendMessageHandler;
   chatSetTitleHandler?: AppChatSetTitleHandler;
@@ -40,6 +42,7 @@ export class ToolHandlers {
   chatStopParticipantHandler?: AppChatMemberControlHandler;
   artifactToolHandler?: AppArtifactToolHandler;
   scriptToolHandler?: AppScriptToolHandler;
+  environmentToolHandler?: AppEnvironmentToolHandler;
   memoryToolHandler?: AppMemoryToolHandler;
   taskToolHandler?: AppTaskToolHandler;
   urgentAlertToolHandler?: AppUrgentAlertToolHandler;
@@ -122,6 +125,10 @@ export class ToolHandlers {
     this.chatParticipantRequestStatusHandler = handler;
   }
 
+  setChatChangeRequestHandler(handler: AppChatParticipantRequestStatusHandler): void {
+    this.chatChangeRequestHandler = handler;
+  }
+
   setChatReactHandler(handler: AppChatReactHandler): void {
     this.chatReactHandler = handler;
   }
@@ -176,6 +183,10 @@ export class ToolHandlers {
 
   setScriptToolHandler(handler: AppScriptToolHandler | undefined): void {
     this.scriptToolHandler = handler;
+  }
+
+  setEnvironmentToolHandler(handler: AppEnvironmentToolHandler | undefined): void {
+    this.environmentToolHandler = handler;
   }
 
   setScriptApiHandler(handler: ScriptApiHandler | undefined): void {

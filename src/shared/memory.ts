@@ -296,6 +296,9 @@ export interface ChatSearchHit {
   createdAt: string;
   /** Where the message matched, cut short. */
   snippet: string;
+  /** The message is in the searching member's own chat: read it, or the
+   *  messages around it, with app_chat_read_messages. */
+  thisChat?: true;
 }
 
 export interface ChatSearchValue {

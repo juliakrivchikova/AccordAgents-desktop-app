@@ -32,7 +32,8 @@ import { ChatAppToolRoleChangeOperation } from "./chat-app-tool-role-operation";
 import { ChatAppToolParticipantChangeOperation } from "./chat-app-tool-participant-operation";
 import { ChatCodexApprovalOperation } from "./chat-codex-approval-operation";
 import { ChatScriptApprovalCard } from "./chat-script-approval-card";
-import { chatClaudePlanApprovalRequest, chatConnectorSignInRequest, chatParticipantRemovalRequest, chatScriptChangeRequest, chatToolPermissionAllowsChatScope } from "./chat-app-tool-data";
+import { chatClaudePlanApprovalRequest, chatConnectorSignInRequest, chatEnvironmentSaveRequest, chatParticipantRemovalRequest, chatScriptChangeRequest, chatToolPermissionAllowsChatScope } from "./chat-app-tool-data";
+import { ChatEnvironmentApprovalCard } from "./chat-environment-approval-card";
 import { ChatClaudePlanApprovalCard } from "./chat-claude-plan-approval-card";
 import { ChatUserQuestionCard } from "./chat-user-question-card";
 import { chatUserQuestionSet } from "../../../shared/userQuestions";
@@ -43,18 +44,21 @@ import { chatToolPermissionScopeSummary } from "../../../shared/toolPermissionSc
 import { acpApprovalCli } from "../../../shared/codexApproval";
 import { ChatAppToolMemberRemovalOperation, ChatAppToolMemberRemovalResult, memberRemovalOptions, memberRemovalQuestion } from "./chat-app-tool-member-removal";
 
-/** Scheduled-script proposals, connector sign-ins, compaction requests, Claude Code's plan
- *  approvals and the CLIs' own questions have their own cards; every other approval uses the
- *  generic one. */
+/** Scheduled-script proposals, Settings → Environment saves, connector sign-ins, compaction
+ *  requests, Claude Code's plan approvals and the CLIs' own questions have their own cards;
+ *  every other approval uses the generic one. */
 export function ChatAppToolApprovalCard(props: Parameters<typeof GenericChatAppToolApprovalCard>[0]): JSX.Element {
   const request = chatScriptChangeRequest(props.approval);
   const signIn = chatConnectorSignInRequest(props.approval);
   const compaction = chatSelfCompactionRequest(props.approval);
   const plan = chatClaudePlanApprovalRequest(props.approval);
+  const environment = chatEnvironmentSaveRequest(props.approval);
   const question = chatUserQuestionSet(props.approval.request);
   if (question) return <ChatUserQuestionCard {...props} question={question} />;
   return request
     ? <ChatScriptApprovalCard {...props} request={request} />
+    : environment
+      ? <ChatEnvironmentApprovalCard {...props} request={environment} />
     : signIn
       ? <ChatConnectorSignInCard {...props} request={signIn} />
       : compaction

@@ -13,7 +13,7 @@ process.env.CLAUDE_CONFIG_DIR = mkdtempSync(path.join(tmpdir(), "aa-claude-confi
 
 /** A Codex app-server whose first turn runs until it is steered (or, when
  *  steering is refused, until the steer was asked), then answers. */
-function fakeCodex(refuseSteer: boolean): string {
+function fakeCodex(refuseSteer: boolean, keepOriginalRunning = false): string {
   return `#!/usr/bin/env node
 const readline = require("node:readline");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
@@ -33,17 +33,20 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     const turn = "turn-" + turns;
     send({ id: message.id, result: { turn: { id: turn } } });
     send({ method: "turn/started", params: { threadId: "thread-steer", turn: { id: turn } } });
-    if (turns === 1) {
+    if (!message.params.input.some((item) => item.text?.includes("Correction:"))) {
       send({ method: "item/completed", params: { threadId: "thread-steer", turnId: turn, item: { id: "a1", type: "agentMessage", text: "Building the old variant." } } });
       return;
     }
-    send({ method: "item/completed", params: { threadId: "thread-steer", turnId: turn, item: { id: "b2", type: "agentMessage", text: "Ran the correction as its own turn." } } });
-    send({ method: "turn/completed", params: { threadId: "thread-steer", turn: { id: turn, status: "completed" } } });
+    setTimeout(() => {
+      send({ method: "item/completed", params: { threadId: "thread-steer", turnId: turn, item: { id: "b2", type: "agentMessage", text: "Ran the correction as its own turn." } } });
+      send({ method: "turn/completed", params: { threadId: "thread-steer", turn: { id: turn, status: "completed" } } });
+    }, 150);
     return;
   }
   if (message.method === "turn/steer") {
     if (${refuseSteer ? "true" : "false"}) {
-      send({ id: message.id, error: { code: -32600, message: "no active turn to steer" } });
+      send({ id: message.id, error: { code: -32600, message: "steer refused" } });
+      if (${keepOriginalRunning}) return;
       send({ method: "item/completed", params: { threadId: "thread-steer", turnId: "turn-1", item: { id: "a2", type: "agentMessage", text: "Old variant done." } } });
       send({ method: "turn/completed", params: { threadId: "thread-steer", turn: { id: "turn-1", status: "completed" } } });
       return;
@@ -62,7 +65,8 @@ async function runSteer(refuseSteer: boolean): Promise<{ first: ParticipantRunRe
   const codexPath = await writeCodexAppServerFixture(fixtureDir, fakeCodex(refuseSteer));
   const runner = new CliAgentRunner(undefined, undefined, codexPath) as any;
   const participant = { id: "codex-member", kind: "codex-cli", label: "Codex" };
-  const warm = { conversationId: "chat-steer", participantId: "codex-member", contextKey: "context-steer", idleTimeoutMs: 60_000 };
+  // The fallback works for 150 ms, longer than the original turn's idle timeout.
+  const warm = { conversationId: "chat-steer", participantId: "codex-member", contextKey: "context-steer", idleTimeoutMs: 30 };
   const run = (prompt: string, extra: Record<string, unknown> = {}): Promise<ParticipantRunResult> =>
     cliParts(runner).codexRuns.runCodexAppServerWarmOrOneShot(participant, prompt, fixtureDir, undefined, "chat", undefined, { agentMode: "auto", warm, ...extra });
   try {
@@ -102,7 +106,7 @@ test("when Codex does not take the steer, the request runs as a turn of its own 
 
 /** A Codex app-server for the harder cases: `turn/start` answered late, the
  *  steer answered late, two steers, and every `turn/interrupt` recorded. */
-function slowCodex(options: { startDelayMs?: number; steerDelayMs?: number; twoSteers?: boolean }): string {
+function slowCodex(options: { startDelayMs?: number; steerDelayMs?: number; twoSteers?: boolean; splitItem?: boolean }): string {
   return `#!/usr/bin/env node
 const readline = require("node:readline");
 const fs = require("node:fs");
@@ -125,7 +129,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     setTimeout(() => {
       send({ id: message.id, result: { turn: { id: "turn-1" } } });
       send({ method: "turn/started", params: { threadId: "thread-slow", turn: { id: "turn-1" } } });
-      send({ method: "item/completed", params: { threadId: "thread-slow", turnId: "turn-1", item: { id: "a1", type: "agentMessage", text: "Working." } } });
+      if (${options.splitItem === true}) send({ method: "item/agentMessage/delta", params: { threadId: "thread-slow", turnId: "turn-1", itemId: "a1", delta: "Work " } });
+      else send({ method: "item/completed", params: { threadId: "thread-slow", turnId: "turn-1", item: { id: "a1", type: "agentMessage", text: "Working." } } });
     }, ${options.startDelayMs ?? 0});
     return;
   }
@@ -134,7 +139,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     const n = steers;
     setTimeout(() => {
       send({ id: message.id, result: { turnId: "turn-1" } });
-      send({ method: "item/completed", params: { threadId: "thread-slow", turnId: "turn-1", item: { id: "s" + n, type: "agentMessage", text: "Steer " + n + " taken." } } });
+      if (${options.splitItem === true} && n === 1) send({ method: "item/completed", params: { threadId: "thread-slow", turnId: "turn-1", item: { id: "a1", type: "agentMessage", text: "Work continues." } } });
+      else send({ method: "item/completed", params: { threadId: "thread-slow", turnId: "turn-1", item: { id: "s" + n, type: "agentMessage", text: "Steer " + n + " taken." } } });
       const last = ${options.twoSteers ? "n === 2" : "true"};
       if (last) send({ method: "turn/completed", params: { threadId: "thread-slow", turn: { id: "turn-1", status: "completed" } } });
     }, ${options.steerDelayMs ?? 0} * steers);
@@ -195,7 +201,43 @@ test("Stop pressed while Codex takes a steered message stops the turn it went in
     const [a, b] = [await first, await second];
     assert.equal(a.turnContinues, true, "the reply so far ended where the message went in");
     assert.equal(b.ok, false, "the steered run ended stopped");
-    assert.ok((await calls()).includes("turn/interrupt"), "the Codex turn it went into was interrupted");
+    assert.deepEqual(outcomes, ["steered"], "stopping an accepted steer must not turn it into a refusal");
+    const sent = await calls();
+    assert.ok(sent.includes("turn/interrupt"), "the Codex turn it went into was interrupted");
+    assert.equal(sent.filter((call) => call === "turn/start").length, 1, "the accepted input was never replayed");
+  });
+});
+
+test("Codex acknowledges a steer during streamed text before the joined turn finishes", async () => {
+  await withSlowCodex(slowCodex({ twoSteers: true, splitItem: true }), async (run) => {
+    let started!: () => void;
+    const streaming = new Promise<void>((resolve) => { started = resolve; });
+    const first = run("Long task", { onOutput: started });
+    await streaming;
+    const outcomes: string[] = [];
+    const second = run("Keep working", { steerIntoRunningTurn: (value: string) => outcomes.push(value) });
+    assert.equal((await first).content, "Work");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(outcomes, ["steered"], "the fixture holds the turn open until the third message");
+    const third = run("One more thing", { steerIntoRunningTurn: () => undefined });
+    assert.equal((await second).content, "continues.");
+    assert.equal((await third).content, "Steer 2 taken.");
+  });
+});
+
+test("a refused Codex steer runs once in the resumed session after Send now closes the old process", async () => {
+  await withSlowCodex(fakeCodex(true, true), async (run) => {
+    const stop = new AbortController();
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => { started = resolve; });
+    const first = run("Long task", { onOutput: started }, stop.signal);
+    await ready;
+    const second = run("Correction: do this next.", { sessionId: "thread-steer", steerIntoRunningTurn: () => stop.abort() });
+    assert.equal((await first).ok, false);
+    const result = await second;
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.content, "Ran the correction as its own turn.");
+    assert.equal(result.sessionId, "thread-steer");
   });
 });
 

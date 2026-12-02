@@ -35,6 +35,9 @@ export class MachineSupport {
    *  member's session in another chat (Fork to new chat; its last hello). */
   machineForkToNewChatSupport?: (machineId: string) => ForkToNewChatMachineSupport;
   machineCliModesSupport?: (machineId: string) => CliModesMachineSupport;
+  /** Desktop side: the CLIs whose never-asking mode a machine's program runs
+   *  (its last hello); undefined while it has never greeted. */
+  machineNeverAskingModes?: (machineId: string) => readonly ChatProviderKind[] | undefined;
   private machineCliStartDefaults?: (machineId: string) => CliStartDefaultsByKind | undefined;
   private cloudRunAws?: CloudRunAwsResolver;
   private cloudRunDoctor?: CloudRunDoctorProbe;
@@ -66,8 +69,12 @@ export class MachineSupport {
   /** Desktop side: whether a machine runs Codex's Full Access and Plan mode
    *  (its last hello), for the phone's New chat offer and before a turn is
    *  asked of it (machineCliModesRefusal). */
-  setMachineCliModesSupport(lookup: ((machineId: string) => CliModesMachineSupport) | undefined): void {
+  setMachineCliModesSupport(
+    lookup: ((machineId: string) => CliModesMachineSupport) | undefined,
+    neverAsking?: (machineId: string) => readonly ChatProviderKind[] | undefined
+  ): void {
     this.machineCliModesSupport = lookup;
+    this.machineNeverAskingModes = neverAsking;
   }
 
   /** Desktop side: why a member's turn is not asked of its machine, whose
@@ -81,7 +88,8 @@ export class MachineSupport {
     // As it runs this turn: one held to its main session's mode by that.
     return cliModesTurnRefusal(participantForRun(conversation, participant), {
       name: this.chat.serverLink.current?.machineName(machineId),
-      support: this.machineCliModesSupport(machineId)
+      support: this.machineCliModesSupport(machineId),
+      neverAsking: this.machineNeverAskingModes?.(machineId)
     });
   }
 

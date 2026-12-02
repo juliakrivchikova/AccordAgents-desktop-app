@@ -287,10 +287,12 @@ test("every task has a type of its board: a new one without it is refused, its p
   assert.equal(plain.priority, undefined);
   assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, type: "" }), "invalid_request").message, /keeps a type/);
   assert.equal(ok<{ type: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, type: "Feature" })).type, "Feature");
-  // A board with no types left takes tasks without one.
+  // The types its tasks have stay on the board; a board with no types left takes tasks without one.
   const board = ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL));
-  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: board.version, change: { types: [] } }));
-  const untyped = ok<{ type?: string; priority: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Anything" }));
+  assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: board.version, change: { types: [] } }), "invalid_request").message,
+    /^Types "Bug" \(2 tasks\), "Feature" \(1 task\) are used by tasks, and every task keeps a type: keep a type for them to move to\.$/);
+  ok(await tool("desktop", CHAT_C, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { types: [] } }));
+  const untyped = ok<{ type?: string; priority: string }>(await tool("desktop", CHAT_C, taylor, APP_TASKS_CREATE_TOOL, { title: "Anything" }));
   assert.deepEqual([untyped.type, untyped.priority], [undefined, "Major"]);
 });
 
@@ -340,30 +342,52 @@ test("the board is the project's: columns, types, priorities and fields change b
   assert.deepEqual(board.columns.map((column) => column.name), ["Backlog", "In progress", "In review", "Blocked", "On hold", "Waiting to deploy", "Done"]);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Rework the drawer", column: "On hold", type: "Analysis" }));
 
+  // The read says how many tasks have each type.
+  assert.deepEqual(ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL)).typeUse, { analysis: 1 });
+
   // "Add a Size field with S, M, L and show it on cards", rename a column, drop On hold and Analysis.
   const columns = board.columns.filter((column) => column.id !== "on-hold").map((column) => column.id === "in-review" ? { ...column, name: "Review" } : column);
+  const change = { columns, types: board.types.filter((type) => type.id !== "analysis"), fields: [{ name: "Size", kind: "list", values: ["S", "M", "L"], onCards: true }] };
+  // Every task keeps a type (the User, 2026-12-02): a type tasks have goes only with a type to move them to.
+  const unplaced = refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change }), "invalid_request");
+  assert.match(unplaced.message, /^Type "Analysis" is used by 1 task\. Name the type they move to in typeReplacements, e\.g\. \{"Analysis": "Bug"\}\. Types after this change: Bug, Feature\.$/);
+  // A member on a machine (a cloud member) is refused the same, by the same server.
+  assert.equal(refused(await tool("machine", CHAT_A, drew, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change }), "invalid_request").message, unplaced.message);
+  assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { types: [] } }), "invalid_request").message,
+    /^Type "Analysis" is used by 1 task, and every task keeps a type: keep a type for them to move to\.$/);
+  assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { ...change, typeReplacements: { Analysis: "Spike" } } }), "invalid_request").message,
+    /cannot move to "Spike": the board has no such type after this change\. Types: Bug, Feature\./);
+  assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { ...change, typeReplacements: { Bug: "Feature" } } }), "invalid_request").message,
+    /names "Bug", which this change does not remove\. Removed: Analysis\./);
+  assert.equal(ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL)).version, 0, "a refused change changes nothing");
   const next = ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL, {
-    baseVersion: 0,
-    change: { columns, types: board.types.filter((type) => type.id !== "analysis"), fields: [{ name: "Size", kind: "list", values: ["S", "M", "L"], onCards: true }] }
+    baseVersion: 0, change: { ...change, typeReplacements: { Analysis: "feature" } }
   }));
   assert.equal(next.version, 1);
+  assert.equal(next.typeUse, undefined, "a change answers with the board, without the read's counts");
   assert.equal(next.columns.find((column) => column.id === "in-review")?.name, "Review");
   assert.equal(next.fields[0].id, "size");
   refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { types: [] } }), "conflict");
   refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 1, change: { columns: [{ name: "Done", kind: "done" }] } }), "invalid_request");
 
-  // The task left the removed column for the first open one, and lost its removed type.
-  const read = ok<{ column: string; type?: string; history: Array<{ text: string }> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_READ_TOOL, { taskId: task.id }));
+  // The task left the removed column for the first open one, and its removed type for the one named, both in its history.
+  const read = ok<{ column: string; type?: string; version: number; history: Array<{ by: string; text: string }> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_READ_TOOL, { taskId: task.id }));
   assert.equal(read.column, "In progress");
-  assert.equal(read.type, undefined);
-  assert.match(read.history.at(-1)?.text ?? "", /Moved to In progress \(column On hold removed\)/);
+  assert.equal(read.type, "Feature");
+  assert.equal(read.version, 2, "one write for both");
+  assert.deepEqual(read.history.slice(-2).map((entry) => `${entry.by} ${entry.text}`), [
+    "@taylor Moved to In progress (column On hold removed)", "@taylor Type: Feature (type Analysis removed)"
+  ]);
+  assert.deepEqual(ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL)).typeUse, { feature: 1 });
   const sized = ok<{ fields: Record<string, string> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, fields: { size: "m" } }));
   assert.deepEqual(sized.fields, { Size: "M" });
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, fields: { Size: "XXL" } }), "invalid_request");
 
   // Another project's board is untouched; the owner reads every board.
   assert.equal(ok<TaskBoard>(await tool("desktop", CHAT_C, taylor, APP_TASKS_BOARD_TOOL)).version, 0);
-  assert.equal(ok<TaskBoard>(await desktopLink.tasks({ action: "board", project: PROJECT })).version, 1);
+  const owners = ok<TaskBoard>(await desktopLink.tasks({ action: "board", project: PROJECT }));
+  assert.deepEqual([owners.version, owners.typeUse], [1, undefined], "a read that does not ask counts nothing (a delegation's type check)");
+  assert.deepEqual(ok<TaskBoard>(await desktopLink.tasks({ action: "board", project: PROJECT, typeUse: true })).typeUse, { feature: 1 });
   // Chats without a project share one board.
   ok(await tool("desktop", CHAT_D, taylor, APP_TASKS_CREATE_TOOL, { type: "Feature", title: "Loose end" }));
   const projects = ok<TaskProjectsValue>(await desktopLink.tasks({ action: "projects" })).projects;

@@ -40,7 +40,7 @@ export class Compaction {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "backgroundTasks" | "chatHistory" | "host" | "memberMoves"
+      | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "backgroundTasks" | "chatHistory" | "environmentSaves" | "host" | "memberMoves"
       | "memberSessions" | "promptSuggestions" | "remoteTurns" | "scheduledTasks" | "selfCompaction" | "selfResumedTurns"
       | "serverLink" | "serverTurns" | "store" | "turnPrompt" | "turnQueue"
     >,
@@ -196,6 +196,8 @@ export class Compaction {
       session.participantPermissions = permissions;
       // The member's tools as its turns have them (the User's Accord switch too).
       const accordFromAnySession = await this.chat.accord.accordFromAnySession();
+      // Its access as its turns tell it (the User's Environment switch too).
+      const saveEnvironmentWithoutAsking = await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant);
       const runPath = runPathForParticipant(conversation, participant, workspacePath, agentMode, permissions);
       const baseCliParticipant = cliParticipantForSession(participant, session);
       const agentEnvGeneration = this.deps.cliRunner.environmentGeneration?.();
@@ -207,9 +209,10 @@ export class Compaction {
       const result: CliAgentCompactResult = agentEnvironment.problem
         ? { participant: cliParticipant, ok: false, error: agentEnvironment.problem }
         : await this.deps.cliRunner.compactSession(cliParticipant, runPath, undefined, "chat", signal, {
-            ...this.memberProcessOptionsForCompaction(conversation, participant, session, request, runId, runPath, workspacePath, agentMode, permissions, accordFromAnySession),
+            ...this.memberProcessOptionsForCompaction(conversation, participant, session, request, runId, runPath, workspacePath, agentMode, permissions, accordFromAnySession, saveEnvironmentWithoutAsking),
             agentEnv: agentEnvironment.env,
             settingsEnv: agentEnvironment.settingsEnv,
+            claudeEnvDefaults: agentEnvironment.claudeEnvDefaults,
             agentEnvKey: agentEnvironment.version,
             agentEnvGeneration,
             ...(compactInstructions ? { compactInstructions } : {}),
@@ -320,7 +323,8 @@ export class Compaction {
     workspacePath: string,
     agentMode: ChatAgentMode,
     permissions: ChatAgentPermissions,
-    accordFromAnySession: boolean
+    accordFromAnySession: boolean,
+    saveEnvironmentWithoutAsking: boolean
   ): CliAgentRunOptions {
     const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, accordFromAnySession);
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
@@ -371,7 +375,7 @@ export class Compaction {
       // The session's instructions, as its next turn gives them: Claude Code
       // renders its system prompt again from them once it has compacted. The
       // prompt fallback is never sent for a resumed session.
-      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions }, workspacePath, ""),
+      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions, saveEnvironmentWithoutAsking }, workspacePath, ""),
       ...(participant.kind === "claude-code" ? { claudeSessionName: claudeMemberSessionName(participant.handle, conversation.id) } : {}),
       appMcp: appMcp
         ? {

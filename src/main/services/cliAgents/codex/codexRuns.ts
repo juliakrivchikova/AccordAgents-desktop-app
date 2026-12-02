@@ -276,15 +276,19 @@ export class CodexRuns {
       : this.cli.warmAgents.enqueueWarmRun(entry as WarmAgentEntry, task);
     const reply = async (target: WarmAgentEntry): Promise<ParticipantRunResult> => {
       if (!steering) return runNow(target);
-      const taken = await target.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items)
+      const taken = await target.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items, options.onPromptSent)
         .catch(() => undefined);
       const steered = taken === "after-turn" ? undefined : taken;
-      // In Codex's running turn now: its prompt went there.
-      if (steered) options.onPromptSent?.();
       // Stopped meanwhile: nothing is cut for it.
       if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");
-      if (steered) return steered;
+      if (steered) return steered.reply;
       await earlier.catch(() => undefined);
+      if (signal?.aborted) return this.cli.cliRuns.failed(participant, new Error("Codex turn was cancelled."));
+      if (target.closed || target.process.exitCode !== null) {
+        return this.runCodexAppServerWarmOrOneShot(participant, prompt, repoPath, diffMode, kind, signal, { ...options, steerIntoRunningTurn: undefined });
+      }
+      // The preceding turn may have armed its idle timer while this one waited.
+      this.cli.warmAgents.clearWarmIdleTimer(target);
       return runNow(target);
     };
     return admit(async () => {
@@ -295,15 +299,16 @@ export class CodexRuns {
           participant,
           options
         );
+        if (this.cli.warmAgents.entries.get(key) !== entry) return result;
         if (result.appMcpClientFailed) {
           this.cli.warmAgents.entries.delete(key);
           await this.cli.warmAgentClose.closeWarmAgent(entry as WarmAgentEntry, "app-mcp-unavailable");
           return result;
         }
-        this.cli.warmAgents.scheduleWarmIdleTimer(entry as WarmAgentEntry, warm.idleTimeoutMs);
+        if (!result.turnContinues) this.cli.warmAgents.scheduleWarmIdleTimer(entry as WarmAgentEntry, warm.idleTimeoutMs);
         return result;
       } catch (error) {
-        this.cli.warmAgents.entries.delete(key);
+        if (this.cli.warmAgents.entries.get(key) === entry) this.cli.warmAgents.entries.delete(key);
         await this.cli.warmAgentClose.closeWarmAgent(entry as WarmAgentEntry, signal?.aborted ? "aborted" : "failed");
         // A fork this turn made whole although it was to end earlier says
         // so even when the turn itself failed.

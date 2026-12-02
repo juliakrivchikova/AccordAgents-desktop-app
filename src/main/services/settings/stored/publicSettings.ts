@@ -1,3 +1,4 @@
+import { claudeSilentTurnReminderEveryMinute } from "../../../../shared/claudeSilentTurnReminder";
 import { normalizeNewChatDefaults } from "../../../../shared/newChatDefaults";
 import { normalizeSubagentProviderEntries } from "../../../../shared/subagentProviders";
 import { userDataPath } from "../../../platform";
@@ -30,6 +31,7 @@ export class PublicSettings {
       betaUpdates: normalizeBetaUpdates(stored.betaUpdates),
       crashReports: readCrashReportsChoice(userDataPath()),
       crashReportsNotice: crashReportsNoticeDue(userDataPath()),
+      claudeSilentTurnReminderEveryMinute: claudeSilentTurnReminderEveryMinute(stored.claudeSilentTurnReminderEveryMinute),
       cliAgentRunTimeoutMs: normalizeCliAgentRunTimeoutMs(stored.cliAgentRunTimeoutMs),
       chatParticipantRequestMaxDepth: normalizeChatParticipantRequestMaxDepth(stored.chatParticipantRequestMaxDepth),
       chatParticipantRequestPromptMaxChars: normalizeChatParticipantRequestPromptMaxChars(stored.chatParticipantRequestPromptMaxChars),

@@ -12,13 +12,13 @@ const GO_ON = /goes on after the compaction it asked for/;
 /** A worker that compacts its own context and goes on, and a main session
  *  that delivers a request to it now. `goOnUntilCut`: the turn it goes on in
  *  runs until it is cut. */
-function compactingWorkerChat(kind: "gemini-cli" | "claude-code", goOnUntilCut: boolean) {
+function compactingWorkerChat(kind: "gemini-cli" | "claude-code" | "grok-cli", goOnUntilCut: boolean, hostId?: string) {
   const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
   let releaseCompaction!: () => void;
   const compactionGate = new Promise<void>((resolve) => { releaseCompaction = resolve; });
   const results: Record<string, any> = {};
   const chat = selfCompactingChat({
-    participant: { id: "worker", handle: "worker", kind, ...ALLOWED },
+    participant: { id: "worker", handle: "worker", kind, ...(hostId ? { hostId } : {}), ...ALLOWED },
     others: [urgent],
     compactSession: async () => {
       await compactionGate;
@@ -77,7 +77,7 @@ for (const kind of ["gemini-cli", "claude-code"] as const) {
 }
 
 test("a request delivered now while the member goes on after its own compaction cuts that turn at once (a CLI that cannot take it mid-turn)", async () => {
-  const { chat, results, releaseCompaction, workerPrompts, settled } = compactingWorkerChat("gemini-cli", true);
+  const { chat, results, releaseCompaction, workerPrompts, settled } = compactingWorkerChat("gemini-cli", true, "gemini-api-key");
   releaseCompaction();
   await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@worker do both stages" });
   await waitFor(() => workerPrompts().length === 2, 8_000);
@@ -137,7 +137,7 @@ test("a request delivered now while a member's own compaction waits behind the t
   const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
   const results: Record<string, any> = {};
   const chat = selfCompactingChat({
-    participant: { id: "worker", handle: "worker", kind: "gemini-cli", ...ALLOWED },
+    participant: { id: "worker", handle: "worker", kind: "gemini-cli", hostId: "gemini-api-key", ...ALLOWED },
     others: [urgent],
     turn: async ({ participantId, prompt, actor, service, call, signal }) => {
       if (participantId === "asker-urgent") {
@@ -202,7 +202,7 @@ test("a member on a machine compacting there is said to be compacting, as one he
 
 /** A worker whose turn asked to compact its own context and works on (it does
  *  not end its reply as it was told) until the test lets it end. */
-function askingTurnWorksOnChat(kind: "claude-code" | "codex-cli") {
+function askingTurnWorksOnChat(kind: "claude-code" | "codex-cli" | "gemini-cli") {
   const urgent = chatParticipant({ id: "asker-urgent", handle: "urgent", ...ASKS });
   let releaseAsking!: () => void;
   const asking = new Promise<void>((resolve) => { releaseAsking = resolve; });
@@ -232,7 +232,7 @@ function askingTurnWorksOnChat(kind: "claude-code" | "codex-cli") {
   return { chat, results, releaseAsking, workerPrompts };
 }
 
-for (const kind of ["claude-code", "codex-cli"] as const) {
+for (const kind of ["claude-code", "codex-cli", "gemini-cli"] as const) {
   test(`a request delivered now while the turn that asked for the member's own compaction works on goes into that turn, as into any running turn; the compaction comes after (${kind})`, async () => {
     const { chat, results, releaseAsking, workerPrompts } = askingTurnWorksOnChat(kind);
     await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run", content: "@worker do both stages" });

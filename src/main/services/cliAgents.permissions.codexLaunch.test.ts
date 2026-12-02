@@ -277,11 +277,21 @@ test("Codex's Plan mode is its collaboration mode, said on every turn (a thread 
   assert.equal(cliParts(runner).codexRuns.codexCollaborationMode(participant, "code-review", planned, "m"), undefined, "chat turns only");
 });
 
-test("Codex's Full Access is not a Claude Code or Antigravity mode: a Claude member given it launches exactly as in Auto", () => {
+test("Claude Code's Bypass permissions runs only as the User's menu sets it; a classic member given full-access launches exactly as in Auto", () => {
   const runner = makeRunner() as any;
-  const full = ownModeOptions("full-access", false);
-  const auto = ownModeOptions("auto", false);
+  assert.equal(claudeToolConfig("chat", "/repo", [], ownModeOptions("full-access", false)).permissionMode, "bypassPermissions");
+  // With the app's permission tool and stored shell rules: the same launch as
+  // classic Auto, its asks reaching the cards and its rules left to Auto.
+  const shell = { enabled: true, rules: [
+    { action: "allow" as const, match: "prefix" as const, pattern: "git status" },
+    { action: "deny" as const, match: "prefix" as const, pattern: "rm -rf" }
+  ] };
+  const appToolNames = ["app_permissions_request_change", "app_tool_permission", "app_chat_send_message"];
+  const full = chatOptions({ agentMode: "full-access", workspaceWrite: false, shell, canRequestPermissions: true, appToolNames, autoPreauthorizedToolNames: ["app_chat_send_message"] });
+  const auto = chatOptions({ agentMode: "auto", workspaceWrite: false, shell, canRequestPermissions: true, appToolNames, autoPreauthorizedToolNames: ["app_chat_send_message"] });
   assert.equal(claudeToolConfig("chat", "/repo", [], full).permissionMode, "auto");
+  assert.deepEqual(claudeToolConfig("chat", "/repo", [], full), claudeToolConfig("chat", "/repo", [], auto), "the same tools and rules as Auto");
+  assert.ok(claudePermissionPromptArgs("chat", full).length > 0, "a permission prompt tool");
   assert.deepEqual(claudePermissionPromptArgs("chat", full), claudePermissionPromptArgs("chat", auto), "its asks still reach the app's cards");
   assert.equal(shouldPassClaudeAllowedTools("chat", full), shouldPassClaudeAllowedTools("chat", auto));
   const config = claudeToolConfig("chat", "/repo", [], full);

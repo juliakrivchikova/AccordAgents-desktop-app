@@ -13,7 +13,9 @@ export type ServerTurnOpen =
   | { kind: "none" }
   | { kind: "local"; serverRunId: string }
   | { kind: "remote"; serverRunId: string; canonical: boolean }
-  | { kind: "stopped"; serverRunId: string }
+  /** `withdrawn`: its requester withdrew the request before anyone took it
+   *  (turn.withdraw): nobody was stopped. */
+  | { kind: "stopped"; serverRunId: string; withdrawn?: boolean }
   | { kind: "skip"; serverRunId: string; reason: string };
 
 export interface ResolvedChatParticipantRole {
@@ -30,6 +32,9 @@ export interface ResolvedChatParticipantRole {
 export interface ChatMemberAccess {
   agentMode: ChatAgentMode;
   permissions: ChatAgentPermissions;
+  /** It saves a new variable into Settings → Environment without a card
+   *  (EnvironmentSaves.savesNewVariablesWithoutCard), as this turn read it. */
+  saveEnvironmentWithoutAsking?: boolean;
 }
 
 export type ChatPromptContextScope = ChatPromptContextPointerScope;

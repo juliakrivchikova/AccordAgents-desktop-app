@@ -25,9 +25,8 @@ export interface AgentContextUsage {
 }
 
 /** A member's mode. "full-access" never asks: Codex's Full Access preset
- *  (its danger-full-access sandbox), Grok's Always-approve, Antigravity's
- *  Skip permissions; a Claude Code member runs Auto instead
- *  (chatAgentModeForKind). */
+ *  (its danger-full-access sandbox), Claude Code's Bypass permissions,
+ *  Grok's Always-approve, Antigravity's Skip permissions. */
 export type ChatAgentMode = "default" | "plan" | "auto" | "full-access";
 
 export type ChatReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
@@ -52,11 +51,11 @@ export interface ChatAgentPermissions {
   requestCompaction?: ChatParticipantRequestPermission;
   manageRolesParticipants?: ChatParticipantRequestPermission;
   /**
-   * Creates scheduled tasks (`app_scripts_request_change` with op create)
-   * without a card: the app installs and switches on what it proposes. Only
-   * the User gives it (Settings → General → New chats), never a member's or
-   * a machine's word. Absent: every task waits for her on a card. A task
-   * that needs keys, and any change of a task, always does.
+   * Manages scheduled tasks (`app_scripts_request_change`: create, update,
+   * enable, disable, delete) without a card: the app makes the change at
+   * once. Only the User gives it (Settings → General → New chats), never a
+   * member's or a machine's word. Absent: every change waits for her on a
+   * card. A task that needs keys she has not entered always does.
    */
   scheduleWithoutAsking?: true;
   shell: {

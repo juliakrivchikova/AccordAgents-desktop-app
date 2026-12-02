@@ -146,13 +146,15 @@ not there yet.
   session was told is kept with it (`ChatParticipantSession.memoryNotesPicked`),
   so an app restart does not forget it; a session given the list is not
   marked.
-- `app_chat_search` finds messages in the other chats of the member's project
-  (a chat with no project searches the other chats with no project; the
-  User, 2026-11-26: "в других чатах этого проекта"; the member's own chat is
-  in its context): by any word asked, in any form, best match first, always
-  (the chats' word index, `ChatSearchService` with `anyWord`, `repoPath` and
-  `excludeConversationId`), and by meaning when it is on, the two taking
-  turns. With neither answering it says so rather than finding nothing. It returns the chat's title, the author, the time and the
+- `app_chat_search` finds messages in the chats of the member's project
+  (a chat with no project searches the chats with no project; the User,
+  2026-11-26: "в других чатах этого проекта"), its own chat included (the
+  User, 2026-12-01: after a compaction its older messages are out of the
+  member's context, and paging back with `app_chat_read_messages` was the
+  only way to find one; a hit there carries `thisChat`, and the member reads
+  it by `messageId`): by any word asked, in any form, best match first,
+  always (the chats' word index, `ChatSearchService` with `anyWord` and
+  `repoPath`), and by meaning when it is on, the two taking turns. With neither answering it says so rather than finding nothing. It returns the chat's title, the author, the time and the
   passage, never whole messages. It goes through the memory route, so the
   server checks the member as for memory.
 

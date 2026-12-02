@@ -2,7 +2,8 @@ import { normalizeCliStartDefaultsByKind, type CliStartDefaultsByKind } from "..
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../../shared/memberRestart";
 import type { MachineSessionMoveSupport, MachineSessionMoveTarget } from "../../../shared/memberSessionMove";
 import { forkToNewChatSupportFromHello, type ForkToNewChatMachineSupport } from "../../../shared/forkToNewChat";
-import { cliModesSupportFromHello, type CliModesMachineSupport } from "../../../shared/chatAccessModes";
+import { cliModesSupportFromHello, neverAskingModesFromHello, type CliModesMachineSupport } from "../../../shared/chatAccessModes";
+import type { ChatProviderKind } from "../../../shared/types";
 import type { MachineLinkModules } from "./modules";
 
 /** What a machine's runtime can do. */
@@ -47,6 +48,24 @@ export class MachineSupport {
    *  program changes only through this desktop. */
   cliModesSupport(machineId: string): CliModesMachineSupport {
     return cliModesSupportFromHello((this.link.machineConnections.connections.get(machineId)?.record ?? this.link.machineConnections.enrolled.get(machineId))?.lastHello);
+  }
+
+  /** The CLIs whose never-asking mode a machine's program runs (Claude
+   *  Code's Bypass permissions, agy's Skip permissions), by the last hello it
+   *  sent this desktop; undefined while it has never greeted. */
+  neverAskingModes(machineId: string): ChatProviderKind[] | undefined {
+    return neverAskingModesFromHello((this.link.machineConnections.connections.get(machineId)?.record ?? this.link.machineConnections.enrolled.get(machineId))?.lastHello);
+  }
+
+  /** neverAskingModes of every machine that has greeted this desktop, for the
+   *  User's server, as cliModesByMachine. */
+  neverAskingByMachine(): Record<string, ChatProviderKind[]> {
+    const known = new Map<string, ChatProviderKind[]>();
+    for (const record of [...this.link.machineConnections.enrolled.values(), ...[...this.link.machineConnections.connections.values()].map((connection) => connection.record)]) {
+      const kinds = neverAskingModesFromHello(record.lastHello);
+      if (kinds) known.set(record.id, [...kinds].sort());
+    }
+    return Object.fromEntries([...known.entries()].sort(([a], [b]) => a.localeCompare(b)));
   }
 
   /** cliModesSupport of every machine that has greeted this desktop, for the

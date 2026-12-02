@@ -1,8 +1,12 @@
 import type {
   ChatAppToolApproval, ChatMessage, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatRequestAnswer, Conversation
 } from "../../../../shared/types";
-import { CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
+import {
+  CHAT_ARCHIVED_INTERRUPTION, PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER, PARTICIPANT_REQUEST_WITHDRAWN,
+  PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW
+} from "../constants";
 import { chatParticipants } from "../members/identity";
+import { runIdBase, selfCompactionResumeRunId } from "../compaction/selfCompactionMarks";
 import { chatAppToolApprovals, isParticipantRequestApprovalRequest, upsertAppToolApproval } from "../approvals/approvalRecords";
 import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, rollupParticipantRequestStatus, updateParticipantRequestBatch } from "./requestRecords";
 
@@ -26,12 +30,30 @@ import { isOpenParticipantRequestStatus, participantRequestHasUnfinishedItems, r
 /** The abort reason of runs the archiving of their chat stopped. */
 export const ARCHIVE_STOP = "chat-archived";
 
-/** What a stop says: the archiving of the chat, or the User's Stop. */
-export function requestStopText(conversation: Pick<Conversation, "metadata">, reason?: unknown): string {
-  return reason === ARCHIVE_STOP || conversation.metadata.archived === true ? CHAT_ARCHIVED_INTERRUPTION : PARTICIPANT_REQUEST_STOPPED_BY_USER;
+/** The abort reasons of a request's waiting run its requester withdrew
+ *  (app_chat_change_request): withdrawn, or withdrawn to be delivered now. */
+export const REQUEST_WITHDRAWN = "request-withdrawn";
+export const REQUEST_WITHDRAWN_FOR_NOW = "request-withdrawn-for-now";
+
+export function isRequestWithdrawal(reason: unknown): boolean {
+  return reason === REQUEST_WITHDRAWN || reason === REQUEST_WITHDRAWN_FOR_NOW;
 }
 
-function messageById(conversation: Conversation, id: string | undefined): ChatMessage | undefined {
+/** What a stop says: the archiving of the chat, its requester's withdrawal
+ *  of the request, or the User's Stop. */
+export function requestStopText(conversation: Pick<Conversation, "metadata">, reason?: unknown): string {
+  if (reason === ARCHIVE_STOP || conversation.metadata.archived === true) return CHAT_ARCHIVED_INTERRUPTION;
+  if (reason === REQUEST_WITHDRAWN) return PARTICIPANT_REQUEST_WITHDRAWN;
+  if (reason === REQUEST_WITHDRAWN_FOR_NOW) return PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW;
+  return PARTICIPANT_REQUEST_STOPPED_BY_USER;
+}
+
+/** An item its requester withdrew before its member started on it. */
+export function isWithdrawnItem(item: Pick<ChatParticipantRequestItem, "status" | "error">): boolean {
+  return item.status === "interrupted" && (item.error === PARTICIPANT_REQUEST_WITHDRAWN || item.error === PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW);
+}
+
+function messageById(conversation: Pick<Conversation, "messages">, id: string | undefined): ChatMessage | undefined {
   return id ? conversation.messages.find((message) => message.id === id) : undefined;
 }
 
@@ -99,7 +121,7 @@ export function requestView(conversation: Conversation): RequestView {
  *  made (followUpWake): its own task was answered already, and what it does
  *  with the follow-up answers nothing (it does not climb to its requester,
  *  and on to every requester above it). */
-function requestBehind(conversation: Conversation, trigger: ChatMessage | undefined): ChatMessage | undefined {
+function requestBehind(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined): ChatMessage | undefined {
   let message = trigger;
   for (let hops = 0; message && hops < 8; hops += 1) {
     if (message.metadata?.participantRequest) return message;
@@ -111,12 +133,83 @@ function requestBehind(conversation: Conversation, trigger: ChatMessage | undefi
 
 /** The request a member's turn answers: the one asked of it, or the one it
  *  was answering when it made the request whose answers resume it. */
-export function servedRequestId(conversation: Conversation, trigger: ChatMessage | undefined, participantId: string): string | undefined {
+export function servedRequestId(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): string | undefined {
   const request = requestBehind(conversation, trigger);
   const batch = request?.metadata?.participantRequest;
   if (!request || !batch) return undefined;
   if (batch.items.some((item) => item.targetParticipantId === participantId)) return request.id;
   return batch.requesterParticipantId === participantId ? batch.servesRequestId : undefined;
+}
+
+/** The request a turn that answers none adds to (the User, 2026-12-01: a
+ *  scheduled task is background work of the request it was made for): its
+ *  start leads, through the lines that resumed or continued the member and
+ *  the requests it made itself, to a scheduled task's message that woke the
+ *  member which created the task answering that request
+ *  (ScriptRecord.createdForRequestMessageId), or to the member's own reply
+ *  to it, whose background work its CLI went on with. None through a line
+ *  that woke a requester with a follow-up, a request asked of the member
+ *  (servedRequestId reads those), another member's reply or task. */
+function requestAddedTo(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): string | undefined {
+  // Each round of asking and being resumed adds two lines to the walk.
+  const seen = new Set<string>();
+  let message = trigger;
+  for (let hops = 0; message && hops < ADDED_TO_MAX_HOPS && !seen.has(message.id); hops += 1) {
+    seen.add(message.id);
+    const metadata = message.metadata;
+    if (message.role === "script") {
+      return metadata?.scriptFollowUpOf?.participantId === participantId ? metadata.scriptFollowUpOf.requestMessageId : undefined;
+    }
+    if (metadata?.participantRequest) {
+      // A request it made: on to the start of the turn that made it.
+      if (metadata.participantRequest.requesterParticipantId !== participantId) return undefined;
+    } else if (message.role === "participant") {
+      const answer = message.participantId === participantId ? metadata?.requestAnswer : undefined;
+      return answer && answer.state !== "ended" ? answer.requestMessageId : undefined;
+    } else if (message.role !== "system" || metadata?.followUpWake) {
+      return undefined;
+    }
+    message = messageById(conversation, metadata?.sourceMessageId);
+  }
+  return undefined;
+}
+
+/** How far back requestAddedTo looks: some thirty rounds of asking. */
+const ADDED_TO_MAX_HOPS = 64;
+
+/** Whether this turn adds to a request's answer (requestAddedTo). */
+export function addsToAnswer(conversation: Pick<Conversation, "messages">, trigger: ChatMessage | undefined, participantId: string): boolean {
+  return Boolean(requestAddedTo(conversation, trigger, participantId));
+}
+
+/** The request a member works for in a turn, kept by a scheduled task it
+ *  creates there: the request the turn answers, or the one whose answer the
+ *  turn adds to (requestAddedTo). None in a turn that works for no request. */
+export function requestWorkedFor(conversation: Pick<Conversation, "messages">, triggerMessageId: string | undefined, participantId: string): string | undefined {
+  const trigger = messageById(conversation, triggerMessageId);
+  return servedRequestId(conversation, trigger, participantId) ?? requestAddedTo(conversation, trigger, participantId);
+}
+
+/** How many of its own compactions in a row a turn is followed through. */
+const MAX_COMPACTIONS_GONE_ON = 32;
+
+/** Whether the member asked someone in the run `runId`, or in a run it went
+ *  on from in `runId` after its own compaction, and those answers are still
+ *  to resume it: the turn they resume says what it adds. */
+function asksInRun(conversation: Pick<Conversation, "messages">, participantId: string, runId: string | undefined): boolean {
+  if (!runId) return false;
+  return conversation.messages.some((message) => {
+    const batch = message.metadata?.participantRequest;
+    if (!batch || batch.requesterParticipantId !== participantId || !batch.requesterRunId || !resumesItsRequester(batch)) return false;
+    // One run is named `turn-X` and `X` on different devices (runIdBase).
+    const target = runIdBase(runId);
+    let run = batch.requesterRunId;
+    for (let compactions = 0; compactions <= MAX_COMPACTIONS_GONE_ON; compactions += 1) {
+      if (runIdBase(run) === target) return true;
+      run = selfCompactionResumeRunId(run);
+    }
+    return false;
+  });
 }
 
 /** Whether the requester of `batch` is still to be resumed with its answers. */
@@ -128,7 +221,7 @@ function resumesItsRequester(batch: ChatParticipantRequestBatch): boolean {
  *  not the ones whose answers started this turn: the first of them, and the
  *  others of its turn that ended with it (they resume the member together,
  *  delegationTurnGroup); one of that turn still open is still waited on. */
-export function openOwnQuestions(conversation: Conversation, participantId: string, servedId: string, trigger: ChatMessage | undefined): string[] {
+export function openOwnQuestions(conversation: Pick<Conversation, "messages">, participantId: string, servedId: string, trigger: ChatMessage | undefined): string[] {
   const resumed = requestBehind(conversation, trigger);
   const resumedBatch = resumed?.metadata?.participantRequest?.requesterParticipantId === participantId ? resumed.metadata.participantRequest : undefined;
   const resumedTurn = resumedBatch?.delegation?.turnId;
@@ -178,19 +271,74 @@ export function requestAnswerNotContinued(conversation: Conversation, reply: Cha
   if (mark.state !== "ended" && !(mark.state === "resumed" && mark.reason)) return undefined;
   const trigger = messageById(conversation, reply.metadata?.sourceMessageId);
   const requestMessageId = servedRequestId(conversation, trigger, reply.participantId);
-  if (!requestMessageId) return undefined;
-  if (mark.reason === "stopped" || mark.reason === "failed" || mark.reason === "interrupted") return { requestMessageId, state: "ended", reason: mark.reason };
+  const stopped = mark.reason === "stopped" || mark.reason === "failed" || mark.reason === "interrupted";
   const { selfCompaction: _ended, ...metadata } = reply.metadata!;
+  // A turn that adds to an answer (its own scheduled task woke it): what it
+  // wrote follows that request up.
+  if (!requestMessageId) return stopped ? undefined : addedAnswerFor(conversation, reply.participantId, trigger, { ...reply, metadata });
+  if (stopped) return { requestMessageId, state: "ended", reason: mark.reason as "stopped" | "failed" | "interrupted" };
   return requestAnswerFor(conversation, reply.participantId, trigger, { ...reply, metadata });
 }
 
+/** The mark of a reply in a turn that adds to a request's answer
+ *  (requestAddedTo: its own scheduled task woke it, or the answers to what
+ *  it asked in such a turn resumed it): a follow-up of that request, as a
+ *  background command's result is, whatever the member works on by then.
+ *  None for a reply that failed, was stopped or goes on (in the next
+ *  message's reply, or after its own compaction: the reply it goes on in is
+ *  marked); none while the member's answer to that request is still to come
+ *  (the answer that comes is), nor while what it asked in this run is still
+ *  to resume it (the turn that resumes is marked). `conversation` is the
+ *  chat as saved now. */
+export function addedAnswerFor(conversation: Pick<Conversation, "messages">, participantId: string, trigger: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
+  const requestMessageId = requestAddedTo(conversation, trigger, participantId);
+  const metadata = reply.metadata;
+  if (!requestMessageId || reply.status !== "done" || metadata?.turnContinues || metadata?.terminalReason) return undefined;
+  if (metadata?.selfCompaction && metadata.selfCompaction.state !== "ended") return undefined;
+  if (!answeredBy(conversation, participantId, requestMessageId) || asksInRun(conversation, participantId, metadata?.runId)) return undefined;
+  return { requestMessageId, state: "follow-up" };
+}
+
+/** Whether `participantId` gave its answer to the request (a `final` reply). */
+function answeredBy(conversation: Pick<Conversation, "messages">, participantId: string, requestMessageId: string): boolean {
+  return conversation.messages.some((message) => message.role === "participant" && message.participantId === participantId &&
+    message.metadata?.requestAnswer?.state === "final" && message.metadata.requestAnswer.requestMessageId === requestMessageId);
+}
+
 /** A reply its member wrote on its own after this one (a background command
- *  finished): a follow-up of the request this one answered. Not of one it
- *  still waits on: its answer is still to come. */
-export function followUpAnswerFor(origin: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
+ *  finished): a follow-up of the request this one answered, or added to as a
+ *  follow-up itself (a turn its scheduled task woke started the work). Also
+ *  of the one this one was an interim line of, once the member's answer to
+ *  it came: the work was started while the member waited on its own
+ *  questions and finished after it answered (as a watch started before
+ *  asking someone does). Not while that answer is still to come: the answer
+ *  that comes is; nor while what the member asked in this reply's run is
+ *  still to resume it (the turn that resumes is marked, requestAddedTo).
+ *  `conversation` is the chat as saved now, where that answer and those
+ *  requests are. */
+export function followUpAnswerFor(conversation: Pick<Conversation, "messages"> | undefined, origin: ChatMessage | undefined, reply: ChatMessage): ChatRequestAnswer | undefined {
   const answered = origin?.metadata?.requestAnswer;
-  if (answered?.state !== "final" || reply.status !== "done" || reply.metadata?.turnContinues || reply.metadata?.terminalReason) return undefined;
-  return { requestMessageId: answered.requestMessageId, state: "follow-up" };
+  if (!origin || !answered || reply.status !== "done" || reply.metadata?.turnContinues || reply.metadata?.terminalReason) return undefined;
+  const requestMessageId = answered.requestMessageId;
+  const counts = answered.state === "final" || answered.state === "follow-up" ||
+    (answered.state === "interim" && Boolean(conversation) && answeredAfter(conversation!, origin, requestMessageId));
+  if (!counts) return undefined;
+  const participantId = reply.participantId ?? origin.participantId;
+  if (conversation && participantId && asksInRun(conversation, participantId, reply.metadata?.runId)) return undefined;
+  return { requestMessageId, state: "follow-up" };
+}
+
+/** Whether the member that wrote `interim` answered its request after it. */
+function answeredAfter(conversation: Pick<Conversation, "messages">, interim: ChatMessage, requestMessageId: string): boolean {
+  const messages = conversation.messages;
+  const at = messages.findIndex((message) => message.id === interim.id);
+  if (at < 0) return false;
+  for (let index = at + 1; index < messages.length; index += 1) {
+    const message = messages[index]!;
+    const answer = message.metadata?.requestAnswer;
+    if (answer?.state === "final" && answer.requestMessageId === requestMessageId && message.participantId === interim.participantId && message.role === "participant") return true;
+  }
+  return false;
 }
 
 /** Whether a request's item waits, its member's turn over, for requests the

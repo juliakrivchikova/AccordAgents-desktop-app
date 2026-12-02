@@ -26,6 +26,8 @@ export interface ScriptRecord {
   schedule: ScriptSchedule;
   timeoutSeconds: number;
   secretNames: string[];
+  /** Keys it takes from Settings → Environment at each run, by name. */
+  environmentNames?: string[];
   permissions: ScriptPermissions;
   chatLabels: Record<string, string>;
   participantLabels: Record<string, string>;
@@ -39,6 +41,11 @@ export interface ScriptRecord {
   createdByParticipantId: string;
   createdByLabel?: string;
   createdInChatId: string;
+  /** The request its creator was answering when it created the task: the
+   *  task is that request's background work, and its messages that wake the
+   *  creator carry it (ChatMessageMetadata.scriptFollowUpOf) for as long as
+   *  the task exists. */
+  createdForRequestMessageId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -56,6 +63,7 @@ export interface ScriptRevision {
   schedule: ScriptSchedule;
   timeoutSeconds: number;
   secretNames: string[];
+  environmentNames?: string[];
   permissions: ScriptPermissions;
   chatLabels: Record<string, string>;
   participantLabels: Record<string, string>;

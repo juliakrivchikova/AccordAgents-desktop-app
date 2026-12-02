@@ -145,7 +145,7 @@ test("New chats owns default provider, runs on and toggles while Agents owns mod
   const view = await mount({ kind: "claude-code" });
   const text = view.text();
   for (const words of ["Provider", "The CLI a new chat runs on.", "Runs on", "Compact without asking", COMPACT_WITHOUT_ASKING_DESCRIPTION,
-    "Create scheduled tasks without asking", SCHEDULE_WITHOUT_ASKING_DESCRIPTION, "Any agent can start an Accord", ACCORD_FROM_ANY_SESSION_DESCRIPTION]) {
+    "Manage scheduled tasks without asking", SCHEDULE_WITHOUT_ASKING_DESCRIPTION, "Any agent can start an Accord", ACCORD_FROM_ANY_SESSION_DESCRIPTION]) {
     assert.ok(text.includes(words), `shows "${words}"`);
   }
   assert.doesNotMatch(text, /main session|Default view|@main/i);
@@ -183,6 +183,8 @@ test("each CLI keeps its own model, effort and mode independently when the defau
   await choose(find("new-chat-runs-on-select"), "Studio");
   await act(async () => { find("new-chat-compact-toggle").click(); });
   await act(async () => { find("new-chat-schedule-toggle").click(); });
+  assert.equal((find("new-chat-save-environment-toggle") as HTMLInputElement).checked, false, "off unless turned on");
+  await act(async () => { find("new-chat-save-environment-toggle").click(); });
   await act(async () => { find("new-chat-accord-toggle").click(); });
   await settle();
 
@@ -196,6 +198,7 @@ test("each CLI keeps its own model, effort and mode independently when the defau
     { homeMachineId: "m-1" },
     { compactWithoutAsking: false },
     { scheduleWithoutAsking: true },
+    { saveEnvironmentWithoutAsking: true },
     { accordFromAnySession: true }
   ]);
 

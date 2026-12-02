@@ -32,7 +32,7 @@ export type CardApplyResult =
 export class CardRetryError extends Error {}
 
 /** A script that installs code is approved only where its code is shown. */
-export const SCRIPT_CODE_APPROVED_ON_DESKTOP = "A scheduled task with new code is approved on the desktop, where its code is shown.";
+export const SCRIPT_CODE_APPROVED_ON_DESKTOP = "This scheduled task is approved on the desktop, where its code is shown and its keys are typed.";
 
 /**
  * Applies the User's answer to a permission or roster card, raised by this
@@ -114,9 +114,10 @@ export class MachineApprovalExecutor {
       }, (progress) => this.options.progress?.(progress, conversationId), {
         awaitNativeDelivery: true,
         beforeApply: async (approval) => {
-          // A phone (or any device but the one that shows the code) cannot
-          // approve code it never showed: refused, nothing claimed, the card
-          // is asked again for the desktop.
+          // A phone (or any device but the one that shows the code and takes
+          // the keys) cannot approve code it never showed or keys it never
+          // took: refused, nothing claimed, the card is asked again for the
+          // desktop.
           if (answer.approve && approvalInstallsScriptCode(approval) && card.answeredBy !== this.options.codeApprover()) {
             throw new Error(SCRIPT_CODE_APPROVED_ON_DESKTOP);
           }

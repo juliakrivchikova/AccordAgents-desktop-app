@@ -19,6 +19,7 @@ export const APP_CHAT_ANSWER_APPROVAL_TOOL = "app_chat_answer_approval";
 export const APP_CHAT_ASK_USER_TOOL = "app_chat_ask_user";
 export const APP_CHAT_COMPACT_PARTICIPANT_TOOL = "app_chat_compact_participant";
 export const APP_CHAT_DELEGATE_TASK_TOOL = "app_chat_delegate_task";
+export const APP_CHAT_CHANGE_REQUEST_TOOL = "app_chat_change_request";
 export const APP_CHAT_EXPORT_ATTACHMENT_TOOL = "app_chat_export_attachment";
 export const APP_CHAT_GET_CONTEXT_TOOL = "app_chat_get_context";
 export const APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL = "app_chat_get_participant_activity";
@@ -52,6 +53,9 @@ export const APP_TOOL_PERMISSION_WAIT_MS = 30 * 60_000;
 export const APP_SCRIPTS_REQUEST_CHANGE_TOOL = "app_scripts_request_change";
 export const APP_SCRIPTS_LIST_TOOL = "app_scripts_list";
 export const APP_SCRIPTS_READ_RUNS_TOOL = "app_scripts_read_runs";
+/** A member saves a value into Settings → Environment from a file its own
+ *  command wrote (shared/environmentSave.ts). */
+export const APP_ENVIRONMENT_SAVE_TOOL = "app_environment_save";
 export const APP_TASKS_LIST_TOOL = "app_tasks_list";
 export const APP_TASKS_READ_TOOL = "app_tasks_read";
 export const APP_TASKS_CREATE_TOOL = "app_tasks_create";

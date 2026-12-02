@@ -388,7 +388,13 @@ export interface HubNewChatOptions {
   /** Codex's Full Access and Plan mode (src/shared/chatAccessModes.ts): set
    *  by a computer that runs them, with whether each machine's program does.
    *  A computer from before sets none: the phone does not offer them. */
-  cliModes?: { machines: Record<string, boolean> };
+  cliModes?: {
+    machines: Record<string, boolean>;
+    /** By machine: the CLIs whose never-asking mode its program runs
+     *  (Claude Code's Bypass permissions, agy's Skip permissions); a machine
+     *  not listed runs none of them yet. A computer from before sends none. */
+    neverAsking?: Record<string, ChatProviderKind[]>;
+  };
   /** What each machine's CLIs start a new session in with that machine's own
    *  config (src/shared/cliStartDefaults.ts), by its last hello; this
    *  computer's are with each provider (NewChatProviderOffer.start). */
@@ -449,6 +455,12 @@ export interface HubMemberRules {
    *  a machine asks; the computer refuses its own. A computer from before
    *  lists none. */
   machineCliModes?: Record<string, boolean>;
+  /** By machine, as machineCliModes: the CLIs whose never-asking mode its
+   *  program runs (Claude Code's Bypass permissions, agy's Skip permissions;
+   *  neverAskingModesFromHello), none for one from before. A machine not
+   *  listed, or a computer from before that lists none, is not held back by
+   *  it. */
+  machineNeverAsking?: Record<string, ChatProviderKind[]>;
   /** Settings → General → New chats → "Any agent can start an Accord" is
    *  on: another member's Accord launch (app_chat_start_accord) gives its
    *  facilitator leave to ask the members, as the main session's does, never

@@ -1,5 +1,7 @@
-import { chatAgentModeForKind, normalizeChatAgentMode, normalizeChatAgentPermissions } from "./agentPermissions";
+import { chatAgentModeAsRun, chatAgentModeForKind, normalizeChatAgentMode, normalizeChatAgentPermissions } from "./agentPermissions";
+import { isChatProviderKind } from "./chatProviders";
 import type { ChatAgentMode, ChatAgentPermissions, ChatProviderKind } from "./types";
+import { compareVersions } from "./machineInstall";
 
 /**
  * A member's permission mode in its CLI's own terms, as the sessions view's
@@ -12,7 +14,11 @@ import type { ChatAgentMode, ChatAgentPermissions, ChatProviderKind } from "./ty
  *   Accept edits, Plan and, where the account has it, Auto; Bypass needs
  *   `--allow-dangerously-skip-permissions` and Don't Ask is not in the
  *   cycle): names and descriptions as the Claude desktop app's Code sessions
- *   list them.
+ *   list them. Bypass permissions, as there, starts the process anew in it
+ *   (`--permission-mode bypassPermissions`, same session): Claude Code 2.1.329
+ *   refuses `set_permission_mode` to it in a process not started so
+ *   (`bypass_not_launched`), and a process started so lets Plan run
+ *   without asking, so leaving it starts the process anew too.
  * - Codex 0.155.1 (its `/permissions` picker): Ask for approval, Approve for
  *   me (auto-review), Full Access, with the picker's descriptions; rechecked
  *   in Codex 0.171.0's own strings (2026-11-22), whose Approve for me line
@@ -71,7 +77,8 @@ const CLAUDE_ACCESS: ChatAccessModeSet = {
     { id: "manual", label: "Manual", detail: "Always ask before making changes", agentMode: "default", workspaceWrite: false },
     { id: "acceptEdits", label: "Accept edits", detail: "Automatically accept all file edits", agentMode: "default", workspaceWrite: true },
     { id: "plan", label: "Plan", detail: "Create a plan before making changes", agentMode: "plan" },
-    { id: "auto", label: "Auto", detail: "Claude handles permission decisions", agentMode: "auto" }
+    { id: "auto", label: "Auto", detail: "Claude handles permission decisions", agentMode: "auto" },
+    { id: "bypassPermissions", label: "Bypass permissions", detail: "Accepts all permissions", agentMode: "full-access" }
   ]
 };
 
@@ -140,35 +147,89 @@ const GROK_ACCESS: ChatAccessModeSet = {
  * "Cancel" (or Esc) goes back without it. Starting in Full Access from her
  * own config asks nothing, as Codex does not.
  */
-export const FULL_ACCESS_CONFIRMATION = {
+export const FULL_ACCESS_CONFIRMATION: ChatAccessConfirmation = {
   title: "Enable full access?",
   body: "When Codex runs with full access, it can edit any file on your computer and run commands with network, without your approval. Exercise caution when enabling full access. This significantly increases the risk of data loss, leaks, or unexpected behavior.",
   confirm: { label: "Yes, continue anyway", detail: "Apply full access for this session" },
   cancel: { label: "Cancel", detail: "Go back without enabling full access" }
-} as const;
+};
+
+/** A CLI's question before its never-asking mode, in its own words. */
+export interface ChatAccessConfirmation {
+  title: string;
+  body: string;
+  confirm: { label: string; detail?: string };
+  cancel: { label: string; detail?: string };
+  /** The CLI lists going back first and its cursor starts there. */
+  cancelFirst?: boolean;
+}
+
+/** Claude Code's warning before Bypass Permissions mode (2.1.329's
+ *  BypassPermissionsModeDialog): its title and text, "Yes, I accept", and
+ *  going back listed first with the cursor on it. Its "No, exit" quits the
+ *  CLI; here it goes back to the list, so it reads "No". */
+export const CLAUDE_BYPASS_CONFIRMATION: ChatAccessConfirmation = {
+  title: "WARNING: Claude Code running in Bypass Permissions mode",
+  body: "In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands. This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged. By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+  confirm: { label: "Yes, I accept" },
+  cancel: { label: "No" },
+  cancelFirst: true
+};
 
 /** Whether choosing this mode asks first, in place of the list: Codex's Full
- *  Access, in Codex's words (FULL_ACCESS_CONFIRMATION), and Grok's
- *  Always-approve with it. Antigravity's Skip permissions asks nothing: agy
- *  takes `--dangerously-skip-permissions` without a question. */
+ *  Access and Claude Code's Bypass permissions, each in its CLI's words
+ *  (accessConfirmation), and Grok's Always-approve with Codex's. Antigravity's
+ *  Skip permissions asks nothing: agy takes `--dangerously-skip-permissions`
+ *  without a question. */
 export function confirmsBeforeChoosing(kind: ChatProviderKind, option: Pick<ChatAccessOption, "agentMode">): boolean {
   return option.agentMode === "full-access" && kind !== "gemini-cli";
 }
 
-/** Why a member cannot be given Codex's Full Access or Plan mode where it
- *  runs: a machine whose program is from before they existed (its last
- *  hello says nothing of them) would run Full Access as Ask for approval and
- *  drop Plan mode. None on this computer or where they run. A member waiting
- *  for its Cloud run machine is judged by the machine on the AWS instance it
- *  names (`homeMachineId` here); with none yet, this computer sets one up
- *  with its own program. */
-export function codexModesUnavailableReason(
+/** The question asked before a CLI's never-asking mode (confirmsBeforeChoosing). */
+export function accessConfirmation(kind: ChatProviderKind): ChatAccessConfirmation {
+  return kind === "claude-code" ? CLAUDE_BYPASS_CONFIRMATION : FULL_ACCESS_CONFIRMATION;
+}
+
+/** The CLIs whose never-asking mode came after the CLIs' own modes
+ *  (`cliModesSupported`): Claude Code's Bypass permissions and Antigravity's
+ *  Skip permissions. A machine's program runs it as the menus set it only
+ *  when its hello lists the CLI (`neverAskingModes`); one from before runs
+ *  it as Auto. Codex's Full Access came with `cliModesSupported`; Grok's
+ *  Always-approve is left as it was. */
+const LATER_NEVER_ASKING_KINDS: ReadonlySet<ChatProviderKind> = new Set(["claude-code", "gemini-cli"]);
+
+/** The first release whose program ran agy's Skip permissions
+ *  (`--dangerously-skip-permissions`) before hellos listed `neverAskingModes`. */
+const AGY_SKIP_PERMISSIONS_SINCE = "1.11.18-beta.2";
+
+/** The CLIs whose never-asking mode a machine's program runs, by its hello:
+ *  those it lists; a program from before the list (1.11.18-beta.2) already
+ *  ran agy's Skip permissions; none for an older one; undefined while it has
+ *  never greeted (not known: nothing is refused for it). */
+export function neverAskingModesFromHello(hello: { neverAskingModes?: readonly unknown[]; appVersion?: string } | undefined): ChatProviderKind[] | undefined {
+  if (!hello) return undefined;
+  if (Array.isArray(hello.neverAskingModes)) return hello.neverAskingModes.filter(isChatProviderKind);
+  return typeof hello.appVersion === "string" && compareVersions(hello.appVersion, AGY_SKIP_PERMISSIONS_SINCE) >= 0 ? ["gemini-cli"] : [];
+}
+
+/** Why a member cannot be given its CLI's never-asking mode (Codex's Full
+ *  Access, Claude Code's Bypass permissions, Antigravity's Skip permissions)
+ *  or Codex's Plan mode where it runs: a machine whose program is from before
+ *  they existed (its last hello says nothing of them) would run Full Access
+ *  as Ask for approval, drop Plan mode, and run the later ones as Auto. None
+ *  on this computer or where they run. A member waiting for its Cloud run
+ *  machine is judged by the machine on the AWS instance it names
+ *  (`homeMachineId` here); with none yet, this computer sets one up with its
+ *  own program. */
+export function machineModesUnavailableReason(
   member: { kind: ChatProviderKind; homeMachineId?: string },
-  machine: { name?: string; lastHello?: { cliModesSupported?: boolean } } | undefined
+  machine: { name?: string; lastHello?: { cliModesSupported?: boolean; neverAskingModes?: readonly unknown[]; appVersion?: string } } | undefined
 ): string | undefined {
-  if (member.kind !== "codex-cli" || !member.homeMachineId) return undefined;
-  if (machine?.lastHello?.cliModesSupported === true) return undefined;
-  return `${machine?.name ?? "Its machine"} runs an older program: Settings → Machines → Upgrade runtime.`;
+  if (!member.homeMachineId) return undefined;
+  const runs = member.kind === "codex-cli"
+    ? machine?.lastHello?.cliModesSupported === true
+    : !LATER_NEVER_ASKING_KINDS.has(member.kind) || (neverAskingModesFromHello(machine?.lastHello) ?? []).includes(member.kind);
+  return runs ? undefined : `${machine?.name ?? "Its machine"} runs an older program: Settings → Machines → Upgrade runtime.`;
 }
 
 /** Whether a member's new permission mode reaches it while its turn runs
@@ -206,8 +267,8 @@ export function cliModesSupportFromHello(hello: { cliModesSupported?: boolean } 
  *  Only) and Codex's Plan mode (dropped: it would run Default, editing).
  *  None when such a program runs the member as its controls say. Pass the
  *  member as it runs now (memberAsItRunsNow): one held to its main session's
- *  mode is judged by that. agy's Skip permissions is not checked here yet:
- *  a program from before it runs it as Auto, which asks more, never less. */
+ *  mode is judged by that. Claude Code's Bypass permissions and agy's Skip
+ *  permissions came later: laterNeverAskingMode. */
 export function modeNeedingCliModes(member: { kind: ChatProviderKind; agentMode?: ChatAgentMode; permissions?: ChatAgentPermissions }): string | undefined {
   if (member.kind !== "codex-cli") return undefined;
   if (normalizeChatAgentMode(member.agentMode) === "full-access") {
@@ -226,13 +287,31 @@ export function modeNeedingCliModes(member: { kind: ChatProviderKind; agentMode?
  */
 export function cliModesTurnRefusal(
   member: { kind: ChatProviderKind; agentMode?: ChatAgentMode; permissions?: ChatAgentPermissions },
-  machine: { name?: string; support: CliModesMachineSupport }
+  machine: {
+    name?: string;
+    support: CliModesMachineSupport;
+    /** The CLIs whose never-asking mode its program runs
+     *  (neverAskingModesFromHello); undefined when not known. */
+    neverAsking?: readonly ChatProviderKind[];
+  }
 ): string | undefined {
-  if (machine.support !== "outdated") return undefined;
-  const mode = modeNeedingCliModes(member);
+  const later = laterNeverAskingMode(member);
+  const mode = later && machine.neverAsking && !machine.neverAsking.includes(member.kind)
+    ? later
+    : machine.support === "outdated" ? modeNeedingCliModes(member) : undefined;
   return mode
     ? `${machine.name ?? "Its machine"} runs an older program that cannot run ${mode}: Settings → Machines → Upgrade runtime, or choose another mode.`
     : undefined;
+}
+
+/** A member's never-asking mode, as its controls name it, when it is one a
+ *  machine's program runs only once its hello lists the CLI
+ *  (LATER_NEVER_ASKING_KINDS): Claude Code's Bypass permissions, agy's Skip
+ *  permissions. */
+function laterNeverAskingMode(member: { kind: ChatProviderKind; agentMode?: ChatAgentMode; permissions?: ChatAgentPermissions }): string | undefined {
+  if (!LATER_NEVER_ASKING_KINDS.has(member.kind) || chatAgentModeAsRun(member.kind, member.agentMode, member.permissions) !== "full-access") return undefined;
+  return selectedChatAccessOption(member.kind, member.agentMode, member.permissions)?.label
+    ?? chatAccessModeSet(member.kind).options.find((option) => option.agentMode === "full-access")?.label;
 }
 
 /** Ids the app stored before a mode was renamed, and the mode they are now
@@ -418,7 +497,10 @@ export function inCliOwnMode(
   const mode = chatAgentModeForKind(kind, agentMode);
   if (normalized.cliApprovals) return { agentMode: mode, permissions: normalized };
   if (kind === "codex-cli" && mode === "plan") return applyChatAccessOptionById(kind, "read-only", normalized, false);
-  const ran = kind === "codex-cli" && mode === "full-access" ? "auto" : mode;
+  // Codex's Full Access and Claude Code's Bypass permissions run only in
+  // the CLI's own mode: without it they ran as Auto (codexRunAccess,
+  // claudeCodePermissionMode).
+  const ran = (kind === "codex-cli" || kind === "claude-code") && mode === "full-access" ? "auto" : mode;
   const option = selectedChatAccessOption(kind, ran, { ...normalized, cliApprovals: true });
   return applyChatAccessOptionById(kind, option?.id, normalized);
 }

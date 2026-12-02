@@ -130,6 +130,26 @@ test("a member the main session gives no permissions inherits its rights, and me
   assert.equal(granted.manageRolesParticipants, "deny");
 });
 
+test("a main session in its CLI's never-asking mode gives every member it makes its own CLI's never-asking mode, one rule for all", async () => {
+  // The User, 2026-12-02: the same rule for every CLI, Claude Code's Bypass
+  // permissions included, whatever CLI the main session runs.
+  for (const mainKind of ["codex-cli", "claude-code"] as const) {
+    for (const memberKind of ["claude-code", "codex-cli", "gemini-cli"] as const) {
+      const main = mainSession(mainKind, { agentMode: "full-access", permissions: { ...defaultChatAgentPermissions(), cliApprovals: true } });
+      const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
+      chatDependencies(service).cliRunner.detectAgents = async () => [
+        { kind: "codex-cli", label: "Codex CLI", installed: true },
+        { kind: "claude-code", label: "Claude Code", installed: true },
+        { kind: "gemini-cli", label: "Antigravity", installed: true }
+      ];
+      const result = await service.delegateTaskFromTool(mainActor(), { task: "Check it.", kind: memberKind });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      const child = participantsOf(storage.current).find((participant) => participant.id === result.participantId)!;
+      assert.equal(child.agentMode, "full-access", `a ${memberKind} member under a ${mainKind} main session`);
+    }
+  }
+});
+
 test("a member given a task is a generic member: a chat with a main session uses no roles, and one named in the call is not taken", async () => {
   const main = mainSession();
   const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
@@ -168,6 +188,35 @@ test("in a chat with a main session the member tool adds no one, for the main se
   assert.equal(accessOf("editor"), "acceptEdits");
   const editor = participantsOf(storage.current).find((participant) => participant.handle === "editor")!;
   assert.equal(editor.delegatedByParticipantId, undefined, "hers: not held to the main session's rights");
+});
+
+// A main session sent operations as JSON text and was told only that roles
+// are not used here (2026-12-01): the answer names what is wrong instead.
+test("in a chat with a main session a malformed member change is told what is wrong in it, and changes nothing", async () => {
+  const main = mainSession();
+  const { service, storage } = testService({ conversation: mainSessionChat([main, delegatedManager()]) });
+  const actor = mainActor(["participants.manage"]);
+  const said = async (request: unknown, expected: RegExp) => {
+    await assert.rejects(() => service.requestParticipantChangeFromTool(actor, request), (error: Error) => {
+      assert.match(error.message, expected);
+      assert.doesNotMatch(error.message, /Roles and saved members/, "not the roles answer");
+      assert.match(error.message, /only removes members \(a new member gets its work with app_chat_delegate_task\): send operations as an array, for example \[\{ "type": "remove_participant_from_chat", "handle": "<member>" \}\]/);
+      return true;
+    });
+  };
+  await said({ operations: JSON.stringify([{ type: "remove_participant_from_chat", handle: "manager" }]) }, /^operations is text, not an array: send the array itself, not JSON written as a string\./);
+  await said({ type: "remove_participant_from_chat", handle: "manager" }, /^operations is missing: the removal goes inside operations, not at the top level/);
+  await said({}, /^operations is missing\./);
+  await said({ operations: { type: "remove_participant_from_chat", handle: "manager" } }, /^operations is an object, not an array\./);
+  await said({ operations: [] }, /^operations is empty\./);
+  await said({ operations: [{ type: "remove_participant", handle: "manager" }] }, /^Operation 1 has type "remove_participant", not remove_participant_from_chat\./);
+  await said({ operations: [{ handle: "manager" }] }, /^Operation 1 has no type\./);
+  await said({ operations: [{ type: "remove_participant_from_chat", handle: "manager" }, { type: "add_new_participant_to_chat", participant: { handle: "web" } }] },
+    /^Operation 2 \(add_new_participant_to_chat\) adds a member, which this tool does not do here\./);
+  // Additions alone still get the answer about roles.
+  await assert.rejects(() => service.requestParticipantChangeFromTool(actor, { operations: [{ type: "add_existing_participant_to_chat", participantConfigId: "x" }] }),
+    /Roles and saved members are not used in a chat with a main session/);
+  assert.equal(participantsOf(storage.current).length, 2, "nobody added or removed");
 });
 
 test("a member added to a chat without a main session keeps the rights it was given", async () => {
@@ -536,7 +585,7 @@ test("scheduled tasks without a card: a member the main session makes creates on
   const child = () => stored().find((participant) => participant.id === delegated.participantId)!;
   chatDependencies(service).settings.getPublicSettings = ((read) => async () => ({ ...await read(), newChatDefaults: { compactWithoutAsking: true, scheduleWithoutAsking: true } }))(
     chatDependencies(service).settings.getPublicSettings.bind(chatDependencies(service).settings));
-  const creates = () => chatParts(service).scheduledTasks.createsScheduledTasksWithoutCard(storage.current, child()) as Promise<boolean>;
+  const creates = () => chatParts(service).scheduledTasks.managesScheduledTasksWithoutCard(storage.current, child()) as Promise<boolean>;
   // What it is told is decided the same way, both ways.
   const told = async () => (await chatParts(service).scheduledTasks.withSchedulingWhileOn(
     storage.current, child(), normalizeChatAgentPermissions(child().permissions))).scheduleWithoutAsking === true;
