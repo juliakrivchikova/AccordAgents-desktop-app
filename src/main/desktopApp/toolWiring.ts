@@ -63,8 +63,13 @@ export function wireAppTools(desktopApp: DesktopApp): void {
     access: () => desktopApp.serverChatLink,
     log: (event, payload) => void desktopApp.debugLogService.write(event, payload),
     // The board shows a step or a wait as soon as it is on the server.
-    onSynced: () => desktopApp.desktopTasks.changed()
+    onSynced: () => desktopApp.desktopTasks.changed(),
+    // Background tasks only (no turn) are their own state on a task.
+    backgroundTasks: (conversationId) => desktopApp.chatService.backgroundTasksForConversation(conversationId),
+    // A chat nothing changed in since the start, whose tasks had background work.
+    readChat: (conversationId) => desktopApp.storageService.getConversation(conversationId)
   });
+  desktopApp.chatService.onBackgroundTasksChanged((event) => desktopApp.taskSync.noteBackground(event));
   desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
   wireTaskToolHandler(desktopApp.appMcpService, () => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
 

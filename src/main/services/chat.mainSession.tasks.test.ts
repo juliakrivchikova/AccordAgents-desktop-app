@@ -37,7 +37,7 @@ function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined) {
       const refusal = refuse?.(request);
       if (refusal) return { ok: false, error: { code: "invalid_request", message: refusal } };
       const id = (request as { id?: string; taskId?: string }).id ?? (request as { taskId?: string }).taskId ?? "task-x";
-      const record = { id, version: 1, labels: { column: "In progress", columnKind: "open", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
+      const record = { id, version: 1, labels: { column: "In progress", columnKind: "working", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
       return { ok: true, value: record as unknown as T };
     }
   };
@@ -52,7 +52,7 @@ function summary(patch: Partial<TaskSummary>): TaskSummary {
   };
 }
 
-test("a task given to a new member is on the board, assigned to it in the first open column, and named on its request", async () => {
+test("a task given to a new member is on the board, assigned to it in the backlog until it takes it up, and named on its request", async () => {
   const main = mainSession();
   const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
   chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
@@ -67,7 +67,9 @@ test("a task given to a new member is on the board, assigned to it in the first 
   assert.equal(create.action, "create");
   assert.equal(create.id, item.taskId);
   assert.equal(create.participantId, main.id);
-  assert.equal(create.startOpen, true);
+  // The User, 2026-12-02: its assignee moves it to In progress itself.
+  assert.equal(create.startOpen, undefined);
+  assert.equal(create.column, undefined, "the backlog, where a new task lands");
   assert.deepEqual(create.assignee, { participantId: child.id, handle: child.handle });
   assert.equal(create.title, "Fix the stop path");
   assert.equal(create.notes, "Stop must end a waiting task.\nDetails…");
@@ -116,7 +118,8 @@ test("rework is the same task given again; a new task needs one of the board's t
   const update = server.asked[0] as Extract<HubTasksRequest, { action: "update" }>;
   assert.equal(update.action, "update");
   assert.equal(update.taskId, "task-0001");
-  assert.equal(update.startOpen, true);
+  assert.equal(update.startOpen, undefined, "given again where it stands: its assignee moves it to In progress as it takes the rework up");
+  assert.equal(update.column, undefined);
   assert.match(update.historyNote ?? "", /Given again to @other: Fix review findings/);
 
   // Every task has a type of its board (the User, 2026-12-02): none, or one
@@ -171,6 +174,56 @@ test("a member is told its task only when the board has it: not when the server 
   assert.equal(server.asked.length, asked, "no task was put on the board for them");
 });
 
+test("an assignee whose turn left its task In progress is told on its next turn; not of the task that turn takes up, nor of one it moved on (the User, 2026-12-02)", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const board = defaultTaskBoard("");
+  const columns = new Map<string, string>();
+  const titles = new Map<string, string>();
+  service.tasks.setAccess(() => ({
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      if (request.action === "board") return { ok: true, value: board as unknown as T };
+      if (request.action === "list") {
+        const tasks = [...columns].map(([id, columnId]) => {
+          const column = board.columns.find((entry) => entry.id === columnId)!;
+          return { id, title: titles.get(id), column: column.id, assignee: { participantId: other.id, handle: "other" }, labels: { column: column.name, columnKind: column.kind } };
+        });
+        return { ok: true, value: { board, tasks, doneTotals: {} } as unknown as T };
+      }
+      if (request.action === "create" && request.id) {
+        columns.set(request.id, "backlog");
+        titles.set(request.id, request.title ?? "");
+      }
+      const id = (request as { id?: string }).id ?? (request as { taskId?: string }).taskId ?? "task-x";
+      return { ok: true, value: { id, version: 1, labels: { column: "Backlog", columnKind: "backlog" } } as unknown as T };
+    }
+  }));
+  const give = async (title: string) => {
+    const given = await service.delegateTaskFromTool(mainActor(), { title, task: `Do ${title}.`, type: "Bug", assignee: "other" });
+    assert.equal(given.ok, true, JSON.stringify(given));
+    await waitFor(() => runs.some((run) => run.participant.id === other.id && run.prompt.includes(`Do ${title}.`)));
+    return { taskId: String(given.taskId), prompt: runs.find((run) => run.participant.id === other.id && run.prompt.includes(`Do ${title}.`))!.prompt };
+  };
+  const first = await give("Fix the stop");
+  assert.doesNotMatch(first.prompt, /still in In progress/, "nothing left before its first task");
+  // It took the task up and its turn ended with the task still In progress.
+  columns.set(first.taskId, "in-progress");
+  const second = await give("Fix the board");
+  assert.match(second.prompt, new RegExp(`Your task ${first.taskId} "Fix the stop" is still in In progress on the board, though your turn on it ended\\.`));
+  assert.doesNotMatch(second.prompt, new RegExp(`Your tasks? [^\\n]*${second.taskId}`), "not the task this turn takes up");
+  // Moved on to In review: nothing to say.
+  columns.set(first.taskId, "in-review");
+  columns.set(second.taskId, "in-review");
+  const third = await give("Fix the panel");
+  assert.doesNotMatch(third.prompt, /still in In progress/);
+  // Back In progress with its background work on it still running: work going on.
+  columns.set(first.taskId, "in-progress");
+  chatParts(service).backgroundTasks.handleBackgroundTasksChanged("conversation-1", other.id, [{ id: "b1", label: "Soak test", startedAt: "2026-12-02T09:00:00.000Z" }]);
+  const fourth = await give("Fix the list");
+  assert.doesNotMatch(fourth.prompt, /still in In progress/, "background work alone keeps it In progress");
+});
+
 test("a new task the server took but did not confirm is read before it is taken for one not made", async () => {
   const main = mainSession();
   const other = member("other-id", "other");
@@ -179,7 +232,7 @@ test("a new task the server took but did not confirm is read before it is taken 
   service.tasks.setAccess(() => ({
     async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
       if (request.action === "create") {
-        made.set(request.id ?? "", { id: request.id, version: 1, labels: { column: "In progress", columnKind: "open" } });
+        made.set(request.id ?? "", { id: request.id, version: 1, labels: { column: "In progress", columnKind: "working" } });
         return { ok: false, error: { code: "server_unavailable", message: "Your server did not confirm this change (timeout)." } };
       }
       if (request.action === "board") return { ok: true, value: defaultTaskBoard("") as unknown as T };
@@ -211,7 +264,7 @@ test("someone else closing a task wakes the main session once; its own move, or 
   // Read before the move: nothing; the main session's own move: nothing; an open column: nothing.
   await service.tasks.tasksChanged({ tasks: [summary({ columnSeq: 5 })], deleted: [], boards: [], head: 12 }, 11);
   await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0002", columnSeq: 13, movedBy: "@main" })], deleted: [], boards: [], head: 13 }, 12);
-  await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0003", columnSeq: 14, labels: { column: "In review", columnKind: "open" } })], deleted: [], boards: [], head: 14 }, 13);
+  await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0003", columnSeq: 14, labels: { column: "In review", columnKind: "other" } })], deleted: [], boards: [], head: 14 }, 13);
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(wakes().length, 1);
   assert.equal(storage.current.messages.filter((message) => message.metadata?.taskWake).length, 1);
@@ -264,6 +317,28 @@ test("finished work nobody moved: a task answered while still In progress has it
   assert.match(stuck, /answered \(message [^)]+\); its task \S+ is still in In progress on the board: move it to where the work stands \(In review, Done or Blocked\) with app_tasks_update/);
   const moved = await resumeOf("Reviewed");
   assert.doesNotMatch(moved, /still in In progress/, "a task its member moved on is not asked about");
+  // Its member's background work on it still runs (here of a runtime that
+  // does not say which turn started it): work going on, nobody is asked.
+  chatParts(service).backgroundTasks.handleBackgroundTasksChanged("conversation-1", other.id, [{ id: "b1", label: "Soak test", startedAt: "2026-12-02T09:00:00.000Z" }]);
+  const soaking = await resumeOf("Soaking");
+  assert.doesNotMatch(soaking, /still in In progress/, "background work alone keeps it In progress (the User, 2026-12-02)");
+  assert.match(soaking, /answered \(message [^)]+\); its background work on task \S+ still runs: the work is not over, leave the task where it stands/);
+});
+
+test("background work a member's turn on a request started counts as work on its task; another turn's does not", () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const item = { targetParticipantId: other.id, replyMessageId: "reply-1", earlierReplyMessageIds: ["reply-0"] };
+  assert.equal(service.tasks.backgroundWorkOn("conversation-1", item), false, "none runs");
+  const started = (messageId: string) => chatParts(service).backgroundTasks.handleBackgroundTasksChanged("conversation-1", other.id,
+    [{ id: "b1", label: "Soak test", startedAt: "2026-12-02T09:00:00.000Z", origin: { runId: "run-1", messageId } }]);
+  started("reply-9");
+  assert.equal(service.tasks.backgroundWorkOn("conversation-1", item), false, "another turn's");
+  started("reply-0");
+  assert.equal(service.tasks.backgroundWorkOn("conversation-1", item), true, "the turn before its compaction");
+  started("reply-1");
+  assert.equal(service.tasks.backgroundWorkOn("conversation-1", { ...item, targetParticipantId: main.id }), false, "another member's");
 });
 
 test("a resume is due until it went out: an answered task whose resume went out wakes the main session", () => {

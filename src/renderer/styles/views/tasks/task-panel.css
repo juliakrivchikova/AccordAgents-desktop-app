@@ -133,8 +133,14 @@
   color: var(--ui-warning);
 }
 
-.chat-task-status.is-stale {
+/* Its background work stopped without finishing: amber, for her attention. */
+.chat-task-status.is-stopped {
   color: var(--app-warning);
+}
+
+/* Only the agent's background tasks run (no turn): neutral, not Running. */
+.chat-task-status.is-background {
+  color: var(--ui-text-2);
 }
 
 .chat-task-row.is-closed {
@@ -225,10 +231,9 @@
 
 /* One task */
 
-.chat-task-panel-crumb.chat-task-panel-crumb {
+.chat-task-panel-crumb {
   color: var(--ui-text-3);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12px;
 }
 
 .task-view {
@@ -312,12 +317,47 @@
   text-transform: uppercase;
 }
 
-.task-assignee-state {
-  color: var(--ui-text-3);
+/* Its background work stopped without finishing: amber, what it was. */
+.task-stoppedbox {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--app-warning) 35%, transparent);
+  border-radius: var(--ui-radius-12);
+  background: color-mix(in srgb, var(--app-warning) 7%, transparent);
 }
 
-.task-assignee-state.is-stale {
+.task-stoppedbox-title {
+  margin: 0;
   color: var(--app-warning);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.task-stoppedbox-list {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--ui-text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* "· 2h" keeps its letters small (mockup v5, 02). */
+.task-waitbox-age {
+  text-transform: none;
+}
+
+/* Every card here is the assignee's: no name, CLI and time over it. */
+.task-card .chat-app-tool-approval-card > .chat-app-tool-approval-avatar,
+.task-card .chat-app-tool-approval-card > .chat-provider-icon,
+.task-card .chat-app-tool-approval-meta {
+  display: none;
+}
+
+.task-assignee-state {
+  color: var(--ui-text-3);
 }
 
 .task-description {

@@ -3,7 +3,7 @@ import {
   TASK_BOARD_COLUMNS_MAX, TASK_BOARD_FIELDS_MAX, TASK_BOARD_NAME_MAX_CHARS, TASK_BOARD_PRIORITIES_MAX, TASK_BOARD_TYPES_MAX,
   TASK_BOARD_VALUES_MAX, TASK_COLUMN_KINDS, TASK_FIELD_KINDS, TASK_FIELD_TEXT_MAX_CHARS, TASK_HISTORY_MAX, TASK_LINKS_MAX,
   TASK_LINK_LABEL_MAX_CHARS, TASK_LINK_URL_MAX_CHARS, TASK_LIVE_STEP_MAX_CHARS, TASK_PLAN_MAX_STEPS, TASK_PLAN_STEP_MAX_CHARS,
-  boardEntry, firstOpenColumn, taskProgress,
+  TASK_SINGLE_COLUMN_KINDS, boardEntry, lostColumnKind, migratedColumnKinds, migratedColumns, taskProgress,
   type TaskBoard, type TaskBoardChange, type TaskColumn, type TaskField, type TaskFieldValue, type TaskHistoryEntry, type TaskLabels,
   type TaskLink, type TaskLive, type TaskLiveState, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
 } from "../shared/tasks";
@@ -100,6 +100,16 @@ export const TASK_SCHEMA_SQL = `
   create table if not exists hub_task_move_tells (task_id text primary key, version integer not null, request text not null, told integer not null);
 `;
 
+/** Columns added to hub_tasks after it was first made (HubTasks.init adds
+ *  each a server's table lacks). */
+export const TASK_ADDED_COLUMNS: ReadonlyArray<{ column: string; definition: string }> = [
+  // Why the app put the task in its column (taskTurnEnds); cleared by the
+  // next move, or when its assignee works on it again.
+  { column: "column_note", definition: "text" },
+  // When the app wrote it.
+  { column: "column_note_at", definition: "text" }
+];
+
 /** Takes the next place in the order of changes; sent in the same batch as
  *  the change that uses TASK_SEQ_SQL (changes are made one at a time). */
 export const TASK_BUMP_SQL = "update hub_task_counter set value = value + 1 where key = 'change_seq';";
@@ -115,6 +125,7 @@ export interface TaskRow {
   columnAt: string;
   columnSeq: number;
   movedBy: string;
+  columnNote?: string | null;
   fieldsJson: string;
   conversationId: string | null;
   chatTitle?: string | null;
@@ -138,7 +149,7 @@ export interface TaskRow {
 
 /** A task's columns without its notes and history (lists). */
 export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priority, t.column_id as columnId, t.column_at as columnAt,
-  t.column_seq as columnSeq, t.moved_by as movedBy, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
+  t.column_seq as columnSeq, t.moved_by as movedBy, t.column_note as columnNote, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
   t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.version,
   t.created_at as createdAt, t.updated_at as updatedAt, t.created_by as createdBy, t.updated_by as updatedBy, t.change_seq as changeSeq,
   (select count(*) from hub_task_comments k where k.task_id = t.id) as commentCount`;
@@ -191,7 +202,7 @@ export function labelsOf(row: Pick<TaskRow, "columnId" | "type" | "priority" | "
   const fields: Record<string, TaskFieldValue> = {};
   for (const field of board.fields) if (values[field.id] !== undefined) fields[field.name] = values[field.id];
   return {
-    ...(column ? { column: column.name, columnKind: column.kind, ...(column.id === firstOpenColumn(board).id ? { work: true } : {}) } : {}),
+    ...(column ? { column: column.name, columnKind: column.kind, ...(column.kind === "working" ? { work: true } : {}) } : {}),
     ...(type ? { type: type.name } : {}),
     ...(priority ? { priority: priority.name, priorityRed: priority.red } : {}),
     ...(Object.keys(fields).length ? { fields } : {})
@@ -226,6 +237,7 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
     columnAt: row.columnAt,
     columnSeq: Number(row.columnSeq),
     movedBy: row.movedBy,
+    ...(row.columnNote ? { columnNote: row.columnNote } : {}),
     labels: labelsOf(row, board),
     ...(Number(row.commentCount) > 0 ? { commentCount: Number(row.commentCount) } : {})
   };
@@ -290,14 +302,30 @@ export function checkedPlan(value: unknown): TaskPlanStep[] | undefined {
   return steps;
 }
 
-const LIVE_STATES: readonly TaskLiveState[] = ["running", "waiting", "idle", "removed", "archived"];
+const LIVE_STATES: readonly TaskLiveState[] = ["running", "waiting", "background", "background-stopped", "idle", "removed", "archived"];
+/** Background tasks' labels kept, at most, and how long each. */
+const LIVE_BACKGROUND_LABELS_MAX = 10;
+const LIVE_BACKGROUND_LABEL_MAX_CHARS = 200;
+/** Members a task's assignee waits for, at most. */
+const LIVE_WAITS_FOR_MAX = 10;
+const HANDLE = /^[A-Za-z0-9_-]{1,32}$/;
 
 export function checkedLive(value: unknown): TaskLive | undefined {
   const live = value as Partial<TaskLive> | null;
   if (!live || typeof live !== "object" || !LIVE_STATES.includes(live.state as TaskLiveState)) return undefined;
   const since = typeof live.since === "string" && !Number.isNaN(Date.parse(live.since)) ? new Date(live.since).toISOString() : new Date(0).toISOString();
   const step = typeof live.step === "string" && live.step.trim() ? oneLine(live.step, TASK_LIVE_STEP_MAX_CHARS) : undefined;
-  return { state: live.state as TaskLiveState, ...(step ? { step } : {}), since };
+  const background = typeof live.backgroundTasks === "number" && Number.isSafeInteger(live.backgroundTasks) && live.backgroundTasks > 0
+    ? Math.min(live.backgroundTasks, 999) : undefined;
+  const labels = Array.isArray(live.backgroundLabels)
+    ? live.backgroundLabels.filter((label): label is string => typeof label === "string" && Boolean(label.trim()))
+      .slice(0, LIVE_BACKGROUND_LABELS_MAX).map((label) => oneLine(label, LIVE_BACKGROUND_LABEL_MAX_CHARS)) : [];
+  const waitsFor = Array.isArray(live.waitsFor)
+    ? [...new Set(live.waitsFor.filter((handle): handle is string => typeof handle === "string" && HANDLE.test(handle)))].slice(0, LIVE_WAITS_FOR_MAX) : [];
+  return {
+    state: live.state as TaskLiveState, ...(step ? { step } : {}), ...(background ? { backgroundTasks: background } : {}),
+    ...(labels.length ? { backgroundLabels: labels } : {}), ...(waitsFor.length ? { waitsFor } : {}), since
+  };
 }
 
 /** Field values set by field id or name; null clears one. */
@@ -381,10 +409,24 @@ export function changedBoard(board: TaskBoard, change: TaskBoardChange): Checked
   if (change.columns !== undefined) {
     const named = checkedNames<Partial<TaskColumn> & { name: string }>("Columns", change.columns, TASK_BOARD_COLUMNS_MAX);
     if (isError(named)) return named;
-    for (const column of named) {
-      if (!TASK_COLUMN_KINDS.includes(column.kind as never)) return { error: `Column "${column.name}" has a kind: backlog, open, blocked or done.` };
+    if (!named.length) return { error: "A board keeps at least one column." };
+    // A kind of before kinds were the contract ("open") is taken as it is
+    // read from a stored board (migratedColumnKinds).
+    const kinds = migratedColumnKinds(named);
+    const taken = new Set<TaskColumn["kind"]>();
+    for (const [index, column] of named.entries()) {
+      const kind = kinds[index];
+      if (!kind) return { error: `Column "${column.name}" has a kind: ${TASK_COLUMN_KINDS.join(", ")}.` };
+      if (TASK_SINGLE_COLUMN_KINDS.includes(kind) && taken.has(kind)) {
+        return { error: `A board has one ${kind} column at most; "${column.name}" is a second one. Give it another kind (other for a column of the project's own meaning).` };
+      }
+      taken.add(kind);
+      column.kind = kind;
     }
-    if (!named.some((column) => column.kind === "open")) return { error: "A board keeps at least one open column: delegated work lands there." };
+    // Its last Backlog, Working or Done column stays (a board stored without
+    // one is taken as it is).
+    const lost = lostColumnKind(board.columns.map((column) => column.kind), taken);
+    if (lost) return { error: lost };
     columns = withIds(named, board.columns).map((column) => ({ id: column.id, name: column.name, kind: column.kind as TaskColumn["kind"] }));
   }
   let types: TaskType[] = board.types;
@@ -459,7 +501,8 @@ export function parseBoard(project: string, json: string, version: number, updat
   const value = parsed<Partial<TaskBoard>>(json, {});
   return {
     project,
-    columns: Array.isArray(value.columns) && value.columns.length ? value.columns : fallback.columns,
+    // Columns stored before kinds were the contract read with their kinds now.
+    columns: Array.isArray(value.columns) && migratedColumns(value.columns).length ? migratedColumns(value.columns) : fallback.columns,
     types: Array.isArray(value.types) ? value.types : fallback.types,
     priorities: Array.isArray(value.priorities) ? value.priorities : fallback.priorities,
     fields: Array.isArray(value.fields) ? value.fields : fallback.fields,

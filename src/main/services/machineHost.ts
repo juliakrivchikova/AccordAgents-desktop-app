@@ -765,7 +765,8 @@ export class MachineHostService {
       conversationId: event.conversationId,
       participantId: event.participantId,
       ...backgroundTasksToWire(event.tasks),
-      ...(event.environmentPending ? { environmentPending: true } : {})
+      ...(event.environmentPending ? { environmentPending: true } : {}),
+      ...(event.lost ? { lost: true } : {})
     }, to).catch((error) => {
       void this.debugLogs.write("machine-host.background.not-sent", { participantId: event.participantId, message: errorMessage(error) });
     });

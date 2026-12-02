@@ -411,6 +411,11 @@
   flex: 1;
 }
 
+/* Every column's kind the same width: the names line up. */
+.tasks-settings-row .tasks-settings-kind {
+  flex: 0 0 112px;
+}
+
 /* Removing a type tasks have: where they move to, in place of its row. */
 .tasks-settings-remove {
   flex-wrap: wrap;

@@ -26,6 +26,8 @@ export type ChatMessageReactions = Record<string, ChatReactor[]>;
 export interface ChatBackgroundTask {
   label: string;
   startedAt?: string;
+  /** The member's reply whose turn started it (its task is that reply's). */
+  messageId?: string;
 }
 
 /** A chat member's live background work; an empty list means none is
@@ -38,6 +40,10 @@ export interface ChatBackgroundTasksEvent {
    *  started with: Settings → Environment changed, and it restarts with the
    *  new ones (resuming the same conversation) once these tasks finish. */
   environmentPending?: boolean;
+  /** An empty list because the member's CLI process went away with them
+   *  still running (a quit, a crash, a kill, a restart): stopped, not
+   *  finished. Not set when the CLI said they ended. */
+  lost?: boolean;
 }
 
 /** What a member wrote during its turn with app_chat_send_message, kept in

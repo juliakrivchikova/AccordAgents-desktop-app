@@ -121,9 +121,12 @@ function oneLineText(value: string): string {
   return value.replace(/\s+/g, " ").trim().slice(0, 200);
 }
 
-/** The app's note with a request that is a task on the board. */
+/** The app's note with a request that is a task on the board: its assignee
+ *  keeps the task's column true itself (the User, 2026-12-02: "the member
+ *  is responsible for statuses: it takes the task and moves it to In
+ *  progress itself"). */
 export function delegatedTaskNote(taskId: string): string {
-  return `This request is task ${taskId} on the project's board, and you are its assignee. Keep it current with app_tasks_update (taskId ${taskId}): its notes as your work goes, and its column when that changes: when you finish, move it to the column where it now stands (a done column when nothing is left; app_tasks_list shows the board's columns), and to a blocked column when you cannot go on.`;
+  return `This request is task ${taskId} on the project's board, and you are its assignee: you keep its column true yourself, with app_tasks_update (taskId ${taskId}); the board is read by its columns. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move it by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to a blocked column when you wait for another member or the main session; to the paused column (On hold) when you switch to another of your tasks; to a done column when nothing is left. The working column means you are working on it right now. Keep its notes current as your work goes.`;
 }
 
 /** Said with requests from other members that waited for the member while

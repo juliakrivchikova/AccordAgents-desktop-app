@@ -57,7 +57,7 @@ export class BackgroundTasks {
 
   /** A machine reported the live background tasks of a member it hosts. */
   applyMachineBackgroundTasks(machineId: string, event: ChatBackgroundTasksEvent): void {
-    this.setMemberBackgroundTasks(event.conversationId, event.participantId, event.tasks, `machine:${machineId}`, event.environmentPending === true);
+    this.setMemberBackgroundTasks(event.conversationId, event.participantId, event.tasks, `machine:${machineId}`, event.environmentPending === true, event.lost === true);
   }
 
   /** A machine's complete list (sent with its hello or on request): replaces
@@ -68,7 +68,9 @@ export class BackgroundTasks {
     for (const [conversationId, members] of Array.from(this.memberBackgroundTasks)) {
       for (const [participantId, entry] of Array.from(members)) {
         if (entry.source === `machine:${machineId}` && !kept.has(`${conversationId}\u0000${participantId}`)) {
-          this.setMemberBackgroundTasks(conversationId, participantId, [], entry.source);
+          // Gone without a word of their end: most often with a restarted
+          // machine runtime (its processes died with it).
+          this.setMemberBackgroundTasks(conversationId, participantId, [], entry.source, false, true);
         }
       }
     }
@@ -77,11 +79,13 @@ export class BackgroundTasks {
     }
   }
 
-  handleBackgroundTasksChanged(conversationId: string, participantId: string, tasks: CliAgentBackgroundTask[], environmentPending = false): void {
-    this.setMemberBackgroundTasks(conversationId, participantId, tasks.map((task) => ({ label: task.label, startedAt: task.startedAt })), "local", environmentPending);
+  handleBackgroundTasksChanged(conversationId: string, participantId: string, tasks: CliAgentBackgroundTask[], environmentPending = false, lost = false): void {
+    this.setMemberBackgroundTasks(conversationId, participantId, tasks.map((task) => ({
+      label: task.label, startedAt: task.startedAt, ...(task.origin?.messageId ? { messageId: task.origin.messageId } : {})
+    })), "local", environmentPending, lost);
   }
 
-  private setMemberBackgroundTasks(conversationId: string, participantId: string, tasks: ChatBackgroundTask[], source: string, environmentPending = false): void {
+  private setMemberBackgroundTasks(conversationId: string, participantId: string, tasks: ChatBackgroundTask[], source: string, environmentPending = false, lost = false): void {
     const pending = environmentPending && tasks.length > 0;
     const members = this.memberBackgroundTasks.get(conversationId) ?? new Map<string, MemberBackgroundTasks>();
     const current = members.get(participantId);
@@ -101,7 +105,7 @@ export class BackgroundTasks {
     } else {
       this.memberBackgroundTasks.delete(conversationId);
     }
-    const event = backgroundEvent(conversationId, participantId, tasks, pending);
+    const event = { ...backgroundEvent(conversationId, participantId, tasks, pending), ...(lost && tasks.length === 0 ? { lost: true } : {}) };
     for (const listener of this.backgroundTaskListeners) {
       try {
         listener(event);
@@ -127,5 +131,5 @@ function backgroundEvent(conversationId: string, participantId: string, tasks: r
 
 function sameTasks(left: readonly ChatBackgroundTask[], right: readonly ChatBackgroundTask[]): boolean {
   return left.length === right.length
-    && left.every((task, index) => task.label === right[index]!.label && task.startedAt === right[index]!.startedAt);
+    && left.every((task, index) => task.label === right[index]!.label && task.startedAt === right[index]!.startedAt && task.messageId === right[index]!.messageId);
 }

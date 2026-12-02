@@ -58,9 +58,81 @@ export const TASK_WAKES_PER_HOUR = 20;
 /** Changes given in one page of the "changed since" read. */
 export const TASK_CHANGES_PAGE = 200;
 
-/** What a column means for the app; its name and place are the User's. */
-export type TaskColumnKind = "backlog" | "open" | "blocked" | "done";
-export const TASK_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "open", "blocked", "done"];
+/** What a column means for the app and its agents; its name and place are
+ *  the User's (the User, 2026-12-02: the kind is the contract, so agents
+ *  move by meaning on any board): new tasks wait in the Backlog; Working is
+ *  where an assignee works on its task right now (In progress), Paused where
+ *  it put it aside (On hold); Blocked where it waits for someone; Done;
+ *  Other for any column the project gives its own meaning (In review,
+ *  Waiting to deploy, "Auto review"). A board has one Backlog, one Working
+ *  and at least one Done column, and at most one Paused column. */
+export type TaskColumnKind = "backlog" | "working" | "paused" | "blocked" | "done" | "other";
+export const TASK_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "working", "paused", "blocked", "done", "other"];
+/** Kinds a board has at most one column of. */
+export const TASK_SINGLE_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "working", "paused"];
+/** Kinds a board always keeps a column of (@main, 2026-12-02): without its
+ *  Done column, removing it would put its tasks back among the open ones. */
+export const TASK_REQUIRED_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "working", "done"];
+/** Each kind's name, as Board settings shows it. */
+export const TASK_COLUMN_KIND_NAMES: Record<TaskColumnKind, string> = {
+  backlog: "Backlog", working: "Working", paused: "Paused", blocked: "Blocked", done: "Done", other: "Other"
+};
+const REQUIRED_KIND_PLACE: Partial<Record<TaskColumnKind, string>> = {
+  backlog: "new tasks wait there", working: "tasks being worked on are there", done: "finished tasks are there"
+};
+
+/** The same words in Board settings and to agents. */
+function keptKindText(kind: TaskColumnKind): string {
+  return `A board keeps a ${TASK_COLUMN_KIND_NAMES[kind]} column (${REQUIRED_KIND_PLACE[kind]}): keep one, or give another column that kind.`;
+}
+
+/** Why a change of a board's columns is refused: it takes away the last
+ *  column of a kind the board keeps and had (its only Done column, say). A
+ *  board stored without one before this rule is taken as it is. */
+export function lostColumnKind(before: Iterable<unknown>, after: Iterable<unknown>): string | undefined {
+  const had = new Set(before);
+  const has = new Set(after);
+  const lost = TASK_REQUIRED_COLUMN_KINDS.find((kind) => had.has(kind) && !has.has(kind));
+  return lost ? keptKindText(lost) : undefined;
+}
+
+type StoredColumn = { id?: unknown; name?: unknown; kind?: unknown } | null | undefined;
+
+/** Columns' kinds as stored before kinds were the contract ("open" for every
+ *  column where work went on): the default In progress (by id, else by name)
+ *  is Working, else the first open column (the work column then); On hold
+ *  (by id, else by name) Paused; every other open one Other. A board that
+ *  has a Working or Paused column already takes no second one. Undefined for
+ *  a column with no kind it can have. */
+export function migratedColumnKinds(columns: ReadonlyArray<StoredColumn>): Array<TaskColumnKind | undefined> {
+  const stored = columns.map((column) => column?.kind);
+  const open = columns.map((column, index) => ({ column, index })).filter(({ index }) => stored[index] === "open");
+  const name = (column: StoredColumn) => typeof column?.name === "string" ? column.name.trim().toLowerCase() : "";
+  const pick = (among: typeof open, id: string, label: string) =>
+    among.find(({ column }) => column?.id === id) ?? among.find(({ column }) => name(column) === label);
+  const working = stored.includes("working") ? undefined : (pick(open, "in-progress", "in progress") ?? open[0])?.index;
+  const held = open.filter(({ index }) => index !== working);
+  const paused = stored.includes("paused") ? undefined : pick(held, TASK_ON_HOLD_COLUMN_ID, "on hold")?.index;
+  return stored.map((kind, index) => {
+    if (TASK_COLUMN_KINDS.includes(kind as TaskColumnKind)) return kind as TaskColumnKind;
+    if (kind !== "open") return undefined;
+    return index === working ? "working" : index === paused ? "paused" : "other";
+  });
+}
+
+/** A board's columns with their kinds as they are now (migratedColumnKinds);
+ *  a column with no kind it can have is left out. */
+export function migratedColumns(columns: ReadonlyArray<StoredColumn>): TaskColumn[] {
+  const named = columns.filter((column): column is { id: string; name: string; kind?: unknown } =>
+    Boolean(column) && typeof column!.id === "string" && typeof column!.name === "string");
+  const kinds = migratedColumnKinds(named);
+  const out: TaskColumn[] = [];
+  named.forEach((column, index) => {
+    const kind = kinds[index];
+    if (kind) out.push({ id: column.id, name: column.name, kind });
+  });
+  return out;
+}
 
 export interface TaskColumn {
   id: string;
@@ -122,13 +194,26 @@ export interface TaskPlanStep {
   status: TaskPlanStepStatus;
 }
 
-/** How the assignee is doing, as the app sees it in the chat. */
-export type TaskLiveState = "running" | "waiting" | "idle" | "removed" | "archived";
+/** How the assignee is doing, as the app sees it in the chat: its turn
+ *  runs, it waits for the User's answer, only its CLI's background tasks run
+ *  (no turn), its background work on the task stopped without finishing (its
+ *  process went away: a quit, a crash, a kill), nothing runs, it left the
+ *  chat, the chat was archived. */
+export type TaskLiveState = "running" | "waiting" | "background" | "background-stopped" | "idle" | "removed" | "archived";
 
 export interface TaskLive {
   state: TaskLiveState;
   /** The live step line (what the CLI does now), while running. */
   step?: string;
+  /** Its CLI's background tasks running now, while running or in the
+   *  background (Claude Code's "2 background tasks"). */
+  backgroundTasks?: number;
+  /** What they are, as the CLI describes them: while they run, and once
+   *  they stopped (background-stopped). */
+  backgroundLabels?: string[];
+  /** Members (handles, no @) its turn on the task ended waiting for: it asked
+   *  them and goes on when they answer ("Waits for @nora"). */
+  waitsFor?: string[];
   /** When the assignee entered this state. */
   since: string;
 }
@@ -175,6 +260,10 @@ export interface TaskSummary {
   columnAt: string;
   columnSeq: number;
   movedBy: string;
+  /** Why the app moved it to its column, while it stays there (its
+   *  assignee could not: "Stopped by you", "Usage limit", "CLI error",
+   *  "Interrupted"). */
+  columnNote?: string;
   /** Names of the ids above, as the board has them now. */
   labels: TaskLabels;
   /** Comments under it (only the count: lists never carry their text). */
@@ -184,8 +273,9 @@ export interface TaskSummary {
 export interface TaskLabels {
   column?: string;
   columnKind?: TaskColumnKind;
-  /** Its column is the board's work column (the first open one, where
-   *  delegated work lands): nobody at it there is "Not running". */
+  /** Its column is the board's work column (the first open one, In
+   *  progress): its assignee is at it there, or the app moves it out when
+   *  its turn on it is stopped or fails (taskTurnEnds). */
   work?: boolean;
   type?: string;
   priority?: string;
@@ -506,11 +596,11 @@ export function defaultTaskBoard(project: string): TaskBoard {
     project,
     columns: [
       { id: "backlog", name: "Backlog", kind: "backlog" },
-      { id: "in-progress", name: "In progress", kind: "open" },
-      { id: "in-review", name: "In review", kind: "open" },
+      { id: "in-progress", name: "In progress", kind: "working" },
+      { id: "in-review", name: "In review", kind: "other" },
       { id: "blocked", name: "Blocked", kind: "blocked" },
-      { id: "on-hold", name: "On hold", kind: "open" },
-      { id: "waiting-to-deploy", name: "Waiting to deploy", kind: "open" },
+      { id: "on-hold", name: "On hold", kind: "paused" },
+      { id: "waiting-to-deploy", name: "Waiting to deploy", kind: "other" },
       { id: "done", name: "Done", kind: "done" }
     ],
     types: [
@@ -554,9 +644,23 @@ export function backlogColumn(board: TaskBoard): TaskColumn {
   return board.columns.find((column) => column.kind === "backlog") ?? board.columns[0];
 }
 
-/** The column delegated work lands in: the first open one. */
-export function firstOpenColumn(board: TaskBoard): TaskColumn {
-  return board.columns.find((column) => column.kind === "open") ?? board.columns[0];
+/** The board's Working column (In progress), where an assignee puts a task
+ *  it works on right now (the User's Start puts it there); a board may have
+ *  none. */
+export function workColumn(board: Pick<TaskBoard, "columns">): TaskColumn | undefined {
+  return board.columns.find((column) => column.kind === "working");
+}
+
+/** The default board's On hold column (its id stays when it is renamed). */
+export const TASK_ON_HOLD_COLUMN_ID = "on-hold";
+
+/** Where the app puts a task out of the Working column when its assignee
+ *  cannot move it (the User, 2026-12-02), by kind: Paused after a Stop, the
+ *  first Blocked column after a failure, the Backlog when nobody can work on
+ *  it; none when the board has no column of that kind (the task stays, its
+ *  card says why). */
+export function appMoveColumn(board: Pick<TaskBoard, "columns">, to: "paused" | "blocked" | "backlog"): TaskColumn | undefined {
+  return board.columns.find((entry) => entry.kind === to);
 }
 
 /** An entry of a board found by id or by name (any case). */

@@ -67,6 +67,9 @@ interface ChatPromptBuildOptions {
   /** Requests from other members that waited for the member and go out with
    *  the trigger, in the order they were made. */
   combinedTriggers?: readonly ChatMessage[];
+  /** Its tasks still In progress though its turns on them ended
+   *  (ChatTasks.leftInWork). */
+  taskReminderNote?: string;
 }
 
 /** Goes with a resume that brings the replies of the members it asked. */
@@ -165,7 +168,7 @@ export class TurnPrompt {
       appNotesBlock(nonce, [identityNote, staticEnvelope, accessNote, moveNote]),
       memoryBlock,
       promptContextBlock,
-      appNotesBlock(nonce, [closedChoicesNote, autoTitleBlock, combinedNote]),
+      appNotesBlock(nonce, [closedChoicesNote, options.taskReminderNote ?? "", autoTitleBlock, combinedNote]),
       triggerBlock,
       appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote])
     ].filter(Boolean);

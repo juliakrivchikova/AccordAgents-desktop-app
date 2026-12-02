@@ -47,6 +47,10 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
     setError(refused);
     return refused;
   };
+  const assignee = (
+    <TaskAssignee task={task} assignees={props.assignees} update={update} onOpenSession={props.onOpenSession}
+      state={assigneeState(status.tone, props.live?.state)} />
+  );
   return (
     <div className="task-view" data-testid="task-view" data-task-id={task.id}>
       {editing
@@ -63,12 +67,23 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
       {/* Her answer it waits for, in a yellow box with how long (mockup v5, 02). */}
       {props.cards && (
         <section className="task-waitbox" data-testid="task-waiting">
-          <p className="task-waitbox-title">Waits for your answer{status.tone === "wait" && status.detail ? ` · ${status.detail}` : ""}</p>
+          <p className="task-waitbox-title">
+            Waits for your answer
+            {status.tone === "wait" && status.detail && <span className="task-waitbox-age"> · {status.detail}</span>}
+          </p>
           {props.cards}
         </section>
       )}
-      <TaskAssignee task={task} assignees={props.assignees} update={update} onOpenSession={props.onOpenSession}
-        state={assigneeState(status.tone, props.live?.state)} />
+      {/* Its background work stopped without finishing: what it was, as its CLI described it. */}
+      {status.tone === "stopped" && (
+        <section className="task-stoppedbox" data-testid="task-background-stopped">
+          <p className="task-stoppedbox-title">Background stopped{status.detail && <span className="task-waitbox-age"> · {status.detail}</span>}</p>
+          {props.live?.backgroundLabels?.length ? (
+            <ul className="task-stoppedbox-list">{props.live.backgroundLabels.map((label, index) => <li key={index}>{label}</li>)}</ul>
+          ) : <p className="task-muted">Its background tasks ended with its process before they finished.</p>}
+        </section>
+      )}
+      {!notStarted && assignee}
       <TaskSubscribers task={task} onChanged={props.reload} />
       {task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
       {/* A task not started yet: its notes say what it is, under no heading (mockup v5, 06). */}
@@ -81,6 +96,8 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
           </section>
         ))}
       {props.start}
+      {/* Nobody on it yet: who will be, under its Start (mockup v5, 06). */}
+      {notStarted && assignee}
       <TaskLinks
         links={task.links}
         onAdd={(link) => props.update({ addLinks: [link] })}
@@ -93,12 +110,12 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
 };
 
 /** How the assignee is doing, in a word or two after its handle: at work,
- *  not running in the work column, or out of the chat (in a grey note, as
- *  its card on the board says). */
+ *  only its background tasks running, or out of the chat (in a grey note,
+ *  as its card on the board says). */
 function assigneeState(tone: string, live: string | undefined): string | undefined {
   if (live === "removed") return "removed from the chat";
   if (live === "archived") return "chat archived";
-  return tone === "run" ? "working" : tone === "stale" ? "not running" : undefined;
+  return tone === "run" ? "working" : tone === "background" ? "background tasks" : tone === "stopped" ? "background stopped" : undefined;
 }
 
 /** The assignee: a picker of the chat's members when the chat is open,
@@ -138,7 +155,7 @@ const TaskAssignee = (props: {
           }}
         />
       ) : current ? <span>{current.handle}</span> : <span className="task-muted">not assigned yet</span>}
-      {current && props.state && <span className={`task-assignee-state${props.state === "not running" ? " is-stale" : ""}`}>· {props.state}</span>}
+      {current && props.state && <span className="task-assignee-state">· {props.state}</span>}
       <span className="grow" />
       {current && props.onOpenSession && (
         <button type="button" className="message-link" onClick={props.onOpenSession} data-testid="task-open-session">Open session</button>

@@ -1,18 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
-import type { HubChatPage } from "../../shared/hubOps";
 import {
   TASK_SUBSCRIBERS_MAX, type TaskBoard, type TaskChangesValue, type TaskHeadValue, type TaskListValue, type TaskProjectsValue, type TaskRecord,
-  type TaskResult, type TasksUpdatedEvent
+  type TasksUpdatedEvent
 } from "../../shared/tasks";
-import type { ChatParticipant, Conversation } from "../../shared/types";
-import { HubOps } from "../../hub/hubOps";
-import { HubServer } from "../../hub/hubServer";
+import type { ChatParticipant } from "../../shared/types";
 import { HubTasks } from "../../hub/hubTasks";
 import {
   APP_TASKS_BOARD_TOOL, APP_TASKS_COMMENT_TOOL, APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_SUBSCRIBE_TOOL,
@@ -20,15 +15,9 @@ import {
 } from "./appMcp";
 import { hubTurnRunId } from "../../shared/hubOps";
 import { storedMessage } from "../../hub/hubOps/chatRecords";
-import { ChatService } from "./chat";
-import { chatParts } from "./chat/test/chatParts";
-import { ChatSearchService } from "./chatSearch";
 import { DesktopTasks } from "./desktopTasks";
-import { DeviceIdentityService } from "./deviceIdentity";
-import { signHubRequest } from "./hubAuth";
-import { ServerChatLink } from "./serverChatLink";
 import { StorageService } from "./storage";
-import { callTaskTool } from "./taskTools";
+import { CHAT_A, CHAT_B, CHAT_C, CHAT_D, PROJECT, chat, drew, main, notices, ok, refused, save, setup, taylor, trace, until } from "./test/tasksServer";
 
 /**
  * Tasks on the User's server: a real server, the computer and a cloud
@@ -37,137 +26,7 @@ import { callTaskTool } from "./taskTools";
  * through the computer's link, as her windows send them.
  */
 
-const permissions = normalizeChatAgentPermissions(defaultChatAgentPermissions());
-const main: ChatParticipant = { id: "00000000-0000-4000-8000-000000000001", handle: "main", roleConfigId: "generic-participant", kind: "claude-code", permissions };
-const taylor: ChatParticipant = { id: "11111111-1111-4111-8111-111111111111", handle: "taylor", roleConfigId: "software-engineer", kind: "claude-code", permissions };
-const drew: ChatParticipant = { id: "22222222-2222-4222-8222-222222222222", handle: "drew", roleConfigId: "software-engineer", kind: "codex-cli", homeMachineId: "box", permissions };
 
-const CHAT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const CHAT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const CHAT_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-const CHAT_D = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-const PROJECT = "/work/accord";
-
-function trace(device: string, event: string, payload: Record<string, unknown>): void {
-  if (process.env.ACCORD_TEST_TRACE) process.stderr.write(`${device} ${event} ${JSON.stringify(payload).slice(0, 300)}\n`);
-}
-
-function chatService(storage: StorageService, device: string): ChatService {
-  const settings = {
-    async getPublicSettings() {
-      return { chatRoleConfigs: [], chatParticipantConfigs: [], providers: [{ kind: "claude-code", enabled: true }, { kind: "codex-cli", enabled: true }] };
-    }
-  };
-  const cliRunner = { async detectAgents() { return []; }, async contextUsageForSession() { return undefined; }, async closeConversationSessions() { return undefined; } };
-  const chat = new ChatService(storage as never, settings as never, cliRunner as never, { async write(event: string, payload: Record<string, unknown>) { trace(device, event, payload); } } as never);
-  (chatParts(chat).chatHistory as unknown as { ensureHistoryFiles: () => Promise<string> }).ensureHistoryFiles = async () => tmpdir();
-  return chat;
-}
-
-function chat(id: string, repoPath: string | undefined, participants: ChatParticipant[], title: string): Conversation {
-  const at = "2026-12-02T08:00:00.000Z";
-  return {
-    id, title, kind: "chat", createdAt: at, updatedAt: at, findings: [], ...(repoPath ? { repoPath } : {}),
-    messages: [{ id: `${id}-start`, role: "system", content: "Chat started.", createdAt: at, status: "done" }],
-    metadata: { participants, participantSessions: [], running: false, warnings: [] }
-  } as Conversation;
-}
-
-const save = (service: ChatService, conversation: Conversation) => (chatParts(service).store as unknown as { saveConversation(c: Conversation): Promise<void> }).saveConversation(conversation);
-
-async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, ms = 15_000): Promise<T> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const value = await read();
-    if (done(value)) return value;
-    if (Date.now() > deadline) throw new Error(`Timed out; last: ${String(JSON.stringify(value)).slice(0, 3_000)}`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
-function ok<T>(result: unknown): T {
-  const answer = result as TaskResult<T>;
-  assert.ok(answer.ok, `expected success: ${JSON.stringify(answer)}`);
-  return answer.value;
-}
-
-function refused(result: unknown, code: string): { message: string; current?: unknown } {
-  const answer = result as TaskResult<unknown>;
-  assert.equal(answer.ok, false, `expected refusal ${code}: ${JSON.stringify(answer)}`);
-  assert.equal((answer as { error: { code: string } }).error.code, code, JSON.stringify(answer));
-  return (answer as { error: { message: string; current?: unknown } }).error;
-}
-
-async function setup(t: test.TestContext) {
-  const dir = await mkdtemp(path.join(tmpdir(), "accord-tasks-"));
-  const desktopStorage = new StorageService({ dbPath: path.join(dir, "desktop.sqlite3") });
-  const desktopEvents = new DeviceIdentityService(desktopStorage);
-  const desktopIdentity = await desktopEvents.getOrCreateDeviceIdentity();
-  const machineStorage = new StorageService({ dbPath: path.join(dir, "machine.sqlite3") });
-  const machineEvents = new DeviceIdentityService(machineStorage);
-  const machineIdentity = await machineEvents.getOrCreateDeviceIdentity();
-  const hubStorage = new StorageService({ dbPath: path.join(dir, "hub.sqlite3") });
-  await hubStorage.init();
-  await hubStorage.hub().setOwner({ deviceId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64, name: "Desktop", addedAt: new Date().toISOString() });
-  await hubStorage.hub().replaceRoster([{ deviceId: machineIdentity.originId, publicKeyDerBase64: machineIdentity.publicKeyDerBase64, role: "machine", name: "Box",
-    machineId: "box", addedAt: "" }], new Date().toISOString());
-  const clock = { now: new Date("2026-12-02T09:00:00.000Z") };
-  const ops = new HubOps(hubStorage, (event, payload) => trace("hub", event, payload));
-  const tasks = new HubTasks(hubStorage, (event, payload) => trace("hub", event, payload), () => clock.now);
-  tasks.followChats(ops);
-  tasks.useNotices(ops);
-  const server = new HubServer({ hubId: "hub-test", version: "test", storage: hubStorage, search: new ChatSearchService(hubStorage), vapidPublicKey: "BPUB", ops, tasks });
-  const http = await server.listenHttp(0, "127.0.0.1");
-  const hubUrl = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-
-  const desktopChat = chatService(desktopStorage, "desktop");
-  const machineChat = chatService(machineStorage, "machine");
-  machineChat.setHostMachineId("box");
-  const chats = [
-    chat(CHAT_A, PROJECT, [main, taylor, drew], "Tasks and board"),
-    chat(CHAT_B, PROJECT, [main, taylor], "Other chat, same project"),
-    chat(CHAT_C, "/work/other", [taylor], "Another project"),
-    chat(CHAT_D, undefined, [taylor], "No project")
-  ];
-  for (const conversation of chats) await save(desktopChat, conversation);
-
-  const desktopLink = new ServerChatLink({
-    storage: desktopStorage, chat: desktopChat, identity: () => desktopEvents.getOrCreateDeviceIdentity(),
-    hubConfig: async () => ({ url: hubUrl }), machineNames: async () => [{ id: "box", name: "Box" }],
-    movesChats: true, log: (event, payload) => trace("desktop", event, payload)
-  });
-  const machineLink = new ServerChatLink({
-    storage: machineStorage, chat: machineChat, identity: () => machineEvents.getOrCreateDeviceIdentity(),
-    hubConfig: async () => ({ url: hubUrl }), machineNames: async () => [],
-    movesChats: false, log: (event, payload) => trace("machine", event, payload)
-  });
-  t.after(async () => {
-    await machineLink.stop();
-    await desktopLink.stop();
-    await server.close();
-    await Promise.all([desktopChat.settleChatSaves(), machineChat.settleChatSaves()]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  });
-
-  const page = async (conversationId: string): Promise<HubChatPage> => {
-    const pathWithQuery = `/v3/chat?conversationId=${conversationId}`;
-    const response = await fetch(`${hubUrl}${pathWithQuery}`, { headers: { authorization: signHubRequest(desktopIdentity, { method: "GET", pathWithQuery, body: "" }) } });
-    return await response.json() as HubChatPage;
-  };
-  await desktopLink.start();
-  for (const conversation of chats) await until(() => page(conversation.id), (current) => Boolean(current.messages?.length));
-  await machineLink.start();
-  await until(async () => (await machineLink.status())?.ready, (ready) => ready === true);
-
-  /** One member's tool call, from the device it runs on (or another, to test refusals). */
-  const tool = (device: "desktop" | "machine", conversationId: string, member: ChatParticipant, name: string, args: Record<string, unknown> = {}) =>
-    callTaskTool(device === "desktop" ? desktopLink : machineLink, { conversationId, participantId: member.id }, name, args);
-  /** The User's computer as the server knows it (a request of hers made
-   *  without the link, to a HubTasks of its own: the server after a restart). */
-  const owner = { deviceId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64, role: "owner" as const, name: "Desktop", addedAt: "" };
-  return { clock, tasks, desktopLink, machineLink, tool, hubUrl, desktopChat, page, hubStorage, ops, owner };
-}
 
 test("a member's task is on its chat's project board, seen and changed by that project's members on the computer and a machine alike", async (t) => {
   const { tool, desktopLink, machineLink } = await setup(t);
@@ -205,7 +64,7 @@ test("a member's task is on its chat's project board, seen and changed by that p
   assert.equal(list.tasks.length, 1);
   assert.equal(list.tasks[0].assignee?.handle, "drew");
   assert.equal(list.tasks[0].movedBy, "@drew");
-  assert.equal(list.tasks[0].labels.columnKind, "open");
+  assert.equal(list.tasks[0].labels.columnKind, "other");
   assert.equal(list.tasks[0].chatTitle, "Tasks and board");
   // The machine is not the owner: it does not read every board, nor act for a member not in the chat.
   refused(await machineLink.tasks({ action: "list", project: PROJECT }), "access_denied");
@@ -340,6 +199,8 @@ test("the board is the project's: columns, types, priorities and fields change b
   const board = ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL));
   assert.equal(board.version, 0);
   assert.deepEqual(board.columns.map((column) => column.name), ["Backlog", "In progress", "In review", "Blocked", "On hold", "Waiting to deploy", "Done"]);
+  // The kind is the contract (@main, 2026-12-02): agents move by meaning on any board.
+  assert.deepEqual(board.columns.map((column) => column.kind), ["backlog", "working", "other", "blocked", "paused", "other", "done"]);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Rework the drawer", column: "On hold", type: "Analysis" }));
 
   // The read says how many tasks have each type.
@@ -370,13 +231,13 @@ test("the board is the project's: columns, types, priorities and fields change b
   refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { types: [] } }), "conflict");
   refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 1, change: { columns: [{ name: "Done", kind: "done" }] } }), "invalid_request");
 
-  // The task left the removed column for the first open one, and its removed type for the one named, both in its history.
+  // The task left the removed column for one of its kind, else the Backlog, and its removed type for the one named, both in its history.
   const read = ok<{ column: string; type?: string; version: number; history: Array<{ by: string; text: string }> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_READ_TOOL, { taskId: task.id }));
-  assert.equal(read.column, "In progress");
+  assert.equal(read.column, "Backlog");
   assert.equal(read.type, "Feature");
   assert.equal(read.version, 2, "one write for both");
   assert.deepEqual(read.history.slice(-2).map((entry) => `${entry.by} ${entry.text}`), [
-    "@taylor Moved to In progress (column On hold removed)", "@taylor Type: Feature (type Analysis removed)"
+    "@taylor Moved to Backlog (column On hold removed)", "@taylor Type: Feature (type Analysis removed)"
   ]);
   assert.deepEqual(ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL)).typeUse, { feature: 1 });
   const sized = ok<{ fields: Record<string, string> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, fields: { size: "m" } }));
@@ -513,11 +374,6 @@ test("the computer reads each change once, from where it stopped, and starts at 
   assert.deepEqual(seen[1].ids, [task.id]);
 });
 
-/** The notices a chat holds on the server, for one member. */
-async function notices(page: (conversationId: string) => Promise<HubChatPage>, conversationId: string, participantId: string) {
-  const messages = (await page(conversationId)).messages ?? [];
-  return messages.filter((message) => message.metadata?.taskNotice?.participantId === participantId);
-}
 
 test("a comment reaches the task's assignee and followers in their chats, on the computer and a machine alike, never its author; a retry tells nobody twice", async (t) => {
   const { tool, desktopLink, page, hubStorage, tasks } = await setup(t);
@@ -541,7 +397,7 @@ test("a comment reaches the task's assignee and followers in their chats, on the
   assert.equal(drews[0].role, "system");
   assert.equal(drews[0].metadata?.serverWriter, "server");
   assert.deepEqual(drews[0].metadata?.taskNotice && { ...drews[0].metadata.taskNotice, commentId: "-" }, {
-    kind: "comment", taskId: task.id, project: PROJECT, taskTitle: "Release 1.12", column: "In progress", columnKind: "open", participantId: drew.id,
+    kind: "comment", taskId: task.id, project: PROJECT, taskTitle: "Release 1.12", column: "In progress", columnKind: "working", participantId: drew.id,
     reason: "assignee", by: "@taylor", byChatTitle: "Other chat, same project", commentId: "-", body: "Keep in mind: don't release the version, I'll release it myself."
   });
   const turn = await hubStorage.hubOps().turn(hubTurnRunId(drews[0].id, drew.id));
@@ -585,7 +441,9 @@ test("a comment reaches the task's assignee and followers in their chats, on the
 
 test("replies in a row wake three times, then nobody; the User's comment wakes everyone; a task wakes at most 20 members an hour", async (t) => {
   const { tool, desktopLink, page, clock } = await setup(t);
-  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Ping-pong", type: "Bug", column: "In progress", assignee: "drew" }));
+  // In review: the woken members' turns here end in errors (no CLI), which
+  // would move a task in the work column and tell its followers.
+  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Ping-pong", type: "Bug", column: "In review", assignee: "drew" }));
   type Sent = { comment: { id: string }; told: string };
   const say = async (device: "desktop" | "machine", chatId: string, member: ChatParticipant, text: string) =>
     ok<Sent>(await tool(device, chatId, member, APP_TASKS_COMMENT_TOOL, { taskId: task.id, text }));
@@ -702,7 +560,9 @@ test("a removed column's tasks moved to another column of its kind are nobody's 
 
 test("a comment or a move whose telling the server's stop cut short is finished when it is sent again: the members not told yet are told, nobody twice", async (t) => {
   const { tool, desktopLink, page, hubStorage, ops, owner, clock } = await setup(t);
-  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Cut short", type: "Feature", column: "In progress", assignee: "drew" }));
+  // In review: the woken assignee's turns here end in errors (no CLI), which
+  // would move a task in the work column and tell its followers.
+  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Cut short", type: "Feature", column: "In review", assignee: "drew" }));
   ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_B, participantId: main.id } }));
   /** The server as it runs until it stops: its first notice is written,
    *  the next never is (the process is gone). */

@@ -309,6 +309,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         if (event.member) {
           desktopApp.chatService.applyMachineBackgroundTasks(event.machineId, event.member);
         } else if (event.snapshot) {
+          // Its members' background work is known from now on (TaskSync).
+          desktopApp.taskSync?.noteMachineReported(event.machineId);
           desktopApp.chatService.replaceMachineBackgroundTasks(event.machineId, event.snapshot);
         }
       });

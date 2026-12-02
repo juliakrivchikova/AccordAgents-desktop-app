@@ -3,7 +3,7 @@ import { ArrowUpRightIcon, CaretRightIcon, CheckCircleIcon, CircleIcon, DotsThre
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { taskDayLabel } from "../../../shared/taskView";
+import { taskDayLabel, taskLinkPlace } from "../../../shared/taskView";
 import type { TaskHistoryEntry, TaskLink, TaskPlanStep } from "../../../shared/tasks";
 import { ExternalLink } from "../content/markdown-text";
 import { IconButton } from "../primitives";
@@ -65,7 +65,7 @@ export const TaskLinks = (props: {
             <li key={`${index}:${link.url}`} className="task-link">
               <ExternalLink url={link.url} label={link.label || link.url} />
               <ArrowUpRightIcon size={11} className="task-link-arrow" aria-hidden="true" />
-              <span className="task-link-url">{linkPlace(link.url)}</span>
+              <span className="task-link-url">{taskLinkPlace(link.url)}</span>
               <IconButton icon={XIcon} size="xs" label="Remove link" tooltip="Remove link" className="task-link-remove" onClick={() => void props.onRemove(index)} />
             </li>
           ))}
@@ -81,17 +81,6 @@ export const TaskLinks = (props: {
     </section>
   );
 };
-
-/** Where a link goes, short: its host and path. */
-function linkPlace(url: string): string {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === "mailto:") return parsed.pathname;
-    return `${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`;
-  } catch {
-    return url;
-  }
-}
 
 const TaskLinkForm = (props: { onAdd: (link: TaskLink) => Promise<string | undefined>; onDone: () => void }): JSX.Element => {
   const [label, setLabel] = useState("");

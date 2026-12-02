@@ -11,7 +11,10 @@ import { TasksBoardApp } from "./tasks-board-app";
 import { boardTargetFromHash, boardTaskLive, isTasksBoardPage } from "./use-board";
 
 const noop = (): void => undefined;
-const board = { ...defaultTaskBoard("/work/app"), fields: [{ id: "size", name: "Size", kind: "list" as const, values: ["S", "M"], onCards: true }] };
+const board = { ...defaultTaskBoard("/work/app"), fields: [
+  { id: "size", name: "Size", kind: "list" as const, values: ["S", "M"], onCards: true },
+  { id: "points", name: "Story points", kind: "list" as const, values: ["1", "8"], onCards: true }
+] };
 
 function summary(id: string, patch: Partial<TaskSummary> = {}): TaskSummary {
   return {
@@ -37,6 +40,9 @@ test("a task's live state on the board is put right by the chat list", () => {
   assert.equal(boardTaskLive(running, chat({ running: false }))?.state, "idle", "a quit cut its turn");
   assert.equal(boardTaskLive(running, chat({ archived: true }))?.state, "archived");
   assert.equal(boardTaskLive(running, undefined)?.state, "running", "a chat this computer does not list: the server's");
+  // Its turn over, its CLI's background tasks still run: their own state.
+  const withBackground = summary("b", { assignee: { participantId: "p", handle: "nora" }, live: { state: "running", backgroundTasks: 2, since: "2026-12-02T10:00:00.000Z" } });
+  assert.deepEqual(boardTaskLive(withBackground, chat({ running: false })), { state: "background", backgroundTasks: 2, since: "2026-12-02T10:00:00.000Z" });
 });
 
 test("Start's first message is the task as written, with its id", () => {
@@ -49,7 +55,7 @@ test("Start's first message is the task as written, with its id", () => {
 
 test("the board shows a project's columns; Start makes a chat, gives it the task and its first message, and shows it", async () => {
   const tasks: TaskSummary[] = [
-    summary("backlog-1", { title: "Board on the phone", type: "feature", priority: "minor", fields: { size: "M" }, labels: { column: "Backlog", columnKind: "backlog", type: "Feature", priority: "Minor", fields: { Size: "M" } } }),
+    summary("backlog-1", { title: "Board on the phone", type: "feature", priority: "minor", fields: { size: "M", points: "8" }, labels: { column: "Backlog", columnKind: "backlog", type: "Feature", priority: "Minor", fields: { Size: "M", "Story points": "8" } } }),
     summary("waiting-1", { column: "blocked", conversationId: "chat-1", assignee: { participantId: "p-nora", handle: "nora" },
       live: { state: "waiting", since: "2026-12-02T09:30:00.000Z" }, progress: { done: 3, total: 7 },
       labels: { column: "Blocked", columnKind: "blocked", type: "Bug", priority: "Critical", priorityRed: true } }),
@@ -93,7 +99,7 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
     const waiting = blocked.querySelector<HTMLElement>("[data-testid=tasks-board-card]")!;
     assert.ok(waiting.classList.contains("is-waiting"), "a yellow edge");
     assert.match(waiting.textContent ?? "", /BugCriticalWaits for your answer.*Задачи и доска3\/7/);
-    assert.match(host.querySelector("[data-column-id=backlog]")?.textContent ?? "", /Board on the phoneFeatureMinorMNot started/);
+    assert.match(host.querySelector("[data-column-id=backlog]")?.textContent ?? "", /Board on the phoneFeatureMinorM8 ptsNot started/, "story points with their unit");
     const done = host.querySelector<HTMLElement>("[data-column-id=done]")!;
     assert.match(done.textContent ?? "", /Done9/);
     assert.equal(done.querySelector("[data-testid=tasks-board-show-more]")?.textContent, "Show 8 more");
@@ -102,6 +108,9 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     assert.ok(host.querySelector("[data-testid=tasks-board-drawer] [data-testid=task-view]"), "the task opens in the drawer");
+    const start = host.querySelector("[data-testid=tasks-board-start]")!;
+    const assignee = host.querySelector("[data-testid=tasks-board-drawer] [data-testid=task-assignee]")!;
+    assert.ok(start.compareDocumentPosition(assignee) & Node.DOCUMENT_POSITION_FOLLOWING, "nobody on it yet: its assignee under Start (mockup v5, 06)");
     await act(async () => {
       host.querySelector<HTMLButtonElement>("[data-testid=tasks-board-start]")!.click();
       await new Promise((resolve) => setTimeout(resolve, 20));

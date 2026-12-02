@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HubTasksRequest, TaskResult, TaskSummary } from "../../shared/tasks";
-import type { Conversation } from "../../shared/types";
+import type { ChatBackgroundTasksEvent, Conversation } from "../../shared/types";
+import { BackgroundTasks } from "./chat/turns/backgroundTasks";
 import { TaskSync } from "./taskSync";
 
 function task(patch: Partial<TaskSummary>): TaskSummary {
@@ -313,4 +314,165 @@ test("a task given to another member while a send is on its way keeps the new me
   await sync.settle();
   const last = sent.at(-1)?.entries.find((entry) => entry.taskId === "task-0001");
   assert.equal(last?.live, null, "Nora's state is cleared for Drew after all");
+});
+
+test("background tasks alone are their own state, beside a turn they are counted; a turn ended waiting on members says whom (the User, 2026-12-02)", async () => {
+  const sent: Array<Extract<HubTasksRequest, { action: "sync" }>> = [];
+  const access = {
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      if (request.action === "open-assigned") return { ok: true, value: { tasks: [task({})] } as T };
+      sent.push(JSON.parse(JSON.stringify(request)) as Extract<HubTasksRequest, { action: "sync" }>);
+      return { ok: true, value: { updated: 1 } as T };
+    }
+  };
+  let background: Record<string, Array<{ id: string; label: string }>> = { "nora-id": [{ id: "b1", label: "npm run build" }, { id: "b2", label: "tail -f log" }] };
+  const sync = new TaskSync({
+    access: () => access, log: () => undefined, debounceMs: 5, now: () => new Date("2026-12-02T10:00:00.000Z"),
+    backgroundTasks: () => background as never
+  });
+  await sync.refresh();
+  // No turn: only its CLI's background tasks run.
+  const idle = chat();
+  sync.noteChat(idle);
+  await sync.settle();
+  assert.deepEqual(sent.at(-1)?.entries[0].live, { state: "background", backgroundTasks: 2, backgroundLabels: ["npm run build", "tail -f log"], since: "2026-12-02T10:00:00.000Z" });
+  // A turn starts beside them: Running, with the count.
+  const running = chat({ activeRunIds: ["run-1"] }, [{ id: "m", role: "participant", participantId: "nora-id", status: "pending", content: "", createdAt: "", metadata: { runId: "run-1" } }]);
+  sync.noteChat(running);
+  await sync.settle();
+  assert.equal(sent.at(-1)?.entries[0].live?.state, "running");
+  assert.equal(sent.at(-1)?.entries[0].live?.backgroundTasks, 2);
+  // The turn ends, the background work ends: told when the work changes, without a save of the chat.
+  sync.noteChat(idle);
+  background = {};
+  sync.noteBackground({ conversationId: "chat-1", participantId: "nora-id", tasks: [] });
+  await sync.settle();
+  assert.deepEqual(sent.at(-1)?.entries[0].live, { state: "idle", since: "2026-12-02T10:00:00.000Z" });
+  // Its turn on the task ended waiting on a member it asked: whom.
+  const at = "2026-12-02T09:00:00.000Z";
+  const waiting = chat({}, [
+    { id: "req", role: "participant", participantId: "main-id", status: "done", content: "", createdAt: at, metadata: { participantRequest: {
+      id: "batch-1", requesterParticipantId: "main-id", requesterHandle: "main", items: [{ targetParticipantId: "nora-id", targetHandle: "nora", status: "running", taskId: "task-0001",
+        replyMessageId: "reply" }] } } },
+    { id: "ask", role: "participant", participantId: "nora-id", status: "done", content: "", createdAt: at, metadata: { participantRequest: {
+      id: "batch-2", requesterParticipantId: "nora-id", requesterHandle: "nora", items: [{ targetParticipantId: "drew-id", targetHandle: "drew", status: "running" }] } } },
+    { id: "reply", role: "participant", participantId: "nora-id", status: "done", content: "Asked @drew.", createdAt: at, metadata: { requestAnswer: { state: "interim", waitingOn: ["ask"] } } }
+  ]);
+  sync.noteChat(waiting);
+  await sync.settle();
+  assert.deepEqual(sent.at(-1)?.entries[0].live?.waitsFor, ["drew"]);
+  assert.equal(sent.at(-1)?.entries[0].live?.state, "idle");
+});
+
+test("background work that went away without its CLI saying it ended is \"Background stopped\" with what it was, until its member works on the task again or it moves; a normal end is not (the User, 2026-12-02)", async () => {
+  const sent: Array<Extract<HubTasksRequest, { action: "sync" }>> = [];
+  let open = [task({})];
+  const access = {
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      if (request.action === "open-assigned") return { ok: true, value: { tasks: open } as T };
+      sent.push(JSON.parse(JSON.stringify(request)) as Extract<HubTasksRequest, { action: "sync" }>);
+      return { ok: true, value: { updated: 1 } as T };
+    }
+  };
+  let clock = new Date("2026-12-02T10:00:00.000Z");
+  let background: Record<string, Array<{ label: string; messageId?: string }>> = { "nora-id": [{ label: "npm run soak" }] };
+  const sync = new TaskSync({ access: () => access, log: () => undefined, debounceMs: 5, now: () => clock, backgroundTasks: () => background as never });
+  const live = () => sent.at(-1)?.entries.find((entry) => entry.taskId === "task-0001")?.live;
+  await sync.refresh();
+  const idle = chat();
+  sync.noteChat(idle);
+  await sync.settle();
+  assert.deepEqual(live(), { state: "background", backgroundTasks: 1, backgroundLabels: ["npm run soak"], since: "2026-12-02T10:00:00.000Z" });
+  // Its process went away with it running (a kill, a crash).
+  clock = new Date("2026-12-02T10:05:00.000Z");
+  background = {};
+  sync.noteBackground({ conversationId: "chat-1", participantId: "nora-id", tasks: [], lost: true });
+  await sync.settle();
+  assert.deepEqual(live(), { state: "background-stopped", backgroundLabels: ["npm run soak"], since: "2026-12-02T10:05:00.000Z" });
+  // Later saves of the chat with nobody on the task do not turn it into idle.
+  const count = sent.length;
+  clock = new Date("2026-12-02T10:30:00.000Z");
+  sync.noteChat(chat({ warnings: ["x"] }));
+  await sync.settle();
+  assert.equal(sent.length, count, "kept: nothing new to send");
+  // Its member works on the task again: that state.
+  const running = chat({ activeRunIds: ["run-1"] }, [{ id: "m", role: "participant", participantId: "nora-id", status: "pending", content: "", createdAt: "", metadata: { runId: "run-1" } }]);
+  sync.noteChat(running);
+  await sync.settle();
+  assert.equal(live()?.state, "running");
+
+  // A normal end: the CLI said it ended before its process went away.
+  background = { "nora-id": [{ label: "npm run build" }] };
+  sync.noteChat(idle);
+  await sync.settle();
+  assert.equal(live()?.state, "background");
+  background = {};
+  sync.noteBackground({ conversationId: "chat-1", participantId: "nora-id", tasks: [] });
+  sync.noteBackground({ conversationId: "chat-1", participantId: "nora-id", tasks: [], lost: true });
+  await sync.settle();
+  assert.equal(live()?.state, "idle", "ended by its CLI: nothing stopped");
+
+  // Stopped again, then the task moves: it is over.
+  background = { "nora-id": [{ label: "npm run soak" }] };
+  sync.noteChat(idle);
+  background = {};
+  sync.noteBackground({ conversationId: "chat-1", participantId: "nora-id", tasks: [], lost: true });
+  await sync.settle();
+  assert.equal(live()?.state, "background-stopped");
+  open = [task({ column: "in-review", live: undefined })];
+  await sync.refresh();
+  sync.noteChat(idle);
+  await sync.settle();
+  assert.equal(live()?.state, "idle", "moved: the server cleared it, and nothing brings it back");
+});
+
+test("after a start, background work the server still has for a task is stopped once its member's work is known: here at once, on a machine once it sent its list", async () => {
+  const sent: Array<Extract<HubTasksRequest, { action: "sync" }>> = [];
+  const stored = { state: "background" as const, backgroundTasks: 1, backgroundLabels: ["tail -f server.log"], since: "2026-12-02T09:00:00.000Z" };
+  // The machine's member was in a turn beside its background work when the computer went away.
+  const storedRunning = { ...stored, state: "running" as const, step: "Reading server.log" };
+  const open = [task({ live: stored }), task({ id: "task-0002", assignee: { participantId: "drew-id", handle: "drew" }, live: storedRunning })];
+  const access = {
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      if (request.action === "open-assigned") return { ok: true, value: { tasks: open } as T };
+      sent.push(JSON.parse(JSON.stringify(request)) as Extract<HubTasksRequest, { action: "sync" }>);
+      return { ok: true, value: { updated: 1 } as T };
+    }
+  };
+  const members = { participants: [{ id: "nora-id", handle: "nora" }, { id: "drew-id", handle: "drew", homeMachineId: "box" }] };
+  const read: string[] = [];
+  const sync = new TaskSync({
+    access: () => access, log: () => undefined, debounceMs: 5, now: () => new Date("2026-12-02T10:00:00.000Z"), backgroundTasks: () => ({}),
+    readChat: async (id) => { read.push(id); return chat(members); }
+  });
+  await sync.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await sync.settle();
+  assert.deepEqual(read, ["chat-1"], "the chat nothing changed in yet is read once");
+  const lives = () => new Map(sent.flatMap((request) => request.entries).map((entry) => [entry.taskId, entry.live?.state]));
+  assert.equal(lives().get("task-0001"), "background-stopped", "a member of this computer: its work died with the quit");
+  assert.equal(lives().get("task-0002"), "background", "a machine's member: not heard of yet, its background work stays, its turn has ended");
+  const kept = sent.flatMap((request) => request.entries).find((entry) => entry.taskId === "task-0002")?.live;
+  assert.deepEqual(kept && { tasks: kept.backgroundTasks, labels: kept.backgroundLabels }, { tasks: 1, labels: ["tail -f server.log"] });
+  sync.noteMachineReported("box");
+  await sync.settle();
+  assert.equal(lives().get("task-0002"), "background-stopped");
+  await sync.refresh();
+  assert.deepEqual(read, ["chat-1"], "not read again");
+});
+
+test("a member's background tasks end lost when their process went away or their machine no longer has them; a CLI's own end is not lost", () => {
+  const events: ChatBackgroundTasksEvent[] = [];
+  const tasks = new BackgroundTasks({ debugLogs: { write: async () => undefined } } as never);
+  tasks.onBackgroundTasksChanged((event) => events.push(event));
+  tasks.handleBackgroundTasksChanged("chat-1", "nora-id", [{ id: "t1", label: "npm run soak", startedAt: "2026-12-02T09:00:00.000Z", origin: { runId: "r", messageId: "reply-1" } }]);
+  assert.deepEqual(events.at(-1)?.tasks, [{ label: "npm run soak", startedAt: "2026-12-02T09:00:00.000Z", messageId: "reply-1" }], "the reply that started it goes with it");
+  tasks.handleBackgroundTasksChanged("chat-1", "nora-id", []);
+  assert.equal(events.at(-1)?.lost, undefined);
+  tasks.handleBackgroundTasksChanged("chat-1", "nora-id", [{ id: "t2", label: "watch", startedAt: "2026-12-02T09:00:00.000Z" }]);
+  tasks.handleBackgroundTasksChanged("chat-1", "nora-id", [], false, true);
+  assert.equal(events.at(-1)?.lost, true);
+  tasks.applyMachineBackgroundTasks("box", { conversationId: "chat-1", participantId: "drew-id", tasks: [{ label: "build" }] });
+  tasks.replaceMachineBackgroundTasks("box", []);
+  assert.deepEqual([events.at(-1)?.participantId, events.at(-1)?.lost], ["drew-id", true], "gone from the machine's full list: died with it");
 });

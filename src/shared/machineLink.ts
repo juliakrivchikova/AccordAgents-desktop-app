@@ -228,6 +228,11 @@ export interface MachineMemberBackgroundBody {
   /** These tasks keep the member's process on the environment variables it
    *  started with (ChatBackgroundTasksEvent). Missing from an older runtime. */
   environmentPending?: boolean;
+  /** The reply that started each task (same order; "" when not known). */
+  messageIds?: string[];
+  /** Empty because the member's process went away with them running
+   *  (ChatBackgroundTasksEvent.lost). */
+  lost?: boolean;
 }
 
 /** Every member hosted on this machine with background work running now, as
@@ -236,24 +241,30 @@ export interface MachineMemberBackgroundBody {
  *  died meanwhile stays shown. */
 export interface MachineMemberBackgroundSnapshotBody {
   type: "machine.member.background.snapshot";
-  members: Array<{ conversationId: string; participantId: string; labels: string[]; startedAt?: string[]; environmentPending?: boolean }>;
+  members: Array<{ conversationId: string; participantId: string; labels: string[]; startedAt?: string[]; messageIds?: string[]; environmentPending?: boolean }>;
 }
 
 /** A member's background tasks as the link carries them: names in
  *  `labels` (what every runtime reads) and their starts beside them. */
-export function backgroundTasksToWire(tasks: readonly ChatBackgroundTask[]): { labels: string[]; startedAt: string[] } {
-  return { labels: tasks.map((task) => task.label), startedAt: tasks.map((task) => task.startedAt ?? "") };
+export function backgroundTasksToWire(tasks: readonly ChatBackgroundTask[]): { labels: string[]; startedAt: string[]; messageIds: string[] } {
+  return { labels: tasks.map((task) => task.label), startedAt: tasks.map((task) => task.startedAt ?? ""), messageIds: tasks.map((task) => task.messageId ?? "") };
 }
 
 /** The tasks a machine sent, at most 50: a start that is missing, not a
  *  string or not a time is left out (an older runtime sends none). */
-export function backgroundTasksFromWire(labels: unknown[], startedAt: unknown): ChatBackgroundTask[] {
+export function backgroundTasksFromWire(labels: unknown[], startedAt: unknown, messageIds?: unknown): ChatBackgroundTask[] {
   const starts = Array.isArray(startedAt) ? startedAt : [];
+  const replies = Array.isArray(messageIds) ? messageIds : [];
   const tasks: ChatBackgroundTask[] = [];
   labels.forEach((label, index) => {
     if (typeof label !== "string" || tasks.length >= 50) return;
     const start = starts[index];
-    tasks.push(typeof start === "string" && start && !Number.isNaN(Date.parse(start)) ? { label, startedAt: start } : { label });
+    const reply = replies[index];
+    tasks.push({
+      label,
+      ...(typeof start === "string" && start && !Number.isNaN(Date.parse(start)) ? { startedAt: start } : {}),
+      ...(typeof reply === "string" && reply && reply.length <= 128 ? { messageId: reply } : {})
+    });
   });
   return tasks;
 }

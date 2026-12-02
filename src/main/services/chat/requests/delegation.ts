@@ -264,7 +264,8 @@ export class Delegation {
    * A delegated task for a member already in the chat (its brief goes as a
    * member request, as app_chat_request_participants sends one) or for the
    * main session itself (nothing is sent: it works on it now). Either way
-   * the task is on the board, in the first open column.
+   * the task is on the board, in the backlog until its assignee takes it up
+   * and moves it to In progress itself (the User, 2026-12-02).
    */
   private async delegateToMember(actor: ChatAppMcpActor, conversation: Conversation, caller: ChatParticipant, input: ChatTaskDelegationInput): Promise<Record<string, unknown>> {
     const handle = (input.assignee ?? "").toLowerCase();
@@ -309,7 +310,7 @@ export class Delegation {
     }
     void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, self, taskId });
     return self
-      ? { ok: true, assignee: "self", status: "yours", note: "Nothing was sent: you work on it. Keep its column, notes and links current with app_tasks_update.", ...taskAnswer }
+      ? { ok: true, assignee: "self", status: "yours", note: "Nothing was sent: you work on it. Move it to In progress with app_tasks_update as you start on it, and keep its column, notes and links current.", ...taskAnswer }
       : { ...request, assignee: `@${target.handle}`, ...taskAnswer };
   }
 

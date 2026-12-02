@@ -412,7 +412,9 @@ export class ClaudeReplyFlow {
     }
     state.reportedBackgroundTasks = signature;
     try {
-      state.onBackgroundTasksChanged?.(tasks, environmentPending);
+      // Ended with tasks still live (a report with some went before): they
+      // died with the process, not finished.
+      state.onBackgroundTasksChanged?.(tasks, environmentPending, ended);
     } catch (error) {
       void this.cli.cliRuns.writeDebugLog("cli-agent-claude-background-report-error", {
         participantId: participant.id,

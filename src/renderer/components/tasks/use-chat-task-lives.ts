@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 
-import { waitingOnTask, worksOnAnother, type ChatTaskWork } from "../../../shared/taskLive";
-import type { TaskLive, TaskLiveState, TaskSummary } from "../../../shared/tasks";
+import { backgroundLive, backgroundOnTask, waitingOnTask, waitsForOnTask, worksOnAnother, type ChatTaskWork } from "../../../shared/taskLive";
+import type { TaskLive, TaskSummary } from "../../../shared/tasks";
 import type { ChatParticipantRosterStatus } from "../chat/chat-roster-status";
 
 /** What the open chat says of its members, as its agent rows read it. */
@@ -15,15 +15,20 @@ export interface ChatTaskLiveInputs {
   currentStep: (participantId: string) => string | undefined;
   /** Which of its tasks each member's turn and cards belong to. */
   work?: ChatTaskWork;
+  /** Each member's background tasks running now (its agent row's). */
+  backgroundTasks?: (participantId: string) => ReadonlyArray<{ label: string; messageId?: string }>;
 }
 
-const RUNNING: ReadonlySet<ChatParticipantRosterStatus> = new Set(["running", "compacting", "background", "pending"]);
+/** A turn of the member runs (its background tasks alone are not one). */
+const TURN: ReadonlySet<ChatParticipantRosterStatus> = new Set(["running", "compacting", "pending"]);
+
+type LocalLive = Pick<TaskLive, "state" | "step" | "backgroundTasks" | "backgroundLabels" | "waitsFor"> & { since?: string };
 
 /** How a task's assignee is doing in the open chat: the same states the
  *  server keeps (shared/taskLive.ts, written by this computer a second
  *  later), read from what this window shows now, so the task's status and
  *  its agent's row never disagree. */
-export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: string, taskId?: string): { state: TaskLiveState; since?: string; step?: string } {
+export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: string, taskId?: string): LocalLive {
   if (inputs.archived) return { state: "archived" };
   if (!inputs.memberIds.has(participantId)) return { state: "removed" };
   const { work } = inputs;
@@ -32,11 +37,20 @@ export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: str
   const onTask = work && taskId ? waitingOnTask(work, participantId, taskId) : inputs.waitingSince.get(participantId);
   if (onTask !== undefined) return { state: "waiting", ...(onTask ? { since: onTask } : {}) };
   const status = inputs.statusById.get(participantId);
+  const turn = status !== undefined && TURN.has(status);
+  const all = inputs.backgroundTasks?.(participantId) ?? [];
+  // Those its turn on this task started, and those of no task.
+  const background = taskId ? backgroundOnTask(work, all, taskId) : all;
   // At work on another of its tasks: not on this one.
-  if (status && RUNNING.has(status) && !(work && taskId && worksOnAnother(work, participantId, taskId))) {
+  if (turn && !(work && taskId && worksOnAnother(work, participantId, taskId))) {
     const step = inputs.currentStep(participantId);
-    return { state: "running", ...(step ? { step } : {}) };
+    return { state: "running", ...(step ? { step } : {}), ...backgroundLive(background) };
   }
+  // Its turn on the task ended waiting on members it asked.
+  const waitsFor = work && taskId ? waitsForOnTask(work, participantId, taskId) : [];
+  if (waitsFor.length) return { state: "idle", waitsFor: [...waitsFor] };
+  // Only its CLI's background tasks run on it (the User, 2026-12-02: not Running).
+  if (background.length > 0) return { state: "background", ...backgroundLive(background) };
   return { state: "idle" };
 }
 
@@ -53,9 +67,22 @@ export function useChatTaskLives(tasks: readonly TaskSummary[] | undefined, conv
         continue;
       }
       const local = chatTaskLiveState(inputs, task.assignee.participantId, task.id);
+      // Its background work stopped without finishing (TaskSync, on the
+      // server): until its member works on the task again or it moves.
+      if (local.state === "idle" && !local.waitsFor?.length && task.live?.state === "background-stopped") {
+        next.set(task.id, task.live);
+        continue;
+      }
       const before = seen.current.get(task.id) ?? task.live;
       const since = local.since ?? (before?.state === local.state ? before.since : now);
-      next.set(task.id, { state: local.state, since, ...(local.step ? { step: local.step } : {}) });
+      // A step this window has not seen (it opened while the step was
+      // running): the one the server has, as the board shows it.
+      const step = local.step ?? (local.state === "running" && task.live?.state === "running" ? task.live.step : undefined);
+      next.set(task.id, {
+        state: local.state, since, ...(step ? { step } : {}),
+        ...(local.backgroundTasks ? { backgroundTasks: local.backgroundTasks } : {}), ...(local.backgroundLabels ? { backgroundLabels: local.backgroundLabels } : {}),
+        ...(local.waitsFor?.length ? { waitsFor: local.waitsFor } : {})
+      });
     }
     seen.current = next;
     return next;

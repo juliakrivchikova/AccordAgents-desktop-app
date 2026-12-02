@@ -12,11 +12,12 @@ import type { AppSettings, ChatAppToolApproval, ChatParticipant, Conversation } 
 import { ChatMembersPanel } from "../chat/chat-members-panel";
 import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { ChatTaskPanel } from "./chat-task-panel";
+import { ChatTasksSection } from "./chat-tasks-section";
 import { ApprovalLinkContext } from "./task-card-links";
 import { taskCards } from "./task-cards-data";
 import { shownComments } from "./task-comments";
 import { TaskView } from "./task-view";
-import { chatTaskLiveState } from "./use-chat-task-lives";
+import { chatTaskLiveState, useChatTaskLives, type ChatTaskLiveInputs } from "./use-chat-task-lives";
 
 const noop = (): void => undefined;
 const textOf = (node: ReactTestInstance | string): string => typeof node === "string" ? node : node.children.map(textOf).join("");
@@ -33,15 +34,15 @@ function summary(id: string, patch: Partial<TaskSummary>): TaskSummary {
     id, project: "/repo", title: id, column: "in-progress", fields: {}, conversationId: "chat-1", links: [], version: 1,
     createdAt: "2026-12-02T09:00:00.000Z", updatedAt: "2026-12-02T09:00:00.000Z", createdBy: "@main", updatedBy: "@main",
     columnAt: "2026-12-02T09:00:00.000Z", columnSeq: 1, movedBy: "@main",
-    labels: { column: "In progress", columnKind: "open" }, ...patch
+    labels: { column: "In progress", columnKind: "working" }, ...patch
   };
 }
 
 const nora = { participantId: "p-nora", handle: "nora" };
 const drew = { participantId: "p-drew", handle: "drew" };
 const tasks: TaskSummary[] = [
-  summary("Idle one", { assignee: drew, updatedAt: "2026-12-02T11:00:00.000Z", column: "waiting-to-deploy", labels: { column: "Waiting to deploy", columnKind: "open" } }),
-  summary("Running one", { assignee: drew, progress: { done: 2, total: 6, current: "Drawing" }, labels: { column: "In progress", columnKind: "open", type: "Feature" } }),
+  summary("Idle one", { assignee: drew, updatedAt: "2026-12-02T11:00:00.000Z", column: "waiting-to-deploy", labels: { column: "Waiting to deploy", columnKind: "other" } }),
+  summary("Running one", { assignee: drew, progress: { done: 2, total: 6, current: "Drawing" }, labels: { column: "In progress", columnKind: "working", type: "Feature" } }),
   summary("Waiting one", { assignee: nora, column: "blocked", labels: { column: "Blocked", columnKind: "blocked", type: "Bug", priority: "Critical", priorityRed: true } }),
   summary("Closed one", { column: "done", labels: { column: "Done", columnKind: "done", type: "Bug" } })
 ];
@@ -154,6 +155,8 @@ test("a task waiting for the User shows its assignee's card, answered as in the 
     await domAct(async () => { host.querySelector<HTMLButtonElement>("[data-testid=task-card-open-in-chat]")!.click(); });
     assert.deepEqual(focused, ["question-1"]);
     assert.match(host.querySelector("[data-testid=task-waiting]")?.textContent ?? "", /Waits for your answer/);
+    assert.match(host.querySelector("[data-testid=task-waiting] .task-waitbox-age")?.textContent ?? "", /^ · \d+[smhd]/, "its age apart, small letters (mockup v5, 02)");
+    assert.equal(host.querySelector(".chat-task-panel-crumb")?.tagName, "SPAN", "a crumb, not the header's title");
     assert.match(host.querySelector("[data-testid=task-plan]")?.textContent ?? "", /0\/1Choose/);
     assert.equal(host.querySelector("[data-testid=task-column]")?.textContent, "Blocked");
   } finally {
@@ -187,12 +190,12 @@ test("a member's turn and cards show on the task of the request they answer: its
   assert.deepEqual(taskCards(conversation, "p-nora", "task-a").map((card) => card.kind), ["message"], "A's own choice stays A's");
 });
 
-test("an open task says after its assignee how it is doing: working, not running, removed from the chat, chat archived", () => {
+test("an open task says after its assignee how it is doing: working, background tasks, removed from the chat, chat archived; never \"not running\"", () => {
   const realNow = Date.now;
   Date.now = () => NOW;
   try {
     const record = (patch: Partial<TaskSummary>): TaskRecord =>
-      ({ ...summary("Task", { assignee: drew, labels: { column: "In progress", columnKind: "open", work: true }, ...patch }), notes: "", history: [] });
+      ({ ...summary("Task", { assignee: drew, labels: { column: "In progress", columnKind: "working", work: true }, ...patch }), notes: "", history: [] });
     const said = (task: TaskRecord, live?: TaskLive): string | undefined => {
       const host = document.createElement("div");
       document.body.append(host);
@@ -206,13 +209,101 @@ test("an open task says after its assignee how it is doing: working, not running
       return state;
     };
     assert.equal(said(record({}), { state: "running", since: "2026-12-02T11:00:00.000Z" }), "· working");
-    assert.equal(said(record({}), { state: "idle", since: "2026-12-02T11:00:00.000Z" }), "· not running");
-    const onHold = record({ column: "on-hold", labels: { column: "On hold", columnKind: "open" } });
+    // The User, 2026-12-02: no "not running" in the work column; the column is the truth.
+    assert.equal(said(record({}), { state: "idle", since: "2026-12-02T11:00:00.000Z" }), undefined);
+    assert.equal(said(record({}), { state: "background", backgroundTasks: 2, since: "2026-12-02T11:00:00.000Z" }), "· background tasks");
+    const onHold = record({ column: "on-hold", labels: { column: "On hold", columnKind: "paused" } });
     assert.equal(said(onHold, { state: "removed", since: "2026-12-02T11:00:00.000Z" }), "· removed from the chat", "no status line: the assignee row says it");
     assert.equal(said(onHold, { state: "archived", since: "2026-12-02T11:00:00.000Z" }), "· chat archived");
     assert.equal(said(onHold), undefined);
   } finally {
     Date.now = realNow;
+  }
+});
+
+test("a running task's step in the side panel: the window's own, else the server's when the window missed it (as the board shows it)", () => {
+  const task = summary("Running one", { assignee: drew, live: { state: "running", step: "Drawing mockups", since: "2026-12-02T11:00:00.000Z" } });
+  const read = (status: "running" | "idle", step: string | undefined): TaskLive | undefined => {
+    const inputs: ChatTaskLiveInputs = {
+      archived: false, memberIds: new Set(["p-drew"]), statusById: new Map([["p-drew", status]]), waitingSince: new Map(), currentStep: () => step
+    };
+    let value: ReadonlyMap<string, TaskLive> | undefined;
+    const Probe = (): null => { value = useChatTaskLives([task], "chat-1", inputs); return null; };
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    domAct(() => root.render(<Probe />));
+    domAct(() => root.unmount());
+    return value?.get("Running one");
+  };
+  assert.equal(read("running", undefined)?.step, "Drawing mockups", "opened while the step ran: the server's");
+  assert.equal(read("running", "Code review")?.step, "Code review", "its own when it has one");
+  assert.equal(read("idle", undefined)?.step, undefined, "not running: no step");
+});
+
+test("background tasks alone are their own state in the side panel, neutral, not Running; beside a turn they are counted on its step (the User, 2026-12-02)", () => {
+  const inputs = (status: "running" | "background" | "idle", background: number): ChatTaskLiveInputs => ({
+    archived: false, memberIds: new Set(["p-drew"]), statusById: new Map([["p-drew", status]]), waitingSince: new Map(), currentStep: () => "Building",
+    backgroundTasks: () => Array.from({ length: background }, (_, index) => ({ label: `job ${index + 1}` }))
+  });
+  assert.deepEqual(chatTaskLiveState(inputs("background", 2), "p-drew", "task-a"), { state: "background", backgroundTasks: 2, backgroundLabels: ["job 1", "job 2"] });
+  assert.deepEqual(chatTaskLiveState(inputs("running", 1), "p-drew", "task-a"), { state: "running", step: "Building", backgroundTasks: 1, backgroundLabels: ["job 1"] });
+  assert.deepEqual(chatTaskLiveState(inputs("idle", 0), "p-drew", "task-a"), { state: "idle" });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const task = summary("Build", { assignee: drew, column: "in-progress", labels: { column: "In progress", columnKind: "working", work: true } });
+  domAct(() => {
+    root.render(<TooltipProvider><ChatTasksSection tasks={[task]} board={board} closedTotal={0}
+      lives={new Map([["Build", { state: "background", backgroundTasks: 2, since: "2026-12-02T11:00:00.000Z" }]])} onOpenTask={() => undefined} /></TooltipProvider>);
+  });
+  const status = host.querySelector("[data-testid=chat-task-row] .chat-task-status");
+  assert.equal(status?.className, "chat-task-status is-background");
+  assert.equal(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent, "Background·2 tasks");
+  domAct(() => root.unmount());
+  host.remove();
+});
+
+test("background work that stopped without finishing: amber in the side panel, kept from the server until its member works on the task again, and the open task lists what it was", () => {
+  const stopped: TaskLive = { state: "background-stopped", backgroundLabels: ["npm run soak", "tail -f server.log"], since: "2026-12-02T11:00:00.000Z" };
+  const task = summary("Soak", { assignee: drew, column: "in-progress", labels: { column: "In progress", columnKind: "working", work: true }, live: stopped });
+  const read = (status: "running" | "idle", background: Array<{ label: string }> = []): TaskLive | undefined => {
+    const inputs: ChatTaskLiveInputs = {
+      archived: false, memberIds: new Set(["p-drew"]), statusById: new Map([["p-drew", status]]), waitingSince: new Map(), currentStep: () => "Reading",
+      backgroundTasks: () => background
+    };
+    let value: ReadonlyMap<string, TaskLive> | undefined;
+    const Probe = (): null => { value = useChatTaskLives([task], "chat-1", inputs); return null; };
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    domAct(() => root.render(<Probe />));
+    domAct(() => root.unmount());
+    return value?.get("Soak");
+  };
+  assert.deepEqual(read("idle"), stopped, "nobody on it: the server's");
+  assert.equal(read("running")?.state, "running", "its member works on it again");
+  assert.equal(read("idle", [{ label: "npm run soak" }])?.state, "background", "its background work runs again");
+  const realNow = Date.now;
+  Date.now = () => NOW;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    domAct(() => {
+      root.render(<TooltipProvider><ChatTasksSection tasks={[task]} board={board} closedTotal={0} lives={new Map([["Soak", stopped]])} onOpenTask={() => undefined} /></TooltipProvider>);
+    });
+    assert.equal(host.querySelector("[data-testid=chat-task-row] .chat-task-status")?.className, "chat-task-status is-stopped");
+    assert.match(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent ?? "", /^Background stopped·1h$/);
+    domAct(() => {
+      root.render(<TooltipProvider><TaskView task={{ ...task, notes: "", history: [] }} board={board} live={stopped} update={async () => undefined} /></TooltipProvider>);
+    });
+    const box = host.querySelector("[data-testid=task-background-stopped]");
+    assert.equal(box?.querySelector(".task-stoppedbox-title")?.textContent, "Background stopped · 1h");
+    assert.deepEqual([...box?.querySelectorAll("li") ?? []].map((item) => item.textContent), ["npm run soak", "tail -f server.log"]);
+    assert.equal(host.querySelector("[data-testid=task-assignee] .task-assignee-state")?.textContent, "· background stopped");
+  } finally {
+    Date.now = realNow;
+    domAct(() => root.unmount());
+    host.remove();
   }
 });
 

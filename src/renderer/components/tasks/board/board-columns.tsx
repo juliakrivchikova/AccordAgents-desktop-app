@@ -1,4 +1,4 @@
-import { commentsLabel, taskDayLabel, taskStatus } from "../../../../shared/taskView";
+import { commentsLabel, taskDayLabel, taskFieldChipText, taskStatus } from "../../../../shared/taskView";
 import type { TaskBoard, TaskColumn, TaskLive, TaskSummary } from "../../../../shared/tasks";
 
 export interface BoardColumnsProps {
@@ -74,7 +74,7 @@ const BoardCard = (props: {
         <span className="tasks-board-chips">
           {task.labels.type && <span className="tasks-board-chip is-type">{task.labels.type}</span>}
           {task.labels.priority && <span className={`tasks-board-chip${task.labels.priorityRed ? " is-red" : ""}`}>{task.labels.priority}</span>}
-          {shownFields.map((field) => <span key={field.id} className="tasks-board-chip">{String(task.fields[field.id])}</span>)}
+          {shownFields.map((field) => <span key={field.id} className="tasks-board-chip">{taskFieldChipText(field, task.fields[field.id]!)}</span>)}
         </span>
       )}
       {status.label && (

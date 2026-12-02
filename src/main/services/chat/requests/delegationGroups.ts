@@ -51,13 +51,18 @@ export function delegationGroupResumeText(
   group: Array<{ message: ChatMessage; batch: ChatParticipantRequestBatch }>,
   /** Answered tasks still in the board's work column, with its name
    *  (ChatTasks.stillInWork): their resume line asks to move them. */
-  stillInWork: ReadonlyMap<string, string> = new Map()
+  stillInWork: ReadonlyMap<string, string> = new Map(),
+  /** Whether its member's background work on an answered task still runs
+   *  (ChatTasks.backgroundWorkOn): its line says the work goes on. */
+  backgroundOn: (item: ChatParticipantRequestItem) => boolean = () => false
 ): string {
   const items = group.flatMap((entry) => entry.batch.items);
   const moved = (item: ChatParticipantRequestItem): string => {
     const entry = group.find((candidate) => candidate.batch.items.includes(item));
     const note = entry ? taskMoveNote(conversation, entry.message, item) : "";
-    const column = item.taskId && (item.status === "answered" || item.status === "completed") ? stillInWork.get(item.taskId) : undefined;
+    const answered = Boolean(item.taskId) && (item.status === "answered" || item.status === "completed");
+    if (answered && backgroundOn(item)) return `${note}; its background work on task ${item.taskId} still runs: the work is not over, leave the task where it stands`;
+    const column = answered ? stillInWork.get(item.taskId!) : undefined;
     return column ? `${note}; its task ${item.taskId} is still in ${column} on the board: move it to where the work stands (In review, Done or Blocked) with app_tasks_update` : note;
   };
   const outcome = (item: ChatParticipantRequestItem): string => {

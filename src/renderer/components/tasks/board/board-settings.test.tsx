@@ -88,6 +88,35 @@ async function choose(trigger: HTMLElement, label: string): Promise<void> {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
 }
 
+test("a board keeps its Backlog, Working and Done columns: removing the only Done one is refused, saying why; another column goes", async () => {
+  const { requests } = asked();
+  const view = await mounted(<BoardSettingsDialog board={board} onClose={noop} onSaved={noop} />);
+  try {
+    const dialog = document.querySelector<HTMLElement>("[data-testid=tasks-board-settings]")!;
+    const rows = () => [...dialog.querySelectorAll<HTMLElement>("[data-testid=tasks-settings-columns] .tasks-settings-row")];
+    const names = () => rows().map((row) => row.querySelector<HTMLInputElement>("input[aria-label='Column name']")!.value);
+    const remove = async (name: string) => act(async () => {
+      rows().find((row) => row.querySelector<HTMLInputElement>("input")!.value === name)!.querySelector<HTMLButtonElement>("button[aria-label=Remove]")!.click();
+    });
+    await remove("Done");
+    assert.equal(dialog.querySelector("[role=alert]")?.textContent, "A board keeps a Done column (finished tasks are there): keep one, or give another column that kind.");
+    assert.ok(names().includes("Done"), "it stays");
+    await remove("In progress");
+    assert.match(dialog.querySelector("[role=alert]")?.textContent ?? "", /^A board keeps a Working column/);
+    await remove("On hold");
+    assert.equal(dialog.querySelector("[role=alert]"), null, "a column of another kind goes, and the refusal with it");
+    assert.deepEqual(names(), ["Backlog", "In progress", "In review", "Blocked", "Waiting to deploy", "Done"]);
+    await act(async () => {
+      dialog.querySelector<HTMLButtonElement>("[data-testid=tasks-settings-save]")!.click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const saved = requests.find((request) => request.action === "board-update") as Extract<HubTasksRequest, { action: "board-update" }>;
+    assert.deepEqual(saved.columns?.map((column) => column.kind), ["backlog", "working", "other", "blocked", "other", "done"]);
+  } finally {
+    await view.done();
+  }
+});
+
 test("removing a type tasks have asks which type they move to, as Jira does; one with no tasks just goes", async () => {
   const requests: HubTasksRequest[] = [];
   (window as unknown as { consensus: unknown }).consensus = {
@@ -323,7 +352,7 @@ test("a board filtered to a chat says so in a chip; its × shows every chat agai
   const task: TaskSummary = {
     id: "t-1", project: "/work/app", title: "Fix it", type: "bug", column: "in-progress", fields: {}, links: [], version: 1, conversationId: "chat-1",
     createdAt: "2026-12-02T09:00:00.000Z", updatedAt: "2026-12-02T09:00:00.000Z", createdBy: "User", updatedBy: "User",
-    columnAt: "2026-12-02T09:00:00.000Z", columnSeq: 1, movedBy: "User", labels: { column: "In progress", columnKind: "open", type: "Bug" }
+    columnAt: "2026-12-02T09:00:00.000Z", columnSeq: 1, movedBy: "User", labels: { column: "In progress", columnKind: "working", type: "Bug" }
   };
   (window as unknown as { consensus: unknown }).consensus = {
     tasksRequest: async (request: HubTasksRequest) => {
