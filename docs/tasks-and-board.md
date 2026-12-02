@@ -39,19 +39,23 @@ machines and members reach them through it; nothing keeps a copy.
   the type against the board before it adds or asks anyone; New task starts
   with the board's first type. The priority is Major unless named
   (`defaultTaskPriority`). Tasks made before this keep no type: nothing is
-  filled in for them, their type picker shows empty.
+  filled in for them, their type picker shows empty. So do the tasks of a
+  type deleted in Board settings.
 - **A task nobody can work on leaves the work column** (the User,
   2026-12-02). When its assignee is removed from its chat, or the chat is
   archived, a task in the board's work column (the first open one, In
   progress) goes back to the backlog, unassigned, with a history line by
   AccordAgents; tasks in other columns stay with their grey note; an
   unarchive moves nothing back. The server does it as it takes the chat's
-  change (`HubTasks.followChats`), for members here and on machines alike.
+  change (`HubTasks.followChats`), for members here and on machines alike,
+  and only for what that change did: a member in its copy of the chat before
+  and not after it. A member the main session has just added can have its
+  task there before the chat's copy lists it; that is not a removal.
 - **Finished work nobody moved**: when a delegated request is answered and
   its task still stands in the work column, the main session's resume line
   names the task and asks it to move it (`ChatTasks.stillInWork`, read from
-  the server, at most 3 s; nothing when it does not answer). The app does
-  not move it itself.
+  the server, at most 3 s, with the chat's run lock let go; nothing when it
+  does not answer). The app does not move it itself.
 - **Status words on a card**: in the work column nobody at it is "Not
   running · 2h" (amber); On hold (column id `on-hold`) is "Paused 6d"; the
   columns where a task waits say "Since …".

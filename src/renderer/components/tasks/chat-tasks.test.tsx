@@ -14,6 +14,7 @@ import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { ChatTaskPanel } from "./chat-task-panel";
 import { ApprovalLinkContext } from "./task-card-links";
 import { taskCards } from "./task-cards-data";
+import { TaskView } from "./task-view";
 import { chatTaskLiveState } from "./use-chat-task-lives";
 
 const noop = (): void => undefined;
@@ -183,4 +184,33 @@ test("a member's turn and cards show on the task of the request they answer: its
   assert.equal(chatTaskLiveState(inputs(conversation), "p-nora", "task-b").state, "waiting", "B's question holds B");
   assert.deepEqual(taskCards(conversation, "p-nora", "task-b").map((card) => card.kind), ["approval"]);
   assert.deepEqual(taskCards(conversation, "p-nora", "task-a").map((card) => card.kind), ["message"], "A's own choice stays A's");
+});
+
+test("an open task says after its assignee how it is doing: working, not running, removed from the chat, chat archived", () => {
+  const realNow = Date.now;
+  Date.now = () => NOW;
+  try {
+    const record = (patch: Partial<TaskSummary>): TaskRecord =>
+      ({ ...summary("Task", { assignee: drew, labels: { column: "In progress", columnKind: "open", work: true }, ...patch }), notes: "", history: [] });
+    const said = (task: TaskRecord, live?: TaskLive): string | undefined => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      domAct(() => {
+        root.render(<TooltipProvider><TaskView task={task} board={board} live={live} update={async () => undefined} /></TooltipProvider>);
+      });
+      const state = host.querySelector("[data-testid=task-assignee] .task-assignee-state")?.textContent ?? undefined;
+      domAct(() => root.unmount());
+      host.remove();
+      return state;
+    };
+    assert.equal(said(record({}), { state: "running", since: "2026-12-02T11:00:00.000Z" }), "· working");
+    assert.equal(said(record({}), { state: "idle", since: "2026-12-02T11:00:00.000Z" }), "· not running");
+    const onHold = record({ column: "on-hold", labels: { column: "On hold", columnKind: "open" } });
+    assert.equal(said(onHold, { state: "removed", since: "2026-12-02T11:00:00.000Z" }), "· removed from the chat", "no status line: the assignee row says it");
+    assert.equal(said(onHold, { state: "archived", since: "2026-12-02T11:00:00.000Z" }), "· chat archived");
+    assert.equal(said(onHold), undefined);
+  } finally {
+    Date.now = realNow;
+  }
 });

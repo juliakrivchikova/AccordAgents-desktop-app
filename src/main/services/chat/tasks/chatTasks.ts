@@ -71,8 +71,8 @@ export class ChatTasks {
     if (task.rework && !task.type) return undefined;
     const server = this.server();
     if (!server) return undefined;
-    const read = await server.tasks<TaskBoard>({ action: "board", conversationId: task.conversationId, participantId: task.mainId });
-    return read.ok ? taskTypeRefusal(read.value, task.type, !task.rework) : undefined;
+    const read = await server.tasks<TaskBoard>({ action: "board", conversationId: task.conversationId, participantId: task.mainId }).catch(() => undefined);
+    return read?.ok && Array.isArray(read.value.types) ? taskTypeRefusal(read.value, task.type, !task.rework) : undefined;
   }
 
   /** Of these tasks of a chat, those still in their board's work column,
@@ -83,11 +83,15 @@ export class ChatTasks {
   async stillInWork(conversationId: string, mainId: string, taskIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
     const server = this.server();
     if (!server || taskIds.length === 0) return new Map();
-    const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), STILL_IN_WORK_WAIT_MS).unref?.());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), STILL_IN_WORK_WAIT_MS);
+      timer.unref?.();
+    });
     const read = await Promise.race([
       server.tasks<TaskListValue>({ action: "list", conversationId, participantId: mainId, chat: conversationId, doneLimit: 0 }).catch(() => undefined),
       timeout
-    ]);
+    ]).finally(() => clearTimeout(timer));
     if (!read?.ok || !read.value.board?.columns?.length || !Array.isArray(read.value.tasks)) return new Map();
     const work = firstOpenColumn(read.value.board);
     return new Map(read.value.tasks.filter((task) => taskIds.includes(task.id) && task.column === work.id && work.kind === "open")

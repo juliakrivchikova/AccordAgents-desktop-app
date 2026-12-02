@@ -65,7 +65,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         </section>
       )}
       <TaskAssignee task={task} assignees={props.assignees} update={update} onOpenSession={props.onOpenSession}
-        state={status.tone === "run" ? "working" : status.tone === "stale" ? "not running" : undefined} />
+        state={assigneeState(status.tone, props.live?.state)} />
       {task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
       {/* A task not started yet: its notes say what it is, under no heading (mockup v5, 06). */}
       {!editing && (notStarted
@@ -86,6 +86,15 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
     </div>
   );
 };
+
+/** How the assignee is doing, in a word or two after its handle: at work,
+ *  not running in the work column, or out of the chat (in a grey note, as
+ *  its card on the board says). */
+function assigneeState(tone: string, live: string | undefined): string | undefined {
+  if (live === "removed") return "removed from the chat";
+  if (live === "archived") return "chat archived";
+  return tone === "run" ? "working" : tone === "stale" ? "not running" : undefined;
+}
 
 /** The assignee: a picker of the chat's members when the chat is open,
  *  else its handle; "Open session" opens its session. */

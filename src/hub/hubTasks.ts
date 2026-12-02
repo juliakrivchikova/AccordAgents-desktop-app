@@ -31,6 +31,13 @@ type Change = Extract<HubTasksRequest, { action: "update" }>;
 type Create = Extract<HubTasksRequest, { action: "create" }>;
 type BoardUpdate = Extract<HubTasksRequest, { action: "board-update" }>;
 
+/** The ids of a chat's members, as its metadata lists them. */
+function memberIds(metadata: Conversation["metadata"] | undefined): Set<string> {
+  const listed = (metadata as { participants?: unknown } | undefined)?.participants;
+  return new Set((Array.isArray(listed) ? listed as Array<{ id?: unknown }> : [])
+    .map((member) => member?.id).filter((id): id is string => typeof id === "string"));
+}
+
 /**
  * Tasks and their boards on the User's server (shared/tasks.ts). As with
  * members' memory, the server decides from its own copy of a chat who may do
@@ -326,46 +333,52 @@ export class HubTasks {
    *  members or of its archive moves its tasks nobody can work on any more
    *  (chatChanged). */
   followChats(ops: { onApplied: (listener: (applied: HubOpApplied) => void) => void }): void {
-    ops.onApplied(({ entry, conversation }) => {
+    ops.onApplied(({ entry, conversation, before }) => {
       const effect = entry.effect as { kind: string; metadata?: Record<string, unknown> };
       if (effect.kind !== "conversation.update" || !conversation || !effect.metadata) return;
-      if (effect.metadata.participants === undefined && effect.metadata.archived === undefined) return;
-      void this.chatChanged(conversation).catch((error) => this.log("hub.tasks.chat-changed-error", { message: error instanceof Error ? error.message : String(error) }));
+      // Only what this change did: an archive, or members that were in the
+      // server's copy of the chat and are not now. A member the main session
+      // has just added may have its task here before the chat's copy names
+      // it (the task's assignee is taken on the main session's word): a
+      // change that does not list it yet has not removed it.
+      const archived = effect.metadata.archived === true && before?.metadata.archived !== true;
+      const now = memberIds(conversation.metadata);
+      const removed = effect.metadata.participants === undefined || !before ? [] : [...memberIds(before.metadata)].filter((id) => !now.has(id));
+      if (!archived && !removed.length) return;
+      void this.serialize(() => this.chatChanged(conversation.id, { archived, removed }))
+        .catch((error) => this.log("hub.tasks.chat-changed-error", { message: error instanceof Error ? error.message : String(error) }));
     });
   }
 
   /** A chat's members or its archive changed (the User, 2026-12-02): its
    *  tasks in their board's work column (the first open one) whose assignee
-   *  left the chat, or all of them once the chat is archived, go back to the
-   *  backlog, unassigned, with a line in their history; Start or a new
-   *  assignee takes them on from there. Tasks in other columns stay where
-   *  they are; an unarchive moves nothing back. Done here, as the server
-   *  takes the chat's change, for members here and on machines alike. */
-  async chatChanged(conversation: Pick<Conversation, "id" | "metadata">): Promise<number> {
+   *  was removed from the chat, or all of them once the chat is archived, go
+   *  back to the backlog, unassigned, with a line in their history; Start or
+   *  a new assignee takes them on from there. Tasks in other columns stay
+   *  where they are; an unarchive moves nothing back. Done here, as the
+   *  server takes the chat's change, for members here and on machines alike. */
+  async chatChanged(conversationId: string, change: { archived: boolean; removed: readonly string[] }): Promise<number> {
     await this.init();
     const rows = await this.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM}
-      where t.conversation_id = ${quote(conversation.id)} and t.assignee_id is not null;`);
-    if (!rows.length) return 0;
-    const archived = conversation.metadata?.archived === true;
-    const members = new Set((Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as Array<{ id?: unknown }> : [])
-      .map((member) => member?.id).filter((id): id is string => typeof id === "string"));
+      where t.conversation_id = ${quote(conversationId)} and t.assignee_id is not null;`);
     let moved = 0;
     for (const found of rows) {
-      const gone = !members.has(found.assigneeId ?? "");
-      if (!archived && !gone) continue;
+      if (!change.archived && !change.removed.includes(found.assigneeId ?? "")) continue;
       const board = await this.board(found.project);
       const work = firstOpenColumn(board);
       if (work.kind !== "open" || found.columnId !== work.id) continue;
       const backlog = backlogColumn(board);
       const at = this.now().toISOString();
-      const text = archived ? `Chat archived: back in ${backlog.name}, unassigned` : `Assignee @${found.assigneeHandle ?? "?"} removed from the chat: back in ${backlog.name}`;
+      const text = change.archived ? `Chat archived: back in ${backlog.name}, unassigned` : `Assignee @${found.assigneeHandle ?? "?"} removed from the chat: back in ${backlog.name}`;
       const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text }]);
       await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(backlog.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
         moved_by = ${quote(TASK_APP_ACTOR)}, assignee_id = null, assignee_handle = null, live_json = null,
         history_json = ${quote(JSON.stringify(history))}, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)},
         change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
+      const after = await this.row(found.id);
+      if (!after || after.version !== Number(found.version) + 1 || after.columnId !== backlog.id) continue;
       moved += 1;
-      this.log("hub.tasks.unassigned", { taskId: found.id, conversationId: conversation.id, reason: archived ? "archived" : "member-removed" });
+      this.log("hub.tasks.unassigned", { taskId: found.id, conversationId, reason: change.archived ? "archived" : "member-removed" });
     }
     return moved;
   }

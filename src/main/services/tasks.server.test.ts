@@ -292,6 +292,11 @@ test("an assignee removed from its chat, or the chat archived, sends its task in
   const drewsWork = await make("Drew's work", "In progress", "drew");
   const drewsReview = await make("Drew's review", "In review", "drew");
   const taylorsWork = await make("Taylor's work", "In progress", "self");
+  // A member the main session has just added: its task can reach the server
+  // before the chat's copy there lists it. A change that does not list it
+  // yet has not removed it.
+  const newbiesWork = ok<TaskRecord>(await desktopLink.tasks({ action: "create", requestId: "newbie", chat: CHAT_A, title: "Newbie's work", type: "bug",
+    column: "In progress", assignee: { participantId: "newbie-1", handle: "newbie" } })).id;
 
   // The User, 2026-12-02: a removed member's task is no longer In progress.
   await desktopChat.removeParticipant({ conversationId: CHAT_A, participantId: drew.id });
@@ -303,6 +308,8 @@ test("an assignee removed from its chat, or the chat archived, sends its task in
   const review = await read(drewsReview);
   assert.deepEqual([review.column, review.assignee?.handle], ["in-review", "drew"], "a task in another column stays, its assignee named");
   assert.equal((await read(taylorsWork)).column, "in-progress", "a member still in the chat keeps its task");
+  const newbies = await read(newbiesWork);
+  assert.deepEqual([newbies.column, newbies.assignee?.handle], ["in-progress", "newbie"], "a member not in the server's copy yet was not removed by this change");
 
   // An archived chat: nobody works on its tasks any more.
   await desktopChat.setArchived({ conversationId: CHAT_A, archived: true });

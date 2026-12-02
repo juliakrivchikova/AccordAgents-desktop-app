@@ -67,7 +67,13 @@ export class RequesterResumes {
     // (settleRequestsAnsweredWith): their requesters are resumed too.
     let answeredWith: string[] = [];
     try {
-      const ingest = await this.chat.activeRuns.withChatRunLock(conversationId, async () => {
+      // Which answered tasks still stand in their board's work column is
+      // the server's to say, and may take it a few seconds: read with the
+      // chat's run lock let go, then everything is looked at again on the
+      // chat as it is by then.
+      let stillInWork: ReadonlyMap<string, string> | undefined;
+      let tasksToRead: { ids: string[]; requesterId: string } | undefined;
+      const look = () => this.chat.activeRuns.withChatRunLock(conversationId, async () => {
         // Read as saved: a task of the same turn that ended a moment ago
         // must be seen ended.
         await this.chat.store.waitForQueuedSave(conversationId);
@@ -161,6 +167,12 @@ export class RequesterResumes {
           if (!requester) await this.endResumes(conversation, group, "not-made");
           return;
         }
+        const answeredTaskIds = group.flatMap((entry) => entry.batch.items.flatMap((item) =>
+          item.taskId && (item.status === "answered" || item.status === "completed") ? [item.taskId] : []));
+        if (answeredTaskIds.length && !stillInWork) {
+          tasksToRead = { ids: answeredTaskIds, requesterId: requester.id };
+          return undefined;
+        }
         if (groupKey) {
           this.delegationGroupResumes.add(groupKey);
           claimedGroupKey = groupKey;
@@ -181,8 +193,7 @@ export class RequesterResumes {
           // and how it ended (stopped, failed, answered), one task too; so
           // does a board task given to a member already in the chat.
           group.length > 1 || batch.delegation || batch.items.some((item) => item.taskId)
-            ? delegationGroupResumeText(conversation, requester, group, await this.chat.tasks.stillInWork(conversationId, requester.id,
-              group.flatMap((entry) => entry.batch.items.flatMap((item) => item.taskId && (item.status === "answered" || item.status === "completed") ? [item.taskId] : []))))
+            ? delegationGroupResumeText(conversation, requester, group, stillInWork ?? new Map())
             : [
                 `Auto-resumed @${requester.handle} after member request.`,
                 "Target replies/errors are in the transcript above. Continue from your request using the available answers and errors.",
@@ -228,6 +239,11 @@ export class RequesterResumes {
           extraPromptContextMessageIds
         };
       });
+      let ingest = await look();
+      if (!ingest && tasksToRead) {
+        stillInWork = await this.chat.tasks.stillInWork(conversationId, tasksToRead.requesterId, tasksToRead.ids);
+        ingest = await look();
+      }
 
       if (!ingest) {
         return;
