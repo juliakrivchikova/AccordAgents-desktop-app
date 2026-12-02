@@ -239,6 +239,49 @@ test("several waiting cards stack in the one box: a choice answered with its opt
   }
 });
 
+test("every other card in the box: its own buttons and Open in chat in one row; answered for a machine, Open in chat under its line", async () => {
+  const at = (minute: number) => `2026-12-02T10:${String(minute).padStart(2, "0")}:00.000Z`;
+  const bash = { kind: "toolPermission", agentMode: "default", toolName: "Bash", toolInput: { command: "touch probe" } };
+  const approvals = [
+    question({ id: "perm-1", summary: "Use Bash", request: bash as never, createdAt: at(1) }),
+    question({ id: "plan-1", summary: "Ready to code?", request: { kind: "toolPermission", agentMode: "plan", toolName: "ExitPlanMode", planApproval: { plan: "1. Fix" } } as never, createdAt: at(2) }),
+    question({ id: "compact-1", toolName: "app_chat_request_compaction", capability: "compaction.request", summary: "Compact",
+      request: { type: "self_compaction", instructions: "keep the plan", contextPercentage: 82 } as never, createdAt: at(3) }),
+    question({ id: "env-1", toolName: "app_environment_save", summary: "Save a key",
+      request: { kind: "environment-save", name: "API_TOKEN", fromFile: "/tmp/token", state: "absent", changesHowProgramsStart: false } as never, createdAt: at(4) }),
+    question({ id: "signin-1", toolName: "app_connector_sign_in", summary: "Sign in to Slack", request: { kind: "connectorSignIn", connector: "Slack", action: "reconnect" } as never, createdAt: at(5) }),
+    question({ id: "queued-1", summary: "Use Bash", request: bash as never, machineDecisionPending: { approve: true, machineName: "aws-1" } as never, createdAt: at(6) })
+  ];
+  const panel = await renderWaitingPanel({ pendingAppToolApprovals: approvals });
+  const { host, answers, focused } = panel;
+  try {
+    const cards = [...host.querySelectorAll<HTMLElement>("[data-testid=task-card]")];
+    assert.equal(cards.length, approvals.length);
+    const rows = [".chat-approval-footer", ".chat-approval-footer", ".chat-compaction-card-foot", ".chat-compaction-card-foot", ".chat-app-tool-review-footer"];
+    rows.forEach((row, index) => {
+      const card = cards[index]!;
+      const opens = card.querySelectorAll("[data-testid=task-card-open-in-chat]");
+      assert.equal(opens.length, 1, `${approvals[index]!.id}: Open in chat once`);
+      assert.equal(opens[0]!.parentElement, card.querySelector(row), `${approvals[index]!.id}: in the card's own row (${row}), not on a line under it`);
+      assert.ok(opens[0]!.parentElement!.querySelectorAll("button").length > 1, `${approvals[index]!.id}: beside the card's own buttons`);
+      assert.equal(card.querySelectorAll(".task-card-actions").length, 0, `${approvals[index]!.id}: no second row`);
+    });
+    // Answered, waiting for its machine: the card's line, no buttons of its own, Open in chat under it.
+    const queued = cards[5]!;
+    assert.match(queued.textContent ?? "", /Approval saved.*Waiting for machine aws-1/);
+    assert.equal(queued.querySelectorAll("[data-testid=task-card-open-in-chat]").length, 1);
+    assert.equal(queued.querySelector("[data-testid=task-card-open-in-chat]")!.parentElement!.className, "task-card-actions");
+    const inCard = (card: HTMLElement, label: string): HTMLButtonElement => [...card.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === label)!;
+    await domAct(async () => { inCard(cards[0]!, "Skip").click(); });
+    assert.deepEqual(answers.at(-1), { id: "perm-1", approve: false });
+    await domAct(async () => { inCard(cards[2]!, "Open in chat").click(); });
+    await domAct(async () => { inCard(queued, "Open in chat").click(); });
+    assert.deepEqual(focused, ["compact-1", "queued-1"]);
+  } finally {
+    await panel.close();
+  }
+});
+
 test("a choice's answer from the task's box: an option with its note, her own words, or nothing yet", () => {
   const choice = { id: "c", title: "T", question: "Q?", status: "pending", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }], recommendedOptionId: "b" } as ChatPendingChoice;
   assert.deepEqual(choiceDraft(choice).selected, ["B (Recommended)"], "what it recommends, picked and marked as in the chat");

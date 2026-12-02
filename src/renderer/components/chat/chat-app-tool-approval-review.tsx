@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { SparkleIcon, UserPlusIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -256,6 +257,8 @@ export function ChatAppToolReviewFooter(props: {
   submitting: boolean;
   approveDisabled?: boolean;
   cancelLabel?: string;
+  /** One more button after the card's own (the task box's Open in chat). */
+  extra?: ReactNode;
   onCancel: () => void;
   onApprove: () => void;
 }): JSX.Element {
@@ -279,6 +282,7 @@ export function ChatAppToolReviewFooter(props: {
       >
         {props.primaryLabel}
       </Button>
+      {props.extra}
     </div>
   );
 }

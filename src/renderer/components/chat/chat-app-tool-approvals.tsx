@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type {
   ChatAppToolApproval,
   ChatAppToolApprovalRequest,
@@ -19,6 +21,8 @@ export function ChatAppToolApprovalList(props: {
   roles: ChatRoleConfig[];
   submittingIds: ReadonlySet<string>;
   embedded?: boolean;
+  /** One more button at the end of each card's own row of buttons (the task box's Open in chat). */
+  footerAction?: ReactNode;
   onRespond: (
     approvalId: string,
     approve: boolean,
@@ -40,6 +44,7 @@ export function ChatAppToolApprovalList(props: {
           roles={props.roles}
           submitting={props.submittingIds.has(approval.id)}
           embedded={props.embedded}
+          footerAction={props.footerAction}
           onRespond={props.onRespond}
           key={approval.id}
         />

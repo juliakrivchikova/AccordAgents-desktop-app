@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ArrowElbowDownLeftIcon, KeyIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,8 @@ export function ChatEnvironmentApprovalCard(props: {
   participants: ChatParticipant[];
   submitting: boolean;
   embedded?: boolean;
+  /** One more button at the end of the card's row of buttons (the task box's Open in chat). */
+  footerAction?: ReactNode;
   onRespond: (approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope) => Promise<void>;
 }): JSX.Element {
   const { approval, request } = props;
@@ -102,6 +105,7 @@ export function ChatEnvironmentApprovalCard(props: {
             <span>{saveLabel}</span>
             <ArrowElbowDownLeftIcon size={14} aria-hidden />
           </Button>
+          {props.footerAction}
         </div>
       </div>
     </section>

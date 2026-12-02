@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CalendarDotsIcon, CheckIcon, CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
 
 import { Input } from "@/components/ui/input";
@@ -65,6 +65,8 @@ export function ChatScriptApprovalCard(props: {
   participants: ChatParticipant[];
   submitting: boolean;
   embedded?: boolean;
+  /** One more button at the end of the card's row of buttons (the task box's Open in chat). */
+  footerAction?: ReactNode;
   onRespond: (approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope) => Promise<void>;
 }): JSX.Element {
   const { approval, request } = props;
@@ -171,6 +173,7 @@ export function ChatScriptApprovalCard(props: {
             submitting={props.submitting || keys.saving}
             approveDisabled={!keys.complete}
             cancelLabel="Decline"
+            extra={props.footerAction}
             onCancel={() => void props.onRespond(approval.id, false)}
             onApprove={() => void approve()}
           />

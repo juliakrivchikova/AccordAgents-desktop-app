@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ArrowElbowDownLeftIcon, ClipboardTextIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,8 @@ export function ChatClaudePlanApprovalCard(props: {
   participants: ChatParticipant[];
   submitting: boolean;
   embedded?: boolean;
+  /** One more button at the end of the card's row of buttons (the task box's Open in chat). */
+  footerAction?: ReactNode;
   onRespond: (
     approvalId: string,
     approve: boolean,
@@ -172,12 +174,15 @@ export function ChatClaudePlanApprovalCard(props: {
               onSend={submit}
             />
           )}
-          {!selected?.placeholder && (
+          {(!selected?.placeholder || props.footerAction) && (
             <div className="chat-approval-footer">
-              <Button variant="default" size="sm" className="chat-approval-submit" disabled={props.submitting} onClick={submit}>
-                <span>Submit</span>
-                <ArrowElbowDownLeftIcon size={14} aria-hidden />
-              </Button>
+              {!selected?.placeholder && (
+                <Button variant="default" size="sm" className="chat-approval-submit" disabled={props.submitting} onClick={submit}>
+                  <span>Submit</span>
+                  <ArrowElbowDownLeftIcon size={14} aria-hidden />
+                </Button>
+              )}
+              {props.footerAction}
             </div>
           )}
         </div>

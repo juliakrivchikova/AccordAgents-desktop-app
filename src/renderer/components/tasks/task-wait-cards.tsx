@@ -54,12 +54,17 @@ const TaskWaitCard = (props: TaskWaitCardsProps & { card: TaskCard }): JSX.Eleme
   if (card.kind === "approval") {
     const set = chatUserQuestionSet(card.approval.request);
     if (set) return <TaskQuestion approval={card.approval} set={set} submitting={props.submitting.has(card.approval.id)} onRespond={props.onRespondApproval} open={open} />;
-    // A permission, a plan, a script...: the chat's own card, without its frame here.
+    // A permission, a plan, a script...: the chat's own card, without its
+    // frame here, Open in chat in the row of its own buttons. Answered for a
+    // member on a machine not yet confirming, the card is one line without
+    // buttons: Open in chat goes under it.
+    const queued = Boolean(card.approval.machineDecisionPending);
     return (
       <>
         <ChatAppToolApprovalList approvals={[card.approval]} participants={props.participants} savedParticipants={props.savedParticipants}
-          cliProviderHosts={props.cliProviderHosts} roles={props.roles} submittingIds={props.submitting} embedded onRespond={props.onRespondApproval} />
-        <div className="task-card-actions">{open}</div>
+          cliProviderHosts={props.cliProviderHosts} roles={props.roles} submittingIds={props.submitting} embedded
+          footerAction={queued ? undefined : open} onRespond={props.onRespondApproval} />
+        {queued && <div className="task-card-actions">{open}</div>}
       </>
     );
   }

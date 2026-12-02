@@ -484,6 +484,30 @@
   box-shadow: none;
 }
 
+/* Its own buttons and Open in chat in one row, as a question's here: from
+   the left, the main one first. */
+.task-card .chat-approval-footer,
+.task-card .chat-app-tool-approval-panel .chat-app-tool-review-footer,
+.task-card .chat-compaction-card-foot {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0;
+  border-top: 0;
+}
+
+.task-card .chat-approval-submit,
+.task-card .chat-app-tool-review-submit,
+.task-card .chat-compaction-card-compact {
+  order: -1;
+}
+
+/* "Don't ask again in this chat" stays a line of its own, above the row. */
+.task-card .chat-compaction-card-check {
+  flex-basis: 100%;
+  order: -2;
+}
+
 .task-assignee {
   display: flex;
   align-items: center;

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ArrowElbowDownLeftIcon, SparkleIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -76,6 +76,8 @@ function GenericChatAppToolApprovalCard(props: {
   roles: ChatRoleConfig[];
   submitting: boolean;
   embedded?: boolean;
+  /** One more button at the end of the card's row of buttons (the task box's Open in chat). */
+  footerAction?: ReactNode;
   onRespond: (
     approvalId: string,
     approve: boolean,
@@ -372,6 +374,7 @@ function GenericChatAppToolApprovalCard(props: {
               submitting={props.submitting}
               onCancel={() => void props.onRespond(props.approval.id, false)}
               onApprove={approveReviewChange}
+              extra={props.footerAction}
             />
           ) : (
             <>
@@ -427,6 +430,7 @@ function GenericChatAppToolApprovalCard(props: {
                   <span>Submit</span>
                   <ArrowElbowDownLeftIcon size={14} aria-hidden />
                 </Button>
+                {props.footerAction}
               </div>
             </>
           )}
