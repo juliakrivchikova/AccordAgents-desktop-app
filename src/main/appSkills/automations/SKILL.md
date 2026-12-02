@@ -58,10 +58,11 @@ to outside events. If the User wants something done once, now, just do it.
   `app_environment_save`, e.g. `(umask 077; gh auth token >
   "${TMPDIR:-/tmp}/gh-token")`, then `app_environment_save` with
   `{"name":"GH_TOKEN","fromFile":"<that path>","deleteFile":true}`. A new name
-  is saved at once; replacing one, saving one the User deleted, or a name that
-  changes how programs start or which account or backend they use
-  (`NODE_OPTIONS`, `ANTHROPIC_*`, `AWS_*`, `*_HOST`...) waits for the User on a
-  card that shows the name only.
+  is saved at once when your access says the User lets you save without a
+  card, otherwise it waits for her card; replacing one, saving one the User
+  deleted, or a name that changes how programs start or which account or
+  backend they use (`NODE_OPTIONS`, `ANTHROPIC_*`, `AWS_*`, `*_HOST`...)
+  always waits for the User on a card that shows the name only.
 - The script runs with the User's full permissions on that computer. Keep it
   small, readable and limited to what it was asked to do.
 

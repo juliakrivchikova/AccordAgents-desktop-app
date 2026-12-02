@@ -672,3 +672,23 @@ test("Claude reports progress every minute: on by default, off sets nothing, rea
     assert.equal((await at("machine.json").getManualAgentEnvironment()).version, on.version);
   } finally { setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
 });
+
+test("Settings → General's New chats switches reach a machine with its settings: the switch for Environment saves without asking, on and off again", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-env-switch-"));
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir, appVersion: "test" }));
+  const make = (file: string): SettingsService => {
+    const service = new SettingsService();
+    settingsDependencies(service).settingsPath = path.join(dir, file);
+    return service;
+  };
+  const computer = make("computer.json");
+  const machine = make("machine.json");
+  try {
+    await computer.setNewChatDefaults({ saveEnvironmentWithoutAsking: true });
+    await machine.importMachineSettingsSnapshot(await computer.exportMachineSettingsSnapshot());
+    assert.equal((await machine.getPublicSettings()).newChatDefaults?.saveEnvironmentWithoutAsking, true, "a member there saves a new variable at once");
+    await computer.setNewChatDefaults({ saveEnvironmentWithoutAsking: false });
+    await machine.importMachineSettingsSnapshot(await computer.exportMachineSettingsSnapshot());
+    assert.equal((await machine.getPublicSettings()).newChatDefaults?.saveEnvironmentWithoutAsking, undefined, "turned off there too: it asks again");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

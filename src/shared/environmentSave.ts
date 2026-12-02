@@ -2,26 +2,32 @@
  * A member saving a value into Settings → Environment (app_environment_save)
  * without the value passing through its model: its own command writes the
  * value into a file, and the app reads that file where the member runs and
- * saves it (the User, 2026-12-01). A new variable is saved at once; replacing
- * one that exists, or a name that changes how programs start
- * (agentEnvironmentNameChangesHowProgramsStart), waits for her on a card that
- * shows the name, never the value. The value is read again when she approves:
+ * saves it (the User, 2026-12-01). A new variable is saved at once while her
+ * switch lets the member (Settings → General → Save environment variables
+ * without asking, the User, 2026-12-02), on a card otherwise; replacing one
+ * that exists, or a name that changes how programs start or which account
+ * they use (agentEnvironmentNameChangesHowProgramsStart), always waits for
+ * her on a card that shows the name, never the value. The value is read again when she approves:
  * nothing holds it meanwhile.
  */
 /** Where a name stands in Settings → Environment when a member saves it:
- * - `absent`: not listed, a new variable;
+ * - `absent`: not listed, a new variable (saved at once only while the
+ *   User's switch lets the member);
  * - `listed`: listed and switched on;
  * - `switched-off`: listed but off until a new value is saved (switched
  *   off before the page's switch was removed);
  * - `deleted`: the User deleted the variable this computer sets, so members
  *   do not get it.
- * Only `absent` is saved at once: the others change what she set, so they
- * wait for her card. */
+ * Only `absent` can be saved at once: the others change what she set, so
+ * they always wait for her card. */
 export type EnvironmentNameState = "absent" | "listed" | "switched-off" | "deleted";
 
 /** What a member's save came to: saved or replaced, or, with no approval to
- *  replace, nothing saved because of where the name stands. */
-export type EnvironmentSaveResult = "saved" | "replaced" | Exclude<EnvironmentNameState, "absent">;
+ *  replace, nothing saved, with where the name stands: listed, switched off
+ *  or deleted, or `absent` when the User's switch for saving without asking
+ *  is off on the computer that keeps Settings → Environment (turned off
+ *  after the member's host read it). The member's host asks on a card. */
+export type EnvironmentSaveResult = "saved" | "replaced" | EnvironmentNameState;
 
 const NAME_STATES: ReadonlySet<string> = new Set<EnvironmentNameState>(["absent", "listed", "switched-off", "deleted"]);
 
@@ -30,7 +36,7 @@ export function isEnvironmentNameState(value: unknown): value is EnvironmentName
 }
 
 export function isEnvironmentSaveResult(value: unknown): value is EnvironmentSaveResult {
-  return value === "saved" || value === "replaced" || (value !== "absent" && isEnvironmentNameState(value));
+  return value === "saved" || value === "replaced" || isEnvironmentNameState(value);
 }
 
 export interface ChatEnvironmentSaveRequest {

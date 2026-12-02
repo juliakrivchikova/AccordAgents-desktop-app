@@ -67,7 +67,7 @@ export class ParticipantTurn {
     private readonly chat: Pick<
       ChatModules,
       | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "appQuit" | "approvalDecisions" | "attachments" | "backgroundTasks"
-      | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "executorLeases" | "forks" | "host"
+      | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "environmentSaves" | "executorLeases" | "forks" | "host"
       | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "requestSettling" | "scheduledTasks"
       | "selfCompactionResumes" | "selfResumedTurns" | "store" | "turnPrompt"
     >,
@@ -259,7 +259,12 @@ export class ParticipantTurn {
     const forkNotTold = Boolean(forkSource) || (Boolean(session.forkedFromParticipantId) && !session.instructionsAccessHash);
     const identityNoteBlock = forkedMemberIdentityNote(conversation, participant, session, forkNotTold)
       ?? (importNotTold ? importedMainSessionNote(participant) : undefined);
-    const access: ChatMemberAccess = { agentMode, permissions };
+    const access: ChatMemberAccess = {
+      agentMode,
+      permissions,
+      // Told only while the User's switch lets it (savesNewVariablesWithoutCard).
+      saveEnvironmentWithoutAsking: await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant)
+    };
     // Compacted since its access was last said (accessRestateDue; after a
     // restart, as its session keeps it): said again in full. A new session
     // starts from its launch's text, which holds its access now.
@@ -277,8 +282,7 @@ export class ParticipantTurn {
     const buildPrimary = () => this.chat.turnPrompt.buildPromptParts(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: primaryIncludeRoleInstructions,
       turnNonce,
-      agentMode,
-      permissions,
+      ...access,
       promptContextBlock: preparedPromptContext.block,
       memoryIndexBlock,
       moveNoteBlock,
@@ -289,8 +293,7 @@ export class ParticipantTurn {
     const buildFallback = () => this.chat.turnPrompt.buildPrompt(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: true,
       turnNonce,
-      agentMode,
-      permissions,
+      ...access,
       promptContextBlock: preparedPromptContext.block,
       memoryIndexBlock,
       moveNoteBlock,
@@ -303,8 +306,7 @@ export class ParticipantTurn {
       ? this.chat.turnPrompt.buildPrompt(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
           includeRoleInstructions: usePromptRole || includeRefreshedRoleInstructions || Boolean(forkSource),
           turnNonce,
-          agentMode,
-          permissions,
+          ...access,
           promptContextBlock: preparedPromptContext.resumeFallbackBlock,
           memoryIndexBlock,
           moveNoteBlock,

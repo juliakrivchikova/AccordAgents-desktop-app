@@ -413,9 +413,14 @@ export function scheduledTaskAccessLines(providerKind: ChatParticipant["kind"], 
 }
 
 /** Saving a value into Settings → Environment without it passing through the
- *  member (the User, 2026-12-01), part of every member's access. */
-export function environmentAccessLines(): string[] {
-  return ["Settings → Environment: save a token with `app_environment_save` from a file your own command wrote; never print a value."];
+ *  member (the User, 2026-12-01), part of every member's access; a new
+ *  variable without a card only while her switch lets this member
+ *  (EnvironmentSaves.savesNewVariablesWithoutCard, the User, 2026-12-02). */
+export function environmentAccessLines(saveWithoutAsking: boolean): string[] {
+  const save = "Settings → Environment: save a token with `app_environment_save` from a file your own command wrote; never print it.";
+  return saveWithoutAsking
+    ? [`${save} User lets you save a new variable without a card (status \`saved\`); replacing one, one she deleted, or a name that changes how programs start or which account they use still asks her on a card.`]
+    : [`${save} Each save asks User on a card.`];
 }
 
 /** An Antigravity member on a Gemini API key runs agy in print mode, which

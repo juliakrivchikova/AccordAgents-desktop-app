@@ -6,12 +6,15 @@ import {
   AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS, agentEnvironmentNameChangesHowProgramsStart, assertAgentEnvironmentKeyAllowed
 } from "../../../../shared/agentEnvironment";
 import {
-  environmentSaveSummary, isChatEnvironmentSaveRequest, type ChatEnvironmentSaveRequest, type EnvironmentNameState, type EnvironmentSaveResult
+  environmentSaveReplaces, environmentSaveSummary, isChatEnvironmentSaveRequest, type ChatEnvironmentSaveRequest, type EnvironmentNameState,
+  type EnvironmentSaveResult
 } from "../../../../shared/environmentSave";
+import { normalizeChatAgentMode, normalizeChatAgentPermissions, savesEnvironmentVariablesItself } from "../../../../shared/agentPermissions";
+import { saveEnvironmentWithoutAskingOn } from "../../../../shared/newChatDefaults";
 import type { ChatAppToolApproval, ChatParticipant, Conversation } from "../../../../shared/types";
 import { APP_ENVIRONMENT_SAVE_TOOL } from "../../appMcp";
 import { chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
-import { chatParticipants } from "../members/identity";
+import { chatParticipants, participantForRun } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
@@ -37,19 +40,33 @@ const READ_MAX_BYTES = AGENT_ENVIRONMENT_SAVED_VALUE_MAX_CHARS * 4 + 16;
 /**
  * `app_environment_save`: a member puts a value its own command wrote into a
  * file into Settings → Environment, without the value ever passing through
- * its model (the User, 2026-12-01). A new name is saved at once; replacing a
- * name that exists, or one that changes how programs start, asks the User on
- * a card that shows the name only, and the file is read again when she
- * approves. The value is never in a tool result, a chat message, a card, a
- * debug log or the server's feed: only the name is.
+ * its model (the User, 2026-12-01). A new name is saved at once while her
+ * switch lets the member (savesNewVariablesWithoutCard, the User,
+ * 2026-12-02); otherwise, and always for replacing a name that exists, one
+ * she deleted, or one that changes how programs start or which account they
+ * use, it asks the User on a card that shows the name only, and the file is
+ * read again when she approves. The value is never in a tool result, a chat
+ * message, a card, a debug log or the server's feed: only the name is.
  */
 export class EnvironmentSaves {
   environmentHost?: ChatEnvironmentHost;
 
   constructor(
     private readonly chat: Pick<ChatModules, "host" | "store">,
-    private readonly deps: Pick<ChatDependencies, "debugLogs">
+    private readonly deps: Pick<ChatDependencies, "debugLogs" | "settings">
   ) {}
+
+  /** Whether a member saves a new variable without a card: while the User's
+   *  switch (Settings → General → New chats → Save environment variables
+   *  without asking) is on, in every chat, any member (the main session too)
+   *  whose mode runs commands without asking her, as it runs now (a member
+   *  the main session made: never beyond it). A machine reads the switch as
+   *  the computer last published it. */
+  async savesNewVariablesWithoutCard(conversation: Conversation, member: ChatParticipant): Promise<boolean> {
+    const running = participantForRun(conversation, member);
+    return savesEnvironmentVariablesItself(normalizeChatAgentMode(running.agentMode), normalizeChatAgentPermissions(running.permissions)) &&
+      saveEnvironmentWithoutAskingOn((await this.deps.settings.getPublicSettings()).newChatDefaults);
+  }
 
   setEnvironmentHost(host: ChatEnvironmentHost | undefined): void {
     this.environmentHost = host;
@@ -66,7 +83,7 @@ export class EnvironmentSaves {
     const file = await resolveValueFile(input.fromFile, conversation.repoPath);
     const changesHowProgramsStart = agentEnvironmentNameChangesHowProgramsStart(input.name);
     let state: EnvironmentNameState;
-    if (!changesHowProgramsStart) {
+    if (!changesHowProgramsStart && await this.savesNewVariablesWithoutCard(conversation, requester)) {
       const value = await readValueFile(file, conversation.repoPath);
       const result = await host.save(input.name, value, false);
       if (result === "saved" || result === "replaced") {
@@ -75,8 +92,9 @@ export class EnvironmentSaves {
       }
       state = result;
     } else {
-      // The file is checked now too, so the member hears at once what is
-      // wrong with it; its value is read again when the User approves.
+      // Asked on a card: the file is checked now too, so the member hears at
+      // once what is wrong with it; its value is read again when the User
+      // approves.
       await readValueFile(file, conversation.repoPath);
       state = await host.state(input.name);
     }
@@ -122,12 +140,19 @@ export class EnvironmentSaves {
    *  where the name stands now, which also tells that the computer keeping
    *  Settings → Environment is there to take it (a machine asks it). Throws,
    *  and the card stays pending, when the file is gone or no longer
-   *  readable, or the computer cannot be reached. */
+   *  readable, the computer cannot be reached, or a card that said Save
+   *  would now replace a value saved since it was asked. */
   async prepareApproved(conversation: Conversation, request: ChatEnvironmentSaveRequest): Promise<{ value: string; state: EnvironmentNameState }> {
     const host = this.requireHost();
     assertAgentEnvironmentKeyAllowed(request.name);
     const value = await readValueFile(await resolveValueFile(request.fromFile, conversation.repoPath), conversation.repoPath);
-    return { value, state: await host.state(request.name) };
+    const state = await host.state(request.name);
+    // A card that did not say it replaces never replaces: the name was saved
+    // since it was asked (another member's card, the Environment page).
+    if (!environmentSaveReplaces(request) && environmentSaveReplaces({ state })) {
+      throw new Error(`${request.name} was saved to Settings → Environment after this card was asked, so approving it would replace that value. Decline this card; the member can ask again to replace it.`);
+    }
+    return { value, state };
   }
 
   /** Saves an approved card's value, replacing what is there (a variable

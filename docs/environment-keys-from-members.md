@@ -44,21 +44,37 @@ waiting on a pipe, with no other name (a hard link would bring in a file from
 outside the two folders, which following links alone does not catch), and
 still at the checked path once open.
 
-- A **new** name is saved at once.
-- **Replacing** a name that is listed (on, or off until a new value is
-  saved), saving a name the User **deleted** (the computer sets it and she
-  took it away from members), or a name that changes how programs start or
+- A **new** name is saved at once only while the User's switch Settings →
+  General → New chats → **Save environment variables without asking** is on
+  (off by default, the User, 2026-12-02) and the member runs in a mode that
+  runs commands without asking her (`savesEnvironmentVariablesItself`: the
+  same modes as scheduled tasks without a card, `managesScheduledTasksItself`).
+  Otherwise a new name waits for her card too. The switch is part of
+  `newChatDefaults`, so it reaches machines with the settings the computer
+  publishes, and a member on a machine follows it as a local one does; the
+  computer checks it again when it saves (`saveMemberEnvironment`), so a
+  switch turned off before the machine heard of it still asks. The
+  member's access text says which applies (`environmentAccessLines`), and it
+  is said again when the switch or its mode changes.
+- Whatever the switch says, **replacing** a name that is listed (on, or off
+  until a new value is saved), saving a name the User **deleted** (the
+  computer sets it and she took it away from members), or a name that
+  changes how programs start or
   which account or backend they use (`agentEnvironmentNameChangesHowProgramsStart`: `PATH`, `NODE_OPTIONS`,
   `DYLD_*`, `LD_*`, `PYTHON*`, `GIT_*`, compilers and build flags, proxies,
   certificates, the CLIs' own folders, keys and backends `ANTHROPIC_*`,
   `CLAUDE_*`, `OPENAI_*`, `CODEX_*`, `GEMINI_*`, `XAI_*`, `GROK_*`, cloud
   accounts `AWS_*`, `AZURE_*`, `GOOGLE_APPLICATION_CREDENTIALS`, `KUBECONFIG`,
-  `*_BASE_URL`, `*_HOST`, `*_HOME`, `*_CONFIG*`...), waits for the User on a
+  `*_BASE_URL`, `*_HOST`, `*_HOME`, `*_CONFIG*`...), always waits for the User on a
   card that shows the name and the file, never the value, and says where the
   name stands. Nothing holds the value while the card waits: the file is read
   again when she approves; a file that is gone keeps the card pending with the
-  reason. A variable that was off until a new value is saved is on again once
-  the approved value is saved, as after a save on the page; the card says so.
+  reason. A card that said Save (a new or deleted name) never replaces: when
+  the name was saved since it was asked (another member's card, the page),
+  approving it keeps it pending and says so; the member asks again to
+  replace it. A variable that was off until a new value is saved is on again
+  once the approved value is saved, as after a save on the page; the card
+  says so.
 - The value is never in a tool result, a chat message, a card, the server's
   feed or a debug log: only the name is. The Environment page shows it as it
   shows every value (first and last four characters of a long one).
@@ -88,7 +104,8 @@ later; an approved card first asks the computer where the name stands, so
 with the computer away it stays pending, nothing claimed, and can be answered
 again once it is back.
 
-Code: `chat/tools/environmentSaves.ts` (the tool and the card), the approve
+Code: `chat/tools/environmentSaves.ts` (the tool, the card and
+`savesNewVariablesWithoutCard`), the approve
 path in `chat/approvals/approvalDecisions.ts`, `desktopApp/memberEnvironment.ts`
 (the computer's save: members are restarted after their turn, as after a save
 on the page), `MachineHost.requestEnvironmentSave` / `requestEnvironmentState` and

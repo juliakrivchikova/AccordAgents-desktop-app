@@ -30,6 +30,9 @@ export interface ResolvedChatParticipantRole {
 export interface ChatMemberAccess {
   agentMode: ChatAgentMode;
   permissions: ChatAgentPermissions;
+  /** It saves a new variable into Settings → Environment without a card
+   *  (EnvironmentSaves.savesNewVariablesWithoutCard), as this turn read it. */
+  saveEnvironmentWithoutAsking?: boolean;
 }
 
 export type ChatPromptContextScope = ChatPromptContextPointerScope;

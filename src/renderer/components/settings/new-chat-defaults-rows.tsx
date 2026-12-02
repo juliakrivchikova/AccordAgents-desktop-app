@@ -32,6 +32,9 @@ export const COMPACT_WITHOUT_ASKING_DESCRIPTION =
 export const SCHEDULE_WITHOUT_ASKING_DESCRIPTION =
   "In every chat, an agent in a mode that runs commands without asking (Auto, Approve for me, Full Access and the like) creates, changes, switches on or off and deletes scheduled tasks on its own; their code runs with your permissions. Off, or in a mode that asks: it asks you first. A task that needs keys still asks for them.";
 
+export const SAVE_ENVIRONMENT_WITHOUT_ASKING_DESCRIPTION =
+  "In every chat, an agent in a mode that runs commands without asking saves a new variable into Settings → Environment on its own, without seeing its value. Off, or in a mode that asks: it asks you first. Replacing a variable, and names that change how programs start or which account they use (ANTHROPIC_API_KEY, AWS_*, PATH and the like), always ask.";
+
 export const ACCORD_FROM_ANY_SESSION_DESCRIPTION =
   "In every chat, any agent starts an Accord itself, with the same card as your Accord button. Off: only the agent you talk to does; the others ask it.";
 
@@ -103,6 +106,8 @@ export function NewChatDefaultsRows(props: {
         <div className="gen-card-divider" />
         <ScheduleRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
         <div className="gen-card-divider" />
+        <SaveEnvironmentRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
+        <div className="gen-card-divider" />
         <AccordRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
       </Fragment>
     );
@@ -138,6 +143,8 @@ export function NewChatDefaultsRows(props: {
       <div className="gen-card-divider" />
       <ScheduleRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
       <div className="gen-card-divider" />
+      <SaveEnvironmentRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
+      <div className="gen-card-divider" />
       <AccordRow defaults={defaults} setNewChatDefaults={props.setNewChatDefaults} />
     </Fragment>
   );
@@ -170,6 +177,23 @@ function ScheduleRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (up
           data-testid="new-chat-schedule-toggle"
           checked={props.defaults.scheduleWithoutAsking === true}
           onChange={(event) => void props.setNewChatDefaults({ scheduleWithoutAsking: event.target.checked })}
+        />
+        <span />
+      </label>
+    </Row>
+  );
+}
+
+function SaveEnvironmentRow(props: { defaults: NewChatDefaults; setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void> }): JSX.Element {
+  return (
+    <Row title="Save environment variables without asking" description={SAVE_ENVIRONMENT_WITHOUT_ASKING_DESCRIPTION}>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          aria-label="Save environment variables without asking"
+          data-testid="new-chat-save-environment-toggle"
+          checked={props.defaults.saveEnvironmentWithoutAsking === true}
+          onChange={(event) => void props.setNewChatDefaults({ saveEnvironmentWithoutAsking: event.target.checked })}
         />
         <span />
       </label>

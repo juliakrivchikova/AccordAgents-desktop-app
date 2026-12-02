@@ -288,6 +288,33 @@ test("a change of the member's access is said once, in a short note; then her wo
   assert.equal((await send(service, storage, runs, "Thanks.")).prompt, "Thanks.", "said once");
 });
 
+test("the Environment switch is part of the member's access: a new variable without a card is said only while it applies, and a change of it in a short note", async () => {
+  // Auto: runs commands without asking her (savesEnvironmentVariablesItself).
+  const main = mainSession("claude-code", { agentMode: "auto" });
+  const { service, storage, runs } = testService(chat([main], { participantSessions: [currentSession(main, "main-cli")] }));
+  let switchOn = false;
+  const settings = chatDependencies(service).settings;
+  settings.getPublicSettings = ((read) => async () => ({ ...await read(), newChatDefaults: { compactWithoutAsking: true, ...(switchOn ? { saveEnvironmentWithoutAsking: true as const } : {}) } }))(
+    settings.getPublicSettings.bind(settings));
+  markTold(service, storage);
+  const first = await send(service, storage, runs, "Start.");
+  assert.equal(first.prompt, "Start.", "off: nothing changed since it was told");
+  assert.match(String(first.options.role?.instructions), /Settings → Environment: save a token with `app_environment_save` from a file your own command wrote; never print it\. Each save asks User on a card\./);
+  assert.doesNotMatch(String(first.options.role?.instructions), /save a new variable without a card/);
+
+  switchOn = true;
+  const on = await send(service, storage, runs, "Save the token.");
+  assert.match(on.prompt, /^<<<APP [0-9a-f]{8}>>>\nYour access changed: [\s\S]*User lets you save a new variable without a card \(status `saved`\); replacing one, one she deleted, or a name that changes how programs start or which account they use still asks her on a card\./);
+  assert.match(String(on.options.role?.instructions), /User lets you save a new variable without a card/, "a new session starts with it");
+  assert.equal((await send(service, storage, runs, "Thanks.")).prompt, "Thanks.", "said once");
+
+  // A mode that asks before commands: the switch does not apply to it.
+  storage.current.metadata.participants = (storage.current.metadata.participants as ChatParticipant[]).map((participant) => ({ ...participant, agentMode: "default" as const }));
+  const asking = await send(service, storage, runs, "Now ask first.");
+  assert.match(asking.prompt, /^<<<APP [0-9a-f]{8}>>>\nYour access changed: [\s\S]*Each save asks User on a card\./);
+  assert.doesNotMatch(asking.prompt, /save a new variable without a card/);
+});
+
 async function taskRoundTrip(chatView?: "classic" | "sessions"): Promise<void> {
   const main = mainSession();
   const worker = member("worker-id", "worker");

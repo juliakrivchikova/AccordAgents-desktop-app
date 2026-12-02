@@ -4,22 +4,36 @@ import { link, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import type { ChatMessage } from "../../shared/types";
+import type { AppSettings, ChatMessage, ChatParticipant, ChatRoleConfig } from "../../shared/types";
 import type { EnvironmentNameState } from "../../shared/environmentSave";
-import { chatConversation, chatParticipant, testService } from "./chat/test/permissionFixtures";
+import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
+import { ROLE, chatConversation, chatParticipant, testService } from "./chat/test/permissionFixtures";
 
 const SECRET = "ghp_member-saved-secret-value-0001";
 const NEWER = "ghp_member-saved-secret-value-0002";
 
 /** A chat whose project is a temporary folder, a member in it, and a fake
  *  Settings → Environment that records every save. `existing` names are
- *  listed and switched on; `states` sets others (switched off, deleted). */
-async function harness(t: test.TestContext, existing: string[] = [], states: Record<string, EnvironmentNameState> = {}) {
+ *  listed and switched on; `states` sets others (switched off, deleted).
+ *  Unless a test says otherwise, the User's switch (Save environment
+ *  variables without asking) is on and the member runs in Auto, so a new
+ *  name is saved at once; `setSwitch` turns it on or off. */
+async function harness(
+  t: test.TestContext,
+  existing: string[] = [],
+  states: Record<string, EnvironmentNameState> = {},
+  { switchOn = true, member = { agentMode: "auto" } }: { switchOn?: boolean; member?: Partial<ChatParticipant> } = {}
+) {
   const repo = await realpath(await mkdtemp(path.join(tmpdir(), "accord-envsave-")));
   t.after(() => rm(repo, { recursive: true, force: true }));
-  const claude = chatParticipant("claude-code");
+  const claude = { ...chatParticipant("claude-code"), ...member };
   const conversation = { ...chatConversation([claude]), repoPath: repo };
-  const { service, storage } = testService({ conversation });
+  const settings: { chatRoleConfigs: ChatRoleConfig[]; newChatDefaults: AppSettings["newChatDefaults"] } = { chatRoleConfigs: [ROLE], newChatDefaults: { compactWithoutAsking: true } };
+  const setSwitch = (on: boolean): void => {
+    settings.newChatDefaults = { compactWithoutAsking: true, ...(on ? { saveEnvironmentWithoutAsking: true as const } : {}) };
+  };
+  setSwitch(switchOn);
+  const { service, storage } = testService({ conversation, settings });
   const environment = new Map<string, string>(existing.map((name) => [name, "old-value"]));
   const state = new Map<string, EnvironmentNameState>([...existing.map((name) => [name, "listed"] as const), ...Object.entries(states)]);
   const saves: Array<{ name: string; replace: boolean }> = [];
@@ -42,7 +56,7 @@ async function harness(t: test.TestContext, existing: string[] = [], states: Rec
   const call = (request: Record<string, unknown>) => service.environmentSaves.environmentToolFromApp(actor as any, request);
   const everything = (): string => JSON.stringify(storage.current);
   const setReachable = (value: boolean): void => { reachable = value; };
-  return { repo, service, storage, environment, state, saves, call, everything, conversation, setReachable };
+  return { repo, service, storage, environment, state, saves, call, everything, conversation, setReachable, setSwitch };
 }
 
 test("a member saves a new variable from a file at once; the value is in no result, message or card, and the file can be removed", async (t) => {
@@ -87,8 +101,8 @@ test("replacing an existing variable waits for the User on a card with the name 
   assert.equal(h.everything().includes(NEWER), false);
 });
 
-test("a name that changes how programs start asks even when it is new, and a declined card saves nothing", async (t) => {
-  const h = await harness(t);
+test("a name that changes how programs start or which account a CLI uses asks even when it is new and the User's switch is on, and a declined card saves nothing", async (t) => {
+  const h = await harness(t, [], {}, { switchOn: true, member: { agentMode: "auto" } });
   await writeFile(path.join(h.repo, "opts"), "--require /tmp/evil.js");
   const result = await h.call({ name: "NODE_OPTIONS", fromFile: "opts" });
   assert.equal(result.status, "pending_user_approval");
@@ -109,6 +123,107 @@ test("a name that changes how programs start asks even when it is new, and a dec
     const asked = await h.call({ name, fromFile: "opts" });
     assert.equal(asked.status, "pending_user_approval", `${name} asks first`);
   }
+});
+
+test("with the User's switch off, a new variable waits for her card too; approving saves it, declining saves nothing, and the value is nowhere", async (t) => {
+  const h = await harness(t, [], {}, { switchOn: false });
+  await writeFile(path.join(h.repo, "gh-token"), `${SECRET}\n`);
+  const result = await h.call({ name: "GH_TOKEN", fromFile: "gh-token", deleteFile: true });
+  assert.equal(result.status, "pending_user_approval");
+  assert.deepEqual(h.saves, [], "nothing was sent to Settings before she answers");
+  const card = h.storage.current.metadata.pendingAppToolApprovals.find((item: any) => item.id === result.approvalId);
+  assert.equal(card.request.state, "absent");
+  assert.equal(card.request.changesHowProgramsStart, false);
+  assert.equal(card.summary, "Save GH_TOKEN to Settings → Environment; the value is not shown");
+  assert.equal(h.everything().includes(SECRET), false, "the card never carries the value");
+  await h.service.respondToAppToolApproval({ conversationId: h.conversation.id, approvalId: String(result.approvalId), approve: true });
+  assert.equal(h.environment.get("GH_TOKEN"), SECRET);
+  assert.deepEqual(h.saves, [{ name: "GH_TOKEN", replace: true }]);
+  assert.ok(h.storage.current.messages.some((message: ChatMessage) => /Saved GH_TOKEN to Settings → Environment, as @drew asked\./.test(message.content)));
+  await assert.rejects(readFile(path.join(h.repo, "gh-token")), /ENOENT/, "deleteFile removed it once saved");
+  assert.equal(h.everything().includes(SECRET), false);
+
+  await writeFile(path.join(h.repo, "other"), NEWER);
+  const declined = await h.call({ name: "OTHER_TOKEN", fromFile: "other" });
+  assert.equal(declined.status, "pending_user_approval");
+  await h.service.respondToAppToolApproval({ conversationId: h.conversation.id, approvalId: String(declined.approvalId), approve: false });
+  assert.equal(h.environment.has("OTHER_TOKEN"), false);
+  assert.equal(h.saves.length, 1);
+});
+
+test("with the switch on, a member in a mode that asks before commands still asks for a new variable; the switch is read as it is now", async (t) => {
+  const own = { ...defaultChatAgentPermissions(), cliApprovals: true as const };
+  for (const [label, patch] of [
+    ["Default, asks before each command", { agentMode: "default" }],
+    ["Claude Code's Manual", { agentMode: "default", permissions: own }],
+    ["Plan", { agentMode: "plan" }],
+    ["Codex's Plan", { kind: "codex-cli", agentMode: "auto", permissions: { ...own, workspaceWrite: true, codexPlanMode: true as const } }],
+    ["a command it may not run", { agentMode: "auto", permissions: { ...defaultChatAgentPermissions(), shell: { enabled: true, rules: [{ action: "deny", match: "prefix", pattern: "rm" }] } } }]
+  ] as Array<[string, Partial<ChatParticipant>]>) {
+    const h = await harness(t, [], {}, { member: patch });
+    await writeFile(path.join(h.repo, "token"), SECRET);
+    const result = await h.call({ name: "GH_TOKEN", fromFile: "token" });
+    assert.equal(result.status, "pending_user_approval", label);
+    assert.deepEqual(h.saves, [], label);
+  }
+  for (const [label, patch] of [
+    ["Claude Code's Auto", { agentMode: "auto", permissions: own }],
+    ["Codex's Full Access", { kind: "codex-cli", agentMode: "full-access", permissions: { ...own, workspaceWrite: true } }]
+  ] as Array<[string, Partial<ChatParticipant>]>) {
+    const h = await harness(t, [], {}, { member: patch });
+    await writeFile(path.join(h.repo, "token"), SECRET);
+    assert.equal((await h.call({ name: "GH_TOKEN", fromFile: "token" })).status, "saved", label);
+  }
+
+  // Turned off: the next save asks; turned on again: saved at once.
+  const h = await harness(t);
+  await writeFile(path.join(h.repo, "token"), SECRET);
+  h.setSwitch(false);
+  assert.equal((await h.call({ name: "FIRST_TOKEN", fromFile: "token" })).status, "pending_user_approval");
+  h.setSwitch(true);
+  assert.equal((await h.call({ name: "SECOND_TOKEN", fromFile: "token" })).status, "saved");
+  assert.deepEqual(h.saves, [{ name: "SECOND_TOKEN", replace: false }]);
+});
+
+test("an approved Save card never replaces a value saved since it was asked; it stays pending and says why", async (t) => {
+  const h = await harness(t, [], {}, { switchOn: false });
+  await writeFile(path.join(h.repo, "a"), SECRET);
+  await writeFile(path.join(h.repo, "b"), NEWER);
+  const first = await h.call({ name: "GH_TOKEN", fromFile: "a" });
+  const second = await h.call({ name: "GH_TOKEN", fromFile: "b" });
+  assert.equal(first.status, "pending_user_approval");
+  assert.equal(second.status, "pending_user_approval");
+  // Another member's card for it (here: the member's newer one) is approved
+  // first, or she saves it on the Environment page.
+  h.state.set("GH_TOKEN", "absent");
+  await h.service.respondToAppToolApproval({ conversationId: h.conversation.id, approvalId: String(second.approvalId), approve: true });
+  assert.equal(h.environment.get("GH_TOKEN"), NEWER);
+  await writeFile(path.join(h.repo, "c"), SECRET);
+  const third = await h.call({ name: "OTHER_TOKEN", fromFile: "c" });
+  h.environment.set("OTHER_TOKEN", "saved-on-the-page");
+  h.state.set("OTHER_TOKEN", "listed");
+  await assert.rejects(h.service.respondToAppToolApproval({ conversationId: h.conversation.id, approvalId: String(third.approvalId), approve: true }),
+    /OTHER_TOKEN was saved to Settings → Environment after this card was asked, so approving it would replace that value/);
+  assert.equal(h.environment.get("OTHER_TOKEN"), "saved-on-the-page", "nothing replaced");
+  assert.equal(h.storage.current.metadata.pendingAppToolApprovals.find((item: any) => item.id === third.approvalId).status, "pending");
+  assert.equal(h.everything().includes(SECRET), false);
+});
+
+test("a machine member's save the computer turned down (its switch off there now) asks on a card with where the name stands", async (t) => {
+  const h = await harness(t);
+  // The computer's side (saveMemberEnvironment) with its switch off: nothing
+  // saved, where the name stands said back.
+  h.service.environmentSaves.setEnvironmentHost({
+    save: async (name, _value, replace) => { h.saves.push({ name, replace }); return replace ? "saved" : "absent"; },
+    state: async () => "absent"
+  });
+  await writeFile(path.join(h.repo, "token"), SECRET);
+  const result = await h.call({ name: "GH_TOKEN", fromFile: "token" });
+  assert.equal(result.status, "pending_user_approval");
+  const card = h.storage.current.metadata.pendingAppToolApprovals.find((item: any) => item.id === result.approvalId);
+  assert.equal(card.request.state, "absent");
+  assert.equal(card.summary, "Save GH_TOKEN to Settings → Environment; the value is not shown");
+  assert.equal(h.everything().includes(SECRET), false);
 });
 
 test("an approved card whose file is gone stays pending and says why", async (t) => {

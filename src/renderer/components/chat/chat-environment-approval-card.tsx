@@ -13,8 +13,10 @@ import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 
 /**
- * A member asks to replace a variable in Settings → Environment, or to save
- * one whose name changes how programs start (shared/environmentSave.ts). The
+ * A member asks to save a variable into Settings → Environment (any new one
+ * while the User's switch or the member's mode does not let it save without
+ * a card), to replace one, or to save one whose name changes how programs
+ * start or which account they use (shared/environmentSave.ts). The
  * card names the variable and the file its value is read from, never the
  * value (the User, 2026-12-01). It is laid out as the compaction card, the
  * other card a member raises about itself; answered, it folds to one line.

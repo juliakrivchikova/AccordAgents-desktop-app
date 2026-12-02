@@ -12,6 +12,7 @@ import {
   skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
 } from "./promptSections";
 import type { ChatModules } from "../modules";
+import type { ChatMemberAccess } from "../types";
 import type { ChatDependencies } from "../dependencies";
 
 interface ChatPromptSectionSizes {
@@ -48,6 +49,7 @@ interface ChatPromptBuildOptions {
   turnNonce?: string;
   agentMode: ChatAgentMode;
   permissions: ChatAgentPermissions;
+  saveEnvironmentWithoutAsking?: boolean;
   promptContextBlock?: string;
   memoryIndexBlock?: string;
   moveNoteBlock?: string;
@@ -209,7 +211,7 @@ export class TurnPrompt {
     conversation: Conversation,
     participant: ChatParticipant,
     session: ChatParticipantSession,
-    options: { agentMode: ChatAgentMode; permissions: ChatAgentPermissions }
+    options: ChatMemberAccess
   ): string {
     const canRequestPermissions = this.chat.permissionRequests.canRequestPermissionChanges(session);
     if (isAdministratorSession(session)) {
@@ -225,7 +227,7 @@ export class TurnPrompt {
       ...(participant.kind === "gemini-cli" ? antigravityAccessLines(conversation.repoPath, options.agentMode, options.permissions, antigravityPrintMode(participant)) : []),
       ...compactionAccessLines(options.permissions, isMainSessionParticipant(conversation.metadata, participant.id), participant.kind),
       ...scheduledTaskAccessLines(participant.kind, options.agentMode, options.permissions),
-      ...environmentAccessLines(),
+      ...environmentAccessLines(options.saveEnvironmentWithoutAsking === true),
       ...handleWritingLines(conversation)
     ].filter(Boolean).join("\n");
   }

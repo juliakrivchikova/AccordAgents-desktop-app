@@ -162,6 +162,19 @@ export function managesScheduledTasksItself(mode: ChatAgentMode, permissions: Ch
   return !given.shell.rules.some((rule) => rule.action === "deny");
 }
 
+/**
+ * Whether a member saves a new variable into Settings → Environment
+ * (app_environment_save) without a card while the User's switch (Settings →
+ * General → Save environment variables without asking) is on (the User,
+ * 2026-12-02): the same modes as scheduled tasks (managesScheduledTasksItself),
+ * which run commands without asking her; every other mode asks on a card.
+ * Replacing a variable, a deleted one and a name that changes how programs
+ * start or which account they use ask whatever the mode.
+ */
+export function savesEnvironmentVariablesItself(mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
+  return managesScheduledTasksItself(mode, permissions);
+}
+
 export function effectiveChatAgentPermissionsForProvider(
   _providerKind: ChatProviderKind | undefined,
   mode: ChatAgentMode,
