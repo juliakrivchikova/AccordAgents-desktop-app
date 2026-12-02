@@ -33,15 +33,15 @@ function summary(id: string, patch: Partial<TaskSummary>): TaskSummary {
     id, project: "/repo", title: id, column: "in-progress", fields: {}, conversationId: "chat-1", links: [], version: 1,
     createdAt: "2026-12-02T09:00:00.000Z", updatedAt: "2026-12-02T09:00:00.000Z", createdBy: "@main", updatedBy: "@main",
     columnAt: "2026-12-02T09:00:00.000Z", columnSeq: 1, movedBy: "@main",
-    labels: { column: "In progress", columnKind: "open" }, ...patch
+    labels: { column: "In progress", columnKind: "working" }, ...patch
   };
 }
 
 const nora = { participantId: "p-nora", handle: "nora" };
 const drew = { participantId: "p-drew", handle: "drew" };
 const tasks: TaskSummary[] = [
-  summary("Idle one", { assignee: drew, updatedAt: "2026-12-02T11:00:00.000Z", column: "waiting-to-deploy", labels: { column: "Waiting to deploy", columnKind: "open" } }),
-  summary("Running one", { assignee: drew, progress: { done: 2, total: 6, current: "Drawing" }, labels: { column: "In progress", columnKind: "open", type: "Feature" } }),
+  summary("Idle one", { assignee: drew, updatedAt: "2026-12-02T11:00:00.000Z", column: "waiting-to-deploy", labels: { column: "Waiting to deploy", columnKind: "other" } }),
+  summary("Running one", { assignee: drew, progress: { done: 2, total: 6, current: "Drawing" }, labels: { column: "In progress", columnKind: "working", type: "Feature" } }),
   summary("Waiting one", { assignee: nora, column: "blocked", labels: { column: "Blocked", columnKind: "blocked", type: "Bug", priority: "Critical", priorityRed: true } }),
   summary("Closed one", { column: "done", labels: { column: "Done", columnKind: "done", type: "Bug" } })
 ];
@@ -194,7 +194,7 @@ test("an open task says after its assignee how it is doing: working, background 
   Date.now = () => NOW;
   try {
     const record = (patch: Partial<TaskSummary>): TaskRecord =>
-      ({ ...summary("Task", { assignee: drew, labels: { column: "In progress", columnKind: "open", work: true }, ...patch }), notes: "", history: [] });
+      ({ ...summary("Task", { assignee: drew, labels: { column: "In progress", columnKind: "working", work: true }, ...patch }), notes: "", history: [] });
     const said = (task: TaskRecord, live?: TaskLive): string | undefined => {
       const host = document.createElement("div");
       document.body.append(host);
@@ -211,7 +211,7 @@ test("an open task says after its assignee how it is doing: working, background 
     // The User, 2026-12-02: no "not running" in the work column; the column is the truth.
     assert.equal(said(record({}), { state: "idle", since: "2026-12-02T11:00:00.000Z" }), undefined);
     assert.equal(said(record({}), { state: "background", backgroundTasks: 2, since: "2026-12-02T11:00:00.000Z" }), "· background tasks");
-    const onHold = record({ column: "on-hold", labels: { column: "On hold", columnKind: "open" } });
+    const onHold = record({ column: "on-hold", labels: { column: "On hold", columnKind: "paused" } });
     assert.equal(said(onHold, { state: "removed", since: "2026-12-02T11:00:00.000Z" }), "· removed from the chat", "no status line: the assignee row says it");
     assert.equal(said(onHold, { state: "archived", since: "2026-12-02T11:00:00.000Z" }), "· chat archived");
     assert.equal(said(onHold), undefined);
@@ -250,7 +250,7 @@ test("background tasks alone are their own state in the side panel, neutral, not
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const task = summary("Build", { assignee: drew, column: "in-progress", labels: { column: "In progress", columnKind: "open", work: true } });
+  const task = summary("Build", { assignee: drew, column: "in-progress", labels: { column: "In progress", columnKind: "working", work: true } });
   domAct(() => {
     root.render(<TooltipProvider><ChatTasksSection tasks={[task]} board={board} closedTotal={0}
       lives={new Map([["Build", { state: "background", backgroundTasks: 2, since: "2026-12-02T11:00:00.000Z" }]])} onOpenTask={() => undefined} /></TooltipProvider>);
@@ -264,7 +264,7 @@ test("background tasks alone are their own state in the side panel, neutral, not
 
 test("background work that stopped without finishing: amber in the side panel, kept from the server until its member works on the task again, and the open task lists what it was", () => {
   const stopped: TaskLive = { state: "background-stopped", backgroundLabels: ["npm run soak", "tail -f server.log"], since: "2026-12-02T11:00:00.000Z" };
-  const task = summary("Soak", { assignee: drew, column: "in-progress", labels: { column: "In progress", columnKind: "open", work: true }, live: stopped });
+  const task = summary("Soak", { assignee: drew, column: "in-progress", labels: { column: "In progress", columnKind: "working", work: true }, live: stopped });
   const read = (status: "running" | "idle", background: Array<{ label: string }> = []): TaskLive | undefined => {
     const inputs: ChatTaskLiveInputs = {
       archived: false, memberIds: new Set(["p-drew"]), statusById: new Map([["p-drew", status]]), waitingSince: new Map(), currentStep: () => "Reading",

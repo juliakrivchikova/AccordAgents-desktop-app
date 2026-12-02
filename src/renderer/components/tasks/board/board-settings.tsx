@@ -13,7 +13,9 @@ import { Entries } from "./board-settings-entries";
 import { BoardFieldsTab } from "./board-settings-fields";
 import { BoardTypesTab, removedTypes, sentReplacements, unplacedTypes, type TypeUse } from "./board-settings-types";
 
-const KIND_LABELS: Record<TaskColumnKind, string> = { backlog: "Backlog", open: "Open", blocked: "Blocked", done: "Done" };
+const KIND_LABELS: Record<TaskColumnKind, string> = {
+  backlog: "Backlog", working: "Working", paused: "Paused", blocked: "Blocked", done: "Done", other: "Other"
+};
 
 type Draft = Required<TaskBoardChange>;
 type Column = Draft["columns"][number];
@@ -110,7 +112,7 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
           </TabsList>
           <TabsContent value="columns">
             <Entries<Column> items={draft.columns} onChange={set("columns")} addLabel="Add column" testId="tasks-settings-columns"
-              make={() => ({ name: "", kind: "open" })}
+              make={() => ({ name: "", kind: "other" })}
               row={(column, change) => (
                 <>
                   <Input aria-label="Column name" value={column.name} onChange={(event) => change({ ...column, name: event.target.value })} />
@@ -119,7 +121,7 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
                     onValueChange={(kind) => change({ ...column, kind: kind as TaskColumnKind })} />
                 </>
               )} />
-            <p className="task-muted">A kind says what a column means: new tasks land in Backlog, delegated work in the first Open one, and the main session hears of a move to Blocked or Done.</p>
+            <p className="task-muted">A kind says what a column means to agents and the app: tasks wait in Backlog, an agent works on one in Working and puts it aside in Paused; the app moves a task out of Working when its agent cannot (to Paused, Blocked or Backlog); Other columns mean what the project's own rules say. One Backlog, Working and Paused column at most.</p>
           </TabsContent>
           <TabsContent value="types">
             <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}

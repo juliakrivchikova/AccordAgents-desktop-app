@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { chatTaskGroups, taskAge, taskDayLabel, taskFieldChipText, taskLinkPlace, taskStatus } from "./taskView";
-import { defaultTaskBoard, type TaskLive, type TaskSummary } from "./tasks";
+import { appMoveColumn, defaultTaskBoard, migratedColumns, workColumn, type TaskLive, type TaskSummary } from "./tasks";
 
 const NOW = new Date(2026, 11, 2, 12, 0, 0).getTime();
 const at = (hoursAgo: number): string => new Date(NOW - hoursAgo * 3_600_000).toISOString();
 
 function task(patch: Partial<TaskSummary> = {}): Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> & Partial<Pick<TaskSummary, "column" | "columnNote">> {
-  return { labels: { column: "In progress", columnKind: "open" }, assignee: { participantId: "p", handle: "nora" }, columnAt: at(30), ...patch };
+  return { labels: { column: "In progress", columnKind: "working" }, assignee: { participantId: "p", handle: "nora" }, columnAt: at(30), ...patch };
 }
 
 test("a task's status: purple only while its agent's turn works, yellow while it waits for her, neutral for background work alone, grey otherwise; never \"Not running\"", () => {
@@ -22,34 +22,37 @@ test("a task's status: purple only while its agent's turn works, yellow while it
   // Background tasks alone (the User, 2026-12-02): their own state, not Running.
   assert.deepEqual(taskStatus(task({ column: "in-progress" }), live("background", { backgroundTasks: 2 }), NOW, "board"), { tone: "background", label: "Background", detail: "2 tasks" });
   assert.deepEqual(taskStatus(task({ column: "in-progress" }), live("background", { backgroundTasks: 1 }), NOW, "panel"), { tone: "background", label: "Background", detail: "1 task" });
-  // Put On hold by its agent, its background work does not show there.
-  assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "On hold", columnKind: "open" } }), live("background", { backgroundTasks: 1 }), NOW, "board"),
-    { tone: "quiet", label: "Paused 1d" });
+  // In any column its work belongs to: the project's own "Auto review" with
+  // a watcher in the background, or Paused (@main, 2026-12-02).
+  assert.deepEqual(taskStatus(task({ column: "auto-review", labels: { column: "Auto review", columnKind: "other" } }), live("background", { backgroundTasks: 1 }), NOW, "board"),
+    { tone: "background", label: "Background", detail: "1 task" });
+  assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "On hold", columnKind: "paused" } }), live("background", { backgroundTasks: 1 }), NOW, "board"),
+    { tone: "background", label: "Background", detail: "1 task" });
   assert.deepEqual(taskStatus(task(), live("waiting"), NOW, "panel"), { tone: "wait", label: "Waits for your answer", detail: "2h" });
   // Its background work stopped without finishing: amber, since when; not On hold.
   assert.deepEqual(taskStatus(task({ column: "in-progress" }), live("background-stopped", { backgroundLabels: ["npm run soak"] }), NOW, "board"),
     { tone: "stopped", label: "Background stopped", detail: "2h" });
   assert.deepEqual(taskStatus(task({ column: "in-progress" }), live("background-stopped"), NOW, "panel"), { tone: "stopped", label: "Background stopped", detail: "2h" });
-  assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "On hold", columnKind: "open" } }), live("background-stopped"), NOW, "board"),
-    { tone: "quiet", label: "Paused 1d" });
+  assert.deepEqual(taskStatus(task({ column: "auto-review", labels: { column: "Auto review", columnKind: "other" } }), live("background-stopped"), NOW, "board"),
+    { tone: "stopped", label: "Background stopped", detail: "2h" });
   // Its turn ended waiting on members it asked: whom (it moves the task to Blocked).
   const blocked = { column: "Blocked", columnKind: "blocked" as const };
   assert.deepEqual(taskStatus(task({ labels: blocked }), live("idle", { waitsFor: ["drew", "main"] }), NOW, "board"), { tone: "quiet", label: "Waits for @drew, @main" });
   assert.deepEqual(taskStatus(task({ labels: blocked }), live("idle", { waitsFor: ["drew"] }), NOW, "panel"), { tone: "quiet", label: "Blocked", detail: "Waits for @drew" });
   // The work column with nobody at it: no amber "Not running" any more; the
   // column is the truth, and its assignee and the main session are reminded.
-  const work = { column: "In progress", columnKind: "open" as const, work: true };
+  const work = { column: "In progress", columnKind: "working" as const, work: true };
   assert.deepEqual(taskStatus(task({ labels: work, progress: { done: 3, total: 5 } }), live("idle"), NOW, "board"), { tone: "quiet", label: "Since yesterday" });
   assert.deepEqual(taskStatus(task({ labels: work }), undefined, NOW, "panel"), { tone: "quiet", label: "In progress", detail: "since yesterday" });
-  assert.deepEqual(taskStatus(task({ labels: { column: "Waiting to deploy", columnKind: "open" } }), live("idle"), NOW, "board"), { tone: "quiet", label: "Since yesterday" });
+  assert.deepEqual(taskStatus(task({ labels: { column: "Waiting to deploy", columnKind: "other" } }), live("idle"), NOW, "board"), { tone: "quiet", label: "Since yesterday" });
   // Moved by the app, its assignee unable to: why, since when.
   assert.deepEqual(taskStatus(task({ labels: blocked, columnNote: "Usage limit until 3pm", columnAt: at(2) }), live("idle"), NOW, "board"),
     { tone: "quiet", label: "Usage limit until 3pm", detail: "2h" });
   assert.deepEqual(taskStatus(task({ labels: blocked, columnNote: "CLI error" }), live("idle"), NOW, "panel"), { tone: "quiet", label: "Blocked", detail: "CLI error" });
-  assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "On hold", columnKind: "open" }, columnNote: "Stopped by you", columnAt: at(3) }), live("idle"), NOW, "board"),
+  assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "On hold", columnKind: "paused" }, columnNote: "Stopped by you", columnAt: at(3) }), live("idle"), NOW, "board"),
     { tone: "quiet", label: "Stopped by you", detail: "3h" });
   // On hold: how long it waits there.
-  assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "On hold", columnKind: "open" }, progress: { done: 5, total: 9 } }), live("idle"), NOW, "board"),
+  assert.deepEqual(taskStatus(task({ column: "on-hold", labels: { column: "On hold", columnKind: "paused" }, progress: { done: 5, total: 9 } }), live("idle"), NOW, "board"),
     { tone: "quiet", label: "Paused 1d" });
   assert.deepEqual(taskStatus(task(), live("removed"), NOW, "panel"), { tone: "quiet", label: "Assignee removed" });
   assert.deepEqual(taskStatus(task(), live("archived"), NOW, "panel"), { tone: "quiet", label: "Chat archived" });
@@ -74,13 +77,13 @@ test("ages and days read as the side panel says them", () => {
 
 test("a chat's tasks: waiting first, then at work, then by the board's columns, newest first; closed newest first", () => {
   const board = defaultTaskBoard("");
-  const row = (id: string, column: string, kind: "open" | "blocked" | "done", updatedAt: string, columnAt = updatedAt) =>
+  const row = (id: string, column: string, kind: "working" | "other" | "blocked" | "done", updatedAt: string, columnAt = updatedAt) =>
     ({ id, column, updatedAt, columnAt, labels: { column, columnKind: kind } });
   const tones: Record<string, "run" | "wait" | "stopped" | "background" | "quiet"> = { a: "quiet", b: "run", c: "wait", d: "background", e: "quiet", f: "quiet", g: "stopped" };
   const { open, closed } = chatTaskGroups([
-    row("a", "waiting-to-deploy", "open", at(1)), row("b", "in-review", "open", at(5)), row("c", "blocked", "blocked", at(9)),
-    row("d", "in-progress", "open", at(3)), row("e", "done", "done", at(4), at(4)), row("f", "done", "done", at(8), at(2)),
-    row("g", "waiting-to-deploy", "open", at(6))
+    row("a", "waiting-to-deploy", "other", at(1)), row("b", "in-review", "other", at(5)), row("c", "blocked", "blocked", at(9)),
+    row("d", "in-progress", "working", at(3)), row("e", "done", "done", at(4), at(4)), row("f", "done", "done", at(8), at(2)),
+    row("g", "waiting-to-deploy", "other", at(6))
   ], board, (item) => tones[item.id]);
   // Background work that stopped needs her with the waits; background work
   // alone comes after work going on, before the rest.
@@ -109,4 +112,20 @@ test("a link says where it points as the mockup does: repository and branch, Jir
   assert.equal(taskLinkPlace("https://example.com/"), "example.com");
   assert.equal(taskLinkPlace("mailto:qa@example.com"), "qa@example.com");
   assert.equal(taskLinkPlace("not a url"), "not a url");
+});
+
+test("a board's column kinds are the contract: a stored board of before them reads In progress as Working, On hold as Paused, every other open column Other; the app moves only by kind", () => {
+  const stored = [
+    { id: "backlog", name: "Backlog", kind: "backlog" }, { id: "in-progress", name: "In progress", kind: "open" }, { id: "in-review", name: "In review", kind: "open" },
+    { id: "blocked", name: "Blocked", kind: "blocked" }, { id: "hold", name: "On hold", kind: "open" }, { id: "auto", name: "Auto review", kind: "open" },
+    { id: "done", name: "Done", kind: "done" }, { id: "x", name: "Broken", kind: "nonsense" }
+  ];
+  assert.deepEqual(migratedColumns(stored).map((column) => `${column.id}: ${column.kind}`),
+    ["backlog: backlog", "in-progress: working", "in-review: other", "blocked: blocked", "hold: paused", "auto: other", "done: done"]);
+  // A second "In progress" by name is no second Working column.
+  assert.deepEqual(migratedColumns([{ id: "a", name: "In progress", kind: "open" }, { id: "in-progress", name: "Doing", kind: "open" }]).map((column) => column.kind), ["working", "other"]);
+  const board = defaultTaskBoard("");
+  assert.equal(workColumn(board)?.id, "in-progress");
+  assert.equal(appMoveColumn(board, "paused")?.id, "on-hold");
+  assert.equal(appMoveColumn({ columns: board.columns.filter((column) => column.kind !== "paused") }, "paused"), undefined, "none: the task stays");
 });

@@ -323,7 +323,7 @@ test("a board filtered to a chat says so in a chip; its × shows every chat agai
   const task: TaskSummary = {
     id: "t-1", project: "/work/app", title: "Fix it", type: "bug", column: "in-progress", fields: {}, links: [], version: 1, conversationId: "chat-1",
     createdAt: "2026-12-02T09:00:00.000Z", updatedAt: "2026-12-02T09:00:00.000Z", createdBy: "User", updatedBy: "User",
-    columnAt: "2026-12-02T09:00:00.000Z", columnSeq: 1, movedBy: "User", labels: { column: "In progress", columnKind: "open", type: "Bug" }
+    columnAt: "2026-12-02T09:00:00.000Z", columnSeq: 1, movedBy: "User", labels: { column: "In progress", columnKind: "working", type: "Bug" }
   };
   (window as unknown as { consensus: unknown }).consensus = {
     tasksRequest: async (request: HubTasksRequest) => {

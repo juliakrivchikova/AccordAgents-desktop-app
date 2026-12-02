@@ -196,7 +196,7 @@ test("a member's task is on its chat's project board, seen and changed by that p
   assert.equal(list.tasks.length, 1);
   assert.equal(list.tasks[0].assignee?.handle, "drew");
   assert.equal(list.tasks[0].movedBy, "@drew");
-  assert.equal(list.tasks[0].labels.columnKind, "open");
+  assert.equal(list.tasks[0].labels.columnKind, "other");
   assert.equal(list.tasks[0].chatTitle, "Tasks and board");
   // The machine is not the owner: it does not read every board, nor act for a member not in the chat.
   refused(await machineLink.tasks({ action: "list", project: PROJECT }), "access_denied");
@@ -387,13 +387,50 @@ test("a stopped, failed or cut-off turn on a task in the work column moves it: O
   assert.equal((await read(reviewed)).live, undefined, "moved: over");
 });
 
+test("column kinds: a board stored with \"open\" columns reads In progress as Working, On hold as Paused, the rest Other; one Working, Paused and Backlog column at most; with no Paused column a Stop leaves the task where it is, saying why", async (t) => {
+  const { tool, desktopLink, desktopChat } = await setup(t);
+  // A change from a client of before the kinds: "open" is taken as a stored board's.
+  const legacy = ok<TaskBoard>(await tool("desktop", CHAT_C, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { columns: [
+    { name: "Backlog", kind: "backlog" }, { id: "in-progress", name: "Doing", kind: "open" }, { name: "Auto review", kind: "open" },
+    { name: "External review", kind: "open" }, { name: "Blocked", kind: "blocked" }, { name: "Done", kind: "done" }
+  ] } }));
+  assert.deepEqual(legacy.columns.map((column) => `${column.name}: ${column.kind}`),
+    ["Backlog: backlog", "Doing: working", "Auto review: other", "External review: other", "Blocked: blocked", "Done: done"]);
+  const second = refused(await tool("desktop", CHAT_C, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 1, change: { columns: [
+    ...legacy.columns, { name: "Also doing", kind: "working" }
+  ] } }), "invalid_request");
+  assert.match(second.message, /one working column at most; "Also doing" is a second one/);
+  // The member works in Doing; its Stop finds no Paused column on this board.
+  const taskId = ok<{ id: string }>(await tool("desktop", CHAT_C, taylor, APP_TASKS_CREATE_TOOL, { title: "Parked review", type: "Bug", column: "Doing", assignee: "self" })).id;
+  const conversation = await chatParts(desktopChat).store.requireChat(CHAT_C);
+  const request = {
+    id: `request-${taskId}`, role: "participant", participantId: taylor.id, participantLabel: "@taylor", content: "Do it.", createdAt: "2026-12-02T09:00:00.000Z", status: "done",
+    metadata: { participantRequest: { id: `batch-${taskId}`, requesterParticipantId: taylor.id, requesterHandle: "taylor", status: "running", createdAt: "2026-12-02T09:00:00.000Z",
+      updatedAt: "2026-12-02T09:00:00.000Z", items: [{ targetParticipantId: taylor.id, targetHandle: "taylor", prompt: "Do it.", status: "running", taskId,
+        createdAt: "2026-12-02T09:00:00.000Z", updatedAt: "2026-12-02T09:00:00.000Z" }] } }
+  } as unknown as ChatMessage;
+  conversation.messages.push(request);
+  await save(desktopChat, conversation);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  const batch = request.metadata!.participantRequest!;
+  request.metadata = { ...request.metadata, participantRequest: { ...batch, status: "interrupted", items: batch.items.map((item) => ({ ...item, status: "interrupted", error: "Stopped by User." })) } };
+  await save(desktopChat, conversation);
+  const stayed = await until(() => desktopLink.tasks({ action: "read", taskId }).then((result) => ok<TaskRecord>(result)), (task) => task.columnNote === "Stopped by you");
+  assert.equal(stayed.column, "in-progress", "no Paused column: it stays");
+  assert.equal(stayed.history.at(-1)?.text, "Stopped by you: stays in Doing (the board has no Paused column)");
+  // A task the member parked in the project's own column (Other) is never moved by the app.
+  ok(await tool("desktop", CHAT_C, taylor, APP_TASKS_UPDATE_TOOL, { taskId, column: "Auto review" }));
+  const parked = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
+  assert.deepEqual([parked.column, parked.columnNote, parked.labels.columnKind], ["auto-review", undefined, "other"]);
+});
+
 test("which request ends move a task, and why its card says so", () => {
   const item = (status: ChatParticipantRequestItem["status"], error?: string): ChatParticipantRequestItem =>
     ({ targetParticipantId: "nora-id", targetHandle: "nora", prompt: "Do it.", status, taskId: "task-1", createdAt: "", updatedAt: "", ...(error ? { error } : {}) }) as ChatParticipantRequestItem;
   const message = (...items: ChatParticipantRequestItem[]) => ({ metadata: { participantRequest: { items } } }) as unknown as ChatMessage;
   const ends = (before: ChatParticipantRequestItem, after: ChatParticipantRequestItem) => taskTurnEnds(message(before), message(after)).map((end) => `${end.to}: ${end.note}`);
-  assert.deepEqual(ends(item("running"), item("interrupted", "Stopped by User.")), ["hold: Stopped by you"]);
-  assert.deepEqual(ends(item("running"), item("interrupted", "Stopped by the main session.")), ["hold: Stopped by the main session"]);
+  assert.deepEqual(ends(item("running"), item("interrupted", "Stopped by User.")), ["paused: Stopped by you"]);
+  assert.deepEqual(ends(item("running"), item("interrupted", "Stopped by the main session.")), ["paused: Stopped by the main session"]);
   assert.deepEqual(ends(item("running"), item("interrupted", "Request was interrupted before completion.")), ["blocked: Interrupted"]);
   assert.deepEqual(ends(item("running"), item("failed", "@nora: Claude AI usage limit reached|1764680400")), ["blocked: Usage limit"]);
   assert.deepEqual(ends(item("running"), item("failed", "@nora: You've hit your usage limit. Try again in 2 hours.")), ["blocked: Usage limit · resets in 2 hours"]);
@@ -414,6 +451,8 @@ test("the board is the project's: columns, types, priorities and fields change b
   const board = ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL));
   assert.equal(board.version, 0);
   assert.deepEqual(board.columns.map((column) => column.name), ["Backlog", "In progress", "In review", "Blocked", "On hold", "Waiting to deploy", "Done"]);
+  // The kind is the contract (@main, 2026-12-02): agents move by meaning on any board.
+  assert.deepEqual(board.columns.map((column) => column.kind), ["backlog", "working", "other", "blocked", "paused", "other", "done"]);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Rework the drawer", column: "On hold", type: "Analysis" }));
 
   // The read says how many tasks have each type.
@@ -444,13 +483,13 @@ test("the board is the project's: columns, types, priorities and fields change b
   refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 0, change: { types: [] } }), "conflict");
   refused(await tool("desktop", CHAT_B, taylor, APP_TASKS_BOARD_TOOL, { baseVersion: 1, change: { columns: [{ name: "Done", kind: "done" }] } }), "invalid_request");
 
-  // The task left the removed column for the first open one, and its removed type for the one named, both in its history.
+  // The task left the removed column for one of its kind, else the Backlog, and its removed type for the one named, both in its history.
   const read = ok<{ column: string; type?: string; version: number; history: Array<{ by: string; text: string }> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_READ_TOOL, { taskId: task.id }));
-  assert.equal(read.column, "In progress");
+  assert.equal(read.column, "Backlog");
   assert.equal(read.type, "Feature");
   assert.equal(read.version, 2, "one write for both");
   assert.deepEqual(read.history.slice(-2).map((entry) => `${entry.by} ${entry.text}`), [
-    "@taylor Moved to In progress (column On hold removed)", "@taylor Type: Feature (type Analysis removed)"
+    "@taylor Moved to Backlog (column On hold removed)", "@taylor Type: Feature (type Analysis removed)"
   ]);
   assert.deepEqual(ok<TaskBoard>(await tool("desktop", CHAT_A, taylor, APP_TASKS_BOARD_TOOL)).typeUse, { feature: 1 });
   const sized = ok<{ fields: Record<string, string> }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, fields: { size: "m" } }));

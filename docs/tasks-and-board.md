@@ -6,7 +6,7 @@ machines and members reach them through it; nothing keeps a copy.
 ## Where things are
 
 - `src/shared/tasks.ts` — the wire format: tasks, boards (columns with a kind:
-  backlog, open, blocked, done), requests, limits.
+  backlog, working, paused, blocked, done, other), requests, limits.
 - `src/hub/hubTasks.ts`, `src/hub/taskRows.ts` — the server's store at
   `/v3/tasks`: owner vs member rights (a member changes its own chat's
   project), versions (`baseVersion`), retries (`requestId`), the `changes`
@@ -58,9 +58,26 @@ machines and members reach them through it; nothing keeps a copy.
   A server not updated yet (no `typeUse`) would clear the type, so the dialog
   removes no saved type until it updates. A removed priority is still
   cleared on its tasks.
+- **Column kinds are the contract** (@main for the User, 2026-12-02): the
+  User names and orders a board's columns; each has a kind that tells agents
+  and the app what it means, so they move by meaning on any board: Backlog
+  (tasks wait), Working (its assignee works on it right now; the default In
+  progress), Paused (put aside; On hold), Blocked, Done, and Other for any
+  column the project gives its own meaning (In review, Waiting to deploy, a
+  custom "Auto review"). A board has at most one Backlog, Working and Paused
+  column; Blocked and Done may repeat; it keeps a column that is not Done.
+  A board stored before kinds were the contract ("open" for every column
+  where work went on) reads as Working for In progress, Paused for On hold
+  (by id, else by name), Other for every other one (`migratedColumns`, on
+  every read; a change sent with "open" is taken the same way). The tools
+  and the assignee's task note give each column's kind. The project's own
+  rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come
+  first in the task note and the tool descriptions: a task an agent parks
+  in an Other column while a background task waits for a review is left
+  there, shows its background work, and gets no reminder.
 - **A task nobody can work on leaves the work column** (the User,
   2026-12-02). When its assignee is removed from its chat, or the chat is
-  archived, a task in the board's work column (the first open one, In
+  archived, a task in the board's Working column (In
   progress) goes back to the backlog, unassigned, with a history line by
   AccordAgents; tasks in other columns stay with their grey note; an
   unarchive moves nothing back. The server does it as it takes the chat's
@@ -83,12 +100,13 @@ machines and members reach them through it; nothing keeps a copy.
   and on machines alike.
 - **The app moves a task only when its assignee cannot**: a request with a
   task whose item goes from running to interrupted or failed
-  (`taskTurnEnds`) moves the task, if it still stands in the work column with
-  that assignee, On hold after a Stop ("Stopped by you", "Stopped by the main
+  (`taskTurnEnds`) moves the task, if it still stands in the Working column
+  with that assignee, to the Paused column after a Stop ("Stopped by you", "Stopped by the main
   session"), else to the first blocked column ("Usage limit until …" in the
   CLI's words, "Timed out" for the turn's time limit, "Interrupted" for a
-  quit, a crash or a restart, "Did not start", "CLI error"); the backlog when
-  the board has no such column. The server does it as it takes the request
+  quit, a crash or a restart, "Did not start", "CLI error"). A board with
+  no column of that kind keeps the task where it is, the reason on its card
+  and in its history. Tasks in any other column are never moved. The server does it as it takes the request
   message's change (`HubTasks.turnsEnded`), so members on the computer and on
   machines are moved alike, with a history line by AccordAgents and the
   reason on the card (`columnNote`, cleared by the next move; members read it
@@ -108,10 +126,10 @@ machines and members reach them through it; nothing keeps a copy.
   when its CLI has background work beside the turn, Claude Code's words);
   "Background · 2 tasks" in a neutral colour when only its CLI's background
   tasks run, no turn (the User, 2026-12-02: background work alone is not
-  Running; not shown On hold); "Waits for your answer" (yellow); "Waits for
+  Running; in any column its work belongs to); "Waits for your answer" (yellow); "Waits for
   @handle" when its turn on the task ended waiting on members it asked
   (`ChatTaskWork.waitsFor`, from `sessionsTaskWaitsOn`); the app's reason
-  when the app moved it; On hold (column id `on-hold`) "Paused 6d"; the
+  when the app moved it; the Paused column "Paused 6d"; the
   others "Since …". A task left In progress with nobody at it says
   "Since …", and the reminders above go out.
 - **Background stopped** (the User, 2026-12-02: lost background work is

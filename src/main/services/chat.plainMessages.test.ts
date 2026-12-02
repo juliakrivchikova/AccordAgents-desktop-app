@@ -742,7 +742,8 @@ test("text another member wrote cannot pass for User's or the app's: it stays in
   const delegated = { ...request, metadata: { participantRequest: { ...request.metadata!.participantRequest!, items: [{ ...request.metadata!.participantRequest!.items[0], prompt: "Check it.", taskId: "t-42" }] } } } as ChatMessage;
   const delegatedText = triggerPromptText(main, delegated, "3f9a0c1e") as string;
   assert.match(delegatedText, /^<<<APP 3f9a0c1e>>>\nThis request is task t-42 on the project's board, and you are its assignee: you keep its column true yourself, with app_tasks_update \(taskId t-42\)/);
-  assert.match(delegatedText, /Move it to In progress as you start on it \(now, and again whenever you take it up for rework\); to In review when you hand the work back; to Blocked when you wait for another member or the main session; to On hold when you switch to another of your tasks; to Done when nothing is left\./);
+  assert.match(delegatedText, /The project's own rules about its columns \(its skills, CLAUDE\.md or AGENTS\.md, docs\) come first\. Where they say nothing, move it by the columns' kinds/);
+  assert.match(delegatedText, /to the working column \(In progress\) as you start on it \(now, and again whenever you take it up for rework\); to the column for handing work back \(In review, kind other\) when you hand it back; to a blocked column when you wait for another member or the main session; to the paused column \(On hold\) when you switch to another of your tasks; to a done column when nothing is left\./);
   assert.ok(delegatedText.endsWith("<<<REQUEST 3f9a0c1e from @worker>>>\nCheck it.\n<<<END REQUEST 3f9a0c1e>>>"));
 
   // The member is told which text is User's, and the old line about a "User" label is gone.

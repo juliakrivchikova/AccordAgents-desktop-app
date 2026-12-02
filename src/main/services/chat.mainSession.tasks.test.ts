@@ -37,7 +37,7 @@ function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined) {
       const refusal = refuse?.(request);
       if (refusal) return { ok: false, error: { code: "invalid_request", message: refusal } };
       const id = (request as { id?: string; taskId?: string }).id ?? (request as { taskId?: string }).taskId ?? "task-x";
-      const record = { id, version: 1, labels: { column: "In progress", columnKind: "open", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
+      const record = { id, version: 1, labels: { column: "In progress", columnKind: "working", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
       return { ok: true, value: record as unknown as T };
     }
   };
@@ -227,7 +227,7 @@ test("a new task the server took but did not confirm is read before it is taken 
   service.tasks.setAccess(() => ({
     async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
       if (request.action === "create") {
-        made.set(request.id ?? "", { id: request.id, version: 1, labels: { column: "In progress", columnKind: "open" } });
+        made.set(request.id ?? "", { id: request.id, version: 1, labels: { column: "In progress", columnKind: "working" } });
         return { ok: false, error: { code: "server_unavailable", message: "Your server did not confirm this change (timeout)." } };
       }
       if (request.action === "board") return { ok: true, value: defaultTaskBoard("") as unknown as T };
@@ -259,7 +259,7 @@ test("someone else closing a task wakes the main session once; its own move, or 
   // Read before the move: nothing; the main session's own move: nothing; an open column: nothing.
   await service.tasks.tasksChanged({ tasks: [summary({ columnSeq: 5 })], deleted: [], boards: [], head: 12 }, 11);
   await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0002", columnSeq: 13, movedBy: "@main" })], deleted: [], boards: [], head: 13 }, 12);
-  await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0003", columnSeq: 14, labels: { column: "In review", columnKind: "open" } })], deleted: [], boards: [], head: 14 }, 13);
+  await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0003", columnSeq: 14, labels: { column: "In review", columnKind: "other" } })], deleted: [], boards: [], head: 14 }, 13);
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(wakes().length, 1);
   assert.equal(storage.current.messages.filter((message) => message.metadata?.taskWake).length, 1);

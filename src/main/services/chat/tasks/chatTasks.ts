@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
 import { turnTaskIds } from "../../../../shared/taskLive";
 import {
-  firstOpenColumn, taskTypeRefusal, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskListValue, type TaskRecord, type TaskResult, type TaskSummary
+  taskTypeRefusal, workColumn, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskListValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../../../../shared/tasks";
 
 /** How long a resume waits for the board's word on its tasks. */
@@ -99,8 +99,9 @@ export class ChatTasks {
       timeout
     ]).finally(() => clearTimeout(timer));
     if (!read?.ok || !read.value.board?.columns?.length || !Array.isArray(read.value.tasks)) return new Map();
-    const work = firstOpenColumn(read.value.board);
-    return new Map(read.value.tasks.filter((task) => taskIds.includes(task.id) && task.column === work.id && work.kind === "open")
+    const work = workColumn(read.value.board);
+    if (!work) return new Map();
+    return new Map(read.value.tasks.filter((task) => taskIds.includes(task.id) && task.column === work.id)
       .map((task) => [task.id, task.labels?.column ?? work.name]));
   }
 
@@ -141,8 +142,8 @@ export class ChatTasks {
       timeout
     ]).finally(() => clearTimeout(timer));
     if (!read?.ok || !read.value.board?.columns?.length || !Array.isArray(read.value.tasks)) return undefined;
-    const work = firstOpenColumn(read.value.board);
-    if (work.kind !== "open") return undefined;
+    const work = workColumn(read.value.board);
+    if (!work) return undefined;
     const left = read.value.tasks.filter((task) => task.column === work.id && task.assignee?.participantId === participantId && !currentTaskIds.includes(task.id));
     return left.length ? leftInWorkNote(left.slice(0, LEFT_IN_WORK_SHOWN), work.name) : undefined;
   }

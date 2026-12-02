@@ -29,7 +29,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "List Tasks",
-      "description": "List the tasks on this chat's project board (kept on the User's server): the board's columns, then each task's id, title, type, priority, column, custom fields, chat, assignee, progress of its plan, live state and version. Closed tasks (done columns) come 5 newest per column unless doneLimit asks for more. Filter by column, assignee, words, or only this chat's tasks. An error saying tasks could not be read never means there are none.",
+      "description": "List the tasks on this chat's project board (kept on the User's server): the board's columns with each one's kind (backlog, working, paused, blocked, done, other), then each task's id, title, type, priority, column, custom fields, chat, assignee, progress of its plan, live state and version. Closed tasks (done columns) come 5 newest per column unless doneLimit asks for more. Filter by column, assignee, words, or only this chat's tasks. An error saying tasks could not be read never means there are none.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -92,7 +92,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Update Task",
-      "description": "Change a task on this chat's project board; fields you omit stay. Move it with column (\"In progress\", \"In review\", \"Blocked\", \"On hold\", \"Done\" or any column of the board), set type, priority, custom fields or assignee (a member of the task's chat; an empty string unassigns), add links with addLinks (a PR, a branch, a Jira issue). The board is read by its columns, and a task's assignee keeps its column true itself: In progress as it starts on it (rework included) and only while it works on it; In review when it hands the work back; Blocked while it waits for another member or the main session; On hold when it switches to another of its tasks; Done when nothing is left. When your work is a task, keep it current instead of a status memory note: its column, notes (where it stands: branch, what is done, what is open) and links. Changing the title, the notes or all links (links) needs baseVersion from app_tasks_read; a stale one is refused with the task as it stands: redo the change on top of it.",
+      "description": "Change a task on this chat's project board; fields you omit stay. Move it with column (a column's name or id; app_tasks_list gives each column's kind), set type, priority, custom fields or assignee (a member of the task's chat; an empty string unassigns), add links with addLinks (a PR, a branch, a Jira issue). The board is read by its columns, and a task's assignee keeps its column true itself, by the columns' kinds: the working column (In progress) as it starts on it (rework included) and only while it works on it; the paused one (On hold) when it switches to another of its tasks; a blocked one while it waits for another member or the main session; a done one when nothing is left; when it hands the work back, the column for that (In review, kind other). The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs), such as a review column to park a task in while a background task waits for the result, come first; these moves apply where they say nothing. When your work is a task, keep it current instead of a status memory note: its column, notes (where it stands: branch, what is done, what is open) and links. Changing the title, the notes or all links (links) needs baseVersion from app_tasks_read; a stale one is refused with the task as it stands: redo the change on top of it.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -122,7 +122,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Task Board Settings",
-      "description": "Read this chat's project board (its columns, types, priorities and custom fields, with version), or change it when the User asks: give change with the whole new list of what changes (columns, types, priorities or fields; the others stay) and baseVersion (0 for a board never changed). Keep each entry's id to keep it; an entry without id is new. A column has a kind: backlog (new tasks from the board), open (work going on; delegated work lands in the first one), blocked or done (the main session is told when a task gets there). Fields are a list of values, a number or text, each with onCards to show it on the board's cards. Tasks of a removed column move to the first column of its kind; a removed priority is cleared on its tasks. Every task keeps a type: removing a type that tasks have (the board read gives typeUse, the number of tasks of each type id) needs typeReplacements naming the type they move to, or it is refused.",
+      "description": "Read this chat's project board (its columns, types, priorities and custom fields, with version), or change it when the User asks: give change with the whole new list of what changes (columns, types, priorities or fields; the others stay) and baseVersion (0 for a board never changed). Keep each entry's id to keep it; an entry without id is new. A column has a kind: backlog (tasks wait there; one at most), working (its assignee works on the task right now; one at most), paused (put aside; one at most), blocked or done (the main session is told when a task gets there), other (any column the project gives its own meaning, as In review or Waiting to deploy). The app moves a task only out of the working column, when its assignee cannot: to paused after a Stop, blocked after a failure, backlog when nobody can work on it. Fields are a list of values, a number or text, each with onCards to show it on the board's cards. Tasks of a removed column move to the first column of its kind; a removed priority is cleared on its tasks. Every task keeps a type: removing a type that tasks have (the board read gives typeUse, the number of tasks of each type id) needs typeReplacements naming the type they move to, or it is refused.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -136,7 +136,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
                 "type": "array",
                 "items": {
                   "type": "object", "additionalProperties": false,
-                  "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": ["backlog", "open", "blocked", "done"] } },
+                  "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": ["backlog", "working", "paused", "blocked", "done", "other"] } },
                   "required": ["name", "kind"]
                 }
               },

@@ -9,8 +9,8 @@ export interface TaskTurnEnd {
   taskId: string;
   /** The member the request went to: the task's assignee. */
   participantId: string;
-  /** On hold after a Stop; blocked after a failure or a cut-off turn. */
-  to: "hold" | "blocked";
+  /** The Paused column after a Stop; a Blocked one after a failure or a cut-off turn. */
+  to: "paused" | "blocked";
   /** Why, on its card and in its history. */
   note: string;
 }
@@ -42,8 +42,8 @@ export function taskTurnEnds(previous: Pick<ChatMessage, "metadata"> | undefined
 }
 
 function interruption(error: string | undefined): Pick<TaskTurnEnd, "to" | "note"> | undefined {
-  if (error === PARTICIPANT_REQUEST_STOPPED_BY_USER) return { to: "hold", note: "Stopped by you" };
-  if (error === PARTICIPANT_REQUEST_STOPPED_BY_MAIN) return { to: "hold", note: "Stopped by the main session" };
+  if (error === PARTICIPANT_REQUEST_STOPPED_BY_USER) return { to: "paused", note: "Stopped by you" };
+  if (error === PARTICIPANT_REQUEST_STOPPED_BY_MAIN) return { to: "paused", note: "Stopped by the main session" };
   // A quit, a crash or a restart of the device it ran on.
   if (error === PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION) return { to: "blocked", note: "Interrupted" };
   return undefined;

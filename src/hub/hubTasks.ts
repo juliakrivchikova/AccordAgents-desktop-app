@@ -4,7 +4,7 @@ import type { HubDevice } from "../shared/hubProtocol";
 import type { ChatMessage, ChatParticipant, Conversation } from "../shared/types";
 import {
   TASKS_MAX, TASK_CHANGES_PAGE, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
-  TASK_APP_ACTOR, appMoveColumn, backlogColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, firstOpenColumn, taskTypeRefusal,
+  TASK_APP_ACTOR, appMoveColumn, backlogColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, taskTypeRefusal, workColumn,
   type HubTasksRequest, type TaskBoard, type TaskChangesValue, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
   type TaskLink, type TaskListValue, type TaskProjectsValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../shared/tasks";
@@ -394,18 +394,21 @@ export class HubTasks {
     for (const found of rows) {
       if (!change.archived && !change.removed.includes(found.assigneeId ?? "")) continue;
       const board = await this.board(found.project);
-      const work = firstOpenColumn(board);
-      if (work.kind !== "open" || found.columnId !== work.id) continue;
-      const backlog = backlogColumn(board);
+      const work = workColumn(board);
+      if (!work || found.columnId !== work.id) continue;
+      // A board with no Backlog column: it stays, unassigned, its card says why.
+      const backlog = appMoveColumn(board, "backlog");
+      const target = backlog ?? work;
       const at = this.now().toISOString();
-      const text = change.archived ? `Chat archived: back in ${backlog.name}, unassigned` : `Assignee @${found.assigneeHandle ?? "?"} removed from the chat: back in ${backlog.name}`;
+      const why = change.archived ? "Chat archived" : `Assignee @${found.assigneeHandle ?? "?"} removed from the chat`;
+      const text = backlog ? `${why}: back in ${backlog.name}${change.archived ? ", unassigned" : ""}` : `${why}: unassigned, stays in ${work.name} (the board has no Backlog column)`;
       const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text }]);
-      await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(backlog.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
-        moved_by = ${quote(TASK_APP_ACTOR)}, column_note = null, assignee_id = null, assignee_handle = null, live_json = null,
+      await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(target.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
+        moved_by = ${quote(TASK_APP_ACTOR)}, column_note = ${backlog ? "null" : quote(why)}, assignee_id = null, assignee_handle = null, live_json = null,
         history_json = ${quote(JSON.stringify(history))}, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)},
         change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
       const after = await this.row(found.id);
-      if (!after || after.version !== Number(found.version) + 1 || after.columnId !== backlog.id) continue;
+      if (!after || after.version !== Number(found.version) + 1 || after.columnId !== target.id) continue;
       moved += 1;
       this.log("hub.tasks.unassigned", { taskId: found.id, conversationId, reason: change.archived ? "archived" : "member-removed" });
     }
@@ -415,11 +418,14 @@ export class HubTasks {
   /** Tasks whose assignee's turn on them was stopped or failed (the User,
    *  2026-12-02: "stopped, error, limit" are not In progress, and the
    *  assignee, which moves its own task, cannot then): one still in its
-   *  board's work column with that assignee, in that chat, goes On hold
-   *  after a Stop and to Blocked after a failure, a usage limit, the turn's
-   *  time limit or a quit, with why on its card (columnNote) and in its
-   *  history. Done here, as the server takes the request's change, for
-   *  members on the computer and on machines alike. */
+   *  board's Working column with that assignee, in that chat, goes to the
+   *  Paused column after a Stop and to the first Blocked one after a
+   *  failure, a usage limit, the turn's time limit or a quit, with why on
+   *  its card (columnNote) and in its history. A board with no column of
+   *  that kind keeps it where it is, its card saying why. Tasks in any other
+   *  column (the project's own, Other) are never moved. Done here, as the
+   *  server takes the request's change, for members on the computer and on
+   *  machines alike. */
   async turnsEnded(conversationId: string, ends: readonly TaskTurnEnd[]): Promise<number> {
     await this.init();
     let moved = 0;
@@ -427,19 +433,21 @@ export class HubTasks {
       const found = await this.row(end.taskId);
       if (!found || found.conversationId !== conversationId || found.assigneeId !== end.participantId) continue;
       const board = await this.board(found.project);
-      const work = firstOpenColumn(board);
-      if (work.kind !== "open" || found.columnId !== work.id) continue;
-      const target = appMoveColumn(board, end.to);
-      if (target.id === found.columnId) continue;
+      const work = workColumn(board);
+      if (!work || found.columnId !== work.id) continue;
+      const moveTo = appMoveColumn(board, end.to);
+      const target = moveTo ?? work;
       const at = this.now().toISOString();
-      const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text: `${end.note}: moved to ${target.name}` }]);
-      await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(target.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
-        moved_by = ${quote(TASK_APP_ACTOR)}, column_note = ${quote(end.note)}, history_json = ${quote(JSON.stringify(history))}, version = version + 1,
+      const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text: moveTo
+        ? `${end.note}: moved to ${moveTo.name}` : `${end.note}: stays in ${work.name} (the board has no ${end.to === "paused" ? "Paused" : "Blocked"} column)` }]);
+      const moveSql = moveTo ? `column_id = ${quote(moveTo.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(TASK_APP_ACTOR)},` : "";
+      await this.run(`${TASK_BUMP_SQL} update hub_tasks set ${moveSql}
+        column_note = ${quote(end.note)}, history_json = ${quote(JSON.stringify(history))}, version = version + 1,
         updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)}, change_seq = ${TASK_SEQ_SQL}
         where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
       const after = await this.row(found.id);
       if (!after || after.version !== Number(found.version) + 1 || after.columnId !== target.id) continue;
-      moved += 1;
+      if (moveTo) moved += 1;
       this.log("hub.tasks.turn-ended", { taskId: found.id, conversationId, to: target.id, note: end.note });
     }
     return moved;
@@ -490,8 +498,9 @@ export class HubTasks {
       }
     }
     if (change.startOpen === true) {
-      const column = firstOpenColumn(board);
-      if (column.id !== row.columnId) {
+      // Into the Working column (the User's Start); a board without one keeps it.
+      const column = workColumn(board);
+      if (column && column.id !== row.columnId) {
         row.columnId = column.id;
         note(`Moved to ${column.name}`);
       }
@@ -608,7 +617,7 @@ export class HubTasks {
     // Tasks of a removed column go to the first column of the same kind (or the first open one).
     const kept = new Set(next.columns.map((column) => column.id));
     for (const removed of board.columns.filter((column) => !kept.has(column.id))) {
-      const target = next.columns.find((column) => column.kind === removed.kind) ?? firstOpenColumn({ ...board, ...next });
+      const target = next.columns.find((column) => column.kind === removed.kind) ?? next.columns.find((column) => column.kind === "backlog") ?? next.columns[0]!;
       const rows = await this.query<{ id: string; historyJson: string }>(`select id, history_json as historyJson from hub_tasks
         where project = ${quote(project)} and column_id = ${quote(removed.id)};`);
       for (const row of rows) {

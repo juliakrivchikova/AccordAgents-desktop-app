@@ -3,7 +3,7 @@ import {
   TASK_BOARD_COLUMNS_MAX, TASK_BOARD_FIELDS_MAX, TASK_BOARD_NAME_MAX_CHARS, TASK_BOARD_PRIORITIES_MAX, TASK_BOARD_TYPES_MAX,
   TASK_BOARD_VALUES_MAX, TASK_COLUMN_KINDS, TASK_FIELD_KINDS, TASK_FIELD_TEXT_MAX_CHARS, TASK_HISTORY_MAX, TASK_LINKS_MAX,
   TASK_LINK_LABEL_MAX_CHARS, TASK_LINK_URL_MAX_CHARS, TASK_LIVE_STEP_MAX_CHARS, TASK_PLAN_MAX_STEPS, TASK_PLAN_STEP_MAX_CHARS,
-  boardEntry, firstOpenColumn, taskProgress,
+  TASK_SINGLE_COLUMN_KINDS, boardEntry, migratedColumnKind, migratedColumns, taskProgress,
   type TaskBoard, type TaskBoardChange, type TaskColumn, type TaskField, type TaskFieldValue, type TaskHistoryEntry, type TaskLabels,
   type TaskLink, type TaskLive, type TaskLiveState, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
 } from "../shared/tasks";
@@ -164,7 +164,7 @@ export function labelsOf(row: Pick<TaskRow, "columnId" | "type" | "priority" | "
   const fields: Record<string, TaskFieldValue> = {};
   for (const field of board.fields) if (values[field.id] !== undefined) fields[field.name] = values[field.id];
   return {
-    ...(column ? { column: column.name, columnKind: column.kind, ...(column.id === firstOpenColumn(board).id ? { work: true } : {}) } : {}),
+    ...(column ? { column: column.name, columnKind: column.kind, ...(column.kind === "working" ? { work: true } : {}) } : {}),
     ...(type ? { type: type.name } : {}),
     ...(priority ? { priority: priority.name, priorityRed: priority.red } : {}),
     ...(Object.keys(fields).length ? { fields } : {})
@@ -370,10 +370,20 @@ export function changedBoard(board: TaskBoard, change: TaskBoardChange): Checked
   if (change.columns !== undefined) {
     const named = checkedNames<Partial<TaskColumn> & { name: string }>("Columns", change.columns, TASK_BOARD_COLUMNS_MAX);
     if (isError(named)) return named;
+    if (!named.length) return { error: "A board keeps at least one column." };
+    // A kind of before kinds were the contract ("open") is taken as it is
+    // read from a stored board (migratedColumnKind).
+    const taken = new Set<TaskColumn["kind"]>();
     for (const column of named) {
-      if (!TASK_COLUMN_KINDS.includes(column.kind as never)) return { error: `Column "${column.name}" has a kind: backlog, open, blocked or done.` };
+      const kind = migratedColumnKind(column, taken);
+      if (!kind) return { error: `Column "${column.name}" has a kind: ${TASK_COLUMN_KINDS.join(", ")}.` };
+      if (TASK_SINGLE_COLUMN_KINDS.includes(kind) && taken.has(kind)) {
+        return { error: `A board has one ${kind} column at most; "${column.name}" is a second one. Give it another kind (other for a column of the project's own meaning).` };
+      }
+      taken.add(kind);
+      column.kind = kind;
     }
-    if (!named.some((column) => column.kind === "open")) return { error: "A board keeps at least one open column: delegated work lands there." };
+    if (![...taken].some((kind) => kind !== "done")) return { error: "A board keeps a column where tasks wait or are worked on, not only done ones." };
     columns = withIds(named, board.columns).map((column) => ({ id: column.id, name: column.name, kind: column.kind as TaskColumn["kind"] }));
   }
   let types: TaskType[] = board.types;
@@ -448,7 +458,8 @@ export function parseBoard(project: string, json: string, version: number, updat
   const value = parsed<Partial<TaskBoard>>(json, {});
   return {
     project,
-    columns: Array.isArray(value.columns) && value.columns.length ? value.columns : fallback.columns,
+    // Columns stored before kinds were the contract read with their kinds now.
+    columns: Array.isArray(value.columns) && migratedColumns(value.columns).length ? migratedColumns(value.columns) : fallback.columns,
     types: Array.isArray(value.types) ? value.types : fallback.types,
     priorities: Array.isArray(value.priorities) ? value.priorities : fallback.priorities,
     fields: Array.isArray(value.fields) ? value.fields : fallback.fields,

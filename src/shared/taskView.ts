@@ -1,5 +1,5 @@
 import { sessionsCompactDuration } from "./mainSessionView";
-import { TASK_ON_HOLD_COLUMN_ID, type TaskBoard, type TaskField, type TaskFieldValue, type TaskLive, type TaskSummary } from "./tasks";
+import type { TaskBoard, TaskField, TaskFieldValue, TaskLive, TaskSummary } from "./tasks";
 
 /**
  * How a task reads in a list (the chat's side panel, the board's cards):
@@ -128,8 +128,8 @@ export function taskStatus(
   if (task.assignee && live?.state === "removed") return { tone: "quiet", label: "Assignee removed" };
   if (task.assignee && live?.state === "waiting") return { tone: "wait", label: "Waits for your answer", ...withDetail(elapsed(live.since, nowMs)) };
   // Its background work went away without finishing (a quit, a crash, a
-  // kill): she sees it, nothing is woken (the User, 2026-12-02).
-  if (task.assignee && live?.state === "background-stopped" && task.column !== TASK_ON_HOLD_COLUMN_ID) {
+  // kill): she sees it in any column, nothing is woken (the User, 2026-12-02).
+  if (task.assignee && live?.state === "background-stopped") {
     return { tone: "stopped", label: "Background stopped", ...withDetail(elapsed(live.since, nowMs)) };
   }
   if (task.assignee && live?.state === "running") {
@@ -144,9 +144,10 @@ export function taskStatus(
     const waits = `Waits for ${live.waitsFor.map((handle) => `@${handle}`).join(", ")}`;
     return place === "panel" ? { tone: "quiet", label: column, detail: waits } : { tone: "quiet", label: waits };
   }
-  // Only background tasks of its CLI run, no turn (the User, 2026-12-02):
-  // where work goes on, not On hold, where its agent put it aside.
-  if (task.assignee && live?.state === "background" && live.backgroundTasks && kind === "open" && task.column !== TASK_ON_HOLD_COLUMN_ID) {
+  // Only background tasks of its CLI run on it, no turn (the User,
+  // 2026-12-02), in any column: a task parked in the project's own "Auto
+  // review" column with a watcher in the background says so.
+  if (task.assignee && live?.state === "background" && live.backgroundTasks) {
     return { tone: "background", label: "Background", detail: live.backgroundTasks === 1 ? "1 task" : `${live.backgroundTasks} tasks` };
   }
   if (kind === "backlog") return { tone: "quiet", label: place === "panel" ? column : "Not started" };
@@ -157,8 +158,8 @@ export function taskStatus(
     const age = elapsed(task.columnAt, nowMs);
     return place === "panel" ? { tone: "quiet", label: column, detail: task.columnNote } : { tone: "quiet", label: task.columnNote, ...withDetail(age) };
   }
-  // Put on hold: how long it has waited there (mockup v5, "Paused 6d").
-  if (task.column === TASK_ON_HOLD_COLUMN_ID && place === "board") {
+  // Paused: how long it has waited there (mockup v5, "Paused 6d").
+  if (kind === "paused" && place === "board") {
     const paused = elapsed(task.columnAt, nowMs);
     return { tone: "quiet", label: paused ? `Paused ${paused}` : "Paused" };
   }
