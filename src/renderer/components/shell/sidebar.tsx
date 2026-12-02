@@ -27,7 +27,7 @@ export interface ProjectSessionGroup {
 }
 
 export interface SidebarProps {
-  /** Pinned chats, in the order they were pinned. */
+  /** Pinned chats, newest created first. */
   pinnedSessions?: ConversationSummary[];
   /** The most recent chats of every project, newest first. */
   recentSessions?: ConversationSummary[];

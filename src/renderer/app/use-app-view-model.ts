@@ -14,7 +14,7 @@ import {
   planItemReviews,
   requiredPlanItemReviewFindings
 } from "../components/review/review-conversation-data";
-import { buildProjectSessionGroups, compareConversationSummaries, pinnedChatSummaries, recentChatSummaries } from "./conversation-summaries";
+import { archivedChatSummaries, buildProjectSessionGroups, pinnedChatSummaries, recentChatSummaries } from "./conversation-summaries";
 import type { AppState } from "./app-state";
 import { useDelayedFlag } from "@/components/ui/delayed";
 import { warningDismissScope, warningNoticeEntries } from "./warnings";
@@ -66,10 +66,7 @@ export function useAppViewModel(state: AppState) {
   const projectSessionGroups = useMemo(() => buildProjectSessionGroups(chatSummaries), [chatSummaries]);
   const pinnedSessions = useMemo(() => pinnedChatSummaries(chatSummaries), [chatSummaries]);
   const recentSessions = useMemo(() => recentChatSummaries(chatSummaries), [chatSummaries]);
-  const archivedSessions = useMemo(
-    () => chatSummaries.filter((summary) => summary.archived).sort(compareConversationSummaries),
-    [chatSummaries]
-  );
+  const archivedSessions = useMemo(() => archivedChatSummaries(chatSummaries), [chatSummaries]);
   const visibleProgressLog = useMemo(() => {
     if (!state.conversation) {
       return state.progressLog;

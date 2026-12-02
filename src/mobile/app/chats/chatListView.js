@@ -100,8 +100,7 @@ function chatTimeValue(value) {
 }
 
 /** Pinned chats in the order they were pinned (a new one goes to the
- *  bottom; one whose time is not known, last), as the desktop orders them
- *  (pinnedChatSummaries). */
+ *  bottom; one whose time is not known, last). */
 function pinnedChats(chats) {
   const pinnedAtValue = function (chat) {
     const value = Date.parse(chat.pinnedAt || "");

@@ -8,7 +8,7 @@ import { normalizeProjectPath, projectLabelForPath } from "../../shared/newChat"
 export { normalizeProjectPath };
 
 /** Projects stay in order of first appearance, including archived chats.
- *  Within each project, the most recently updated chat comes first. */
+ *  Within each project, the newest created chat comes first. */
 export function buildProjectSessionGroups(summaries: ConversationSummary[]): ProjectSessionGroup[] {
   const groups = new Map<string, ProjectSessionGroup>();
   const firstCreated = new Map<string, number>();
@@ -38,7 +38,7 @@ export function buildProjectSessionGroups(summaries: ConversationSummary[]): Pro
   return [...groups.values()]
     .map((group) => ({
       ...group,
-      sessions: [...group.sessions].sort(compareConversationSummaries)
+      sessions: group.sessions.sort(compareByCreationTime)
     }))
     .sort((left, right) => {
       if (left.isNoProject !== right.isNoProject) {
@@ -52,20 +52,16 @@ export function buildProjectSessionGroups(summaries: ConversationSummary[]): Pro
 /** How many chats Recents lists, as Claude's does. */
 export const RECENT_CHAT_LIMIT = 10;
 
-/** Pinned chats, in the order they were pinned (a newly pinned chat goes to
- *  the bottom, so the list does not shift under the User; one whose time is
- *  not known goes last). The phone orders them the same way. */
+function compareByCreationTime(left: ConversationSummary, right: ConversationSummary): number {
+  return conversationTimeValue(right.createdAt) - conversationTimeValue(left.createdAt) || left.id.localeCompare(right.id);
+}
+
 export function pinnedChatSummaries(summaries: ConversationSummary[]): ConversationSummary[] {
-  const pinnedAtValue = (summary: ConversationSummary): number => {
-    const value = Date.parse(summary.pinnedAt ?? "");
-    return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER;
-  };
-  return summaries
-    .filter((summary) => summary.pinned === true && summary.archived !== true)
-    .sort((left, right) => {
-      const timeDelta = pinnedAtValue(left) - pinnedAtValue(right);
-      return timeDelta || left.title.localeCompare(right.title) || left.id.localeCompare(right.id);
-    });
+  return summaries.filter((summary) => summary.pinned === true && !summary.archived).sort(compareByCreationTime);
+}
+
+export function archivedChatSummaries(summaries: ConversationSummary[]): ConversationSummary[] {
+  return summaries.filter((summary) => summary.archived).sort(compareByCreationTime);
 }
 
 /** The most recent chats of every project, pinned ones included. */
@@ -94,8 +90,8 @@ export function upsertConversationSummary(summaries: ConversationSummary[], conv
 export function projectChatSummaries(summaries: ConversationSummary[], repoPath: string | undefined, limit: number): ConversationSummary[] {
   const projectPath = normalizeProjectPath(repoPath);
   if (!projectPath) return [];
-  const group = buildProjectSessionGroups(summaries).find((item) => item.repoPath === projectPath);
-  return group ? group.sessions.filter((summary) => summary.kind === "chat").slice(0, limit) : [];
+  const folderChats = summaries.filter((summary) => summary.kind === "chat" && normalizeProjectPath(summary.repoPath) === projectPath);
+  return recentChatSummaries(folderChats, limit);
 }
 
 export function compareConversationSummaries(left: ConversationSummary, right: ConversationSummary): number {

@@ -20,8 +20,7 @@ export interface ConversationSummary {
    *  nothing (a reply whose machine is gone may never end). */
   replyPending?: boolean;
   archived?: boolean;
-  /** Pinned by the User (shared through her server, like the archive state):
-   *  the chat list shows it under Pinned, in the order it was pinned. */
+  /** Pinned by the User, shared through her server like the archive state. */
   pinned?: boolean;
   pinnedAt?: string;
   /** A member's choice card in the chat waits for the User's answer

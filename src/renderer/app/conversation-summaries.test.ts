@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { ChatMessage, Conversation, ConversationSummary, ConversationUpdate } from "../../shared/types";
-import { RECENT_CHAT_LIMIT, buildProjectSessionGroups, pinnedChatSummaries, recentChatSummaries, upsertConversationSummary, withPinnedState } from "./conversation-summaries";
+import { RECENT_CHAT_LIMIT, archivedChatSummaries, buildProjectSessionGroups, pinnedChatSummaries, projectChatSummaries, recentChatSummaries, upsertConversationSummary, withPinnedState } from "./conversation-summaries";
 import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
 
 // The chat list row shows work while a run of this device is in the chat, and
@@ -53,17 +53,18 @@ function listed(id: string, updatedAt: string, extra: Partial<ConversationSummar
   return { id, title: id, kind: "chat", createdAt: "2026-11-01T09:00:00.000Z", updatedAt, ...extra };
 }
 
-test("Pinned lists pinned chats in the order they were pinned, never an archived one", () => {
+test("Pinned lists the newest created chats first, regardless of pin time or activity", () => {
   const summaries = [
     listed("late-pin", "2026-11-15T10:00:00.000Z", { pinned: true, pinnedAt: "2026-11-15T09:00:00.000Z" }),
-    listed("early-pin", "2026-11-01T10:00:00.000Z", { pinned: true, pinnedAt: "2026-11-14T09:00:00.000Z" }),
+    listed("early-pin", "2026-11-14T10:00:00.000Z", { createdAt: "2026-11-04T10:00:00.000Z", pinned: true, pinnedAt: "2026-11-14T09:00:00.000Z" }),
+    listed("newest", "2026-11-12T10:00:00.000Z", { createdAt: "2026-11-12T09:00:00.000Z", pinned: true }),
     listed("archived-pin", "2026-11-15T11:00:00.000Z", { pinned: true, pinnedAt: "2026-11-13T09:00:00.000Z", archived: true }),
     listed("plain", "2026-11-15T12:00:00.000Z")
   ];
-  assert.deepEqual(pinnedChatSummaries(summaries).map((summary) => summary.id), ["early-pin", "late-pin"]);
+  assert.deepEqual(pinnedChatSummaries(summaries).map((summary) => summary.id), ["newest", "early-pin", "late-pin"]);
 });
 
-test("Projects keep their places and list their most recently active chats first", () => {
+test("Projects keep their places and list their newest created chats first", () => {
   const at = (day: number): string => `2026-11-${String(day).padStart(2, "0")}T10:00:00.000Z`;
   const summaries = [
     listed("a-new", at(5), { repoPath: "/a", createdAt: at(4) }),
@@ -74,7 +75,17 @@ test("Projects keep their places and list their most recently active chats first
   ];
   const groups = buildProjectSessionGroups(summaries);
   assert.deepEqual(groups.map((group) => group.repoPath), ["/a", "/b", "/c"], "by first appearance, the archived chat still holding /b's place");
-  assert.deepEqual(groups[0]!.sessions.map((summary) => summary.id), ["a-old", "a-new"], "an older chat with newer activity comes first");
+  assert.deepEqual(groups[0]!.sessions.map((summary) => summary.id), ["a-new", "a-old"]);
+  assert.deepEqual(projectChatSummaries(summaries, "/a", 1).map((summary) => summary.id), ["a-old"], "New chat offers the most recently active chat in the folder");
+});
+
+test("Archived lists the newest created chats first, regardless of later activity", () => {
+  const summaries = [
+    listed("old", "2026-11-20T10:00:00.000Z", { archived: true }),
+    listed("new", "2026-11-12T10:00:00.000Z", { createdAt: "2026-11-12T09:00:00.000Z", archived: true }),
+    listed("active", "2026-11-21T10:00:00.000Z")
+  ];
+  assert.deepEqual(archivedChatSummaries(summaries).map((summary) => summary.id), ["new", "old"]);
 });
 
 test("Recents lists the newest chats of every project, pinned ones included, at most ten", () => {
