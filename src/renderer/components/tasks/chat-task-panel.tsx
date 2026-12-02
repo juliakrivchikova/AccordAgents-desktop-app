@@ -4,13 +4,12 @@ import { CaretLeftIcon, XIcon } from "@phosphor-icons/react";
 import type { TaskBoard, TaskLive } from "../../../shared/tasks";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { useFocusChatMessage } from "../content/markdown-text";
-import { ChatAppToolApprovalList } from "../chat/chat-app-tool-approvals";
-import { ChatMessageItem } from "../chat/chat-message-item";
-import { panelMessageProps, type ChatPanelMessageContext } from "../chat/chat-panel-message-props";
+import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
 import { IconButton } from "../primitives";
 import { ApprovalLinkContext } from "./task-card-links";
-import { taskCardKey, taskCards, type TaskCard } from "./task-cards-data";
+import { taskCards, type TaskCard } from "./task-cards-data";
 import { TaskView } from "./task-view";
+import { TaskWaitCards } from "./task-wait-cards";
 import { useTaskRecord } from "./use-tasks";
 
 export interface ChatTaskPanelProps {
@@ -28,8 +27,8 @@ export interface ChatTaskPanelProps {
 }
 
 /** A task of the open chat in its side panel (mockup v5, 02): the task with
- *  the cards its assignee waits on, the same cards as in the chat and
- *  answered the same way, each with "Open in chat". */
+ *  the cards its assignee waits on, answered here as in the chat, each with
+ *  "Open in chat"; its fields with no value are left out. */
 export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
   const { value: task, error, update, reload } = useTaskRecord(props.taskId);
   const board = props.board;
@@ -61,6 +60,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             live={props.live}
             update={update}
             reload={reload}
+            hideEmptyFields
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
             cards={cards.length > 0 ? <ChatTaskCards cards={cards} messageContext={props.messageContext} /> : undefined}
             {...(assigneeId && memberHere ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
@@ -73,42 +73,26 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
   );
 };
 
-/** The assignee's cards that wait for the User, oldest first, stacked: its
- *  choices and mention questions (with the words they came with) and its
- *  pending requests (questions, permissions). Marked as copies, so a jump
- *  to a card marks the chat's own. */
+/** The assignee's cards that wait for the User, oldest first, answered
+ *  through the chat's own handlers; Open in chat marks the chat's card. */
 const ChatTaskCards = (props: { cards: readonly TaskCard[]; messageContext: ChatPanelMessageContext }): JSX.Element => {
   const focusMessage = useFocusChatMessage();
   const focusApproval = useContext(ApprovalLinkContext);
-  const { cards, messageContext } = props;
+  const { messageContext: context } = props;
+  const submitting = useMemo(() => new Set([...context.submittingApprovalIds, ...context.submittingChoiceIds]),
+    [context.submittingApprovalIds, context.submittingChoiceIds]);
   return (
-    <div className="task-cards" data-card-copy data-testid="task-cards">
-      {cards.map((card) => (
-        <div className="task-card" key={taskCardKey(card)}>
-          {card.kind === "message"
-            ? <ChatMessageItem {...panelMessageProps(messageContext, card.message)} />
-            : (
-              <ChatAppToolApprovalList
-                approvals={[card.approval]}
-                participants={messageContext.participants}
-                savedParticipants={messageContext.settings.chatParticipantConfigs}
-                cliProviderHosts={messageContext.settings.cliProviderHosts}
-                roles={messageContext.settings.chatRoleConfigs}
-                submittingIds={messageContext.submittingApprovalIds}
-                embedded
-                onRespond={messageContext.onRespondToAppToolApproval}
-              />
-            )}
-          <button
-            type="button"
-            className="message-link task-card-open"
-            data-testid="task-card-open-in-chat"
-            onClick={() => card.kind === "message" ? focusMessage(card.message.id) : focusApproval?.(card.approval.id)}
-          >
-            Open in chat
-          </button>
-        </div>
-      ))}
-    </div>
+    <TaskWaitCards
+      cards={props.cards}
+      participants={context.participants}
+      savedParticipants={context.settings.chatParticipantConfigs}
+      roles={context.settings.chatRoleConfigs}
+      cliProviderHosts={context.settings.cliProviderHosts}
+      submitting={submitting}
+      onRespondApproval={context.onRespondToAppToolApproval}
+      onRespondChoice={(messageId, choiceId, response) => void context.onRespondToChoice(messageId, choiceId, response)}
+      mentions={{ approve: context.onApproveMentions, reject: context.onRejectMentions }}
+      onOpenInChat={(card) => card.kind === "message" ? focusMessage(card.message.id) : focusApproval?.(card.approval.id)}
+    />
   );
 };

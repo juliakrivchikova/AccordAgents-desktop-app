@@ -54,8 +54,8 @@ test("a CLI's questions are one card: every question with its options, own words
   for (const words of ["Question", "Color", "Which color do you prefer?", "Calm", "Fruits", "Which fruits do you like?", "Token", "Paste the API token", "Write your own answer"]) {
     assert.ok(text.includes(words), words);
   }
-  assert.deepEqual(card.root.findAll((node) => node.type === "input" && node.props.name === "question-1:q1").map((node) => node.props.type), ["radio", "radio", "radio"]);
-  assert.deepEqual(card.root.findAll((node) => node.type === "input" && node.props.name === "question-1:q2").map((node) => node.props.type), ["checkbox", "checkbox", "checkbox"]);
+  assert.deepEqual(card.root.findAll((node) => node.type === "input" && String(node.props.name).endsWith(":question-1:q1")).map((node) => node.props.type), ["radio", "radio", "radio"]);
+  assert.deepEqual(card.root.findAll((node) => node.type === "input" && String(node.props.name).endsWith(":question-1:q2")).map((node) => node.props.type), ["checkbox", "checkbox", "checkbox"]);
   assert.equal(card.field("token", "Your answer").props.type, "password", "a secret is hidden as she types");
   assert.equal(card.submitButton().props.disabled, true, "nothing answered yet");
 

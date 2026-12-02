@@ -172,6 +172,13 @@ export function detachedQuestionNote(handle: string, set?: ChatUserQuestionSet):
 
 const SECRET_NOT_PASSED_ON = "A secret answer is not passed on.";
 
+/** The same in one short line, under the header of the task's box of what
+ *  waits for her, which names the member already (mockup v5, 02). */
+export function detachedQuestionLine(set?: ChatUserQuestionSet): string {
+  const line = "No longer waiting: your answer goes as a message.";
+  return set?.questions.some((question) => question.secret === true) ? `${line} ${SECRET_NOT_PASSED_ON}` : line;
+}
+
 /** What the card is called: the CLI's heading, else the only question's
  *  chip, else "Question". */
 export function userQuestionCardTitle(set: ChatUserQuestionSet): string {

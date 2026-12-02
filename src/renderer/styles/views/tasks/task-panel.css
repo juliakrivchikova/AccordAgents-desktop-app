@@ -371,23 +371,111 @@
   gap: 8px;
 }
 
+/* Its cards inside the one amber box: no frame or background of their own,
+   a hairline between two (mockup v5, 02; the User, 2026-12-02). */
 .task-cards {
   display: grid;
-  gap: 12px;
 }
 
 .task-card {
   display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.task-card + .task-card {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--ui-warning) 25%, transparent);
+}
+
+.task-card-note {
+  margin: 0;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.task-card-note.is-refused {
+  color: var(--ui-danger);
+}
+
+.task-card-question,
+.task-card .chat-question-text {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 13px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+
+.task-card .chat-question {
+  display: grid;
   gap: 6px;
 }
 
-.task-card-open {
-  justify-self: start;
+.task-card .chat-question + .chat-question {
+  padding-top: 6px;
+}
+
+/* Several questions: each one's chip, a small grey label. */
+.task-card .chat-question-header {
+  color: var(--ui-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* The options as a compact list, their numbers under the question's first letter. */
+.task-card .chat-choice-options {
+  gap: 0;
+  margin: 0 -8px;
+}
+
+.task-card .chat-choice-option {
+  min-height: 26px;
+  padding: 3px 8px;
+}
+
+.task-card .chat-choice-option-body {
+  gap: 0;
+}
+
+.task-card .chat-choice-option-description {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.task-card .chat-question-secret {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.task-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A permission, a plan, a script: the chat's card, its frame left out here. */
+.task-card .chat-app-tool-approval-card {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: none;
+}
+
+.task-card .chat-app-tool-approval-panel {
+  max-width: none;
   padding: 0;
   border: 0;
   background: transparent;
-  font: inherit;
-  font-size: 12px;
+  box-shadow: none;
 }
 
 .task-assignee {

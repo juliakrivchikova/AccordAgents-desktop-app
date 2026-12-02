@@ -8,15 +8,17 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { sessionsMemberActivity } from "../../../shared/mainSessionView";
 import { chatTaskWork } from "../../../shared/taskLive";
 import { defaultTaskBoard, type TaskLive, type TaskRecord, type TaskSummary } from "../../../shared/tasks";
-import type { AppSettings, ChatAppToolApproval, ChatParticipant, Conversation } from "../../../shared/types";
+import type { AppSettings, ChatAppToolApproval, ChatParticipant, ChatPendingChoice, Conversation } from "../../../shared/types";
 import { ChatMembersPanel } from "../chat/chat-members-panel";
 import type { ChatPanelMessageContext } from "../chat/chat-panel-message-props";
+import { EMPTY_QUESTION_DRAFT } from "../chat/chat-user-question-card";
 import { ChatTaskPanel } from "./chat-task-panel";
 import { ChatTasksSection } from "./chat-tasks-section";
 import { ApprovalLinkContext } from "./task-card-links";
 import { taskCards } from "./task-cards-data";
 import { shownComments } from "./task-comments";
 import { TaskView } from "./task-view";
+import { choiceDraft, choiceQuestion, choiceResponse } from "./task-wait-answers";
 import { chatTaskLiveState, useChatTaskLives, type ChatTaskLiveInputs } from "./use-chat-task-lives";
 
 const noop = (): void => undefined;
@@ -112,27 +114,33 @@ function question(patch: Partial<ChatAppToolApproval> = {}): ChatAppToolApproval
   } as ChatAppToolApproval;
 }
 
-test("a task waiting for the User shows its assignee's card, answered as in the chat, and Open in chat marks the chat's own", async () => {
-  const record: TaskRecord = { ...tasks[2], notes: "Found: a 6 MB response.", history: [], plan: [{ text: "Choose", status: "in_progress" }] };
+/** The panel of the task "Waiting one" over a chat with these cards, the
+ *  chat's handlers recording what they are given. */
+async function renderWaitingPanel(metadata: Record<string, unknown>, messages: unknown[] = []) {
+  const record: TaskRecord = { ...tasks[2], notes: "Found: a 6 MB response.", history: [{ at: "2026-12-02T09:00:00.000Z", by: "@main", text: "Created" }], plan: [{ text: "Choose", status: "in_progress" }], fields: { points: 5 } };
   bridge.consensus = {
     tasksRequest: async () => ({ ok: true, value: record }),
     watchTasks: async () => undefined,
     onTasksUpdated: () => noop
   };
-  const answers: Array<{ id: string; approve: boolean }> = [];
+  const answers: Array<{ id: string; approve: boolean; questionAnswers?: unknown }> = [];
+  const choices: Array<{ messageId: string; choiceId: string; response: unknown }> = [];
   const focused: string[] = [];
   const context = {
     participants, settings: { chatParticipantConfigs: [], chatRoleConfigs: [], cliProviderHosts: [] } as unknown as AppSettings,
     submittingChoiceIds: new Set<string>(), submittingApprovalIds: new Set<string>(),
     onCompactParticipant: async () => undefined,
-    onRespondToAppToolApproval: async (id: string, approve: boolean) => { answers.push({ id, approve }); },
+    onRespondToAppToolApproval: async (id: string, approve: boolean, ...rest: unknown[]) => { answers.push({ id, approve, ...(rest[4] ? { questionAnswers: rest[4] } : {}) }); },
+    onRespondToChoice: (messageId: string, choiceId: string, response: unknown) => { choices.push({ messageId, choiceId, response }); },
+    onApproveMentions: noop, onRejectMentions: noop,
     contextUsageByParticipant: new Map(), sessionsByParticipant: new Map(), continuedMentionRequestIds: new Set<string>(),
     inferredParticipantRequestsByTrigger: new Map(), liveProgressById: new Map()
   } as unknown as ChatPanelMessageContext;
-  const conversation = {
-    id: "chat-1", kind: "chat", repoPath: "/repo", messages: [],
-    metadata: { participants, pendingAppToolApprovals: [question(), question({ id: "other", requesterParticipantId: "p-drew" })] }
-  } as unknown as Conversation;
+  const conversation = { id: "chat-1", kind: "chat", repoPath: "/repo", messages, metadata: { participants, ...metadata } } as unknown as Conversation;
+  const fieldsBoard = { ...board, fields: [
+    { id: "points", name: "Story points", kind: "number" as const, onCards: false },
+    { id: "customer", name: "Customer", kind: "text" as const, onCards: false }
+  ] };
   // Mounted with react-dom: the kit selects (Radix) keep their lists in a
   // portal, which react-test-renderer cannot hold.
   const host = document.createElement("div");
@@ -140,29 +148,110 @@ test("a task waiting for the User shows its assignee's card, answered as in the 
   const root = createRoot(host);
   await domAct(async () => {
     root.render(<TooltipProvider><ApprovalLinkContext.Provider value={(id) => focused.push(id)}>
-      <ChatTaskPanel taskId="Waiting one" board={board} live={lives.get("Waiting one")} conversation={conversation} participants={participants}
+      <ChatTaskPanel taskId="Waiting one" board={fieldsBoard} live={lives.get("Waiting one")} conversation={conversation} participants={participants}
         messageContext={context} onBack={noop} onClose={noop} onOpenMember={noop} />
     </ApprovalLinkContext.Provider></TooltipProvider>);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  const button = (label: string): HTMLButtonElement => [...host.querySelectorAll<HTMLButtonElement>("[data-testid=task-waiting] button")].find((item) => item.textContent === label)!;
+  const close = async (): Promise<void> => {
+    await domAct(async () => { root.unmount(); });
+    host.remove();
+  };
+  return { host, answers, choices, focused, button, close };
+}
+
+test("a task waiting for the User shows its question in one amber box, answered as in the chat, and Open in chat marks the chat's own", async () => {
+  const panel = await renderWaitingPanel({ pendingAppToolApprovals: [question(), question({ id: "other", requesterParticipantId: "p-drew" })] });
+  const { host, answers, focused, button } = panel;
   try {
-    const cards = host.querySelector<HTMLElement>("[data-testid=task-cards]")!;
+    const box = host.querySelector<HTMLElement>("[data-testid=task-waiting]")!;
+    const cards = box.querySelector<HTMLElement>("[data-testid=task-cards]")!;
     assert.ok(cards.hasAttribute("data-card-copy"), "a copy: a jump marks the chat's own card");
-    assert.match(cards.textContent ?? "", /Cap or stream\?/);
-    assert.equal(cards.querySelectorAll("[data-app-tool-approval-id=other]").length, 0, "only its assignee's cards");
-    await domAct(async () => { cards.querySelector<HTMLButtonElement>("button.chat-choice-cancel")!.click(); });
-    assert.deepEqual(answers, [{ id: "question-1", approve: false }]);
-    await domAct(async () => { host.querySelector<HTMLButtonElement>("[data-testid=task-card-open-in-chat]")!.click(); });
+    assert.equal(cards.querySelectorAll("[data-testid=task-card]").length, 1, "only its assignee's cards");
+    // One box, the question once (mockup v5, 02): no card frame or title in
+    // it, and a lone question's chip ("Search") is not said again.
+    assert.equal(box.querySelectorAll(".chat-app-tool-approval-panel, .chat-app-tool-approval-card, h3").length, 0);
+    assert.equal(box.querySelectorAll(".chat-question-header").length, 0);
+    assert.equal((box.textContent ?? "").split("Cap or stream?").length, 2);
+    // Submit is primary only once something is picked; it sends the CLI's answer.
+    assert.equal(button("Submit").disabled, true);
+    assert.equal(button("Submit").dataset.variant, "outline");
+    await domAct(async () => { box.querySelector<HTMLInputElement>("input[type=radio]")!.click(); });
+    assert.equal(button("Submit").dataset.variant, "default");
+    await domAct(async () => { button("Submit").click(); });
+    assert.deepEqual(answers, [{ id: "question-1", approve: true, questionAnswers: { q1: { selected: ["Cap"] } } }]);
+    await domAct(async () => { button("Cancel").click(); });
+    assert.deepEqual(answers[1], { id: "question-1", approve: false });
+    await domAct(async () => { button("Open in chat").click(); });
     assert.deepEqual(focused, ["question-1"]);
-    assert.match(host.querySelector("[data-testid=task-waiting]")?.textContent ?? "", /Waits for your answer/);
-    assert.match(host.querySelector("[data-testid=task-waiting] .task-waitbox-age")?.textContent ?? "", /^ · \d+[smhd]/, "its age apart, small letters (mockup v5, 02)");
+    assert.match(box.querySelector(".task-waitbox-title")?.textContent ?? "", /^Waits for your answer/);
+    assert.match(box.querySelector(".task-waitbox-age")?.textContent ?? "", /^ · \d+[smhd]/, "its age apart, small letters (mockup v5, 02)");
     assert.equal(host.querySelector(".chat-task-panel-crumb")?.tagName, "SPAN", "a crumb, not the header's title");
     assert.match(host.querySelector("[data-testid=task-plan]")?.textContent ?? "", /0\/1Choose/);
     assert.equal(host.querySelector("[data-testid=task-column]")?.textContent, "Blocked");
+    // The panel leaves out a field with no value; then the mockup's order.
+    const fields = host.querySelector(".task-fields")?.textContent ?? "";
+    assert.match(fields, /Story points/);
+    assert.doesNotMatch(fields, /Customer/);
+    const order = ["task-waiting", "task-assignee", "task-plan", "task-notes", "task-links", "task-subscribers", "task-history"]
+      .map((id) => host.querySelector(`[data-testid=${id}]`)!);
+    order.slice(1).forEach((node, index) => assert.ok(order[index]!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING, `${node.dataset.testid} after ${order[index]!.dataset.testid}`));
   } finally {
-    await domAct(async () => { root.unmount(); });
-    host.remove();
+    await panel.close();
   }
+});
+
+test("several waiting cards stack in the one box: a choice answered with its option, a question its turn left in one grey line", async () => {
+  const choiceMessage = {
+    id: "m-choice", role: "participant", participantId: "p-nora", participantLabel: "@nora", content: "", createdAt: "2026-12-02T09:30:00.000Z",
+    metadata: { pendingChoice: { id: "choice-1", title: "Search", question: "Which way?", status: "pending",
+      options: [{ id: "o-cap", label: "Cap" }, { id: "o-stream", label: "Stream", description: "Three days" }] },
+    pendingMentions: [{ targetParticipantId: "p-drew", targetHandle: "drew", status: "pending" }], requesterContinuationRequested: true }
+  };
+  const twoQuestions = question({ questionDetachedAt: "2026-12-02T10:30:00.000Z", request: { kind: "toolPermission", agentMode: "default", toolName: "AskUserQuestion", userQuestion: { questions: [
+    { id: "q1", header: "Search", question: "Cap or stream?", options: [{ label: "Cap" }], multiSelect: false, allowsOther: false },
+    { id: "q2", header: "Tests", question: "Which tests?", options: [{ label: "Unit" }, { label: "E2E" }], multiSelect: true, allowsOther: true }
+  ] } } as ChatAppToolApproval["request"] });
+  const panel = await renderWaitingPanel({ pendingAppToolApprovals: [twoQuestions] }, [choiceMessage]);
+  const { host, choices } = panel;
+  try {
+    const box = host.querySelector<HTMLElement>("[data-testid=task-waiting]")!;
+    const cards = [...box.querySelectorAll<HTMLElement>("[data-testid=task-card]")];
+    assert.equal(cards.length, 2, "both in the one box, oldest first");
+    assert.equal(box.querySelectorAll(".task-waitbox, .chat-choice-card").length, 0, "no box or card inside the box");
+    // The choice: its question once, no title, its option's id sent.
+    assert.doesNotMatch(cards[0]!.textContent ?? "", /Search/);
+    await domAct(async () => { cards[0]!.querySelectorAll<HTMLInputElement>("input[type=radio]")[1]!.click(); });
+    await domAct(async () => { [...cards[0]!.querySelectorAll("button")].find((item) => item.textContent === "Submit")!.click(); });
+    assert.deepEqual(choices, [{ messageId: "m-choice", choiceId: "choice-1", response: { selectedOptionId: "o-stream" } }]);
+    // The same message asks to bring in @drew too, and says its requester goes on after.
+    assert.match(cards[0]!.textContent ?? "", /Asks to bring in @drew\./);
+    assert.ok([...cards[0]!.querySelectorAll("button")].some((item) => item.textContent === "Ask @drew, then return to @nora"));
+    assert.equal([...cards[0]!.querySelectorAll("button")].filter((item) => item.textContent === "Open in chat").length, 1);
+    // Several questions: each one's chip; checkboxes where it takes several;
+    // its turn gone: one short line, not the chat's paragraph.
+    assert.deepEqual([...cards[1]!.querySelectorAll(".chat-question-header")].map((node) => node.textContent), ["Search", "Tests"]);
+    assert.equal(cards[1]!.querySelectorAll("input[type=checkbox]").length, 3);
+    assert.equal(cards[1]!.querySelector("[data-testid=task-card-detached]")?.textContent, "No longer waiting: your answer goes as a message.");
+  } finally {
+    await panel.close();
+  }
+});
+
+test("a choice's answer from the task's box: an option with its note, her own words, or nothing yet", () => {
+  const choice = { id: "c", title: "T", question: "Q?", status: "pending", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }], recommendedOptionId: "b" } as ChatPendingChoice;
+  assert.deepEqual(choiceDraft(choice).selected, ["B (Recommended)"], "what it recommends, picked and marked as in the chat");
+  const written = choiceDraft({ ...choice, selectedOptionId: "__custom__", customAnswer: "mine", note: "n" });
+  assert.deepEqual([written.otherOn, written.other, written.note], [true, "mine", "n"], "her earlier words, as the chat's card keeps them");
+  // Two options with one label stay two: the second is numbered, and answers with its own id.
+  const twins = { ...choice, options: [{ id: "x", label: "Retry" }, { id: "y", label: "Retry" }, { id: "z", label: "Retry (2)" }] } as ChatPendingChoice;
+  assert.deepEqual(choiceQuestion(twins).options.map((option) => option.label), ["Retry", "Retry (2)", "Retry (2) (3)"]);
+  assert.deepEqual(choiceResponse(twins, { ...EMPTY_QUESTION_DRAFT, selected: ["Retry (2)"] }), { selectedOptionId: "y" });
+  assert.deepEqual(choiceResponse(choice, { selected: ["A"], otherOn: false, other: "", note: " why " }), { selectedOptionId: "a", note: "why" });
+  assert.deepEqual(choiceResponse(choice, { selected: [], otherOn: true, other: " mine ", note: "" }), { selectedOptionId: "__custom__", customAnswer: "mine" });
+  assert.equal(choiceResponse(choice, { selected: [], otherOn: true, other: "  ", note: "x" }), undefined);
+  assert.equal(choiceResponse(choice, EMPTY_QUESTION_DRAFT), undefined);
 });
 
 test("a member's turn and cards show on the task of the request they answer: its other open task is not running and has no cards of it", () => {

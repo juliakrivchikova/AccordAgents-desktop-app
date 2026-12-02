@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { taskStatus } from "../../../shared/taskView";
-import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskLive, type TaskRecord } from "../../../shared/tasks";
+import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskFieldValue, type TaskLive, type TaskRecord } from "../../../shared/tasks";
 import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, IconButton } from "../primitives";
 import { TaskFieldGrid, TaskPickers, type TaskUpdate } from "./task-fields";
@@ -28,12 +28,17 @@ export interface TaskViewProps {
   start?: ReactNode;
   /** Reads the task again (after a comment or a subscriber changed). */
   reload: () => void;
+  /** The board's own fields with no value are left out (the chat's side
+   *  panel, mockup v5, 02), Priority stays; the board's drawer shows them
+   *  all, to fill. */
+  hideEmptyFields?: boolean;
 }
 
 /** One task, as the chat's side panel and the board's drawer show it
  *  (mockup v5): its title, type and column, priority and the board's
  *  fields, the cards it waits on, its assignee, its CLI's plan, notes,
- *  links and history. Every field is changed here or by asking an agent. */
+ *  links, who follows it and its comments, and its history. Every field is
+ *  changed here or by asking an agent. */
 export const TaskView = (props: TaskViewProps): JSX.Element => {
   const { task, board } = props;
   const [editing, setEditing] = useState(false);
@@ -63,8 +68,8 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         )}
       <TaskPickers task={task} board={board} update={update} />
       {error && <p className="task-error" role="alert" data-testid="task-error">{error}</p>}
-      <TaskFieldGrid task={task} board={board} update={update} />
-      {/* Her answer it waits for, in a yellow box with how long (mockup v5, 02). */}
+      <TaskFieldGrid task={task} board={props.hideEmptyFields ? { ...board, fields: board.fields.filter((field) => hasValue(task.fields[field.id])) } : board} update={update} />
+      {/* Her answer it waits for, in one amber box with how long (mockup v5, 02). */}
       {props.cards && (
         <section className="task-waitbox" data-testid="task-waiting">
           <p className="task-waitbox-title">
@@ -84,7 +89,6 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         </section>
       )}
       {!notStarted && assignee}
-      <TaskSubscribers task={task} onChanged={props.reload} />
       {task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
       {/* A task not started yet: its notes say what it is, under no heading (mockup v5, 06). */}
       {!editing && (notStarted
@@ -103,11 +107,16 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         onAdd={(link) => props.update({ addLinks: [link] })}
         onRemove={(index) => update({ links: task.links.filter((_, at) => at !== index), baseVersion: task.version })}
       />
-      <TaskHistory history={task.history} />
+      <TaskSubscribers task={task} onChanged={props.reload} />
       <TaskComments task={task} onChanged={props.reload} />
+      <TaskHistory history={task.history} />
     </div>
   );
 };
+
+function hasValue(value: TaskFieldValue | undefined): boolean {
+  return value !== undefined && String(value).trim() !== "";
+}
 
 /** How the assignee is doing, in a word or two after its handle: at work,
  *  only its background tasks running, or out of the chat (in a grey note,

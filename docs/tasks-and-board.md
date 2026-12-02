@@ -182,6 +182,19 @@ machines and members reach them through it; nothing keeps a copy.
   and path. A task not started yet shows its assignee under Start. The side
   panel takes a running task's step from the server when its window has not
   seen the step yet (opened while it ran), as the board does.
+- **What waits for her is one amber box** (mockup v5, 02; the User,
+  2026-12-02): `TaskWaitCards`, the same in the side panel and the board's
+  drawer, answered through the chat's own calls. No card frame or title in
+  it: a CLI's question says its words once (a chip over each only when it
+  asks several), its options as a compact list (radios, checkboxes where it
+  takes several), "Write your own answer" and a note once picked, then
+  Submit (primary once something is picked), Cancel and an outlined Open in
+  chat in one row. A member's choice is drawn the same way; a question its
+  turn left says so in one grey line under the header; several cards stack
+  with a hairline. A permission, a plan or a script shows the chat's own
+  card without its frame. Under the box: Assignee, Plan, Notes, Links,
+  Subscribed, Comments, History. The side panel leaves out fields with no
+  value, as the mockup does; the board's drawer shows them, to fill.
 - **Which task a member's work belongs to** (`ChatTaskWork`): a turn belongs to
   the tasks of the requests it answers (its trigger, requests combined into it,
   the batch a resumed turn carries, a member's own question followed to the

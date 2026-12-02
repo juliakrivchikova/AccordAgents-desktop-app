@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ArrowElbowDownLeftIcon, ChatCircleDotsIcon, PencilLineIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -24,20 +24,20 @@ import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links
 import { ChatUsedApprovalLine } from "./chat-used-card-row";
 
 /** What is picked and typed for one question before Submit. */
-interface QuestionDraft {
+export interface QuestionDraft {
   selected: string[];
   otherOn: boolean;
   other: string;
   note: string;
 }
 
-const EMPTY_DRAFT: QuestionDraft = { selected: [], otherOn: false, other: "", note: "" };
+export const EMPTY_QUESTION_DRAFT: QuestionDraft = { selected: [], otherOn: false, other: "", note: "" };
 
 /** The answers the drafts make: only questions answered. */
 export function userQuestionDraftAnswers(set: ChatUserQuestionSet, drafts: Record<string, QuestionDraft>): ChatUserQuestionAnswers {
   const answers: ChatUserQuestionAnswers = {};
   for (const question of set.questions) {
-    const draft = drafts[question.id] ?? EMPTY_DRAFT;
+    const draft = drafts[question.id] ?? EMPTY_QUESTION_DRAFT;
     // Cut to what the member's device takes, as it cuts an answer it gets.
     const other = draft.otherOn || question.options.length === 0 ? draft.other.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS) : "";
     const note = draft.note.trim().slice(0, USER_QUESTION_ANSWER_MAX_CHARS);
@@ -121,7 +121,7 @@ export function ChatUserQuestionCard(props: {
   const canSubmit = !props.submitting && Object.keys(answers).length > 0;
 
   function update(id: string, change: (draft: QuestionDraft) => QuestionDraft): void {
-    setDrafts((current) => ({ ...current, [id]: change(current[id] ?? EMPTY_DRAFT) }));
+    setDrafts((current) => ({ ...current, [id]: change(current[id] ?? EMPTY_QUESTION_DRAFT) }));
   }
 
   function submit(): void {
@@ -154,11 +154,12 @@ export function ChatUserQuestionCard(props: {
           {lastRefusal && <div className="chat-app-tool-approval-reason">Your earlier answer was not applied: {appText(lastRefusal.reason)}</div>}
           {approval.questionDetachedAt && <p className="chat-question-detached">{appText(detachedQuestionNote(approval.requesterHandle, set))}</p>}
           {set.questions.map((question) => (
-            <QuestionBlock
+            <ChatQuestionBlock
               key={question.id}
               cardId={approval.id}
               question={question}
-              draft={drafts[question.id] ?? EMPTY_DRAFT}
+              label={question.header}
+              draft={drafts[question.id] ?? EMPTY_QUESTION_DRAFT}
               submitting={props.submitting}
               onChange={(change) => update(question.id, change)}
             />
@@ -176,9 +177,14 @@ export function ChatUserQuestionCard(props: {
   );
 }
 
-function QuestionBlock(props: {
+/** One question: its chip, its words, its options (radio, or checkboxes
+ *  where it takes several), "Write your own answer" where offered, and a
+ *  note under what was picked. The task's waiting box draws it too. */
+export function ChatQuestionBlock(props: {
   cardId: string;
   question: ChatUserQuestion;
+  /** The small grey chip over the question, if any. */
+  label?: string;
   draft: QuestionDraft;
   submitting: boolean;
   onChange: (change: (draft: QuestionDraft) => QuestionDraft) => void;
@@ -186,7 +192,8 @@ function QuestionBlock(props: {
   const { question, draft } = props;
   const wordsOnly = question.options.length === 0;
   const otherOpen = wordsOnly || draft.otherOn;
-  const name = `${props.cardId}:${question.id}`;
+  // Its own radio group: the same card can be on screen twice (the chat and a task's box).
+  const name = `${useId()}:${props.cardId}:${question.id}`;
   const inputType = question.multiSelect ? "checkbox" : "radio";
 
   function pick(label: string): void {
@@ -203,7 +210,7 @@ function QuestionBlock(props: {
 
   return (
     <div className="chat-question" data-question-id={question.id}>
-      {question.header && <span className="chat-question-header">{question.header}</span>}
+      {props.label && <span className="chat-question-header">{props.label}</span>}
       <p className="chat-choice-question chat-question-text">{question.question}</p>
       {!wordsOnly && (
         <div className="chat-choice-options" role={question.multiSelect ? "group" : "radiogroup"} aria-label={question.question}>

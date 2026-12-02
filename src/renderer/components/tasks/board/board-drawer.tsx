@@ -6,12 +6,10 @@ import { taskProjectName, type TaskBoard, type TaskLive, type TaskRecord } from 
 import type {
   ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatParticipant, ChatUserQuestionAnswers, Conversation
 } from "../../../../shared/types";
-import { ChatAppToolApprovalList } from "../../chat/chat-app-tool-approvals";
-import { ChatChoiceCard } from "../../chat/chat-choice-card";
-import { chatMessageCards } from "../../chat/chat-server-card";
 import { IconButton } from "../../primitives";
-import { taskCardKey, taskCards, type TaskCard } from "../task-cards-data";
+import { taskCards, type TaskCard } from "../task-cards-data";
 import { TaskView } from "../task-view";
+import { TaskWaitCards } from "../task-wait-cards";
 import { useTaskRecord } from "../use-tasks";
 
 function chatParticipants(conversation: Conversation | undefined): ChatParticipant[] {
@@ -108,7 +106,8 @@ export const BoardDrawer = (props: {
   );
 };
 
-/** The cards themselves, answered through the same calls the chat makes. */
+/** The cards themselves, answered through the same calls the chat makes;
+ *  a question about members it mentioned is answered in the chat. */
 const BoardTaskCards = (props: {
   conversationId: string;
   participants: ChatParticipant[];
@@ -140,41 +139,20 @@ const BoardTaskCards = (props: {
       conversationId: props.conversationId, approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers
     }));
   return (
-    <div className="task-cards" data-testid="task-cards">
-      {props.cards.map((card) => (
-        <div className="task-card" key={taskCardKey(card)}>
-          {card.kind === "approval" ? (
-            <ChatAppToolApprovalList approvals={[card.approval]} participants={props.participants} savedParticipants={[]} roles={[]}
-              submittingIds={submitting} embedded onRespond={respond} />
-          ) : (
-            <BoardChoice card={card} participants={props.participants} submitting={submitting.has(card.message.id)}
-              onConfirm={(choiceId, response) => void run(card.message.id, () => window.consensus.respondToChatChoice({
-                conversationId: props.conversationId, sourceMessageId: card.message.id, choiceId, ...response
-              }))} />
-          )}
-          <button type="button" className="message-link task-card-open" data-testid="task-card-open-in-chat"
-            onClick={() => props.onOpenInChat(card.kind === "message" ? { messageId: card.message.id } : { approvalId: card.approval.id })}>
-            Open in chat
-          </button>
-        </div>
-      ))}
+    <>
+      <TaskWaitCards
+        cards={props.cards}
+        participants={props.participants}
+        savedParticipants={[]}
+        roles={[]}
+        submitting={submitting}
+        onRespondApproval={respond}
+        onRespondChoice={(messageId, choiceId, response) => void run(choiceId, () => window.consensus.respondToChatChoice({
+          conversationId: props.conversationId, sourceMessageId: messageId, choiceId, ...response
+        }))}
+        onOpenInChat={(card) => props.onOpenInChat(card.kind === "message" ? { messageId: card.message.id } : { approvalId: card.approval.id })}
+      />
       {error && <p className="task-error" role="alert">{error}</p>}
-    </div>
+    </>
   );
-};
-
-/** A choice the assignee asked: the chat's card; a question about members it
- *  mentioned is answered in the chat. */
-const BoardChoice = (props: {
-  card: Extract<TaskCard, { kind: "message" }>;
-  participants: ChatParticipant[];
-  submitting: boolean;
-  onConfirm: (choiceId: string, response: { cancel?: boolean; selectedOptionId?: string; customAnswer?: string; note?: string }) => void;
-}): JSX.Element => {
-  const { choice } = chatMessageCards(props.card.message);
-  if (!choice || choice.status !== "pending") {
-    return <p className="task-muted">It asks whether to bring in the members it mentioned.</p>;
-  }
-  return <ChatChoiceCard choice={choice} requesterLabel={`@${props.participants.find((member) => member.id === props.card.message.participantId)?.handle ?? "agent"}`} submitting={props.submitting}
-    onConfirm={(response) => props.onConfirm(choice.id, response)} />;
 };
