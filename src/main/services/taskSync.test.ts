@@ -262,3 +262,55 @@ test("a turn that goes on from a request (after a compaction) is its task's; one
   assert.equal(entries("task-0001").at(-1)?.live?.state, "running");
   assert.equal(entries("task-0001").at(-1)?.plan?.[0]?.text, "A after drew");
 });
+
+test("a task given to another member drops the last one's state, on the server too, until its chat says the new one's", async () => {
+  let open = [task({})];
+  const { sync, entries } = recorder(() => open);
+  await sync.refresh();
+  sync.noteChat(runningChat());
+  await sync.settle();
+  assert.equal(entries("task-0001").at(-1)?.live?.state, "running");
+  // Given to Drew; the open tasks are read twice before the send (the server still has Nora's).
+  open = [task({ assignee: { participantId: "drew-id", handle: "drew" }, live: { state: "running", since: "2026-12-02T09:00:00.000Z" } })];
+  await sync.refresh();
+  await sync.refresh();
+  await sync.settle();
+  assert.equal(entries("task-0001").at(-1)?.live, null, "nora's running is not drew's");
+  assert.equal(entries("task-0001").at(-1)?.plan, null, "nor her plan");
+  // Drew's chat says how he is doing: it goes, even when it reads as Nora's did.
+  open = [task({ assignee: { participantId: "drew-id", handle: "drew" } })];
+  await sync.refresh();
+  sync.noteChat(chat({ participants: [{ id: "nora-id", handle: "nora" }, { id: "drew-id", handle: "drew" }] }));
+  await sync.settle();
+  assert.equal(entries("task-0001").at(-1)?.live?.state, "idle");
+});
+
+test("a task given to another member while a send is on its way keeps the new member's clearing", async () => {
+  let open = [task({})];
+  const sent: Array<Extract<HubTasksRequest, { action: "sync" }>> = [];
+  let release!: () => void;
+  let hold = false;
+  const access = {
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      if (request.action === "open-assigned") return { ok: true, value: { tasks: open } as T };
+      sent.push(JSON.parse(JSON.stringify(request)) as Extract<HubTasksRequest, { action: "sync" }>);
+      if (hold) await new Promise<void>((resolve) => { release = resolve; });
+      return { ok: true, value: { updated: 1 } as T };
+    }
+  };
+  const sync = new TaskSync({ access: () => access, log: () => undefined, debounceMs: 5, now: () => new Date("2026-12-02T10:00:00.000Z") });
+  await sync.refresh();
+  hold = true;
+  sync.noteChat(runningChat());
+  const sending = sync.settle();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  // Given to Drew while Nora's state is on its way.
+  open = [task({ assignee: { participantId: "drew-id", handle: "drew" } })];
+  await sync.refresh();
+  hold = false;
+  release();
+  await sending;
+  await sync.settle();
+  const last = sent.at(-1)?.entries.find((entry) => entry.taskId === "task-0001");
+  assert.equal(last?.live, null, "Nora's state is cleared for Drew after all");
+});

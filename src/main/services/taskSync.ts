@@ -46,6 +46,8 @@ export class TaskSync {
   private readonly working = new Map<string, ReadonlyMap<string, readonly string[]>>();
   private readonly steps = new Map<string, string>();
   private readonly lives = new Map<string, TaskLive>();
+  /** Tasks whose server live state was the last assignee's. */
+  private readonly cleared = new Set<string>();
   private loading?: Promise<void>;
   private reload = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -87,13 +89,17 @@ export class TaskSync {
       seen.add(task.id);
       const known = this.open.get(task.id);
       const same = known?.assigneeId === task.assignee.participantId ? known : undefined;
-      // Given to another member: the last one's state is not its.
-      if (known && !same) this.lives.delete(task.id);
+      // Given to another member: the last one's state is not its, here or
+      // on the server (cleared until its chat says the new one's).
+      if (known && !same) {
+        this.lives.delete(task.id);
+        this.cleared.add(task.id);
+      }
       this.open.set(task.id, {
         taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}), assigneeId: task.assignee.participantId,
         // What the server has (a newer one waiting here stays in lives and
         // goes with the next send), unless it was the last assignee's.
-        live: known && !same ? undefined : task.live ?? same?.live,
+        live: (known && !same) || this.cleared.has(task.id) ? undefined : task.live ?? same?.live,
         plan: same?.plan,
         planFrom: same ? same.planFrom : this.loaded ? this.planSeq : 0
       });
@@ -142,10 +148,7 @@ export class TaskSync {
   noteChat(conversation: Pick<Conversation, "id" | "metadata" | "messages">): void {
     // Read only for a chat with a task here, or one just given in it (its
     // member's first plan is its): it goes over the whole chat.
-    if (!this.tracks(conversation)) {
-      this.working.delete(conversation.id);
-      return;
-    }
+    if (!this.tracks(conversation)) return;
     const now = (this.options.now?.() ?? new Date()).toISOString();
     let changed = false;
     // As the side panel reads it (the runs live in the chat), for every
@@ -165,6 +168,8 @@ export class TaskSync {
   }
 
   private tracks(conversation: Pick<Conversation, "id" | "messages">): boolean {
+    // Read again while what was read of it last says a member is at work.
+    if (this.working.has(conversation.id)) return true;
     if ([...this.open.values()].some((task) => task.conversationId === conversation.id)) return true;
     const { messages } = conversation;
     for (let index = messages.length - 1; index >= Math.max(0, messages.length - RECENT_REQUESTS); index -= 1) {
@@ -184,6 +189,7 @@ export class TaskSync {
   private drop(taskId: string): void {
     this.open.delete(taskId);
     this.lives.delete(taskId);
+    this.cleared.delete(taskId);
   }
 
   private schedule(): void {
@@ -237,9 +243,15 @@ export class TaskSync {
       // One the server has already (read with the open tasks) needs no send.
       if (live && sameTaskLive(live, task.live)) this.lives.delete(task.taskId);
       else if (live) entry.live = live;
-      if (entry.plan || entry.live) entries.push(entry);
+      else if (this.cleared.has(task.taskId)) entry.live = null;
+      // Nor is the last assignee's plan the new one's.
+      if (this.cleared.has(task.taskId) && !entry.plan) entry.plan = null;
+      if (entry.plan !== undefined || entry.live !== undefined) entries.push(entry);
     }
     if (!entries.length) return;
+    // Whose each was: a task given to another member meanwhile keeps what
+    // load() made of it (cleared), not this answer's.
+    const assignees = new Map(entries.map((entry) => [entry.taskId, this.open.get(entry.taskId)?.assigneeId]));
     const result = await access.tasks<{ updated: number }>({ action: "sync", entries: entries.slice(0, 200) });
     if (!result.ok) {
       this.options.log("tasks.sync.refused", { code: result.error.code });
@@ -247,8 +259,10 @@ export class TaskSync {
     }
     for (const entry of entries.slice(0, 200)) {
       const task = this.open.get(entry.taskId);
-      if (!task) continue;
+      if (!task || task.assigneeId !== assignees.get(entry.taskId)) continue;
       if (entry.plan) task.plan = JSON.stringify(entry.plan);
+      if (entry.live !== undefined) this.cleared.delete(task.taskId);
+      if (entry.live === null) task.live = undefined;
       if (entry.live) {
         task.live = entry.live;
         if (this.lives.get(task.taskId) === entry.live) this.lives.delete(task.taskId);

@@ -167,21 +167,20 @@ test("a member's turn and cards show on the task of the request they answer: its
     metadata: { parentMessageId: "qa", pendingChoice: { status: "pending" } } };
   const turnOnB = { id: "m", role: "participant", participantId: "p-nora", status: "pending", content: "", createdAt: "2026-12-02T09:31:00.000Z",
     metadata: { runId: "run-2", parentMessageId: "qb" } };
-  const conversation = { id: "chat-1", kind: "chat", messages: [request("qa", "task-a"), request("qb", "task-b"), choiceOnA, turnOnB], metadata: {
-    participants, activeRunIds: ["run-2"],
-    pendingAppToolApprovals: [question({ resumeContext: { runId: "run-2", triggerMessageId: "qb", participantRequestBatchId: "batch-qb" } })]
-  } } as unknown as Conversation;
-  const work = chatTaskWork(conversation);
-  assert.deepEqual(work.working.get("p-nora"), ["task-b"]);
-  const inputs = {
+  const chatWith = (approvals: ChatAppToolApproval[]) => ({ id: "chat-1", kind: "chat", messages: [request("qa", "task-a"), request("qb", "task-b"), choiceOnA, turnOnB],
+    metadata: { participants, activeRunIds: ["run-2"], pendingAppToolApprovals: approvals } }) as unknown as Conversation;
+  const inputs = (conversation: Conversation) => ({
     archived: false, memberIds: new Set(["p-nora"]), statusById: new Map([["p-nora", "running" as const]]), waitingSince: new Map<string, string>(),
-    currentStep: () => "Writing B", work
-  };
-  assert.deepEqual(chatTaskLiveState(inputs, "p-nora", "task-b"), { state: "running", step: "Writing B" });
-  assert.deepEqual(chatTaskLiveState(inputs, "p-nora", "task-a"), { state: "idle" });
-  const waiting = { ...inputs, waitingSince: new Map([["p-nora", "2026-12-02T10:00:00.000Z"]]) };
-  assert.equal(chatTaskLiveState(waiting, "p-nora", "task-b").state, "waiting", "B's question holds B");
-  assert.equal(chatTaskLiveState(waiting, "p-nora", "task-a").state, "waiting", "A's own choice still waits: her turn on B did not go on from it");
+    currentStep: () => "Writing B", work: chatTaskWork(conversation)
+  });
+  // At work on B: B runs; A, whose choice she left before, still waits for the User.
+  const onB = chatWith([]);
+  assert.deepEqual(chatTaskWork(onB).working.get("p-nora"), ["task-b"]);
+  assert.deepEqual(chatTaskLiveState(inputs(onB), "p-nora", "task-b"), { state: "running", step: "Writing B" });
+  assert.deepEqual(chatTaskLiveState(inputs(onB), "p-nora", "task-a"), { state: "waiting", since: "2026-12-02T09:30:00.000Z" }, "A's own choice still waits");
+  // B's turn raised a question: it holds B.
+  const conversation = chatWith([question({ resumeContext: { runId: "run-2", triggerMessageId: "qb", participantRequestBatchId: "batch-qb" } })]);
+  assert.equal(chatTaskLiveState(inputs(conversation), "p-nora", "task-b").state, "waiting", "B's question holds B");
   assert.deepEqual(taskCards(conversation, "p-nora", "task-b").map((card) => card.kind), ["approval"]);
   assert.deepEqual(taskCards(conversation, "p-nora", "task-a").map((card) => card.kind), ["message"], "A's own choice stays A's");
 });

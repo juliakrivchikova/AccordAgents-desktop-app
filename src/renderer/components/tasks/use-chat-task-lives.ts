@@ -27,9 +27,9 @@ export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: str
   if (inputs.archived) return { state: "archived" };
   if (!inputs.memberIds.has(participantId)) return { state: "removed" };
   const { work } = inputs;
-  const waiting = inputs.waitingSince.get(participantId);
-  // A card of another of its tasks does not hold this one up.
-  const onTask = waiting !== undefined && work && taskId ? waitingOnTask(work, participantId, taskId) : waiting;
+  // On a task, its own cards (a card of another of its tasks does not hold
+  // it up; one it left here still does while the member works on another).
+  const onTask = work && taskId ? waitingOnTask(work, participantId, taskId) : inputs.waitingSince.get(participantId);
   if (onTask !== undefined) return { state: "waiting", ...(onTask ? { since: onTask } : {}) };
   const status = inputs.statusById.get(participantId);
   // At work on another of its tasks: not on this one.

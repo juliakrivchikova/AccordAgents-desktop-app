@@ -100,9 +100,8 @@ test("rework is the same task given again; a type the board lacks is dropped, no
   service.tasks.setAccess(() => server.access);
   const rework = await service.delegateTaskFromTool(mainActor(), { title: "Fix review findings", task: "Fix the two findings.", assignee: "other", taskId: "task-0001" });
   assert.equal(rework.ok, true, JSON.stringify(rework));
-  // Read to be there before its member is told it, changed once it was asked.
-  assert.deepEqual(server.asked.map((request) => request.action), ["read", "update"]);
-  const update = server.asked[1] as Extract<HubTasksRequest, { action: "update" }>;
+  const update = server.asked[0] as Extract<HubTasksRequest, { action: "update" }>;
+  assert.equal(update.action, "update");
   assert.equal(update.taskId, "task-0001");
   assert.equal(update.startOpen, true);
   assert.match(update.historyNote ?? "", /Given again to @other: Fix review findings/);
@@ -118,50 +117,44 @@ test("rework is the same task given again; a type the board lacks is dropped, no
   assert.match(String(offline.taskError), /not linked/);
 });
 
-test("the task is on the board before its member starts; a member is told a task only when there is one, and a task nobody was asked for goes again", async () => {
+test("a member is told its task only when the board has it: not when the server refused it or there is no server", async () => {
   const main = mainSession();
   const other = member("other-id", "other");
-  const { service, storage, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
-  const items = () => storage.current.messages.flatMap((message) => message.metadata?.participantRequest?.items ?? []);
-  const startedAtCreate: number[] = [];
-  const server = fakeServer((request) => {
-    if (request.action === "create") startedAtCreate.push(runs.filter((run) => run.participant.id === (request.assignee as { participantId?: string } | undefined)?.participantId).length);
-    return (request as { title?: string }).title === "Refused" ? "The server is down." : undefined;
-  });
+  const { service, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const server = fakeServer((request) => (request as { title?: string }).title === "Refused" ? "The server is down." : undefined);
   service.tasks.setAccess(() => server.access);
-  const given = await service.delegateTaskFromTool(mainActor(), { title: "Review", task: "Review it.", assignee: "other" });
-  assert.equal(given.ok, true, JSON.stringify(given));
-  const fresh = await service.delegateTaskFromTool(mainActor(), { title: "Fresh", task: "Do it fresh." });
-  assert.equal(fresh.ok, true, JSON.stringify(fresh));
-  assert.deepEqual(startedAtCreate, [0, 0], "each task was made before its member's turn started");
-  await waitFor(() => runs.some((run) => run.participant.id === other.id));
-
-  // The server refused the task, or there is no server: the member gets a plain request.
-  const refused = await service.delegateTaskFromTool(mainActor(), { title: "Refused", task: "Do it anyway.", assignee: "other" });
-  assert.match(String(refused.taskError), /server is down/);
+  const promptOf = async (title: string, assignee?: string) => {
+    const given = await service.delegateTaskFromTool(mainActor(), { title, task: `Do ${title}.`, ...(assignee ? { assignee } : {}) });
+    assert.notEqual(given.ok, false, JSON.stringify(given));
+    const its = () => runs.find((run) => run.participant.id !== main.id && run.prompt.includes(`Do ${title}.`));
+    await waitFor(() => Boolean(its()));
+    return { given, prompt: its()!.prompt };
+  };
+  const onBoard = await promptOf("Review", "other");
+  assert.match(onBoard.prompt, new RegExp(`This request is task ${String(onBoard.given.taskId)} on the project's board`));
+  const fresh = await promptOf("Fresh");
+  assert.match(fresh.prompt, new RegExp(`This request is task ${String(fresh.given.taskId)} on the project's board`), "a new member too");
+  const refused = await promptOf("Refused", "other");
+  assert.match(String(refused.given.taskError), /server is down/);
+  assert.doesNotMatch(refused.prompt, /This request is task/);
   service.tasks.setAccess(() => undefined);
-  const unlinked = await service.delegateTaskFromTool(mainActor(), { title: "Unlinked", task: "Do it unlinked." });
-  assert.match(String(unlinked.taskError), /not linked/);
-  assert.deepEqual(items().map((item) => [item.title, Boolean(item.taskId)]), [["Review", true], ["Fresh", true], ["Refused", false], ["Unlinked", false]]);
-
-  // The member could not be asked: the task made for it goes again.
+  const unlinked = await promptOf("Unlinked");
+  assert.match(String(unlinked.given.taskError), /not linked/);
+  assert.doesNotMatch(unlinked.prompt, /This request is task/);
+  // What would refuse the request is checked before the task goes on the board.
   service.tasks.setAccess(() => server.access);
+  const asked = server.asked.length;
   const tooDeep = await service.delegateTaskFromTool(mainActor(undefined, { participantRequestDepth: 99 }), { title: "Too deep", task: "Do it.", assignee: "other" });
-  assert.equal(tooDeep.ok, false, JSON.stringify(tooDeep));
-  const made = server.asked.find((request) => request.action === "create" && request.title === "Too deep") as Extract<HubTasksRequest, { action: "create" }>;
-  assert.deepEqual(server.asked.at(-1), { action: "delete", taskId: made.id });
-  // A task given again whose member could not be asked goes back as it was.
-  const deepRework = await service.delegateTaskFromTool(mainActor(undefined, { participantRequestDepth: 99 }), { title: "Again", task: "Again.", assignee: "other", taskId: "task-0009" });
-  assert.equal(deepRework.ok, false);
-  const onIt = server.asked.filter((request) => (request as { taskId?: string }).taskId === "task-0009") as Array<HubTasksRequest & { startOpen?: boolean; historyNote?: string }>;
-  assert.deepEqual(onIt.map((request) => [request.action, request.startOpen === true, /Not given again/.test(request.historyNote ?? "")]),
-    [["read", false, false], ["update", true, false], ["update", false, true]]);
+  assert.equal(tooDeep.code, "limit");
+  const notAllowed = await service.delegateTaskFromTool(mainActor(["participants.delegate"]), { title: "Not allowed", task: "Do it.", assignee: "other" });
+  assert.equal(notAllowed.code, "not_allowed");
+  assert.equal(server.asked.length, asked, "no task was put on the board for them");
 });
 
 test("a new task the server took but did not confirm is read before it is taken for one not made", async () => {
   const main = mainSession();
   const other = member("other-id", "other");
-  const { service, storage } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const { service, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
   const made = new Map<string, unknown>();
   service.tasks.setAccess(() => ({
     async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
@@ -176,8 +169,8 @@ test("a new task the server took but did not confirm is read before it is taken 
   const given = await service.delegateTaskFromTool(mainActor(), { title: "Slow server", task: "Do it.", assignee: "other" });
   assert.equal(given.ok, true, JSON.stringify(given));
   assert.equal(given.taskError, undefined);
-  const item = storage.current.messages.flatMap((message) => message.metadata?.participantRequest?.items ?? []).at(-1)!;
-  assert.equal(item.taskId, given.taskId, "its member is told its task");
+  await waitFor(() => runs.some((run) => run.participant.id === other.id));
+  assert.match(runs.find((run) => run.participant.id === other.id)!.prompt, /This request is task/);
 });
 
 test("someone else closing a task wakes the main session once; its own move, or a resume still due, does not", async () => {

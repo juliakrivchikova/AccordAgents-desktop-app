@@ -1,0 +1,48 @@
+# Tasks and the board
+
+Tasks and per-project boards live only on the User's server. The desktop,
+machines and members reach them through it; nothing keeps a copy.
+
+## Where things are
+
+- `src/shared/tasks.ts` — the wire format: tasks, boards (columns with a kind:
+  backlog, open, blocked, done), requests, limits.
+- `src/hub/hubTasks.ts`, `src/hub/taskRows.ts` — the server's store at
+  `/v3/tasks`: owner vs member rights (a member changes its own chat's
+  project), versions (`baseVersion`), retries (`requestId`), the `changes`
+  feed and `head` (change sequence + waiting count), `open-assigned`.
+- `src/main/services/taskTools.ts` — members' `app_tasks_*` tools.
+- `src/main/services/chat/tasks/chatTasks.ts` — the task a delegation makes or
+  gives again, and the main session's wake when someone else moves one of its
+  tasks to a blocked or done column (once per move, folded into a resume that
+  is due anyway).
+- `src/main/services/desktopTasks.ts` — the User's own requests from her
+  windows and the poll of the server's `head`/`changes`.
+- `src/main/services/taskSync.ts` — the computer writes each open task's plan
+  and live state from its chats (last write wins, never a new version).
+- `src/shared/taskLive.ts` — which task a member's work belongs to, and a
+  task's live state.
+- Renderer: `src/renderer/components/tasks/` (side panel, task view, board
+  window at `#tasks`, sidebar item).
+
+## Rules worth knowing before changing them
+
+- **Every delegation is a task; a plain member request is not.** The task goes
+  on the board first, then the member is asked. A new member is added, its
+  task made, then its request written. The request names the task (and the
+  member gets the "This request is task …" app note) only when the board has
+  it. Do not strip or add the id on a request after it is written: another
+  in-memory copy of the chat can write the old one back.
+- **Which task a member's work belongs to** (`ChatTaskWork`): a turn belongs to
+  the tasks of the requests it answers (its trigger, requests combined into it,
+  the batch a resumed turn carries, a member's own question followed to the
+  task it served); a card belongs to the tasks of the turn it holds. Plan,
+  step line, "Running" and cards show only on those tasks. Work no
+  task-bearing request asked for shows on all of the member's tasks.
+- **Plans** are the CLI's own: Claude Code `TaskCreate`/`TaskUpdate` (and its
+  list on disk after a restart), Codex `turn/plan/updated`, Grok's ACP `plan`.
+  Antigravity sends none; its task shows only its live step.
+- **TaskSync** reads only chats with a task here or one just given; a task
+  given to another member clears the last assignee's state and plan on the
+  server until its chat says the new one's.
+- The phone does not read tasks yet; the server refuses it.

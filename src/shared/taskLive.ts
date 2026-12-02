@@ -18,7 +18,7 @@ export interface ChatTaskWork {
   waiting: ReadonlyMap<string, ReadonlyArray<{ at: string; taskIds: readonly string[] }>>;
 }
 
-type WorkMessage = Pick<ChatMessage, "id" | "role" | "participantId" | "metadata">;
+type WorkMessage = Pick<ChatMessage, "id" | "role" | "status" | "participantId" | "metadata">;
 
 /** How many requests up a member's own request is followed to the task it
  *  served (its question to another member, while it worked on the task). */
@@ -38,8 +38,19 @@ class RequestIndex {
         this.byMessage.set(message.id, message);
         this.byBatch.set(batch.id, message);
       }
+      // A run's reply in progress (its posts and earlier parts share its id),
+      // else its last part that says what it answers.
       const runId = message.role === "participant" ? message.metadata?.runId : undefined;
-      if (typeof runId === "string" && runId) this.byRun.set(runId, message);
+      if (typeof runId !== "string" || !runId) continue;
+      const answers = Boolean(message.metadata?.parentMessageId || message.metadata?.sourceMessageId || message.metadata?.participantRequestBatchId ||
+        message.metadata?.combinedRequestMessageIds?.length);
+      const stored = this.byRun.get(runId);
+      const storedAnswers = Boolean(stored?.metadata?.parentMessageId || stored?.metadata?.sourceMessageId || stored?.metadata?.participantRequestBatchId ||
+        stored?.metadata?.combinedRequestMessageIds?.length);
+      // The pending part that says what it answers wins; then any pending
+      // part; then the last part that says what it answers.
+      const rank = (pending: boolean, says: boolean): number => (pending ? 2 : 0) + (says ? 1 : 0);
+      if (!stored || rank(message.status === "pending", answers) >= rank(stored.status === "pending", storedAnswers)) this.byRun.set(runId, message);
     }
   }
 

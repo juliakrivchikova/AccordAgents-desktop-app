@@ -91,7 +91,11 @@ export class ChatTasks {
     }
     if (!result.ok) {
       void this.deps.debugLogs.write("chat.tasks.delegated-failed", { conversationId: task.conversationId, code: result.error.code });
-      return { taskError: `${result.error.message} The member got its task; the board does not show it.` };
+      // A task given again is on the board all the same, unless the server
+      // said it has none: its member is still told of it (taskOnBoard).
+      return task.rework
+        ? { taskError: `${result.error.message} The task was not given again on the board.`, ...(result.error.code !== "not_found" ? { taskOnBoard: true } : {}) }
+        : { taskError: `${result.error.message} The member got its task; the board does not show it.` };
     }
     try {
       this.onChanged?.();
@@ -103,43 +107,6 @@ export class ChatTasks {
       task: { column: result.value.labels.column, ...(result.value.labels.type ? { type: result.value.labels.type } : {}), version: result.value.version },
       ...(note ? { taskNote: note } : {})
     };
-  }
-
-  /** A task the main session gives again, as the board has it before: or
-   *  "missing" when the board said it has none, "unknown" when it could not
-   *  be read (no server, or none reached). */
-  async before(conversationId: string, mainId: string, taskId: string): Promise<TaskRecord | "missing" | "unknown"> {
-    const result = await this.server()?.tasks<TaskRecord>({ action: "read", conversationId, participantId: mainId, taskId });
-    if (!result) return "unknown";
-    if (result.ok) return result.value;
-    return result.error.code === "not_found" ? "missing" : "unknown";
-  }
-
-  /** A task given again whose member could not be asked goes back to its
-   *  assignee and column of before. */
-  async restored(conversationId: string, mainId: string, before: TaskRecord, handle: string): Promise<void> {
-    const result = await this.server()?.tasks({
-      action: "update", conversationId, participantId: mainId, requestId: `restore-${randomUUID()}`, taskId: before.id,
-      assignee: before.assignee ?? null, column: before.column, historyNote: `Not given again: @${handle} could not be asked.`
-    });
-    if (result && !result.ok) void this.deps.debugLogs.write("chat.tasks.restore-failed", { taskId: before.id, code: result.error.code });
-  }
-
-  /** A task made for a delegation that then asked nobody: it goes again
-   *  (only the computer may delete one; elsewhere it stays, and says so in
-   *  the log). */
-  async withdrawn(taskId: string): Promise<void> {
-    const result = await this.server()?.tasks({ action: "delete", taskId });
-    if (!result) return;
-    if (!result.ok) {
-      void this.deps.debugLogs.write("chat.tasks.withdraw-failed", { taskId, code: result.error.code });
-      return;
-    }
-    try {
-      this.onChanged?.();
-    } catch {
-      // An observer never changes the delegation's answer.
-    }
   }
 
   /** Tasks the User's server reports changed after a place (the computer
