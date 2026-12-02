@@ -122,7 +122,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Task Board Settings",
-      "description": "Read this chat's project board (its columns, types, priorities and custom fields, with version), or change it when the User asks: give change with the whole new list of what changes (columns, types, priorities or fields; the others stay) and baseVersion (0 for a board never changed). Keep each entry's id to keep it; an entry without id is new. A column has a kind: backlog (new tasks from the board), open (work going on; delegated work lands in the first one), blocked or done (the main session is told when a task gets there). Fields are a list of values, a number or text, each with onCards to show it on the board's cards. Tasks of a removed column move to the first column of its kind; a removed type or priority is cleared on its tasks.",
+      "description": "Read this chat's project board (its columns, types, priorities and custom fields, with version), or change it when the User asks: give change with the whole new list of what changes (columns, types, priorities or fields; the others stay) and baseVersion (0 for a board never changed). Keep each entry's id to keep it; an entry without id is new. A column has a kind: backlog (new tasks from the board), open (work going on; delegated work lands in the first one), blocked or done (the main session is told when a task gets there). Fields are a list of values, a number or text, each with onCards to show it on the board's cards. Tasks of a removed column move to the first column of its kind; a removed priority is cleared on its tasks. Every task keeps a type: removing a type that tasks have (the board read gives typeUse, the number of tasks of each type id) needs typeReplacements naming the type they move to, or it is refused.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -143,6 +143,11 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
               "types": {
                 "type": "array",
                 "items": { "type": "object", "additionalProperties": false, "properties": { "id": { "type": "string" }, "name": { "type": "string" } }, "required": ["name"] }
+              },
+              "typeReplacements": {
+                "type": "object",
+                "additionalProperties": { "type": "string" },
+                "description": "For each removed type that tasks have: the type (of the changed board) they move to, ids or names, e.g. {\"Bug\": \"Feature\"}."
               },
               "priorities": {
                 "type": "array",

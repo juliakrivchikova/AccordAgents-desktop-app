@@ -76,6 +76,70 @@ test("board settings: the fields as a table with Priority built in; New field ad
   }
 });
 
+/** Opens a kit select and picks the option with this text, as the keyboard does. */
+async function choose(trigger: HTMLElement, label: string): Promise<void> {
+  await act(async () => { trigger.focus(); trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+  const option = [...document.querySelectorAll<HTMLElement>("[role=option]")].find((item) => item.textContent?.trim() === label);
+  assert.ok(option, `"${label}" is offered`);
+  await act(async () => { option.focus(); option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+}
+
+test("removing a type tasks have asks which type they move to, as Jira does; one with no tasks just goes", async () => {
+  const requests: HubTasksRequest[] = [];
+  (window as unknown as { consensus: unknown }).consensus = {
+    tasksRequest: async (request: HubTasksRequest) => {
+      requests.push(request);
+      return { ok: true, value: request.action === "board" ? { ...board, typeUse: { bug: 3, feature: 1 } } : board };
+    }
+  };
+  const view = await mounted(<BoardSettingsDialog board={board} onClose={noop} onSaved={noop} />);
+  try {
+    const dialog = document.querySelector<HTMLElement>("[data-testid=tasks-board-settings]")!;
+    assert.deepEqual(requests.map((request) => request.action), ["board"], "the counts are read fresh");
+    await act(async () => {
+      dialog.querySelectorAll<HTMLElement>("[role=tab]")[1].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const types = () => [...dialog.querySelectorAll<HTMLInputElement>("[data-testid=tasks-settings-types] input[aria-label='Type name']")].map((input) => input.value);
+    const removeAt = async (index: number) => {
+      await act(async () => { dialog.querySelectorAll<HTMLButtonElement>("[data-testid=tasks-settings-types] button[aria-label=Remove]")[index].click(); });
+    };
+    // Analysis has no tasks: it just goes.
+    await removeAt(2);
+    assert.deepEqual(types(), ["Bug", "Feature"]);
+    // Bug has 3: its row asks where they go, and Remove waits for a type.
+    await removeAt(0);
+    const prompt = dialog.querySelector<HTMLElement>("[data-testid=tasks-settings-type-remove]")!;
+    assert.match(prompt.textContent ?? "", /“Bug” is the type of 3 tasks\. Move them to/);
+    assert.equal(dialog.querySelector<HTMLButtonElement>("[data-testid=tasks-settings-type-remove-confirm]")!.disabled, true);
+    await choose(dialog.querySelector<HTMLElement>("[data-testid=tasks-settings-type-target]")!, "Feature");
+    await act(async () => { dialog.querySelector<HTMLButtonElement>("[data-testid=tasks-settings-type-remove-confirm]")!.click(); });
+    assert.deepEqual(types(), ["Feature"]);
+    assert.equal(dialog.querySelector("[data-testid=tasks-settings-type-move]")?.textContent, "3 tasks of Bug move to Feature on Save.");
+    // Feature now stands for 4; removing it too needs another saved type, which there is none of.
+    await act(async () => {
+      dialog.querySelector<HTMLButtonElement>("[data-testid=tasks-settings-types] .task-add")!.click();
+    });
+    await act(async () => { typeInto(dialog.querySelectorAll<HTMLInputElement>("[data-testid=tasks-settings-types] input[aria-label='Type name']")[1], "Chore"); });
+    await removeAt(0);
+    assert.match(dialog.querySelector("[data-testid=tasks-settings-type-remove]")?.textContent ?? "",
+      /“Feature” is the type of 4 tasks, and there is no other saved type to move them to\./);
+    assert.equal(dialog.querySelector("[data-testid=tasks-settings-type-remove-confirm]"), null);
+    await act(async () => { [...dialog.querySelectorAll<HTMLButtonElement>("[data-testid=tasks-settings-type-remove] button")].find((button) => button.textContent === "Cancel")!.click(); });
+    await act(async () => {
+      dialog.querySelector<HTMLButtonElement>("[data-testid=tasks-settings-save]")!.click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const saved = requests.find((request) => request.action === "board-update") as Extract<HubTasksRequest, { action: "board-update" }>;
+    assert.deepEqual(saved.types?.map((type) => type.id ?? type.name), ["feature", "Chore"]);
+    assert.deepEqual(saved.typeReplacements, { bug: "feature" });
+  } finally {
+    await view.done();
+  }
+});
+
 test("New task starts with the board's first type and Major; every task has a type", async () => {
   const { requests } = asked();
   const view = await mounted(<NewTaskDialog board={board} onClose={noop} onCreated={noop} />);

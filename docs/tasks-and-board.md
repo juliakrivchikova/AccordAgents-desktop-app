@@ -39,8 +39,17 @@ machines and members reach them through it; nothing keeps a copy.
   the type against the board before it adds or asks anyone; New task starts
   with the board's first type. The priority is Major unless named
   (`defaultTaskPriority`). Tasks made before this keep no type: nothing is
-  filled in for them, their type picker shows empty. So do the tasks of a
-  type deleted in Board settings.
+  filled in for them, their type picker shows empty.
+- **A type tasks have is removed only with a type to move them to**, as
+  Jira does (the User, 2026-12-02). A board change that removes such a type
+  names the replacement in `typeReplacements` (removed type → kept type, ids
+  or names); the server moves its tasks in the same write, with a history
+  line "Type: Feature (type Bug removed)" on each (`typeMoves`). Without one
+  it refuses, saying how many tasks have the type, for an agent and the User
+  alike; with no type left to move them to it refuses too. The board read
+  gives `typeUse` (tasks per type id). In Board settings Remove on a used type
+  asks in its row which saved type its tasks move to; a type without tasks
+  just goes. A removed priority is still cleared on its tasks.
 - **A task nobody can work on leaves the work column** (the User,
   2026-12-02). When its assignee is removed from its chat, or the chat is
   archived, a task in the board's work column (the first open one, In

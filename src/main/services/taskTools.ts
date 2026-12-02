@@ -77,7 +77,8 @@ export async function callTaskTool(access: TaskServerAccess | undefined, actor: 
         ...(change.columns !== undefined ? { columns: change.columns } : {}),
         ...(change.types !== undefined ? { types: change.types } : {}),
         ...(change.priorities !== undefined ? { priorities: change.priorities } : {}),
-        ...(change.fields !== undefined ? { fields: change.fields } : {})
+        ...(change.fields !== undefined ? { fields: change.fields } : {}),
+        ...(change.typeReplacements !== undefined ? { typeReplacements: change.typeReplacements } : {})
       });
       return !result.ok && result.error.code === "server_unavailable" ? lostAnswer(result, requestId) : result;
     }

@@ -1,5 +1,4 @@
-import { useState, type ReactNode } from "react";
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,9 +7,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   TASK_COLUMN_KINDS, taskProjectName, type TaskBoard, type TaskBoardChange, type TaskColumnKind
 } from "../../../../shared/tasks";
-import { AppSelect, IconButton } from "../../primitives";
+import { AppSelect } from "../../primitives";
 import { tasksRequest } from "../use-tasks";
+import { Entries } from "./board-settings-entries";
 import { BoardFieldsTab } from "./board-settings-fields";
+import { BoardTypesTab, sentReplacements } from "./board-settings-types";
 
 const KIND_LABELS: Record<TaskColumnKind, string> = { backlog: "Backlog", open: "Open", blocked: "Blocked", done: "Done" };
 
@@ -22,42 +23,10 @@ function draftOf(board: TaskBoard): Draft {
     columns: board.columns.map((column) => ({ ...column })),
     types: board.types.map((type) => ({ ...type })),
     priorities: board.priorities.map((priority) => ({ ...priority })),
-    fields: board.fields.map((field) => ({ ...field, ...(field.values ? { values: [...field.values] } : {}) }))
+    fields: board.fields.map((field) => ({ ...field, ...(field.values ? { values: [...field.values] } : {}) })),
+    typeReplacements: {}
   };
 }
-
-function moved<T>(list: readonly T[], index: number, by: number): T[] {
-  const next = [...list];
-  const to = index + by;
-  if (to < 0 || to >= next.length) return next;
-  [next[index], next[to]] = [next[to], next[index]];
-  return next;
-}
-
-/** A list of the board's entries: each row its controls, its place and a
- *  remove; "Add" puts a new one at its end. */
-const Entries = <T,>(props: {
-  items: T[];
-  onChange: (items: T[]) => void;
-  row: (item: T, set: (next: T) => void) => ReactNode;
-  addLabel: string;
-  make: () => T;
-  testId: string;
-}): JSX.Element => (
-  <div className="tasks-settings-list" data-testid={props.testId}>
-    {props.items.map((item, index) => (
-      <div key={index} className="tasks-settings-row">
-        {props.row(item, (next) => props.onChange(props.items.map((entry, at) => at === index ? next : entry)))}
-        <IconButton icon={ArrowUpIcon} size="xs" label="Move up" disabled={index === 0} onClick={() => props.onChange(moved(props.items, index, -1))} />
-        <IconButton icon={ArrowDownIcon} size="xs" label="Move down" disabled={index === props.items.length - 1} onClick={() => props.onChange(moved(props.items, index, 1))} />
-        <IconButton icon={TrashIcon} size="xs" tone="danger" label="Remove" onClick={() => props.onChange(props.items.filter((_, at) => at !== index))} />
-      </div>
-    ))}
-    <button type="button" className="task-add" onClick={() => props.onChange([...props.items, props.make()])}>
-      <PlusIcon size={12} aria-hidden="true" />{props.addLabel}
-    </button>
-  </div>
-);
 
 /** A board's settings (mockup v5, 07): its columns with the kind each has,
  *  its types, and its fields with the built-in Priority, saved together. An agent changes the
@@ -66,6 +35,15 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
   const [draft, setDraft] = useState<Draft>(() => draftOf(props.board));
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  // How many tasks have each type, read fresh: removing a used one asks where they go.
+  const [typeUse, setTypeUse] = useState<Record<string, number>>();
+  useEffect(() => {
+    let live = true;
+    void tasksRequest<TaskBoard>({ action: "board", project: props.board.project }).then((result) => {
+      if (live && result.ok) setTypeUse(result.value.typeUse);
+    });
+    return () => { live = false; };
+  }, [props.board.project]);
   const set = <K extends keyof Draft>(key: K) => (items: Draft[K]): void => setDraft((current) => ({ ...current, [key]: items }));
   const save = async (): Promise<void> => {
     setSaving(true);
@@ -74,7 +52,8 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
       columns: draft.columns.map((column) => ({ ...column, name: column.name.trim() })),
       types: draft.types.map((type) => ({ ...type, name: type.name.trim() })),
       priorities: draft.priorities.map((priority) => ({ ...priority, name: priority.name.trim() })),
-      fields: draft.fields.map((field) => ({ ...field, name: field.name.trim() }))
+      fields: draft.fields.map((field) => ({ ...field, name: field.name.trim() })),
+      typeReplacements: sentReplacements(draft.types, draft.typeReplacements, props.board.types)
     });
     setSaving(false);
     if (!result.ok) {
@@ -110,8 +89,8 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
             <p className="task-muted">A kind says what a column means: new tasks land in Backlog, delegated work in the first Open one, and the main session hears of a move to Blocked or Done.</p>
           </TabsContent>
           <TabsContent value="types">
-            <Entries items={draft.types} onChange={set("types")} addLabel="Add type" testId="tasks-settings-types" make={() => ({ name: "" })}
-              row={(type, change) => <Input aria-label="Type name" value={type.name} onChange={(event) => change({ ...type, name: event.target.value })} />} />
+            <BoardTypesTab saved={props.board.types} types={draft.types} replacements={draft.typeReplacements} use={typeUse}
+              onChange={(types, typeReplacements) => setDraft((current) => ({ ...current, types, typeReplacements }))} />
           </TabsContent>
           <TabsContent value="fields">
             <BoardFieldsTab fields={draft.fields} priorities={draft.priorities} onFields={set("fields")} onPriorities={set("priorities")} />
