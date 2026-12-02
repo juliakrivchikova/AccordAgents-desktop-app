@@ -425,18 +425,25 @@ export class ServerChatLink {
 
   /** Moves the chats (once), then lets writes and the feed through. */
   private async prepare(client: HubClient): Promise<void> {
+    // A link that was stopped (the app quits, or the User changed her
+    // server) tries no more: its retries never move chats to the server it
+    // left, and never keep the process alive (2026-12-02: a stopped link
+    // went on retrying for good).
     for (let attempt = 1; ; attempt += 1) {
+      if (this.client !== client) return;
       try {
         if (this.options.movesChats) await this.moveChats(client);
         this.identityProblem = undefined;
         break;
       } catch (error) {
+        if (this.client !== client) return;
         // A server that is not the User's is said in Settings, not only logged.
         this.identityProblem = error instanceof HubIdentityError ? { message: error.message, since: this.identityProblem?.since ?? Date.now() } : undefined;
         this.options.log("chat.server.move-failed", { attempt, message: error instanceof Error ? error.message : String(error) });
-        await new Promise((resolve) => setTimeout(resolve, Math.min(60_000, 2_000 * 2 ** Math.min(5, attempt))));
+        await new Promise((resolve) => setTimeout(resolve, Math.min(60_000, 2_000 * 2 ** Math.min(5, attempt))).unref?.());
       }
     }
+    if (this.client !== client) return;
     // Documents are moved (the computer) and read (every device) before
     // writes and the feed go through. A failure here (a lost connection, a
     // server not updated yet) never holds the chats back: it is tried again
@@ -446,8 +453,10 @@ export class ServerChatLink {
       this.options.log("artifact.server.prepare-failed", { message: error instanceof Error ? error.message : String(error) });
       return false;
     });
+    if (this.client !== client) return;
     if (!prepared) this.retryDocuments(client);
     await this.noteMemoryMove(client);
+    if (this.client !== client) return;
     this.ready = true;
     this.ops?.nudge();
     this.ops?.wakeReader();
