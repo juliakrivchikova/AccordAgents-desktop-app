@@ -53,6 +53,7 @@ import {
   isChatAssistantHandle,
   isChatAssistantParticipant
 } from "../conversation/conversation-display";
+import { chatAccessModeSet } from "../../../shared/chatAccessModes";
 
 export interface ChatParticipantDraft {
   participantConfigId?: string;
@@ -89,15 +90,16 @@ export interface AddableSavedParticipantConfig {
   localCliReason?: string;
 }
 
-export function chatAgentModeLabel(mode: ChatAgentMode | undefined): string {
+export function chatAgentModeLabel(mode: ChatAgentMode | undefined, kind?: ChatProviderKind): string {
   switch (normalizeChatAgentMode(mode)) {
     case "plan":
       return "Plan only";
     case "auto":
       return "Auto-run";
     case "full-access":
-      // Set from the sessions view's Codex menu; the classic controls do not offer it.
-      return "Full Access";
+      // Set from the sessions view's menu (Codex's Full Access, Grok's
+      // Always-approve, agy's Skip permissions); the classic controls do not offer it.
+      return (kind && chatAccessModeSet(kind).options.find((option) => option.agentMode === "full-access")?.label) ?? "Full Access";
     case "default":
     default:
       return "Custom access";

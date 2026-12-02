@@ -36,7 +36,9 @@ export function antigravityRunsOverAcp(participant: Pick<ParticipantConfig, "gem
  * (`cliApprovals`) agy runs in its own mode and asks the User itself, as in
  * its terminal. With the classic controls the app's rights answer agy's
  * prompts (acpRights), and Auto-review skips every confirmation, as before
- * (agy's own Auto mode is not offered to every account). agy runs without
+ * (agy's own Auto mode is not offered to every account). Skip permissions
+ * (`full-access`) is agy's `--dangerously-skip-permissions` in either: its
+ * session runs agy's Default mode and nothing asks. agy runs without
  * `--sandbox` in every mode, as its terminal does by default.
  */
 export interface AntigravitySession {
@@ -46,12 +48,11 @@ export interface AntigravitySession {
 }
 
 export function antigravitySession(kind: ConversationKind, options: CliAgentRunOptions): AntigravitySession {
-  // Codex's Full Access is not an agy mode: Auto, the broadest agy offers.
   const agentMode: ChatAgentMode = kind === "chat" ? chatAgentModeForKind("gemini-cli", options.agentMode) : "plan";
   const given = normalizeChatAgentPermissions(options.permissions);
   const permissions = effectiveChatAgentPermissionsForProvider("gemini-cli", agentMode, given);
   const ownMode = kind === "chat" && given.cliApprovals === true;
-  const skipsConfirmations = !ownMode && agentMode === "auto";
+  const skipsConfirmations = agentMode === "full-access" || (!ownMode && agentMode === "auto");
   return {
     mode: ownMode ? geminiAgentMode(agentMode, permissions) ?? "default" : "default",
     skipsConfirmations,

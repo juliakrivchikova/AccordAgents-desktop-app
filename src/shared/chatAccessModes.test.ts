@@ -25,6 +25,7 @@ import {
   chatAccessModeSet,
   chatAccessOptions,
   codexModesUnavailableReason,
+  confirmsBeforeChoosing,
   cliModesSupportFromHello,
   cliModesTurnRefusal,
   modeNeedingCliModes,
@@ -61,8 +62,10 @@ test("each CLI's modes by its own names and in its own order, described in the v
   assert.ok(!chatAccessOptions("codex-cli").some((option) => /plan/i.test(option.label)), "Plan mode is not one of Codex's permissions");
   assert.equal(chatAccessModeSet("codex-cli").plan?.label, "Plan mode");
   assert.equal(chatAccessModeSet("codex-cli").title, "Permissions");
-  // agy 1.5.14's Shift+Tab cycle and its /config → Agent Mode words.
-  assert.deepEqual(chatAccessOptions("gemini-cli").map((option) => option.label), ["Default", "Accept-edits mode", "Auto mode", "Plan mode"]);
+  // agy 1.5.14's Shift+Tab cycle and its /config → Agent Mode words, then
+  // its launch flag --dangerously-skip-permissions in its --help words.
+  assert.deepEqual(chatAccessOptions("gemini-cli").map((option) => option.label), ["Default", "Accept-edits mode", "Auto mode", "Plan mode", "Skip permissions"]);
+  assert.equal(chatAccessOptions("gemini-cli")[4]!.detail, "Auto-approve all tool permission requests without prompting.");
   assert.equal(chatAccessOptions("gemini-cli")[0]!.detail, "Standard behavior.");
   assert.equal(chatAccessModeSet("gemini-cli").title, "Agent Mode");
   assert.match(chatAccessModeSet("gemini-cli").note ?? "", /cannot ask for approval here/, "the stated divergence is shown");
@@ -121,7 +124,7 @@ test("Codex's Full Access is the broadest mode, Codex's alone: a ceiling below i
   assert.equal(chatAgentModeWithin("auto", "full-access"), true);
   assert.equal(chatAgentModeWithin("full-access", "auto"), false);
   assert.equal(chatAgentModeForKind("claude-code", "full-access"), "auto");
-  assert.equal(chatAgentModeForKind("gemini-cli", "full-access"), "auto");
+  assert.equal(chatAgentModeForKind("gemini-cli", "full-access"), "full-access", "agy's Skip permissions");
   assert.equal(chatAgentModeForKind("codex-cli", "full-access"), "full-access");
   const effective = effectiveChatAgentPermissionsForProvider("codex-cli", "full-access", full.permissions);
   assert.deepEqual([effective.workspaceWrite, effective.shell.enabled, effective.webAccess], [true, true, true]);
@@ -131,6 +134,17 @@ test("Codex's Full Access is the broadest mode, Codex's alone: a ceiling below i
   const held = clampChatAgentAccess("codex-cli", full, applyChatAccessOptionById("codex-cli", "workspace-write", defaultChatAgentPermissions()));
   assert.equal(held.agentMode, "default", "under Ask for approval: not Full Access");
   assert.equal(selectedChatAccessOption("claude-code", "full-access", full.permissions)?.id, "auto", "a Claude member stored so reads as Auto");
+});
+
+test("Antigravity's Skip permissions is its never-asking mode, chosen without Codex's question", () => {
+  const skip = applyChatAccessOptionById("gemini-cli", "skip-permissions", defaultChatAgentPermissions());
+  assert.equal(skip.agentMode, "full-access");
+  assert.equal(selectedChatAccessOption("gemini-cli", skip.agentMode, skip.permissions)?.id, "skip-permissions");
+  assert.equal(confirmsBeforeChoosing("gemini-cli", chatAccessOptions("gemini-cli")[4]!), false);
+  assert.equal(confirmsBeforeChoosing("codex-cli", chatAccessOptions("codex-cli")[2]!), true, "Codex's Full Access still asks first");
+  // A member under a ceiling below it never gets it.
+  const held = clampChatAgentAccess("gemini-cli", skip, applyChatAccessOptionById("gemini-cli", "auto", defaultChatAgentPermissions()));
+  assert.equal(held.agentMode, "auto");
 });
 
 test("a mode is the CLI's own (cliApprovals) with its file-edit right; the other rights stay; settings from the classic controls are no mode", () => {
