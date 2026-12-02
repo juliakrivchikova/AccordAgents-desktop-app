@@ -125,7 +125,7 @@ export const BoardSettingsDialog = (props: { board: TaskBoard; onClose: () => vo
               row={(column, change) => (
                 <>
                   <Input aria-label="Column name" value={column.name} onChange={(event) => change({ ...column, name: event.target.value })} />
-                  <AppSelect size="sm" value={column.kind} ariaLabel="Kind" placeholder="Kind"
+                  <AppSelect size="sm" value={column.kind} ariaLabel="Kind" placeholder="Kind" className="tasks-settings-kind"
                     options={TASK_COLUMN_KINDS.map((kind) => ({ value: kind, label: TASK_COLUMN_KIND_NAMES[kind] }))}
                     onValueChange={(kind) => change({ ...column, kind: kind as TaskColumnKind })} />
                 </>
