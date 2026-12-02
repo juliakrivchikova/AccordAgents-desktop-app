@@ -425,8 +425,10 @@ test("a message its member has not taken yet is sent now or taken back from the 
   assert.equal(await app.evaluate(`${row("u1")}.querySelectorAll(".message-waiting").length`), 0, "a message being answered waits for nothing");
   assert.equal(await app.evaluate(`${row("r1")}.querySelectorAll(".message-stop").length`), 0, "the running reply still has no Stop of its own (the composer stops it)");
   await app.evaluate(`${row("u2")}.querySelector(".message-waiting .is-send-now").click()`);
-  const interrupted = await waitForOp(hub, (op) => op.kind === "turn.stop" && op.messageId === "u1");
-  assert.equal(interrupted.participantId, MAIN.id, "the turn being answered makes way");
+  // Send now is a command of its own, never a Stop: the waiting message joins the running turn.
+  const interrupted = await waitForOp(hub, (op) => op.kind === "turn.sendNow" && op.messageId === "u1");
+  assert.equal(interrupted.participantId, MAIN.id, "the turn being answered takes the message");
+  assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "turn.stop" && op.messageId === "u1")), false, "nothing is stopped");
   await app.waitFor(`[...${row("u2")}.querySelectorAll(".message-waiting button")].every((button) => button.disabled)`, "pressed once");
   assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "turn.stop" && op.messageId === "u2")), false, "the message stays in line");
 

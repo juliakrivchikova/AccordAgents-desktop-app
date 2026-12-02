@@ -13,8 +13,9 @@ import { errorText } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import type { CliAgentRunOptions } from "../types";
 import {
-  ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, acpContextUsage, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
+  ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
 } from "../acp/acpAgentProcess";
+import { acpContextUsage } from "../acp/acpProtocol";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
 import type { AcpRunsProvider } from "../acp/acpRuns";
 
@@ -171,10 +172,21 @@ const ANTIGRAVITY_NAMES: AcpAgentNames = {
  */
 export class AntigravityAcpProcess extends AcpAgentProcess {
   protected readonly names = ANTIGRAVITY_NAMES;
-  protected override readonly supportsSteer = true;
+  /** agy takes a second `session/prompt` into the running turn (agy 1.5.22,
+   *  probed 2026-12-02): the running prompt comes back at once (`end_turn`),
+   *  a running command goes on, and the new prompt reads its result and
+   *  goes on with the work. That is its own send-now (alt+m, Send Now, the
+   *  Send Immediately setting): the message joins the current turn. */
+  protected override readonly takesMessagesMidTurn = true;
   private windowTokens?: number;
   private model?: string;
   private currentMode?: AntigravityModeId;
+
+  /** "Can't add this prompt to session …: the running prompt is waiting for
+   *  a permission or question answer; answer it or send session/cancel". */
+  protected override refusedWhileAsking(error: unknown): boolean {
+    return /waiting for a permission or question answer/i.test(errorText(error));
+  }
 
   protected newSession(cwd: string): Promise<Record<string, unknown> | undefined> {
     return this.request("session/new", { cwd, mcpServers: [] }, ACP_SESSION_TIMEOUT_MS).then(asRecord);

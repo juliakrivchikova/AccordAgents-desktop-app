@@ -10,49 +10,27 @@ import type {
   CliAgentSessionIdCallback, WarmAgentEntry
 } from "../types";
 import type { AcpAutoAnswer } from "./acpRights";
-import { acpContextUsage, acpErrorText, acpOptionId, acpPermissionRefusal, acpPromptBlocks } from "./acpProtocol";
-
-export { acpContextUsage, acpErrorText, acpPromptBlocks };
+import { acpErrorText, acpOptionId, acpPermissionRefusal, acpPromptBlocks } from "./acpProtocol";
 
 /** How long the CLI has to answer the start of a session (initialize, new, resume). */
 export const ACP_SESSION_TIMEOUT_MS = 120_000;
 /** How long a cancelled prompt has to come back as cancelled before the
  *  process is given up for another turn. */
 const ACP_CANCEL_GRACE_MS = 10_000;
-/** How long a mid-turn steer waits for a starting turn to send its prompt,
- *  and for the CLI to close that prompt once the steering prompt is sent. */
-const ACP_STEER_WAIT_MS = 15_000;
-const ACP_STEER_HANDOVER_TIMEOUT_MS = 10_000;
-/** How long an abandoned orphan steer prompt gets to settle as cancelled
- *  before its process is terminated to prevent duplicate execution. */
-const ACP_STEER_CANCEL_GRACE_MS = 2_000;
 
 export type { AcpAgentNames, AcpProcessLaunch, AcpToolActivity, AcpTurnTokens } from "./acpTypes";
 import type { AcpAgentNames, AcpProcessLaunch, AcpToolActivity, AcpTurnTokens } from "./acpTypes";
-
-type AcpResponseAnswer = { ok: true; result: unknown } | { ok: false; error: Error };
 
 interface PendingRequest {
   method: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
-  /** Runs synchronously inside handleResponse before the next line in the same
-   *  stdout chunk is processed (used to hand over a steered turn atomically). */
-  onResponse?: (answer: AcpResponseAnswer) => void;
   timer?: NodeJS.Timeout;
+  /** Told as the answer is read, before anything the CLI sends after it. */
+  onAnswer?: (result: unknown) => void;
 }
 
-interface AcpTurnSteerHandover {
-  /** Called synchronously when the running prompt finishes on the wire: swaps
-   *  `this.turn` to the steering prompt before any further stdout lines arrive. */
-  handOver: () => void;
-  /** Called if the running turn ends abnormally before its prompt response. */
-  abort: () => void;
-  /** Settled once this steer attempt has either handed over or failed. */
-  settled: Promise<void>;
-}
-
-interface AcpTurn extends AcpTurnTokens {
+export interface AcpTurn extends AcpTurnTokens {
   sessionId: string;
   text: string;
   /** The next text chunk starts a new block (a tool ran since the last). */
@@ -61,10 +39,6 @@ interface AcpTurn extends AcpTurnTokens {
   /** Requests from the CLI waiting on the User (a card each). */
   asks: Map<string, AbortController>;
   cancelled: boolean;
-  /** True when a mid-turn steering prompt took this turn over cleanly. */
-  steeredOut: boolean;
-  /** Pending steer waiting for this turn's prompt response to hand over. */
-  steeredBy?: AcpTurnSteerHandover;
   /** What the app refused by itself (the member's rights), said with the reply. */
   warnings: string[];
   onOutput?: CliAgentOutputCallback;
@@ -78,7 +52,56 @@ interface AcpTurn extends AcpTurnTokens {
   timeoutRemainingMs?: number;
   resolve: (stopReason: string) => void;
   reject: (error: Error) => void;
+  /** Starts its clock and its Stop once it is the turn the CLI works on. */
+  activate: () => void;
+  /** Settled (its reply came back, or it failed). */
+  ended: boolean;
+  /** A message typed into this turn (steer) whose `session/prompt` the CLI
+   *  has: the CLI's work goes on as that message's turn once this turn's
+   *  prompt comes back. */
+  handover?: AcpTurn;
+  /** This turn is a message typed into another (steer). */
+  steered?: boolean;
+  /** The id of its `session/prompt`. */
+  promptRequestId?: number;
+  /** A message stopped while it waited to join this turn: the CLI goes on
+   *  with its prompt once this one ends, which is cancelled then. */
+  dropJoined?: boolean;
+  /** Its `_x.ai/interject` is on its way (Grok): the turn it joins may end
+   *  meanwhile without failing it, and does not hand over to it then. */
+  /** Runs once the turn's last card is answered (joinedWithoutPrompt). */
+  afterAsks?: () => void;
+  joining?: boolean;
+  /** A message that joined without a prompt of its own took it over: this
+   *  turn's prompt ends that message's turn (promptOwner). */
+  takenOverBy?: AcpTurn;
+  /** It ends with the CLI's own prompt for it (endOwnPrompt), not a
+   *  `session/prompt` of the app's. */
+  ownPrompt?: boolean;
+  /** Its prompt's answer was read (it ends with it). */
+  promptAnswered?: boolean;
 }
+
+/** What a turn reports to, and how long it may take. */
+interface AcpTurnInput {
+  signal?: AbortSignal;
+  onOutput?: CliAgentOutputCallback;
+  onRequest?: CliAgentCodexServerRequestCallback;
+  timeoutMs: number;
+  compaction: boolean;
+}
+
+/** What one `session/prompt` came back with. */
+interface AcpPromptDone {
+  text: string;
+  stopReason: string;
+  warnings: string[];
+  context?: AgentContextUsage;
+  /** A message typed into the turn took it over (steer): the turn goes on in
+   *  that message's reply. */
+  handedOver: boolean;
+}
+
 
 /**
  * One live Agent Client Protocol agent over stdio (`grok agent stdio`, `agy
@@ -93,12 +116,6 @@ interface AcpTurn extends AcpTurnTokens {
  */
 export abstract class AcpAgentProcess {
   protected abstract readonly names: AcpAgentNames;
-  /** Whether sending a second `session/prompt` mid-turn steers the running
-   *  turn (Antigravity ACP 1.5.22+); opt-in per CLI. */
-  protected readonly supportsSteer: boolean = false;
-  /** Handover and orphan-cancel timeouts; tests shorten them. */
-  steerHandoverTimeoutMs = ACP_STEER_HANDOVER_TIMEOUT_MS;
-  steerCancelGraceMs = ACP_STEER_CANCEL_GRACE_MS;
   private stdoutBuffer = "";
   private stderr = "";
   private nextRequestId = 1;
@@ -111,9 +128,6 @@ export abstract class AcpAgentProcess {
   /** A new session not yet told to the chat: it is the member's once the
    *  CLI took its first message. */
   private unreportedSession = false;
-  /** A turn has entered `run()` and is opening its session / running
-   *  `beforeTurn` before sending `session/prompt`. */
-  private startingTurn = false;
   private turn?: AcpTurn;
   private lastContext?: AgentContextUsage;
   private entry?: WarmAgentEntry;
@@ -137,13 +151,11 @@ export abstract class AcpAgentProcess {
     });
     const ended = (error: Error): void => {
       this.closed = true;
-      const requests = [...this.pending.values()];
-      this.pending.clear();
-      for (const request of requests) {
+      for (const request of this.pending.values()) {
         if (request.timer) clearTimeout(request.timer);
-        request.onResponse?.({ ok: false, error });
         request.reject(error);
       }
+      this.pending.clear();
       this.turn?.reject(error);
     };
     child.stdin.on("error", ended);
@@ -162,17 +174,33 @@ export abstract class AcpAgentProcess {
       closed: false,
       run: (prompt, signal, onOutput, onSessionId, timeoutMs, _goal, onRequest, claude, images) =>
         this.run(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, claude?.images ?? images),
-      ...(this.supportsSteer ? {
-        steerAcp: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images) =>
-          this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images)
-      } : {}),
       compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId),
-      setTurnOptions: (options) => this.setTurnOptions(options)
+      setTurnOptions: (options) => this.setTurnOptions(options),
+      ...(this.takesMessagesMidTurn
+        ? {
+            steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken) => this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken),
+            servesJoinedReply: () => {
+              const turn = this.turn;
+              return Boolean(turn && !turn.ended && (turn.steered || (turn.handover && !turn.handover.ended)));
+            }
+          }
+        : {})
     };
     return this.entry;
   }
 
   // ---- what each CLI says ------------------------------------------------
+
+  /** The CLI takes a message sent while its turn runs into that turn (a
+   *  second `session/prompt`: the running prompt comes back and the work
+   *  goes on as the new one's), as its own send-now does in its terminal. */
+  protected readonly takesMessagesMidTurn: boolean = false;
+
+  /** The CLI refused a message sent mid-turn because the turn waits on the
+   *  User's answer to one of its prompts. */
+  protected refusedWhileAsking(_error: unknown): boolean {
+    return false;
+  }
 
   /** `_meta` of `initialize`. */
   protected initializeMeta(): Record<string, unknown> | undefined {
@@ -233,6 +261,12 @@ export abstract class AcpAgentProcess {
   protected abstract contextUsage(usedTokens: number | undefined): AgentContextUsage | undefined;
 
   /** The turn running now, for the CLI's own notifications that count it. */
+  /** Whether the CLI runs a `session/prompt` the app sent (not answered yet). */
+  protected appPromptRunning(): boolean {
+    const turn = this.turn;
+    return Boolean(turn && !turn.ended && !turn.ownPrompt && !turn.promptAnswered);
+  }
+
   protected runningTurn(): AcpTurnTokens | undefined {
     return this.turn;
   }
@@ -247,16 +281,16 @@ export abstract class AcpAgentProcess {
     });
   }
 
-  protected request(method: string, params: unknown, timeoutMs?: number, onResponse?: (answer: AcpResponseAnswer) => void): Promise<unknown> {
+  /** `onAnswer`: the CLI's successful answer as it is read, before what it
+   *  sends after it (a turn taken over there gets that). */
+  protected request(method: string, params: unknown, timeoutMs?: number, onAnswer?: (result: unknown) => void): Promise<unknown> {
     const id = this.nextRequestId++;
     return new Promise<unknown>((resolve, reject) => {
-      const entry: PendingRequest = { method, resolve, reject, ...(onResponse ? { onResponse } : {}) };
+      const entry: PendingRequest = { method, resolve, reject, onAnswer };
       if (timeoutMs && timeoutMs > 0) {
         entry.timer = setTimeout(() => {
           this.pending.delete(id);
-          const error = new Error(`${this.names.cli} ${method} timed out after ${timeoutMs}ms`);
-          entry.onResponse?.({ ok: false, error });
-          reject(error);
+          reject(new Error(`${this.names.cli} ${method} timed out after ${timeoutMs}ms`));
         }, timeoutMs);
         entry.timer.unref();
       }
@@ -264,9 +298,7 @@ export abstract class AcpAgentProcess {
       this.write({ id, method, params }).catch((error) => {
         this.pending.delete(id);
         if (entry.timer) clearTimeout(entry.timer);
-        const err = error instanceof Error ? error : new Error(String(error));
-        entry.onResponse?.({ ok: false, error: err });
-        reject(err);
+        reject(error instanceof Error ? error : new Error(String(error)));
       });
     });
   }
@@ -309,14 +341,17 @@ export abstract class AcpAgentProcess {
     if (!pending) return;
     this.pending.delete(id);
     if (pending.timer) clearTimeout(pending.timer);
+    // The running prompt came back for a message typed into its turn: what
+    // the CLI sends from here (in this very read too) is that message's.
+    const running = this.turn;
+    if (running && running.promptRequestId === id) running.promptAnswered = true;
+    if (running?.handover && !running.handover.joining && running.promptRequestId === id) this.handOver(running);
     const error = asRecord(record.error);
     if (error) {
-      const err = new Error(acpErrorText(error) ?? `${this.names.cli} ${pending.method} failed`);
-      pending.onResponse?.({ ok: false, error: err });
-      pending.reject(err);
+      pending.reject(new Error(acpErrorText(error) ?? `${this.names.cli} ${pending.method} failed`));
       return;
     }
-    pending.onResponse?.({ ok: true, result: record.result });
+    pending.onAnswer?.(record.result);
     pending.resolve(record.result);
   }
 
@@ -447,11 +482,22 @@ export abstract class AcpAgentProcess {
       await this.write({ id, result });
     } catch (error) {
       notDelivered(error instanceof Error ? error : new Error(String(error)));
+      this.afterAsksAnswered(turn);
       return;
     }
     this.onAnswerDelivered(method, result);
     delivered({ turnActive: this.turn === turn });
     this.resumeTimer(turn);
+    this.afterAsksAnswered(turn);
+  }
+
+  /** The last card of a turn was answered: what waited for that goes on
+   *  (a message taken over the turn, joinedWithoutPrompt). */
+  private afterAsksAnswered(turn: AcpTurn): void {
+    if (turn.asks.size > 0 || !turn.afterAsks) return;
+    const after = turn.afterAsks;
+    turn.afterAsks = undefined;
+    after();
   }
 
   // ---- session -----------------------------------------------------------
@@ -538,22 +584,16 @@ export abstract class AcpAgentProcess {
     // A new session hears the member's instructions with its first message
     // (neither CLI takes them at launch).
     const usesRolePrompt = Boolean(role && freshSession);
-    this.startingTurn = true;
-    let sessionId: string;
-    try {
-      sessionId = await this.ensureSession(onSessionId, true);
-      // Stopped while the session was opening: nothing is sent.
-      if (signal?.aborted) {
-        this.retireUnreportedSession();
-        throw new Error(`${this.names.cli} turn was cancelled`);
-      }
-      await this.beforeTurn(sessionId);
-      if (signal?.aborted) {
-        this.retireUnreportedSession();
-        throw new Error(`${this.names.cli} turn was cancelled`);
-      }
-    } finally {
-      this.startingTurn = false;
+    const sessionId = await this.ensureSession(onSessionId, true);
+    // Stopped while the session was opening: nothing is sent.
+    if (signal?.aborted) {
+      this.retireUnreportedSession();
+      throw new Error(`${this.names.cli} turn was cancelled`);
+    }
+    await this.beforeTurn(sessionId);
+    if (signal?.aborted) {
+      this.retireUnreportedSession();
+      throw new Error(`${this.names.cli} turn was cancelled`);
     }
     // The message that starts over a lost session is the one its turn asked
     // for: sent once, never again for a later message.
@@ -588,195 +628,12 @@ export abstract class AcpAgentProcess {
       ...(restarted ? { sessionRestarted: true } : {}),
       roleRuntime: usesRolePrompt ? "prompt-fallback" : undefined,
       contextUsage: this.lastContext,
+      // A message typed into it took the CLI's work over (steer): the member
+      // goes on in that message's reply.
+      ...(turn.handedOver ? { turnContinues: true } : {}),
       ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {}),
-      ...this.turnResultExtras(),
-      ...(turn.turnContinues ? { turnContinues: true } : {})
+      ...this.turnResultExtras()
     };
-  }
-
-  /**
-   * A message typed into a running ACP turn (WarmAgentEntry.steer): sends a
-   * second `session/prompt` on the live session, as Antigravity's Send Now /
-   * Send Immediately does. When the CLI accepts it, the running prompt closes
-   * with `end_turn` (mapped to `turnContinues: true`) without interrupting
-   * running tools, and the rest of the turn streams into this message's reply.
-   * Returns `"after-turn"` while the running turn waits on a permission card
-   * (`agy acp` rejects a second prompt until the card is answered or cancelled),
-   * or `undefined` when no steerable turn is running or the CLI refuses it.
-   */
-  private async steer(
-    prompt: string,
-    signal?: AbortSignal,
-    onOutput?: CliAgentOutputCallback,
-    onSessionId?: CliAgentSessionIdCallback,
-    timeoutMsOverride?: number,
-    onRequest?: CliAgentCodexServerRequestCallback,
-    images?: CliAgentImageInput[]
-  ): Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined> {
-    if (!this.supportsSteer || this.closed || this.entry?.unusable || signal?.aborted) return undefined;
-    // A turn still opening its session or waiting on an earlier steer handover
-    // is steered once its prompt is live, rather than cut.
-    const deadline = Date.now() + ACP_STEER_WAIT_MS;
-    while (!this.closed && !this.entry?.unusable && !signal?.aborted && Date.now() < deadline) {
-      const pendingHandover = this.turn?.steeredBy?.settled;
-      if (pendingHandover) {
-        await pendingHandover;
-        continue;
-      }
-      if (this.turn || !this.startingTurn) break;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    const running = this.turn;
-    if (!running || running.compaction || running.cancelled || running.steeredBy || this.closed || this.entry?.unusable || signal?.aborted) return undefined;
-    // `agy acp` rejects a concurrent `session/prompt` while a permission ask is
-    // open ("waiting for a permission or question answer").
-    if (running.asks.size > 0) return "after-turn";
-
-    const sessionId = running.sessionId;
-    const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
-    const startedAt = Date.now();
-    let resolveSteered!: (result: ParticipantRunResult) => void;
-    let rejectSteered!: (error: Error) => void;
-    const replyPromise = new Promise<ParticipantRunResult>((resolve, reject) => {
-      resolveSteered = resolve;
-      rejectSteered = reject;
-    });
-    // Avoid unhandled rejection if the outer steer never returns replyPromise.
-    void replyPromise.catch(() => undefined);
-
-    const steeredTurn = this.buildTurn(sessionId, {
-      signal,
-      onOutput,
-      onRequest,
-      timeoutMs,
-      compaction: false,
-      resolve: (stopReason, turnContinues) => resolveSteered({
-        participant: this.launch.participant,
-        ok: true,
-        content: steeredTurn.text.trim(),
-        durationMs: Date.now() - startedAt,
-        sessionId,
-        contextUsage: this.lastContext,
-        ...(steeredTurn.warnings.length > 0 ? { warnings: steeredTurn.warnings } : {}),
-        ...(turnContinues ? { turnContinues: true } : {})
-      }),
-      reject: rejectSteered
-    });
-
-    return new Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined>((resolveOuter) => {
-      let handedOver = false;
-      let outerSettled = false;
-      let abandoning = false;
-      let steerPromptSettled = false;
-      let steerPromptCancelled = false;
-      let resolveSteerPromptSettled: (() => void) | undefined;
-      const steerPromptDone = new Promise<void>((resolve) => { resolveSteerPromptSettled = resolve; });
-      let resolveSettled!: () => void;
-      const settled = new Promise<void>((resolve) => { resolveSettled = resolve; });
-
-      const finishOuter = (value: { reply: Promise<ParticipantRunResult> } | "after-turn" | undefined): void => {
-        if (outerSettled) return;
-        outerSettled = true;
-        clearTimeout(handoverTimer);
-        if (running.steeredBy?.settled === settled) running.steeredBy = undefined;
-        resolveSettled();
-        resolveOuter(value);
-      };
-
-      // A second `session/prompt` is already on the wire: if handover gives up
-      // (timeout or Turn 1 ending abnormally), freeze handover synchronously,
-      // cancel the orphan prompt, and close the abandoned process if it does
-      // not confirm cancellation in time so the fallback retry never duplicates
-      // edits or commands.
-      const abandonOrphanPrompt = (reason: "steer-timeout" | "steer-aborted"): void => {
-        if (handedOver || outerSettled || abandoning) return;
-        abandoning = true;
-        clearTimeout(handoverTimer);
-        if (running.steeredBy?.settled === settled) running.steeredBy = undefined;
-        if (this.entry) this.entry.unusable = true;
-        void this.launch.debugLogs?.write(`${this.names.log}.${reason}`, { sessionId });
-        if (this.closed || steerPromptSettled) {
-          finishOuter(undefined);
-          return;
-        }
-        void (async () => {
-          const meta = this.cancelMeta();
-          await this.write({ method: "session/cancel", params: { sessionId, ...(meta ? { _meta: meta } : {}) } }).catch(() => undefined);
-          if (!this.closed && !steerPromptSettled) {
-            let graceTimer: NodeJS.Timeout | undefined;
-            await Promise.race([
-              steerPromptDone,
-              new Promise<void>((resolve) => {
-                graceTimer = setTimeout(resolve, this.steerCancelGraceMs);
-                graceTimer.unref();
-              })
-            ]);
-            if (graceTimer) clearTimeout(graceTimer);
-          }
-          if (!this.closed && !steerPromptCancelled) {
-            await this.closeAbandonedProcess(reason);
-          }
-          finishOuter(undefined);
-        })();
-      };
-
-      const handoverTimer = setTimeout(() => abandonOrphanPrompt("steer-timeout"), this.steerHandoverTimeoutMs);
-      handoverTimer.unref();
-
-      const activateSteeredTurn = (): void => {
-        handedOver = true;
-        for (const [id, item] of running.activity) steeredTurn.activity.set(id, item);
-        running.onTaken?.();
-        reportSessionId(onSessionId, sessionId);
-        this.turn = steeredTurn;
-        this.attachTurnLifecycle(steeredTurn, signal, timeoutMs);
-        void this.launch.debugLogs?.write(`${this.names.log}.steered`, { sessionId });
-        if (signal?.aborted) void this.cancel(steeredTurn);
-        finishOuter({ reply: replyPromise });
-      };
-
-      running.steeredBy = {
-        handOver: () => {
-          if (handedOver || outerSettled || abandoning) return;
-          activateSteeredTurn();
-        },
-        abort: () => abandonOrphanPrompt("steer-aborted"),
-        settled
-      };
-
-      void this.request("session/prompt", { sessionId, prompt: acpPromptBlocks(prompt, images) }, undefined, (answer) => {
-        if (handedOver) {
-          this.settlePromptResponse(steeredTurn, answer);
-          return;
-        }
-        steerPromptSettled = true;
-        if (answer.ok && stringField(asRecord(answer.result) ?? {}, "stopReason") === "cancelled") {
-          steerPromptCancelled = true;
-        }
-        resolveSteerPromptSettled?.();
-        if (outerSettled || abandoning) return;
-        if (!answer.ok) {
-          void this.launch.debugLogs?.write(`${this.names.log}.steer-refused`, { sessionId, message: errorText(answer.error) });
-          const waitingOnAsk = running.asks.size > 0 || /waiting for a permission or question answer/i.test(errorText(answer.error));
-          finishOuter(waitingOnAsk ? "after-turn" : undefined);
-          return;
-        }
-        // Unlikely: the second prompt answered before the first; hand over and settle it.
-        activateSteeredTurn();
-        this.settlePromptResponse(steeredTurn, answer);
-      }).catch(() => undefined);
-    });
-  }
-
-  private async closeAbandonedProcess(reason: string): Promise<void> {
-    const closeWarm = this.launch.cli.warmAgentClose?.closeWarmAgent;
-    if (this.entry && typeof closeWarm === "function") {
-      await closeWarm.call(this.launch.cli.warmAgentClose, this.entry, reason).catch(() => undefined);
-      return;
-    }
-    if (!this.closed && this.launch.child.exitCode === null && !this.launch.child.killed) {
-      this.launch.child.kill("SIGTERM");
-    }
   }
 
   /** A new session whose first message the CLI never took is not the
@@ -804,47 +661,47 @@ export abstract class AcpAgentProcess {
   private prompt(
     sessionId: string,
     blocks: Array<Record<string, unknown>>,
-    input: {
-      signal?: AbortSignal; onOutput?: CliAgentOutputCallback; onRequest?: CliAgentCodexServerRequestCallback;
-      timeoutMs: number; compaction: boolean; onTaken?: () => void;
+    input: AcpTurnInput & {
+      onTaken?: () => void;
       /** The prompt went to the CLI (a cut from then on keeps it in the session). */
       onSent?: () => void;
     }
-  ): Promise<{ text: string; stopReason: string; warnings: string[]; context?: AgentContextUsage; turnContinues?: true }> {
+  ): Promise<AcpPromptDone> {
     if (this.turn) return Promise.reject(new Error(`${this.names.cli} is already working on a turn in this process`));
     return new Promise((resolve, reject) => {
-      const turn = this.buildTurn(sessionId, {
-        ...input,
-        resolve: (stopReason, turnContinues) => resolve({
-          text: turn.text, stopReason, warnings: turn.warnings, context: turn.context,
-          ...(turnContinues ? { turnContinues: true as const } : {})
-        }),
-        reject
-      });
+      const turn = this.openTurn(sessionId, input, resolve, reject);
       this.turn = turn;
-      this.attachTurnLifecycle(turn, input.signal, input.timeoutMs);
-      void this.request("session/prompt", { sessionId, prompt: blocks }, undefined, (answer) => this.settlePromptResponse(turn, answer))
-        .catch(() => undefined);
+      this.sendPrompt(turn, blocks);
       input.onSent?.();
-      if (input.signal?.aborted) void this.cancel(turn);
+      turn.activate();
     });
   }
 
-  private buildTurn(
+  /** One `session/prompt` of a turn: what it comes back with ends the turn. */
+  private sendPrompt(turn: AcpTurn, blocks: Array<Record<string, unknown>>, refused?: (error: Error) => boolean): void {
+    turn.promptRequestId = this.nextRequestId;
+    this.request("session/prompt", { sessionId: turn.sessionId, prompt: blocks })
+      .then((result) => {
+        const record = asRecord(result) ?? {};
+        const owner = promptOwner(turn);
+        this.notePromptResult(owner, record);
+        owner.resolve(stringField(record, "stopReason") ?? "end_turn");
+      })
+      .catch((error) => {
+        const failure = error instanceof Error ? error : new Error(String(error));
+        if (refused?.(failure)) return;
+        promptOwner(turn).reject(failure);
+      });
+  }
+
+  /** A turn of the session: its text, tools and asks, and how it ends. Its
+   *  clock and Stop start with `activate`, once the CLI works on it. */
+  private openTurn(
     sessionId: string,
-    input: {
-      signal?: AbortSignal;
-      onOutput?: CliAgentOutputCallback;
-      onRequest?: CliAgentCodexServerRequestCallback;
-      timeoutMs: number;
-      compaction: boolean;
-      onTaken?: () => void;
-      resolve: (stopReason: string, turnContinues: boolean) => void;
-      reject: (error: Error) => void;
-    }
+    input: AcpTurnInput & { onTaken?: () => void },
+    resolveDone: (done: AcpPromptDone) => void,
+    rejectDone: (error: Error) => void
   ): AcpTurn {
-    let settled = false;
-    let detachAbort: (() => void) | undefined;
     const turn: AcpTurn = {
       sessionId,
       text: "",
@@ -852,75 +709,232 @@ export abstract class AcpAgentProcess {
       activity: new Map(),
       asks: new Map(),
       cancelled: false,
-      steeredOut: false,
       warnings: [],
       compaction: input.compaction,
       onOutput: input.onOutput,
       onRequest: input.onRequest,
       onTaken: input.onTaken,
       timeoutMs: input.timeoutMs,
+      ended: false,
       resolve: (stopReason) => finish(() => {
         // Stop. A "No" to one of its prompts may end the CLI's turn too
-        // (`cancelled`), as in its terminal: that turn ends as it is.
-        if (turn.cancelled) {
-          input.reject(new Error(turn.compaction ? `${this.names.display} compaction was cancelled` : `${this.names.cli} turn was cancelled`));
+        // (`cancelled`), as in its terminal: that turn ends as it is. A
+        // message that was joining a turn the User stopped ends with it.
+        if (turn.cancelled || (turn.steered && stopReason === "cancelled")) {
+          const stopped = new Error(turn.compaction ? `${this.names.display} compaction was cancelled` : `${this.names.cli} turn was cancelled`);
+          // Stopped with the turn it joined: a stop, not a broken process.
+          if (!turn.cancelled) Object.assign(stopped, { stoppedWithTurn: true });
+          rejectDone(stopped);
           return;
         }
         if (stopReason === "max_tokens" || stopReason === "max_turn_requests" || stopReason === "refusal") {
           turn.warnings.push(`${this.names.display} ended the turn early (${stopReason.replace(/_/g, " ")}).`);
         }
-        input.resolve(stopReason, turn.steeredOut);
+        resolveDone({ text: turn.text, stopReason, warnings: turn.warnings, context: turn.context, handedOver: Boolean(turn.handover && !turn.handover.joining) });
       }),
-      reject: (error) => finish(() => input.reject(error))
+      reject: (error) => finish(() => rejectDone(error)),
+      activate: () => {
+        if (turn.ended) return;
+        this.armTimer(turn, input.timeoutMs);
+        input.signal?.addEventListener("abort", onAbort, { once: true });
+        if (input.signal?.aborted) onAbort();
+      }
     };
+    const onAbort = (): void => { void this.cancel(turn); };
     const finish = (callback: () => void): void => {
-      if (settled) return;
-      settled = true;
+      if (turn.ended) return;
+      turn.ended = true;
       if (turn.timer) clearTimeout(turn.timer);
-      detachAbort?.();
+      input.signal?.removeEventListener("abort", onAbort);
       for (const controller of turn.asks.values()) controller.abort(new Error(`${this.names.display} turn ended before the approval was answered.`));
       turn.asks.clear();
-      if (this.turn === turn) this.turn = undefined;
-      // An abnormal end (timeout, cancel grace, process exit) before a pending
-      // steer handed over: release the steer waiter immediately.
-      const pendingSteer = turn.steeredBy;
-      turn.steeredBy = undefined;
-      pendingSteer?.abort();
+      // A message the CLI took while a card of this turn waited
+      // (joinedWithoutPrompt): the turn ended before the card was answered,
+      // and the message ends with it (a Stop of it stops the message too).
+      const deferred = turn.afterAsks ? turn.handover : undefined;
+      turn.afterAsks = undefined;
+      if (deferred) {
+        turn.handover = undefined;
+        deferred.joining = false;
+        const ended = new Error(turn.cancelled ? `${this.names.cli} turn was cancelled` : `The ${this.names.display} turn ended before the message could join it.`);
+        if (turn.cancelled) Object.assign(ended, { stoppedWithTurn: true });
+        if (!deferred.ended) deferred.reject(ended);
+      }
+      // A message stopped while it waited to join this turn: the CLI goes on
+      // with its prompt now, which is cancelled as Stop cancels a turn.
+      if (turn.dropJoined) {
+        const meta = this.cancelMeta();
+        void this.write({ method: "session/cancel", params: { sessionId: turn.sessionId, ...(meta ? { _meta: meta } : {}) } }).catch(() => undefined);
+      }
+      if (this.turn === turn) {
+        this.turn = undefined;
+        // Ended here, not by the CLI's answer to its prompt (a timeout, a
+        // cancel it did not answer, its exit): a message waiting to join it
+        // never did, and fails rather than reading what is left of this one.
+        const waiting = turn.handover;
+        if (waiting && !waiting.ended && !waiting.joining) waiting.reject(new Error(`The ${this.names.display} turn ended before the message could join it.`));
+      }
       const context = this.contextUsage(turn.compaction ? turn.compactedTokens : turn.usedTokens);
       turn.context = context;
       if (context) this.lastContext = context;
       callback();
     };
-    this.turnDetachAbort.set(turn, (detach) => { detachAbort = detach; });
     return turn;
   }
 
-  private readonly turnDetachAbort = new WeakMap<AcpTurn, (detach: () => void) => void>();
-
-  private attachTurnLifecycle(turn: AcpTurn, signal: AbortSignal | undefined, timeoutMs: number): void {
-    this.armTimer(turn, timeoutMs);
-    if (!signal) return;
-    const onAbort = (): void => { void this.cancel(turn); };
-    signal.addEventListener("abort", onAbort, { once: true });
-    this.turnDetachAbort.get(turn)?.(() => signal.removeEventListener("abort", onAbort));
+  /** The turn the CLI works on is over: a message typed into it (steer) is
+   *  the turn from here, else none runs. */
+  protected handOver(turn: AcpTurn): void {
+    if (this.turn !== turn) return;
+    const next = turn.handover && !turn.handover.ended ? turn.handover : undefined;
+    this.turn = next;
+    next?.activate();
   }
 
-  private settlePromptResponse(turn: AcpTurn, answer: AcpResponseAnswer): void {
-    // Capture steeredBy before turn.resolve/reject clears it so normal
-    // handover swaps `this.turn` synchronously before the next stdout line.
-    const steer = turn.steeredBy;
-    turn.steeredBy = undefined;
-    if (answer.ok) {
-      const record = asRecord(answer.result) ?? {};
-      this.notePromptResult(turn, record);
-      if (steer && !turn.cancelled) turn.steeredOut = true;
-      turn.resolve(stringField(record, "stopReason") ?? "end_turn");
-    } else {
-      turn.reject(answer.error);
+  /** How a message typed into the running turn goes to the CLI (steer): a
+   *  second `session/prompt`, which takes the turn over once the running
+   *  prompt comes back. `refused`: the CLI did not take it. */
+  protected sendIntoTurn(_running: AcpTurn, next: AcpTurn, blocks: Array<Record<string, unknown>>, refused: (error: Error) => boolean): void {
+    this.sendPrompt(next, blocks, refused);
+  }
+
+  /** The CLI took a message without a prompt of its own (Grok's
+   *  `_x.ai/interject`): the turn it works on goes on as that message's (the
+   *  reply so far ends as a turn that goes on); with none running any more,
+   *  the CLI runs it as a prompt of its own (endOwnPrompt ends it). */
+  protected joinedWithoutPrompt(running: AcpTurn, next: AcpTurn): void {
+    const current = this.turn;
+    // A card the CLI raised as the message went in is answered first, by the
+    // turn that asked: the turn is taken over once no card waits.
+    if (!next.ended && current && !current.ended && !current.promptAnswered && !current.compaction && current.asks.size > 0) {
+      current.afterAsks = () => this.joinedWithoutPrompt(running, next);
+      return;
     }
-    if (steer && !this.closed) {
-      steer.handOver();
+    next.joining = false;
+    if (running.handover === next) running.handover = undefined;
+    if (next.ended) return;
+    if (current && !current.ended && !current.promptAnswered && !current.compaction) {
+      // Grok's own prompt for an earlier message: this one ends as that does.
+      if (current.ownPrompt) next.ownPrompt = true;
+      current.handover = next;
+      next.promptRequestId = current.promptRequestId;
+      current.takenOverBy = next;
+      this.handOver(current);
+      current.resolve("end_turn");
+      return;
     }
+    // The turn it was to join ended (its answer read just before, the turn
+    // itself settling right after): Grok runs it as a prompt of its own.
+    next.ownPrompt = true;
+    this.turn = next;
+    next.activate();
+  }
+
+  /** The CLI's own prompt for a joined message came back (endOwnPrompt). */
+  protected endOwnPrompt(stopReason: string): void {
+    if (this.turn?.ownPrompt) this.turn.resolve(stopReason);
+  }
+
+  /**
+   * A message typed into the running turn (WarmAgentEntry.steer), for a CLI
+   * that takes one (takesMessagesMidTurn): a second `session/prompt`, as its
+   * own send-now joins the current turn in its terminal (agy's alt+m and Send
+   * Now: "your message joins the current turn and the agent reads it after
+   * its current step"). The CLI ends the running prompt and goes on with the
+   * work as the new one's: the reply so far ends as a turn that goes on
+   * (`turnContinues`) and the rest is this message's reply. `after-turn`
+   * while the turn waits on a card (agy refuses a message then): the card is
+   * answered first and the message runs right after that turn. Undefined
+   * when there is no turn to take it (none runs, it is a compaction or was
+   * stopped, or the CLI refused it): the caller runs it as a turn of its own.
+   */
+  private async steer(
+    prompt: string,
+    signal: AbortSignal | undefined,
+    onOutput: CliAgentOutputCallback | undefined,
+    onSessionId: CliAgentSessionIdCallback | undefined,
+    timeoutMsOverride: number | undefined,
+    onRequest: CliAgentCodexServerRequestCallback | undefined,
+    images: CliAgentImageInput[] | undefined,
+    onTaken: (() => void) | undefined
+  ): Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined> {
+    const running = this.turn;
+    const sessionId = this.sessionId;
+    // A compaction is never cut for a message: it runs right after it.
+    if (running && !running.ended && !running.cancelled && running.compaction) return "after-turn";
+    if (!running || running.ended || running.cancelled || !sessionId || running.sessionId !== sessionId ||
+      this.closed || signal?.aborted) return undefined;
+    // Waiting on a card (agy refuses a message then), or another message is
+    // still on its way into this turn: this one runs right after the turn,
+    // nothing is cut for it.
+    if (running.asks.size > 0 || (running.handover && !running.handover.ended)) return "after-turn";
+    const startedAt = Date.now();
+    const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
+    let decidedAs: "taken" | "after-turn" | undefined | null = null;
+    let settleDecision!: (outcome: "taken" | "after-turn" | undefined) => void;
+    const decided = new Promise<"taken" | "after-turn" | undefined>((resolve) => { settleDecision = resolve; });
+    const decide = (outcome: "taken" | "after-turn" | undefined): void => {
+      if (decidedAs !== null) return;
+      decidedAs = outcome;
+      settleDecision(outcome);
+    };
+    let next!: AcpTurn;
+    const done = new Promise<AcpPromptDone>((resolve, reject) => {
+      next = this.openTurn(sessionId, { signal, onOutput, onRequest, timeoutMs, compaction: false }, resolve, reject);
+    });
+    next.steered = true;
+    const activate = next.activate;
+    // Taken: the running prompt came back for it.
+    next.activate = () => {
+      activate();
+      decide("taken");
+    };
+    running.handover = next;
+    // Taken once the running prompt comes back for it (at once for agy; a
+    // CLI that holds it does so until the step or turn it waits for ends).
+    this.sendIntoTurn(running, next, acpPromptBlocks(prompt, images), (error) => {
+      // Refused before it took over: the running turn goes on without it.
+      if (running.handover !== next || (this.turn !== running && !next.joining)) return false;
+      void this.launch.debugLogs?.write(`${this.names.log}.steer-refused`, { sessionId, error: errorText(error) });
+      running.handover = undefined;
+      next.reject(error);
+      decide(this.refusedWhileAsking(error) ? "after-turn" : undefined);
+      return true;
+    });
+    // Stopped while it waits to join (the CLI may hold it until its turn
+    // ends): it ends now, as a stopped turn; its prompt is cancelled once
+    // the CLI goes on with it (handOver).
+    const stopWaiting = (): void => {
+      if (next.ended || this.turn === next) return;
+      next.cancelled = true;
+      if (running.handover === next) {
+        running.handover = undefined;
+        running.dropJoined = true;
+      }
+      next.reject(new Error(`${this.names.cli} turn was cancelled`));
+    };
+    signal?.addEventListener("abort", stopWaiting, { once: true });
+    // It failed before the CLI took it (stopped, the turn it was to join
+    // ended here first, or the process): its reply says so (a refusal
+    // decided first stands).
+    void done.catch(() => decide("taken"));
+    const outcome = await decided;
+    signal?.removeEventListener("abort", stopWaiting);
+    if (outcome !== "taken") return outcome;
+    void this.launch.debugLogs?.write(`${this.names.log}.steered`, { sessionId });
+    reportSessionId(onSessionId, sessionId);
+    onTaken?.();
+    return { reply: done.then((turn) => ({
+      participant: this.launch.participant,
+      ok: true,
+      content: turn.text.trim(),
+      durationMs: Date.now() - startedAt,
+      sessionId,
+      contextUsage: this.lastContext,
+      ...(turn.handedOver ? { turnContinues: true } : {}),
+      ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {}),
+      ...this.turnResultExtras()
+    })) };
   }
 
   /** Stop, as Ctrl+C in the CLI's terminal: its asks are withdrawn, and the
@@ -967,4 +981,12 @@ export abstract class AcpAgentProcess {
     if (turn.asks.size > 0 || turn.timer || !turn.timeoutRemainingMs || this.turn !== turn) return;
     this.armTimer(turn, turn.timeoutRemainingMs);
   }
+}
+
+/** The turn a prompt's answer ends: a message that joined without a prompt
+ *  of its own took it over (`_x.ai/interject`). */
+function promptOwner(turn: AcpTurn): AcpTurn {
+  let owner = turn;
+  while (owner.takenOverBy) owner = owner.takenOverBy;
+  return owner;
 }

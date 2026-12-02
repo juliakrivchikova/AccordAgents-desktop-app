@@ -170,7 +170,8 @@ export class AppServerTurns {
       closed: false,
       compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId),
       run: (...args) => this.run(...args),
-      steer: (...args) => this.steer(...args)
+      steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken) => this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken),
+      servesJoinedReply: () => this.pendingTurn?.steered === true
     };
   }
 
@@ -221,7 +222,6 @@ export class AppServerTurns {
       void this.launch.debugLogs?.write("cli.codex-app-server.steer-refused", { threadId: running.threadId, turnId, message: errorText(error) });
       return undefined;
     }
-    // The RPC acknowledges delivery while the native turn is still running.
     return reply ? { reply } : undefined;
   }
 
@@ -239,6 +239,7 @@ export class AppServerTurns {
     reportSessionId(onSessionId, running.threadId);
     const reply = new Promise<ParticipantRunResult>((resolve, reject) => {
       this.pendingTurn = {
+        steered: true,
         startedAt,
         threadId: running.threadId,
         cwd: running.cwd,

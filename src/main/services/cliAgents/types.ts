@@ -93,9 +93,10 @@ export interface CliAgentRunOptions {
   nativeGoal?: NativeGoalRun;
   onProviderActivity?: () => void;
   onCodexServerRequest?: CliAgentCodexServerRequestCallback;
-  /** Codex (`turn/steer`) and Antigravity ACP (a second `session/prompt`): a
-   *  request delivered now or User Send now goes into the member's running turn
-   *  (WarmAgentEntry.steer); told whether it did, before the reply ends. */
+  /** Codex (`turn/steer`), Antigravity over ACP (a second `session/prompt`)
+   *  and Grok (`_x.ai/interject`): a request delivered now or the User's
+   *  Send now goes into the member's running turn (WarmAgentEntry.steer);
+   *  told whether it did. */
   steerIntoRunningTurn?: (outcome: "steered" | "not-steered" | "after-turn") => void;
   /** This run's prompt went to the CLI (written to its process, taken as a
    *  turn): a cut from then on keeps it in the member's session. */
@@ -268,12 +269,6 @@ export type ClaudePermissionDenialLayer =
   | "provider-sandbox-settings-or-os"
   | "unknown-provider-runtime";
 
-/** What a Claude Code process did with Send now: the CLI's own answer;
- *  `not_at_cli` when it can but the message is still on its way to it (just
- *  sent: the caller asks again shortly); or `unsupported` (an older CLI, no
- *  reply running here), when the caller stops the reply for the message. */
-export type ClaudeSendNowOutcome = "delivering" | "stopped" | "nothing_waiting" | "not_at_cli" | "unsupported";
-
 export interface WarmAgentEntry {
   key: string;
   scopeKey: string;
@@ -310,15 +305,23 @@ export interface WarmAgentEntry {
    *  becomes idle after work it did on its own. */
   idleTimeoutMs?: number;
   compact?: (instructions?: string, signal?: AbortSignal, onSessionId?: CliAgentSessionIdCallback) => Promise<CliAgentCompactResult>;
-  /** Codex only: a message typed into the running turn, as Codex's own steer
-   *  (`turn/steer`, Enter mid-turn in its CLI). The running reply ends there
+  /** Codex and Antigravity over ACP: the process works on a message that
+   *  was taken into a turn (steer), or one waits to join the running turn. */
+  servesJoinedReply?: () => boolean;
+  /** Settles once a process retired while it served a joined reply is closed
+   *  (WarmAgents.retireWarmAgent): a new run waits for it, then starts anew. */
+  retiring?: Promise<void>;
+  /** Codex and Antigravity over ACP: a message typed into the running turn,
+   *  as Codex's own steer (`turn/steer`, Enter mid-turn in its CLI) or agy's
+   *  send-now (a second `session/prompt`, AcpAgentProcess.steer). The running reply ends there
    *  as a turn that goes on (`turnContinues`) and the rest of the turn is
    *  this message's reply, as Claude Code's transcript splits a step a
    *  message joined. `after-turn` while the turn waits on the User's
    *  approval (the CLI's prompt holds what is typed then): the message runs
    *  right after that turn. Undefined when there is no turn to steer (none
    *  runs, or Codex refused it): the caller runs the message as a turn of its
-   *  own. */
+   *  own. Once taken, its `reply` is the message's reply, failed or not: it is
+   *  never sent again. */
   steer?: (
     prompt: string,
     signal?: AbortSignal,
@@ -327,22 +330,9 @@ export interface WarmAgentEntry {
     timeoutMs?: number,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
     images?: CliAgentImageInput[],
-    onAccepted?: () => void
-  ) => Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined>;
-  /** Antigravity ACP: steers the running turn by sending a second
-   *  `session/prompt`. Resolves as soon as the CLI closes the running prompt
-   *  and hands over to the new one, returning `{ reply }` (non-thenable so
-   *  handover resolves immediately rather than waiting for the steered turn to
-   *  finish), `"after-turn"` while a permission card is open, or `undefined`
-   *  when no steerable turn runs or the CLI refused it. */
-  steerAcp?: (
-    prompt: string,
-    signal?: AbortSignal,
-    onOutput?: CliAgentOutputCallback,
-    onSessionId?: CliAgentSessionIdCallback,
-    timeoutMs?: number,
-    onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-    images?: CliAgentImageInput[]
+    /** The CLI took the message (Codex's answer to `turn/steer`, agy's or
+     *  Grok's hand-over): told at once, not when its reply ends. */
+    onTaken?: () => void
   ) => Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined>;
   /** Claude only: the context the live session holds now, as the CLI's own
    *  `/context` counts it (`get_context_usage`); after a `/compact`, the
@@ -352,12 +342,6 @@ export interface WarmAgentEntry {
    *  `mcp_authenticate`, `mcp_reconnect`), answered while a reply runs too.
    *  Its response, or an error with the CLI's words. */
   control?: (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => Promise<Record<string, unknown>>;
-  /** Claude only: Send now on a message waiting behind the running reply, as
-   *  the CLI's own send-now (`interrupt` with `send_now`, advertised as
-   *  interrupt_send_now_v1): it stops no background task, and the CLI may
-   *  take the message into the running step instead of ending it. With no
-   *  waiting run named, every message waiting at the CLI counts. */
-  sendNow?: (waitingRunId?: string, runningRunId?: string) => Promise<ClaudeSendNowOutcome>;
   /** Claude only: the capabilities the CLI announced on `system/init`. */
   cliCapabilities?: () => ReadonlySet<string>;
   /** Claude only: the member runs on the CLI's own sign-in (not an added
@@ -450,15 +434,13 @@ export interface ClaudeWarmReply {
   settled: boolean;
   /** Stop was requested: an interrupt (running) or a queue removal (waiting). */
   stopRequested: boolean;
-  /** Send now was pressed on a message waiting behind this running reply (the
-   *  CLI's send-now): if the CLI cuts the step for that message, this reply
-   *  ends with what it wrote and the member's turn goes on in that message's
-   *  reply. It was not stopped. */
-  sentNow?: boolean;
   startedAt: number;
   messages: string[];
   streamedText: string;
   nextTextBlockStartsBlock: boolean;
+  /** See ClaudeStreamedWords (claude/streamText.ts). */
+  lastNarration?: string;
+  paragraphBeforeNextText?: boolean;
   resultEvents: unknown[];
   /** The uuid of the reply's last assistant message in the session (not a
    *  subagent's): where its session stood when it ended (sessionCut). */

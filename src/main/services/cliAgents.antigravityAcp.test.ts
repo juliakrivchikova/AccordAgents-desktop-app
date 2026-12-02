@@ -9,15 +9,12 @@ import { defaultChatAgentPermissions } from "../../shared/agentPermissions";
 import { applyChatAccessOptionById } from "../../shared/chatAccessModes";
 import { prepareCodexApproval } from "./codexApprovals";
 import { AntigravityAcpProcess, antigravityLaunchArgs, antigravityLaunchKey, antigravitySession, antigravityToolCallFacts } from "./cliAgents/gemini/antigravityAcp";
-import { GrokAcpProcess } from "./cliAgents/grok/grokAcpProcess";
 import { withoutGoalMarker } from "./cliAgents/gemini/geminiRuns";
+import { acpAutoAnswer } from "./cliAgents/acp/acpRights";
+import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
 import { CliAgentRunner } from "./cliAgents";
 import { cliParts } from "./cliAgents/test/cliParts";
-import { acpAutoAnswer } from "./cliAgents/acp/acpRights";
-import { memberDeliveryWay } from "./chat/members/roleRuntime";
-import { chatParts } from "./chat/test/chatParts";
-import { selfCompactingChat, waitFor } from "./chat/test/compactionFixtures";
-import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
+import type { ParticipantRunResult } from "./providers";
 
 const participant = { id: "agy-1", label: "Antigravity", kind: "gemini-cli", enabled: true } as ParticipantConfig;
 
@@ -91,7 +88,14 @@ const log = process.argv[2];
 const known = new Set(["known-session"]);
 let buffer = "";
 let pending = null;
-const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+// What answers one message goes out in one write when it takes over a running
+// prompt: that prompt's answer and the new one's output arrive in one read.
+let batch = null;
+const flush = () => { if (batch) { const out = batch.join(""); batch = null; process.stdout.write(out); } };
+const send = (message) => {
+  const line = JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n";
+  if (batch) batch.push(line); else process.stdout.write(line);
+};
 const update = (sessionId, update) => send({ method: "session/update", params: { sessionId, update } });
 const opened = (sessionId) => ({ sessionId, models: { currentModelId: "gemini-4-neon-high" }, modes: { currentModeId: "accept-edits" } });
 const asks = { WRITE: ${JSON.stringify(WRITE)}, SHELL: ${JSON.stringify(LS)}, APPTOOL: ${JSON.stringify(APP_TOOL)}, LAZYAPP: ${JSON.stringify(LAZY_APP_TOOL)}, LAZYOTHER: ${JSON.stringify(LAZY_OTHER_MCP)} };
@@ -99,6 +103,7 @@ process.stdin.on("data", (chunk) => {
   buffer += chunk;
   let index;
   while ((index = buffer.indexOf("\n")) >= 0) {
+    flush();
     const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
     if (!line.trim()) continue;
     const message = JSON.parse(line);
@@ -120,54 +125,43 @@ process.stdin.on("data", (chunk) => {
       const text = message.params.prompt.map((block) => block.text || "").join("");
       // A turn that ended on agy's ask_question: this prompt answers it.
       if (pending && pending.question) { global.lastQuestion = pending.question; pending = null; }
-      if (pending) {
-        // agy 1.5.22 rejects a concurrent prompt while a permission ask is open.
-        if (pending.ask) {
-          send({ id: message.id, error: { code: -32603, message: "Can't add this prompt to session " + sid + ": the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again" } });
-          continue;
-        }
-        if (text.includes("REFUSE_STEER")) {
-          send({ id: message.id, error: { code: -32603, message: "cannot steer right now" } });
-          continue;
-        }
-        if (text.includes("STEER_LATE_ANSWER")) {
-          // Simulates agy slow to close Turn 1 (> handover timeout), then
-          // answering prompt #2 late with end_turn even after session/cancel.
-          pending.orphan = { id: message.id, sid, mode: "late-end-turn" };
-          continue;
-        }
-        if (text.includes("STEER_HANG_CANCEL")) {
-          // Simulates agy slow to close Turn 1, honoring session/cancel on both prompts.
-          pending.orphan = { id: message.id, sid, mode: "cancel" };
-          continue;
-        }
-        // agy 1.5.22 steering: resolve the running prompt immediately with end_turn
-        // while keeping any in-flight tool running into the new prompt.
-        const prev = pending;
-        send({ id: prev.id, result: { stopReason: "end_turn", usage: { totalTokens: 20615 } } });
-        pending = { id: message.id, sid, runningTool: prev.runningTool };
-        if (text.includes("SLOW")) {
-          update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "steered:" + text } });
-          continue;
-        }
-        if (prev.runningTool) {
-          update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_tool", status: "completed", ...prev.runningTool });
-        }
-        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Combined: " + text } });
-        update(sid, { sessionUpdate: "usage_update", used: 20895, size: 1048576 });
-        send({ id: message.id, result: { stopReason: "end_turn", usage: { totalTokens: 20895 } } });
-        pending = null;
+      // agy 1.5.22 with a prompt running: one waiting on an answer refuses
+      // the new message; otherwise the running prompt comes back at once and
+      // the work goes on as the new one's.
+      // A running prompt agy holds new messages behind (its own queue): they
+      // run once it ends; LATEREFUSE refuses one after a while instead.
+      if (pending && pending.holdJoin) {
+        const held = { id: message.id, sid, text };
+        if (pending.lateRefuse) {
+          setTimeout(() => send({ id: held.id, error: { code: -32603, message: "Can't add this prompt to session " + sid + ": the running prompt is waiting for a permission or question answer" } }), 5300);
+        } else pending.queued.push(held);
         continue;
       }
+      if (pending && (pending.ask || pending.held)) {
+        send({ id: message.id, error: { code: -32603, message: "Can't add this prompt to session " + sid + ": the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again" } });
+        continue;
+      }
+      if (pending) { batch = []; send({ id: pending.id, result: { stopReason: "end_turn" } }); }
       pending = { id: message.id, sid };
-      update(sid, { sessionUpdate: "usage_update", used: 0, size: 1048576 });
-      if (text.includes("SLOWTOOL")) {
-        update(sid, { sessionUpdate: "usage_update", used: 20615, size: 1048576 });
-        update(sid, { sessionUpdate: "tool_call", toolCallId: "call_tool", status: "in_progress", ...asks.SHELL });
-        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Running command" } });
-        pending.runningTool = asks.SHELL;
+      if (text.includes("HOLDJOIN")) {
+        const running = pending;
+        running.holdJoin = true; running.queued = []; running.lateRefuse = text.includes("LATEREFUSE");
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "holding" } });
+        const ms = Number((text.match(/HOLDJOIN(\d+)/) || [])[1] || 700);
+        running.timer = setTimeout(() => {
+          if (pending !== running) return;
+          send({ id: running.id, result: { stopReason: "end_turn" } }); pending = null;
+          for (const held of running.queued) { update(held.sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Joined" } }); send({ id: held.id, result: { stopReason: "end_turn" } }); }
+        }, ms);
         continue;
       }
+      if (text.includes("LATER")) {
+        const later = pending;
+        setTimeout(() => { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Late" } }); send({ id: later.id, result: { stopReason: "end_turn" } }); if (pending === later) pending = null; }, 600);
+        continue;
+      }
+      if (text.includes("HELD")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Which file?" } }); pending.held = true; continue; }
+      update(sid, { sessionUpdate: "usage_update", used: 0, size: 1048576 });
       if (text.includes("ONLYALWAYS")) {
         update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
         send({ id: "1", method: "session/request_permission", params: { sessionId: sid, toolCall: { sessionUpdate: "tool_call", toolCallId: "call_1", status: "pending", ...asks.APPTOOL }, options: [{ optionId: "always", name: "Always allow", kind: "allow_always" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] } });
@@ -218,26 +212,18 @@ process.stdin.on("data", (chunk) => {
       send({ id: pending.id, result: { stopReason: "end_turn" } }); pending = null;
     }
     else if (message.method === "session/cancel" && pending) {
-      const orphan = pending.orphan;
-      if (orphan && orphan.mode === "late-end-turn") {
-        // Answer prompt #2 late with end_turn instead of cancelled to test
-        // that the settled steer handler is a no-op and closes the process.
-        update(orphan.sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ORPHAN_DUPLICATE_RUN" } });
-        send({ id: orphan.id, result: { stopReason: "end_turn" } });
-        pending.orphan = null;
-        continue;
-      }
-      if (orphan) {
-        send({ id: orphan.id, result: { stopReason: "cancelled" } });
-      }
+      if (pending.timer) clearTimeout(pending.timer);
       send({ id: pending.id, result: { stopReason: "cancelled" } });
+      // What it held behind the cancelled prompt is cancelled with it.
+      for (const held of pending.queued || []) send({ id: held.id, result: { stopReason: "cancelled" } });
       pending = null;
     }
   }
+  flush();
 });
 `;
 
-async function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member?: ParticipantConfig, env?: NodeJS.ProcessEnv) => { entry: WarmAgentEntry; proc: AntigravityAcpProcess; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
+async function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member?: ParticipantConfig, env?: NodeJS.ProcessEnv) => { entry: WarmAgentEntry; log: () => Promise<Array<Record<string, any>>> }) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(path.join(tmpdir(), "agy-acp-test-"));
   const script = path.join(dir, "agy.js");
   await writeFile(script, FAKE_AGY, "utf8");
@@ -246,14 +232,13 @@ async function withFakeAgy<T>(work: (start: (options: CliAgentRunOptions, member
     return await work((options, member = participant, env) => {
       const logFile = path.join(dir, `log-${entries.length}.jsonl`);
       const child = spawn(process.execPath, [script, logFile], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
-      const proc = new AntigravityAcpProcess({
+      const entry = new AntigravityAcpProcess({
         cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never },
         debugLogs: undefined, child, key: "k", scopeKey: "s", participant: member, repoPath: "/w", kind: "chat", options
-      });
-      const entry = proc.start();
+      }).start();
       entries.push(entry);
       const log = async () => (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
-      return { entry, proc, log };
+      return { entry, log };
     });
   } finally {
     for (const entry of entries) entry.process.kill();
@@ -518,343 +503,276 @@ test("agy's own ask_question: its turn ends on the pending call, and the run say
   });
 });
 
-test("memberDeliveryWay routes built-in Antigravity (ACP) into the running turn and keeps API-key Antigravity and Grok on interrupt-and-restart", () => {
-  assert.equal(memberDeliveryWay({ kind: "gemini-cli" }), "into-running-turn");
-  assert.equal(memberDeliveryWay({ kind: "gemini-cli", hostId: "gemini-api-key" }), "interrupt-and-restart");
-  assert.equal(memberDeliveryWay({ kind: "grok-cli" }), "interrupt-and-restart");
-  assert.equal(memberDeliveryWay({ kind: "codex-cli" }), "into-running-turn");
-  assert.equal(memberDeliveryWay({ kind: "claude-code" }), "into-running-turn");
-});
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const steer = (entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onTaken?: () => void) =>
+  entry.steer!(prompt, signal, undefined, undefined, undefined, undefined, undefined, onTaken);
+/** A turn that has begun in agy (its first output came): a message sent now
+ *  meets it running. */
+async function working(entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onRequest?: Parameters<WarmAgentEntry["run"]>[6]): Promise<{ reply: Promise<ParticipantRunResult> }> {
+  let began!: () => void;
+  const begun = new Promise<void>((resolve) => { began = resolve; });
+  const reply = entry.run(prompt, signal, () => began(), undefined, undefined, undefined, onRequest, undefined, undefined);
+  reply.catch(() => undefined);
+  await Promise.race([begun, reply.then(() => undefined, () => undefined)]);
+  return { reply };
+}
+/** The reply of a message the CLI took into its turn. */
+const joinedReply = async (taken: ReturnType<typeof steer>): Promise<ParticipantRunResult> => {
+  const outcome = await taken;
+  assert.equal(typeof outcome, "object", "taken into the running turn");
+  return (outcome as { reply: Promise<ParticipantRunResult> }).reply;
+};
 
-test("mid-turn steer sends a second session/prompt without session/cancel: Turn 1 ends with turnContinues, running tool completes in Turn 2", async () => {
+test("a message sent while agy works joins its running turn, as agy's own send-now: the reply so far goes on, the rest is the message's, nothing is cancelled", async () => {
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
-    assert.equal(typeof entry.steerAcp, "function", "AntigravityAcpProcess exposes steerAcp");
-    let firstRunning!: () => void;
-    const toolStarted = new Promise<void>((resolve) => { firstRunning = resolve; });
-    const firstRows: string[] = [];
-    const secondRows: string[] = [];
-    const first = entry.run("SLOWTOOL", undefined, (event) => {
-      if (event.kind === "tool") {
-        firstRows.push(`${event.activityStatus}:${event.text.trim()}`);
-        if (event.activityStatus === "started") firstRunning();
-      }
-    }, undefined, undefined, undefined, undefined, undefined, undefined);
-    await toolStarted;
-
-    const steered = await entry.steerAcp!(
-      "also add marker",
-      undefined,
-      (event) => { if (event.kind === "tool") secondRows.push(`${event.activityStatus}:${event.text.trim()}`); },
-      undefined,
-      undefined,
-      undefined,
-      undefined
-    );
-    assert.ok(steered && steered !== "after-turn", "steer handed over the running turn");
-    const [firstResult, secondResult] = await Promise.all([first, steered.reply]);
-
-    assert.equal(firstResult.ok, true);
-    assert.equal(firstResult.turnContinues, true, "Turn 1 marks that its turn goes on in Turn 2");
-    assert.equal(firstResult.content, "Running command");
-    assert.deepEqual(firstRows, ["started:Running ls -la"]);
-
-    assert.equal(secondResult.ok, true);
-    assert.equal(secondResult.turnContinues, undefined);
-    assert.equal(secondResult.content, "Combined: also add marker");
-    assert.deepEqual(secondRows, ["completed:Ran ls -la"], "in-flight tool from Turn 1 completes in Turn 2");
-    assert.equal(secondResult.contextUsage?.usedTokens, 20895);
-
+    const first = (await working(entry, "SLOW")).reply;
+    let taken = 0;
+    const [before, after] = await Promise.all([first, joinedReply(steer(entry, "Take this now", undefined, () => { taken += 1; }))]);
+    assert.deepEqual([before.ok, before.content, before.turnContinues], [true, "working", true]);
+    assert.deepEqual([after.ok, after.content, after.sessionId, after.turnContinues], [true, "Hello", "known-session", undefined]);
+    assert.equal(taken, 1, "told as soon as agy took it");
     const sent = await log();
-    assert.equal(sent.some((message) => message.method === "session/cancel"), false, "nothing was cancelled");
-    assert.deepEqual(
-      sent.filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text),
-      ["SLOWTOOL", "also add marker"]
-    );
+    assert.deepEqual(sent.filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text), ["SLOW", "Take this now"]);
+    assert.equal(sent.some((message) => message.method === "session/cancel"), false);
+    // The session goes on as usual afterwards.
+    assert.equal((await run(entry, "again")).content, "Hello");
   });
 });
 
-test("mid-turn steer while a permission ask is pending returns after-turn without sending a second prompt", async () => {
+test("agy does not take a message while its turn waits on a card or a question: the card goes first and the message after that turn, or the caller runs it itself", async () => {
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
-    let releasePermission!: (optionId: string) => void;
-    let asked!: () => void;
-    const permissionOpen = new Promise<void>((resolve) => { asked = resolve; });
-    const first = run(entry, "WRITE", async () => {
-      asked();
-      const optionId = await new Promise<string>((resolve) => { releasePermission = resolve; });
-      return { outcome: { outcome: "selected", optionId } };
-    });
-    await permissionOpen;
-
-    const steerResult = await entry.steerAcp!("do something else", undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.equal(steerResult, "after-turn");
-    assert.equal((await log()).filter((message) => message.method === "session/prompt").length, 1, "no doomed second prompt sent while permission waits");
-
-    releasePermission("deny");
-    const firstResult = await first;
-    assert.equal(firstResult.ok, true);
-    assert.equal(firstResult.turnContinues, undefined);
-    const secondResult = await run(entry, "do something else");
-    assert.equal(secondResult.ok, true);
-    assert.equal(secondResult.content, "Hello");
+    // A card the app shows: not sent at all.
+    let answer!: (value: unknown) => void;
+    const card = new Promise((resolve) => { answer = resolve; });
+    let shown!: () => void;
+    const cardShown = new Promise<void>((resolve) => { shown = resolve; });
+    const writing = run(entry, "WRITE", () => { shown(); return card as never; });
+    await cardShown;
+    assert.equal(await steer(entry, "Take this now"), "after-turn");
+    answer({ outcome: { outcome: "selected", optionId: "deny" } });
+    assert.equal((await writing).content, "Hello\n\nIt was denied.");
+    // A question agy holds that the app does not know of: agy refuses it.
+    const asking = (await working(entry, "HELD")).reply;
+    assert.equal(await steer(entry, "Take this now"), "after-turn");
+    const prompts = (await log()).filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text);
+    assert.deepEqual(prompts, ["WRITE", "HELD", "Take this now"]);
+    // With no turn running there is nothing to join.
+    const controller = new AbortController();
+    controller.abort();
+    assert.equal(await steer(entry, "late", controller.signal), undefined);
+    void asking.catch(() => undefined);
   });
 });
 
-test("when agy acp refuses a mid-turn steer, Turn 1 stays intact and steer returns undefined", async () => {
-  await withFakeAgy(async (start) => {
-    const { entry } = start({ ...access("default"), sessionId: "known-session" });
-    let streamed!: () => void;
-    const started = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = entry.run("SLOW", undefined, () => streamed(), undefined, undefined, undefined, undefined, undefined, undefined);
-    await started;
-
-    const refused = await entry.steerAcp!("REFUSE_STEER", undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.equal(refused, undefined);
-
-    // Turn 1 is still alive and can be steered cleanly by a valid follow-up.
-    const steered = await entry.steerAcp!("valid follow-up", undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.ok(steered && steered !== "after-turn");
-    const [r1, r2] = await Promise.all([first, steered.reply]);
-    assert.equal(r1.turnContinues, true);
-    assert.equal(r2.content, "Combined: valid follow-up");
-  });
-});
-
-test("two back-to-back steers take over in order, and Stop on the steered turn sends session/cancel", async () => {
+test("Stop of a message that joined agy's turn stops the work it took over", async () => {
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
-    let streamed!: () => void;
-    const started = new Promise<void>((resolve) => { streamed = resolve; });
-    const first = entry.run("SLOW", undefined, () => streamed(), undefined, undefined, undefined, undefined, undefined, undefined);
-    await started;
-
-    const second = await entry.steerAcp!("SLOW step two", undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.ok(second && second !== "after-turn");
-    const stopThird = new AbortController();
-    const third = await entry.steerAcp!("SLOW step three", stopThird.signal, undefined, undefined, undefined, undefined, undefined);
-    assert.ok(third && third !== "after-turn");
-    stopThird.abort();
-
-    const [r1, r2] = await Promise.all([first, second.reply]);
-    await assert.rejects(third.reply, /agy turn was cancelled/);
-    assert.equal(r1.turnContinues, true);
-    assert.equal(r2.turnContinues, true);
+    const first = (await working(entry, "SLOW")).reply;
+    const controller = new AbortController();
+    const joined = joinedReply(steer(entry, "SLOW too", controller.signal));
+    assert.equal((await first).turnContinues, true);
+    await pause(100);
+    controller.abort();
+    await assert.rejects(joined, /agy turn was cancelled/);
     assert.equal((await log()).filter((message) => message.method === "session/cancel").length, 1);
+    assert.equal((await run(entry, "again")).content, "Hello");
   });
 });
 
-test("a steer arriving while Turn 1 is still opening its session waits and steers once Turn 1 is live", async () => {
+/** The runner's own path for a request delivered now to an agy member:
+ *  `steerIntoRunningTurn` is told how it went, as for Codex. */
+async function withAgyRunner<T>(
+  work: (
+    run: (prompt: string, extra?: CliAgentRunOptions) => Promise<ParticipantRunResult>,
+    log: () => Promise<Array<Record<string, any>>>,
+    runner: CliAgentRunner,
+    /** The member's ACP runs themselves (no MCP config written). */
+    runAcp: (prompt: string, extra?: CliAgentRunOptions, signal?: AbortSignal) => Promise<ParticipantRunResult>
+  ) => Promise<T>,
+  idleTimeoutMs = 60_000
+): Promise<T> {
+  const dir = await mkdtemp(path.join(tmpdir(), "agy-acp-runner-"));
+  const script = path.join(dir, "agy.js");
+  const logFile = path.join(dir, "log.jsonl");
+  await writeFile(script, FAKE_AGY, "utf8");
+  await writeFile(path.join(dir, "agy"), `#!/bin/sh\nexec "${process.execPath}" "${script}" "${logFile}"\n`, { mode: 0o755 });
+  const runner = new CliAgentRunner();
+  // Only this fake: never an agy found on the machine.
+  cliParts(runner).cliRuns.providerExecutableForRun = async () => path.join(dir, "agy");
+  const warm = { conversationId: "chat-agy", participantId: participant.id, contextKey: "context-agy", idleTimeoutMs };
+  const run = (prompt: string, extra: CliAgentRunOptions = {}) => runner.run(participant, prompt, dir, undefined, "chat", undefined, {
+    ...access("default"), sessionId: "known-session", warm, ...extra
+  });
+  const log = async () => (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  try {
+    const runAcp = (prompt: string, extra: CliAgentRunOptions = {}, signal?: AbortSignal) => (cliParts(runner).geminiRuns as any).acp.run(participant, prompt, dir, "chat", signal, {
+      ...access("default"), sessionId: "known-session", warm, ...extra
+    }) as Promise<ParticipantRunResult>;
+    const result = await work(run, log, runner, runAcp);
+    assert.equal((await log()).some((message) => message.method === "initialize"), true, "the fake agy ran");
+    return result;
+  } finally {
+    await runner.shutdownWarmAgents().catch(() => undefined);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test("a request delivered now to an agy member goes into its running turn through the runner; while a card waits it runs right after that turn", async () => {
+  await withAgyRunner(async (run, log) => {
+    let streamed!: () => void;
+    const working = new Promise<void>((resolve) => { streamed = resolve; });
+    const first = run("SLOW", { onOutput: () => streamed() });
+    await working;
+    const outcomes: string[] = [];
+    const second = await run("Correction", { steerIntoRunningTurn: (outcome) => outcomes.push(outcome) });
+    assert.deepEqual([(await first).turnContinues, second.content, outcomes], [true, "Hello", ["steered"]]);
+    // A card the turn waits on: answered first (by RunCancel), then the request runs.
+    let answer!: (value: unknown) => void;
+    let asked!: () => void;
+    const cardShown = new Promise<void>((resolve) => { asked = resolve; });
+    const writing = run("WRITE", { onCodexServerRequest: () => { asked(); return new Promise((resolve) => { answer = resolve; }) as never; } });
+    await cardShown;
+    const after: string[] = [];
+    const request = run("Correction after the card", { steerIntoRunningTurn: (outcome) => { after.push(outcome); answer({ outcome: { outcome: "selected", optionId: "deny" } }); } });
+    assert.equal((await writing).content, "Hello\n\nIt was denied.");
+    assert.deepEqual([(await request).content, after], ["Hello", ["after-turn"]]);
+    const prompts = (await log()).filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text);
+    assert.equal(prompts.filter((text: string) => text.includes("Correction after the card")).length, 1, "sent once, after the card's turn");
+    assert.equal((await log()).some((message) => message.method === "session/cancel"), false, "nothing was cut");
+  });
+});
+
+test("the idle timer the reply that was taken over arms never closes agy while the message that joined it still works; it does once that ends", async () => {
+  await withAgyRunner(async (run, _log, runner) => {
+    let streamed!: () => void;
+    const working = new Promise<void>((resolve) => { streamed = resolve; });
+    const first = run("SLOW", { onOutput: () => streamed() });
+    await working;
+    const second = run("LATER please", { steerIntoRunningTurn: () => undefined });
+    assert.equal((await first).turnContinues, true);
+    // The first reply's run armed the 150 ms idle timer; the message still works.
+    await pause(400);
+    assert.equal(cliParts(runner).warmAgents.entries.size, 1, "not closed under the running message");
+    assert.equal((await second).content, "Late");
+    for (let tries = 0; tries < 50 && cliParts(runner).warmAgents.entries.size > 0; tries += 1) await pause(20);
+    assert.equal(cliParts(runner).warmAgents.entries.size, 0, "closed by the timer its end armed");
+  }, 150);
+});
+
+test("a reply that finds the app's tools missing retires agy only after the message taken into its turn has ended", async () => {
+  await withAgyRunner(async (_run, _log, runner, runAcp) => {
+    const status = { ok: false };
+    const appMcp = {
+      url: "http://127.0.0.1:9/mcp", token: "t", toolNames: ["app_chat_get_context"], clientGenerationId: "g",
+      clientStatus: () => status.ok ? { initialized: true, listedTools: true, requiredToolsPresent: true, errored: false, missingToolNames: [] } : undefined
+    };
+    let streamed!: () => void;
+    const working = new Promise<void>((resolve) => { streamed = resolve; });
+    const first = runAcp("SLOW", { appMcp, onOutput: () => streamed() });
+    await working;
+    const second = runAcp("LATER please", { appMcp, steerIntoRunningTurn: () => undefined });
+    const before = await first;
+    assert.deepEqual([before.turnContinues, before.appMcpClientFailed], [true, true]);
+    status.ok = true;
+    assert.equal(cliParts(runner).warmAgents.entries.size, 1, "still the process of the message that joined");
+    const after = await second;
+    assert.deepEqual([after.ok, after.content], [true, "Late"]);
+    for (let tries = 0; tries < 50 && cliParts(runner).warmAgents.entries.size > 0; tries += 1) await pause(20);
+    assert.equal(cliParts(runner).warmAgents.entries.size, 0, "retired once that message ended");
+  });
+});
+
+test("a second message while the first is still on its way into agy's turn waits for that turn instead of cutting it", async () => {
   await withFakeAgy(async (start) => {
-    const { entry, log } = start({ ...access("default"), sessionId: "known-session" }, participant, { FAKE_SLOW_START: "1" });
-    const first = run(entry, "SLOW");
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const steered = await entry.steerAcp!("after slow start", undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.ok(steered && steered !== "after-turn");
-    const [r1, r2] = await Promise.all([first, steered.reply]);
-    assert.equal(r1.turnContinues, true);
-    assert.equal(r2.content, "Combined: after slow start");
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const first = (await working(entry, "HOLDJOIN700")).reply;
+    const joining = steer(entry, "First correction");
+    await pause(50);
+    assert.equal(await steer(entry, "Second correction"), "after-turn", "nothing is cut for it");
+    assert.equal((await first).turnContinues, true);
+    assert.equal((await joinedReply(joining)).content, "Joined");
     assert.equal((await log()).some((message) => message.method === "session/cancel"), false);
   });
 });
 
-test("GrokAcpProcess does not opt into mid-turn steering", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "grok-acp-no-steer-"));
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: ["pipe", "pipe", "pipe"] });
-  try {
-    const entry = new GrokAcpProcess({
-      cli: { cliRuns: { runTimeoutMs: 60_000 } as never, warmAgentClose: {} as never },
-      debugLogs: undefined,
-      child,
-      key: "k",
-      scopeKey: "s",
-      participant: { id: "grok-1", label: "Grok", kind: "grok-cli", enabled: true } as ParticipantConfig,
-      repoPath: "/w",
-      kind: "chat",
-      options: {}
-    }).start();
-    assert.equal(entry.steer, undefined, "Grok must not expose Codex steer");
-    assert.equal(entry.steerAcp, undefined, "Grok must not expose ACP mid-turn steer");
-  } finally {
-    child.kill();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("User Send now promotes a queued Antigravity ACP message and steers into the running turn without cancelling it", async () => {
-  let steerFirst!: () => void;
-  const aborted: string[] = [];
-  const chat = selfCompactingChat({
-    participant: { id: "worker", handle: "worker", kind: "gemini-cli" },
-    turn: async ({ prompt, call, signal, options }) => {
-      if (call === 1) {
-        const steered = await new Promise<boolean>((resolve) => {
-          steerFirst = () => resolve(true);
-          signal?.addEventListener("abort", () => { aborted.push(prompt); resolve(false); }, { once: true });
-        });
-        return steered ? { content: "First part.", turnContinues: true } : "Aborted first.";
-      }
-      const steer = options.steerIntoRunningTurn as ((outcome: "steered" | "not-steered" | "after-turn") => void) | undefined;
-      assert.ok(steer, "User Send now passes steerIntoRunningTurn to the promoted Antigravity ACP turn");
-      steer("steered");
-      steerFirst();
-      return "Both done together.";
-    }
-  });
-  const firstSend = chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run-1", content: "@worker long work" });
-  await waitFor(() => chat.prompts.length === 1, 5_000);
-  const parts = chatParts(chat.service);
-  const runningRunId = parts.turnQueue.runningTurnRunIds(chat.conversation.id, "worker")[0]!;
-  const secondSend = chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run-2", content: "@worker add second thing" });
-  await waitFor(() => parts.turnQueue.memberActivity(chat.conversation.id, "worker").waiting === 1, 5_000);
-
-  await chat.service.sendNow(runningRunId);
-  await Promise.all([firstSend, secondSend]);
-  await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
-
-  assert.deepEqual(aborted, [], "running Antigravity ACP turn was steered, never aborted");
-  const firstReply = chat.storage.current.messages.find((message: any) => message.content === "First part.");
-  assert.equal(firstReply?.status, "done");
-  assert.equal(firstReply?.metadata?.turnContinues, true);
-  assert.notEqual(firstReply?.metadata?.terminalReason, "user-stopped");
-  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Both done together."), true);
-  assert.equal(chat.debugEvents.some(({ event, payload }) => event === "chat.send-now.requested" && payload.outcome === "steered"), true);
-});
-
-test("User Send now falls back to cutting the running Antigravity ACP turn when steering returns after-turn or not-steered", async () => {
-  const aborted: string[] = [];
-  const chat = selfCompactingChat({
-    participant: { id: "worker", handle: "worker", kind: "gemini-cli" },
-    turn: async ({ prompt, call, signal, options }) => {
-      if (call === 1) {
-        await new Promise<void>((resolve) => {
-          signal?.addEventListener("abort", () => { aborted.push(prompt); resolve(); }, { once: true });
-        });
-        return "Cut partial.";
-      }
-      const steer = options.steerIntoRunningTurn as ((outcome: "steered" | "not-steered" | "after-turn") => void) | undefined;
-      assert.ok(steer);
-      steer("after-turn");
-      return "Ran right after cut.";
-    }
-  });
-  const firstSend = chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run-1", content: "@worker blocked on card" });
-  await waitFor(() => chat.prompts.length === 1, 5_000);
-  const parts = chatParts(chat.service);
-  const runningRunId = parts.turnQueue.runningTurnRunIds(chat.conversation.id, "worker")[0]!;
-  const secondSend = chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "user-run-2", content: "@worker override" });
-  await waitFor(() => parts.turnQueue.memberActivity(chat.conversation.id, "worker").waiting === 1, 5_000);
-
-  await chat.service.sendNow(runningRunId);
-  await Promise.all([firstSend, secondSend]);
-  await waitFor(() => chat.storage.current.metadata.running === false, 5_000);
-
-  assert.equal(aborted.length, 1, "when steer returns after-turn on User Send now, Turn 1 is cut so the message runs immediately");
-  const cut = chat.storage.current.messages.find((message: any) => message.content === "Cut partial.");
-  assert.equal(cut?.metadata?.turnContinues, true, "cut by Send now, never user-stopped");
-  assert.notEqual(cut?.metadata?.terminalReason, "user-stopped");
-  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Ran right after cut."), true);
-});
-
-test("AcpRuns warm steering invokes steerIntoRunningTurn immediately on handover and keeps one warm agy process alive", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "agy-acp-runs-steer-"));
-  const logFile = path.join(dir, "agy.jsonl");
-  const bin = path.join(dir, "agy");
-  await writeFile(bin, `#!${process.execPath}\nprocess.argv.splice(2, 0, ${JSON.stringify(logFile)});\n${FAKE_AGY}`, { encoding: "utf8", mode: 0o755 });
-  const runner = new CliAgentRunner();
-  cliParts(runner).cliRuns.providerExecutableForRun = async () => bin;
-  const warm = { conversationId: "chat-agy-steer", participantId: participant.id, contextKey: "ctx-1", idleTimeoutMs: 60_000 };
-  try {
-    let firstStarted!: () => void;
-    const running = new Promise<void>((resolve) => { firstStarted = resolve; });
-    const first = runner.run(participant, "SLOWTOOL", dir, undefined, "chat", undefined, {
-      ...access("default"),
-      sessionId: "known-session",
-      warm,
-      onOutput: (event) => { if (event.kind === "tool") firstStarted(); }
-    });
-    await running;
-
-    const outcomes: string[] = [];
-    let promptSent = 0;
-    const second = runner.run(participant, "finish both", dir, undefined, "chat", undefined, {
-      ...access("default"),
-      sessionId: "known-session",
-      warm,
-      onPromptSent: () => { promptSent += 1; },
-      steerIntoRunningTurn: (outcome) => outcomes.push(outcome)
-    });
-    const [r1, r2] = await Promise.all([first, second]);
-    assert.deepEqual(outcomes, ["steered"]);
-    assert.equal(promptSent, 1);
-    assert.equal(r1.ok, true);
-    assert.equal(r1.turnContinues, true);
-    assert.equal(r2.ok, true);
-    assert.equal(r2.content, "Combined: finish both");
-
-    const sent = (await readFile(logFile, "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
-    assert.equal(sent.filter((message) => message.method === "initialize").length, 1, "one warm agy acp process served both turns");
-    assert.equal(sent.some((message) => message.method === "session/cancel"), false, "no session/cancel sent");
-  } finally {
-    await runner.shutdownWarmAgents();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("steer handover timeout cancels the orphan prompt, ignores late end_turn answers, and closes the abandoned process before resolving undefined", async () => {
+test("a message agy holds and refuses later runs right after the turn it was to join, nothing cut", { timeout: 20_000 }, async () => {
   await withFakeAgy(async (start) => {
-    const { entry, proc, log } = start({ ...access("default"), sessionId: "known-session" });
-    proc.steerHandoverTimeoutMs = 60;
-    proc.steerCancelGraceMs = 200;
-    let firstStreamed!: () => void;
-    const running = new Promise<void>((resolve) => { firstStreamed = resolve; });
-    const first = entry.run("SLOW", undefined, () => firstStreamed(), undefined, undefined, undefined, undefined, undefined, undefined);
-    void first.catch(() => undefined);
-    await running;
-
-    const steerOutput: string[] = [];
-    const steered = await entry.steerAcp!("STEER_LATE_ANSWER", undefined, (event) => steerOutput.push(event.text), undefined, undefined, undefined, undefined);
-    assert.equal(steered, undefined, "timed-out steer resolves undefined");
-    assert.equal(entry.unusable, true, "process is marked unusable");
-    assert.deepEqual(steerOutput, [], "late orphan response never activates or streams into the steered turn");
-    assert.equal(entry.process.killed || entry.process.exitCode !== null, true, "abandoned process is terminated when orphan prompt did not cancel");
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const first = (await working(entry, "HOLDJOIN6000 LATEREFUSE")).reply;
+    // agy holds it, then refuses it while its turn waits on an answer: the
+    // card is answered first (RunCancel), and the message runs after the turn.
+    assert.equal(await steer(entry, "Late correction"), "after-turn");
+    assert.equal((await first).turnContinues, undefined, "the turn was not taken over");
     const sent = await log();
-    assert.equal(sent.filter((message) => message.method === "session/cancel").length, 1, "session/cancel was sent for the orphan prompt");
-    await assert.rejects(first, /exited|cancelled/);
+    assert.equal(sent.filter((message) => message.method === "session/prompt" && message.params.prompt[0].text === "Late correction").length, 1);
+    assert.equal(sent.some((message) => message.method === "session/cancel"), false);
   });
 });
 
-test("steer handover timeout and abnormal Turn 1 timeout both send session/cancel for the orphan prompt before resolving undefined", async () => {
+test("Stop of agy's turn while a message waits to join it ends that message with it, as a stopped turn's queue does", async () => {
   await withFakeAgy(async (start) => {
-    // 1. Handover timeout where CLI honors session/cancel on the orphan prompt.
-    const a = start({ ...access("default"), sessionId: "known-session" });
-    a.proc.steerHandoverTimeoutMs = 60;
-    a.proc.steerCancelGraceMs = 2_000;
-    let aStreamed!: () => void;
-    const aRunning = new Promise<void>((resolve) => { aStreamed = resolve; });
-    const aFirst = a.entry.run("SLOW", undefined, () => aStreamed(), undefined, undefined, undefined, undefined, undefined, undefined);
-    await aRunning;
-    const startedAt = Date.now();
-    const aSteered = await a.entry.steerAcp!("STEER_HANG_CANCEL", undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.equal(aSteered, undefined);
-    assert.equal(a.entry.unusable, true);
-    assert.ok(Date.now() - startedAt < 1_000, "resolves promptly once session/cancel settles the orphan prompt");
-    assert.equal((await a.log()).filter((message) => message.method === "session/cancel").length, 1);
-    await aFirst.catch(() => undefined);
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const controller = new AbortController();
+    const first = (await working(entry, "HOLDJOIN5000", controller.signal)).reply;
+    const joining = steer(entry, "Correction");
+    await pause(50);
+    controller.abort();
+    await assert.rejects(first, /agy turn was cancelled/);
+    await assert.rejects(joinedReply(joining), /agy turn was cancelled/);
+    // The session goes on with the next message.
+    assert.equal((await run(entry, "again")).content, "Hello");
+  });
+});
 
-    // 2. Turn 1 times out abnormally while steer handover is still pending.
-    const b = start({ ...access("default"), sessionId: "known-session" });
-    b.proc.steerHandoverTimeoutMs = 5_000;
-    b.proc.steerCancelGraceMs = 2_000;
-    let bStreamed!: () => void;
-    const bRunning = new Promise<void>((resolve) => { bStreamed = resolve; });
-    const bFirst = b.entry.run("SLOW", undefined, () => bStreamed(), undefined, 120, undefined, undefined, undefined, undefined);
-    void bFirst.catch(() => undefined);
-    await bRunning;
-    const bSteered = await b.entry.steerAcp!("STEER_HANG_CANCEL", undefined, undefined, undefined, undefined, undefined, undefined);
-    assert.equal(bSteered, undefined);
-    assert.equal(b.entry.unusable, true);
-    await assert.rejects(bFirst, /timed out/);
-    assert.ok((await b.log()).some((message) => message.method === "session/cancel"), "session/cancel sent on abnormal Turn 1 abort");
+test("a turn that ends here before agy answered it (its time ran out) never hands what is left of it to the message waiting to join", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    let working!: () => void;
+    const holding = new Promise<void>((resolve) => { working = resolve; });
+    // Its time (1.5 s) runs from its prompt: the message is sent as agy works on it.
+    const first = entry.run("HOLDJOIN5000", undefined, () => working(), undefined, 1_500, undefined, undefined, undefined, undefined);
+    await holding;
+    const joining = steer(entry, "Correction");
+    await assert.rejects(first, /timed out/);
+    await assert.rejects(joinedReply(joining), /ended before the message could join it/);
+  });
+});
+
+test("Stop of a message agy holds behind its turn ends it at once; agy's work on it is cancelled once the turn ends, and that turn was not taken over", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const first = (await working(entry, "HOLDJOIN700")).reply;
+    const controller = new AbortController();
+    const joining = steer(entry, "Correction", controller.signal);
+    await pause(50);
+    const stoppedAt = Date.now();
+    controller.abort();
+    await assert.rejects(joinedReply(joining), /agy turn was cancelled/);
+    assert.ok(Date.now() - stoppedAt < 500, "ended at once, not when the held turn ended");
+    assert.equal((await first).turnContinues, undefined, "nothing took the turn over");
+    await pause(100);
+    assert.equal((await log()).filter((message) => message.method === "session/cancel").length, 1, "its prompt was cancelled as agy went on with it");
+  });
+});
+
+test("Stop of the turn a request delivered now was joining is a stop for that request: agy's process stays for the next message", async () => {
+  await withAgyRunner(async (_run, log, runner, runAcp) => {
+    const controller = new AbortController();
+    let began!: () => void;
+    const begun = new Promise<void>((resolve) => { began = resolve; });
+    const first = runAcp("HOLDJOIN5000", { onOutput: () => began() }, controller.signal);
+    await begun;
+    const outcomes: string[] = [];
+    const request = runAcp("Correction", { steerIntoRunningTurn: (outcome) => outcomes.push(outcome) });
+    await pause(100);
+    controller.abort();
+    assert.equal((await first).ok, false);
+    const stopped = await request;
+    assert.deepEqual([stopped.ok, outcomes], [false, ["steered"]]);
+    assert.equal(cliParts(runner).warmAgents.entries.size, 1, "a stop, not a broken process: it stays");
+    assert.equal((await runAcp("again")).content, "Hello");
+    assert.equal((await log()).filter((message) => message.method === "initialize").length, 1, "the same process answered");
   });
 });

@@ -599,7 +599,8 @@ export class ParticipantTurn {
         nativeGoal,
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
         // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
-        onPromptSent: () => { this.chat.activeRuns.promptSent(runId); if (participant.kind === "codex-cli") { options.writeGate?.markWritten(); if (grantAtReplyStart) grantThisRun(); } },
+        // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate).
+        onPromptSent: () => { this.chat.activeRuns.promptSent(runId); if (participant.kind !== "claude-code") { options.writeGate?.markWritten(); if (grantAtReplyStart) grantThisRun(); } },
         onOutput: progressSink.emit,
         onSessionId: persistSessionId,
         onCodexServerRequest: (request) => this.chat.codexApprovals.requestCodexApprovalFromCli(
@@ -791,12 +792,10 @@ export class ParticipantTurn {
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
       const writtenBeforeEnd = pendingMessage.content;
       pendingMessage.content = result.content;
-      if (sentNow || (result.ok && result.cutBySendNow)) {
+      if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
         // on the chat as saved now (the card was saved on another copy).
         await this.retireApprovalsCutBySendNow(conversation, participant, runId);
-      }
-      if (sentNow) {
         // Cut for the message waiting behind it: what it had written stays,
         // never the CLI's cancellation notice.
         if (!(result.ok && result.content.trim())) {

@@ -65,6 +65,53 @@ Stated repeatedly by the User; recorded 2026-08-20 after app-managed
 per-participant worktrees were proposed again. `docs/cloud-runs-workspace-parity.md`
 carries the operational detail.
 
+### A plain send waits for the turn; Send now joins it, for every member
+
+A message sent to a busy member is either a plain send or a send now, and both
+work the same for every provider (the User, 2026-12-02: «есть обычный сент, а
+есть зафорсить сент. Работать должно у всех одинаково»):
+
+- **Plain send** waits for the end of the member's turn and runs as its next
+  turn (Codex, Antigravity, Grok). This follows the User's rule, not each CLI's
+  own Enter: the Codex app queues by default too, while the Codex terminal's
+  Enter steers the running turn.
+- **Claude Code's plain send is the conscious exception** (the User,
+  2026-12-02: «давай оставим и запишем что это осознанное решение»): it goes
+  into the member's live CLI at once and joins the running work after the
+  current step (at its next tool result), as Claude Code's own Enter does. Not
+  to be changed.
+- **Send now** (the User's "Send now" on a waiting message or in the composer,
+  and the main session's `deliver: "now"`) takes the message into the member's
+  running turn, read after the current step; nothing the member is doing is
+  cut. Claude Code: into its live CLI, which hands it to the running step at
+  its next tool result (not Claude Code's `interrupt` with `send_now`, which may
+  end the step). Codex: `turn/steer`, the Codex app's Steer. Antigravity over
+  ACP: a second `session/prompt`, as its own Send Now. Grok: `_x.ai/interject`,
+  as Send now in its agents window ("delivered at the next tool call"). A card
+  the turn waits on is answered "No" first only for a request of the main
+  session; her own Send now leaves her cards to her.
+- **A turn is cut for a message sent now only when its CLI cannot take it
+  there** (the User, 2026-12-02: «это значит что у нас send now просто не
+  сработает? если так то берем его»): the CLI refuses it, or the turn runs on
+  a process with other settings, and always for Antigravity on a Gemini API
+  key, which runs a process per turn (`agy --print`). The running turn then
+  stops as Stop stops it (what it wrote stays, never "stopped by user") and
+  the message runs at once in the same session, so Send now always takes
+  effect instead of waiting for the end of the turn.
+- **A member on a cloud machine behaves the same.** Send now is one command
+  through the User's server (`turn.sendNow`; a device never sends a Stop for
+  it); the member's own device takes the message into its running turn
+  exactly as above. The server's feed carries it in the form every device's
+  program reads (a `turn.stop` entry whose turn says `sendNowRequestedAt`,
+  never a stop), so a machine not upgraded yet hears it too.
+
+Implemented in `RunCancel.sendNow` / `RunCancel.deliverNow`
+(`src/main/services/chat/runs/runCancel.ts`), `TurnQueue.joinRunningTurn`,
+`memberDeliveryWay` (`members/roleRuntime.ts`), Grok's
+`GrokAcpProcess.sendIntoTurn`, and the server's `turn.sendNow`
+(`src/hub/hubOps/turns.ts`). Detail in `docs/main-session.md` (deliver now and
+the waiting message's Send now).
+
 ### The terminal panel is a shell on this computer, in every chat
 
 The terminal panel under the chat (Ctrl+`, as in the Codex desktop app) is a
