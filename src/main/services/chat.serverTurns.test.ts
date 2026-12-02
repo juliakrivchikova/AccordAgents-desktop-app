@@ -81,6 +81,8 @@ async function setup(t: test.TestContext) {
     const turn: Turn = { participantId: (participant as ChatParticipant).id, triggerId: (trigger as ChatMessage).id, runId: runId as string, signal: signal as AbortSignal,
       options: options as Record<string, unknown> };
     turns.push(turn);
+    // Its prompt is in the member's CLI now (ParticipantTurn's onPromptSent).
+    (options as { writeGate?: { markWritten(): void } }).writeGate?.markWritten();
     if (holdTurns) {
       await new Promise<void>((resolve) => {
         release = resolve;
