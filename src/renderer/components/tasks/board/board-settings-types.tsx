@@ -146,7 +146,7 @@ export const BoardTypesTab = (props: {
         if (count === 0) return null;
         return (
           <p key={from} className="task-muted" data-testid="tasks-settings-type-move">
-            {count === undefined ? `Tasks of ${name(from)}` : `${tasks(count)} of ${name(from)}`} move to {name(to)} on Save.
+            {count === undefined ? `Tasks of ${name(from)} move` : `${tasks(count)} of ${name(from)} ${count === 1 ? "moves" : "move"}`} to {name(to)} on Save.
           </p>
         );
       })}

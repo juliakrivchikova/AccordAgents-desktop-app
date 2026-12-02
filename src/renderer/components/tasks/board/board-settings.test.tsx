@@ -202,6 +202,9 @@ test("a type removed and its name kept: renamed onto by a kept type it still goe
     await again.removeAt(0);
     assert.match(again.dialog.querySelector("[data-testid=tasks-settings-type-remove]")?.textContent ?? "", /“Feature” is the type of 1 task\. Move it to/,
       "Bug's tasks are not counted as Feature's");
+    await choose(again.dialog.querySelector<HTMLElement>("[data-testid=tasks-settings-type-target]")!, "Analysis");
+    await act(async () => { again.dialog.querySelector<HTMLButtonElement>("[data-testid=tasks-settings-type-remove-confirm]")!.click(); });
+    assert.equal(again.dialog.querySelector("[data-testid=tasks-settings-type-move]")?.textContent, "1 task of Feature moves to Analysis on Save.");
   } finally {
     await again.view.done();
   }
