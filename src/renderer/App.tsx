@@ -506,6 +506,7 @@ function App(): JSX.Element {
                 busy={state.busy}
                 onOpenChat={navigation.openChat}
                 onRepoInfoChange={state.setRepoInfo}
+                onBranchSwitch={conversationActions.keepNewChatBranch}
                 onStopStart={() => void conversationActions.cancelReview()}
                 renderParticipantAvatar={renderNewChatMemberMark}
                 participantRoleLabel={(participant) => chatRoleLabel(state.settings.chatRoleConfigs, participant)}
@@ -514,10 +515,7 @@ function App(): JSX.Element {
                 onSelectedFileMentionsChange={state.setNewChatRepoFileMentions}
                 onSelectedPluginMentionsChange={state.setNewChatPluginMentions}
                 onSelectedSkillMentionsChange={state.setNewChatSkillMentions}
-                onRepoPathChange={(value) => {
-                  state.setRepoPath(value);
-                  state.setRepoInfo(undefined);
-                }}
+                onRepoPathChange={conversationActions.chooseNewChatFolder}
                 onRepoBlur={(path) => void conversationActions.inspectRepo(path)}
                 onSelectRepo={() => void conversationActions.selectRepo()}
                 onSelectedParticipantIdsChange={conversationActions.updateSelectedChatParticipantConfigIds}

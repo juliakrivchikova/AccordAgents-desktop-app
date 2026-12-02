@@ -11,6 +11,9 @@ import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
  * A key is `<part>|<composer>`: the composer is `chat:<id>` (a chat's own
  * composer), `member:<id>:<participantId>` (a member's session),
  * `thread:<id>:<rootMessageId>` (a thread) or `new` (the New chat screen).
+ * The New chat screen also keeps what was chosen on it (new-chat-draft.ts):
+ * the main session's provider, its settings and the provider they were made
+ * for, and the folder.
  */
 
 const DB_NAME = "accordagents-composer-drafts";
@@ -27,7 +30,7 @@ let writing: Promise<void> = Promise.resolve();
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let database: Promise<IDBDatabase | undefined> | undefined;
 
-export type DraftPart = "text" | "skills" | "plugins" | "files" | "images";
+export type DraftPart = "text" | "skills" | "plugins" | "files" | "images" | "provider" | "overrides" | "overrideFor" | "folder";
 
 export function chatDraftKey(conversationId: string): string {
   return `chat:${conversationId}`;

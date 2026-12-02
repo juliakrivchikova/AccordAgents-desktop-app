@@ -61,6 +61,7 @@ import {
 } from "./optimistic-messages";
 import { requestComposerFocus, takeComposerFocusRequest } from "./composer-focus-request";
 import { laterLoadingNotice } from "./later-loading-notice";
+import { clearNewChatChoices, newChatMachineGoneRefusal } from "./new-chat-draft";
 import { toast } from "sonner";
 import { cleanIpcError } from "../lib/ipc-error";
 import { serializeComposerDraft } from "../components/chat/chat-composer-draft-utils";
@@ -253,6 +254,8 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
         ? await Promise.resolve(window.consensus.listMachines?.()).then((list) => list, () => undefined)
         : undefined;
       creation.signal.throwIfAborted();
+      const machineGone = newChatMachineGoneRefusal(mainSessionRuntimeOverride, machines);
+      if (machineGone) { state.setError(machineGone); return false; }
       const newChatStart = sessionsView
         ? newChatDesktopStartFor(
             state.settings.newChatDefaults,
@@ -353,9 +356,8 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       state.setNewChatRepoFileMentions([]);
       state.setNewChatSkillMentions([]);
       state.setNewChatPluginMentions([]);
-      state.setSelectedChatParticipantRuntimeOverrides({});
-      // The chip's provider was for that chat only.
-      state.setNewChatMainSessionProvider?.(undefined);
+      // What was chosen on New chat was for that chat only.
+      clearNewChatChoices(state);
       await conversationActions.refreshConversations().catch(() => undefined);
       return true;
     } catch (caught) {

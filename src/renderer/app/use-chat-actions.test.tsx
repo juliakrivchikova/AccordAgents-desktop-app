@@ -365,6 +365,12 @@ test("a new chat starts as Settings → General → New chats says, and what was
   // Its machine is no longer set up: this computer.
   (globalThis as any).window.consensus.listMachines = async () => ({ machines: [], status: [] });
   assert.equal((await startWith({}))?.homeMachineId, undefined);
+  // A machine chosen on New chat that is gone since (the choice outlives a
+  // visit to Settings and a restart): no chat is made anywhere.
+  const madeBefore = requests.length;
+  await startWith({ "__new-chat-main-session__": { homeMachineId: "m-1" } });
+  await startWith({ "__new-chat-main-session__": { cloudRun: { instanceId: "i-1" } } });
+  assert.equal(requests.length, madeBefore);
 
   // A machine on her AWS instance: Cloud run on that instance, as New chat's
   // Runs on sets it (its first turn makes it ready and copies the project).

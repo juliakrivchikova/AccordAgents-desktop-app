@@ -163,6 +163,11 @@ test("a send failure after persistence keeps the delivered message and does not 
 
 test("successful creation sends once, clears the draft, and a duplicate Start cannot join it", async () => {
   const h = await harness();
+  await act(async () => {
+    h.state().setNewChatFolder({ repoPath: "/project" });
+    h.state().setSelectedChatParticipantRuntimeOverrides({ "__new-chat-main-session__": { reasoningEffort: "low" } });
+    h.state().setNewChatMainSessionOverrideFor("codex-cli\u0000");
+  });
   let pending!: Promise<boolean>;
   await act(async () => { pending = h.actions().startChat(); });
   await act(async () => { assert.equal(await h.actions().startChat(), false); });
@@ -171,6 +176,9 @@ test("successful creation sends once, clears the draft, and a duplicate Start ca
   assert.deepEqual(h.calls, ["create", `send:${h.runId()}`]);
   assert.equal(h.state().conversation?.id, "created");
   assert.equal(h.state().question, "");
+  assert.equal(h.state().newChatFolder, undefined, "what was chosen on New chat was for that chat");
+  assert.deepEqual(h.state().selectedChatParticipantRuntimeOverrides, {});
+  assert.equal(h.state().newChatMainSessionOverrideFor, undefined);
   assert.equal(h.state().busy, false);
   assert.equal(h.state().chatCreationRef.current, undefined);
   await act(async () => { h.renderer.unmount(); });
