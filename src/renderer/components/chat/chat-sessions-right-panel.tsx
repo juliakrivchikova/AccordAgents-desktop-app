@@ -125,7 +125,8 @@ export function ChatSessionsRightPanel(props: {
     row.task ? sessionsTaskDurationMs(row.task.item, sessions.messagesById) : undefined;
   const chatTasks = useChatPanelTasks({
     conversation, enabled: panel?.kind === "members" || panel?.kind === "task", participants: props.participants,
-    statusById: props.participantStatusById, waitingSince: sessions.waitingSince, currentStep
+    statusById: props.participantStatusById, waitingSince: sessions.waitingSince, currentStep,
+    liveRunIds: sessions.liveRunIds, activity: sessions.activity
   });
   if (panel?.kind === "task") {
     return (

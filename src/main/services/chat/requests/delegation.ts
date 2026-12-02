@@ -254,22 +254,28 @@ export class Delegation {
     }
     const taskId = input.taskId ?? randomUUID();
     const title = input.title ?? firstLine(input.task);
-    // The task is on the board before its member is asked: the member is
-    // told its id only when there is one.
-    const task = await this.chat.tasks.delegated({
-      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title, brief: input.task,
+    const rework = Boolean(input.taskId);
+    const give = () => this.chat.tasks.delegated({
+      conversationId: conversation.id, mainId: caller.id, taskId, rework, title, brief: input.task,
       ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
       assignee: { participantId: target.id, handle: target.handle }, requestId: `delegate-${randomUUID()}`
     });
-    const made = typeof task.taskId === "string";
+    // The task is the member's on the board before it is asked, so it finds
+    // it so; it is told the task's id only when the board has it. A task
+    // given again is read first, to go back as it was if nobody is asked.
+    const before = rework && !self ? await this.chat.tasks.before(conversation.id, caller.id, taskId) : undefined;
+    const task = await give();
+    const made = typeof task.taskId === "string" || (rework && before !== "missing");
     let request: Record<string, unknown> = {};
     if (!self) {
       request = await this.chat.participantRequests.requestParticipantsFromTool(actor, {
         requests: [{ target: target.handle, prompt: input.task, ...(input.reason ? { reason: input.reason } : {}) }]
       }, { title, ...(made ? { taskId } : {}) });
       if (request.ok === false) {
-        // Nobody was asked: a task made for it goes again.
-        if (made && !input.taskId) await this.chat.tasks.withdrawn(taskId);
+        // Nobody was asked: a task made for it goes again; one given again
+        // goes back to whom and where it was.
+        if (!rework && typeof task.taskId === "string") await this.chat.tasks.withdrawn(taskId);
+        if (rework && typeof task.taskId === "string" && before && typeof before === "object") await this.chat.tasks.restored(conversation.id, caller.id, before, target.handle);
         return request;
       }
     }

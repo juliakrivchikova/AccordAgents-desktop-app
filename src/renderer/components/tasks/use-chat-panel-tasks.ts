@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 
-import { workingTaskOf } from "../../../shared/taskLive";
+import { chatTaskWork } from "../../../shared/taskLive";
 import type { TaskBoard, TaskLive, TaskSummary } from "../../../shared/tasks";
+import type { SessionsMemberActivity } from "../../../shared/mainSessionView";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
 import type { ChatParticipantRosterStatus } from "../chat/chat-roster-status";
 import { useChatTaskLives } from "./use-chat-task-lives";
@@ -24,24 +25,30 @@ export function useChatPanelTasks(input: {
   statusById: ReadonlyMap<string, ChatParticipantRosterStatus>;
   waitingSince: ReadonlyMap<string, string>;
   currentStep: (participantId: string) => string | undefined;
+  /** What the agent rows read as live and as each member's turn in progress. */
+  liveRunIds?: ReadonlySet<string>;
+  activity?: SessionsMemberActivity;
 }): ChatPanelTasks {
   const { conversation } = input;
   const list = useTaskList(input.enabled ? { project: conversation.repoPath ?? "", chat: conversation.id } : undefined);
   const memberIds = useMemo(() => new Set(input.participants.map((member) => member.id)), [input.participants]);
-  const workingTask = useMemo(() => {
-    const found = new Map<string, string | undefined>();
-    return (participantId: string): string | undefined => {
-      if (!found.has(participantId)) found.set(participantId, workingTaskOf(conversation.messages, participantId));
-      return found.get(participantId);
-    };
-  }, [conversation.messages]);
+  // Read only while the panel shows tasks (it goes over the whole chat), and
+  // again only when its messages, cards or runs changed.
+  const { enabled, liveRunIds, activity } = input;
+  const messages = conversation.messages;
+  const approvals = conversation.metadata?.pendingAppToolApprovals;
+  const work = useMemo(
+    () => enabled ? chatTaskWork({ messages, metadata: { pendingAppToolApprovals: approvals } as Conversation["metadata"] },
+      { ...(liveRunIds ? { liveRunIds } : {}), ...(activity ? { activity } : {}) }) : undefined,
+    [enabled, messages, approvals, liveRunIds, activity]
+  );
   const lives = useChatTaskLives(list.value?.tasks, conversation.id, {
     archived: conversation.metadata?.archived === true,
     memberIds,
     statusById: input.statusById,
     waitingSince: input.waitingSince,
     currentStep: input.currentStep,
-    workingTask
+    work
   });
   const value = list.value;
   const closedTotal = value

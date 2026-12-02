@@ -1,7 +1,11 @@
-import { sameTaskLive, taskLiveFor, workingTasks } from "../../shared/taskLive";
+import { activeRunSummaryForConversation } from "../../shared/chatActiveRuns";
+import { chatTaskWork, sameTaskLive, taskLiveFor } from "../../shared/taskLive";
 import type { TaskLive, TaskPlanStep, TaskSummary, TaskSyncEntry } from "../../shared/tasks";
 import type { Conversation, ReviewProgress } from "../../shared/types";
 import type { TaskServerAccess } from "./taskTools";
+
+/** How far back a chat is looked at for a task given in it but not read here yet. */
+const RECENT_REQUESTS = 100;
 
 /** How long changes gather before they go to the server at once. */
 export const TASK_SYNC_DEBOUNCE_MS = 1_000;
@@ -33,13 +37,13 @@ export class TaskSync {
   private readonly open = new Map<string, OpenTask>();
   /** Each member's latest plan, numbered in the order they came, with the
    *  task it worked on when it made it, when the chat named one. */
-  private readonly plans = new Map<string, { steps: TaskPlanStep[]; seq: number; taskId?: string }>();
+  private readonly plans = new Map<string, { steps: TaskPlanStep[]; seq: number; taskIds?: readonly string[] }>();
   private planSeq = 0;
   /** The open tasks were read once: a task seen later is a new one. */
   private loaded = false;
-  /** The task a member works on now (its running request's), when known:
-   *  its plan goes there only, not to its other open tasks. */
-  private readonly working = new Map<string, string>();
+  /** The task each member works on now (the request its turn in progress
+   *  answers), by chat: its plan goes there only (ChatTaskWork). */
+  private readonly working = new Map<string, ReadonlyMap<string, readonly string[]>>();
   private readonly steps = new Map<string, string>();
   private readonly lives = new Map<string, TaskLive>();
   private loading?: Promise<void>;
@@ -83,11 +87,13 @@ export class TaskSync {
       seen.add(task.id);
       const known = this.open.get(task.id);
       const same = known?.assigneeId === task.assignee.participantId ? known : undefined;
+      // Given to another member: the last one's state is not its.
+      if (known && !same) this.lives.delete(task.id);
       this.open.set(task.id, {
         taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}), assigneeId: task.assignee.participantId,
-        // What the server has: a newer one waiting here stays in lives and
-        // goes with the next send.
-        live: task.live ?? same?.live,
+        // What the server has (a newer one waiting here stays in lives and
+        // goes with the next send), unless it was the last assignee's.
+        live: known && !same ? undefined : task.live ?? same?.live,
         plan: same?.plan,
         planFrom: same ? same.planFrom : this.loaded ? this.planSeq : 0
       });
@@ -111,8 +117,8 @@ export class TaskSync {
     let changed = false;
     if (agent.plan) {
       this.planSeq += 1;
-      const working = this.working.get(agent.participantId);
-      this.plans.set(agent.participantId, { steps: agent.plan, seq: this.planSeq, ...(working ? { taskId: working } : {}) });
+      const working = this.workingOf(agent.participantId);
+      this.plans.set(agent.participantId, { steps: agent.plan, seq: this.planSeq, ...(working ? { taskIds: working } : {}) });
       changed = true;
     }
     const step = agent.state === "running" ? agent.activity?.trim() : undefined;
@@ -134,26 +140,45 @@ export class TaskSync {
 
   /** A chat as this computer has it now: its tasks' assignees' live state. */
   noteChat(conversation: Pick<Conversation, "id" | "metadata" | "messages">): void {
+    // Read only for a chat with a task here, or one just given in it (its
+    // member's first plan is its): it goes over the whole chat.
+    if (!this.tracks(conversation)) {
+      this.working.delete(conversation.id);
+      return;
+    }
     const now = (this.options.now?.() ?? new Date()).toISOString();
     let changed = false;
-    // Every member's, not only those with a task read here yet: a plan its
-    // first task's member makes before the board is read again is that task's.
-    const working = workingTasks(conversation.messages);
-    for (const participant of (conversation.metadata.participants ?? []) as Array<{ id?: unknown }>) {
-      if (typeof participant?.id !== "string") continue;
-      const taskId = working.get(participant.id);
-      if (taskId) this.working.set(participant.id, taskId);
-      else this.working.delete(participant.id);
-    }
+    // As the side panel reads it (the runs live in the chat), for every
+    // member: a plan its member makes before its task is read here is that task's.
+    const work = chatTaskWork(conversation, { liveRunIds: new Set(activeRunSummaryForConversation(conversation).runIds) });
+    if (work.working.size) this.working.set(conversation.id, work.working);
+    else this.working.delete(conversation.id);
     for (const task of this.open.values()) {
       if (task.conversationId !== conversation.id) continue;
       const before = this.lives.get(task.taskId) ?? task.live;
-      const live = taskLiveFor(conversation, task.assigneeId, before, this.steps.get(task.assigneeId), now, { taskId: task.taskId, working: working.get(task.assigneeId) });
+      const live = taskLiveFor(conversation, work, { taskId: task.taskId, participantId: task.assigneeId }, before, this.steps.get(task.assigneeId), now);
       if (sameTaskLive(before, live)) continue;
       this.lives.set(task.taskId, live);
       changed = true;
     }
     if (changed) this.schedule();
+  }
+
+  private tracks(conversation: Pick<Conversation, "id" | "messages">): boolean {
+    if ([...this.open.values()].some((task) => task.conversationId === conversation.id)) return true;
+    const { messages } = conversation;
+    for (let index = messages.length - 1; index >= Math.max(0, messages.length - RECENT_REQUESTS); index -= 1) {
+      if (messages[index].metadata?.participantRequest?.items.some((item) => item.taskId && item.status === "running")) return true;
+    }
+    return false;
+  }
+
+  private workingOf(participantId: string): readonly string[] | undefined {
+    for (const working of this.working.values()) {
+      const taskIds = working.get(participantId);
+      if (taskIds) return taskIds;
+    }
+    return undefined;
   }
 
   private drop(taskId: string): void {
@@ -204,8 +229,8 @@ export class TaskSync {
       // ended; one made with no task named goes to the member's open tasks
       // given before it, unless it works on another now.
       const noted = this.plans.get(task.assigneeId);
-      const working = this.working.get(task.assigneeId);
-      const mine = noted && (noted.taskId ? noted.taskId === task.taskId : noted.seq > task.planFrom && (!working || working === task.taskId));
+      const working = this.workingOf(task.assigneeId);
+      const mine = noted && (noted.taskIds ? noted.taskIds.includes(task.taskId) : noted.seq > task.planFrom && (!working || working.includes(task.taskId)));
       const plan = mine ? noted.steps : undefined;
       if (plan && JSON.stringify(plan) !== task.plan) entry.plan = plan;
       const live = this.lives.get(task.taskId);

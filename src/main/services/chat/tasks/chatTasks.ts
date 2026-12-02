@@ -77,6 +77,12 @@ export class ChatTasks {
         assignee: task.assignee, ...(withLabels && task.type ? { type: task.type } : {}), ...(withLabels && task.priority ? { priority: task.priority } : {})
       });
     let result = await send(true);
+    // A new task the server did not confirm may be there all the same: read
+    // before it is taken for one that was not made.
+    if (!result.ok && result.error.code === "server_unavailable" && !task.rework) {
+      const read = await server.tasks<TaskRecord>({ action: "read", ...member, taskId: task.taskId });
+      if (read.ok) result = read;
+    }
     let note: string | undefined;
     // A type or priority the board does not have: the task is made without it.
     if (!result.ok && result.error.code === "invalid_request" && (task.type || task.priority) && /no (type|priority)/.test(result.error.message)) {
@@ -97,6 +103,26 @@ export class ChatTasks {
       task: { column: result.value.labels.column, ...(result.value.labels.type ? { type: result.value.labels.type } : {}), version: result.value.version },
       ...(note ? { taskNote: note } : {})
     };
+  }
+
+  /** A task the main session gives again, as the board has it before: or
+   *  "missing" when the board said it has none, "unknown" when it could not
+   *  be read (no server, or none reached). */
+  async before(conversationId: string, mainId: string, taskId: string): Promise<TaskRecord | "missing" | "unknown"> {
+    const result = await this.server()?.tasks<TaskRecord>({ action: "read", conversationId, participantId: mainId, taskId });
+    if (!result) return "unknown";
+    if (result.ok) return result.value;
+    return result.error.code === "not_found" ? "missing" : "unknown";
+  }
+
+  /** A task given again whose member could not be asked goes back to its
+   *  assignee and column of before. */
+  async restored(conversationId: string, mainId: string, before: TaskRecord, handle: string): Promise<void> {
+    const result = await this.server()?.tasks({
+      action: "update", conversationId, participantId: mainId, requestId: `restore-${randomUUID()}`, taskId: before.id,
+      assignee: before.assignee ?? null, column: before.column, historyNote: `Not given again: @${handle} could not be asked.`
+    });
+    if (result && !result.ok) void this.deps.debugLogs.write("chat.tasks.restore-failed", { taskId: before.id, code: result.error.code });
   }
 
   /** A task made for a delegation that then asked nobody: it goes again

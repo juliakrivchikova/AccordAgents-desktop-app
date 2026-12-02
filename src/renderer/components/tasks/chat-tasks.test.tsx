@@ -6,6 +6,7 @@ import { act, create, type ReactTestInstance } from "react-test-renderer";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { sessionsMemberActivity } from "../../../shared/mainSessionView";
+import { chatTaskWork } from "../../../shared/taskLive";
 import { defaultTaskBoard, type TaskLive, type TaskRecord, type TaskSummary } from "../../../shared/tasks";
 import type { AppSettings, ChatAppToolApproval, ChatParticipant, Conversation } from "../../../shared/types";
 import { ChatMembersPanel } from "../chat/chat-members-panel";
@@ -159,16 +160,28 @@ test("a task waiting for the User shows its assignee's card, answered as in the 
   }
 });
 
-test("a member at work on one of its tasks shows on that task only: its other open task is not running and has no cards", () => {
-  const request = { id: "req", role: "participant", participantId: "p-main", content: "", createdAt: "2026-12-02T10:00:00.000Z", metadata: { participantRequest: {
-    id: "b", items: [{ targetParticipantId: "p-nora", targetHandle: "nora", prompt: "B", taskId: "task-b", status: "running" }] } } };
-  const conversation = { id: "chat-1", kind: "chat", messages: [request], metadata: { participants, pendingAppToolApprovals: [question()] } } as unknown as Conversation;
+test("a member's turn and cards show on the task of the request they answer: its other open task is not running and has no cards of it", () => {
+  const request = (id: string, taskId: string) => ({ id, role: "participant", participantId: "p-main", content: "", createdAt: "2026-12-02T09:00:00.000Z", metadata: {
+    participantRequest: { id: `batch-${id}`, items: [{ targetParticipantId: "p-nora", targetHandle: "nora", prompt: taskId, taskId, status: "running" }] } } });
+  const choiceOnA = { id: "c", role: "participant", participantId: "p-nora", status: "done", content: "Which?", createdAt: "2026-12-02T09:30:00.000Z",
+    metadata: { parentMessageId: "qa", pendingChoice: { status: "pending" } } };
+  const turnOnB = { id: "m", role: "participant", participantId: "p-nora", status: "pending", content: "", createdAt: "2026-12-02T09:31:00.000Z",
+    metadata: { runId: "run-2", parentMessageId: "qb" } };
+  const conversation = { id: "chat-1", kind: "chat", messages: [request("qa", "task-a"), request("qb", "task-b"), choiceOnA, turnOnB], metadata: {
+    participants, activeRunIds: ["run-2"],
+    pendingAppToolApprovals: [question({ resumeContext: { runId: "run-2", triggerMessageId: "qb", participantRequestBatchId: "batch-qb" } })]
+  } } as unknown as Conversation;
+  const work = chatTaskWork(conversation);
+  assert.deepEqual(work.working.get("p-nora"), ["task-b"]);
   const inputs = {
     archived: false, memberIds: new Set(["p-nora"]), statusById: new Map([["p-nora", "running" as const]]), waitingSince: new Map<string, string>(),
-    currentStep: () => "Writing B", workingTask: () => "task-b"
+    currentStep: () => "Writing B", work
   };
   assert.deepEqual(chatTaskLiveState(inputs, "p-nora", "task-b"), { state: "running", step: "Writing B" });
   assert.deepEqual(chatTaskLiveState(inputs, "p-nora", "task-a"), { state: "idle" });
-  assert.equal(taskCards(conversation, "p-nora", "task-b").length, 1);
-  assert.equal(taskCards(conversation, "p-nora", "task-a").length, 0, "its question is B's");
+  const waiting = { ...inputs, waitingSince: new Map([["p-nora", "2026-12-02T10:00:00.000Z"]]) };
+  assert.equal(chatTaskLiveState(waiting, "p-nora", "task-b").state, "waiting", "B's question holds B");
+  assert.equal(chatTaskLiveState(waiting, "p-nora", "task-a").state, "waiting", "A's own choice still waits: her turn on B did not go on from it");
+  assert.deepEqual(taskCards(conversation, "p-nora", "task-b").map((card) => card.kind), ["approval"]);
+  assert.deepEqual(taskCards(conversation, "p-nora", "task-a").map((card) => card.kind), ["message"], "A's own choice stays A's");
 });

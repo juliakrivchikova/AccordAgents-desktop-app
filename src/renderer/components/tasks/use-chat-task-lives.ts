@@ -1,6 +1,6 @@
 import { useMemo, useRef } from "react";
 
-import { worksOnAnother } from "../../../shared/taskLive";
+import { waitingOnTask, worksOnAnother, type ChatTaskWork } from "../../../shared/taskLive";
 import type { TaskLive, TaskLiveState, TaskSummary } from "../../../shared/tasks";
 import type { ChatParticipantRosterStatus } from "../chat/chat-roster-status";
 
@@ -13,8 +13,8 @@ export interface ChatTaskLiveInputs {
   waitingSince: ReadonlyMap<string, string>;
   /** What a running member does now. */
   currentStep: (participantId: string) => string | undefined;
-  /** The task a member works on now, when the chat names one (workingTaskOf). */
-  workingTask?: (participantId: string) => string | undefined;
+  /** Which of its tasks each member's turn and cards belong to. */
+  work?: ChatTaskWork;
 }
 
 const RUNNING: ReadonlySet<ChatParticipantRosterStatus> = new Set(["running", "compacting", "background", "pending"]);
@@ -26,12 +26,14 @@ const RUNNING: ReadonlySet<ChatParticipantRosterStatus> = new Set(["running", "c
 export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: string, taskId?: string): { state: TaskLiveState; since?: string; step?: string } {
   if (inputs.archived) return { state: "archived" };
   if (!inputs.memberIds.has(participantId)) return { state: "removed" };
-  // At work on another of its tasks: not on this one.
-  if (worksOnAnother(inputs.workingTask?.(participantId), taskId)) return { state: "idle" };
+  const { work } = inputs;
   const waiting = inputs.waitingSince.get(participantId);
-  if (waiting !== undefined) return { state: "waiting", ...(waiting ? { since: waiting } : {}) };
+  // A card of another of its tasks does not hold this one up.
+  const onTask = waiting !== undefined && work && taskId ? waitingOnTask(work, participantId, taskId) : waiting;
+  if (onTask !== undefined) return { state: "waiting", ...(onTask ? { since: onTask } : {}) };
   const status = inputs.statusById.get(participantId);
-  if (status && RUNNING.has(status)) {
+  // At work on another of its tasks: not on this one.
+  if (status && RUNNING.has(status) && !(work && taskId && worksOnAnother(work, participantId, taskId))) {
     const step = inputs.currentStep(participantId);
     return { state: "running", ...(step ? { step } : {}) };
   }

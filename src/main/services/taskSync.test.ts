@@ -105,8 +105,10 @@ function recorder(open: () => TaskSummary[]) {
   return { sync, sent, entries };
 }
 
-const runningChat = (extra: unknown[] = []) => chat({ activeRunIds: ["run-1"] },
-  [...extra, { id: "m", role: "participant", participantId: "nora-id", status: "pending", content: "", createdAt: "", metadata: { runId: "run-1" } }]);
+/** Nora's turn in progress; with a request, the turn answers the first one. */
+const runningChat = (extra: Array<{ id: string }> = []) => chat({ activeRunIds: ["run-1"] },
+  [...extra, { id: "m", role: "participant", participantId: "nora-id", status: "pending", content: "", createdAt: "2026-12-02T10:00:00.000Z",
+    metadata: { runId: "run-1", ...(extra[0] ? { parentMessageId: extra[0].id } : {}) } }]);
 
 test("a live state still waiting to go when the open tasks are read again goes all the same", async () => {
   const { sync, entries } = recorder(() => [task({})]);
@@ -185,4 +187,78 @@ test("a plan made at work on a task the board was not read for yet goes to it on
   await sync.refresh();
   await sync.settle();
   assert.deepEqual(entries("task-0002").at(-1)?.plan, [{ text: "B1", status: "in_progress" }]);
+});
+
+test("a member's turn belongs to the request it answers, not to one queued behind it", async () => {
+  const { sync, entries } = recorder(() => [task({}), task({ id: "task-0002", title: "B" })]);
+  await sync.refresh();
+  const request = (id: string, taskId: string, at: string) => ({ id, role: "participant", participantId: "main-id", content: "", createdAt: at, metadata: { participantRequest: {
+    id: `batch-${id}`, items: [{ targetParticipantId: "nora-id", targetHandle: "nora", prompt: taskId, taskId, status: "running" }] } } });
+  const a = request("qa", "task-0001", "2026-12-02T09:00:00.000Z");
+  const b = request("qb", "task-0002", "2026-12-02T09:01:00.000Z");
+  // Nora works on A; B waits behind it (its item reads "running" already).
+  sync.noteChat(runningChat([a, b]));
+  sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "nora-id", participantLabel: "@nora", state: "running",
+    plan: [{ text: "A1", status: "in_progress" }] } });
+  await sync.settle();
+  assert.equal(entries("task-0001").at(-1)?.live?.state, "running");
+  assert.deepEqual(entries("task-0001").at(-1)?.plan, [{ text: "A1", status: "in_progress" }]);
+  assert.equal(entries("task-0002").some((entry) => entry.plan || entry.live?.state === "running"), false, "B is not started");
+  // A's turn ended on a choice for the User; Nora goes on with B.
+  const choice = { id: "c", role: "participant", participantId: "nora-id", status: "done", content: "Which?", createdAt: "2026-12-02T09:30:00.000Z",
+    metadata: { parentMessageId: "qa", pendingChoice: { status: "pending" } } };
+  const onB = chat({ activeRunIds: ["run-2"] }, [a, b, choice, { id: "m2", role: "participant", participantId: "nora-id", status: "pending", content: "",
+    createdAt: "2026-12-02T09:31:00.000Z", metadata: { runId: "run-2", parentMessageId: "qb" } }]);
+  sync.noteChat(onB);
+  await sync.settle();
+  // Her turn on B did not go on from A's card: A still waits for the User.
+  assert.equal(entries("task-0001").at(-1)?.live?.state, "waiting", "A waits for the User's answer");
+  assert.equal(entries("task-0002").at(-1)?.live?.state, "running", "B runs");
+});
+
+test("a turn that goes on from a request (after a compaction) is its task's; one that answers two requests at once is both tasks'", async () => {
+  const { sync, entries } = recorder(() => [task({}), task({ id: "task-0002", title: "B" }), task({ id: "task-0003", title: "C" })]);
+  await sync.refresh();
+  const request = (id: string, taskId: string) => ({ id, role: "participant", participantId: "main-id", content: "", createdAt: "2026-12-02T09:00:00.000Z", metadata: {
+    participantRequest: { id: `batch-${id}`, items: [{ targetParticipantId: "nora-id", targetHandle: "nora", prompt: taskId, taskId, status: "running" }] } } });
+  const turn = (metadata: Record<string, unknown>) => ({ id: "m", role: "participant", participantId: "nora-id", status: "pending", content: "",
+    createdAt: "2026-12-02T10:00:00.000Z", metadata: { runId: "run-1", ...metadata } });
+  const plan = (text: string) => sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "nora-id", participantLabel: "@nora",
+    state: "running", plan: [{ text, status: "in_progress" }] } });
+  // Resumed after its own compaction: its trigger is the app's event, its batch is A's.
+  const event = { id: "e", role: "system", content: "Compacted.", createdAt: "2026-12-02T09:59:00.000Z" };
+  sync.noteChat(chat({ activeRunIds: ["run-1"] }, [request("qa", "task-0001"), event, turn({ parentMessageId: "e", sourceMessageId: "e", participantRequestBatchId: "batch-qa" })]));
+  plan("A after compaction");
+  await sync.settle();
+  assert.equal(entries("task-0001").at(-1)?.live?.state, "running");
+  assert.equal(entries("task-0001").at(-1)?.plan?.[0]?.text, "A after compaction");
+  assert.equal(entries("task-0002").some((entry) => entry.plan), false);
+  // B and C went out together in one turn.
+  sync.noteChat(chat({ activeRunIds: ["run-1"] }, [request("qb", "task-0002"), request("qc", "task-0003"),
+    turn({ parentMessageId: "qb", sourceMessageId: "qb", combinedRequestMessageIds: ["qc"] })]));
+  plan("B and C");
+  await sync.settle();
+  for (const id of ["task-0002", "task-0003"]) {
+    assert.equal(entries(id).at(-1)?.live?.state, "running", id);
+    assert.equal(entries(id).at(-1)?.plan?.[0]?.text, "B and C", id);
+  }
+  assert.equal(entries("task-0001").at(-1)?.live?.state, "idle");
+  assert.equal(entries("task-0001").filter((entry) => entry.plan).at(-1)?.plan?.[0]?.text, "A after compaction", "A keeps its plan");
+  // A card raised in that turn holds both tasks.
+  sync.noteChat(chat({ activeRunIds: ["run-1"], pendingAppToolApprovals: [{ id: "card", status: "pending", requesterParticipantId: "nora-id",
+    toolName: "app_tool_permission", createdAt: "2026-12-02T10:01:00.000Z", resumeContext: { runId: "run-1", triggerMessageId: "qb", participantRequestBatchId: "batch-qb" } }] },
+  [request("qb", "task-0002"), request("qc", "task-0003"), turn({ parentMessageId: "qb", sourceMessageId: "qb", combinedRequestMessageIds: ["qc"] })]));
+  await sync.settle();
+  assert.equal(entries("task-0002").at(-1)?.live?.state, "waiting");
+  assert.equal(entries("task-0003").at(-1)?.live?.state, "waiting");
+  // On A again, she asked another member; her turn goes on with its answer.
+  const own = { id: "ask", role: "participant", participantId: "nora-id", content: "", createdAt: "2026-12-02T10:10:00.000Z", metadata: {
+    parentMessageId: "qa", sourceMessageId: "qa", participantRequest: { id: "batch-ask", requesterParticipantId: "nora-id",
+      items: [{ targetParticipantId: "drew-id", targetHandle: "drew", prompt: "?", status: "answered" }] } } };
+  sync.noteChat(chat({ activeRunIds: ["run-1"] }, [request("qa", "task-0001"), own, { id: "line", role: "system", content: "@drew answered.", createdAt: "2026-12-02T10:11:00.000Z" },
+    turn({ parentMessageId: "line", sourceMessageId: "line", participantRequestBatchId: "batch-ask" })]));
+  plan("A after drew");
+  await sync.settle();
+  assert.equal(entries("task-0001").at(-1)?.live?.state, "running");
+  assert.equal(entries("task-0001").at(-1)?.plan?.[0]?.text, "A after drew");
 });

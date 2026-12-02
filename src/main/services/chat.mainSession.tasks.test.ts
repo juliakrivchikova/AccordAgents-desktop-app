@@ -100,8 +100,9 @@ test("rework is the same task given again; a type the board lacks is dropped, no
   service.tasks.setAccess(() => server.access);
   const rework = await service.delegateTaskFromTool(mainActor(), { title: "Fix review findings", task: "Fix the two findings.", assignee: "other", taskId: "task-0001" });
   assert.equal(rework.ok, true, JSON.stringify(rework));
-  const update = server.asked[0] as Extract<HubTasksRequest, { action: "update" }>;
-  assert.equal(update.action, "update");
+  // Read to be there before its member is told it, changed once it was asked.
+  assert.deepEqual(server.asked.map((request) => request.action), ["read", "update"]);
+  const update = server.asked[1] as Extract<HubTasksRequest, { action: "update" }>;
   assert.equal(update.taskId, "task-0001");
   assert.equal(update.startOpen, true);
   assert.match(update.historyNote ?? "", /Given again to @other: Fix review findings/);
@@ -149,6 +150,34 @@ test("the task is on the board before its member starts; a member is told a task
   assert.equal(tooDeep.ok, false, JSON.stringify(tooDeep));
   const made = server.asked.find((request) => request.action === "create" && request.title === "Too deep") as Extract<HubTasksRequest, { action: "create" }>;
   assert.deepEqual(server.asked.at(-1), { action: "delete", taskId: made.id });
+  // A task given again whose member could not be asked goes back as it was.
+  const deepRework = await service.delegateTaskFromTool(mainActor(undefined, { participantRequestDepth: 99 }), { title: "Again", task: "Again.", assignee: "other", taskId: "task-0009" });
+  assert.equal(deepRework.ok, false);
+  const onIt = server.asked.filter((request) => (request as { taskId?: string }).taskId === "task-0009") as Array<HubTasksRequest & { startOpen?: boolean; historyNote?: string }>;
+  assert.deepEqual(onIt.map((request) => [request.action, request.startOpen === true, /Not given again/.test(request.historyNote ?? "")]),
+    [["read", false, false], ["update", true, false], ["update", false, true]]);
+});
+
+test("a new task the server took but did not confirm is read before it is taken for one not made", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, storage } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const made = new Map<string, unknown>();
+  service.tasks.setAccess(() => ({
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      if (request.action === "create") {
+        made.set(request.id ?? "", { id: request.id, version: 1, labels: { column: "In progress", columnKind: "open" } });
+        return { ok: false, error: { code: "server_unavailable", message: "Your server did not confirm this change (timeout)." } };
+      }
+      if (request.action === "read" && made.has(request.taskId)) return { ok: true, value: made.get(request.taskId) as T };
+      return { ok: false, error: { code: "not_found", message: "No such task." } };
+    }
+  }));
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Slow server", task: "Do it.", assignee: "other" });
+  assert.equal(given.ok, true, JSON.stringify(given));
+  assert.equal(given.taskError, undefined);
+  const item = storage.current.messages.flatMap((message) => message.metadata?.participantRequest?.items ?? []).at(-1)!;
+  assert.equal(item.taskId, given.taskId, "its member is told its task");
 });
 
 test("someone else closing a task wakes the main session once; its own move, or a resume still due, does not", async () => {
