@@ -465,6 +465,16 @@ test("switching Antigravity own modes keeps one warm process and updates live vi
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const steer = (entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onTaken?: () => void) =>
   entry.steer!(prompt, signal, undefined, undefined, undefined, undefined, undefined, onTaken);
+/** A turn that has begun in agy (its first output came): a message sent now
+ *  meets it running. */
+async function working(entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, onRequest?: Parameters<WarmAgentEntry["run"]>[6]): Promise<{ reply: Promise<ParticipantRunResult> }> {
+  let began!: () => void;
+  const begun = new Promise<void>((resolve) => { began = resolve; });
+  const reply = entry.run(prompt, signal, () => began(), undefined, undefined, undefined, onRequest, undefined, undefined);
+  reply.catch(() => undefined);
+  await Promise.race([begun, reply.then(() => undefined, () => undefined)]);
+  return { reply };
+}
 /** The reply of a message the CLI took into its turn. */
 const joinedReply = async (taken: ReturnType<typeof steer>): Promise<ParticipantRunResult> => {
   const outcome = await taken;
@@ -475,8 +485,7 @@ const joinedReply = async (taken: ReturnType<typeof steer>): Promise<Participant
 test("a message sent while agy works joins its running turn, as agy's own send-now: the reply so far goes on, the rest is the message's, nothing is cancelled", async () => {
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
-    const first = run(entry, "SLOW");
-    await pause(150);
+    const first = (await working(entry, "SLOW")).reply;
     let taken = 0;
     const [before, after] = await Promise.all([first, joinedReply(steer(entry, "Take this now", undefined, () => { taken += 1; }))]);
     assert.deepEqual([before.ok, before.content, before.turnContinues], [true, "working", true]);
@@ -496,14 +505,15 @@ test("agy does not take a message while its turn waits on a card or a question: 
     // A card the app shows: not sent at all.
     let answer!: (value: unknown) => void;
     const card = new Promise((resolve) => { answer = resolve; });
-    const writing = run(entry, "WRITE", () => card as never);
-    await pause(150);
+    let shown!: () => void;
+    const cardShown = new Promise<void>((resolve) => { shown = resolve; });
+    const writing = run(entry, "WRITE", () => { shown(); return card as never; });
+    await cardShown;
     assert.equal(await steer(entry, "Take this now"), "after-turn");
     answer({ outcome: { outcome: "selected", optionId: "deny" } });
     assert.equal((await writing).content, "Hello\n\nIt was denied.");
     // A question agy holds that the app does not know of: agy refuses it.
-    const asking = run(entry, "HELD");
-    await pause(150);
+    const asking = (await working(entry, "HELD")).reply;
     assert.equal(await steer(entry, "Take this now"), "after-turn");
     const prompts = (await log()).filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text);
     assert.deepEqual(prompts, ["WRITE", "HELD", "Take this now"]);
@@ -518,8 +528,7 @@ test("agy does not take a message while its turn waits on a card or a question: 
 test("Stop of a message that joined agy's turn stops the work it took over", async () => {
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
-    const first = run(entry, "SLOW");
-    await pause(150);
+    const first = (await working(entry, "SLOW")).reply;
     const controller = new AbortController();
     const joined = joinedReply(steer(entry, "SLOW too", controller.signal));
     assert.equal((await first).turnContinues, true);
@@ -637,8 +646,7 @@ test("a reply that finds the app's tools missing retires agy only after the mess
 test("a second message while the first is still on its way into agy's turn waits for that turn instead of cutting it", async () => {
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
-    const first = run(entry, "HOLDJOIN700");
-    await pause(150);
+    const first = (await working(entry, "HOLDJOIN700")).reply;
     const joining = steer(entry, "First correction");
     await pause(50);
     assert.equal(await steer(entry, "Second correction"), "after-turn", "nothing is cut for it");
@@ -651,8 +659,7 @@ test("a second message while the first is still on its way into agy's turn waits
 test("a message agy refuses after it counted as taken is sent again as the turn it was to join ends", { timeout: 20_000 }, async () => {
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
-    const first = run(entry, "HOLDJOIN6000 LATEREFUSE");
-    await pause(150);
+    const first = (await working(entry, "HOLDJOIN6000 LATEREFUSE")).reply;
     const joined = joinedReply(steer(entry, "Late correction"));
     assert.equal((await first).turnContinues, true);
     assert.equal((await joined).content, "Hello");
@@ -665,8 +672,7 @@ test("Stop of agy's turn while a message waits to join it: the message is sent a
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
     const controller = new AbortController();
-    const first = run(entry, "HOLDJOIN5000", undefined, undefined, controller.signal);
-    await pause(150);
+    const first = (await working(entry, "HOLDJOIN5000", controller.signal)).reply;
     const joining = steer(entry, "Correction");
     await pause(50);
     controller.abort();
@@ -679,8 +685,11 @@ test("Stop of agy's turn while a message waits to join it: the message is sent a
 test("a turn that ends here before agy answered it (its time ran out) never hands what is left of it to the message waiting to join", async () => {
   await withFakeAgy(async (start) => {
     const { entry } = start({ ...access("default"), sessionId: "known-session" });
-    const first = entry.run("HOLDJOIN5000", undefined, undefined, undefined, 400, undefined, undefined, undefined, undefined);
-    await pause(150);
+    let working!: () => void;
+    const holding = new Promise<void>((resolve) => { working = resolve; });
+    // Its time (1.5 s) runs from its prompt: the message is sent as agy works on it.
+    const first = entry.run("HOLDJOIN5000", undefined, () => working(), undefined, 1_500, undefined, undefined, undefined, undefined);
+    await holding;
     const joining = steer(entry, "Correction");
     await assert.rejects(first, /timed out/);
     await assert.rejects(joinedReply(joining), /ended before the message could join it/);
