@@ -177,8 +177,9 @@ export class RequesterResumes {
           if (!requester) await this.endResumes(conversation, group, "not-made");
           return;
         }
+        // Not a task its member's background work still runs on (ChatTasks.backgroundWorkOn).
         const answeredTaskIds = group.flatMap((entry) => entry.batch.items.flatMap((item) =>
-          item.taskId && (item.status === "answered" || item.status === "completed") ? [item.taskId] : []));
+          item.taskId && (item.status === "answered" || item.status === "completed") && !this.chat.tasks.backgroundWorkOn(conversationId, item) ? [item.taskId] : []));
         if (answeredTaskIds.length && !stillInWork) {
           tasksToRead = { ids: answeredTaskIds, requesterId: requester.id };
           return undefined;

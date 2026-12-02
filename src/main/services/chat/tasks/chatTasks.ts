@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
-import { turnTaskIds } from "../../../../shared/taskLive";
+import { backgroundOnTask, chatTaskWork, turnTaskIds } from "../../../../shared/taskLive";
 import {
   taskTypeRefusal, workColumn, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskListValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../../../../shared/tasks";
@@ -52,7 +52,7 @@ export class ChatTasks {
   private readonly waking = new Set<string>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "appQuit" | "participantRequests" | "pendingReplies" | "store" | "turnQueue">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "appQuit" | "backgroundTasks" | "participantRequests" | "pendingReplies" | "store" | "turnQueue">,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
   ) {}
 
@@ -105,13 +105,25 @@ export class ChatTasks {
       .map((task) => [task.id, task.labels?.column ?? work.name]));
   }
 
+  /** Whether background work its member's turn on this request started
+   *  still runs (one of an older runtime, which does not say which turn
+   *  started it, too): its task is being worked on (the User, 2026-12-02:
+   *  background work alone keeps it In progress), so nobody is asked to
+   *  move it. */
+  backgroundWorkOn(conversationId: string, item: Pick<ChatParticipantRequestItem, "targetParticipantId" | "replyMessageId" | "earlierReplyMessageIds" | "followUpReplyMessageIds">): boolean {
+    const running = this.chat.backgroundTasks.backgroundTasksForConversation(conversationId)[item.targetParticipantId] ?? [];
+    if (!running.length) return false;
+    const replies = new Set([item.replyMessageId, ...(item.earlierReplyMessageIds ?? []), ...(item.followUpReplyMessageIds ?? [])]);
+    return running.some((task) => !task.messageId || replies.has(task.messageId));
+  }
+
   /** The tasks of a member still in its board's work column (In progress)
    *  though its turns on them ended, for the app's note on its next turn
    *  (the User, 2026-12-02: the main session is reminded, and so is the
    *  assignee): not the tasks the turn takes up now. Read only for a member
    *  that has had a task in this chat; nothing when the server does not
    *  answer at once. */
-  async leftInWork(conversation: Pick<Conversation, "id" | "messages">, participantId: string, triggerMessageId: string,
+  async leftInWork(conversation: Pick<Conversation, "id" | "metadata" | "messages">, participantId: string, triggerMessageId: string,
     turn: { combinedTriggers?: readonly Pick<ChatMessage, "id">[]; participantRequestBatchId?: string } = {}): Promise<string | undefined> {
     // A reminder never holds up or fails the turn.
     try {
@@ -125,7 +137,7 @@ export class ChatTasks {
     }
   }
 
-  private async readLeftInWork(conversation: Pick<Conversation, "id" | "messages">, participantId: string, currentTaskIds: readonly string[]): Promise<string | undefined> {
+  private async readLeftInWork(conversation: Pick<Conversation, "id" | "metadata" | "messages">, participantId: string, currentTaskIds: readonly string[]): Promise<string | undefined> {
     const hadTask = conversation.messages.some((message) => message.metadata?.participantRequest?.items.some((item) =>
       item.taskId && item.targetParticipantId === participantId && !currentTaskIds.includes(item.taskId)));
     if (!hadTask) return undefined;
@@ -144,7 +156,11 @@ export class ChatTasks {
     if (!read?.ok || !read.value.board?.columns?.length || !Array.isArray(read.value.tasks)) return undefined;
     const work = workColumn(read.value.board);
     if (!work) return undefined;
-    const left = read.value.tasks.filter((task) => task.column === work.id && task.assignee?.participantId === participantId && !currentTaskIds.includes(task.id));
+    // Not one its background work still runs on: that is work going on.
+    const background = this.chat.backgroundTasks.backgroundTasksForConversation(conversation.id)[participantId] ?? [];
+    const taskWork = background.length ? chatTaskWork(conversation) : undefined;
+    const left = read.value.tasks.filter((task) => task.column === work.id && task.assignee?.participantId === participantId && !currentTaskIds.includes(task.id) &&
+      task.live?.state !== "background" && !(taskWork && backgroundOnTask(taskWork, background, task.id).length));
     return left.length ? leftInWorkNote(left.slice(0, LEFT_IN_WORK_SHOWN), work.name) : undefined;
   }
 

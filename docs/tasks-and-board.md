@@ -131,7 +131,9 @@ machines and members reach them through it; nothing keeps a copy.
   does not answer), and the assignee's next turn carries an app note naming
   its tasks still In progress, other than the ones that turn takes up
   (`ChatTasks.leftInWork`, at most 1.5 s, read only for a member that has had
-  a task in the chat). The app does not move it itself.
+  a task in the chat). Neither names a task its member's background work
+  still runs on (`ChatTasks.backgroundWorkOn`; background work alone keeps a
+  task In progress). The app does not move it itself.
 - **Status words on a card**: Running · step (with "· 2 background tasks"
   when its CLI has background work beside the turn, Claude Code's words);
   "Background · 2 tasks" in a neutral colour when only its CLI's background

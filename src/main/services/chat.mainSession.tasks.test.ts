@@ -217,6 +217,11 @@ test("an assignee whose turn left its task In progress is told on its next turn;
   columns.set(second.taskId, "in-review");
   const third = await give("Fix the panel");
   assert.doesNotMatch(third.prompt, /still in In progress/);
+  // Back In progress with its background work on it still running: work going on.
+  columns.set(first.taskId, "in-progress");
+  chatParts(service).backgroundTasks.handleBackgroundTasksChanged("conversation-1", other.id, [{ id: "b1", label: "Soak test", startedAt: "2026-12-02T09:00:00.000Z" }]);
+  const fourth = await give("Fix the list");
+  assert.doesNotMatch(fourth.prompt, /still in In progress/, "background work alone keeps it In progress");
 });
 
 test("a new task the server took but did not confirm is read before it is taken for one not made", async () => {
@@ -312,6 +317,27 @@ test("finished work nobody moved: a task answered while still In progress has it
   assert.match(stuck, /answered \(message [^)]+\); its task \S+ is still in In progress on the board: move it to where the work stands \(In review, Done or Blocked\) with app_tasks_update/);
   const moved = await resumeOf("Reviewed");
   assert.doesNotMatch(moved, /still in In progress/, "a task its member moved on is not asked about");
+  // Its member's background work on it still runs (here of a runtime that
+  // does not say which turn started it): work going on, nobody is asked.
+  chatParts(service).backgroundTasks.handleBackgroundTasksChanged("conversation-1", other.id, [{ id: "b1", label: "Soak test", startedAt: "2026-12-02T09:00:00.000Z" }]);
+  const soaking = await resumeOf("Soaking");
+  assert.doesNotMatch(soaking, /still in In progress/, "background work alone keeps it In progress (the User, 2026-12-02)");
+});
+
+test("background work a member's turn on a request started counts as work on its task; another turn's does not", () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const item = { targetParticipantId: other.id, replyMessageId: "reply-1", earlierReplyMessageIds: ["reply-0"] };
+  assert.equal(service.tasks.backgroundWorkOn("conversation-1", item), false, "none runs");
+  const started = (messageId: string) => chatParts(service).backgroundTasks.handleBackgroundTasksChanged("conversation-1", other.id,
+    [{ id: "b1", label: "Soak test", startedAt: "2026-12-02T09:00:00.000Z", origin: { runId: "run-1", messageId } }]);
+  started("reply-9");
+  assert.equal(service.tasks.backgroundWorkOn("conversation-1", item), false, "another turn's");
+  started("reply-0");
+  assert.equal(service.tasks.backgroundWorkOn("conversation-1", item), true, "the turn before its compaction");
+  started("reply-1");
+  assert.equal(service.tasks.backgroundWorkOn("conversation-1", { ...item, targetParticipantId: main.id }), false, "another member's");
 });
 
 test("a resume is due until it went out: an answered task whose resume went out wakes the main session", () => {
