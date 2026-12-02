@@ -8,13 +8,14 @@ import {
   resolveChatAvatarByName,
   resolveChatParticipantAvatar
 } from "./chatAvatarCatalog";
+import { CHAT_PROVIDER_PREFERENCE } from "./chatProviders";
 
 test("every catalog entry names a provider, a picture and a media mode", () => {
   const ids = new Set<string>();
   for (const entry of CHAT_AVATAR_CATALOG) {
     assert.ok(!ids.has(entry.id), `duplicate avatar id ${entry.id}`);
     ids.add(entry.id);
-    assert.ok(["codex-cli", "claude-code", "gemini-cli"].includes(entry.kind), entry.id);
+    assert.ok(CHAT_PROVIDER_PREFERENCE.includes(entry.kind), entry.id);
     assert.match(entry.assetFile, /\.(png|svg)$/, entry.id);
     assert.ok(entry.mediaMode === "glyph" || entry.mediaMode === "photo", entry.id);
     if (entry.mediaMode === "glyph") {
