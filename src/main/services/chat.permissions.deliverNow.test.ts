@@ -91,6 +91,78 @@ test("deliver now cuts a busy member's running turn and runs the request next, b
   assert.equal(chat.debugEvents.some(({ event, payload }) => event === "chat.deliver-now" && (payload.cutRunIds as string[] | undefined)?.length === 1), true);
 });
 
+test("a cut for a request delivered now that lands before the running turn's prompt reached the member's CLI waits for it there: the member is never cut out of a prompt it was not given", async () => {
+  const { chat, results } = busyWorkerChat();
+  const parts = chatParts(chat.service);
+  // The worker's turn is running and still preparing (the chat's history
+  // files) when the request is delivered now.
+  let releaseSetup!: () => void;
+  const setup = new Promise<void>((resolve) => { releaseSetup = resolve; });
+  let holding = false;
+  const historyFiles = parts.chatHistory.ensureHistoryFiles;
+  parts.chatHistory.ensureHistoryFiles = async (conversation: any) => {
+    if (!holding && parts.turnQueue.runningTurnRunIds(chat.conversation.id, "worker").length > 0 && !chat.prompts.some((item) => item.participantId === "worker")) {
+      holding = true;
+      await setup;
+    }
+    return historyFiles(conversation);
+  };
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@boss have worker build the old variant" });
+  await waitFor(() => holding, 5_000);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "urgent-run", content: "@urgent tell worker now" });
+  await waitFor(() => results.urgent?.status === "running", 5_000);
+  await waitFor(() => chat.debugEvents.some(({ event }) => event === "chat.deliver-now"), 5_000);
+  const said = chat.debugEvents.find(({ event }) => event === "chat.deliver-now")!.payload;
+  assert.deepEqual(said.cutRunIds, [], "nothing is cut before its prompt reached the CLI");
+  assert.equal((said.cutWhenSentRunIds as string[]).length, 1);
+  releaseSetup();
+  await waitFor(() => chat.prompts.filter((item) => item.participantId === "worker").length === 2, 8_000);
+  const workerPrompts = chat.prompts.filter((item) => item.participantId === "worker").map((item) => item.prompt);
+  assert.match(workerPrompts[0], /Build the old variant/, "the member was given the prompt of the turn cut for the request");
+  assert.match(workerPrompts[1], /Urgent correction/, "the request runs right after it");
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  const cut = chat.storage.current.messages.find((message: any) => message.content === "Half of the old variant.");
+  assert.equal(cut?.metadata?.turnContinues, true, "cut once the CLI had it, for the request, never stopped by user");
+  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Took the correction."), true);
+});
+
+test("a running turn whose prompt never reaches the member's CLI (a start that hangs) is cut after a time limit: a request delivered now is not held behind it", async () => {
+  const { chat, results } = busyWorkerChat();
+  chatParts(chat.service).runCancel.promptSentWaitMs = 300;
+  // The worker's long turn never says its prompt went to its CLI.
+  const runner = chatDependencies(chat.service).cliRunner as any;
+  const run = runner.run;
+  runner.run = (...args: any[]) => run.apply(runner, args[0]?.id === "worker" && !/Urgent correction/.test(args[1])
+    ? [...args.slice(0, 6), { ...args[6], onPromptSent: undefined }]
+    : args);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "long-run", content: "@boss have worker build the old variant" });
+  await waitFor(() => chat.prompts.filter((item) => item.participantId === "worker").length === 1, 5_000);
+  await chat.service.sendMessage({ conversationId: chat.conversation.id, runId: "urgent-run", content: "@urgent tell worker now" });
+  await waitFor(() => chat.debugEvents.some(({ event }) => event === "chat.deliver-now"), 5_000);
+  assert.equal((chat.debugEvents.find(({ event }) => event === "chat.deliver-now")!.payload.cutWhenSentRunIds as string[]).length, 1);
+  await waitFor(() => chat.prompts.some((item) => item.participantId === "worker" && /Urgent correction/.test(item.prompt)), 5_000);
+  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  const cut = chat.storage.current.messages.find((message: any) => message.content === "Half of the old variant.");
+  assert.equal(cut?.metadata?.turnContinues, true, "cut for the request, never stopped by user");
+  assert.equal(chat.storage.current.messages.some((message: any) => message.content === "Took the correction."), true);
+});
+
+test("a run that calls its CLI again has to send its prompt again before a cut for a message taken now is made", () => {
+  const { chat } = busyWorkerChat();
+  const runs = chatParts(chat.service).activeRuns;
+  runs.chatRunControllers.set("retried-run", new Set([new AbortController()]));
+  runs.promptSent("retried-run");
+  runs.cliRunsAgain("retried-run");
+  assert.equal(runs.promptSentRunIds.has("retried-run"), false);
+  let cuts = 0;
+  runs.cutWhenSent("retried-run", () => { cuts += 1; }, 60_000);
+  runs.cutWhenSent("retried-run", () => { cuts += 1; }, 60_000);
+  assert.equal(cuts, 0, "not before the retry's prompt went");
+  runs.promptSent("retried-run");
+  assert.equal(cuts, 2, "each message that asked gets its cut once it went");
+  runs.chatRunControllers.delete("retried-run");
+});
+
 for (const refuseSteer of [false, true]) {
   test(refuseSteer
     ? "a Codex member that cannot be steered has its running turn cut instead, and takes the request next"

@@ -168,9 +168,28 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   cannot take a message in the middle of a turn (Antigravity runs a process
   per turn) has its running turn cut as Send now cuts it (it keeps what it
   wrote, its run settles, a request it answered ends interrupted) and goes on
-  with the request at once in the same session (`next`). Either way the
+  with the request at once in the same session (`next`). A turn whose prompt
+  has not reached its CLI yet (still preparing, or its CLI still starting) is
+  cut as the prompt goes, never before (`RunCancel.cutForMessageTakenNow`,
+  told by each CLI's runner through `onPromptSent`): an interrupt in the
+  member's own CLI never takes back a message it was not given, and a cut
+  before it left the member without it. A start that hangs is cut after 30 s
+  all the same, so the request is not held behind it. A one-shot CLI has its
+  prompt from its first output (Claude Code) or its transcript's first step
+  (agy print mode); a retry of the turn sends it again. The same holds for
+  Send now. Either way the
   request goes before the work already waiting for the member, which runs
-  after it; a compaction, restart or move of the member runs first. A member
+  after it; a compaction, restart or move of the member runs first (its own
+  compaction asked after the request too, when the request has not begun). A
+  request delivered while the member compacts its own context runs right after
+  the compaction, before the turn the member goes on in; once that turn runs,
+  it takes a request as any running turn does. While the compaction still
+  waits for the turn that asked for it (a member that works on although it was
+  told to end), a member whose CLI takes a message mid-turn (Claude Code,
+  Codex) takes the request into that turn as into any running turn, and the
+  User's own message to a Claude Code member goes there too: the compaction
+  begins once nothing of the member runs, and the member shows as working,
+  not compacting, until then. A member
   on a machine gets the same there (its device orders its turns). The tool's
   result says per target which way it went (`delivery`: `started`,
   `into-running-turn`, `interrupted-and-restarted`, `after-operation`).

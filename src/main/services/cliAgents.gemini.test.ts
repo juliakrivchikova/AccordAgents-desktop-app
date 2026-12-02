@@ -749,6 +749,29 @@ test("a running agy turn's rows come from its transcript as it is written: the c
   assert.equal(new Set(events.map((event) => event.activityItemId)).size, 4, "four rows, one per call");
 });
 
+test("an agy print run has its prompt once its transcript has the run's first step, not when it starts or names its conversation", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), "accordagents-agy-sent-"));
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    await rm(home, { recursive: true, force: true });
+  });
+  const logFile = path.join(home, "run.log");
+  const transcript = geminiTranscriptPathForConversation(home, REAL_AGY_CONVERSATION);
+  await mkdir(path.dirname(transcript), { recursive: true });
+  let sent = 0;
+  const tail = startGeminiRunTail(logFile, undefined, { onOutput: () => undefined, onPromptSent: () => { sent += 1; } }, "/private/tmp/aa-qa-rel4-repo");
+  t.after(() => tail.stop());
+  await writeFile(logFile, `I1128 printmode.go:181] Print mode: conversation=${REAL_AGY_CONVERSATION}, sending message\n`);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(sent, 0, "naming its conversation is not having the prompt");
+  await writeFile(transcript, `${REAL_AGY_TURN.slice(0, 1).join("\n")}\n`);
+  for (let attempt = 0; attempt < 40 && sent === 0; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.ok(sent >= 1);
+});
+
 test("geminiTranscriptPathForConversation: points into the Antigravity brain", () => {
   const transcript = geminiTranscriptPathForConversation("/home/user", "abc-123");
   assert.equal(

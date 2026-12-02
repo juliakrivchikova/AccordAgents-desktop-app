@@ -170,6 +170,11 @@ export interface ParticipantTurnReservation {
    *  (onReplyStarted). */
   behindMemberTurn?: boolean;
   wait: () => Promise<void>;
+  /** A turn put first: waits for its place without taking it (`wait` takes
+   *  it, checking again what goes first). The turn a member goes on in after
+   *  its own compaction decides whether it goes on once its place has come,
+   *  and takes it only as it runs. */
+  place?: () => Promise<void>;
   release: () => void;
 }
 

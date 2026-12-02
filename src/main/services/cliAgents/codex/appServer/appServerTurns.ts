@@ -408,7 +408,7 @@ export class AppServerTurns {
     timeoutMsOverride?: number,
     nativeGoal?: NativeGoalRun,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-    _claude?: ClaudeWarmRunContext,
+    context?: ClaudeWarmRunContext,
     images?: CliAgentImageInput[]
   ): Promise<ParticipantRunResult> {
     this.server.guardian.rejectPendingGuardianApprovals(new Error("Codex Guardian approval expired because a new turn started."));
@@ -521,6 +521,8 @@ export class AppServerTurns {
           this.pendingTurn.turnId = turn.turn?.id;
         }
       }
+      // Codex took it as its turn (one it can interrupt from now on).
+      context?.onMessageWritten?.();
     } catch (error) {
       this.rejectPendingTurn(error instanceof Error ? error : new Error(String(error)));
     }

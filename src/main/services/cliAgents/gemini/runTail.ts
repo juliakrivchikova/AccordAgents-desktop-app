@@ -114,6 +114,9 @@ export function startGeminiRunTail(
         transcriptPrimed = true;
         transcriptLinesSeen = initialSessionId && sessionId === initialSessionId ? completeCount : 0;
       }
+      // agy wrote this run's first step to its conversation: it has its
+      // prompt (a Stop from now on leaves it in the session).
+      if (completeCount > transcriptLinesSeen) options.onPromptSent?.();
       for (let index = transcriptLinesSeen; index < completeCount; index += 1) {
         emitGeminiSteps(options.onOutput, readSteps?.(lines[index] ?? "") ?? []);
       }
@@ -191,6 +194,8 @@ export function startGeminiGoalRunTail(
       }
       const lines = content.split("\n");
       const completeCount = Math.max(lines.length - 1, 0);
+      // agy wrote the goal's first step: it has its prompt.
+      if (completeCount > transcriptLinesSeen) options.onPromptSent?.();
       for (let index = transcriptLinesSeen; index < completeCount; index += 1) {
         const line = lines[index] ?? "";
         emitGeminiSteps(options.onOutput, readSteps?.(line) ?? []);

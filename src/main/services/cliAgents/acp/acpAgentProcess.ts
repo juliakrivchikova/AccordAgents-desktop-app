@@ -509,6 +509,8 @@ export abstract class AcpAgentProcess {
   ): Promise<ParticipantRunResult> {
     const startedAt = Date.now();
     if (signal?.aborted) throw new Error(`${this.names.cli} turn was cancelled`);
+    // This turn's own (set just before it runs): a compaction tells nobody.
+    const onSent = this.turnOptions.onPromptSent;
     const freshSession = !this.sessionId;
     const role = this.launch.options.role;
     // A new session hears the member's instructions with its first message
@@ -543,7 +545,7 @@ export abstract class AcpAgentProcess {
     };
     let turn: Awaited<ReturnType<AcpAgentProcess["prompt"]>>;
     try {
-      turn = await this.prompt(sessionId, acpPromptBlocks(text, images), { signal, onOutput, onRequest, timeoutMs, compaction: false, onTaken: take });
+      turn = await this.prompt(sessionId, acpPromptBlocks(text, images), { signal, onOutput, onRequest, timeoutMs, compaction: false, onTaken: take, onSent });
     } catch (error) {
       if (!taken) this.retireUnreportedSession();
       throw error;
@@ -590,6 +592,8 @@ export abstract class AcpAgentProcess {
     input: {
       signal?: AbortSignal; onOutput?: CliAgentOutputCallback; onRequest?: CliAgentCodexServerRequestCallback;
       timeoutMs: number; compaction: boolean; onTaken?: () => void;
+      /** The prompt went to the CLI (a cut from then on keeps it in the session). */
+      onSent?: () => void;
     }
   ): Promise<{ text: string; stopReason: string; warnings: string[]; context?: AgentContextUsage }> {
     if (this.turn) return Promise.reject(new Error(`${this.names.cli} is already working on a turn in this process`));
@@ -646,6 +650,7 @@ export abstract class AcpAgentProcess {
           turn.resolve(stringField(record, "stopReason") ?? "end_turn");
         })
         .catch((error) => turn.reject(error instanceof Error ? error : new Error(String(error))));
+      input.onSent?.();
       if (input.signal?.aborted) onAbort();
     });
   }

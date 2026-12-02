@@ -42,6 +42,11 @@ export function markAnswersNotContinued(conversation: Conversation, participantI
   return true;
 }
 
+/** A run's mark among those said here (selfCompactionMarks). */
+function selfCompactionMarkKey(participantId: string, runId: string): string {
+  return `${participantId}\u0000${runIdBase(runId)}`;
+}
+
 /** The turn a member goes on with after its own compaction. */
 export class SelfCompactionResumes {
   /** Turns members went on in after their own compaction, begun here. */
@@ -96,7 +101,12 @@ export class SelfCompactionResumes {
   selfCompactionMarkFor(conversationId: string, participantId: string, runId: string, stopped: boolean): ChatSelfCompactionMark | undefined {
     const key = selfCompactionResumeKey(conversationId, participantId, runId);
     const open = this.selfCompactionResumes.get(key);
-    if (!open) return undefined;
+    if (!open) {
+      // It ended before this reply did (a Stop of the compaction while it
+      // waited for its place): the reply says so as it ends.
+      const noted = this.selfCompactionMarks.get(conversationId)?.get(selfCompactionMarkKey(participantId, runId))?.mark;
+      return noted?.state === "ended" ? { ...noted } : undefined;
+    }
     if (stopped) {
       if (open.card) this.selfCompactionResumes.delete(key);
       return undefined;
@@ -118,7 +128,7 @@ export class SelfCompactionResumes {
 
   private noteSelfCompactionMark(conversationId: string, participantId: string, runId: string, mark: ChatSelfCompactionMark): void {
     const marks = this.selfCompactionMarks.get(conversationId) ?? new Map();
-    const key = `${participantId}\u0000${runIdBase(runId)}`;
+    const key = selfCompactionMarkKey(participantId, runId);
     const before = marks.get(key)?.mark;
     // Gone on, and it came to nothing: both are said.
     const next = before?.state === "resumed" && mark.reason ? { ...mark, state: "resumed" as const } : furthestSelfCompactionMark(mark, before)!;
@@ -252,7 +262,11 @@ export class SelfCompactionResumes {
       ?? this.chat.turnQueue.reserveParticipantTurn(conversationId, participantId, goOnTurnMode(before, participantId, resume), { priority: "next", userFirst: true });
     let handedOff = false;
     try {
-      await reservation.wait();
+      // Its place is taken only as its turn runs (runParticipantTurnSerialized
+      // waits for it again): a request delivered now while it decides goes
+      // first, never into a turn that has not reached the member's CLI yet,
+      // nor behind the whole of it.
+      await (reservation.place ?? reservation.wait)();
       await this.chat.selfCompaction.askingReplyEnded(conversationId, participantId, resume.runId);
       const ingest = await this.chat.activeRuns.withChatRunLock(conversationId, async () => {
         const conversation = await this.chat.store.requireChat(conversationId);
@@ -294,15 +308,15 @@ export class SelfCompactionResumes {
       this.selfCompactionResumes.delete(selfCompactionResumeKey(conversationId, participantId, resume.runId));
       const { conversation, participant, event, batch } = ingest;
       void this.deps.debugLogs.write("chat.self-compaction.resumed", { conversationId, participantId, askingRunId: resume.runId, runId, end: end.kind });
-      // Her message sent as this turn starts is written to the CLI after it.
-      const writeGate = participant.kind === "claude-code" ? this.chat.promptContext.openClaudeWriteGate(conversationId, participantId) : undefined;
       try {
         handedOff = true;
         const messages = await this.chat.turnQueue.runParticipantTurnSerialized(conversation, participant, event, runId, undefined, progress, {
           continuation: true,
           warnings: [],
           turnReservation: reservation,
-          ...(writeGate ? { writeGate } : {}),
+          // Her message sent as this turn starts is written to the CLI after
+          // it (a Claude Code member's write gate, opened as it takes its place).
+          writeGateWhenPlaced: true,
           participantRequestDepth: batch ? participantRequestResumeDepth(batch, participant.id) : undefined,
           participantRequestBatchId: batch?.id,
           chainRootId: batch?.chainRootId
@@ -321,7 +335,6 @@ export class SelfCompactionResumes {
         emitChatRunFailure(runId, progress, error);
         throw error;
       } finally {
-        writeGate?.markWritten();
         await this.chat.activeRuns.endChatRun(conversation, runId);
       }
     } finally {

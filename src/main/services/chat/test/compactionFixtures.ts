@@ -145,7 +145,10 @@ export function testService(options: {
     },
     async run(...args: Parameters<NonNullable<typeof options.run>>): Promise<Record<string, unknown>> {
       if (!options.run) throw new Error("No turn expected in this test.");
-      return options.run(...args);
+      // The CLI has the prompt as its turn starts (a cut from then on keeps it).
+      const reply = options.run(...args);
+      (args[6] as { onPromptSent?: () => void } | undefined)?.onPromptSent?.();
+      return reply;
     }
   };
   const debugLogs = {
