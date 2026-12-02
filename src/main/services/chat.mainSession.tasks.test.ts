@@ -195,3 +195,49 @@ test("a resume is due, came after the move, or neither", () => {
   assert.match(text, /- @other \(task "Fix it"\): answered; its task is now in Done \(moved by User\)/);
 });
 
+
+test("a member's plan goes with its live progress when it changes, stays on its reply, and its next turn goes on from it", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const progress: Array<{ plan?: unknown }> = [];
+  let turn = 0;
+  const { service, storage, runs } = testService({
+    conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }),
+    run: async (participant, prompt, runOptions) => {
+      if (participant.id === other.id) {
+        turn += 1;
+        const out = runOptions.onOutput as (event: Record<string, unknown>) => void;
+        if (turn === 1) {
+          out({ kind: "tool", text: "", planOp: { add: { id: "1", text: "Repro" } } });
+          out({ kind: "tool", text: "", planOp: { add: { id: "2", text: "Fix" } } });
+          out({ kind: "tool", text: "", planOp: { update: { id: "1", status: "completed" } } });
+        } else {
+          // Its CLI's task #2, made in the turn before.
+          out({ kind: "tool", text: "", planOp: { update: { id: "2", status: "completed" } } });
+        }
+      }
+      return { participant, ok: true, content: `Done ${turn}: ${prompt.slice(0, 10)}`, durationMs: 1 };
+    }
+  });
+  const internals = service as unknown as { modules: { pendingReplies: { createAgentProgressSink: (...args: unknown[]) => { emit: (event: unknown) => void } } } };
+  const original = internals.modules.pendingReplies.createAgentProgressSink.bind(internals.modules.pendingReplies);
+  internals.modules.pendingReplies.createAgentProgressSink = (...args: unknown[]) => {
+    const callback = args[1] as ((value: { agentProgress?: { plan?: unknown } }) => void) | undefined;
+    args[1] = (value: { agentProgress?: { plan?: unknown } }) => { progress.push({ plan: value.agentProgress?.plan }); callback?.(value); };
+    return original(...args);
+  };
+  const ask = async (prompt: string, trigger: string) => {
+    const result = await service.requestParticipantsFromTool(mainActor(undefined, { triggerMessageId: trigger }), { requests: [{ target: "other", prompt }] });
+    assert.equal(result.ok, true, JSON.stringify(result));
+  };
+  await ask("First turn", "t1");
+  await waitFor(() => storage.current.messages.some((message) => message.participantId === other.id && message.status === "done" && message.content.startsWith("Done 1")), 5000);
+  const firstReply = storage.current.messages.find((message) => message.participantId === other.id && message.content.startsWith("Done 1"))!;
+  assert.deepEqual(firstReply.metadata?.plan, [{ id: "1", text: "Repro", status: "completed" }, { id: "2", text: "Fix", status: "pending" }]);
+  assert.ok(progress.some((entry) => Array.isArray(entry.plan) && (entry.plan as unknown[]).length === 2), "the plan went with the live progress");
+  await ask("Second turn", "t2");
+  await waitFor(() => storage.current.messages.some((message) => message.participantId === other.id && message.content.startsWith("Done 2")), 5000);
+  const secondReply = storage.current.messages.find((message) => message.participantId === other.id && message.content.startsWith("Done 2"))!;
+  assert.deepEqual(secondReply.metadata?.plan, [{ id: "1", text: "Repro", status: "completed" }, { id: "2", text: "Fix", status: "completed" }]);
+  assert.ok(runs.length >= 2);
+});

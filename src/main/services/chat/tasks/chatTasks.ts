@@ -36,6 +36,7 @@ export interface DelegatedTask {
  */
 export class ChatTasks {
   private access?: () => TaskServerAccess | undefined;
+  private onChanged?: () => void;
   /** Moves this run of the app is telling the main session about. */
   private readonly waking = new Set<string>();
 
@@ -44,8 +45,10 @@ export class ChatTasks {
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
   ) {}
 
-  setAccess(access: () => TaskServerAccess | undefined): void {
+  /** `onChanged`: told after a task was made or given again here. */
+  setAccess(access: () => TaskServerAccess | undefined, onChanged?: () => void): void {
     this.access = access;
+    this.onChanged = onChanged;
   }
 
   private server(): TaskServerAccess | undefined {
@@ -83,6 +86,11 @@ export class ChatTasks {
     if (!result.ok) {
       void this.deps.debugLogs.write("chat.tasks.delegated-failed", { conversationId: task.conversationId, code: result.error.code });
       return { taskError: `${result.error.message} The member got its task; the board does not show it.` };
+    }
+    try {
+      this.onChanged?.();
+    } catch {
+      // An observer never changes the delegation's answer.
     }
     return {
       taskId: result.value.id,

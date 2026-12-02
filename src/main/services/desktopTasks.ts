@@ -16,6 +16,8 @@ export interface DesktopTasksOptions {
   onChanges?: (changes: TaskChangesValue, after: number) => Promise<void> | void;
   /** Where the changes were read to, kept across restarts (per server). */
   cursor?: { read(): Promise<number | undefined>; write(place: number): Promise<void> };
+  /** Told when the server's head moved (the open tasks are read again). */
+  onHeadChanged?: () => void;
   watchedMs?: number;
   idleMs?: number;
 }
@@ -115,9 +117,11 @@ export class DesktopTasks {
       const { head, waiting } = result.value;
       if (this.options.onChanges) await this.readChanges(access, head);
       if (head === this.head && waiting === this.waiting) return;
+      const moved = head !== this.head;
       this.head = head;
       this.waiting = waiting;
       this.options.broadcast({ head, waiting });
+      if (moved) this.options.onHeadChanged?.();
     } catch (error) {
       this.options.log("tasks.poll.failed", { message: error instanceof Error ? error.message.slice(0, 200) : String(error) });
     }

@@ -1,4 +1,5 @@
 import type { AgentContextUsage, AgentContextUsageSource, ChatAgentActivityKind, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import { acpPlanOp } from "../../../../shared/taskPlan";
 import type { CodexServerRequestDelivery } from "../../codexApprovals";
 import type { ParticipantRunResult } from "../../providers";
 import { CLI_AGENT_COMPACT_TIMEOUT_MS, MAX_CLI_ERROR_CHARS } from "../constants";
@@ -319,6 +320,12 @@ export abstract class AcpAgentProcess {
     turn.onTaken?.();
     this.noteTurnUpdate(turn, update, params);
     const kind = stringField(update, "sessionUpdate");
+    // The agent's own plan (Grok's todo list): the whole list each time.
+    if (kind === "plan") {
+      const planOp = acpPlanOp(update);
+      if (planOp) turn.onOutput?.({ kind: "tool", text: "", planOp });
+      return;
+    }
     if (kind === "agent_message_chunk") {
       const content = asRecord(update.content);
       const text = content && stringField(content, "type") === "text" ? stringField(content, "text") ?? "" : "";

@@ -129,6 +129,7 @@ async function stopMembersThenServerLink(desktopApp: DesktopApp): Promise<void> 
     desktopApp.debugLogService.writeNow("app-quit.server-sent", { turnsEnded: ended, interrupted, queued: queued ?? null, ...(endError ? { endError } : {}) });
   } finally {
     desktopApp.desktopTasks?.stop();
+    desktopApp.taskSync?.stop();
     await desktopApp.serverChatLink.stop();
   }
   await membersClosed;

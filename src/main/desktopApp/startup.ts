@@ -307,7 +307,10 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       }, event.machineId));
       // A machine member's live progress, for this window only: the machine
       // posts it to the server itself for the phone.
-      desktopApp.machineLinkService.onProgress((progress) => sendToMainWindow(desktopApp, "conversations:review-progress", progress));
+      desktopApp.machineLinkService.onProgress((progress) => {
+        sendToMainWindow(desktopApp, "conversations:review-progress", progress);
+        desktopApp.taskSync?.noteProgress(progress);
+      });
       desktopApp.machineLinkService.setConversationLoader((conversationId) => desktopApp.storageService.getConversation(conversationId));
       // Machines update together with the desktop: a machine whose runtime is
       // older than this desktop is upgraded as soon as it is connected and idle.

@@ -6,7 +6,7 @@ import {
   TASKS_MAX, TASK_CHANGES_PAGE, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
   backlogColumn, boardEntry, defaultTaskBoard, firstOpenColumn,
   type HubTasksRequest, type TaskBoard, type TaskChangesValue, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
-  type TaskLink, type TaskListValue, type TaskProjectsValue, type TaskRecord, type TaskResult
+  type TaskLink, type TaskListValue, type TaskProjectsValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../shared/tasks";
 import { homeDeviceId } from "./hubOps";
 import { quote } from "./memoryRows";
@@ -79,6 +79,7 @@ export class HubTasks {
     const forMember = ref.conversationId !== undefined || ref.participantId !== undefined;
     switch (request.action) {
       case "projects":
+      case "open-assigned":
       case "head":
       case "changes":
       case "sync":
@@ -86,6 +87,7 @@ export class HubTasks {
         if (device.role !== "owner" || forMember) return denied("Only the computer that set up this server does this.");
         if (request.action === "projects") return this.projects();
         if (request.action === "head") return this.head();
+        if (request.action === "open-assigned") return this.openAssigned();
         if (request.action === "changes") return this.changes(request.after);
         if (request.action === "sync") return this.serialize(() => this.sync(request.entries));
         return this.serialize(() => this.deleteTask(request.taskId, device));
@@ -504,6 +506,18 @@ export class HubTasks {
       insert or replace into hub_task_deleted(id, change_seq, deleted_at) values (${quote(taskId)}, ${TASK_SEQ_SQL}, ${quote(at)}); commit;`);
     this.log("hub.tasks.deleted", { taskId, deviceId: device.deviceId });
     return { ok: true, value: { deleted: true } };
+  }
+
+  /** Tasks with an assignee not in a done column of their board. */
+  private async openAssigned(): Promise<TaskResult<{ tasks: TaskSummary[] }>> {
+    const rows = await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where t.assignee_id is not null
+      order by t.updated_at desc limit ${TASK_LIST_MAX * 4};`);
+    const boards = await this.boards(rows.map((row) => row.project));
+    const open = rows.flatMap((row) => {
+      const board = boards.get(row.project) ?? defaultTaskBoard(row.project);
+      return board.columns.find((column) => column.id === row.columnId)?.kind === "done" ? [] : [summaryOfTask(row, board)];
+    });
+    return { ok: true, value: { tasks: open.slice(0, TASK_LIST_MAX) } };
   }
 
   private async headSeq(): Promise<number> {

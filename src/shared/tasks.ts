@@ -307,6 +307,9 @@ export type HubTasksRequest =
   // The owner only.
   | { action: "projects" }
   | { action: "head" }
+  // Tasks not closed that have an assignee, in every project (the computer
+  // keeps their plan and live state current).
+  | { action: "open-assigned" }
   | { action: "changes"; after: number }
   | { action: "sync"; entries: TaskSyncEntry[] }
   | { action: "delete"; taskId: string };

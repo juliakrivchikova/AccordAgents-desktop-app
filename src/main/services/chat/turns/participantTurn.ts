@@ -1,4 +1,5 @@
 import { claudeMemberSessionName } from "./promptSections";
+import { latestMemberPlan } from "./pendingReplies";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import path from "node:path";
@@ -393,7 +394,8 @@ export class ParticipantTurn {
       progress,
       participant,
       pendingMessage.id,
-      mobileEventIdFromChatTrigger(triggerMessage)
+      mobileEventIdFromChatTrigger(triggerMessage),
+      latestMemberPlan(conversation.messages, participant.id)
     );
     const unregisterRunProgressCallback = this.chat.activeRuns.registerRunProgressCallback(runId, progress);
     // `permissions.request` is force-added to every run's grant (independent of the
@@ -860,10 +862,7 @@ export class ParticipantTurn {
         }
       }
       recordReplySessionCut(pendingMessage, result);
-      const activityEvents = progressSink.activityEvents();
-      if (activityEvents.length > 0) {
-        pendingMessage.metadata = { ...pendingMessage.metadata, activityEvents };
-      }
+      pendingMessage.metadata = progressSink.withActivity(pendingMessage.metadata);
       let processingTranscript = progressSink.processingTranscript(now);
       if (processingTranscript && signal?.aborted && !sentNow) {
         processingTranscript = processingTranscriptWithTerminalMessage(

@@ -5,6 +5,7 @@ import { NATIVE_PROCESS_REGISTRY_FILE, usesNativeProcessRegistry } from "../serv
 import { quitStep } from "../terminal/quitConfirmation";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
 import { DesktopTasks } from "../services/desktopTasks";
+import { TaskSync } from "../services/taskSync";
 import type { MemoryOwnerListValue, MemorySettingsListRequest, MemorySettingsListResult } from "../../shared/memory";
 import { MachineApprovalExecutor } from "../services/machineApprovalExecutor";
 import { readOwnProcessIdentity } from "../services/processTermination";
@@ -54,9 +55,15 @@ export function wireAppTools(desktopApp: DesktopApp): void {
     broadcast: (event) => sendToAppWindows(desktopApp, "tasks:updated", event),
     log: (event, payload) => void desktopApp.debugLogService.write(event, payload),
     onChanges: (changes, after) => desktopApp.chatService.tasks.tasksChanged(changes, after),
-    cursor: taskChangesCursor(desktopApp)
+    cursor: taskChangesCursor(desktopApp),
+    onHeadChanged: () => void desktopApp.taskSync.refresh()
   });
-  desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink);
+  // Each open task's plan and live state, from this computer's chats.
+  desktopApp.taskSync = new TaskSync({
+    access: () => desktopApp.serverChatLink,
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
+  });
+  desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
   wireTaskToolHandler(desktopApp.appMcpService, () => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
 
   // Urgent alerts go through the User's server; while it cannot take one,

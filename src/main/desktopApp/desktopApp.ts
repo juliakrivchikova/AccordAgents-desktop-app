@@ -123,6 +123,8 @@ export interface DesktopApp {
   memoryMirror: MemoryMirror;
   /** Tasks and boards on the User's server, and the windows told of changes. */
   desktopTasks: DesktopTasks;
+  /** Open tasks' plan and live state kept current from this computer's chats. */
+  taskSync: import("../services/taskSync").TaskSync;
   cliMemorySync: CliMemorySync;
   serverChatLink: ServerChatLink;
   /** Members' urgent alerts its server has not taken yet (their cards here). */

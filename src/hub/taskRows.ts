@@ -48,6 +48,7 @@ export const TASK_SCHEMA_SQL = `
   );
   create index if not exists hub_tasks_project on hub_tasks(project, column_id);
   create index if not exists hub_tasks_chat on hub_tasks(conversation_id);
+  create index if not exists hub_tasks_assignee on hub_tasks(assignee_id);
   create index if not exists hub_tasks_changes on hub_tasks(change_seq, id);
   create table if not exists hub_task_boards (
     project text primary key,
