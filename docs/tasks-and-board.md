@@ -104,7 +104,11 @@ machines and members reach them through it; nothing keeps a copy.
   the User adds and removes any member of the project's chats in the task.
   The task chat's main session is not told of comments (only of Blocked and
   Done, as before, by its own computer: a move notice never goes to it, even
-  when it follows the task). A member taken out of a chat follows none of
+  when it follows the task). A removed column's tasks go to a column of its
+  kind (a done one to another done one) or the first open one, with a line
+  in their history; that is nobody's news, neither its followers' nor its
+  chat's main session's (no new `columnSeq`): a done task stays done, only
+  the board changed (the User, 2026-12-02). A member taken out of a chat follows none of
   its tasks from then on; an archived chat's members keep following (it may
   be restored), and a comment says it did not reach them.
 - **The server tells, not the commenter's device.** For each member it

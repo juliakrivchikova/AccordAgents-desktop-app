@@ -672,6 +672,34 @@ test("a move to a blocked or done column is told to followers, not the mover; a 
   refused(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_A, participantId: taylor.id } }), "invalid_request");
 });
 
+test("a removed column's tasks moved to another column of its kind are nobody's news: a done task stays done, only the board changed (the User, 2026-12-02)", async (t) => {
+  const { tool, desktopLink, page } = await setup(t);
+  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Shipped", type: "Feature", column: "In progress", assignee: "drew" }));
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_B, participantId: main.id } }));
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_A, participantId: drew.id } }));
+  ok(await desktopLink.tasks({ action: "update", taskId: task.id, requestId: "u-done", column: "Done" }));
+  await until(() => notices(page, CHAT_B, main.id), (found) => found.length === 1);
+  await until(() => notices(page, CHAT_A, drew.id), (found) => found.length === 1);
+  const summary = async () => ok<TaskChangesValue>(await desktopLink.tasks({ action: "changes", after: 0 })).tasks.find((entry) => entry.id === task.id)!;
+  const before = await summary();
+  // A second done column, then Done removed: the task goes to Released.
+  const board = ok<TaskBoard>(await desktopLink.tasks({ action: "board", project: PROJECT }));
+  const withReleased = ok<TaskBoard>(await desktopLink.tasks({ action: "board-update", project: PROJECT, requestId: "b-1", baseVersion: board.version,
+    columns: [...board.columns, { name: "Released", kind: "done" }] }));
+  ok(await desktopLink.tasks({ action: "board-update", project: PROJECT, requestId: "b-2", baseVersion: withReleased.version,
+    columns: withReleased.columns.filter((column) => column.id !== "done") }));
+  const read = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id }));
+  assert.equal(read.labels.column, "Released");
+  assert.equal(read.history.at(-1)?.text, "Moved to Released (column Done removed)");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  // Its followers are not told, and its chat's main session is not woken
+  // (the computer wakes it for a new move, a new columnSeq, only).
+  assert.equal((await notices(page, CHAT_B, main.id)).length, 1, "only the earlier move to Done");
+  assert.equal((await notices(page, CHAT_A, drew.id)).length, 1, "only the earlier move to Done");
+  const after = await summary();
+  assert.deepEqual([after.columnSeq, after.movedBy], [before.columnSeq, before.movedBy]);
+});
+
 test("a comment or a move whose telling the server's stop cut short is finished when it is sent again: the members not told yet are told, nobody twice", async (t) => {
   const { tool, desktopLink, page, hubStorage, ops, owner, clock } = await setup(t);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Cut short", type: "Feature", column: "In progress", assignee: "drew" }));

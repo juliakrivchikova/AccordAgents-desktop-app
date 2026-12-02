@@ -625,7 +625,9 @@ export class HubTasks {
       touched.set(row.id, found);
       return found;
     };
-    // Tasks of a removed column go to the first column of the same kind (or the first open one).
+    // Tasks of a removed column go to the first column of the same kind (or
+    // the first open one). Not a move anyone is told of: no new column_seq,
+    // no move notice (a done task stays done; the User, 2026-12-02).
     const kept = new Set(next.columns.map((column) => column.id));
     for (const removed of board.columns.filter((column) => !kept.has(column.id))) {
       const target = next.columns.find((column) => column.kind === removed.kind) ?? firstOpenColumn({ ...board, ...next });
