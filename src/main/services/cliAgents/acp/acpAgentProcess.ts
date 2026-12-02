@@ -102,6 +102,9 @@ interface AcpTurn extends AcpTurnTokens {
   steered?: boolean;
   /** The id of its `session/prompt`. */
   promptRequestId?: number;
+  /** A message stopped while it waited to join this turn: the CLI goes on
+   *  with its prompt once this one ends, which is cancelled then. */
+  dropJoined?: boolean;
 }
 
 /** What a turn reports to, and how long it may take. */
@@ -708,7 +711,10 @@ export abstract class AcpAgentProcess {
         // (`cancelled`), as in its terminal: that turn ends as it is. A
         // message that was joining a turn the User stopped ends with it.
         if (turn.cancelled || (turn.steered && stopReason === "cancelled")) {
-          rejectDone(new Error(turn.compaction ? `${this.names.display} compaction was cancelled` : `${this.names.cli} turn was cancelled`));
+          const stopped = new Error(turn.compaction ? `${this.names.display} compaction was cancelled` : `${this.names.cli} turn was cancelled`);
+          // Stopped with the turn it joined: a stop, not a broken process.
+          if (!turn.cancelled) Object.assign(stopped, { stoppedWithTurn: true });
+          rejectDone(stopped);
           return;
         }
         if (stopReason === "max_tokens" || stopReason === "max_turn_requests" || stopReason === "refusal") {
@@ -732,6 +738,12 @@ export abstract class AcpAgentProcess {
       input.signal?.removeEventListener("abort", onAbort);
       for (const controller of turn.asks.values()) controller.abort(new Error(`${this.names.display} turn ended before the approval was answered.`));
       turn.asks.clear();
+      // A message stopped while it waited to join this turn: the CLI goes on
+      // with its prompt now, which is cancelled as Stop cancels a turn.
+      if (turn.dropJoined) {
+        const meta = this.cancelMeta();
+        void this.write({ method: "session/cancel", params: { sessionId: turn.sessionId, ...(meta ? { _meta: meta } : {}) } }).catch(() => undefined);
+      }
       if (this.turn === turn) {
         this.turn = undefined;
         // Ended here, not by the CLI's answer to its prompt (a timeout, a
@@ -821,11 +833,25 @@ export abstract class AcpAgentProcess {
       decide(this.refusedWhileAsking(error) ? "after-turn" : undefined);
       return true;
     });
-    // It failed before the CLI took it (the turn it was to join ended here
-    // first, or the process): its reply says so (a refusal decided first
-    // stands).
+    // Stopped while it waits to join (the CLI may hold it until its turn
+    // ends): it ends now, as a stopped turn; its prompt is cancelled once
+    // the CLI goes on with it (handOver).
+    const stopWaiting = (): void => {
+      if (next.ended || this.turn === next) return;
+      next.cancelled = true;
+      if (running.handover === next) {
+        running.handover = undefined;
+        running.dropJoined = true;
+      }
+      next.reject(new Error(`${this.names.cli} turn was cancelled`));
+    };
+    signal?.addEventListener("abort", stopWaiting, { once: true });
+    // It failed before the CLI took it (stopped, the turn it was to join
+    // ended here first, or the process): its reply says so (a refusal
+    // decided first stands).
     void done.catch(() => decide("taken"));
     const outcome = await decided;
+    signal?.removeEventListener("abort", stopWaiting);
     if (outcome !== "taken") return outcome;
     void this.launch.debugLogs?.write(`${this.names.log}.steered`, { sessionId });
     reportSessionId(onSessionId, sessionId);

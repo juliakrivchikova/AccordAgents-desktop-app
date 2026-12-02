@@ -107,7 +107,9 @@ export class AcpRuns {
         this.cli.warmAgents.scheduleWarmIdleTimer(live, warm.idleTimeoutMs);
         return result;
       } catch (error) {
-        if (live.unusable || live.process.exitCode !== null || !signal?.aborted) {
+        // A message stopped with the turn it joined is a stop too.
+        const stopped = Boolean(signal?.aborted) || (error as { stoppedWithTurn?: unknown } | undefined)?.stoppedWithTurn === true;
+        if (live.unusable || live.process.exitCode !== null || !stopped) {
           await this.cli.warmAgents.retireWarmAgent(key, live, signal?.aborted ? "aborted" : "failed");
         } else {
           // Stopped, and the CLI said so: the process keeps the session for the next message.
@@ -182,7 +184,9 @@ export class AcpRuns {
     // One being retired still serves a joined reply: the next starts after
     // it (waited for before preparing, which a quit waits for).
     await this.cli.warmAgents.entries.get(key)?.retiring;
-    if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown) throw new Error("Native sessions are shutting down; this command did not start.");
+    if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
+      throw new Error("Native sessions are shutting down; this command did not start.");
+    }
     const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
     try {
       await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);

@@ -548,7 +548,7 @@ async function withAgyRunner<T>(
     log: () => Promise<Array<Record<string, any>>>,
     runner: CliAgentRunner,
     /** The member's ACP runs themselves (no MCP config written). */
-    runAcp: (prompt: string, extra?: CliAgentRunOptions) => Promise<ParticipantRunResult>
+    runAcp: (prompt: string, extra?: CliAgentRunOptions, signal?: AbortSignal) => Promise<ParticipantRunResult>
   ) => Promise<T>,
   idleTimeoutMs = 60_000
 ): Promise<T> {
@@ -566,7 +566,7 @@ async function withAgyRunner<T>(
   });
   const log = async () => (await readFile(logFile, "utf8").catch(() => "")).split("\n").filter(Boolean).map((line) => JSON.parse(line));
   try {
-    const runAcp = (prompt: string, extra: CliAgentRunOptions = {}) => (cliParts(runner).geminiRuns as any).acp.run(participant, prompt, dir, "chat", undefined, {
+    const runAcp = (prompt: string, extra: CliAgentRunOptions = {}, signal?: AbortSignal) => (cliParts(runner).geminiRuns as any).acp.run(participant, prompt, dir, "chat", signal, {
       ...access("default"), sessionId: "known-session", warm, ...extra
     }) as Promise<ParticipantRunResult>;
     const result = await work(run, log, runner, runAcp);
@@ -696,5 +696,42 @@ test("a turn that ends here before agy answered it (its time ran out) never hand
     const joining = steer(entry, "Correction");
     await assert.rejects(first, /timed out/);
     await assert.rejects(joinedReply(joining), /ended before the message could join it/);
+  });
+});
+
+test("Stop of a message agy holds behind its turn ends it at once; agy's work on it is cancelled once the turn ends, and that turn was not taken over", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const first = (await working(entry, "HOLDJOIN700")).reply;
+    const controller = new AbortController();
+    const joining = steer(entry, "Correction", controller.signal);
+    await pause(50);
+    const stoppedAt = Date.now();
+    controller.abort();
+    await assert.rejects(joinedReply(joining), /agy turn was cancelled/);
+    assert.ok(Date.now() - stoppedAt < 500, "ended at once, not when the held turn ended");
+    assert.equal((await first).turnContinues, undefined, "nothing took the turn over");
+    await pause(100);
+    assert.equal((await log()).filter((message) => message.method === "session/cancel").length, 1, "its prompt was cancelled as agy went on with it");
+  });
+});
+
+test("Stop of the turn a request delivered now was joining is a stop for that request: agy's process stays for the next message", async () => {
+  await withAgyRunner(async (_run, log, runner, runAcp) => {
+    const controller = new AbortController();
+    let began!: () => void;
+    const begun = new Promise<void>((resolve) => { began = resolve; });
+    const first = runAcp("HOLDJOIN5000", { onOutput: () => began() }, controller.signal);
+    await begun;
+    const outcomes: string[] = [];
+    const request = runAcp("Correction", { steerIntoRunningTurn: (outcome) => outcomes.push(outcome) });
+    await pause(100);
+    controller.abort();
+    assert.equal((await first).ok, false);
+    const stopped = await request;
+    assert.deepEqual([stopped.ok, outcomes], [false, ["steered"]]);
+    assert.equal(cliParts(runner).warmAgents.entries.size, 1, "a stop, not a broken process: it stays");
+    assert.equal((await runAcp("again")).content, "Hello");
+    assert.equal((await log()).filter((message) => message.method === "initialize").length, 1, "the same process answered");
   });
 });

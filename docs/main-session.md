@@ -163,7 +163,14 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   2026-12-02). agy refuses a message while its turn waits on a card ("the
   running prompt is waiting for a permission or question answer"): the card is
   answered Deny for the request (agy's Deny ends that turn) and the request runs
-  right after it. A Grok Build member's running turn is cut as below: that is
+  right after it; so does a second message while the first is still on its way
+  into the turn, and one agy holds and refuses later. A Stop of the turn the
+  request was joining ends the request with it (a stop: the process stays); a
+  Stop of the request while agy still holds it ends it at once, and agy's work
+  on it is cancelled as it goes on to it. A process that must be replaced (its
+  turn found the app's tools missing, or it became unusable) is closed only once
+  a reply taken into its turn has ended, for Codex too
+  (`WarmAgents.retireWarmAgent`). A Grok Build member's running turn is cut as below: that is
   Grok's own send-now (Ctrl+Enter "cancels the turn and sends the prompt"; its
   plain Enter queues until the turn ends, and only its non-default
   `follow_up_behavior = "steer"` would inject mid-turn, through `_x.ai/interject`).
