@@ -63,6 +63,8 @@ export class ChatService {
   private readonly modules: ChatModules;
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
+  /** Tasks on the board: a delegation's task, the main session told of moves. */
+  readonly tasks: ChatModules["tasks"];
 
   constructor(
     storage: StorageService,
@@ -73,13 +75,11 @@ export class ChatService {
     onConversationSnapshot?: (conversation: Conversation, update: ConversationUpdate) => void,
     userSkills?: UserSkillsService,
     onReviewProgress?: ProgressCallback,
-    onInterruptedRunsRecovered?: (
-      conversation: Conversation,
-      messages: ChatMessage[]
-    ) => void
+    onInterruptedRunsRecovered?: (conversation: Conversation, messages: ChatMessage[]) => void
   ) {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
+    this.tasks = this.modules.tasks;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {

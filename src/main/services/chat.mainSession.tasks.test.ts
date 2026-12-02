@@ -1,0 +1,197 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { chatParts } from "./chat/test/chatParts";
+import { delegationGroupResumeText } from "./chat/requests/delegationGroups";
+import { taskResume } from "./chat/tasks/chatTasks";
+import type { HubTasksRequest, TaskResult, TaskSummary } from "../../shared/tasks";
+import type { ChatMessage } from "../../shared/types";
+import {
+  delegationBatches, mainActor, mainSession, mainSessionChat, member, participantsOf, sessionRecord, testService, waitFor
+} from "./chat/test/mainSessionFixtures";
+
+/**
+ * The main session's delegations put tasks on the board (a new member, one
+ * already in the chat, itself; rework of the same task), and it is told once
+ * when someone else blocks or closes one of its chat's tasks.
+ */
+
+/** The User's server as the chat service reaches it: what was asked, and a task back. */
+function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined) {
+  const asked: HubTasksRequest[] = [];
+  const access = {
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      asked.push(JSON.parse(JSON.stringify(request)) as HubTasksRequest);
+      const refusal = refuse?.(request);
+      if (refusal) return { ok: false, error: { code: "invalid_request", message: refusal } };
+      const id = (request as { id?: string; taskId?: string }).id ?? (request as { taskId?: string }).taskId ?? "task-x";
+      const record = { id, version: 1, labels: { column: "In progress", columnKind: "open", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
+      return { ok: true, value: record as unknown as T };
+    }
+  };
+  return { asked, access };
+}
+
+function summary(patch: Partial<TaskSummary>): TaskSummary {
+  return {
+    id: "task-0001", project: "", title: "Fix the stop path", column: "done", fields: {}, conversationId: "conversation-1", links: [], version: 3,
+    createdAt: "2026-11-20T12:00:00.000Z", updatedAt: "2026-11-20T12:05:00.000Z", createdBy: "@main", updatedBy: "@other",
+    columnAt: "2026-11-20T12:05:00.000Z", columnSeq: 12, movedBy: "@other", labels: { column: "Done", columnKind: "done" }, ...patch
+  };
+}
+
+test("a task given to a new member is on the board, assigned to it in the first open column, and named on its request", async () => {
+  const main = mainSession();
+  const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
+  chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
+  const server = fakeServer();
+  service.tasks.setAccess(() => server.access);
+  const result = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", task: "Stop must end a waiting task.\nDetails…", type: "Bug", priority: "Critical" });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const child = participantsOf(storage.current).find((participant) => participant.id === result.participantId)!;
+  const item = delegationBatches(storage.current).at(-1)!.items[0];
+  assert.equal(result.taskId, item.taskId, "the request names the task");
+  const create = server.asked[0] as Extract<HubTasksRequest, { action: "create" }>;
+  assert.equal(create.action, "create");
+  assert.equal(create.id, item.taskId);
+  assert.equal(create.participantId, main.id);
+  assert.equal(create.startOpen, true);
+  assert.deepEqual(create.assignee, { participantId: child.id, handle: child.handle });
+  assert.equal(create.title, "Fix the stop path");
+  assert.equal(create.notes, "Stop must end a waiting task.\nDetails…");
+  assert.equal(create.type, "Bug");
+  assert.equal(create.priority, "Critical");
+});
+
+test("a task for a member already in the chat goes as its member request; for itself nothing is sent; no member is added", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, storage, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const server = fakeServer();
+  service.tasks.setAccess(() => server.access);
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Review the board", task: "Review the board's drawer.", assignee: "@Other" });
+  assert.equal(given.ok, true, JSON.stringify(given));
+  assert.equal(given.assignee, "@other");
+  assert.equal(participantsOf(storage.current).length, 2, "nobody added");
+  const requests = () => storage.current.messages.flatMap((message) => message.metadata?.participantRequest ? [message.metadata.participantRequest] : []);
+  const item = requests().at(-1)!.items[0];
+  assert.equal(item.targetParticipantId, other.id);
+  assert.equal(item.title, "Review the board");
+  assert.equal(item.taskId, given.taskId);
+  assert.deepEqual((server.asked[0] as { assignee: unknown }).assignee, { participantId: other.id, handle: "other" });
+  await waitFor(() => runs.some((run) => run.participant.id === other.id));
+
+  const mine = await service.delegateTaskFromTool(mainActor(), { title: "Plan the release", task: "Plan the release notes.", assignee: "self" });
+  assert.equal(mine.ok, true, JSON.stringify(mine));
+  assert.equal(mine.status, "yours");
+  assert.deepEqual((server.asked[1] as { assignee: unknown }).assignee, { participantId: main.id, handle: "main" });
+  assert.equal(requests().length, 1, "nothing sent for its own task");
+
+  const unknown = await service.delegateTaskFromTool(mainActor(), { title: "Ghost", task: "Do it.", assignee: "ghost" });
+  assert.equal(unknown.code, "unknown_member");
+  const forked = await service.delegateTaskFromTool(mainActor(), { title: "Fork", task: "Do it.", assignee: "other", start: "fork" });
+  assert.equal(forked.code, "invalid_request");
+});
+
+test("rework is the same task given again; a type the board lacks is dropped, not the task; a server that is down leaves the delegation", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const server = fakeServer((request) => (request as { type?: string }).type === "Epic" ? "The board has no type \"Epic\". Types: Bug, Feature, Analysis." : undefined);
+  service.tasks.setAccess(() => server.access);
+  const rework = await service.delegateTaskFromTool(mainActor(), { title: "Fix review findings", task: "Fix the two findings.", assignee: "other", taskId: "task-0001" });
+  assert.equal(rework.ok, true, JSON.stringify(rework));
+  const update = server.asked[0] as Extract<HubTasksRequest, { action: "update" }>;
+  assert.equal(update.action, "update");
+  assert.equal(update.taskId, "task-0001");
+  assert.equal(update.startOpen, true);
+  assert.match(update.historyNote ?? "", /Given again to @other: Fix review findings/);
+
+  const epic = await service.delegateTaskFromTool(mainActor(), { title: "Big thing", task: "Do the big thing.", assignee: "self", type: "Epic" });
+  assert.equal(epic.ok, true);
+  assert.match(String(epic.taskNote), /no type "Epic".*without it/);
+  assert.equal((server.asked.at(-1) as { type?: string }).type, undefined);
+
+  service.tasks.setAccess(() => undefined);
+  const offline = await service.delegateTaskFromTool(mainActor(), { title: "Offline", task: "Do it offline.", assignee: "self" });
+  assert.equal(offline.ok, true);
+  assert.match(String(offline.taskError), /not linked/);
+});
+
+test("someone else closing a task wakes the main session once; its own move, or a resume still due, does not", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, storage, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const wakes = () => runs.filter((run) => run.participant.id === main.id && run.prompt.includes("is now in Done"));
+
+  await service.tasks.tasksChanged({ tasks: [summary({})], deleted: [], boards: [], head: 12 }, 11);
+  await waitFor(() => wakes().length === 1);
+  const line = storage.current.messages.find((message) => message.metadata?.taskWake)!;
+  assert.deepEqual(line.metadata?.taskWake, { taskId: "task-0001", columnSeq: 12, column: "Done", movedBy: "@other" });
+  assert.match(line.content, /Task "Fix the stop path" is now in Done, moved by @other\./);
+
+  // The same move read again (a restart): no second line, no second wake.
+  await service.tasks.tasksChanged({ tasks: [summary({})], deleted: [], boards: [], head: 12 }, 11);
+  // Read before the move: nothing; the main session's own move: nothing; an open column: nothing.
+  await service.tasks.tasksChanged({ tasks: [summary({ columnSeq: 5 })], deleted: [], boards: [], head: 12 }, 11);
+  await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0002", columnSeq: 13, movedBy: "@main" })], deleted: [], boards: [], head: 13 }, 12);
+  await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0003", columnSeq: 14, labels: { column: "In review", columnKind: "open" } })], deleted: [], boards: [], head: 14 }, 13);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(wakes().length, 1);
+  assert.equal(storage.current.messages.filter((message) => message.metadata?.taskWake).length, 1);
+});
+
+test("a move while the task's member still works is folded into the resume that is due anyway", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, storage, runs } = testService({
+    conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }),
+    // The member moves its task to Blocked while it works, then answers.
+    run: async (participant, prompt) => {
+      if (participant.id === other.id) {
+        await service.tasks.tasksChanged({ tasks: [summary({ id: taskId, movedBy: "@other", labels: { column: "Blocked", columnKind: "blocked" }, columnAt: new Date().toISOString() })], deleted: [], boards: [], head: 12 }, 11);
+      }
+      return { participant, ok: true, content: participant.id === other.id ? "Blocked on the server." : `Done: ${prompt.slice(0, 20)}`, durationMs: 1 };
+    }
+  });
+  const server = fakeServer();
+  service.tasks.setAccess(() => server.access);
+  let taskId = "";
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", task: "Fix it.", assignee: "other" });
+  taskId = String(given.taskId);
+  assert.ok(taskId);
+  // One turn of the main session: the resume, which says where its task went.
+  await waitFor(() => runs.some((run) => run.participant.id === main.id && run.prompt.includes("Auto-resumed @main")), 5000);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const mainTurns = runs.filter((run) => run.participant.id === main.id);
+  assert.equal(mainTurns.length, 1, mainTurns.map((run) => run.prompt.slice(0, 120)).join(" | "));
+  assert.match(mainTurns[0].prompt, /its task is now in Blocked \(moved by @other\)/);
+  assert.ok(storage.current.messages.some((message) => message.metadata?.taskWake?.taskId === taskId));
+});
+
+test("a resume is due, came after the move, or neither", () => {
+  const conversation = mainSessionChat([mainSession(), member("other-id", "other")]);
+  const request = {
+    id: "request-1", role: "participant", participantId: "main-id", content: "Task", createdAt: "2026-11-20T12:00:00.000Z", status: "done",
+    metadata: { participantRequest: {
+      id: "batch-1", requesterParticipantId: "main-id", requesterHandle: "main", source: "mcp", resumeRequester: true, status: "running",
+      depth: 1, requesterDepth: 0, chainRootId: "root", createdAt: "2026-11-20T12:00:00.000Z", updatedAt: "2026-11-20T12:00:00.000Z",
+      items: [{ targetParticipantId: "other-id", targetHandle: "other", prompt: "Fix it.", taskId: "task-0001", status: "running", createdAt: "", updatedAt: "" }]
+    } }
+  } as unknown as ChatMessage;
+  conversation.messages.push(request);
+  const task = { id: "task-0001", columnAt: "2026-11-20T12:05:00.000Z" };
+  assert.equal(taskResume(conversation, "main-id", task), "due");
+  const batch = request.metadata!.participantRequest!;
+  batch.items[0].status = "completed";
+  assert.equal(taskResume(conversation, "main-id", task), "none");
+  conversation.messages.push({ id: "resume-1", role: "system", content: "Auto-resumed", createdAt: "2026-11-20T12:06:00.000Z", status: "done" } as ChatMessage);
+  batch.autoResumeMessageId = "resume-1";
+  assert.equal(taskResume(conversation, "main-id", task), "after");
+  assert.equal(taskResume(conversation, "main-id", { id: "task-0009", columnAt: task.columnAt }), "none");
+  // The resume line names where the task went.
+  conversation.messages.push({ id: "wake-1", role: "system", content: "Task", createdAt: "2026-11-20T12:05:00.000Z", status: "done",
+    metadata: { taskWake: { taskId: "task-0001", columnSeq: 3, column: "Done", movedBy: "User" } } } as ChatMessage);
+  const text = delegationGroupResumeText(conversation, mainSession(), [{ message: request, batch }]);
+  assert.match(text, /- @other \(task "Fix it"\): answered; its task is now in Done \(moved by User\)/);
+});
+

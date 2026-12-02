@@ -178,8 +178,9 @@ export class RequesterResumes {
         const trigger = createChatMessage(
           "system",
           // The main session's tasks always come back as a list of each task
-          // and how it ended (stopped, failed, answered), one task too.
-          group.length > 1 || batch.delegation
+          // and how it ended (stopped, failed, answered), one task too; so
+          // does a board task given to a member already in the chat.
+          group.length > 1 || batch.delegation || batch.items.some((item) => item.taskId)
             ? delegationGroupResumeText(conversation, requester, group)
             : [
                 `Auto-resumed @${requester.handle} after member request.`,

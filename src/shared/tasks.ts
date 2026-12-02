@@ -224,11 +224,19 @@ export interface TaskFieldsChange {
   links?: TaskLink[];
   /** Links added to the ones the task has. */
   addLinks?: TaskLink[];
-  assignee?: string | null;
+  /** A handle or member id of the task's chat, or "self"; the chat's main
+   *  session (or the User) may also name a member just added, by id and
+   *  handle, before the server's copy of the chat has it. */
+  assignee?: string | null | TaskAssignee;
+  /** Into the board's first open column (delegated work). */
+  startOpen?: boolean;
 }
 
 export interface TaskCreateRequest extends TaskFieldsChange {
   requestId: string;
+  /** The new task's id, chosen by the asking app (a delegation names the
+   *  task on its member request before the server answers). */
+  id?: string;
   /** The owner: the project and the chat of a new task. */
   project?: string;
   chat?: string;

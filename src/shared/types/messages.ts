@@ -103,6 +103,9 @@ export interface ChatMessageMetadata {
   /** The line that woke the chat's main session because a member doing its
    *  task waits on an approval card (MainApprovals): once per card. */
   approvalWake?: { approvalId: string; participantId: string };
+  /** The line that told the chat's main session a task got to a blocked or
+   *  done column (ChatTasks): once per move. */
+  taskWake?: { taskId: string; columnSeq: number; column: string; movedBy: string };
   /** The chat's main session stopped or killed a member
    *  (app_chat_stop_participant): shown in the chat, desktop and phone. */
   memberStop?: ChatMemberStopNote;

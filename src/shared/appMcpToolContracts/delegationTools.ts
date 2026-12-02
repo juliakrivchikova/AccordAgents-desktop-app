@@ -13,8 +13,8 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     capability: "participants.delegate",
     desktop: {
-      "title": "Delegate a Task to a New Member",
-      "description": "Create a new member of this chat and give it a task in the same call; the app adds it without asking User and starts it at once. Returns at once with status running; the member's reply comes back to you in a fresh turn, so end your turn or continue other work. start \"clean\" (default): a new session that sees nothing but the task, so the task must be a complete brief (goal, context, constraints, what to report back). start \"fork\": a copy of your own CLI session, so the member knows this conversation; possible only for your own provider (Claude Code or Codex) on the same machine. When a fork is not possible the call returns ok false with code fork_unavailable; then start a clean member and put what it needs from this conversation into the task. The member runs on one of this chat's agents (chatSubagents in app_participants_describe_options: every CLI ready where your members run, less those User took out of this chat): the one you name, else yours when it is among them, else the first; with that agent's model and effort unless you name others. A provider User took out of this chat returns ok false with code provider_not_in_chat; one that is not ready returns provider_unavailable. It gets your mode and machine, and never broader permissions than yours.",
+      "title": "Delegate a Task",
+      "description": "Give a task to a member and put it on this project's task board (the User follows work there): every delegation is a task, in the board's first open column, assigned to its member; a question to a member (app_chat_request_participants) is not. assignee: \"new\" (default) creates a new member for it, as described below; a member's handle gives it to a member already in this chat (its brief goes to it as a member request, start is ignored); \"self\" puts your own work on the board and sends nothing. type and priority take the board's names (default Bug, Feature, Analysis; Blocker, Critical, Major, Minor, Trivial). Rework of a task already on the board: pass its taskId (app_tasks_list) and the new brief; it is the same task, back in the first open column. The answer carries taskId. For a new member: the app creates a new member of this chat and gives it the task in the same call; it adds it without asking User and starts it at once. Returns at once with status running; the member's reply comes back to you in a fresh turn, so end your turn or continue other work. start \"clean\" (default): a new session that sees nothing but the task, so the task must be a complete brief (goal, context, constraints, what to report back). start \"fork\": a copy of your own CLI session, so the member knows this conversation; possible only for your own provider (Claude Code or Codex) on the same machine. When a fork is not possible the call returns ok false with code fork_unavailable; then start a clean member and put what it needs from this conversation into the task. The member runs on one of this chat's agents (chatSubagents in app_participants_describe_options: every CLI ready where your members run, less those User took out of this chat): the one you name, else yours when it is among them, else the first; with that agent's model and effort unless you name others. A provider User took out of this chat returns ok false with code provider_not_in_chat; one that is not ready returns provider_unavailable. It gets your mode and machine, and never broader permissions than yours.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -98,7 +98,14 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           "reason": {
             "type": "string",
             "description": "Optional one line on why this member is needed."
-          }
+          },
+          "assignee": {
+            "type": "string",
+            "description": "\"new\" (default): a new member; a handle without @: a member already in this chat; \"self\": you work on it yourself."
+          },
+          "type": { "type": "string", "description": "Optional; a type of the board, e.g. Bug, Feature, Analysis." },
+          "priority": { "type": "string", "description": "Optional; a priority of the board, e.g. Critical, Major, Minor." },
+          "taskId": { "type": "string", "description": "Optional; rework of this task on the board (same task, given again)." }
         },
         "required": ["title", "task"]
       },

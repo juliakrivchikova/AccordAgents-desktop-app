@@ -11,8 +11,11 @@ export interface DesktopTasksOptions {
   access: () => TaskServerAccess | undefined;
   broadcast: (event: TasksUpdatedEvent) => void;
   log: (event: string, payload: Record<string, unknown>) => void;
-  /** Told of every change the server reports (the main session's wake). */
-  onChanges?: (changes: TaskChangesValue) => Promise<void> | void;
+  /** Told of every change the server reports after a place (the main
+   *  session's wake), each once: the place it has read to is kept. */
+  onChanges?: (changes: TaskChangesValue, after: number) => Promise<void> | void;
+  /** Where the changes were read to, kept across restarts (per server). */
+  cursor?: { read(): Promise<number | undefined>; write(place: number): Promise<void> };
   watchedMs?: number;
   idleMs?: number;
 }
@@ -28,6 +31,8 @@ export class DesktopTasks {
   private stopped = true;
   private head?: number;
   private waiting?: number;
+  /** Where the changes were read to (when no store keeps it). */
+  private cursor?: number;
   private polling?: Promise<void>;
 
   constructor(private readonly options: DesktopTasksOptions) {}
@@ -43,6 +48,7 @@ export class DesktopTasks {
     this.stop();
     this.head = undefined;
     this.waiting = undefined;
+    this.cursor = undefined;
     this.start();
   }
 
@@ -107,9 +113,8 @@ export class DesktopTasks {
       const result = await access.tasks<TaskHeadValue>({ action: "head" });
       if (!result.ok) return;
       const { head, waiting } = result.value;
-      const before = this.head;
-      if (head === before && waiting === this.waiting) return;
-      if (before !== undefined && this.options.onChanges && head > before) await this.readChanges(access, before);
+      if (this.options.onChanges) await this.readChanges(access, head);
+      if (head === this.head && waiting === this.waiting) return;
       this.head = head;
       this.waiting = waiting;
       this.options.broadcast({ head, waiting });
@@ -118,14 +123,27 @@ export class DesktopTasks {
     }
   }
 
-  private async readChanges(access: TaskServerAccess, after: number): Promise<void> {
-    let place = after;
-    for (let page = 0; page < 50; page += 1) {
-      const result = await access.tasks<TaskChangesValue>({ action: "changes", after: place });
-      if (!result.ok) return;
-      await this.options.onChanges?.(result.value);
-      if (result.value.next === undefined) return;
-      place = result.value.next;
+  /** The changes after the place read to, up to the head; the first time
+   *  (or on a server started anew) only the place is taken. */
+  private async readChanges(access: TaskServerAccess, head: number): Promise<void> {
+    const kept = await this.options.cursor?.read().catch(() => undefined);
+    const start = kept ?? this.cursor;
+    if (start === undefined || start > head) {
+      await this.keep(head);
+      return;
     }
+    let place: number = start;
+    for (let page = 0; page < 50 && place < head; page += 1) {
+      const result: TaskResult<TaskChangesValue> = await access.tasks<TaskChangesValue>({ action: "changes", after: place });
+      if (!result.ok) return;
+      await this.options.onChanges?.(result.value, place);
+      place = result.value.next ?? result.value.head;
+      await this.keep(place);
+    }
+  }
+
+  private async keep(place: number): Promise<void> {
+    this.cursor = place;
+    await this.options.cursor?.write(place).catch(() => undefined);
   }
 }

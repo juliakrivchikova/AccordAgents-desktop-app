@@ -37,6 +37,7 @@ import { MemberMoves } from "./members/memberMoves";
 import { MemberRestart } from "./members/memberRestart";
 import { MemberStop } from "./members/memberStop";
 import { MainApprovals } from "./approvals/mainApprovals";
+import { ChatTasks } from "./tasks/chatTasks";
 import { MemberSessions } from "./sessions/memberSessions";
 import { MessageSending } from "./turns/messageSending";
 import { NewChatOffers } from "./conversations/newChatOffers";
@@ -112,6 +113,7 @@ export interface ChatModules {
   readonly requesterResumes: RequesterResumes;
   readonly requestSettling: RequestSettling;
   readonly delegation: Delegation;
+  readonly tasks: ChatTasks;
   readonly inferredRequests: InferredRequests;
   readonly accord: ChatAccord;
   readonly compaction: Compaction;
@@ -191,6 +193,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.requesterResumes = new RequesterResumes(modules, deps);
   modules.requestSettling = new RequestSettling(modules, deps);
   modules.delegation = new Delegation(modules, deps);
+  modules.tasks = new ChatTasks(modules, deps);
   modules.inferredRequests = new InferredRequests(modules, deps);
   modules.accord = new ChatAccord(modules, deps);
   modules.compaction = new Compaction(modules, deps);

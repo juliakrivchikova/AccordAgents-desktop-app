@@ -43,7 +43,7 @@ export class Delegation {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "agentEnvironment" | "creation" | "forks" | "host" | "memberSessions" | "participantRequests"
-      | "permissionRequests" | "rosterChanges" | "store"
+      | "permissionRequests" | "rosterChanges" | "store" | "tasks"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "settings">
   ) {}
@@ -75,6 +75,9 @@ export class Delegation {
     } catch (error) {
       return delegationRefusal("invalid_request", error instanceof Error ? error.message : String(error));
     }
+    // A member already in the chat, or the main session itself: no member is added.
+    if (input.assignee) return this.delegateToMember(actor, conversation, caller, input);
+    const taskId = input.taskId ?? randomUUID();
     const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(caller);
     if (manage !== "allow") {
       return delegationRefusal("not_allowed", manage === "ask"
@@ -140,6 +143,7 @@ export class Delegation {
         prompt: input.task,
         ...(input.title ? { title: input.title } : {}),
         reason: input.reason,
+        taskId,
         status: "running",
         createdAt: now,
         updatedAt: now
@@ -210,6 +214,11 @@ export class Delegation {
     const requesterProgress = actor.runId ? this.chat.activeRuns.runProgressCallbacks.get(actor.runId) : undefined;
     const runner = this.chat.participantRequests.startParticipantRequestRunner(conversation.id, added.requestMessage.id, added.batch.depth, requesterProgress);
     this.chat.participantRequests.resumeRequesterWhenRunnerSettles(conversation.id, added.requestMessage.id, runner, requesterProgress);
+    const task = await this.chat.tasks.delegated({
+      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title: input.title ?? firstLine(input.task),
+      brief: input.task, ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
+      assignee: { participantId: added.child.id, handle: added.child.handle }, requestId: `delegate-${added.batch.id}`
+    });
     return {
       ok: true,
       participantId: added.child.id,
@@ -218,8 +227,46 @@ export class Delegation {
       requestMessageId: added.requestMessage.id,
       status: "running",
       start,
-      forked: start === "fork"
+      forked: start === "fork",
+      ...task
     };
+  }
+
+  /**
+   * A delegated task for a member already in the chat (its brief goes as a
+   * member request, as app_chat_request_participants sends one) or for the
+   * main session itself (nothing is sent: it works on it now). Either way
+   * the task is on the board, in the first open column.
+   */
+  private async delegateToMember(actor: ChatAppMcpActor, conversation: Conversation, caller: ChatParticipant, input: ChatTaskDelegationInput): Promise<Record<string, unknown>> {
+    const handle = (input.assignee ?? "").toLowerCase();
+    const self = handle === "self" || handle === caller.handle.toLowerCase();
+    const target = self ? caller : chatParticipants(conversation).find((participant) => participant.handle.toLowerCase() === handle);
+    if (!target) {
+      return delegationRefusal("unknown_member", `@${input.assignee} is not a member of this chat. Give the task to a member of it, to "self", or to "new".`);
+    }
+    if (input.start === "fork") {
+      return delegationRefusal("invalid_request", "start \"fork\" makes a new member; a member already in the chat keeps its own session.");
+    }
+    const taskId = input.taskId ?? randomUUID();
+    const title = input.title ?? firstLine(input.task);
+    let request: Record<string, unknown> = {};
+    if (!self) {
+      request = await this.chat.participantRequests.requestParticipantsFromTool(actor, {
+        requests: [{ target: target.handle, prompt: input.task, ...(input.reason ? { reason: input.reason } : {}) }]
+      }, { title, taskId });
+      if (request.ok === false) return request;
+    }
+    const task = await this.chat.tasks.delegated({
+      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title, brief: input.task,
+      ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
+      assignee: { participantId: target.id, handle: target.handle },
+      requestId: `delegate-${typeof request.requestId === "string" ? request.requestId : randomUUID()}`
+    });
+    void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, self, taskId });
+    return self
+      ? { ok: true, assignee: "self", status: "yours", note: "Nothing was sent: you work on it. Keep its column, notes and links current with app_tasks_update.", ...task }
+      : { ...request, assignee: `@${target.handle}`, ...task };
   }
 
   /**
@@ -498,4 +545,10 @@ function subagentRefusal(
   }
   const reason = agentReadinessReason(readinessForProvider(kind, agents, settings.providers ?? []), label) ?? `${label} is not ready here.`;
   return refuse("provider_unavailable", `${reason}${listed}`);
+}
+
+/** A brief's first line, as the task's title when none was given. */
+function firstLine(text: string): string {
+  const line = text.split("\n").map((part) => part.trim()).find(Boolean) ?? "Task";
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
 }

@@ -4,6 +4,7 @@ import type {
 } from "../../../../shared/types";
 import { chatMessageTurnText } from "../../../../shared/interimPosts";
 import { PARTICIPANT_REQUEST_CUT_BY_SEND_NOW, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
+import { taskMoveNote } from "../tasks/chatTasks";
 
 /** What a resume of the main session's tasks of one turn reads of their
  *  replies: each at most this long, all of them together at most the next. */
@@ -48,6 +49,10 @@ export function delegationGroupResumeText(
   group: Array<{ message: ChatMessage; batch: ChatParticipantRequestBatch }>
 ): string {
   const items = group.flatMap((entry) => entry.batch.items);
+  const moved = (item: ChatParticipantRequestItem): string => {
+    const entry = group.find((candidate) => candidate.batch.items.includes(item));
+    return entry ? taskMoveNote(conversation, entry.message, item) : "";
+  };
   const outcome = (item: ChatParticipantRequestItem): string => {
     const reply = item.replyMessageId ? conversation.messages.find((message) => message.id === item.replyMessageId) : undefined;
     const where = item.replyMessageId ? ` (message ${item.replyMessageId})` : "";
@@ -71,7 +76,7 @@ export function delegationGroupResumeText(
   return [
     `Auto-resumed @${requester.handle} after member request.`,
     one ? "The task you gave has ended:" : `All ${items.length} tasks you gave in one turn have ended:`,
-    ...items.map((item) => `- @${item.targetHandle} (task "${sessionsTaskTitle(item)}"): ${outcome(item)}`),
+    ...items.map((item) => `- @${item.targetHandle} (task "${sessionsTaskTitle(item)}"): ${outcome(item)}${moved(item)}`),
     one
       ? "Its reply or error is in the context above. Continue from your request using it."
       : "Their replies and errors are in the context above. Continue from your requests using the available answers and errors."

@@ -332,3 +332,33 @@ test("the computer's windows are told of changes made here at once, and of other
   ok(await tool("machine", CHAT_A, drew, APP_TASKS_CREATE_TOOL, { title: "From the machine" }));
   await until(async () => events.slice(before).some((event) => typeof event.head === "number"), Boolean);
 });
+
+test("the computer reads each change once, from where it stopped, and starts at the head the first time", async (t) => {
+  const { tool, desktopLink } = await setup(t);
+  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Before the computer looked" }));
+  const kept: { place?: number } = {};
+  const seen: Array<{ after: number; ids: string[] }> = [];
+  const make = () => new DesktopTasks({
+    access: () => desktopLink, broadcast: () => undefined, log: () => undefined, watchedMs: 30, idleMs: 30,
+    onChanges: (changes, after) => { seen.push({ after, ids: changes.tasks.map((entry) => entry.id) }); },
+    cursor: { read: async () => kept.place, write: async (place) => { kept.place = place; } }
+  });
+  const first = make();
+  first.start();
+  await until(async () => kept.place, (place) => place !== undefined);
+  // The first time only the place is taken: nothing before it is told.
+  assert.equal(seen.length, 0);
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Done" }));
+  await until(async () => seen.length, (count) => count >= 1);
+  assert.deepEqual(seen[0].ids, [task.id]);
+  first.stop();
+  // A restart goes on from the kept place: the same move is not told again; a new one is.
+  const placed = kept.place as number;
+  const second = make();
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked" }));
+  second.start();
+  t.after(() => second.stop());
+  await until(async () => seen.length, (count) => count >= 2);
+  assert.equal(seen[1].after, placed);
+  assert.deepEqual(seen[1].ids, [task.id]);
+});

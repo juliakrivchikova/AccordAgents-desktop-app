@@ -220,6 +220,12 @@ export class HubTasks {
         : invalid("This requestId was already used for another task; send a new one or none.");
     }
     if (typeof request.title !== "string" || !request.title.trim()) return invalid("A new task has a title.");
+    if (request.id !== undefined) {
+      if (typeof request.id !== "string" || !TASK_ID.test(request.id)) return invalid("A new task's id is letters, digits and - only.");
+      if ((await this.query<{ id: string }>(`select id from hub_tasks where id = ${quote(request.id)} union select id from hub_task_deleted where id = ${quote(request.id)};`)).length) {
+        return invalid("A task with this id exists already.");
+      }
+    }
     // The project and chat: a member's are its own chat's; the owner names a chat or a project.
     let project: string;
     let chat: string | undefined;
@@ -241,7 +247,7 @@ export class HubTasks {
     const board = await this.board(project);
     const at = this.now().toISOString();
     const empty: TaskRow = {
-      id: randomUUID(), project, title: "", type: null, priority: null, columnId: backlogColumn(board).id, columnAt: at, columnSeq: 0, movedBy: actor.by,
+      id: request.id ?? randomUUID(), project, title: "", type: null, priority: null, columnId: backlogColumn(board).id, columnAt: at, columnSeq: 0, movedBy: actor.by,
       fieldsJson: "{}", conversationId: chat ?? null, assigneeId: null, assigneeHandle: null, linksJson: "[]", planJson: null, liveJson: null,
       version: 0, createdAt: at, updatedAt: at, createdBy: actor.by, updatedBy: actor.by, historyJson: "[]", notes: ""
     };
@@ -328,7 +334,13 @@ export class HubTasks {
         row.notes = change.notes;
       }
     }
-    if (change.column !== undefined) {
+    if (change.startOpen === true) {
+      const column = firstOpenColumn(board);
+      if (column.id !== row.columnId) {
+        row.columnId = column.id;
+        note(`Moved to ${column.name}`);
+      }
+    } else if (change.column !== undefined) {
       const column = typeof change.column === "string" ? boardEntry(board.columns, change.column) : undefined;
       if (!column) return bad(`The board has no column "${oneLine(String(change.column), 60)}". Columns: ${board.columns.map((entry) => entry.name).join(", ")}.`);
       if (column.id !== row.columnId) {
@@ -386,10 +398,22 @@ export class HubTasks {
         if (!row.conversationId) return bad("A task gets an assignee once it has a chat (Start it from the board).");
         const access = await this.storage.conversationAccess(row.conversationId);
         const participants = (access?.participants ?? []) as ChatParticipant[];
-        const asked = String(change.assignee).trim();
-        const member = asked === "self" && actor.kind === "member" ? participants.find((item) => item?.id === actor.participantId)
-          : participants.find((item) => item?.id === asked) ?? participants.find((item) => normalizeHandle(item?.handle ?? "") === normalizeHandle(asked));
-        if (!member) return bad(`@${normalizeHandle(asked)} is not a member of the task's chat.`);
+        let member: Pick<ChatParticipant, "id" | "handle"> | undefined;
+        if (typeof change.assignee === "object") {
+          // A member the main session has just added: the server's copy of
+          // the chat may not have it yet. Only the chat's main session (or
+          // the User) names one so.
+          const named = change.assignee as { participantId?: unknown; handle?: unknown };
+          const trusted = actor.kind === "owner" || (actor.kind === "member" && actor.conversationId === row.conversationId && access?.mainSessionParticipantId === actor.participantId);
+          if (!trusted) return bad("Name the assignee by its handle.");
+          if (typeof named.participantId !== "string" || !named.participantId || typeof named.handle !== "string" || !named.handle.trim()) return bad("An assignee has an id and a handle.");
+          member = participants.find((item) => item?.id === named.participantId) ?? { id: named.participantId, handle: named.handle };
+        } else {
+          const asked = String(change.assignee).trim();
+          member = asked === "self" && actor.kind === "member" ? participants.find((item) => item?.id === actor.participantId)
+            : participants.find((item) => item?.id === asked) ?? participants.find((item) => normalizeHandle(item?.handle ?? "") === normalizeHandle(asked));
+          if (!member) return bad(`@${normalizeHandle(asked)} is not a member of the task's chat.`);
+        }
         if (member.id !== row.assigneeId) note(`Assigned to @${normalizeHandle(member.handle)}`);
         row.assigneeId = member.id;
         row.assigneeHandle = normalizeHandle(member.handle);
@@ -561,7 +585,7 @@ function requestKey(actor: Actor, requestId: string): string {
 function requestHash(request: object): string {
   const fields = request as Record<string, unknown>;
   const asked = ["action", "taskId", "baseVersion", "title", "notes", "type", "priority", "column", "fields", "links", "addLinks", "assignee",
-    "project", "chat", "historyNote", "columns", "types", "priorities"]
+    "project", "chat", "historyNote", "columns", "types", "priorities", "startOpen", "id"]
     .map((field) => [field, fields[field] ?? null]);
   asked.push(["boardFields", fields.action === "board-update" ? fields.fields ?? null : null]);
   return createHash("sha256").update(JSON.stringify(asked)).digest("hex").slice(0, 32);

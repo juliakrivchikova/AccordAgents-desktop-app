@@ -46,11 +46,17 @@ export function wireAppTools(desktopApp: DesktopApp): void {
 
   // Tasks and boards live on the User's server only (shared/tasks.ts); the
   // windows showing them are told when they change.
+  // The computer reads what changed on the server (members on a cloud
+  // machine change tasks without it) and tells a chat's main session when
+  // someone else blocks or closes one of its tasks.
   desktopApp.desktopTasks = new DesktopTasks({
     access: () => desktopApp.serverChatLink,
     broadcast: (event) => sendToAppWindows(desktopApp, "tasks:updated", event),
-    log: (event, payload) => void desktopApp.debugLogService.write(event, payload)
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload),
+    onChanges: (changes, after) => desktopApp.chatService.tasks.tasksChanged(changes, after),
+    cursor: taskChangesCursor(desktopApp)
   });
+  desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink);
   wireTaskToolHandler(desktopApp.appMcpService, () => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
 
   // Urgent alerts go through the User's server; while it cannot take one,
@@ -126,4 +132,28 @@ function localCardAppliers(desktopApp: DesktopApp): Promise<ChatCardAppliers> {
   })();
   void pending.catch(() => { if (desktopApp.cardAppliers === pending) desktopApp.cardAppliers = undefined; });
   return pending;
+}
+
+/** Where the computer has read the server's task changes to, kept per
+ *  server (a QA instance or a new server starts from its own head). */
+function taskChangesCursor(desktopApp: DesktopApp): { read(): Promise<number | undefined>; write(place: number): Promise<void> } {
+  const key = async (): Promise<string | undefined> => {
+    const serverId = await desktopApp.serverChatLink.serverId().catch(() => undefined);
+    return serverId ? `tasks.changes-read.${serverId.replace(/[^A-Za-z0-9._-]/g, "")}` : undefined;
+  };
+  const sql = () => desktopApp.storageService.sqlExecutor();
+  return {
+    read: async () => {
+      const name = await key();
+      if (!name) return undefined;
+      const rows = await sql().queryJson<{ value: string }>(`select value from schema_meta where key = '${name}';`);
+      const place = Number(rows[0]?.value);
+      return Number.isSafeInteger(place) && place >= 0 ? place : undefined;
+    },
+    write: async (place) => {
+      const name = await key();
+      if (!name || !Number.isSafeInteger(place)) return;
+      await sql().runSql(`insert into schema_meta(key, value) values ('${name}', '${place}') on conflict(key) do update set value = excluded.value;`);
+    }
+  };
 }

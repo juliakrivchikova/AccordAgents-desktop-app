@@ -337,6 +337,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   wireMemoryToolHandler(appMcpService, chatService, () => serverChatLink);
   // Tasks: the same, through this machine's own device key.
   wireTaskToolHandler(appMcpService, () => serverChatLink);
+  // A main session here puts its delegated tasks on the board through it too.
+  chatService.tasks.setAccess(() => serverChatLink);
   // Urgent alerts: through the User's server, raised again until it takes
   // them (a machine shows her nothing of its own).
   wireUrgentAlertToolHandler(appMcpService, { access: () => serverChatLink, store: urgentAlertOutboxStore(storageService.hub()), serverCards: chatService.unsentAlertCards, log });
