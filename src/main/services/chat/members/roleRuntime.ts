@@ -339,8 +339,10 @@ export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "h
 /** A comment under a task the member works on or follows reaches it as the
  *  User's plain send does (the User, 2026-12-02): a busy member takes it
  *  after its running turn, where the User may press Send now on it, which
- *  joins that turn and never cuts it (Codex `turn/steer`, Antigravity's
- *  second `session/prompt`; Grok, which cannot, has its turn cut). Claude
+ *  takes it as it takes any message (RunCancel.sendNow): Codex's and
+ *  Antigravity's running turn is joined (`turn/steer`, a second
+ *  `session/prompt`); Grok's, and Antigravity's on a Gemini API key, which
+ *  cannot take one, is cut. Claude
  *  Code is her conscious exception: its queue hands the comment to the
  *  running step at the next tool result, with no send-now and no card
  *  answered for it. A move notice wakes a member that is idle and waits for

@@ -105,10 +105,11 @@ machines and members reach them through it; nothing keeps a copy.
   The task chat's main session is not told of comments (only of Blocked and
   Done, as before, by its own computer: a move notice never goes to it, even
   when it follows the task). A removed column's tasks go to a column of its
-  kind (a done one to another done one) or the first open one, with a line
-  in their history; that is nobody's news, neither its followers' nor its
-  chat's main session's (no new `columnSeq`): a done task stays done, only
-  the board changed (the User, 2026-12-02). A member taken out of a chat follows none of
+  kind (a done one to another done one), with a line in their history; that
+  is nobody's news, neither its followers' nor its chat's main session's (no
+  new `columnSeq`): a done task stays done, only the board changed (the
+  User, 2026-12-02). When no column of its kind is left they go to the first
+  open one, which no move tells either. A member taken out of a chat follows none of
   its tasks from then on; an archived chat's members keep following (it may
   be restored), and a comment says it did not reach them.
 - **The server tells, not the commenter's device.** For each member it
@@ -133,10 +134,11 @@ machines and members reach them through it; nothing keeps a copy.
   comment says so under it (a follower that left its chat is dropped).
 - **How a busy member takes it** is how it takes the User's plain send (her
   rule, 2026-12-02; `takesTaskNoticeMidTurn`): it waits for the end of the
-  running turn, and the User may press Send now on it, which joins that turn
-  and never cuts it (Codex `turn/steer`, Antigravity's second
-  `session/prompt`; Grok, which cannot, has its turn cut, as for any Send
-  now). Claude Code is her conscious exception: its queue hands the comment
+  running turn, and the User may press Send now on it, which takes it as it
+  takes any message: Codex's and Antigravity's running turn is joined
+  (`turn/steer`, a second `session/prompt`); Grok's, and Antigravity's on a
+  Gemini API key, which cannot take one, is cut. Claude Code is her
+  conscious exception: its queue hands the comment
   to the running step at the next tool result (no send-now); with nothing
   running it waits for the member's own compaction that has not begun, as a
   message delivered now does, but it is not one: nothing is cut for it.
