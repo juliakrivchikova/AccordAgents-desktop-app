@@ -94,7 +94,7 @@ export class CodexRuns {
           options.timeoutMs,
           options.nativeGoal,
           options.onCodexServerRequest,
-          undefined,
+          { onMessageWritten: options.onPromptSent },
           options.images?.items
         );
         return withAppMcpClientStatus(result, participant, options);
@@ -265,7 +265,7 @@ export class CodexRuns {
       options.timeoutMs,
       options.nativeGoal,
       options.onCodexServerRequest,
-      undefined,
+      { onMessageWritten: options.onPromptSent },
       options.images?.items
     );
     // Steered into the turn that runs, not behind it; with nothing to steer
@@ -279,6 +279,8 @@ export class CodexRuns {
       const taken = await target.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items)
         .catch(() => undefined);
       const steered = taken === "after-turn" ? undefined : taken;
+      // In Codex's running turn now: its prompt went there.
+      if (steered) options.onPromptSent?.();
       // Stopped meanwhile: nothing is cut for it.
       if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");
       if (steered) return steered;

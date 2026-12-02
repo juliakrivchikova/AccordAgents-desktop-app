@@ -92,6 +92,9 @@ export interface CliAgentRunOptions {
   /** Codex only: a request delivered now goes into the member's running turn
    *  (WarmAgentEntry.steer); told whether it did, before the reply ends. */
   steerIntoRunningTurn?: (outcome: "steered" | "not-steered" | "after-turn") => void;
+  /** This run's prompt went to the CLI (written to its process, taken as a
+   *  turn): a cut from then on keeps it in the member's session. */
+  onPromptSent?: () => void;
   /**
    * App-internal run that is not a participant turn: keep the user's MCP servers,
    * skills and subagents out of it. Used by the avatar studio.
@@ -389,6 +392,8 @@ export interface ClaudeWarmRunContext {
   onSelfResumedTurn?: (turn: CliAgentSelfResumedTurn) => void;
   onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
   onReplyStarted?: (start?: CliAgentReplyStart) => void;
+  /** This run's message went to the CLI (Claude: written to its queue;
+   *  Codex: started as its turn). */
   onMessageWritten?: () => void;
   onPromptSuggestion?: (suggestion: string) => void;
   allowEmptyContent?: boolean;

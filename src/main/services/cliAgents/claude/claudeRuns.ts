@@ -308,6 +308,9 @@ export class ClaudeRuns {
           killProcessGroup: true,
           signal,
           onStdout: (chunk) => {
+            // It reads its whole input before it says anything: from its
+            // first output on, it has its prompt.
+            options.onPromptSent?.();
             options.onProviderActivity?.();
             if (streamState) {
               handleClaudeOneShotStreamChunk(chunk, streamState, participant, options);
