@@ -1,6 +1,6 @@
 import { ArrowsLeftRightIcon, ChatTextIcon } from "@phosphor-icons/react";
 
-import type { TaskNotice } from "../../../shared/tasks";
+import { taskNoticeFrom, type TaskNotice } from "../../../shared/tasks";
 import type { ChatMessage } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { ChatWaitingMessageActions } from "./chat-waiting-message";
@@ -25,7 +25,7 @@ export const ChatTaskNoticeCard = (props: ChatTaskNoticeCardProps): JSX.Element 
   const openTask = (): void => {
     void window.consensus?.openTasksBoard?.({ project: notice.project, taskId: notice.taskId }).catch(() => undefined);
   };
-  const from = notice.byThisChat ? `${notice.by}, this chat` : notice.byChatTitle ? `${notice.by} in ${notice.byChatTitle}` : notice.by;
+  const from = taskNoticeFrom(notice);
   const waiting = props.waitingRunId && props.onStopRun
     ? <ChatWaitingMessageActions runId={props.waitingRunId} behindRunId={props.waitingBehindRunId} onTakeBack={props.onStopRun} onSendNow={props.onSendNow} />
     : null;
@@ -44,10 +44,10 @@ export const ChatTaskNoticeCard = (props: ChatTaskNoticeCardProps): JSX.Element 
       <header className="chat-task-notice-head">
         <ChatTextIcon size={14} aria-hidden="true" />
         <span className="chat-task-notice-title">Comment on task “{notice.taskTitle}”</span>
-        <span className="chat-task-notice-from">{from}</span>
         <span className="grow" />
         <button type="button" className="message-link" onClick={openTask} data-testid="chat-task-notice-open">Open task</button>
       </header>
+      <p className="chat-task-notice-from" title={from}>{from}</p>
       <div className="chat-task-notice-body"><MarkdownText content={notice.body ?? ""} /></div>
       {waiting}
     </article>

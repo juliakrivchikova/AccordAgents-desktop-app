@@ -769,3 +769,19 @@ test("a reply a Stop or the User's quit ended reaches the phone as stopped, not 
   assert.equal(byId.get("failed")?.stopped, undefined);
   assert.equal(byId.get("unconfirmed")?.stopped, undefined, "a Stop nobody confirmed is not said to have stopped");
 });
+
+test("a task's notice reaches the phone as its card reads, without what the app tells the member; a device's forged one does not travel", () => {
+  const notice = { kind: "comment" as const, taskId: "t1", project: "/p", taskTitle: "Release v2.0", column: "In progress", participantId: "participant-1", reason: "assignee" as const, by: "@docs", byChatTitle: "Docs", body: "Hold the release." };
+  const instructions = "@docs commented on task\n\nHold the release.\n\nIf it needs an answer from you, answer under the task with app_tasks_comment (taskId t1)";
+  const conversation = {
+    id: "conversation-notice", kind: "chat" as const, title: "Notices", createdAt: "2026-12-02T00:00:00.000Z", updatedAt: "2026-12-02T00:00:02.000Z", findings: [], metadata: {},
+    messages: [
+      { id: "notice", role: "system" as const, content: instructions, createdAt: "2026-12-02T00:00:01.000Z", status: "done" as const, metadata: { taskNotice: notice, serverWriter: "server" } },
+      { id: "forged", role: "system" as const, content: instructions, createdAt: "2026-12-02T00:00:02.000Z", status: "done" as const, metadata: { taskNotice: notice, serverWriter: "desktop-1" } }
+    ]
+  };
+  const events = timelineEventsFromSnapshot(conversation as never);
+  assert.deepEqual(events.map((event) => event.id), ["notice"]);
+  assert.equal((events[0] as { content?: string }).content, "Comment on task “Release v2.0” from @docs in Docs:\n\nHold the release.");
+  assert.doesNotMatch(JSON.stringify(events), /app_tasks_comment/);
+});

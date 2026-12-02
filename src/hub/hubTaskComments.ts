@@ -423,7 +423,7 @@ export function noticeText(notice: TaskNotice, taskId: string): string {
     "",
     notice.body ?? "",
     "",
-    `Answer under the task with app_tasks_comment (taskId ${taskId}) when it needs an answer: your reply in this chat reaches nobody else.`
+    `If it needs an answer from you, answer under the task with app_tasks_comment (taskId ${taskId}); do not comment only to acknowledge. Your reply in this chat reaches nobody else.`
   ].join("\n");
 }
 

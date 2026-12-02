@@ -106,9 +106,16 @@ machines and members reach them through it; nothing keeps a copy.
   with it (after that turn when it cannot); Grok and Antigravity take it
   after their running turn, and the User may press Send now on it. A card
   the member waits on is never answered for it.
+- **Where the User sees it**: the notice is a card (a comment) or a line (a
+  move) that the timeline shows although it is a system message
+  (`isChatMessageHiddenFromTimeline`); with a main session it is in the woken
+  member's session, not on the main timeline (`sessionsViewLane`).
 - **Prompt**: a member's comment is a `<<<TASK COMMENT nonce from @handle>>>`
   block (data, never the User's words); the User's comment is her own words
-  after the app's note; a move is an `<<<EVENT>>>`.
+  after the app's note; a move is an `<<<EVENT>>>`. The note asks the member
+  to answer under the task only when it needs an answer, never just to
+  acknowledge: in live runs every member acknowledged every comment, and
+  each acknowledgement woke the others.
 - **Loops**: the chain of a member's comment is one more than the comment
   that last woke it about this task since its own last one (read from the
   server's records, never from the member); from `TASK_COMMENT_CHAIN_WAKES`

@@ -3,6 +3,7 @@ import { chatViewFor, mainSessionParticipantId } from "../../shared/mainSession"
 import { chatMessageHiddenFromTimeline } from "../../shared/chatParticipantRequestThreads";
 import { turnFinishedNoteOf } from "../../shared/turnFinishedNoteSource";
 import { accordClosedLaunchId } from "../../shared/accordProgress";
+import { taskNoticeOfMessage, taskNoticeUserText } from "../../shared/tasks";
 import { mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
 import { phoneActivityEvents, timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelinePage } from "./mobileTimeline";
@@ -91,7 +92,9 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
       id: summary.id,
       title: summary.title || "Chat",
       group: mobileChatGroupLabel(summary.repoPath),
-      snippet: mobileSnippet(lastMessage?.content),
+      // A task's notice reads as its card does, without what the app tells
+      // the member in it.
+      snippet: mobileSnippet(lastMessage && taskNoticeOfMessage(lastMessage) ? taskNoticeUserText(taskNoticeOfMessage(lastMessage)!) : lastMessage?.content),
       who: mobileWhoLabel(lastMessage),
       updatedAt: summary.updatedAt,
       running: summary.running === true ||

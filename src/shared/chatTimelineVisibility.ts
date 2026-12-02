@@ -1,6 +1,7 @@
 import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "./artifacts";
 import { turnFinishedNoteOf } from "./turnFinishedNoteSource";
 import { accordClosedLaunchId } from "./accordProgress";
+import { taskNoticeOfMessage } from "./tasks";
 import type { ChatMessage } from "./types";
 
 export function isParticipantRequestWaitingStatus(content: string): boolean {
@@ -44,6 +45,11 @@ export function isChatMessageHiddenFromTimeline(
   }
   // And the line a closed Accord leaves where the User closed it.
   if (accordClosedLaunchId(message)) {
+    return false;
+  }
+  // And a task's notice the User's server wrote for a member (a comment
+  // under the task, its move): a card in that member's session.
+  if (taskNoticeOfMessage(message)) {
     return false;
   }
   return options.showSystemMessages !== true;

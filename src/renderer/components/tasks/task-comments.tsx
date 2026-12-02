@@ -38,7 +38,7 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
         {subscribers.map((subscriber) => (
           <span key={key(subscriber)} className="task-subscriber" data-testid="task-subscriber">
             <span>@{subscriber.handle}</span>
-            {subscriber.chatTitle && <span className="task-muted">({subscriber.chatTitle})</span>}
+            {subscriber.chatTitle && <span className="task-muted" title={subscriber.chatTitle}>({subscriber.chatTitle})</span>}
             <IconButton icon={XIcon} size="xs" label={`Unsubscribe @${subscriber.handle}`} tooltip="Unsubscribe" disabled={busy}
               onClick={() => void change(subscriber, false)} />
           </span>

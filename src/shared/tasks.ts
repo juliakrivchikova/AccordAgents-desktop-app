@@ -440,6 +440,19 @@ export function taskNoticeOfMessage(message: { role?: string; metadata?: { serve
   return notice;
 }
 
+/** Who a task's notice is from, as its card and the phone say it. */
+export function taskNoticeFrom(notice: Pick<TaskNotice, "by" | "byChatTitle" | "byThisChat">): string {
+  return notice.byThisChat ? `${notice.by}, this chat` : notice.byChatTitle ? `${notice.by} in ${notice.byChatTitle}` : notice.by;
+}
+
+/** A task's notice in words for the User (the phone's row, a chat's
+ *  preview): the comment with where it came from, or the move in one line;
+ *  never what the app tells the member in it. */
+export function taskNoticeUserText(notice: TaskNotice): string {
+  if (notice.kind === "moved") return `Task “${notice.taskTitle}” moved to ${notice.column} by ${taskNoticeFrom(notice)}`;
+  return `Comment on task “${notice.taskTitle}” from ${taskNoticeFrom(notice)}:\n\n${notice.body ?? ""}`;
+}
+
 /** One signed request to the server's tasks. */
 export type HubTasksRequest =
   | ({ action: "list" } & TaskMemberRef & TaskListQuery)

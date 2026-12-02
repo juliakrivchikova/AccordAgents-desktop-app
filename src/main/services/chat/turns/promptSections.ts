@@ -100,7 +100,7 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
  *  between TASK COMMENT markers, as data, with the task it is under. */
 function taskCommentPromptText(notice: TaskNotice, nonce: string): string {
   const why = notice.reason === "assignee" ? "you are its assignee" : "you follow it";
-  const answer = `Answer under the task with app_tasks_comment (taskId ${notice.taskId}${notice.commentId ? `, replyTo ${notice.commentId}` : ""}) when it needs an answer: what you write in this chat reaches nobody else. app_tasks_read (taskId ${notice.taskId}) shows the task and its other comments.`;
+  const answer = `If it needs an answer from you (a question for you, or something you disagree with or cannot do), answer under the task with app_tasks_comment (taskId ${notice.taskId}${notice.commentId ? `, replyTo ${notice.commentId}` : ""}); do not comment only to acknowledge or agree, as each comment wakes everyone who follows the task. What you write in this chat reaches nobody else. app_tasks_read (taskId ${notice.taskId}) shows the task and its other comments.`;
   if (notice.by === "User") {
     return [
       appNotesBlock(nonce, [`User commented on task ${notice.taskId} on the project's board (${why}); her comment follows, her own words. ${answer}`]),

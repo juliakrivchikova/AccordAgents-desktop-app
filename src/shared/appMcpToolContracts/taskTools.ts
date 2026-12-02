@@ -128,7 +128,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Comment on Task",
-      "description": "Write a comment under a task of this chat's project board, like a comment under a Jira ticket: to coordinate with whoever works on it or follows it, from any chat of the project (\"don't release the version, I'll release it myself\"). Its assignee and the members that follow it are told in their chats and woken (one at work takes it into its running turn when its CLI can); you are not, and you follow the task from then on, so their answers under it reach you. Answer a comment that reached you with this tool too: what you write in your chat reaches nobody else. The answer says who was told and who was not (and why).",
+      "description": "Write a comment under a task of this chat's project board, like a comment under a Jira ticket: to coordinate with whoever works on it or follows it, from any chat of the project (\"don't release the version, I'll release it myself\"). Its assignee and the members that follow it are told in their chats and woken (one at work takes it into its running turn when its CLI can); you are not, and you follow the task from then on, so their answers under it reach you. Answer a comment that reached you with this tool too, when it needs an answer (never only to acknowledge): what you write in your chat reaches nobody else. The answer says who was told and who was not (and why).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
