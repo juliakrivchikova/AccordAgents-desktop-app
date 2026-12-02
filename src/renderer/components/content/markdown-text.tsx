@@ -239,7 +239,7 @@ function openExternalLink(url: string): void {
   });
 }
 
-function ExternalLink({ url, label }: { url: string; label: string }): JSX.Element {
+export function ExternalLink({ url, label }: { url: string; label: string }): JSX.Element {
   return (
     <a
       className="message-link external-link"

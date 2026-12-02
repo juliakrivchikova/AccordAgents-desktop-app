@@ -2,6 +2,7 @@ import type {
   ChatAppToolApproval,
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
+  ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
   ChatParticipant,
   ChatParticipantConfig,
@@ -24,7 +25,8 @@ export function ChatAppToolApprovalList(props: {
     scope?: ChatAppToolApprovalScope,
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
 }): JSX.Element {
   return (

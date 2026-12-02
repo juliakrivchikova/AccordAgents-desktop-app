@@ -13,7 +13,7 @@ export class ContextMeter {
     private readonly chat: Pick<
       ChatModules,
       | "codexApprovals" | "connectorSignIns" | "host" | "list" | "members" | "participantRequests" | "queuedRosterChanges"
-      | "requestRecovery" | "runOwners" | "selfCompaction" | "store" | "toolPermissions"
+      | "questionMessages" | "requestRecovery" | "runOwners" | "selfCompaction" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs">
   ) {}
@@ -107,6 +107,8 @@ export class ContextMeter {
       }
     });
     this.chat.participantRequests.queueParticipantRequestAutoResumes(conversation.id, Array.from(autoResumeRequestMessageIds));
+    // Her answers its members' calls did not take before the app quit go as messages.
+    this.chat.questionMessages.resendUndeliveredAnswers(hydrated);
     return hydrated;
   }
 

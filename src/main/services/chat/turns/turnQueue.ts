@@ -169,7 +169,7 @@ export class TurnQueue {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "delegation" | "host" | "participantBatch" | "participantTurn" | "promptContext" | "promptSuggestions" | "remoteTurns"
+      | "activeRuns" | "delegation" | "host" | "participantBatch" | "participantTurn" | "promptContext" | "promptSuggestions" | "questionMessages" | "remoteTurns"
       | "requesterResumes" | "runCancel" | "serverLink" | "serverTurns"
     >
   ) {}
@@ -237,6 +237,12 @@ export class TurnQueue {
     let placedGate: ClaudeWriteGate | undefined;
     try {
       turnController = this.chat.participantBatch.ensureChatTurnController(conversation, participant, runId, signal);
+      // She wrote to a member whose question waits for her: the question is
+      // declined, as its CLI's Esc declines it, and her message goes to the
+      // member (the User, 2026-12-01). On the device the member runs on.
+      if (triggerMessage.role === "user" && triggerMessage.metadata?.hiddenFromTimeline !== true) {
+        void this.chat.questionMessages.declineForMessage(conversation.id, participant, triggerMessage.id, runId).catch(() => undefined);
+      }
       // The running turn is cut, the one that asked for the member's own
       // compaction too (it was told to end): this request runs right after
       // that compaction, before the turn the member goes on in.

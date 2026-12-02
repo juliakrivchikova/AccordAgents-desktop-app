@@ -46,7 +46,7 @@ export class RequestSettling {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      "activeRuns" | "appQuit" | "chatHistory" | "choiceExpiry" | "host" | "participantRequests" | "pendingReplies" | "runCancel" | "serverLink" | "store" | "turnQueue"
+      "activeRuns" | "appQuit" | "chatHistory" | "choiceExpiry" | "host" | "participantRequests" | "pendingReplies" | "questionMessages" | "runCancel" | "serverLink" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "onReviewProgress">
   ) {}
@@ -276,6 +276,7 @@ export class RequestSettling {
     void this.deps.debugLogs.write("chat.archive.stopped-runs", { conversationId, runIds: [...runIds] });
     // Its members' waiting cards close too, as their request cards do.
     this.chat.choiceExpiry.chatArchived(conversationId);
+    void this.chat.questionMessages.closeOnArchive(conversationId);
     void this.closeSessionsOnceStopped(conversationId).catch(() => undefined);
   }
 

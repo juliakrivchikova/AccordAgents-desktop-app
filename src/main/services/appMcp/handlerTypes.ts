@@ -63,6 +63,8 @@ export type AppScriptToolHandler = (actor: AppMcpActor, toolName: string, reques
 
 export type AppMemoryToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
 
+export type AppTaskToolHandler = (actor: AppMcpActor, toolName: string, request: unknown) => Promise<unknown>;
+
 export type AppUrgentAlertToolHandler = (actor: AppMcpActor, request: unknown) => Promise<unknown>;
 
 /** Answers the plain-HTTP script API; a thrown error with a numeric

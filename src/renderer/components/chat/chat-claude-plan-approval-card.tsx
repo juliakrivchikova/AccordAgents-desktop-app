@@ -7,6 +7,7 @@ import type {
   ChatAppToolApprovalRequest,
   ChatAppToolApprovalScope,
   ChatClaudePlanDecision,
+  ChatUserQuestionAnswers,
   ChatParticipant
 } from "../../../shared/types";
 import {
@@ -56,7 +57,8 @@ export function ChatClaudePlanApprovalCard(props: {
     scope?: ChatAppToolApprovalScope,
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
 }): JSX.Element {
   const { approval, request } = props;

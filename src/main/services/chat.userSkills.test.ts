@@ -441,12 +441,15 @@ test("skill prompt tells Codex to use inline slash invocation and direct selecte
   // the session's instructions.
   const promptSection = skillMentionsPromptSection(message as never, "codex-cli") as string;
   assert.equal(promptSection, "Selected skill: /qa (skill name: qa; codex-cli personal)");
-  const instructions = selectedSkillInstructions({ participantKind: "codex-cli" } as never).join("\n");
+  const instructions = selectedSkillInstructions({ participantKind: "codex-cli" } as never, { kind: "codex-cli" }).join("\n");
   assert.match(instructions, /makes that skill a mandatory workflow for the turn, not advisory context/);
   assert.match(instructions, /overrides role brevity or style preferences/);
   assert.match(instructions, /Read the skill file fully, run its workflow from its first step, and do not answer from general expertise instead/);
   assert.match(instructions, /The `\/skill-name` in her message is the skill's invocation/);
-  assert.match(instructions, /If a selected skill uses AskUserQuestion, ask with a `User choice:` block instead/);
+  // Each CLI's own question tool, the app's where it has none (the User, 2026-12-01).
+  assert.match(instructions, /If a selected skill uses AskUserQuestion, ask with your CLI's own question tool \(request_user_input\) in Plan mode, otherwise `app_chat_ask_user` and stop there if the skill waits for the answer/);
+  assert.match(selectedSkillInstructions({ participantKind: "claude-code" } as never, { kind: "claude-code" }).join("\n"),
+    /If a selected skill uses AskUserQuestion, ask with your CLI's own question tool \(AskUserQuestion\): User answers it on a card and your turn goes on with her answer/);
   assert.match(instructions, /Use `Skill blocked` only when there is no way to continue/);
   assert.match(instructions, /`Skill complete: <what was produced>`/);
   assert.match(instructions, /`Skill paused at required user gate: <what user must answer>`/);
@@ -454,7 +457,7 @@ test("skill prompt tells Codex to use inline slash invocation and direct selecte
   assert.match(instructions, /~\/\.codex\/skills/);
   assert.match(instructions, /~\/\.agents\/skills/);
   assert.match(instructions, /do not call `app_permissions_request_change` just to read them/);
-  assert.doesNotMatch(selectedSkillInstructions({ participantKind: "claude-code" } as never).join("\n"), /~\/\.codex\/skills/);
+  assert.doesNotMatch(selectedSkillInstructions({ participantKind: "claude-code" } as never, { kind: "claude-code" }).join("\n"), /~\/\.codex\/skills/);
 });
 
 test("a skill message is User's text and its selected skill, with no request line; a plain one is her text alone", () => {

@@ -125,7 +125,7 @@ test("default Chat Assistant does not offer itself for off-setup task work", () 
   assert.doesNotMatch(assistant.instructions, /role and participant setup/);
   assert.doesNotMatch(assistant.instructions, /suitable participant/);
   assert.doesNotMatch(assistant.instructions, /another participant/);
-  assert.match(assistant.instructions, /Do not create a `User choice` block just to offer whether Chat Assistant should handle an off-setup task/);
+  assert.match(assistant.instructions, /Do not ask User a question just to offer whether Chat Assistant should handle an off-setup task/);
   assert.doesNotMatch(assistant.instructions, /set up and adjust who participates/);
   assert.doesNotMatch(assistant.instructions, /\b(?:create|edit|manage|set up|adjust)\s+(?:rules|prompts)\b/i);
 });

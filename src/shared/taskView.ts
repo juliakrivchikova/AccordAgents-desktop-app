@@ -1,0 +1,131 @@
+import { sessionsCompactDuration } from "./mainSessionView";
+import type { TaskBoard, TaskLive, TaskSummary } from "./tasks";
+
+/**
+ * How a task reads in a list (the chat's side panel, the board's cards):
+ * its status in words and the colour they take (mockups v5, the User's
+ * concept 2026-12-01): purple only while its agent works now, yellow while it
+ * waits for her answer, amber for work left with nobody at it, the rest grey.
+ */
+export type TaskStatusTone = "run" | "wait" | "stale" | "quiet";
+
+export interface TaskStatusView {
+  tone: TaskStatusTone;
+  /** The status word(s): coloured by the tone. */
+  label: string;
+  /** What follows it, grey: how long, since when, or what the agent does now. */
+  detail?: string;
+}
+
+/** The side panel lists a chat's tasks: a running one says its column (the
+ *  panel has no columns); the board's card says "Running" (its column is
+ *  where it stands). */
+export type TaskStatusPlace = "panel" | "board";
+
+const DAY_MS = 86_400_000;
+
+/** The default board's On hold column (its id stays when it is renamed). */
+const ON_HOLD_COLUMN_ID = "on-hold";
+
+const HOUR_MS = 3_600_000;
+
+/** How long, as the side panel's rows say it ("5m", "2h"), then in days ("3d"):
+ *  whole hours and days (mockup v5: "2h", "6d"). */
+export function taskAge(ms: number): string {
+  if (ms >= DAY_MS) return `${Math.floor(ms / DAY_MS)}d`;
+  return ms >= HOUR_MS ? `${Math.floor(ms / HOUR_MS)}h` : sessionsCompactDuration(ms);
+}
+
+function startOfDay(at: Date): number {
+  return new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+}
+
+/** A day as closed tasks say it: "Today", "Yesterday", a weekday within the
+ *  week ("Fri"), else the date ("Nov 22"); the year when it is not this one. */
+export function taskDayLabel(iso: string, nowMs: number): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const now = new Date(nowMs);
+  const days = Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return at.toLocaleDateString("en-US", { weekday: "short" });
+  return at.toLocaleDateString("en-US", at.getFullYear() === now.getFullYear()
+    ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+}
+
+/** "since 14:05" today, else "since yesterday", "since Fri", "since Nov 22". */
+function sinceLabel(iso: string, nowMs: number): string {
+  const day = taskDayLabel(iso, nowMs);
+  if (day === "Today") return `since ${new Date(iso).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+  return day ? `since ${day === "Yesterday" ? "yesterday" : day}` : "";
+}
+
+function elapsed(iso: string | undefined, nowMs: number): string | undefined {
+  const at = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(at) ? taskAge(Math.max(0, nowMs - at)) : undefined;
+}
+
+/** A task's status line. `live` is how its assignee is doing (the chat as
+ *  this window has it when the chat is open, else as the server has it). */
+export function taskStatus(
+  task: Pick<TaskSummary, "labels" | "assignee" | "columnAt" | "progress"> & Partial<Pick<TaskSummary, "column">>,
+  live: TaskLive | undefined,
+  nowMs: number,
+  place: TaskStatusPlace
+): TaskStatusView {
+  const kind = task.labels.columnKind;
+  const column = task.labels.column ?? "";
+  if (kind === "done") return { tone: "quiet", label: column, detail: taskDayLabel(task.columnAt, nowMs) };
+  if (task.assignee && live?.state === "archived") return { tone: "quiet", label: "Chat archived" };
+  if (task.assignee && live?.state === "removed") return { tone: "quiet", label: "Assignee removed" };
+  if (task.assignee && live?.state === "waiting") return { tone: "wait", label: "Waits for your answer", ...withDetail(elapsed(live.since, nowMs)) };
+  if (task.assignee && live?.state === "running") {
+    return { tone: "run", label: place === "panel" ? column : "Running", ...withDetail(live.step ?? task.progress?.current) };
+  }
+  if (kind === "backlog") return { tone: "quiet", label: place === "panel" ? column : "Not started" };
+  if (!task.assignee) return { tone: "quiet", label: place === "panel" ? column : "No assignee" };
+  // Put on hold: how long it has waited there (mockup v5, "Paused 6d").
+  if (task.column === ON_HOLD_COLUMN_ID && place === "board") {
+    const paused = elapsed(task.columnAt, nowMs);
+    return { tone: "quiet", label: paused ? `Paused ${paused}` : "Paused" };
+  }
+  // Nobody at it in the work column, or its agent stopped with steps of its
+  // plan left in a column where work goes on (mockup v5: "Not running · 2h";
+  // "Since …" is for the columns where it waits).
+  const unfinished = task.progress !== undefined && task.progress.done < task.progress.total;
+  if (kind === "open" && (task.labels.work === true || unfinished)) {
+    return { tone: "stale", label: "Not running", ...withDetail(elapsed(live?.since ?? task.columnAt, nowMs)) };
+  }
+  const since = sinceLabel(task.columnAt, nowMs);
+  return place === "panel"
+    ? { tone: "quiet", label: column, ...withDetail(since) }
+    : { tone: "quiet", label: since ? since[0].toUpperCase() + since.slice(1) : column };
+}
+
+function withDetail(detail: string | undefined): { detail?: string } {
+  const text = detail?.trim();
+  return text ? { detail: text } : {};
+}
+
+const TONE_ORDER: Record<TaskStatusTone, number> = { wait: 0, run: 1, stale: 2, quiet: 3 };
+
+/** A chat's tasks as its side panel lists them: the open ones (waiting for
+ *  her first, then those at work, then by the board's column order, the
+ *  latest changed first) and the closed ones (done columns), newest first. */
+export function chatTaskGroups<T extends Pick<TaskSummary, "id" | "column" | "updatedAt" | "columnAt" | "labels">>(
+  tasks: readonly T[],
+  board: Pick<TaskBoard, "columns">,
+  tone: (task: T) => TaskStatusTone
+): { open: T[]; closed: T[] } {
+  const place = new Map(board.columns.map((column, index) => [column.id, index]));
+  const open = tasks.filter((task) => task.labels.columnKind !== "done");
+  const closed = tasks.filter((task) => task.labels.columnKind === "done");
+  const tones = new Map(open.map((task) => [task.id, TONE_ORDER[tone(task)]]));
+  open.sort((left, right) =>
+    (tones.get(left.id) ?? 3) - (tones.get(right.id) ?? 3)
+    || (place.get(left.column) ?? 99) - (place.get(right.column) ?? 99)
+    || right.updatedAt.localeCompare(left.updatedAt));
+  closed.sort((left, right) => right.columnAt.localeCompare(left.columnAt));
+  return { open, closed };
+}

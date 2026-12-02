@@ -13,8 +13,8 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     capability: "participants.delegate",
     desktop: {
-      "title": "Delegate a Task to a New Member",
-      "description": "Create a new member of this chat and give it a task in the same call; the app adds it without asking User and starts it at once. Returns at once with status running; the member's reply comes back to you in a fresh turn, so end your turn or continue other work. start \"clean\" (default): a new session that sees nothing but the task, so the task must be a complete brief (goal, context, constraints, what to report back). start \"fork\": a copy of your own CLI session, so the member knows this conversation; possible only for your own provider (Claude Code or Codex) on the same machine. When a fork is not possible the call returns ok false with code fork_unavailable; then start a clean member and put what it needs from this conversation into the task. The member runs on one of this chat's agents (chatSubagents in app_participants_describe_options: every CLI ready where your members run, less those User took out of this chat): the one you name, else yours when it is among them, else the first; with that agent's model and effort unless you name others. A provider User took out of this chat returns ok false with code provider_not_in_chat; one that is not ready returns provider_unavailable. It gets your mode and machine, and never broader permissions than yours.",
+      "title": "Delegate a Task",
+      "description": "Give a task to a member and put it on this project's task board (the User follows work there): every delegation is a task, in the board's first open column, assigned to its member; a question to a member (app_chat_request_participants) is not. assignee: \"new\" (default) creates a new member for it, as described below; a member's handle gives it to a member already in this chat (its brief goes to it as a member request, start is ignored); \"self\" puts your own work on the board and sends nothing. type is required for a new task: pick the board's type that fits the work (app_tasks_board; default Bug, Feature, Analysis); priority takes the board's names (default Blocker, Critical, Major, Minor, Trivial) and is Major when left out. Rework of a task already on the board: pass its taskId (app_tasks_list) and the new brief; it is the same task, back in the first open column. The answer carries taskId. For a new member: the app creates a new member of this chat and gives it the task in the same call; it adds it without asking User and starts it at once. Returns at once with status running; the member's reply comes back to you in a fresh turn, so end your turn or continue other work. start \"clean\" (default): a new session that sees nothing but the task, so the task must be a complete brief (goal, context, constraints, what to report back). start \"fork\": a copy of your own CLI session, so the member knows this conversation; possible only for your own provider (Claude Code or Codex) on the same machine. When a fork is not possible the call returns ok false with code fork_unavailable; then start a clean member and put what it needs from this conversation into the task. The member runs on one of this chat's agents (chatSubagents in app_participants_describe_options: every CLI ready where your members run, less those User took out of this chat): the one you name, else yours when it is among them, else the first; with that agent's model and effort unless you name others. A provider User took out of this chat returns ok false with code provider_not_in_chat; one that is not ready returns provider_unavailable. It gets your mode and machine, and never broader permissions than yours.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -98,7 +98,14 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           "reason": {
             "type": "string",
             "description": "Optional one line on why this member is needed."
-          }
+          },
+          "assignee": {
+            "type": "string",
+            "description": "\"new\" (default): a new member; a handle without @: a member already in this chat; \"self\": you work on it yourself."
+          },
+          "type": { "type": "string", "description": "Required for a new task (a rework keeps its own unless named): a type of the board, e.g. Bug, Feature, Analysis." },
+          "priority": { "type": "string", "description": "Optional; a priority of the board, e.g. Critical, Major, Minor; Major when left out." },
+          "taskId": { "type": "string", "description": "Optional; rework of this task on the board (same task, given again)." }
         },
         "required": ["title", "task"]
       },
@@ -193,7 +200,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     capability: "participants.control",
     desktop: {
       "title": "Answer a Member's Approval Card",
-      "description": "Answer an approval card a member's CLI is waiting on (it asks to run a command, edit files, use a tool or approve its plan) with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one. Only cards a member's CLI raised, not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
+      "description": "Answer an approval card a member's CLI is waiting on (it asks to run a command, edit files, use a tool, approve its plan, or asks User questions with its own question tool) with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one. Only cards a member's CLI raised, not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -209,6 +216,20 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           "feedback": {
             "type": "string",
             "description": "Optional: what to do instead, only for a choice that takes words (takesFeedback, such as Claude Code's \"No, keep planning\")."
+          },
+          "answers": {
+            "type": "object",
+            "description": "Only for a question card's \"answer\" choice (takesAnswers): the answer to each question you answer, by its id (the questions are listed with the card): { \"<question id>\": { \"selected\": [option labels, exactly as listed], \"other\": \"own words, where the question takes them\", \"note\": \"optional\" } }. A question that takes one answer takes one option or own words.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "selected": { "type": "array", "items": { "type": "string" } },
+                "other": { "type": "string" },
+                "note": { "type": "string" }
+              },
+              "required": ["selected"]
+            }
           }
         },
         "required": ["approvalId", "choice"]

@@ -108,6 +108,8 @@ export class MachineApprovalExecutor {
         ...(answer.draftOverride ? { draftOverride: answer.draftOverride } : {}),
         ...(answer.codexDecisionId ? { codexDecisionId: answer.codexDecisionId } : {}),
         ...(answer.planDecision ? { planDecision: answer.planDecision } : {}),
+        ...(answer.questionAnswers ? { questionAnswers: answer.questionAnswers } : {}),
+        ...(answer.declinedByMessageId ? { declinedByMessageId: answer.declinedByMessageId } : {}),
         ...(answer.answeredBy ? { answeredBy: answer.answeredBy } : {})
       }, (progress) => this.options.progress?.(progress, conversationId), {
         awaitNativeDelivery: true,

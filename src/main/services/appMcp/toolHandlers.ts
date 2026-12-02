@@ -3,7 +3,7 @@ import type {
   AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
-  AppMemoryToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
+  AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
   AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./handlerTypes";
@@ -36,10 +36,12 @@ export class ToolHandlers {
   chatStartAccordHandler?: AppChatStartAccordHandler;
   chatCompactParticipantHandler?: AppChatCompactParticipantHandler;
   chatAnswerApprovalHandler?: AppChatMemberControlHandler;
+  chatAskUserHandler?: AppChatMemberControlHandler;
   chatStopParticipantHandler?: AppChatMemberControlHandler;
   artifactToolHandler?: AppArtifactToolHandler;
   scriptToolHandler?: AppScriptToolHandler;
   memoryToolHandler?: AppMemoryToolHandler;
+  taskToolHandler?: AppTaskToolHandler;
   urgentAlertToolHandler?: AppUrgentAlertToolHandler;
   scriptApiHandler?: ScriptApiHandler;
 
@@ -148,6 +150,10 @@ export class ToolHandlers {
     this.chatAnswerApprovalHandler = handler;
   }
 
+  setChatAskUserHandler(handler: AppChatMemberControlHandler): void {
+    this.chatAskUserHandler = handler;
+  }
+
   setChatStopParticipantHandler(handler: AppChatMemberControlHandler): void {
     this.chatStopParticipantHandler = handler;
   }
@@ -162,6 +168,10 @@ export class ToolHandlers {
 
   setMemoryToolHandler(handler: AppMemoryToolHandler | undefined): void {
     this.memoryToolHandler = handler;
+  }
+
+  setTaskToolHandler(handler: AppTaskToolHandler | undefined): void {
+    this.taskToolHandler = handler;
   }
 
   setScriptToolHandler(handler: AppScriptToolHandler | undefined): void {

@@ -20,6 +20,8 @@ export function createChatServices(desktopApp: DesktopApp): void {
     sendToMainWindow(desktopApp, "conversations:updated", update);
     // Which members live on machines (their live progress is theirs to publish).
     desktopApp.hubPhonePublisher.noteConversation(conversation);
+    // Its tasks' assignees' live state on the board.
+    desktopApp.taskSync?.noteChat(conversation);
     try {
       desktopApp.usageMilestones?.observeConversation(conversation, update.messages);
     } catch {
@@ -78,6 +80,8 @@ export function createChatServices(desktopApp: DesktopApp): void {
 // per-run callback.
 export function emitReviewProgress(desktopApp: DesktopApp, progress: ReviewProgress): void {
   sendToMainWindow(desktopApp, "conversations:review-progress", progress);
+  // Its plan and live step on its task.
+  desktopApp.taskSync?.noteProgress(progress);
   // A local member's live text, for the phone to show from the server.
   desktopApp.hubPhonePublisher.noteProgress(progress, desktopApp.chatService.conversationIdForRun(progress.runId));
 }

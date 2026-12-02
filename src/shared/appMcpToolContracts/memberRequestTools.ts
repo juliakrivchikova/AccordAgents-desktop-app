@@ -1,5 +1,5 @@
 import {
-  APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
+  APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
@@ -72,6 +72,70 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
       },
       "annotations": {
         "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    // For a member whose CLI has no question tool of its own in this run
+    // (Codex outside Plan mode, Antigravity on a Gemini API key, Claude Code
+    // in a classic mode): the same question card the CLIs' own tools raise
+    // (src/shared/userQuestions.ts; the User, 2026-12-01).
+    name: APP_CHAT_ASK_USER_TOOL,
+    policyOrder: 54,
+    effect: "app-managed",
+    capability: "questions.ask",
+    desktop: {
+      "title": "Ask User Questions",
+      "description": "Ask User one to four questions when you must have her answer to go on and your CLI has no question tool of its own here. She gets them as one card in this chat and on her phone: each question with your options (one answer, or several with multiSelect), and her own words always allowed. The call returns at once: end your turn after it, and her answers come as your next message. Use your CLI's own question tool instead whenever it has one (Claude Code's AskUserQuestion, Codex's request_user_input in Plan mode, Grok's ask_user_question, Antigravity's ask_question).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["questions"],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Optional: a short heading above the questions."
+          },
+          "questions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "The questions, most important first.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["question"],
+              "properties": {
+                "question": { "type": "string", "description": "The complete question, ending with a question mark." },
+                "header": { "type": "string", "description": "Optional: a very short label shown above it (a chip, up to about 12 characters)." },
+                "options": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "description": "2-4 distinct choices; leave it out for a question she answers in her own words. Do not add an \"Other\" option: her own words are always offered.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["label"],
+                    "properties": {
+                      "label": { "type": "string", "description": "What she picks (1-5 words)." },
+                      "description": { "type": "string", "description": "Optional: what picking it means." }
+                    }
+                  }
+                },
+                "multiSelect": { "type": "boolean", "description": "true when she may pick several options." }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        // Read-only, as Claude Code's own AskUserQuestion is: asking changes
+        // nothing, so a member in a mode that allows only reading (Claude
+        // Code's classic Plan) may still ask.
+        "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false

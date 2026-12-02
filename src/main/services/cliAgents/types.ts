@@ -117,6 +117,8 @@ export interface CliAgentOutputEvent {
   activityStatus?: ChatAgentActivityEvent["status"];
   activityDetail?: string;
   activityItemId?: string;
+  /** A change of the member's own plan, as its CLI reports it (shared/taskPlan.ts). */
+  planOp?: import("../../../shared/taskPlan").PlanOp;
 }
 
 export type CliAgentOutputCallback = (event: CliAgentOutputEvent) => void;

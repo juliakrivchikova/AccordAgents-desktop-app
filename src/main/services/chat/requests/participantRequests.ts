@@ -62,7 +62,12 @@ export class ParticipantRequests {
     }
   }
 
-  async requestParticipantsFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+  async requestParticipantsFromTool(
+    actor: ChatAppMcpActor,
+    rawRequest: unknown,
+    /** Set by the app only (a delegated task given to a member already in the chat). */
+    appOwned?: { title?: string; taskId?: string }
+  ): Promise<Record<string, unknown>> {
     await this.chat.store.waitForQueuedSave(actor.conversationId);
     const conversation = await this.chat.store.requireChat(actor.conversationId);
     const requester = chatParticipants(conversation).find((participant) => participant.id === actor.participantId);
@@ -91,6 +96,7 @@ export class ParticipantRequests {
       }
       try {
         const normalized = normalizeParticipantRequest(rawRequest);
+        if (appOwned) normalized.requests = normalized.requests.map((request) => ({ ...request, ...appOwned }));
         // Only the chat's main session delivers a request now (the User,
         // 2026-11-27): a member's request never cuts another member's turn.
         deliverRefused = normalized.requests.some((request) => request.deliver === "now") && requesterNow.id !== mainSessionParticipantId(conversation.metadata);
@@ -346,6 +352,7 @@ export class ParticipantRequests {
         prompt: request?.prompt ?? "",
         ...(request?.title ? { title: request.title } : {}),
         reason: request?.reason,
+        ...(request?.taskId ? { taskId: request.taskId } : {}),
         status: requestStatus,
         ...(source === "mcp" && request?.deliver === "now" && requester.id === mainId ? { deliver: "now" as const } : {}),
         createdAt: now,

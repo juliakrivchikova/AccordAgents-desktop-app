@@ -1,0 +1,401 @@
+import { randomBytes } from "node:crypto";
+import {
+  TASK_BOARD_COLUMNS_MAX, TASK_BOARD_FIELDS_MAX, TASK_BOARD_NAME_MAX_CHARS, TASK_BOARD_PRIORITIES_MAX, TASK_BOARD_TYPES_MAX,
+  TASK_BOARD_VALUES_MAX, TASK_COLUMN_KINDS, TASK_FIELD_KINDS, TASK_FIELD_TEXT_MAX_CHARS, TASK_HISTORY_MAX, TASK_LINKS_MAX,
+  TASK_LINK_LABEL_MAX_CHARS, TASK_LINK_URL_MAX_CHARS, TASK_LIVE_STEP_MAX_CHARS, TASK_PLAN_MAX_STEPS, TASK_PLAN_STEP_MAX_CHARS,
+  boardEntry, firstOpenColumn, taskProgress,
+  type TaskBoard, type TaskBoardChange, type TaskColumn, type TaskField, type TaskFieldValue, type TaskHistoryEntry, type TaskLabels,
+  type TaskLink, type TaskLive, type TaskLiveState, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
+} from "../shared/tasks";
+
+/** Tasks as the server's tables keep them (HubTasks). */
+
+export const TASK_SCHEMA_SQL = `
+  create table if not exists hub_tasks (
+    id text primary key,
+    project text not null,
+    title text not null,
+    type text,
+    priority text,
+    column_id text not null,
+    column_at text not null,
+    -- The change that put it in its column, and who made it (the main
+    -- session is woken when anyone else closes or blocks a task).
+    column_seq integer not null default 0,
+    moved_by text not null default '',
+    fields_json text not null default '{}',
+    conversation_id text,
+    assignee_id text,
+    assignee_handle text,
+    links_json text not null default '[]',
+    plan_json text,
+    live_json text,
+    version integer not null,
+    created_at text not null,
+    updated_at text not null,
+    created_by text not null,
+    updated_by text not null,
+    -- The order of changes, for "what changed since" reads.
+    change_seq integer not null default 0,
+    -- Retry keys (device, chat, member and its requestId) with what was asked.
+    create_request_key text unique,
+    create_request_hash text,
+    last_request text,
+    history_json text not null default '[]',
+    -- Large columns last.
+    notes text not null default '',
+    search_text text not null default ''
+  );
+  create index if not exists hub_tasks_project on hub_tasks(project, column_id);
+  create index if not exists hub_tasks_chat on hub_tasks(conversation_id);
+  create index if not exists hub_tasks_assignee on hub_tasks(assignee_id);
+  create index if not exists hub_tasks_changes on hub_tasks(change_seq, id);
+  create table if not exists hub_task_boards (
+    project text primary key,
+    board_json text not null,
+    version integer not null,
+    updated_at text,
+    updated_by text,
+    change_seq integer not null default 0,
+    last_request text
+  );
+  create index if not exists hub_task_boards_changes on hub_task_boards(change_seq);
+  create table if not exists hub_task_counter (key text primary key, value integer not null);
+  create table if not exists hub_task_deleted (id text primary key, change_seq integer not null, deleted_at text not null);
+  create index if not exists hub_task_deleted_changes on hub_task_deleted(change_seq, id);
+  insert or ignore into hub_task_counter(key, value) values ('change_seq', 0);
+`;
+
+/** Takes the next place in the order of changes; sent in the same batch as
+ *  the change that uses TASK_SEQ_SQL (changes are made one at a time). */
+export const TASK_BUMP_SQL = "update hub_task_counter set value = value + 1 where key = 'change_seq';";
+export const TASK_SEQ_SQL = "(select value from hub_task_counter where key = 'change_seq')";
+
+export interface TaskRow {
+  id: string;
+  project: string;
+  title: string;
+  type: string | null;
+  priority: string | null;
+  columnId: string;
+  columnAt: string;
+  columnSeq: number;
+  movedBy: string;
+  fieldsJson: string;
+  conversationId: string | null;
+  chatTitle?: string | null;
+  assigneeId: string | null;
+  assigneeHandle: string | null;
+  linksJson: string;
+  planJson: string | null;
+  liveJson: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+  updatedBy: string;
+  changeSeq?: number;
+  historyJson?: string;
+  notes?: string;
+  lastRequest?: string | null;
+  createRequestHash?: string | null;
+}
+
+/** A task's columns without its notes and history (lists). */
+export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priority, t.column_id as columnId, t.column_at as columnAt,
+  t.column_seq as columnSeq, t.moved_by as movedBy, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
+  t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.version,
+  t.created_at as createdAt, t.updated_at as updatedAt, t.created_by as createdBy, t.updated_by as updatedBy, t.change_seq as changeSeq`;
+export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, t.history_json as historyJson, t.notes, t.last_request as lastRequest`;
+/** The chat's title, as the server's copy of it has it. */
+export const TASK_FROM = "hub_tasks t left join conversations c on c.id = t.conversation_id";
+
+function parsed<T>(json: string | null | undefined, fallback: T): T {
+  if (!json) return fallback;
+  try {
+    return JSON.parse(json) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function rowFields(row: Pick<TaskRow, "fieldsJson">): Record<string, TaskFieldValue> {
+  const value = parsed<unknown>(row.fieldsJson, {});
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter((entry): entry is [string, TaskFieldValue] => typeof entry[1] === "string" || typeof entry[1] === "number"));
+}
+
+export function rowLinks(row: Pick<TaskRow, "linksJson">): TaskLink[] {
+  const value = parsed<unknown>(row.linksJson, []);
+  return Array.isArray(value) ? value.filter((link): link is TaskLink => typeof link?.label === "string" && typeof link?.url === "string") : [];
+}
+
+export function rowPlan(row: Pick<TaskRow, "planJson">): TaskPlanStep[] | undefined {
+  const value = parsed<unknown>(row.planJson, undefined);
+  return Array.isArray(value) ? value as TaskPlanStep[] : undefined;
+}
+
+export function rowLive(row: Pick<TaskRow, "liveJson">): TaskLive | undefined {
+  const value = parsed<unknown>(row.liveJson, undefined);
+  return value && typeof value === "object" && typeof (value as TaskLive).state === "string" ? value as TaskLive : undefined;
+}
+
+export function rowHistory(row: Pick<TaskRow, "historyJson">): TaskHistoryEntry[] {
+  const value = parsed<unknown>(row.historyJson, []);
+  return Array.isArray(value) ? value as TaskHistoryEntry[] : [];
+}
+
+/** The names of a task's ids on its board now. */
+export function labelsOf(row: Pick<TaskRow, "columnId" | "type" | "priority" | "fieldsJson">, board: TaskBoard): TaskLabels {
+  const column = board.columns.find((entry) => entry.id === row.columnId);
+  const type = row.type ? board.types.find((entry) => entry.id === row.type) : undefined;
+  const priority = row.priority ? board.priorities.find((entry) => entry.id === row.priority) : undefined;
+  const values = rowFields(row);
+  const fields: Record<string, TaskFieldValue> = {};
+  for (const field of board.fields) if (values[field.id] !== undefined) fields[field.name] = values[field.id];
+  return {
+    ...(column ? { column: column.name, columnKind: column.kind, ...(column.id === firstOpenColumn(board).id ? { work: true } : {}) } : {}),
+    ...(type ? { type: type.name } : {}),
+    ...(priority ? { priority: priority.name, priorityRed: priority.red } : {}),
+    ...(Object.keys(fields).length ? { fields } : {})
+  };
+}
+
+export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
+  // A closed task has no live state: the computer stops keeping it current
+  // once it leaves the open columns (open-assigned), so what is kept is the
+  // state it had when it was closed (QA 2026-12-02: "running" for good).
+  const live = board.columns.find((column) => column.id === row.columnId)?.kind === "done" ? undefined : rowLive(row);
+  const progress = taskProgress(rowPlan(row));
+  return {
+    id: row.id,
+    project: row.project,
+    title: row.title,
+    ...(row.type ? { type: row.type } : {}),
+    ...(row.priority ? { priority: row.priority } : {}),
+    column: row.columnId,
+    fields: rowFields(row),
+    ...(row.conversationId ? { conversationId: row.conversationId } : {}),
+    ...(row.chatTitle ? { chatTitle: row.chatTitle } : {}),
+    ...(row.assigneeId && row.assigneeHandle ? { assignee: { participantId: row.assigneeId, handle: row.assigneeHandle } } : {}),
+    links: rowLinks(row),
+    ...(progress ? { progress } : {}),
+    ...(live ? { live } : {}),
+    version: Number(row.version),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    createdBy: row.createdBy,
+    updatedBy: row.updatedBy,
+    columnAt: row.columnAt,
+    columnSeq: Number(row.columnSeq),
+    movedBy: row.movedBy,
+    labels: labelsOf(row, board)
+  };
+}
+
+export function recordOfTask(row: TaskRow, board: TaskBoard): TaskRecord {
+  const plan = rowPlan(row);
+  return { ...summaryOfTask(row, board), notes: row.notes ?? "", ...(plan ? { plan } : {}), history: rowHistory(row) };
+}
+
+/** Lower case by the language's own rules (sqlite's lower() knows only ASCII). */
+export function taskSearchText(title: string, notes: string): string {
+  return `${title}\n${notes}`.toLocaleLowerCase();
+}
+
+export function withHistory(history: TaskHistoryEntry[], added: TaskHistoryEntry[]): TaskHistoryEntry[] {
+  return [...history, ...added].slice(-TASK_HISTORY_MAX);
+}
+
+/** One line of text, as a name or a label keeps it. */
+export function oneLine(value: string, max: number): string {
+  const flat = value.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+type Checked<T> = T | { error: string };
+
+export function isError<T>(value: Checked<T>): value is { error: string } {
+  return Boolean(value) && typeof value === "object" && "error" in (value as object) && typeof (value as { error?: unknown }).error === "string";
+}
+
+const SAFE_URL = /^(https?:\/\/|mailto:)/i;
+
+/** Links as given, checked: a label and an http(s) or mailto address each. */
+export function checkedLinks(value: unknown): Checked<TaskLink[]> {
+  if (!Array.isArray(value)) return { error: "Links are a list of { label, url }." };
+  if (value.length > TASK_LINKS_MAX) return { error: `A task keeps at most ${TASK_LINKS_MAX} links.` };
+  const links: TaskLink[] = [];
+  for (const raw of value) {
+    const link = raw as Partial<TaskLink> | null;
+    if (!link || typeof link.url !== "string") return { error: "Each link has a url." };
+    const url = link.url.trim();
+    if (!SAFE_URL.test(url) || url.length > TASK_LINK_URL_MAX_CHARS || /\s/.test(url)) {
+      return { error: `A link is an http(s) or mailto address of at most ${TASK_LINK_URL_MAX_CHARS} characters: ${url.slice(0, 80)}` };
+    }
+    const label = oneLine(typeof link.label === "string" && link.label.trim() ? link.label : url, TASK_LINK_LABEL_MAX_CHARS);
+    links.push({ label, url });
+  }
+  return links;
+}
+
+/** A plan as a CLI reported it, cut to the limits. */
+export function checkedPlan(value: unknown): TaskPlanStep[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const steps: TaskPlanStep[] = [];
+  for (const raw of value.slice(0, TASK_PLAN_MAX_STEPS)) {
+    const step = raw as Partial<TaskPlanStep> | null;
+    if (!step || typeof step.text !== "string" || !step.text.trim()) continue;
+    const status = step.status === "completed" || step.status === "in_progress" ? step.status : "pending";
+    steps.push({ text: oneLine(step.text, TASK_PLAN_STEP_MAX_CHARS), status });
+  }
+  return steps;
+}
+
+const LIVE_STATES: readonly TaskLiveState[] = ["running", "waiting", "idle", "removed", "archived"];
+
+export function checkedLive(value: unknown): TaskLive | undefined {
+  const live = value as Partial<TaskLive> | null;
+  if (!live || typeof live !== "object" || !LIVE_STATES.includes(live.state as TaskLiveState)) return undefined;
+  const since = typeof live.since === "string" && !Number.isNaN(Date.parse(live.since)) ? new Date(live.since).toISOString() : new Date(0).toISOString();
+  const step = typeof live.step === "string" && live.step.trim() ? oneLine(live.step, TASK_LIVE_STEP_MAX_CHARS) : undefined;
+  return { state: live.state as TaskLiveState, ...(step ? { step } : {}), since };
+}
+
+/** Field values set by field id or name; null clears one. */
+export function checkedFieldValues(board: TaskBoard, current: Record<string, TaskFieldValue>, asked: unknown): Checked<Record<string, TaskFieldValue>> {
+  if (!asked || typeof asked !== "object" || Array.isArray(asked)) return { error: "Fields are an object of field name → value." };
+  const next = { ...current };
+  for (const [key, raw] of Object.entries(asked as Record<string, unknown>)) {
+    const field = boardEntry(board.fields, key);
+    if (!field) return { error: `The board has no field "${oneLine(key, 60)}". Fields: ${board.fields.map((entry) => entry.name).join(", ") || "none"}.` };
+    if (raw === null || raw === "") {
+      delete next[field.id];
+      continue;
+    }
+    if (field.kind === "number") {
+      const number = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw.trim()) : Number.NaN;
+      if (!Number.isFinite(number)) return { error: `${field.name} is a number.` };
+      next[field.id] = number;
+    } else if (field.kind === "list") {
+      const text = String(raw).trim();
+      const value = (field.values ?? []).find((entry) => entry.toLowerCase() === text.toLowerCase());
+      if (value === undefined) return { error: `${field.name} is one of: ${(field.values ?? []).join(", ")}.` };
+      next[field.id] = value;
+    } else {
+      if (typeof raw !== "string" && typeof raw !== "number") return { error: `${field.name} is text.` };
+      next[field.id] = oneLine(String(raw), TASK_FIELD_TEXT_MAX_CHARS);
+    }
+  }
+  return next;
+}
+
+/** An id for a new board entry, from its name, not used yet. */
+function newId(name: string, used: Set<string>): string {
+  const base = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "item";
+  let id = base;
+  while (used.has(id)) id = `${base}-${randomBytes(3).toString("hex")}`;
+  used.add(id);
+  return id;
+}
+
+function checkedNames<T extends { id?: string; name: string }>(what: string, entries: unknown, max: number): Checked<Array<T & { name: string }>> {
+  if (!Array.isArray(entries)) return { error: `${what} are a list.` };
+  if (entries.length > max) return { error: `A board has at most ${max} ${what.toLowerCase()}.` };
+  const names = new Set<string>();
+  const out: Array<T & { name: string }> = [];
+  for (const raw of entries) {
+    const entry = raw as T | null;
+    if (!entry || typeof entry.name !== "string" || !entry.name.trim()) return { error: `Each of the ${what.toLowerCase()} has a name.` };
+    const name = oneLine(entry.name, TASK_BOARD_NAME_MAX_CHARS);
+    if (names.has(name.toLowerCase())) return { error: `Two ${what.toLowerCase()} are named "${name}".` };
+    names.add(name.toLowerCase());
+    out.push({ ...entry, name });
+  }
+  return out;
+}
+
+/** Ids kept for entries that had them (or that match by name), new ones made. */
+function withIds<T extends { id?: string; name: string }>(entries: T[], before: ReadonlyArray<{ id: string; name: string }>): Array<T & { id: string }> {
+  const known = new Set(before.map((entry) => entry.id));
+  const byName = new Map(before.map((entry) => [entry.name.toLowerCase(), entry.id]));
+  // Ids named outright are theirs; an entry without one takes the id of the
+  // entry of the same name, unless another entry named that id.
+  const named = new Set(entries.map((entry) => entry.id).filter((id): id is string => typeof id === "string" && known.has(id)));
+  const used = new Set<string>();
+  const kept = entries.map((entry) => {
+    let id: string | undefined;
+    if (typeof entry.id === "string" && known.has(entry.id) && !used.has(entry.id)) id = entry.id;
+    else {
+      const same = byName.get(entry.name.toLowerCase());
+      if (same && !named.has(same) && !used.has(same)) id = same;
+    }
+    if (id) used.add(id);
+    return id;
+  });
+  for (const id of known) used.add(id);
+  return entries.map((entry, index) => ({ ...entry, id: kept[index] ?? newId(entry.name, used) }));
+}
+
+/** A board as changed: lists given replace the board's, checked. */
+export function changedBoard(board: TaskBoard, change: TaskBoardChange): Checked<Pick<TaskBoard, "columns" | "types" | "priorities" | "fields">> {
+  let columns: TaskColumn[] = board.columns;
+  if (change.columns !== undefined) {
+    const named = checkedNames<Partial<TaskColumn> & { name: string }>("Columns", change.columns, TASK_BOARD_COLUMNS_MAX);
+    if (isError(named)) return named;
+    for (const column of named) {
+      if (!TASK_COLUMN_KINDS.includes(column.kind as never)) return { error: `Column "${column.name}" has a kind: backlog, open, blocked or done.` };
+    }
+    if (!named.some((column) => column.kind === "open")) return { error: "A board keeps at least one open column: delegated work lands there." };
+    columns = withIds(named, board.columns).map((column) => ({ id: column.id, name: column.name, kind: column.kind as TaskColumn["kind"] }));
+  }
+  let types: TaskType[] = board.types;
+  if (change.types !== undefined) {
+    const named = checkedNames<Partial<TaskType> & { name: string }>("Types", change.types, TASK_BOARD_TYPES_MAX);
+    if (isError(named)) return named;
+    types = withIds(named, board.types).map((type) => ({ id: type.id, name: type.name }));
+  }
+  let priorities: TaskPriority[] = board.priorities;
+  if (change.priorities !== undefined) {
+    const named = checkedNames<Partial<TaskPriority> & { name: string }>("Priorities", change.priorities, TASK_BOARD_PRIORITIES_MAX);
+    if (isError(named)) return named;
+    const before = new Map(board.priorities.map((entry) => [entry.id, entry.red]));
+    priorities = withIds(named, board.priorities).map((priority) => ({
+      id: priority.id, name: priority.name, red: typeof priority.red === "boolean" ? priority.red : before.get(priority.id) ?? false
+    }));
+  }
+  let fields: TaskField[] = board.fields;
+  if (change.fields !== undefined) {
+    const named = checkedNames<Partial<TaskField> & { name: string }>("Fields", change.fields, TASK_BOARD_FIELDS_MAX);
+    if (isError(named)) return named;
+    const next: TaskField[] = [];
+    for (const field of withIds(named, board.fields)) {
+      if (!TASK_FIELD_KINDS.includes(field.kind as never)) return { error: `Field "${field.name}" is a list, a number or text.` };
+      if (field.name.toLowerCase() === "priority" || field.name.toLowerCase() === "type") return { error: `"${field.name}" is built in; name the field otherwise.` };
+      let values: string[] | undefined;
+      if (field.kind === "list") {
+        if (!Array.isArray(field.values) || !field.values.length) return { error: `List field "${field.name}" has values.` };
+        if (field.values.length > TASK_BOARD_VALUES_MAX) return { error: `A list field has at most ${TASK_BOARD_VALUES_MAX} values.` };
+        values = [...new Set(field.values.map((value) => oneLine(String(value), TASK_BOARD_NAME_MAX_CHARS)).filter(Boolean))];
+      }
+      next.push({ id: field.id, name: field.name, kind: field.kind as TaskField["kind"], ...(values ? { values } : {}), onCards: field.onCards === true });
+    }
+    fields = next;
+  }
+  return { columns, types, priorities, fields };
+}
+
+export function parseBoard(project: string, json: string, version: number, updatedAt: string | null, updatedBy: string | null, fallback: TaskBoard): TaskBoard {
+  const value = parsed<Partial<TaskBoard>>(json, {});
+  return {
+    project,
+    columns: Array.isArray(value.columns) && value.columns.length ? value.columns : fallback.columns,
+    types: Array.isArray(value.types) ? value.types : fallback.types,
+    priorities: Array.isArray(value.priorities) ? value.priorities : fallback.priorities,
+    fields: Array.isArray(value.fields) ? value.fields : fallback.fields,
+    version: Number(version),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(updatedBy ? { updatedBy } : {})
+  };
+}

@@ -220,3 +220,35 @@
   -webkit-appearance: none;
   appearance: none;
 }
+
+/* A CLI's own questions on one card: each question with its chip and its
+   options, one Cancel and one Submit at the foot (questionCard.js). */
+.control-card-question + .control-card-question {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bd);
+}
+
+.control-card-question-header {
+  display: inline-block;
+  margin-bottom: 4px;
+  color: var(--mut);
+  font: 600 11.5px var(--sans);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.control-card-question-text {
+  margin-bottom: 8px;
+}
+
+.control-card-text input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--s2);
+  color: var(--fg1);
+  font: 400 16px var(--sans);
+}

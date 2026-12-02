@@ -1,0 +1,737 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { StorageService } from "../main/services/storage";
+import type { HubDevice } from "../shared/hubProtocol";
+import type { ChatParticipant, Conversation } from "../shared/types";
+import {
+  TASKS_MAX, TASK_CHANGES_PAGE, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
+  TASK_APP_ACTOR, backlogColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, firstOpenColumn, taskTypeRefusal,
+  type HubTasksRequest, type TaskBoard, type TaskChangesValue, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
+  type TaskLink, type TaskListValue, type TaskProjectsValue, type TaskRecord, type TaskResult, type TaskSummary
+} from "../shared/tasks";
+import { homeDeviceId } from "./hubOps";
+import type { HubOpApplied } from "./hubOps/types";
+import { quote } from "./memoryRows";
+import {
+  TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
+  changedBoard, checkedFieldValues, checkedLinks, checkedLive, checkedPlan, isError, oneLine, parseBoard, recordOfTask, rowFields,
+  rowHistory, rowLinks, summaryOfTask, taskSearchText, withHistory, type TaskRow
+} from "./taskRows";
+
+const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const TASK_ID = /^[A-Za-z0-9-]{8,64}$/;
+const CHAT_ID = /^[A-Za-z0-9-]{8,64}$/;
+const PROJECT_MAX_CHARS = 1_000;
+
+/** Who a request is for: the User (her computer) or a member in a chat. */
+type Actor =
+  | { kind: "owner"; deviceId: string; by: "User" }
+  | { kind: "member"; deviceId: string; by: string; conversationId: string; participantId: string; handle: string; project: string };
+
+type Change = Extract<HubTasksRequest, { action: "update" }>;
+type Create = Extract<HubTasksRequest, { action: "create" }>;
+type BoardUpdate = Extract<HubTasksRequest, { action: "board-update" }>;
+
+/** The ids of a chat's members, as its metadata lists them. */
+function memberIds(metadata: Conversation["metadata"] | undefined): Set<string> {
+  const listed = (metadata as { participants?: unknown } | undefined)?.participants;
+  return new Set((Array.isArray(listed) ? listed as Array<{ id?: unknown }> : [])
+    .map((member) => member?.id).filter((id): id is string => typeof id === "string"));
+}
+
+/**
+ * Tasks and their boards on the User's server (shared/tasks.ts). As with
+ * members' memory, the server decides from its own copy of a chat who may do
+ * what: a member must be in that chat and run on the device that asks, and
+ * sees only its chat's project. The owner device (her computer) sees every
+ * board. Changes are made one at a time, so a version check and its write
+ * never interleave with another change.
+ */
+export class HubTasks {
+  private ready?: Promise<void>;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly storage: StorageService,
+    private readonly log: (event: string, payload: Record<string, unknown>) => void = () => undefined,
+    private readonly now: () => Date = () => new Date()
+  ) {}
+
+  private init(): Promise<void> {
+    this.ready ??= this.run(TASK_SCHEMA_SQL).catch((error: unknown) => {
+      this.ready = undefined;
+      throw error;
+    });
+    return this.ready;
+  }
+
+  private query<T>(sql: string): Promise<T[]> {
+    return this.storage.sqlExecutor().queryJson<T>(sql);
+  }
+
+  private run(sql: string): Promise<void> {
+    return this.storage.sqlExecutor().runSql(sql);
+  }
+
+  private serialize<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(work);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** One request from a device on the roster. */
+  async handle(device: HubDevice, raw: unknown): Promise<TaskResult<unknown>> {
+    await this.init();
+    const request = raw as HubTasksRequest | undefined;
+    if (!request || typeof request !== "object" || typeof (request as { action?: unknown }).action !== "string") return invalid("The task request has no action.");
+    if (device.role === "phone") return denied("The phone does not read or change tasks yet.");
+    const ref = request as { conversationId?: unknown; participantId?: unknown };
+    const forMember = ref.conversationId !== undefined || ref.participantId !== undefined;
+    switch (request.action) {
+      case "projects":
+      case "open-assigned":
+      case "head":
+      case "changes":
+      case "sync":
+      case "delete":
+        if (device.role !== "owner" || forMember) return denied("Only the computer that set up this server does this.");
+        if (request.action === "projects") return this.projects();
+        if (request.action === "head") return this.head();
+        if (request.action === "open-assigned") return this.openAssigned();
+        if (request.action === "changes") return this.changes(request.after);
+        if (request.action === "sync") return this.serialize(() => this.sync(request.entries));
+        return this.serialize(() => this.deleteTask(request.taskId, device));
+      case "list":
+      case "read":
+      case "create":
+      case "update":
+      case "board":
+      case "board-update": {
+        const actor = forMember ? await this.member(device, ref) : device.role === "owner" ? { kind: "owner" as const, deviceId: device.deviceId, by: "User" as const } : undefined;
+        if (!actor) return denied("A task request names the chat and the member it is for.");
+        if ("code" in actor) return { ok: false, error: actor };
+        if (request.action === "list") return this.list(actor, request);
+        if (request.action === "read") return this.read(actor, request.taskId);
+        if (request.action === "board") {
+          const project = projectOf(actor, request.project);
+          return typeof project === "string" ? { ok: true, value: await this.board(project) } : { ok: false, error: project };
+        }
+        if (request.action === "create") return this.serialize(() => this.create(actor, request));
+        if (request.action === "update") return this.serialize(() => this.update(actor, request));
+        return this.serialize(() => this.updateBoard(actor, request));
+      }
+      default:
+        return invalid(`Unknown task action: ${String((request as { action?: unknown }).action).slice(0, 40)}.`);
+    }
+  }
+
+  private async member(device: HubDevice, ref: { conversationId?: unknown; participantId?: unknown }): Promise<Actor | TaskError> {
+    if (typeof ref.conversationId !== "string" || typeof ref.participantId !== "string" || !ref.conversationId || !ref.participantId) {
+      return { code: "invalid_request", message: "A task request names the chat and the member it is for." };
+    }
+    // The chat's members and project only: a chat's body can be megabytes.
+    const chat = await this.storage.conversationAccess(ref.conversationId);
+    if (!chat || chat.kind !== "chat") return { code: "access_denied", message: "The server has no such chat (yet)." };
+    const participants = chat.participants as ChatParticipant[];
+    const participant = participants.find((item) => item?.id === ref.participantId);
+    if (!participant) return { code: "access_denied", message: "This member is not in the chat." };
+    const devices = await this.storage.hub().devices();
+    if (homeDeviceId({ metadata: { participants } } as unknown as Conversation, participant.id, devices) !== device.deviceId) {
+      return { code: "access_denied", message: `@${participant.handle} runs on another device; only that device reads and changes tasks for it.` };
+    }
+    const handle = normalizeHandle(participant.handle);
+    return {
+      kind: "member", deviceId: device.deviceId, by: `@${handle}`, conversationId: ref.conversationId, participantId: participant.id, handle,
+      project: typeof chat.repoPath === "string" ? chat.repoPath.trim() : ""
+    };
+  }
+
+  /** A project's board: its own once changed, the defaults until then. */
+  private async board(project: string): Promise<TaskBoard> {
+    const rows = await this.query<{ boardJson: string; version: number; updatedAt: string | null; updatedBy: string | null }>(`select board_json as boardJson, version,
+      updated_at as updatedAt, updated_by as updatedBy from hub_task_boards where project = ${quote(project)};`);
+    const fallback = defaultTaskBoard(project);
+    return rows[0] ? parseBoard(project, rows[0].boardJson, rows[0].version, rows[0].updatedAt, rows[0].updatedBy, fallback) : fallback;
+  }
+
+  private async boards(projects: Iterable<string>): Promise<Map<string, TaskBoard>> {
+    const wanted = [...new Set(projects)];
+    const boards = new Map(wanted.map((project) => [project, defaultTaskBoard(project)]));
+    if (!wanted.length) return boards;
+    const rows = await this.query<{ project: string; boardJson: string; version: number; updatedAt: string | null; updatedBy: string | null }>(`select project,
+      board_json as boardJson, version, updated_at as updatedAt, updated_by as updatedBy from hub_task_boards where project in (${wanted.map(quote).join(", ")});`);
+    for (const row of rows) boards.set(row.project, parseBoard(row.project, row.boardJson, row.version, row.updatedAt, row.updatedBy, defaultTaskBoard(row.project)));
+    return boards;
+  }
+
+  private async row(taskId: string): Promise<TaskRow | undefined> {
+    return (await this.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM} where t.id = ${quote(taskId)};`))[0];
+  }
+
+  /** A task the actor may see: any for the owner, its chat's project's for a member. */
+  private async visibleRow(actor: Actor, taskId: unknown): Promise<TaskRow | TaskError> {
+    if (typeof taskId !== "string" || !TASK_ID.test(taskId)) return { code: "invalid_request", message: "Name the task by its id." };
+    const row = await this.row(taskId);
+    if (!row || (actor.kind === "member" && row.project !== actor.project)) {
+      return { code: "not_found", message: "There is no such task, or it is not on this chat's project board." };
+    }
+    return row;
+  }
+
+  private async read(actor: Actor, taskId: unknown): Promise<TaskResult<TaskRecord>> {
+    const row = await this.visibleRow(actor, taskId);
+    if ("code" in row) return { ok: false, error: row };
+    return { ok: true, value: recordOfTask(row, await this.board(row.project)) };
+  }
+
+  private async list(actor: Actor, request: Extract<HubTasksRequest, { action: "list" }>): Promise<TaskResult<TaskListValue>> {
+    const project = projectOf(actor, request.project);
+    if (typeof project !== "string") return { ok: false, error: project };
+    const board = await this.board(project);
+    const where = [`t.project = ${quote(project)}`];
+    if (typeof request.chat === "string" && request.chat) where.push(`t.conversation_id = ${quote(request.chat)}`);
+    if (typeof request.column === "string" && request.column.trim()) {
+      const column = boardEntry(board.columns, request.column);
+      if (!column) return invalid(`The board has no column "${oneLine(request.column, 60)}". Columns: ${board.columns.map((entry) => entry.name).join(", ")}.`);
+      where.push(`t.column_id = ${quote(column.id)}`);
+    }
+    if (typeof request.assignee === "string" && request.assignee.trim()) {
+      const asked = normalizeHandle(request.assignee);
+      where.push(`(t.assignee_id = ${quote(request.assignee.trim())} or lower(t.assignee_handle) = ${quote(asked)})`);
+    }
+    if (typeof request.query === "string" && request.query.trim()) {
+      for (const word of request.query.toLocaleLowerCase().split(/\s+/).filter(Boolean).slice(0, 12)) where.push(`instr(t.search_text, ${quote(word)}) > 0`);
+    }
+    const doneIds = board.columns.filter((column) => column.kind === "done").map((column) => column.id);
+    const doneLimit = clamp(request.doneLimit, 0, TASK_LIST_MAX, TASK_DONE_SHOWN);
+    const notDone = doneIds.length ? ` and t.column_id not in (${doneIds.map(quote).join(", ")})` : "";
+    const rows = await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where ${where.join(" and ")}${notDone}
+      order by t.updated_at desc limit ${TASK_LIST_MAX};`);
+    const doneTotals: Record<string, number> = {};
+    for (const columnId of doneIds) {
+      const inColumn = `${where.join(" and ")} and t.column_id = ${quote(columnId)}`;
+      const total = await this.query<{ total: number }>(`select count(*) as total from ${TASK_FROM} where ${inColumn};`);
+      doneTotals[columnId] = Number(total[0]?.total ?? 0);
+      if (doneLimit > 0 && doneTotals[columnId] > 0) {
+        rows.push(...await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where ${inColumn} order by t.column_at desc limit ${doneLimit};`));
+      }
+    }
+    return { ok: true, value: { board, tasks: rows.map((row) => summaryOfTask(row, board)), doneTotals } };
+  }
+
+  private async create(actor: Actor, request: Create): Promise<TaskResult<TaskRecord>> {
+    if (typeof request.requestId !== "string" || !REQUEST_ID.test(request.requestId)) return invalid("A change carries a requestId of letters, digits and .:_- only.");
+    const key = requestKey(actor, request.requestId);
+    const hash = requestHash(request);
+    // A retry of the same create: the task it made. The same requestId used
+    // for something else is refused, never answered with a task.
+    const again = await this.query<TaskRow>(`select ${TASK_FULL_COLUMNS}, t.create_request_hash as createRequestHash from ${TASK_FROM}
+      where t.create_request_key = ${quote(key)};`);
+    if (again[0]) {
+      return again[0].createRequestHash === hash ? { ok: true, value: recordOfTask(again[0], await this.board(again[0].project)) }
+        : invalid("This requestId was already used for another task; send a new one or none.");
+    }
+    if (typeof request.title !== "string" || !request.title.trim()) return invalid("A new task has a title.");
+    if (request.id !== undefined) {
+      if (typeof request.id !== "string" || !TASK_ID.test(request.id)) return invalid("A new task's id is letters, digits and - only.");
+      if ((await this.query<{ id: string }>(`select id from hub_tasks where id = ${quote(request.id)} union select id from hub_task_deleted where id = ${quote(request.id)};`)).length) {
+        return invalid("A task with this id exists already.");
+      }
+    }
+    // The project and chat: a member's are its own chat's; the owner names a chat or a project.
+    let project: string;
+    let chat: string | undefined;
+    if (actor.kind === "member") {
+      project = actor.project;
+      chat = actor.conversationId;
+    } else if (typeof request.chat === "string" && request.chat) {
+      const access = await this.storage.conversationAccess(request.chat);
+      if (!access || access.kind !== "chat") return { ok: false, error: { code: "not_found", message: "The server has no such chat." } };
+      project = typeof access.repoPath === "string" ? access.repoPath.trim() : "";
+      chat = request.chat;
+    } else {
+      const named = projectOf(actor, request.project);
+      if (typeof named !== "string") return { ok: false, error: named };
+      project = named;
+    }
+    const total = await this.query<{ total: number }>("select count(*) as total from hub_tasks;");
+    if (Number(total[0]?.total ?? 0) >= TASKS_MAX) return invalid(`Your server already keeps ${TASKS_MAX} tasks.`);
+    const board = await this.board(project);
+    const at = this.now().toISOString();
+    const empty: TaskRow = {
+      id: request.id ?? randomUUID(), project, title: "", type: null, priority: null, columnId: backlogColumn(board).id, columnAt: at, columnSeq: 0, movedBy: actor.by,
+      fieldsJson: "{}", conversationId: chat ?? null, assigneeId: null, assigneeHandle: null, linksJson: "[]", planJson: null, liveJson: null,
+      version: 0, createdAt: at, updatedAt: at, createdBy: actor.by, updatedBy: actor.by, historyJson: "[]", notes: ""
+    };
+    // Every task has a type of its board, named by whoever makes it; its
+    // priority is Major unless named (the User, 2026-12-02).
+    const typeRefused = taskTypeRefusal(board, request.type, true);
+    if (typeRefused) return invalid(typeRefused);
+    const priority = request.priority === undefined ? defaultTaskPriority(board) : undefined;
+    const applied = await this.applied(empty, priority ? { ...request, priority: priority.id } : request, board, actor, at);
+    if ("code" in applied) return { ok: false, error: applied };
+    const { row, history } = applied;
+    const created: TaskHistoryEntry = { at, by: actor.by, text: `Created in ${board.columns.find((column) => column.id === row.columnId)?.name ?? "the board"}` };
+    const entries = withHistory([], [created, ...history.filter((entry) => !entry.text.startsWith("Moved to "))]);
+    await this.run(`${TASK_BUMP_SQL} insert into hub_tasks(id, project, title, type, priority, column_id, column_at, column_seq, moved_by, fields_json,
+      conversation_id, assignee_id, assignee_handle, links_json, version, created_at, updated_at, created_by, updated_by, change_seq,
+      create_request_key, create_request_hash, last_request, history_json, notes, search_text) values (
+      ${quote(row.id)}, ${quote(project)}, ${quote(row.title)}, ${nullable(row.type)}, ${nullable(row.priority)}, ${quote(row.columnId)}, ${quote(at)},
+      ${TASK_SEQ_SQL}, ${quote(actor.by)}, ${quote(row.fieldsJson)}, ${nullable(row.conversationId)}, ${nullable(row.assigneeId)}, ${nullable(row.assigneeHandle)},
+      ${quote(row.linksJson)}, 1, ${quote(at)}, ${quote(at)}, ${quote(actor.by)}, ${quote(actor.by)}, ${TASK_SEQ_SQL},
+      ${quote(key)}, ${quote(hash)}, ${quote(`${key}:${hash}`)}, ${quote(JSON.stringify(entries))}, ${quote(row.notes ?? "")},
+      ${quote(taskSearchText(row.title, row.notes ?? ""))});`);
+    this.log("hub.tasks.created", { taskId: row.id, deviceId: actor.deviceId, by: actor.kind });
+    return this.read(actor, row.id);
+  }
+
+  private async update(actor: Actor, request: Change): Promise<TaskResult<TaskRecord>> {
+    if (typeof request.requestId !== "string" || !REQUEST_ID.test(request.requestId)) return invalid("A change carries a requestId of letters, digits and .:_- only.");
+    const found = await this.visibleRow(actor, request.taskId);
+    if ("code" in found) return { ok: false, error: found };
+    const key = requestKey(actor, request.requestId);
+    const done = `${key}:${requestHash(request)}`;
+    const board = await this.board(found.project);
+    // The same change sent again (its answer was lost): it is done already.
+    if (found.lastRequest === done) return { ok: true, value: recordOfTask(found, board) };
+    if (found.lastRequest?.startsWith(`${key}:`)) return invalid("This requestId was already used for another change; send a new one or none.");
+    if (request.baseVersion !== undefined && !Number.isSafeInteger(request.baseVersion)) return invalid("baseVersion is the version the change is based on.");
+    const rewrites = request.title !== undefined || request.notes !== undefined || request.links !== undefined;
+    if (rewrites && request.baseVersion === undefined) {
+      return invalid("A change of the title, the notes or all links names the version it is based on (baseVersion): read the task first.");
+    }
+    if (request.baseVersion !== undefined && request.baseVersion !== Number(found.version)) {
+      return { ok: false, error: { code: "conflict", message: `The task changed since version ${request.baseVersion}; it is at version ${found.version} now. Read it again and redo the change on top of it.`, current: recordOfTask(found, board) } };
+    }
+    const at = this.now().toISOString();
+    const moved = await this.movedToChat(actor, found, request.chat);
+    if ("code" in moved) return { ok: false, error: moved };
+    const applied = await this.applied(moved.row, request, board, actor, at);
+    if ("code" in applied) return { ok: false, error: applied };
+    const { row, history } = applied;
+    if (moved.note) history.unshift({ at, by: actor.by, text: moved.note });
+    if (typeof request.historyNote === "string" && request.historyNote.trim()) history.push({ at, by: actor.by, text: oneLine(request.historyNote, 300) });
+    if (!history.length) return { ok: true, value: recordOfTask(found, board) };
+    const columnMoved = row.columnId !== found.columnId;
+    await this.run(`${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
+      conversation_id = ${nullable(row.conversationId)},
+      column_id = ${quote(row.columnId)}${columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}` : ""},
+      fields_json = ${quote(row.fieldsJson)}, assignee_id = ${nullable(row.assigneeId)}, assignee_handle = ${nullable(row.assigneeHandle)},
+      links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
+      history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},
+      updated_by = ${quote(actor.by)}, last_request = ${quote(done)}, change_seq = ${TASK_SEQ_SQL}
+      where id = ${quote(found.id)} and version = ${Number(found.version)};`);
+    const after = await this.row(found.id);
+    if (!after) return { ok: false, error: { code: "not_found", message: "The task was deleted meanwhile." } };
+    if (after.lastRequest !== done) {
+      return { ok: false, error: { code: "conflict", message: `The task changed meanwhile; it is at version ${after.version} now. Read it again and redo the change on top of it.`, current: recordOfTask(after, board) } };
+    }
+    this.log("hub.tasks.updated", { taskId: found.id, version: after.version, moved: columnMoved, deviceId: actor.deviceId, by: actor.kind });
+    return { ok: true, value: recordOfTask(after, board) };
+  }
+
+  /** Takes every chat change the server applies (HubOps): one of a chat's
+   *  members or of its archive moves its tasks nobody can work on any more
+   *  (chatChanged). */
+  followChats(ops: { onApplied: (listener: (applied: HubOpApplied) => void) => void }): void {
+    ops.onApplied(({ entry, conversation, before }) => {
+      const effect = entry.effect as { kind: string; metadata?: Record<string, unknown> };
+      if (effect.kind !== "conversation.update" || !conversation || !effect.metadata) return;
+      // Only what this change did: an archive, or members that were in the
+      // server's copy of the chat and are not now. A member the main session
+      // has just added may have its task here before the chat's copy names
+      // it (the task's assignee is taken on the main session's word): a
+      // change that does not list it yet has not removed it.
+      const archived = effect.metadata.archived === true && before?.metadata.archived !== true;
+      const now = memberIds(conversation.metadata);
+      const removed = effect.metadata.participants === undefined || !before ? [] : [...memberIds(before.metadata)].filter((id) => !now.has(id));
+      if (!archived && !removed.length) return;
+      void this.serialize(() => this.chatChanged(conversation.id, { archived, removed }))
+        .catch((error) => this.log("hub.tasks.chat-changed-error", { message: error instanceof Error ? error.message : String(error) }));
+    });
+  }
+
+  /** A chat's members or its archive changed (the User, 2026-12-02): its
+   *  tasks in their board's work column (the first open one) whose assignee
+   *  was removed from the chat, or all of them once the chat is archived, go
+   *  back to the backlog, unassigned, with a line in their history; Start or
+   *  a new assignee takes them on from there. Tasks in other columns stay
+   *  where they are; an unarchive moves nothing back. Done here, as the
+   *  server takes the chat's change, for members here and on machines alike. */
+  async chatChanged(conversationId: string, change: { archived: boolean; removed: readonly string[] }): Promise<number> {
+    await this.init();
+    const rows = await this.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM}
+      where t.conversation_id = ${quote(conversationId)} and t.assignee_id is not null;`);
+    let moved = 0;
+    for (const found of rows) {
+      if (!change.archived && !change.removed.includes(found.assigneeId ?? "")) continue;
+      const board = await this.board(found.project);
+      const work = firstOpenColumn(board);
+      if (work.kind !== "open" || found.columnId !== work.id) continue;
+      const backlog = backlogColumn(board);
+      const at = this.now().toISOString();
+      const text = change.archived ? `Chat archived: back in ${backlog.name}, unassigned` : `Assignee @${found.assigneeHandle ?? "?"} removed from the chat: back in ${backlog.name}`;
+      const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text }]);
+      await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(backlog.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
+        moved_by = ${quote(TASK_APP_ACTOR)}, assignee_id = null, assignee_handle = null, live_json = null,
+        history_json = ${quote(JSON.stringify(history))}, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)},
+        change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
+      const after = await this.row(found.id);
+      if (!after || after.version !== Number(found.version) + 1 || after.columnId !== backlog.id) continue;
+      moved += 1;
+      this.log("hub.tasks.unassigned", { taskId: found.id, conversationId, reason: change.archived ? "archived" : "member-removed" });
+    }
+    return moved;
+  }
+
+  /** The task worked in another chat of its project: the User only (Start on
+   *  the board). A chat this server has not heard of yet (just made on her
+   *  computer) is taken on her word. */
+  private async movedToChat(actor: Actor, found: TaskRow, chat: unknown): Promise<{ row: TaskRow; note?: string } | TaskError> {
+    if (chat === undefined || chat === found.conversationId) return { row: found };
+    if (actor.kind !== "owner") return { code: "access_denied", message: "Only the User moves a task to another chat." };
+    if (typeof chat !== "string" || !CHAT_ID.test(chat)) return { code: "invalid_request", message: "Name the chat by its id." };
+    const access = await this.storage.conversationAccess(chat);
+    if (access && access.kind !== "chat") return { code: "invalid_request", message: "That is not a chat." };
+    if (access && (typeof access.repoPath === "string" ? access.repoPath.trim() : "") !== found.project) {
+      return { code: "invalid_request", message: "That chat is in another project than the task." };
+    }
+    // Its assignee was a member of the chat it leaves.
+    return {
+      row: { ...found, conversationId: chat, assigneeId: null, assigneeHandle: null },
+      note: found.conversationId ? "Moved to another chat" : "Started in a chat"
+    };
+  }
+
+  /** A task with a create's or a change's fields applied, checked, and the
+   *  history lines that say what changed. */
+  private async applied(current: TaskRow, change: Create | Change, board: TaskBoard, actor: Actor, at: string): Promise<{ row: TaskRow; history: TaskHistoryEntry[] } | TaskError> {
+    const row: TaskRow = { ...current };
+    const history: TaskHistoryEntry[] = [];
+    const note = (text: string) => history.push({ at, by: actor.by, text });
+    const bad = (message: string): TaskError => ({ code: "invalid_request", message });
+    if (change.title !== undefined) {
+      if (typeof change.title !== "string" || !change.title.trim()) return bad("A task has a title.");
+      const title = oneLine(change.title, TASK_TITLE_MAX_CHARS + 1);
+      if (title.length > TASK_TITLE_MAX_CHARS) return bad(`A title is at most ${TASK_TITLE_MAX_CHARS} characters.`);
+      if (title !== row.title) {
+        if (row.title) note(`Renamed to “${oneLine(title, 80)}”`);
+        row.title = title;
+      }
+    }
+    if (change.notes !== undefined) {
+      if (typeof change.notes !== "string") return bad("Notes are text.");
+      if (change.notes.length > TASK_NOTES_MAX_CHARS) return bad(`Notes are at most ${TASK_NOTES_MAX_CHARS} characters.`);
+      if (change.notes.includes("\u0000")) return bad("Notes cannot hold a NUL character.");
+      if (change.notes !== (row.notes ?? "")) {
+        if (current.version) note("Notes changed");
+        row.notes = change.notes;
+      }
+    }
+    if (change.startOpen === true) {
+      const column = firstOpenColumn(board);
+      if (column.id !== row.columnId) {
+        row.columnId = column.id;
+        note(`Moved to ${column.name}`);
+      }
+    } else if (change.column !== undefined) {
+      const column = typeof change.column === "string" ? boardEntry(board.columns, change.column) : undefined;
+      if (!column) return bad(`The board has no column "${oneLine(String(change.column), 60)}". Columns: ${board.columns.map((entry) => entry.name).join(", ")}.`);
+      if (column.id !== row.columnId) {
+        row.columnId = column.id;
+        note(`Moved to ${column.name}`);
+      }
+    }
+    for (const what of ["type", "priority"] as const) {
+      const asked = change[what];
+      if (asked === undefined) continue;
+      const entries = what === "type" ? board.types : board.priorities;
+      const entry = asked === null || asked === "" ? null : typeof asked === "string" ? boardEntry(entries, asked) : undefined;
+      if (what === "type" && entry === null && board.types.length > 0) return bad(`A task keeps a type: one of ${board.types.map((item) => item.name).join(", ")}.`);
+      if (entry === undefined) return bad(`The board has no ${what} "${oneLine(String(asked), 60)}". ${what === "type" ? "Types" : "Priorities"}: ${entries.map((item) => item.name).join(", ") || "none"}.`);
+      const id = entry?.id ?? null;
+      if (id !== row[what]) {
+        row[what] = id;
+        note(entry ? `${what === "type" ? "Type" : "Priority"}: ${entry.name}` : `${what === "type" ? "Type" : "Priority"} cleared`);
+      }
+    }
+    if (change.fields !== undefined) {
+      const before = rowFields(row);
+      const fields = checkedFieldValues(board, before, change.fields);
+      if (isError(fields)) return bad(fields.error);
+      for (const field of board.fields) {
+        if (fields[field.id] !== before[field.id]) note(fields[field.id] === undefined ? `${field.name} cleared` : `${field.name}: ${String(fields[field.id])}`);
+      }
+      row.fieldsJson = JSON.stringify(fields);
+    }
+    if (change.links !== undefined || change.addLinks !== undefined) {
+      let links: TaskLink[] = rowLinks(row);
+      if (change.links !== undefined) {
+        const replaced = checkedLinks(change.links);
+        if (isError(replaced)) return bad(replaced.error);
+        if (JSON.stringify(replaced) !== JSON.stringify(links) && current.version) note("Links changed");
+        links = replaced;
+      }
+      if (change.addLinks !== undefined) {
+        const added = checkedLinks(change.addLinks);
+        if (isError(added)) return bad(added.error);
+        for (const link of added) {
+          if (links.some((existing) => existing.url === link.url)) continue;
+          links.push(link);
+          if (current.version) note(`Link added: ${link.label}`);
+        }
+      }
+      if (links.length > TASK_LINKS_MAX) return bad(`A task keeps at most ${TASK_LINKS_MAX} links.`);
+      row.linksJson = JSON.stringify(links);
+    }
+    if (change.assignee !== undefined) {
+      if (change.assignee === null || change.assignee === "") {
+        if (row.assigneeId) note("Unassigned");
+        row.assigneeId = null;
+        row.assigneeHandle = null;
+      } else {
+        if (!row.conversationId) return bad("A task gets an assignee once it has a chat (Start it from the board).");
+        const access = await this.storage.conversationAccess(row.conversationId);
+        const participants = (access?.participants ?? []) as ChatParticipant[];
+        let member: Pick<ChatParticipant, "id" | "handle"> | undefined;
+        if (typeof change.assignee === "object") {
+          // A member the main session has just added: the server's copy of
+          // the chat may not have it yet. Only the chat's main session (or
+          // the User) names one so.
+          const named = change.assignee as { participantId?: unknown; handle?: unknown };
+          const trusted = actor.kind === "owner" || (actor.kind === "member" && actor.conversationId === row.conversationId && access?.mainSessionParticipantId === actor.participantId);
+          if (!trusted) return bad("Name the assignee by its handle.");
+          if (typeof named.participantId !== "string" || !named.participantId || typeof named.handle !== "string" || !named.handle.trim()) return bad("An assignee has an id and a handle.");
+          member = participants.find((item) => item?.id === named.participantId) ?? { id: named.participantId, handle: named.handle };
+        } else {
+          const asked = String(change.assignee).trim();
+          member = asked === "self" && actor.kind === "member" ? participants.find((item) => item?.id === actor.participantId)
+            : participants.find((item) => item?.id === asked) ?? participants.find((item) => normalizeHandle(item?.handle ?? "") === normalizeHandle(asked));
+          if (!member) return bad(`@${normalizeHandle(asked)} is not a member of the task's chat.`);
+        }
+        if (member.id !== row.assigneeId) note(`Assigned to @${normalizeHandle(member.handle)}`);
+        row.assigneeId = member.id;
+        row.assigneeHandle = normalizeHandle(member.handle);
+      }
+    }
+    return { row, history };
+  }
+
+  private async updateBoard(actor: Actor, request: BoardUpdate): Promise<TaskResult<TaskBoard>> {
+    if (typeof request.requestId !== "string" || !REQUEST_ID.test(request.requestId)) return invalid("A change carries a requestId of letters, digits and .:_- only.");
+    const project = projectOf(actor, request.project);
+    if (typeof project !== "string") return { ok: false, error: project };
+    const done = `${requestKey(actor, request.requestId)}:${requestHash(request)}`;
+    const last = await this.query<{ lastRequest: string | null }>(`select last_request as lastRequest from hub_task_boards where project = ${quote(project)};`);
+    const board = await this.board(project);
+    if (last[0]?.lastRequest === done) return { ok: true, value: board };
+    if (!Number.isSafeInteger(request.baseVersion)) return invalid("A board change names the version it is based on (baseVersion; 0 for a board never changed).");
+    if (request.baseVersion !== board.version) {
+      return { ok: false, error: { code: "conflict", message: `The board changed since version ${request.baseVersion}; it is at version ${board.version} now. Read it again and redo the change on top of it.`, current: board } };
+    }
+    const next = changedBoard(board, request);
+    if (isError(next)) return invalid(next.error);
+    const at = this.now().toISOString();
+    const statements: string[] = [];
+    // Tasks of a removed column go to the first column of the same kind (or the first open one).
+    const kept = new Set(next.columns.map((column) => column.id));
+    for (const removed of board.columns.filter((column) => !kept.has(column.id))) {
+      const target = next.columns.find((column) => column.kind === removed.kind) ?? firstOpenColumn({ ...board, ...next });
+      const rows = await this.query<{ id: string; historyJson: string }>(`select id, history_json as historyJson from hub_tasks
+        where project = ${quote(project)} and column_id = ${quote(removed.id)};`);
+      for (const row of rows) {
+        const history = withHistory(rowHistory(row), [{ at, by: actor.by, text: `Moved to ${target.name} (column ${removed.name} removed)` }]);
+        statements.push(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(target.id)}, column_at = ${quote(at)}, history_json = ${quote(JSON.stringify(history))},
+          version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(actor.by)}, change_seq = ${TASK_SEQ_SQL} where id = ${quote(row.id)};`);
+      }
+    }
+    // A type or priority removed from the board is cleared on its tasks.
+    for (const what of ["type", "priority"] as const) {
+      const keptIds = new Set((what === "type" ? next.types : next.priorities).map((entry) => entry.id));
+      const removed = (what === "type" ? board.types : board.priorities).filter((entry) => !keptIds.has(entry.id)).map((entry) => entry.id);
+      if (!removed.length) continue;
+      const rows = await this.query<{ id: string }>(`select id from hub_tasks where project = ${quote(project)} and ${what} in (${removed.map(quote).join(", ")});`);
+      for (const row of rows) {
+        statements.push(`${TASK_BUMP_SQL} update hub_tasks set ${what} = null, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(actor.by)},
+          change_seq = ${TASK_SEQ_SQL} where id = ${quote(row.id)};`);
+      }
+    }
+    const json = JSON.stringify(next);
+    statements.push(`${TASK_BUMP_SQL} insert into hub_task_boards(project, board_json, version, updated_at, updated_by, change_seq, last_request) values (
+      ${quote(project)}, ${quote(json)}, ${board.version + 1}, ${quote(at)}, ${quote(actor.by)}, ${TASK_SEQ_SQL}, ${quote(done)})
+      on conflict(project) do update set board_json = excluded.board_json, version = excluded.version, updated_at = excluded.updated_at,
+      updated_by = excluded.updated_by, change_seq = excluded.change_seq, last_request = excluded.last_request;`);
+    await this.run(`begin immediate; ${statements.join("\n")} commit;`);
+    this.log("hub.tasks.board-updated", { project: project ? "named" : "none", version: board.version + 1, deviceId: actor.deviceId, by: actor.kind });
+    return { ok: true, value: await this.board(project) };
+  }
+
+  /** Plan and live state the computer sees in its chats: last write wins,
+   *  never a new version (an edit made meanwhile is never refused for it). */
+  private async sync(entries: unknown): Promise<TaskResult<{ updated: number }>> {
+    if (!Array.isArray(entries) || entries.length > TASK_SYNC_MAX) return invalid(`A sync gives at most ${TASK_SYNC_MAX} tasks.`);
+    const ids = entries.map((entry) => (entry as { taskId?: unknown } | null)?.taskId).filter((id): id is string => typeof id === "string" && TASK_ID.test(id));
+    if (!ids.length) return { ok: true, value: { updated: 0 } };
+    const rows = await this.query<{ id: string; planJson: string | null; liveJson: string | null }>(`select id, plan_json as planJson, live_json as liveJson
+      from hub_tasks where id in (${ids.map(quote).join(", ")});`);
+    const known = new Map(rows.map((row) => [row.id, row]));
+    const statements: string[] = [];
+    for (const raw of entries as Array<{ taskId?: unknown; plan?: unknown; live?: unknown }>) {
+      const row = typeof raw?.taskId === "string" ? known.get(raw.taskId) : undefined;
+      if (!row) continue;
+      const plan = raw.plan === undefined ? row.planJson : raw.plan === null ? null : JSON.stringify(checkedPlan(raw.plan) ?? []);
+      const liveValue = raw.live === undefined ? undefined : raw.live === null ? null : checkedLive(raw.live);
+      const live = liveValue === undefined ? row.liveJson : liveValue === null ? null : JSON.stringify(liveValue);
+      if (plan === row.planJson && live === row.liveJson) continue;
+      statements.push(`${TASK_BUMP_SQL} update hub_tasks set plan_json = ${nullable(plan)}, live_json = ${nullable(live)}, change_seq = ${TASK_SEQ_SQL}
+        where id = ${quote(row.id)};`);
+    }
+    if (statements.length) await this.run(`begin immediate; ${statements.join("\n")} commit;`);
+    return { ok: true, value: { updated: statements.length } };
+  }
+
+  private async deleteTask(taskId: unknown, device: HubDevice): Promise<TaskResult<{ deleted: boolean }>> {
+    if (typeof taskId !== "string" || !TASK_ID.test(taskId)) return invalid("Name the task by its id.");
+    const at = this.now().toISOString();
+    const found = await this.query<{ id: string }>(`select id from hub_tasks where id = ${quote(taskId)};`);
+    if (!found[0]) return { ok: true, value: { deleted: false } };
+    await this.run(`begin immediate; ${TASK_BUMP_SQL} delete from hub_tasks where id = ${quote(taskId)};
+      insert or replace into hub_task_deleted(id, change_seq, deleted_at) values (${quote(taskId)}, ${TASK_SEQ_SQL}, ${quote(at)}); commit;`);
+    this.log("hub.tasks.deleted", { taskId, deviceId: device.deviceId });
+    return { ok: true, value: { deleted: true } };
+  }
+
+  /** Tasks with an assignee not in a done column of their board. Done
+   *  columns are left out by the query itself: closed tasks keep their
+   *  assignee, and however many there are they never crowd open ones out. */
+  private async openAssigned(): Promise<TaskResult<{ tasks: TaskSummary[] }>> {
+    const own = (await this.query<{ project: string }>("select project from hub_task_boards;")).map((row) => row.project);
+    const boards = await this.boards(own);
+    const doneOf = (board: TaskBoard) => board.columns.filter((column) => column.kind === "done").map((column) => quote(column.id));
+    const closed = [...boards].flatMap(([project, board]) => {
+      const done = doneOf(board);
+      return done.length ? [`(t.project = ${quote(project)} and t.column_id in (${done.join(", ")}))`] : [];
+    });
+    // A project whose board was never changed has the default one.
+    const defaults = doneOf(defaultTaskBoard(""));
+    const onDefaults = own.length ? `t.project not in (${own.map(quote).join(", ")})` : "1";
+    const rows = await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where t.assignee_id is not null
+      ${closed.length ? `and not (${closed.join(" or ")})` : ""}
+      ${defaults.length ? `and not (${onDefaults} and t.column_id in (${defaults.join(", ")}))` : ""}
+      order by t.updated_at desc limit ${TASK_LIST_MAX};`);
+    const byProject = await this.boards(rows.map((row) => row.project));
+    return { ok: true, value: { tasks: rows.map((row) => summaryOfTask(row, byProject.get(row.project) ?? defaultTaskBoard(row.project))) } };
+  }
+
+  private async headSeq(): Promise<number> {
+    const rows = await this.query<{ value: number }>("select value from hub_task_counter where key = 'change_seq';");
+    return Number(rows[0]?.value ?? 0);
+  }
+
+  private async head(): Promise<TaskResult<TaskHeadValue>> {
+    const rows = await this.query<{ project: string; columnId: string; total: number }>(`select project, column_id as columnId, count(*) as total from hub_tasks
+      where json_extract(live_json, '$.state') = 'waiting' group by project, column_id;`);
+    const boards = await this.boards(rows.map((row) => row.project));
+    // A closed task waits for nobody (summaryOfTask).
+    const waiting = rows.filter((row) => !isDoneColumn(boards.get(row.project), row.columnId)).reduce((sum, row) => sum + Number(row.total), 0);
+    return { ok: true, value: { head: await this.headSeq(), waiting } };
+  }
+
+  /** What changed after a place in the order of changes, a page at a time. */
+  private async changes(after: unknown): Promise<TaskResult<TaskChangesValue>> {
+    if (typeof after !== "number" || !Number.isSafeInteger(after) || after < 0) return invalid("Name the place to read changes after.");
+    const head = await this.headSeq();
+    const rows = await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where t.change_seq > ${after}
+      order by t.change_seq limit ${TASK_CHANGES_PAGE + 1};`);
+    const more = rows.length > TASK_CHANGES_PAGE;
+    const page = rows.slice(0, TASK_CHANGES_PAGE);
+    const through = more ? Number(page[page.length - 1].changeSeq) : head;
+    const deleted = await this.query<{ id: string }>(`select id from hub_task_deleted where change_seq > ${after} and change_seq <= ${through} order by change_seq;`);
+    const boardRows = await this.query<{ project: string }>(`select project from hub_task_boards where change_seq > ${after} and change_seq <= ${through};`);
+    const boards = await this.boards(page.map((row) => row.project));
+    return {
+      ok: true,
+      value: {
+        tasks: page.map((row) => summaryOfTask(row, boards.get(row.project) ?? defaultTaskBoard(row.project))),
+        deleted: deleted.map((row) => row.id),
+        boards: boardRows.map((row) => row.project),
+        head,
+        ...(more ? { next: through } : {})
+      }
+    };
+  }
+
+  /** Every project with a chat, tasks or a board, with its open and waiting tasks. */
+  private async projects(): Promise<TaskResult<TaskProjectsValue>> {
+    const rows = await this.query<{ project: string }>(`select distinct trim(coalesce(repo_path, '')) as project from conversations where kind = 'chat'
+      union select project from hub_tasks union select project from hub_task_boards;`);
+    const counts = await this.query<{ project: string; columnId: string; total: number; waiting: number }>(`select project, column_id as columnId, count(*) as total,
+      sum(case when json_extract(live_json, '$.state') = 'waiting' then 1 else 0 end) as waiting from hub_tasks group by project, column_id;`);
+    const projects = [...new Set(rows.map((row) => row.project))];
+    const boards = await this.boards(projects);
+    return {
+      ok: true,
+      value: {
+        projects: projects.sort((left, right) => (left === "" ? 1 : right === "" ? -1 : left.localeCompare(right))).map((project) => {
+          const done = new Set((boards.get(project) ?? defaultTaskBoard(project)).columns.filter((column) => column.kind === "done").map((column) => column.id));
+          const mine = counts.filter((row) => row.project === project);
+          return {
+            project,
+            open: mine.filter((row) => !done.has(row.columnId)).reduce((sum, row) => sum + Number(row.total), 0),
+            waiting: mine.filter((row) => !done.has(row.columnId)).reduce((sum, row) => sum + Number(row.waiting ?? 0), 0)
+          };
+        })
+      }
+    };
+  }
+}
+
+/** The project a request is about: a member's chat's, or the one the owner names. */
+function projectOf(actor: Actor, asked: unknown): string | TaskError {
+  if (actor.kind === "member") return actor.project;
+  if (typeof asked !== "string" || asked.length > PROJECT_MAX_CHARS || asked.includes("\u0000")) {
+    return { code: "invalid_request", message: "Name the project (its folder, or \"\" for chats without one)." };
+  }
+  return asked.trim();
+}
+
+/** A retry key that is the actor's own: the same requestId from another
+ *  member, chat or device is another key. */
+function requestKey(actor: Actor, requestId: string): string {
+  const who = actor.kind === "member" ? `${actor.conversationId}\n${actor.participantId}` : "owner";
+  return createHash("sha256").update(`${actor.deviceId}\n${who}\n${requestId}`).digest("hex").slice(0, 32);
+}
+
+/** What a request asked, to tell a retry from a reuse of its requestId. */
+function requestHash(request: object): string {
+  const fields = request as Record<string, unknown>;
+  const asked = ["action", "taskId", "baseVersion", "title", "notes", "type", "priority", "column", "fields", "links", "addLinks", "assignee",
+    "project", "chat", "historyNote", "columns", "types", "priorities", "startOpen", "id"]
+    .map((field) => [field, fields[field] ?? null]);
+  asked.push(["boardFields", fields.action === "board-update" ? fields.fields ?? null : null]);
+  return createHash("sha256").update(JSON.stringify(asked)).digest("hex").slice(0, 32);
+}
+
+function nullable(value: string | null | undefined): string {
+  return value === null || value === undefined ? "null" : quote(value);
+}
+
+function clamp(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(value)));
+}
+
+function normalizeHandle(handle: string): string {
+  return handle.trim().replace(/^@+/, "").toLowerCase();
+}
+
+function invalid(message: string): { ok: false; error: TaskError } {
+  return { ok: false, error: { code: "invalid_request", message } };
+}
+
+function denied(message: string): { ok: false; error: TaskError } {
+  return { ok: false, error: { code: "access_denied", message } };
+}
+
+function isDoneColumn(board: TaskBoard | undefined, columnId: string): boolean {
+  return board?.columns.find((column) => column.id === columnId)?.kind === "done";
+}

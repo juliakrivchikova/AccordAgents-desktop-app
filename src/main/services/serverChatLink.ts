@@ -10,6 +10,7 @@ import type { ArtifactClient, ArtifactServerLink, ArtifactWriteOutcome } from ".
 import { HUB_OP_MAX_BYTES, type HubArtifactImportRows, type HubFeedEntry, type HubOp, type HubTurn } from "../../shared/hubOps";
 import type { ChatMessage, Conversation } from "../../shared/types";
 import { isMemoryChangeAction, type HubMemoryRequest, type MemoryResult } from "../../shared/memory";
+import { isTaskChangeAction, type HubTasksRequest, type TaskResult } from "../../shared/tasks";
 import type { MemoryMirror } from "./memoryMirror";
 import type { MemoryServerAccess } from "./memoryTools";
 import type { BackgroundFailures } from "./backgroundFailures";
@@ -143,6 +144,30 @@ export class ServerChatLink {
       return { ok: false, error: { code: "server_unavailable", message: "Memory is moving to your server (or this link is still starting); try again in a minute. It does not mean there is no memory." } };
     }
     return this.memoryVia<T>(client, request, cancel);
+  }
+
+  /**
+   * One request to tasks and boards, which only the server keeps. A request
+   * that did not get an answer says so: it never reads as "there are no tasks".
+   */
+  async tasks<T>(request: HubTasksRequest, cancel?: AbortSignal): Promise<TaskResult<T>> {
+    const client = this.client;
+    if (!client) {
+      return { ok: false, error: { code: "server_unavailable", message: "This device is not linked to your server yet, so tasks were not read or changed. It does not mean there are none." } };
+    }
+    try {
+      return await client.tasks<T>(request, cancel);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.options.log("server.tasks.failed", { action: request.action, status: error instanceof HubHttpError ? error.status : undefined, message: message.slice(0, 300) });
+      if (error instanceof HubHttpError && error.status === 404) {
+        return { ok: false, error: { code: "server_unavailable", message: "Your server is older than this app and keeps no tasks yet; it will once it updates." } };
+      }
+      const why = message.slice(0, 200);
+      return { ok: false, error: { code: "server_unavailable", message: isTaskChangeAction(request.action)
+        ? `Your server did not confirm this change (${why}). It may still have reached it: read the task again before trying again.`
+        : `Your server could not be reached (${why}), so tasks were not read. It does not mean there are none.` } };
+    }
   }
 
   /** The id of the server this device is linked to, once the link is up

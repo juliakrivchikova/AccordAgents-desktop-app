@@ -1,4 +1,5 @@
 import type { AgentContextUsage, AgentContextUsageSource, ChatAgentActivityKind, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import { acpPlanOp } from "../../../../shared/taskPlan";
 import type { CodexServerRequestDelivery } from "../../codexApprovals";
 import type { ParticipantRunResult } from "../../providers";
 import { CLI_AGENT_COMPACT_TIMEOUT_MS, MAX_CLI_ERROR_CHARS } from "../constants";
@@ -201,6 +202,12 @@ export abstract class AcpAgentProcess {
   /** What one update of the turn counts besides its text and tools. */
   protected noteTurnUpdate(_turn: AcpTurnTokens, _update: Record<string, unknown>, _params: Record<string, unknown>): void {}
 
+  /** What the turn's result carries besides its text (agy's own question,
+   *  left for the User when it ended its turn). */
+  protected turnResultExtras(): Partial<ParticipantRunResult> {
+    return {};
+  }
+
   /** What the prompt's own result counts. */
   protected notePromptResult(_turn: AcpTurnTokens, _result: Record<string, unknown>): void {}
 
@@ -313,6 +320,12 @@ export abstract class AcpAgentProcess {
     turn.onTaken?.();
     this.noteTurnUpdate(turn, update, params);
     const kind = stringField(update, "sessionUpdate");
+    // The agent's own plan (Grok's todo list): the whole list each time.
+    if (kind === "plan") {
+      const planOp = acpPlanOp(update);
+      if (planOp) turn.onOutput?.({ kind: "tool", text: "", planOp });
+      return;
+    }
     if (kind === "agent_message_chunk") {
       const content = asRecord(update.content);
       const text = content && stringField(content, "type") === "text" ? stringField(content, "text") ?? "" : "";
@@ -354,17 +367,7 @@ export abstract class AcpAgentProcess {
       return;
     }
     if (this.handleOwnRequest(id, method, params)) return;
-    // ask_user_question and the rest: members ask the User in their reply
-    // (a `User choice:` block), so the question tool reports it cannot reach her.
-    void this.write({
-      id,
-      error: {
-        code: -32601,
-        message: method.includes("ask_user_question")
-          ? "The User is not asked from a question card here: ask in your reply instead."
-          : `${method} is not supported by this client.`
-      }
-    }).catch(() => undefined);
+    void this.write({ id, error: { code: -32601, message: `${method} is not supported by this client.` } }).catch(() => undefined);
   }
 
   /** What the member's rights answer by themselves (autoAnswer): the CLI's
@@ -395,10 +398,20 @@ export abstract class AcpAgentProcess {
     return true;
   }
 
-  protected async askUser(id: number | string, method: string, params: Record<string, unknown>, refusal: () => unknown): Promise<void> {
+  /** Asks the User on a card and answers the CLI with what she decided;
+   *  `refusal` when she cannot be asked or the card failed, `cancelled`
+   *  (ACP's own cancelled permission outcome by default) once Stop ended
+   *  the turn. */
+  protected async askUser(
+    id: number | string,
+    method: string,
+    params: Record<string, unknown>,
+    refusal: () => unknown,
+    cancelled: () => unknown = () => ({ outcome: { outcome: "cancelled" } })
+  ): Promise<void> {
     const turn = this.turn;
     if (!turn || !turn.onRequest || turn.cancelled) {
-      await this.write({ id, result: turn?.cancelled ? { outcome: { outcome: "cancelled" } } : refusal() }).catch(() => undefined);
+      await this.write({ id, result: turn?.cancelled ? cancelled() : refusal() }).catch(() => undefined);
       return;
     }
     const key = `${typeof id}:${String(id)}`;
@@ -413,7 +426,7 @@ export abstract class AcpAgentProcess {
     try {
       result = await turn.onRequest({ id, method, params, signal: controller.signal, responseDelivered });
     } catch {
-      result = controller.signal.aborted && turn.cancelled ? { outcome: { outcome: "cancelled" } } : refusal();
+      result = controller.signal.aborted && turn.cancelled ? cancelled() : refusal();
     }
     // The turn ended meanwhile (Stop answered it as cancelled): this answer
     // reaches nobody, and whoever waits on it hears so.
@@ -560,7 +573,8 @@ export abstract class AcpAgentProcess {
       ...(restarted ? { sessionRestarted: true } : {}),
       roleRuntime: usesRolePrompt ? "prompt-fallback" : undefined,
       contextUsage: this.lastContext,
-      ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {})
+      ...(turn.warnings.length > 0 ? { warnings: turn.warnings } : {}),
+      ...this.turnResultExtras()
     };
   }
 

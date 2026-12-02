@@ -74,6 +74,8 @@ export interface ChatSessionsView {
   /** Members whose task waits on requests they made, whom for. */
   ownRequestWaits: ReadonlyMap<string, SessionsOwnRequestWait>;
   activity: SessionsMemberActivity;
+  /** The runs it reads as live (its rows' and the tasks' states agree). */
+  liveRunIds?: ReadonlySet<string>;
   /** Each request message's tasks, by the message's id. */
   taskEntriesByMessageId: ReadonlyMap<string, readonly SessionsTaskEntry[]>;
   /** The tasks shown inside a reply of the main session, by the reply's id. */
@@ -241,6 +243,7 @@ export function useChatSessionsView(input: {
       waitingSince,
       ownRequestWaits,
       activity,
+      ...(liveRunIds ? { liveRunIds } : {}),
       taskEntriesByMessageId,
       workByReplyId,
       memberRows,
@@ -254,5 +257,5 @@ export function useChatSessionsView(input: {
       laneOf: (message: ChatMessage) => sessionsViewLane(message, index),
       hidesApproval: (approval: ChatAppToolApproval) => isMainSessionDelegationRosterCard(approval, mainId)
     };
-  }, [activity, former, mainId, ownRequestWaits, participantStatusById, participants, placement, waitingForUser, waitingSince]);
+  }, [activity, former, liveRunIds, mainId, ownRequestWaits, participantStatusById, participants, placement, waitingForUser, waitingSince]);
 }

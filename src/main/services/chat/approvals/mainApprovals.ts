@@ -6,6 +6,8 @@ import { isMainSessionParticipant, mainSessionParticipantId } from "../../../../
 import {
   isMemberCliApproval, memberApprovalAnswer, memberApprovalChoices, memberApprovalDeclineChoice, type MemberApprovalChoice
 } from "../../../../shared/memberApprovalChoices";
+import { chatUserQuestionSet, normalizeUserQuestionAnswers } from "../../../../shared/userQuestions";
+import type { ChatUserQuestionAnswers, ChatUserQuestionSet } from "../../../../shared/types";
 import { chatAppToolApprovals } from "./approvalRecords";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
@@ -82,10 +84,24 @@ export class MainApprovals {
     if (feedback?.trim() && !choice.takesFeedback) {
       return refused("invalid_request", `"${choice.label}" takes no words; send what to do instead as a request with deliver: "now".`);
     }
+    // A question card's answer takes answers to its questions, checked here
+    // so a wrong one is said at once (the member's device checks them again).
+    let answers: ChatUserQuestionAnswers | undefined;
+    if (choice.takesAnswers) {
+      const question = chatUserQuestionSet(approval.request);
+      if (!question) return refused("invalid_request", "This card asks no questions.");
+      try {
+        answers = normalizeUserQuestionAnswers(question, record.answers);
+      } catch (error) {
+        return refused("invalid_request", `${error instanceof Error ? error.message : String(error)} Its questions: ${questionsText(question)}.`);
+      }
+    } else if (record.answers !== undefined) {
+      return refused("invalid_request", `"${choice.label}" takes no answers.`);
+    }
     const answeredBy: ChatApprovalAnsweredBy = { participantId: caller.id, handle: caller.handle };
     try {
       await this.chat.approvalDecisions.answerAppToolApprovalCard({
-        conversationId: conversation.id, approvalId, ...memberApprovalAnswer(choice, feedback), answeredBy
+        conversationId: conversation.id, approvalId, ...memberApprovalAnswer(choice, feedback, answers), answeredBy
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -294,15 +310,29 @@ export class MainApprovals {
 
 /** What the main session reads when a member waits on a card. */
 export function approvalWakeText(approval: ChatAppToolApproval, choices: MemberApprovalChoice[]): string {
+  const question = chatUserQuestionSet(approval.request);
   return [
-    `@${approval.requesterHandle} is waiting on an approval card while it works on your task: ${approval.summary.replace(/[.\s]+$/, "")}.`,
+    question
+      ? `@${approval.requesterHandle} is waiting on a question card while it works on your task.`
+      : `@${approval.requesterHandle} is waiting on an approval card while it works on your task: ${approval.summary.replace(/[.\s]+$/, "")}.`,
+    ...(question ? [`Questions: ${questionsText(question)}.`] : []),
     `Choices (approvalId ${approval.id}): ${choicesText(choices)}.`,
     "Answer it with app_chat_answer_approval as User has agreed with you, or leave it to User; she sees the card too, and the first answer counts."
   ].join("\n");
 }
 
 function choicesText(choices: MemberApprovalChoice[]): string {
-  return choices.map((choice) => `${choice.id} = "${choice.label}"${choice.takesFeedback ? " (takes feedback)" : ""}`).join("; ");
+  return choices.map((choice) => `${choice.id} = "${choice.label}"${choice.takesFeedback ? " (takes feedback)" : ""}${choice.takesAnswers ? " (takes answers)" : ""}`).join("; ");
+}
+
+/** A question card's questions for the main session: each by its id, with
+ *  its options and what it takes. */
+function questionsText(set: ChatUserQuestionSet): string {
+  return set.questions.map((question) => {
+    const options = question.options.map((option) => `"${option.label}"`).join(", ");
+    const takes = [question.multiSelect ? "several options" : "one answer", ...(question.allowsOther ? ["own words"] : [])].join(", ");
+    return `${question.id} = "${question.question}"${options ? ` options ${options}` : ""} (${takes})`;
+  }).join("; ");
 }
 
 function refused(status: string, error: string): Record<string, unknown> {

@@ -242,15 +242,28 @@ test("members of a main-session chat ask the main session, not User, and do not 
   const access = { agentMode: "default", permissions: defaultChatAgentPermissions() };
   const workerInstructions = chatParts(internals).memberSessions.sessionInstructions(conversation, worker, sessionRecord(worker, "s", GENERIC_ROLE), access, "/tmp/accordagents-history") as string;
   assert.match(workerInstructions, /ask @main with `app_chat_request_participants` instead of asking User/);
-  assert.match(workerInstructions, /Do not write a `User choice:` block unless @main asked you to put a question to User\./);
+  assert.match(workerInstructions, /Do not put a question to User \(your CLI's own question tool, or `app_chat_ask_user`\) unless @main asked you to\./);
+  // A Codex member: its own request_user_input in Plan mode, the app's otherwise; no `User choice:` block.
+  assert.match(workerInstructions, /request_user_input\) in Plan mode.*outside Plan mode, with `app_chat_ask_user`/);
+  assert.doesNotMatch(workerInstructions, /include one dedicated `User choice:` block/);
   assert.match(workerInstructions, /Start an Accord only with `app_chat_start_accord`; when you do not have that tool and one is needed, ask @main\./);
   assert.match(workerInstructions, /"target": "main"/);
   assert.doesNotMatch(workerInstructions, /Ask User directly/);
 
   const mainInstructions = chatParts(internals).memberSessions.sessionInstructions(conversation, main, sessionRecord(main, "s"), access, "/tmp/accordagents-history") as string;
   assert.match(mainInstructions, /Ask User directly when goals/);
-  assert.match(mainInstructions, /- When User must pick one option/);
   assert.doesNotMatch(mainInstructions, /ask @main/);
+  // Claude Code asks with its own AskUserQuestion, as in its terminal: a
+  // question card, its turn waiting for her answer (the User, 2026-12-01).
+  assert.match(mainInstructions, /- When User must decide something before you can continue, ask with your CLI's own question tool \(AskUserQuestion\)/);
+  assert.doesNotMatch(mainInstructions, /do not use provider-native interactive question/);
+  assert.doesNotMatch(mainInstructions, /include one dedicated `User choice:` block/);
+  // Antigravity on a Gemini API key (agy --print) has no question tool: the app's.
+  const agyMain = { ...main, kind: "gemini-cli" as const, model: undefined, hostId: "gemini-key" };
+  const agyInstructions = chatParts(internals).memberSessions.sessionInstructions(mainSessionChat([agyMain, worker]), agyMain,
+    sessionRecord(agyMain, "s"), access, "/tmp/accordagents-history") as string;
+  assert.match(agyInstructions, /- When User must decide something before you can continue, ask with `app_chat_ask_user`/);
+  assert.doesNotMatch(agyInstructions, /User choice:/);
 });
 
 // --- Accord --------------------------------------------------------------------
@@ -537,4 +550,20 @@ test("scheduled tasks without a card: a member the main session makes creates on
   const raised = await without.service.delegateTaskFromTool(mainActor(), { task: "Watch it.", permissions: { scheduleWithoutAsking: true } });
   const raisedChild = (without.storage.current.metadata.participants as ChatParticipant[]).find((participant) => participant.id === raised.participantId)!;
   assert.equal(raisedChild.permissions?.scheduleWithoutAsking, undefined);
+});
+
+test("the app's question tool goes only to a member whose CLI has no question tool of its own here (the User, 2026-12-01)", () => {
+  const conversation = mainSessionChat([mainSession(), member("worker-id", "worker")]);
+  const asks = (patch: Partial<ChatParticipant>, permissions: ChatAgentPermissions = normalizeChatAgentPermissions(defaultChatAgentPermissions())): boolean => {
+    const participant = member("p", "p", patch);
+    return appToolCapabilitiesForRun(conversation, participant, sessionRecord(participant, "s", GENERIC_ROLE), permissions).includes("questions.ask");
+  };
+  assert.equal(asks({ kind: "codex-cli" }), true, "Codex: its own only in Plan mode");
+  assert.equal(asks({ kind: "gemini-cli", hostId: "gemini-key" }), true, "agy --print on a Gemini API key cannot ask");
+  assert.equal(asks({ kind: "gemini-cli" }), false, "agy over ACP: its own ask_question");
+  assert.equal(asks({ kind: "grok-cli" }), false, "Grok: its own ask_user_question");
+  assert.equal(asks({ kind: "claude-code", agentMode: "default" }), false, "Claude Code: AskUserQuestion through its permission prompt");
+  assert.equal(asks({ kind: "claude-code", agentMode: "plan" }, { ...normalizeChatAgentPermissions(defaultChatAgentPermissions()), cliApprovals: true }), false,
+    "its own Plan mode asks through the prompt too");
+  assert.equal(asks({ kind: "claude-code", agentMode: "full-access" }), true, "a classic mode without the prompt tool");
 });

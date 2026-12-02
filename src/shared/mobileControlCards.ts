@@ -14,7 +14,11 @@
  * machine that raised it.
  */
 
-import type { ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantRemovalRequest, ChatPendingChoice, Conversation } from "./types";
+import type {
+  ChatAppToolApproval, ChatChoiceOption, ChatCodexApprovalRequest, ChatMessage, ChatParticipantRemovalRequest, ChatPendingChoice, ChatUserQuestion,
+  ChatUserQuestionAnswers, Conversation
+} from "./types";
+import { chatUserQuestionSet, detachedQuestionNote, userQuestionAnswersSummary, userQuestionCardTitle } from "./userQuestions";
 import { APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts";
 import {
   COMPACTION_CARD_CHAT_SCOPE,
@@ -105,6 +109,9 @@ export interface MobileControlCard {
    *  planning" row, which takes her words. Each option's id is the CLI's
    *  own value, carried back as the answer's planDecision. */
   plan?: ControlCardPlan;
+  /** A member's CLI asking with its own question tool: its questions,
+   *  answered together as the answer's questionAnswers, or cancelled. */
+  questions?: ChatUserQuestion[];
 }
 
 /** What one of a CLI's choices answers its card with: the CLI's own
@@ -305,6 +312,27 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       createdAt: approval.createdAt
     };
   }
+  const question = chatUserQuestionSet(approval.request);
+  if (question) {
+    // A member's CLI asking with its own question tool: the desktop's
+    // question card (src/shared/userQuestions.ts).
+    return {
+      id: approval.id,
+      kind: "permission",
+      conversationId,
+      title: userQuestionCardTitle(question),
+      // Its member no longer waits on it: her answer goes to it as a message.
+      summary: approval.questionDetachedAt ? detachedQuestionNote(approval.requesterHandle, question) : "",
+      requesterLabel: approval.requesterHandle ? `@${approval.requesterHandle}` : undefined,
+      machineName: (approval as { machineName?: string }).machineName,
+      options: [],
+      allowsCustomAnswer: false,
+      allowsCancel: true,
+      status: "pending",
+      createdAt: approval.createdAt,
+      questions: question.questions
+    };
+  }
   if (isClaudePlanApprovalRequest(approval.request)) {
     // Claude Code's own plan approval, word for word (claudePlanApproval.ts).
     const planApproval = approval.request.planApproval;
@@ -377,6 +405,15 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
     createdAt: approval.createdAt,
     ...(approval.request ? { draftOverride: approval.request } : {})
   };
+}
+
+/** Answers as a card may say them: a secret question's words hidden. */
+function hiddenSecrets(questions: ChatUserQuestion[], answers: ChatUserQuestionAnswers | undefined): ChatUserQuestionAnswers | undefined {
+  if (!answers) return undefined;
+  return Object.fromEntries(Object.entries(answers).map(([id, answer]) => {
+    if (!questions.find((item) => item.id === id)?.secret || (!answer.other && !answer.note)) return [id, answer];
+    return [id, { selected: answer.selected, hidden: true }];
+  }));
 }
 
 /** What a CLI's approval card shows under its summary on the desktop, as
@@ -493,10 +530,16 @@ export function controlCardFromHubCard(
     // the one given; a plain permission says
     // Allowed or Denied; a compaction ends as its folded line on the desktop
     // does.
-    const said = selfCompactionRequestOf(raised.approval)
-      ? compactionCardEnding({ status: approve ? "approved" : "denied", approvalScope: card.answer?.scope === "chat" ? "chat" : "once" }).ended
-      : chosen && chosen.label !== ALLOW.label && chosen.label !== DENY.label ? chosen.label : approve ? "Allowed" : "Denied";
-    const { optionAnswers: _answers, details: _details, draftOverride: _draft, meter: _meter, keeps: _keeps, chatScopeLabel: _scope, primaryOptionId: _primary, plan: _plan, ...shown } = base;
+    const question = chatUserQuestionSet(raised.approval.request);
+    const questionAnswers = (card.answer as { questionAnswers?: ChatUserQuestionAnswers } | undefined)?.questionAnswers;
+    const declinedFor = typeof (card.answer as { declinedByMessageId?: unknown } | undefined)?.declinedByMessageId === "string";
+    const said = question
+      ? approve ? `Answered: ${userQuestionAnswersSummary(question, hiddenSecrets(question.questions, questionAnswers))}` : declinedFor ? "Declined: you wrote to it instead" : "Cancelled"
+      : selfCompactionRequestOf(raised.approval)
+        ? compactionCardEnding({ status: approve ? "approved" : "denied", approvalScope: card.answer?.scope === "chat" ? "chat" : "once" }).ended
+        : chosen && chosen.label !== ALLOW.label && chosen.label !== DENY.label ? chosen.label : approve ? "Allowed" : "Denied";
+    const { optionAnswers: _answers, details: _details, draftOverride: _draft, meter: _meter, keeps: _keeps, chatScopeLabel: _scope, primaryOptionId: _primary, plan: _plan,
+      questions: _questions, ...shown } = base;
     // Answered by the chat's main session (app_chat_answer_approval), not her.
     const by = (card.answer as { answeredBy?: unknown } | undefined)?.answeredBy;
     const byMain = by && typeof by === "object" ? " by the main session" : "";

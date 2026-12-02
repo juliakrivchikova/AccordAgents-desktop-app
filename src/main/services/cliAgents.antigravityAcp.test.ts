@@ -112,6 +112,7 @@ process.stdin.on("data", (chunk) => {
     else if (message.method === "session/set_mode" || message.method === "session/set_model") send({ id: message.id, result: {} });
     else if (message.method === "session/prompt") {
       const text = message.params.prompt.map((block) => block.text || "").join("");
+      if (pending && pending.question) global.lastQuestion = pending.question;
       pending = { id: message.id, sid };
       update(sid, { sessionUpdate: "usage_update", used: 0, size: 1048576 });
       if (text.includes("ONLYALWAYS")) {
@@ -128,6 +129,22 @@ process.stdin.on("data", (chunk) => {
         send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
       }
       if (text.includes("FAIL")) { send({ id: message.id, error: { code: -32603, message: "agent executor error: quota exhausted" } }); pending = null; continue; }
+      if (text.includes("ASKQ")) {
+        // agy 1.5.21's ask_question: a pending call, then the end of its turn.
+        const call = { toolCallId: "call_q", name: "ask_question", kind: "other", title: "Run ask_question",
+          rawInput: { questions: [{ is_multi_select: false, options: ["Red", "Blue"], question: "Which color do you prefer?" }] } };
+        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...call });
+        update(sid, { sessionUpdate: "tool_call_update", status: "pending", ...call });
+        pending.question = call;
+        send({ id: message.id, result: { stopReason: "end_turn" } }); continue;
+      }
+      if (pending && pending.question === undefined && global.lastQuestion) {
+        // Its next prompt is the answer: the pending call completes.
+        update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...global.lastQuestion });
+        global.lastQuestion = undefined;
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "You chose " + text } });
+        send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
+      }
       if (text.startsWith("/compact")) { update(sid, { sessionUpdate: "usage_update", used: 22382, size: 1048576 }); send({ id: message.id, result: { stopReason: "end_turn", usage: { totalTokens: 22382 } } }); pending = null; continue; }
       if (text.includes("SLOW")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } }); continue; }
       const ask = Object.keys(asks).find((word) => text.includes(word));
@@ -414,5 +431,20 @@ test("switching Antigravity own modes keeps one warm process and updates live vi
     assert.equal((await run(entry, "turn 4")).ok, true);
     const modes = (await log()).filter((message) => message.method === "session/set_mode").map((message) => message.params.modeId);
     assert.deepEqual(modes, ["default", "accept-edits", "plan"]);
+  });
+});
+
+test("agy's own ask_question: its turn ends on the pending call, and the run says what it asked; the next prompt answers it", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const asked = await run(entry, "please ASKQ");
+    assert.equal(asked.ok, true);
+    assert.deepEqual(asked.askedUserQuestion, {
+      toolCallId: "call_q",
+      userQuestion: { questions: [{ id: "q1", question: "Which color do you prefer?", options: [{ label: "Red" }, { label: "Blue" }], multiSelect: false, allowsOther: true }] }
+    });
+    const answered = await run(entry, "Blue");
+    assert.equal(answered.content, "You chose Blue");
+    assert.equal(answered.askedUserQuestion, undefined, "answered: nothing left to ask");
   });
 });

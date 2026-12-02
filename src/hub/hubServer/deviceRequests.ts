@@ -6,6 +6,8 @@ import { isPlanUsageProvider, normalizePlanUsageSnapshot } from "../../shared/pl
 import type { HubOps } from "../hubOps";
 import type { HubMemory } from "../hubMemory";
 import { isMemoryPostAction } from "../../shared/memory";
+import type { HubTasks } from "../hubTasks";
+import { isTaskChangeAction } from "../../shared/tasks";
 import {
   HUB_ARTIFACT_PATH, HUB_ARTIFACTS_PATH, HUB_CARDS_PATH, HUB_CHAT_PATH, HUB_CHATS_PATH, HUB_FEED_PATH, HUB_OPS_PATH,
   HUB_TURNS_PATH, type HubCardsResponse, type HubFeedGone, type HubLiveSettings, type HubMachineSettings,
@@ -97,6 +99,25 @@ export class DeviceRequests {
       throw new HubRequestError(404, "Not found.");
     }
     json(response, 200, await memory.handle(device, parsed));
+    return 200;
+  }
+
+  /** Tasks and boards: a read as GET (`?request=` the request as JSON), a
+   *  change as POST; the answer says what the rules decided. */
+  async handleTasks(request: IncomingMessage, response: ServerResponse, url: URL, device: HubDevice, body: Buffer): Promise<number> {
+    const tasks = this.deps.options.tasks as HubTasks;
+    let parsed: unknown;
+    if (request.method === "GET") {
+      const text = url.searchParams.get("request") ?? "";
+      try { parsed = JSON.parse(text) as unknown; } catch { throw new HubRequestError(400, "Invalid task request."); }
+      const action = (parsed as { action?: unknown } | undefined)?.action;
+      if (typeof action !== "string" || isTaskChangeAction(action)) throw new HubRequestError(400, "A change to tasks is a POST.");
+    } else if (request.method === "POST") {
+      parsed = parseJson(body);
+    } else {
+      throw new HubRequestError(404, "Not found.");
+    }
+    json(response, 200, await tasks.handle(device, parsed));
     return 200;
   }
 
