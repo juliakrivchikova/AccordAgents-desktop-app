@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowUpRightIcon, CaretRightIcon, KanbanIcon } from "@phosphor-icons/react";
 
 import { memberLiveKey } from "../../../shared/taskLive";
-import { chatTaskGroups, commentsLabel, taskDayLabel, taskMemberStatus, taskMembersLabel, taskStatus, type TaskStatusView } from "../../../shared/taskView";
+import { chatTaskGroups, taskDayLabel, taskMemberStatus, taskMembersLabel, taskStatus, type TaskStatusView } from "../../../shared/taskView";
 import type { TaskBoard, TaskLive, TaskSummary } from "../../../shared/tasks";
 import type { ChatProviderKind } from "../../../shared/types";
 import { ChatProviderMark, ChatProviderMarkSlot } from "../chat/chat-member-mark";
@@ -108,7 +108,7 @@ export const ChatTasksSection = (props: ChatTasksSectionProps): JSX.Element => {
 };
 
 /** One task: "Title  handle" over "Type · Priority · Column · Running · 2/6 · step"
- *  ("3 members" for a split task, its members under it). */
+ *  ("3 members" for a split task, its members under it; comments are counted only in the task, mockup v7, 16). */
 const ChatTaskRow = (props: { task: TaskSummary; status: TaskStatusView; pressed: boolean; onOpen: () => void; children?: JSX.Element | null }): JSX.Element => {
   const { task, status } = props;
   const progress = task.members?.length ? taskMembersLabel(task.members.length)
@@ -119,7 +119,6 @@ const ChatTaskRow = (props: { task: TaskSummary; status: TaskStatusView; pressed
   // A split task's line is its column: each member's row says its own state (mockup v7, 16).
   parts.push(...taskStatusParts(task.members?.length ? { tone: "quiet", label: status.label } : status));
   if (progress) parts.push(<span key="progress" className="tabular-nums">{progress}</span>);
-  if (task.commentCount) parts.push(<span key="comments" className="tabular-nums">{commentsLabel(task.commentCount)}</span>);
   if (status.detail && !task.members?.length) parts.push(<span key="detail" className="chat-task-detail">{status.detail}</span>);
   return (
     <li>

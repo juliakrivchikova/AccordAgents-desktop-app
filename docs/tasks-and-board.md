@@ -284,7 +284,10 @@ machines and members reach them through it; nothing keeps a copy.
   second after the title). With no session state the detail is the app's
   reason, else "since …". A split task's row says only "Column · N members";
   its members' rows say their part's column, then their state. Board cards
-  keep the words above: a card already stands in its column.
+  keep the words above: a card already stands in its column. Neither a card
+  nor a side panel row counts comments: only the task's Comments heading
+  does, and a card's footer keeps its chat's name (the User, 2026-12-03,
+  as mockups v7 13 and 16).
 - **Background stopped** (the User, 2026-12-02: lost background work is
   shown, nothing is woken): a task whose live state had background work
   (`backgroundLabels`, as the CLI described them) while its member now has

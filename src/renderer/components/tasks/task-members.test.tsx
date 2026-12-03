@@ -112,8 +112,8 @@ test("the task's Members block: a row each with its status and plan count, the r
   plain.done();
 });
 
-test("the board card of a split task says how many members and not a plan count; a task of one keeps its count", () => {
-  const view = mount(<BoardColumns board={board} tasks={[splitTask(), splitTask({ id: "task-one", members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" } })]}
+test("the board card of a split task says how many members and not a plan count; a task of one keeps its count; no card counts comments", () => {
+  const view = mount(<BoardColumns board={board} tasks={[splitTask({ commentCount: 3 }), splitTask({ id: "task-one", members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" }, commentCount: 1 })]}
     doneTotals={{}} live={() => running} chatTitle={() => "Chat"} onOpenTask={() => undefined} onShowMore={() => undefined} />);
   const [split, one] = [...view.host.querySelectorAll("[data-testid=tasks-board-card]")];
   assert.equal(split!.querySelector("[data-testid=tasks-board-card-members]")?.textContent, "2 members");
@@ -121,6 +121,9 @@ test("the board card of a split task says how many members and not a plan count;
   assert.equal(split!.querySelector(".chat-task-status")?.textContent, "Running");
   assert.equal(one!.querySelector("[data-testid=tasks-board-card-members]"), null);
   assert.match(one!.querySelector(".tasks-board-card-foot")?.textContent ?? "", /1\/3/);
+  // Comments are counted only in the task, so the chat's name keeps the footer (the User, 2026-12-03).
+  for (const card of [split!, one!]) assert.doesNotMatch(card.textContent ?? "", /comment/);
+  assert.equal(split!.querySelector(".tasks-board-card-chat")?.textContent, "Chat");
   view.done();
 });
 
@@ -131,7 +134,7 @@ test("the side panel lists a split task's members under its row; a click opens t
   const Section = (props: Partial<ChatTasksSectionProps>): JSX.Element => {
     const [open, setOpen] = useState(true);
     return (
-      <ChatTasksSection tasks={[splitTask()]} board={board} closedTotal={0} lives={lives} onOpenTask={() => undefined} onOpenBoard={() => { boards += 1; }}
+      <ChatTasksSection tasks={[splitTask({ commentCount: 3 })]} board={board} closedTotal={0} lives={lives} onOpenTask={() => undefined} onOpenBoard={() => { boards += 1; }}
         memberKind={(id) => id === "p-taylor" ? "claude-code" : undefined} onOpenMember={(id) => opened.push(id)}
         fold={{ open, toggle: () => setOpen((value) => !value) }} {...props} />
     );
@@ -139,7 +142,7 @@ test("the side panel lists a split task's members under its row; a click opens t
   const view = mount(<Section />);
   const row = view.host.querySelector("[data-testid=chat-task-row]");
   assert.match(row?.querySelector(".chat-task-meta")?.textContent ?? "", /2 members/);
-  assert.doesNotMatch(row?.querySelector(".chat-task-meta")?.textContent ?? "", /1\/3/);
+  assert.doesNotMatch(row?.querySelector(".chat-task-meta")?.textContent ?? "", /1\/3|comment/);
   const members = [...view.host.querySelectorAll("[data-testid=chat-task-member]")];
   assert.deepEqual(members.map((item) => item.querySelector(".chat-task-member-handle")?.textContent), ["taylor", "drew"]);
   assert.equal(members[0]!.querySelector(".chat-task-meta")?.textContent, "In progress·Running·2/4·Writing hubTasks");
