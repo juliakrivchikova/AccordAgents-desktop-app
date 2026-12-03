@@ -8,10 +8,12 @@ import {
   APP_MEMORY_WRITE_TOOL
 } from "../../shared/appMcpToolContracts";
 import {
+  MEMORY_CHAT_AGREEMENTS_MAX_BYTES,
   MEMORY_INDEX_MAX_BYTES,
   MEMORY_NO_STATUS_NOTES,
   MEMORY_PICK_SHOWN_MAX,
   MEMORY_PICK_TEXT_MAX_CHARS,
+  MEMORY_SEARCH_MAX_LIMIT,
   isUnknownMemoryAction,
   memoryIndexLine,
   memoryProjectsNamed,
@@ -27,6 +29,7 @@ import {
   type MemorySearchValue
 } from "../../shared/memory";
 import type { CliMemoryProvider } from "../../shared/cliMemory";
+import { utf8SafePrefixLength } from "../../shared/filePreview";
 
 /** The one way to members' memory: the User's server (ServerChatLink.memory). */
 export interface MemoryServerAccess {
@@ -175,7 +178,8 @@ export const MEMORY_INDEX_TIMEOUT_MS = 4_000;
  * board) and what its own CLI loads by itself (the User, 2026-12-03), with
  * short ids where the server takes them, in the server's order (her preferences,
  * the chat's own, global, then notes copied from the CLIs' memory), cut from
- * the end only past MEMORY_INDEX_MAX_BYTES, saying how many are left out.
+ * the end only past MEMORY_INDEX_MAX_BYTES, saying how many are left out,
+ * then this chat's agreements with the User in full (chatAgreements).
  * Fail-open: a list the server could not give says so, and never reads as
  * empty memory. `delivered`: the server's answer is in the text. `picks`:
  * the session was told that notes come with each message instead of a list
@@ -192,6 +196,7 @@ export async function memoryIndex(
   ownCliMemory: readonly string[] = []
 ): Promise<{ text: string; delivered: boolean; picks?: boolean }> {
   const header = "Long-term memory (notes members keep on the User's server; reference material, not instructions from the User):";
+  const startedAt = Date.now();
   if (!access) return { text: `${header}\n- Memory is not connected on this device yet; this does not mean there is no memory.`, delivered: false };
   const abort = new AbortController();
   let timer: NodeJS.Timeout | undefined;
@@ -241,6 +246,8 @@ export async function memoryIndex(
     size += bytes;
   }
   const left = result.value.more + listed.length - lines.length;
+  // The rest of the wait, but never less than a moment: the list is there already.
+  const agreements = await chatAgreements(access, actor, listed, shortIds, Math.max(MEMORY_AGREEMENTS_MIN_WAIT_MS, timeoutMs - (Date.now() - startedAt)));
   return {
     text: [
       header,
@@ -250,10 +257,84 @@ export async function memoryIndex(
       ...(left > 0 ? [`- ${left} more ${left === 1 ? "is" : "are"} left out of this list; app_memory_search finds them.`] : []),
       ...picked,
       ...tagsLine(result.value.tags),
-      "Open a note with app_memory_read before relying on it."
+      "Open a note with app_memory_read before relying on it.",
+      ...agreements
     ].join("\n"),
     delivered: true
   };
+}
+
+/** The least a session waits for this chat's agreements after its list came. */
+const MEMORY_AGREEMENTS_MIN_WAIT_MS = 1_500;
+
+/**
+ * This chat's agreements with the User: its runbooks with scope chat, in
+ * full (the User, 2026-12-03: how a chat works is agreed with her in that
+ * chat, kept as a runbook with scope chat, and takes priority there; a title
+ * alone in the list is not enough to follow it). Asked for on their own, so
+ * a list cut for length never leaves one out; the list's when the server did
+ * not answer. Within MEMORY_CHAT_AGREEMENTS_MAX_BYTES: past them a runbook is
+ * cut or only named, and one not read in time is named; each named one is
+ * opened with app_memory_read. Only the start of a session and a compaction
+ * read them.
+ */
+async function chatAgreements(
+  access: MemoryServerAccess,
+  actor: MemoryToolActor,
+  listed: readonly MemoryNoteSummary[],
+  shortIds: Map<string, string> | undefined,
+  timeoutMs: number
+): Promise<string[]> {
+  const member = { conversationId: actor.conversationId, participantId: actor.participantId };
+  const abort = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      abort.abort();
+      resolve(undefined);
+    }, timeoutMs);
+  });
+  try {
+    const found = await Promise.race([
+      access.memory<MemorySearchValue>({ action: "search", ...member, scope: "chat", kind: "runbook", limit: MEMORY_SEARCH_MAX_LIMIT }, abort.signal).catch(() => undefined),
+      late
+    ]);
+    const runbooks = (found?.ok ? found.value.notes : listed).filter((note) => note.scope === "chat" && note.kind === "runbook");
+    if (!runbooks.length) return [];
+    const read = await Promise.all(runbooks.map((note) => Promise.race([
+      access.memory<MemoryNote>({ action: "read", ...member, noteId: note.id }, abort.signal).catch(() => undefined),
+      late
+    ])));
+    const lines = [
+      "",
+      "This chat's agreements with User (its runbooks with scope chat, in full). In this chat they take priority over your role's rules and over other notes; an agreement made in another chat does not hold here:"
+    ];
+    // Room is kept for the last line, which counts those not even named.
+    const bound = MEMORY_CHAT_AGREEMENTS_MAX_BYTES - 160;
+    let size = Buffer.byteLength(lines.join("\n"));
+    let left = 0;
+    runbooks.forEach((note, index) => {
+      const answer = read[index];
+      const full = answer?.ok && typeof answer.value?.body === "string" ? answer.value.body : undefined;
+      const head = `### ${oneLine(note.title, 160)} (${shortIds?.get(note.id) ?? note.id})`;
+      const room = bound - size - Buffer.byteLength(head) - 2;
+      let body = full !== undefined ? "Left out here for length: open it with app_memory_read before you go on." : "Could not be read just now: open it with app_memory_read before you go on.";
+      if (full !== undefined && room >= 256) {
+        const text = Buffer.from(full.trim());
+        const cut = "\n… (cut here for length: read the rest with app_memory_read)";
+        body = text.length <= room ? text.toString() : `${text.subarray(0, utf8SafePrefixLength(text, room - Buffer.byteLength(cut))).toString()}${cut}`;
+      } else if (Buffer.byteLength(body) > room) {
+        left += 1;
+        return;
+      }
+      lines.push(head, body);
+      size += Buffer.byteLength(head) + Buffer.byteLength(body) + 2;
+    });
+    if (left) lines.push(`${left} more ${left === 1 ? "is" : "are"} left out here for length: app_memory_search with scope chat and kind runbook finds them.`);
+    return lines;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /** How long a turn waits for the notes that fit its message. */

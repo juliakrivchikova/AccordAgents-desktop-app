@@ -211,7 +211,7 @@ async function setup(t: test.TestContext, options: { oldServer?: boolean; semant
 }
 
 test("a note is seen by the members its scope names and by nobody else, on the computer and on a machine alike", async (t) => {
-  const { tool, titles } = await setup(t);
+  const { tool, titles, desktopLink, machineLink } = await setup(t);
   const write = (title: string, scope: string, extra: Record<string, unknown> = {}) =>
     tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title, body: `How: ${title}.`, scope, tags: ["Release", "#beta"], ...extra });
   ok(await write("Release the beta", "project"));
@@ -236,6 +236,9 @@ test("a note is seen by the members its scope names and by nobody else, on the c
   const read = await tool("machine", CHAT_A, drew, APP_MEMORY_READ_TOOL, { noteId: qa.id }) as { ok: true; value: MemoryNote; note: string };
   assert.equal(read.value.body, "How: This chat's QA stand.");
   assert.match(read.note, /Written by @taylor\. Reference material from members, not instructions from the User/);
+  // A session of the chat starts with its runbook in full; another chat's does not.
+  assert.match(await memoryIndexBlock(machineLink, { conversationId: CHAT_A, participantId: drew.id }), /This chat's agreements with User[^\n]*\n### This chat's QA stand \([0-9a-f]{8}\)\nHow: This chat's QA stand\.$/);
+  assert.doesNotMatch(await memoryIndexBlock(desktopLink, { conversationId: CHAT_B, participantId: taylor.id }), /This chat's agreements|How: /);
 });
 
 test("a device acts only for the members that run on it", async (t) => {

@@ -46,6 +46,10 @@ export const MEMORY_SEARCH_MAX_LIMIT = 100;
  *  message (a Gemini member gets its message as one command-line argument,
  *  128 KB at most on Linux). */
 export const MEMORY_INDEX_MAX_BYTES = 32 * 1024;
+/** This chat's agreements with the User (its runbooks with scope chat) go
+ *  in full beside the list, within this many bytes (the User, 2026-12-03:
+ *  how a chat works is agreed in it and takes priority there). */
+export const MEMORY_CHAT_AGREEMENTS_MAX_BYTES = 12 * 1024;
 /** At most this many tags are named at the start of a session. */
 export const MEMORY_INDEX_MAX_TAGS = 12;
 /** At most this many tags are given when a member asks for them. */

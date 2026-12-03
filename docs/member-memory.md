@@ -72,9 +72,10 @@ Decided by the User on 2026-11-27; members are told it in this order
 2. **AccordAgents memory, for everything else:** the User's preferences and
    corrections (articles tagged `preference`; project or global, so they hold
    in every chat, except an agreement about how one chat works, such as who
-   does its work or when members come in there, which is scope `chat` and
-   holds in that chat only; when it is unclear which she means, the member
-   asks her; the User, 2026-12-03), User-specific or private
+   does its work or when members come in there, which is a runbook with scope
+   `chat`, holds in that chat only and takes priority there; when it is
+   unclear which she means, the member asks her; the User, 2026-12-03),
+   User-specific or private
    details and anything not for a public repository (a member treats a
    repository as public unless it checked it is private), outside systems. It is the primary memory members share: they write
    shared knowledge here first (on 2026-11-26 the main session had kept the
@@ -172,6 +173,21 @@ not there yet.
   relevant, or none while notes are picked for each message. Bodies are
   read with `app_memory_read`, which says who wrote the note and that it is
   reference, not the User's instructions.
+- **This chat's agreements come in full after the list** (the User,
+  2026-12-03: how a chat works is agreed with her in that chat, kept as a
+  runbook with scope `chat`, and takes priority there; a title alone is not
+  enough to follow it). With the list, the app asks for the chat's runbooks
+  on their own (`search` with scope `chat` and kind `runbook`, so a list cut
+  for length never leaves one out; the list's own when that search fails)
+  and reads each (`memoryIndex` → `chatAgreements`). They go after the list
+  under "This chat's agreements with User", which says they take priority in
+  this chat and that another chat's do not hold here, each as its title, id
+  and body. Bounded at 12 KB (`MEMORY_CHAT_AGREEMENTS_MAX_BYTES`): a body past
+  it is cut on a character and says to read the rest, and those past it are
+  counted with how to find them; one not read in time is named with "could not
+  be read just now". The reads share the list's 4 s, never less than 1.5 s
+  after it came. Every member gets them, at the same moments as the list
+  only; reading them marks them read, as a member's read does.
 - A list or tool call the server could not answer says so and never reads as
   "no memory". The list waits at most 4 s before the turn starts without it.
 - With search by meaning on (below), each turn also carries the few notes
