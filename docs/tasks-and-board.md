@@ -86,11 +86,13 @@ machines and members reach them through it; nothing keeps a copy.
   turn ending does not pause a task whose members still work, nor does
   `stillInWork` or `leftInWork` name it. A task moved to another chat drops
   its members, and so does one put back in the backlog when its chat is
-  archived or its assignee removed (`chatChanged`). Unassigning it by hand
-  keeps them (their parts stand); a member removed from the chat no longer
+  archived or its assignee removed (`chatChanged`). Its assignee stays its
+  chat's main session: the server refuses giving it to anyone else or
+  unassigning it, and takes only the main session back as its assignee (a
+  task stored otherwise before; the User, 2026-12-03); the task view shows no
+  assignee picker for it. A member removed from the chat no longer
   works on a part (`removedMembersSql`, a history line: a part left in the
-  work column would hold the task there); given to one of its members, the task is that
-  member's and it is no longer one of them. The list's `assignee` filter matches
+  work column would hold the task there). The list's `assignee` filter matches
   members too. The task's live state is its members' (`teamTaskLive`: a
   card waits when any does, runs when any runs); each member's plan and live
   state are kept per member (TaskSync, `entry.members`); a plan the task had before it was split is

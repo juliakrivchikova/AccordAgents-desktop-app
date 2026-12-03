@@ -501,8 +501,9 @@
   align-items: center;
   gap: 8px;
   min-height: 28px;
-  /* Its arrow under the members' arrows (task-member-row). */
-  padding-right: 4px;
+  /* Its arrow under the members' arrows: their list's border and padding
+     (task-member-row). */
+  padding-right: 9px;
   font-size: 13px;
 }
 
@@ -521,8 +522,13 @@
 }
 
 /* A picker's text on the values' line, as task-fields dd. */
-.task-assignee > button[role="combobox"] {
+.task-assignee > .task-label + button[role="combobox"] {
   margin-left: -8px;
+}
+
+/* After its provider's mark, its text as far from the mark as a handle's. */
+.task-assignee > .chat-agent-glyph + button[role="combobox"] {
+  margin-left: -7px;
 }
 
 .task-add {

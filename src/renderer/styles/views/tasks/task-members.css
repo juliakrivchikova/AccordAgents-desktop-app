@@ -1,27 +1,44 @@
 /* A task split among members (mockup v7, 13 and 14; the User, 2026-12-03). */
 
 /* The task view's Members: a row each, its plan under the running one. */
+/* One framed list, a 40px row each with a line between (mockup v7, 13). */
 .task-members {
   display: grid;
-  gap: 2px;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg-elevated);
   list-style: none;
+}
+
+.task-member + .task-member {
+  border-top: 1px solid var(--ui-border-subtle);
 }
 
 .task-member-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 28px;
-  padding: 0 4px 0 2px;
-  border-radius: var(--ui-radius-8);
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 8px 0 10px;
   font-size: 13px;
   transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
 }
 
+/* An opaque hover (mockup v7, 13), so a running member's dot keeps its
+   cut-out ring the row's own colour. */
 .task-member-row:hover {
-  background: var(--ui-row-hover);
+  background: var(--ui-bg-muted);
+}
+
+.task-member-row .chat-agent-dot {
+  border-color: var(--ui-bg-elevated);
+}
+
+.task-member-row:hover .chat-agent-dot {
+  border-color: var(--ui-bg-muted);
 }
 
 .task-member-row .grow {
@@ -33,7 +50,7 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 16px;
+  width: 12px;
   height: 16px;
   padding: 0;
   border: 0;
@@ -107,8 +124,13 @@ button.task-member-handle:hover {
   color: var(--ui-text-3);
 }
 
+/* Under its row, past the caret and the mark; on the page's own ground. */
 .task-member-plan {
-  padding: 4px 0 6px 26px;
+  padding: 0 12px 12px 40px;
+}
+
+.task-member-plan .task-plan {
+  background: var(--ui-bg);
 }
 
 /* The side panel: a split task's members under its row. */
@@ -118,6 +140,14 @@ button.task-member-handle:hover {
   margin: 0 0 4px;
   padding: 0 0 0 10px;
   list-style: none;
+}
+
+/* A running member's step is one line cut at the panel's edge: the rows
+   (grid items) take the panel's width, not their text's, so a long step
+   never pushes the task's assignee and the board's icon out of view. */
+.chat-tasks-list > li,
+.chat-task-members > li {
+  min-width: 0;
 }
 
 .chat-task-member {

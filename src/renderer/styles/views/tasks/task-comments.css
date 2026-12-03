@@ -24,6 +24,13 @@
   min-width: 0;
 }
 
+/* Nobody yet: "nobody" and its Add on the label's line. */
+.task-subscriber-list.is-empty {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
 .task-subscriber-list > .task-muted {
   line-height: 28px;
 }
@@ -84,13 +91,14 @@
   list-style: none;
 }
 
+/* A card each, as the members' list (mockup v6, 08; v7, 13). */
 .task-comment {
   display: grid;
-  gap: 2px;
-  padding: 8px 10px;
+  gap: 4px;
+  padding: 10px 12px;
   border: 1px solid var(--ui-border-subtle);
-  border-radius: var(--ui-radius-8);
-  background: var(--ui-bg-panel);
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg-elevated);
 }
 
 .task-comment-head {
