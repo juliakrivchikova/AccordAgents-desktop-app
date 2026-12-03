@@ -43,7 +43,8 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   wireArtifactToolHandler(desktopApp.appMcpService, desktopApp.chatService, desktopApp.dispatchArtifactTool);
 
   // Members' memory lives on the User's server only (shared/memory.ts).
-  wireMemoryToolHandler(desktopApp.appMcpService, desktopApp.chatService, () => desktopApp.serverChatLink, () => desktopApp.usageMilestones?.reach("memory_note_written"));
+  wireMemoryToolHandler(desktopApp.appMcpService, desktopApp.chatService, () => desktopApp.serverChatLink, () => desktopApp.usageMilestones?.reach("memory_note_written"),
+    (provider, cwd) => desktopApp.cliMemorySync.ownMemoryPlaces(provider, cwd));
 
   // Tasks and boards live on the User's server only (shared/tasks.ts); the
   // windows showing them are told when they change.
@@ -112,7 +113,8 @@ export async function listMemoryNotesForSettings(desktopApp: DesktopApp, request
   // One read for the titles of the notes' chats; a chat missing here was deleted.
   const chatIds = [...new Set(result.value.notes.flatMap((note) => note.conversationId ? [note.conversationId] : []))];
   const chatTitles = await desktopApp.storageService.conversationTitles(chatIds);
-  return { status: "ok", notes: result.value.notes, truncated: result.value.truncated, roleLabels, chatTitles };
+  // No task status is shown (an older server still lists them).
+  return { status: "ok", notes: result.value.notes.filter((note) => note.kind !== "status"), truncated: result.value.truncated, roleLabels, chatTitles };
 }
 
 /** This process, named the way a durable claim names its owner: one identity

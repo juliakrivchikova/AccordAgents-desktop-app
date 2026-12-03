@@ -194,7 +194,7 @@ test("the session's instructions say once who acts on a message naming several m
   const instructions = chatParts(service).memberSessions.sessionInstructions(conversation, drew, chatSession(drew), access, "/workspace") as string;
   assert.match(instructions, /When one message mentions several members, act on it only if you are its direct addressee or it is a request addressed to you; otherwise reply only "Noted"\./);
   assert.match(instructions, /Writing another participant's handle:/);
-  assert.match(instructions, /is a request for that participant to run, not a reference to them/);
+  assert.match(instructions, /is a request for that participant to run, not a reference to them; when you need their answer back, ask with `app_chat_request_participants` instead\./);
   assert.match(instructions, /use their plain name or wrap the handle in backticks/);
   assert.match(instructions, /Your access now/);
   assert.match(instructions, /Repository: \/repo \(repoRead allowed\)/);

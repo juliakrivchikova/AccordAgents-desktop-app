@@ -22,7 +22,7 @@ import { CliMemorySync } from "./cliMemorySync";
 import { ProjectFolders, projectsOfChats, projectsOfMachine } from "./cliMemorySync/projects";
 import { DeviceIdentityService } from "./deviceIdentity";
 import { signHubRequest } from "./hubAuth";
-import { callMemoryTool } from "./memoryTools";
+import { callMemoryTool, memoryIndex } from "./memoryTools";
 import type { MemoryServerAccess } from "./memoryTools";
 import { ServerChatLink } from "./serverChatLink";
 import { StorageService } from "./storage";
@@ -176,7 +176,7 @@ async function setup(t: test.TestContext) {
     assert.ok(found, `no note titled ${title}: ${(await notes()).map((item) => item.title).join(" | ")}`);
     return ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: found.id }));
   };
-  return { desktopHome, machineHome, desktopSync, machineSync, requests, tool, notes, note, desktopLink, machineLink, hubLog, memory, clock, counted, hubStorage };
+  return { desktopHome, machineHome, desktopSync, machineSync, requests, tool, notes, note, desktopLink, machineLink, hubLog, memory, clock, counted, hubStorage, desktopStorage };
 }
 
 const accordFolder = (home: string, folder = "-work-accord") => path.join(home, ".claude", "projects", folder, "memory");
@@ -206,7 +206,8 @@ test("the CLIs' memories become notes once, in the right place, and only changes
   assert.equal(reply.author, "claude-code-memory");
   assert.equal(reply.body, "The User writes Russian.\n\nShort replies.", "the secret line is left out");
   assert.equal(reply.source, "Claude Code memory: ~/.claude/projects/-work-accord/memory/reply.md on Desktop");
-  assert.equal((await note("Cloud runs status")).kind, "status");
+  // No task status is kept (the User, 2026-12-03): a project's state is an article.
+  assert.equal((await note("Cloud runs status")).kind, "article");
   assert.equal((await note("Private laptop")).scope, "global");
   const phone = await note("Accord phone QA");
   assert.deepEqual([phone.kind, phone.scope, phone.projectPath, phone.author], ["runbook", "project", "/work/accord", "codex-memory"]);
@@ -291,14 +292,17 @@ test("the same entry on the computer and a cloud machine is one note; a machine 
   assert.equal((await machine.syncNow()).sent, 0);
 });
 
-test("the server refuses bad entries and too many at once, and keeps a status of no project as an article", async (t) => {
+test("the server refuses bad entries and too many at once, and keeps a status from a device not updated yet as an article", async (t) => {
   const { desktopLink } = await setup(t);
   const send = (entries: unknown[]) => desktopLink.memory<CliMemorySyncValue>({ action: "cli-sync", entries: entries as never });
   const base = { provider: "claude-code", file: "~/.claude/projects/x/memory/a.md", name: "x/a.md", kind: "status", title: "A status", body: "b", tags: [] };
-  const value = ok<CliMemorySyncValue>(await send([base, { ...base, file: "f2", name: "n2", provider: "gemini" }, { ...base, file: "f3", name: "n3", body: " " }]));
-  assert.deepEqual(value.results.map((result) => result.outcome), ["created", "refused", "refused"]);
+  const value = ok<CliMemorySyncValue>(await send([base, { ...base, file: "f2", name: "n2", provider: "gemini" }, { ...base, file: "f3", name: "n3", body: " " },
+    { ...base, file: "f4", name: "n4", title: "A project's status", projectPath: "/work/accord" }]));
+  assert.deepEqual(value.results.map((result) => result.outcome), ["created", "refused", "refused", "created"]);
   const created = ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: value.results[0].noteId! }));
   assert.deepEqual([created.kind, created.scope], ["article", "global"]);
+  const project = ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: value.results[3].noteId! }));
+  assert.deepEqual([project.kind, project.scope], ["article", "project"]);
   const tooMany = await send(Array.from({ length: 101 }, () => base));
   assert.equal(tooMany.ok, false);
 });
@@ -385,8 +389,8 @@ test("two entries with one title are two notes; an entry filed under a project s
   assert.deepEqual([(await note("Group")).scope, (await note("Group")).projectPath], ["project", "/work/accord"]);
 });
 
-test("the server: no phone, no machine without members, and a status it archived is not doubled", async (t) => {
-  const { desktopHome, machineHome, desktopSync, machineSync, memory, clock, tool, notes, note } = await setup(t);
+test("the server: no phone, no machine without members, and an old status it archived is neither doubled nor brought back until its entry changes", async (t) => {
+  const { desktopHome, machineHome, desktopSync, machineSync, memory, clock, tool, notes, note, hubStorage, desktopStorage } = await setup(t);
   const device = (role: HubDevice["role"], machineId?: string): HubDevice => ({ deviceId: `device-${role}-${machineId ?? ""}`, publicKeyDerBase64: "", role, name: "X", addedAt: "", ...(machineId ? { machineId } : {}) });
   const entry = { provider: "claude-code", file: "f.md", name: "f.md", kind: "article", title: "From nowhere", body: "b", tags: [] };
   const phone = await memory.handle(device("phone"), { action: "cli-sync", entries: [entry] });
@@ -398,19 +402,30 @@ test("the server: no phone, no machine without members, and a status it archived
 
   const status = "---\nname: Release status\ndescription: branch x, merged\ntype: project\n---\nOpen: QA.\n";
   await put(path.join(accordFolder(desktopHome), "release.md"), status);
-  assert.deepEqual((await desktopSync().syncNow()).outcomes, { created: 1 });
-  // A month later the server archives the status nobody updated.
-  clock.now = new Date(clock.now.getTime() + 31 * 24 * 60 * 60_000);
+  const desktop = desktopSync();
+  assert.deepEqual((await desktop.syncNow()).outcomes, { created: 1 });
+  // Made a status before 2026-12-03, as the app did then (its record of what
+  // it sent says so too); the server archives every one.
+  const old = await note("Release status");
+  await hubStorage.sqlExecutor().runSql(`update member_memory_notes set kind = 'status' where id = '${old.id}'; update member_memory_cli_sources set content_hash = 'sent-as-status';`);
+  clock.now = new Date(clock.now.getTime() + 11 * 60_000);
   ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_SEARCH_TOOL, { query: "release" }));
   assert.ok((await notes()).every((item) => item.title !== "Release status"), "archived");
+  // The updated app sends it again as an article, saying the same: it stays an archived status.
+  await desktop.stop();
+  await desktopStorage.sqlExecutor().runSql("update cli_memory_sync_state set entry_hash = 'sent-as-status';");
+  assert.deepEqual((await desktopSync().syncNow()).outcomes, { unchanged: 1 });
   // The machine's first send of the same entry: one note, still archived.
   await put(path.join(accordFolder(machineHome, "-srv-copies-accord"), "release.md"), status);
   const machine = machineSync();
   assert.deepEqual((await machine.syncNow()).outcomes, { unchanged: 1 });
-  // A later change of the entry brings it back.
+  const kept = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: old.id }));
+  assert.deepEqual([kept.kind, Boolean(kept.archivedAt)], ["status", true]);
+  // A later change of the entry brings it back, as an article.
   await put(path.join(accordFolder(machineHome, "-srv-copies-accord"), "release.md"), status.replace("Open: QA.", "Open: QA and release."));
   assert.deepEqual((await machine.syncNow()).outcomes, { updated: 1 });
-  assert.equal((await note("Release status")).archivedAt, undefined);
+  const back = await note("Release status");
+  assert.deepEqual([back.id, back.kind, back.archivedAt], [old.id, "article", undefined]);
 });
 
 test("a note a member archived is not made again when another device sends its entry", async (t) => {
@@ -422,6 +437,81 @@ test("a note a member archived is not made again when another device sends its e
   await put(path.join(accordFolder(machineHome, "-srv-copies-accord"), "old.md"), entry);
   assert.deepEqual((await machineSync().syncNow()).outcomes, { kept: 1 });
   assert.equal((await notes()).length, 0);
+});
+
+test("a copy a member archived stays archived when its own device sends its entry again, unchanged, changed, or after a restart", async (t) => {
+  const { desktopHome, desktopSync, notes, note, tool, desktopLink } = await setup(t);
+  // As @statuses archived the copies of Claude Code's memory on the User's
+  // server (2026-12-03): the next passes must not undo that.
+  const file = path.join(accordFolder(desktopHome), "preview.md");
+  const entry = "---\nname: File preview panel\ntype: project\n---\nOn origin/beta, not released.\n";
+  await put(file, entry);
+  const sync = desktopSync();
+  assert.deepEqual((await sync.syncNow()).outcomes, { created: 1 });
+  const copy = await note("File preview panel");
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: copy.id }));
+  const archived = async () => {
+    assert.equal((await notes()).length, 0, "no new copy beside it");
+    const now = ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: copy.id }));
+    assert.ok(now.archivedAt, JSON.stringify(now));
+    assert.equal(now.body, "On origin/beta, not released.", "as it was archived");
+  };
+  assert.equal((await sync.syncNow()).sent, 0, "unchanged: not even sent");
+  await archived();
+  await put(file, entry.replace("not released.", "released in 1.11.4-beta.2."));
+  assert.deepEqual((await sync.syncNow()).outcomes, { kept: 1 });
+  await archived();
+  await sync.stop();
+  await put(file, entry.replace("not released.", "released in 1.11.5."));
+  assert.deepEqual((await desktopSync().syncNow()).outcomes, { kept: 1 });
+  await archived();
+});
+
+test("a member's list and picks leave out the copies of its own CLI's memory on its device, and only those", async (t) => {
+  const { desktopHome, machineHome, desktopSync, machineSync, desktopLink, machineLink, tool } = await setup(t);
+  // Claude Code loads its index by itself; a topic file only when it looks.
+  await put(path.join(accordFolder(desktopHome), "MEMORY.md"),
+    "- [Reply in Russian](reply.md) — short\n- [Deploy steps](deploy.md) — how\n- [Gone](gone.md) — deleted since\n");
+  await put(path.join(accordFolder(desktopHome), "reply.md"), "---\nname: Reply in Russian\ntype: feedback\n---\nShort.\n");
+  // A file the index does not link, and one deleted after it was copied: not what Claude Code has.
+  await put(path.join(accordFolder(desktopHome), "loose.md"), "---\nname: Loose decision\ntype: project\n---\nNot in the index.\n");
+  await put(path.join(accordFolder(desktopHome), "gone.md"), "---\nname: Gone decision\ntype: project\n---\nDeleted since.\n");
+  // A member's note of the title one of its files has: the entry follows it, and it stays the member's.
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Deploy steps", body: "The member's steps.", scope: "project" }));
+  await put(path.join(accordFolder(desktopHome), "deploy.md"), "---\nname: Deploy steps\ntype: reference\n---\nClaude's steps.\n");
+  await put(path.join(accordFolder(desktopHome, "-Users-x-mctb"), "laptop.md"), "---\nname: Private laptop\ntype: user\n---\nPrivate.\n");
+  await put(path.join(desktopHome, ".codex", "memories", "memory_summary.md"), "v1\n\n## User Profile\n\nExact.\n");
+  await put(path.join(accordFolder(machineHome, "-srv-copies-accord"), "box.md"), "---\nname: Box recipe\ntype: reference\n---\nOn the box.\n");
+  await put(path.join(accordFolder(machineHome, "-srv-copies-accord"), "MEMORY.md"), "- [Box recipe](box.md) — on the box\n");
+  const desktop = desktopSync();
+  const machine = machineSync();
+  await desktop.syncNow();
+  await machine.syncNow();
+  await rm(path.join(accordFolder(desktopHome), "gone.md"));
+  // Named as the copies name their files: the files the index links in
+  // Claude Code's folder of the working folder's repository, Codex's summary.
+  const claudePlaces = await desktop.ownMemoryPlaces("claude-code", "/work/accord");
+  assert.deepEqual(claudePlaces, ["~/.claude/projects/-work-accord/memory/reply.md", "~/.claude/projects/-work-accord/memory/deploy.md"]);
+  assert.deepEqual(await desktop.ownMemoryPlaces("codex", "/work/accord"), ["~/.codex/memories/memory_summary.md"]);
+  const listed = async (link: ServerChatLink, member: ChatParticipant, places: string[]) =>
+    (await memoryIndex(link, { conversationId: CHAT_A, participantId: member.id }, undefined, false, places)).text;
+  const all = await listed(desktopLink, taylor, []);
+  for (const title of ["Reply in Russian", "Private laptop", "Codex memory summary", "Box recipe"]) assert.match(all, new RegExp(title));
+  // The list says it leaves them out only when it does.
+  assert.match(all, /^Every note you can see, one per line \(\[kind\] title \(scope · id\)\):$/m);
+  const claude = await listed(desktopLink, taylor, claudePlaces);
+  assert.doesNotMatch(claude, /Reply in Russian/);
+  for (const title of ["Loose decision", "Gone", "Deploy steps"]) assert.match(claude, new RegExp(`\\] ${title} \\(`));
+  assert.match(claude, /^Every note you can see, one per line \(\[kind\] title \(scope · id\)\); the copies of your CLI's own memory, which it has already, are left out:$/m);
+  for (const title of ["Private laptop", "Codex memory summary", "Box recipe"]) assert.match(claude, new RegExp(title));
+  const codex = await listed(desktopLink, taylor, await desktop.ownMemoryPlaces("codex", "/work/accord"));
+  assert.doesNotMatch(codex, /Codex memory summary/);
+  assert.match(codex, /Reply in Russian/);
+  // The same place named from another device is that device's own memory:
+  // the machine's member keeps the computer's copies, and leaves out its own.
+  const onMachine = await listed(machineLink, drew, await machine.ownMemoryPlaces("claude-code", "/srv/copies/accord"));
+  assert.match(onMachine, /Reply in Russian/);
+  assert.doesNotMatch(onMachine, /Box recipe/);
 });
 
 test("a global note a member moved into a project stays there and stays theirs: never moved back, copied, or overwritten", async (t) => {
@@ -601,7 +691,7 @@ test("an entry's note never moves wider, two devices' notes of one title keep th
   assert.equal((await notes()).length, 3);
 });
 
-test("a note filed elsewhere: one note for one entry, one device's titles are not told apart by its name, a stale id takes over nothing, a status stays one", async (t) => {
+test("a note filed elsewhere: one note for one entry, one device's titles are not told apart by its name, a stale id takes over nothing, a project's note stays in it", async (t) => {
   const { desktopHome, machineHome, desktopSync, machineSync, notes, note, desktopLink, machineLink, hubStorage } = await setup(t);
   const disk: Record<string, string[]> = { "/work/accord": ["apps"], "/work/accord/apps": ["playground"], "/srv/copies/accord": ["apps"], "/srv/copies/accord/apps": ["playground"] };
   const onDisk = () => new ProjectFolders(async () => undefined, Date.now, async (dir) => disk[dir] ?? []);
@@ -651,14 +741,14 @@ test("a note filed elsewhere: one note for one entry, one device's titles are no
   assert.deepEqual([movedMine.results[0].outcome, movedMine.results[0].noteId], ["updated", mine.results[0].noteId]);
   assert.equal((await note("Entry c.md")).projectPath, "/work/accord");
 
-  // A project's status whose last chat goes away: sent as of no project, it
-  // stays a status in its project.
+  // A project's note whose last chat goes away: sent as of no project, it
+  // stays in its project.
   await put(path.join(desktopHome, ".claude", "projects", "-work-accord", "memory", "cloud.md"), "---\nname: Cloud runs\ndescription: branch feature/cloud, merged\ntype: project\n---\nOpen: review.\n");
   await desktopSync({ folders: onDisk() }).syncNow();
-  assert.equal((await note("Cloud runs")).kind, "status");
+  assert.equal((await note("Cloud runs")).kind, "article");
   await desktopSync({ folders: onDisk(), projects: async () => projectsOfChats(["/work/other"]) }).syncNow();
   const cloud = await note("Cloud runs");
-  assert.deepEqual([cloud.kind, cloud.scope, cloud.projectPath], ["status", "project", "/work/accord"]);
+  assert.deepEqual([cloud.kind, cloud.scope, cloud.projectPath], ["article", "project", "/work/accord"]);
 });
 
 test("a cloud machine cannot take up a note of a place it hosts no member of by naming its id", async (t) => {

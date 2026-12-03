@@ -196,12 +196,13 @@ test("Claude's background-work execution model is said once, in its session's in
 
   const claude = parts("claude-code", false);
   for (const text of [claude.instructions, parts("claude-code", false, true).instructions]) {
-    assert.match(text, /Claude Code execution model in AccordAgents Chat/);
-    assert.match(text, /Your reply ends when your turn ends\. Background Bash jobs and background `Agent`\/`Task` subagents keep running after it/);
-    assert.match(text, /User can message you while you work and while your background work runs/);
-    assert.match(text, /resumed on the same session with the task notification; what you write then is posted as a new message/);
-    assert.match(text, /Stop by User interrupts only your current step; background work keeps running/);
-    assert.match(text, /never say you are waiting for something that is not a tracked background task/);
+    assert.match(text, /Claude Code in AccordAgents Chat runs as in its CLI:/);
+    // Only what the chat adds to the CLI; what the CLI does itself (a reply
+    // ends with the turn, a message reaches it at its next tool result) it says itself.
+    assert.match(text, /What you write when background work finishes is posted as a new message next to the reply that started it/);
+    assert.match(text, /Stop by User interrupts only your current step; stop background work yourself \(TaskStop\) when she asks/);
+    assert.match(text, /With nothing running in the background, never say you are waiting for something/);
+    assert.doesNotMatch(text, /Background Bash jobs and background `Agent`|reaches you with your next tool result/);
     assert.doesNotMatch(text, /appended to the same reply|This chat turn is one-shot/);
     assert.doesNotMatch(text, /ListAgents/, "only the main session writes into members' sessions");
   }
@@ -216,13 +217,13 @@ test("Claude's background-work execution model is said once, in its session's in
   // The main session stops members itself, never through User's Stop (the User, 2026-11-30).
   assert.match(main, /To stop any member, local or on a cloud machine, use `app_chat_stop_participant` \(again with `force: true` when it did not stop\), never User's Stop/);
   assert.doesNotMatch(main, /ask User to press Stop/);
-  assert.doesNotMatch(claude.prompt, /Claude Code execution model/, "a resumed message is User's text");
+  assert.doesNotMatch(claude.prompt, /Claude Code in AccordAgents Chat/, "a resumed message is User's text");
   // A session told its instructions again gets them with the model once.
-  assert.equal((parts("claude-code", true).prompt.match(/Claude Code execution model in AccordAgents Chat/g) ?? []).length, 1);
+  assert.equal((parts("claude-code", true).prompt.match(/Claude Code in AccordAgents Chat runs as in its CLI/g) ?? []).length, 1);
   const codex = parts("codex-cli", false);
-  assert.doesNotMatch(codex.instructions, /Claude Code execution model in AccordAgents Chat/);
+  assert.doesNotMatch(codex.instructions, /Claude Code in AccordAgents Chat/);
   assert.doesNotMatch(codex.instructions, /ListAgents/);
-  assert.doesNotMatch(codex.prompt, /resumed on the same session with the task notification/);
+  assert.doesNotMatch(codex.prompt, /posted as a new message next to the reply that started it/);
 });
 
 test("last message pointer advances by createdAt even when the new message has a smaller window-relative index", () => {

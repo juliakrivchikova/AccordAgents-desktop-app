@@ -290,28 +290,31 @@ test("members of a main-session chat ask the main session, not User, and do not 
 
   const access = { agentMode: "default", permissions: defaultChatAgentPermissions() };
   const workerInstructions = chatParts(internals).memberSessions.sessionInstructions(conversation, worker, sessionRecord(worker, "s", GENERIC_ROLE), access, "/tmp/accordagents-history") as string;
-  assert.match(workerInstructions, /ask @main with `app_chat_request_participants` instead of asking User/);
-  assert.match(workerInstructions, /Do not put a question to User \(your CLI's own question tool, or `app_chat_ask_user`\) unless @main asked you to\./);
+  assert.match(workerInstructions, /ask @main with `app_chat_request_participants` \(target `main`\) instead of asking User/);
+  // How to ask User is said once: in the rule that says when (the main
+  // session asked it to), not again in the response rules or the tools.
+  assert.match(workerInstructions, /Do not put a question to User \(your CLI's own question tool, or `app_chat_ask_user`\) unless @main asked you to; then ask with/);
+  assert.doesNotMatch(workerInstructions, /Only when @main asked you to put a question to User/);
   // A Codex member: its own request_user_input in Plan mode, the app's otherwise; no `User choice:` block.
   assert.match(workerInstructions, /request_user_input\) in Plan mode.*outside Plan mode, with `app_chat_ask_user`/);
   assert.doesNotMatch(workerInstructions, /include one dedicated `User choice:` block/);
   assert.match(workerInstructions, /Start an Accord only with `app_chat_start_accord`; when you do not have that tool and one is needed, ask @main\./);
-  assert.match(workerInstructions, /"target": "main"/);
-  assert.doesNotMatch(workerInstructions, /Ask User directly/);
+  assert.doesNotMatch(workerInstructions, /Questions for User go to the main session/);
+  assert.doesNotMatch(workerInstructions, /When goals, requirements/);
 
   const mainInstructions = chatParts(internals).memberSessions.sessionInstructions(conversation, main, sessionRecord(main, "s"), access, "/tmp/accordagents-history") as string;
-  assert.match(mainInstructions, /Ask User directly when goals/);
   assert.doesNotMatch(mainInstructions, /ask @main/);
   // Claude Code asks with its own AskUserQuestion, as in its terminal: a
   // question card, its turn waiting for her answer (the User, 2026-12-01).
-  assert.match(mainInstructions, /- When User must decide something before you can continue, ask with your CLI's own question tool \(AskUserQuestion\)/);
+  assert.match(mainInstructions, /- When goals, requirements, preferences, acceptance criteria or User's intent are unclear, or User must decide something before you can continue, ask with your CLI's own question tool \(AskUserQuestion\)/);
+  assert.equal(mainInstructions.match(/AskUserQuestion/g)?.length, 1, mainInstructions);
   assert.doesNotMatch(mainInstructions, /do not use provider-native interactive question/);
   assert.doesNotMatch(mainInstructions, /include one dedicated `User choice:` block/);
   // Antigravity on a Gemini API key (agy --print) has no question tool: the app's.
   const agyMain = { ...main, kind: "gemini-cli" as const, model: undefined, hostId: "gemini-key" };
   const agyInstructions = chatParts(internals).memberSessions.sessionInstructions(mainSessionChat([agyMain, worker]), agyMain,
     sessionRecord(agyMain, "s"), access, "/tmp/accordagents-history") as string;
-  assert.match(agyInstructions, /- When User must decide something before you can continue, ask with `app_chat_ask_user`/);
+  assert.match(agyInstructions, /or User must decide something before you can continue, ask with `app_chat_ask_user`/);
   assert.doesNotMatch(agyInstructions, /User choice:/);
 });
 

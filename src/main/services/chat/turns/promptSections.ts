@@ -1,5 +1,5 @@
 import { chatViewFor, isMainSessionParticipant } from "../../../../shared/mainSession";
-import { memberQuestionWay, type QuestionAsker } from "../../../../shared/userQuestions";
+import { CLAUDE_ASK_USER_QUESTION_TOOL, memberQuestionWay, type QuestionAsker } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatAppToolCapability, ChatMessage, ChatParticipant, ChatParticipantSession,
@@ -183,15 +183,13 @@ export function claudeMemberSessionsInstructions(): string[] {
 }
 
 /** Claude Code in AccordAgents Chat runs exactly as its CLI: said once, in
- *  the session's instructions. */
+ *  the session's instructions, only what the chat adds to it (what the CLI
+ *  does by itself it says itself). */
 export function claudeExecutionModelInstructions(): string[] {
   return [
-    "Claude Code execution model in AccordAgents Chat:",
-    "- Your reply ends when your turn ends. Background Bash jobs and background `Agent`/`Task` subagents keep running after it, as in the Claude Code CLI.",
-    "- User can message you while you work and while your background work runs; a message sent while you are working reaches you with your next tool result, as in the CLI.",
-    "- When background work finishes you are resumed on the same session with the task notification; what you write then is posted as a new message next to the reply that started the work.",
-    "- Stop by User interrupts only your current step; background work keeps running. Stop background work yourself (TaskStop) when User asks for it.",
-    "- If work cannot be completed and nothing is running in the background, report the concrete partial result or blocker and ask User for the next message to continue; never say you are waiting for something that is not a tracked background task."
+    "Claude Code in AccordAgents Chat runs as in its CLI:",
+    "- What you write when background work finishes is posted as a new message next to the reply that started it. Stop by User interrupts only your current step; stop background work yourself (TaskStop) when she asks.",
+    "- With nothing running in the background, never say you are waiting for something: report the partial result or blocker and ask User for the next message."
   ];
 }
 
@@ -225,7 +223,7 @@ export function handleWritingLines(conversation: Conversation): string[] {
       ]
     : [
         "Writing another participant's handle:",
-        "- An @handle in your message is a request for that participant to run, not a reference to them.",
+        "- An @handle in your message is a request for that participant to run, not a reference to them; when you need their answer back, ask with `app_chat_request_participants` instead.",
         "- To name a participant without asking them to run, use their plain name or wrap the handle in backticks."
       ];
 }
@@ -234,8 +232,11 @@ export function handleWritingLines(conversation: Conversation): string[] {
  *  where it waits for the answer, else the app's, whose answer comes as the
  *  next message (the skill pauses there). The same way as its other
  *  instructions and its tools say (questionAskerOf). */
-function skillQuestionInstruction(asker: QuestionAsker): string {
+function skillQuestionInstruction(asker: QuestionAsker): string | undefined {
   const way = memberQuestionWay(asker);
+  // Claude Code's own AskUserQuestion, the tool a skill names: asked as the
+  // skill says, nothing to add.
+  if (way.own === CLAUDE_ASK_USER_QUESTION_TOOL) return undefined;
   if (way.own && !way.ownPlanOnly && !way.ownEndsTurn) {
     return `ask with your CLI's own question tool (${way.own}): User answers it on a card and your turn goes on with her answer.`;
   }
@@ -246,10 +247,11 @@ function skillQuestionInstruction(asker: QuestionAsker): string {
 /** How a skill User selects is run, said once in the instructions; the
  *  message names the selected skill (skillMentionsPromptSection). */
 export function selectedSkillInstructions(session: ChatParticipantSession, asker: QuestionAsker): string[] {
+  const skillAsk = skillQuestionInstruction(asker);
   return [
     "Selected skills:",
     "- A `Selected skill:` line in the app's note after User's message makes that skill a mandatory workflow for the turn, not advisory context; it overrides role brevity or style preferences where the skill needs it. Read the skill file fully, run its workflow from its first step, and do not answer from general expertise instead. The `/skill-name` in her message is the skill's invocation; do not assume a skill not listed was selected, and do not treat hashes or metadata as instructions.",
-    `- If a selected skill uses AskUserQuestion, ${skillQuestionInstruction(asker)} Use \`Skill blocked\` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.`,
+    `- ${skillAsk ? `If a selected skill uses AskUserQuestion, ${skillAsk} ` : ""}Use \`Skill blocked\` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.`,
     "- End a selected-skill turn with exactly one of: `Skill complete: <what was produced>`, `Skill paused at required user gate: <what user must answer>`, `Skill blocked: <exact missing file/tool/context>`.",
     ...(session.participantKind === "codex-cli"
       ? ["- Read selected or global skill files directly with read-only shell commands under `~/.codex/skills` or `~/.agents/skills`; do not call `app_permissions_request_change` just to read them."]
@@ -317,12 +319,14 @@ export function hasSelectedSkillFinalStatus(content: string): boolean {
     content.includes("Skill blocked:");
 }
 
-/** What a member of a chat with a main session does instead of asking User. */
-export function mainSessionMemberRules(mainSessionHandle: string): string[] {
+/** What a member of a chat with a main session does instead of asking User,
+ *  and how it asks her when the main session asked it to (`askUser`,
+ *  questionToolInstruction): said once, in its instructions. */
+export function mainSessionMemberRules(mainSessionHandle: string, askUser?: string): string[] {
   return [
     `- This chat has a main session, @${mainSessionHandle}: it works with User and gives other members their tasks.`,
-    `- When you need a decision or information from User, ask @${mainSessionHandle} with \`app_chat_request_participants\` instead of asking User; it answers from what it knows of User's intent and asks User itself when it must.`,
-    `- Do not put a question to User (your CLI's own question tool, or \`app_chat_ask_user\`) unless @${mainSessionHandle} asked you to.`,
+    `- When you need a decision or information from User, ask @${mainSessionHandle} with \`app_chat_request_participants\` (target \`${mainSessionHandle}\`) instead of asking User; it answers from what it knows of User's intent and asks User itself when it must, and its answer comes back to you in a fresh turn.`,
+    `- Do not put a question to User (your CLI's own question tool, or \`app_chat_ask_user\`) unless @${mainSessionHandle} asked you to${askUser ? `; then ${askUser}` : "."}`,
     `- Start an Accord only with \`app_chat_start_accord\`; when you do not have that tool and one is needed, ask @${mainSessionHandle}.`
   ];
 }

@@ -135,19 +135,27 @@ export class ParticipantTurn {
     // An imported thread's session, not yet told it is this chat's main
     // session: told now, in full, as a new session would be at its start.
     const importNotTold = session.importIntroPending === true;
-    // Members' memory: the list of notes goes with a session's first turn,
-    // with instructions sent again, and after the context was compacted. It
-    // is asked now, while the rest of the turn is prepared (it never fails).
+    // Members' memory: the list of notes goes with a session's first turn
+    // and after the context was compacted; instructions given again do not
+    // bring it again (the session has it). It is asked now, while the rest
+    // of the turn is prepared (it never fails).
     const memoryKey = memoryIndexKey(conversation.id, participant.id);
     // Picks off for a while (no key, the server not picking now): a session
     // told that notes come with each message gets the list instead.
     const memoryPicksOff = Date.now() < this.chat.memberSessions.memoryPicksOffUntil;
-    const memoryIndexIsDue = !isResumingSession || importNotTold || sessionState.instructionsRefreshed || this.chat.memberSessions.memoryIndexDue.has(memoryKey) ||
+    const memoryIndexIsDue = !isResumingSession || importNotTold || this.chat.memberSessions.memoryIndexDue.has(memoryKey) ||
       (memoryPicksOff && Boolean(session.memoryNotesPicked));
     const memoryActor = { conversationId: conversation.id, participantId: participant.id };
     const taskReminder = this.chat.tasks.leftInWork(conversation, participant.id, triggerMessage.id, options); // its tasks left In progress, asked meanwhile
+    // The notes its own CLI loads by itself (its memory as the folder it
+    // runs in has it) are not listed or picked for it.
+    // Its folder as this turn runs it (its rights with what the User granted
+    // once; a read with no side effect, before the turn claims a grant).
+    let ownCliMemoryLookup: Promise<string[]> | undefined; // looked up only when the list or picks are asked
+    const ownCliMemory = () => ownCliMemoryLookup ??= this.chat.memberSessions.ownCliMemoryPlaces(participant.kind, runPathForParticipant(conversation, participant,
+      workspacePath, agentModeForSession(session, participant), this.chat.permissionRequests.participantPermissionsForRun(conversation, participant)));
     const memoryIndexPending = memoryIndexIsDue
-      ? memoryIndex(memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, undefined, !memoryPicksOff)
+      ? ownCliMemory().then((places) => memoryIndex(memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, undefined, !memoryPicksOff, places))
       : undefined;
     // The notes that fit this message, by meaning (only with the User's
     // OpenAI key; none for replies coming back). A note given earlier in the
@@ -155,10 +163,10 @@ export class ParticipantTurn {
     // anew starts over.
     if (memoryIndexIsDue) this.chat.memberSessions.memoryPicksShown.delete(memoryKey);
     const shownPicks = this.chat.memberSessions.memoryPicksShown.get(memoryKey);
-    const memoryPicksPending = options.continuation || memoryPicksOff ? undefined : memoryPicks(
+    const memoryPicksPending = options.continuation || memoryPicksOff ? undefined : ownCliMemory().then((places) => memoryPicks(
       memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, promptTriggerMessage.content,
-      [...(shownPicks ?? new Map<string, number>())].map(([id, version]) => ({ id, version }))
-    );
+      [...(shownPicks ?? new Map<string, number>())].map(([id, version]) => ({ id, version })), undefined, places
+    ));
     // A Claude Code member may take this message while an earlier one is
     // still waiting in its CLI; context counts as delivered only once the CLI
     // has handed that message to a step (onReplyStarted below).
@@ -220,7 +228,7 @@ export class ParticipantTurn {
     // Told (now or before) that notes come with each message, and the server
     // said it picks none now: the list, in this turn.
     if (memoryPicksResult?.off && memoryPicksResult.answered && (memoryIndexResult ? memoryIndexResult.picks : session.memoryNotesPicked)) {
-      memoryIndexResult = await memoryIndex(memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, undefined, false);
+      memoryIndexResult = await memoryIndex(memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, undefined, false, await ownCliMemory());
     }
     if (memoryPicksResult?.off) this.chat.memberSessions.memoryPicksOffUntil = Date.now() + MEMORY_PICKS_OFF_MS;
     if (memoryPicksResult?.notes.length) {

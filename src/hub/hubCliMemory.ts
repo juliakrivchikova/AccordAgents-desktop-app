@@ -21,9 +21,10 @@ import {
   MEMORY_TAG_MAX_CHARS,
   MEMORY_TITLE_MAX_CHARS,
   isMemoryNoteKind,
+  memoryOwnCliPlaceHolds,
   memoryTitleKey,
   normalizeMemoryTags,
-  type MemoryNoteKind,
+  type MemoryWrittenKind,
   type MemoryResult,
   type MemoryScope
 } from "../shared/memory";
@@ -74,10 +75,7 @@ interface Placed {
   knownNoteId?: string;
   file: string;
   name: string;
-  kind: MemoryNoteKind;
-  /** The kind as sent (a status sent as of no project is kept as an
-   *  article, but stays a status in the project its note is filed under). */
-  sentKind: MemoryNoteKind;
+  kind: MemoryWrittenKind;
   scope: MemoryScope;
   scopeKey: string;
   title: string;
@@ -107,6 +105,25 @@ export class HubCliMemory {
       throw error;
     });
     return this.ready;
+  }
+
+  /**
+   * The notes copied from a member's own CLI memory, the places its CLI
+   * loads by itself on its device (MemoryOwnCliPlaces): the list a session
+   * starts with and the notes picked for a message do not give them again.
+   */
+  async notesFromPlaces(deviceId: string, places: readonly string[]): Promise<Set<string>> {
+    if (!places.length) return new Set();
+    await this.init();
+    // A folder (its name ends with a separator) holds the files in it; a file is itself.
+    const held = places.map((place) => /[\\/]$/.test(place) ? `substr(s.file, 1, ${[...place].length}) = ${quote(place)}` : `s.file = ${quote(place)}`);
+    // Only a note that is still the copy the sync wrote: not a member's note
+    // an entry follows (same title), nor one a member changed since.
+    const authors = Object.values(CLI_MEMORY_AUTHORS).map((author) => quote(author)).join(", ");
+    const rows = await this.deps.query<{ noteId: string; file: string }>(`select s.note_id as noteId, s.file from member_memory_cli_sources s
+      join member_memory_notes n on n.id = s.note_id where s.device_id = ${quote(deviceId)} and (${held.join(" or ")})
+      and n.author in (${authors}) and n.updated_by in (n.author, 'server');`);
+    return new Set(rows.filter((row) => places.some((place) => memoryOwnCliPlaceHolds(place, row.file))).map((row) => row.noteId));
   }
 
   async sync(device: HubDevice, raw: unknown): Promise<MemoryResult<CliMemorySyncValue>> {
@@ -208,7 +225,7 @@ export class HubCliMemory {
         or (c.note_id is not null and n.archived_at is not null and n.updated_by = 'server' and n.kind = 'status'))
       and (c.identity_key = ${quote(identity)} or (c.note_id is null and n.title_key = ${quote(memoryTitleKey(placed.title))}))
       order by n.created_at limit 20;`);
-    const same = candidates.find((row) => row.kind === placed.kind && row.title === placed.title && (row.body ?? "") === placed.body &&
+    const same = candidates.find((row) => sameKind(row.kind, placed.kind) && row.title === placed.title && (row.body ?? "") === placed.body &&
       JSON.stringify(parseTags(row.tagsJson)) === JSON.stringify(placed.tags));
     if (!same) return undefined;
     await this.deps.run(same.tracked
@@ -306,12 +323,13 @@ export class HubCliMemory {
       if (!projects.has(scopeKey)) projects.set(scopeKey, await this.deps.machineHosts(device, scope === "project" ? scopeKey : undefined));
       if (!projects.get(scopeKey)) return scope === "project" ? "This machine hosts no member in a chat of that project." : "This machine hosts no member in any chat.";
     }
-    // A task status is never for every chat (as for members' notes).
-    const kind = item.kind === "status" && scope === "global" ? "article" : item.kind;
+    // No task status is kept any more (the User, 2026-12-03): an entry a
+    // device not updated yet sends as one is an article.
+    const kind: MemoryWrittenKind = item.kind === "status" ? "article" : item.kind;
     const source = `${CLI_MEMORY_LABELS[cli]} memory: ${file} on ${device.name || device.deviceId}`;
     const knownNoteId = typeof item.knownNoteId === "string" && /^[A-Za-z0-9-]{8,64}$/.test(item.knownNoteId) ? item.knownNoteId : undefined;
     return {
-      provider: cli, ...(knownNoteId ? { knownNoteId } : {}), file, name, kind, sentKind: item.kind, scope, scopeKey, title, body, tags,
+      provider: cli, ...(knownNoteId ? { knownNoteId } : {}), file, name, kind, scope, scopeKey, title, body, tags,
       source: [...source].length > MEMORY_SOURCE_MAX_CHARS ? `${[...source].slice(0, MEMORY_SOURCE_MAX_CHARS - 1).join("")}…` : source,
       author: CLI_MEMORY_AUTHORS[cli]
     };
@@ -351,7 +369,7 @@ export class HubCliMemory {
     // nor in the chats of a folder of projects holding it (a deeper project
     // it belongs to is still taken).
     const wider = entry.scope === "global" || (entry.scope === "project" && projectHolds(entry.scopeKey, row.scopeKey));
-    let placed: Placed = row.scope === "project" && wider ? { ...entry, kind: entry.sentKind, scope: "project", scopeKey: row.scopeKey } : entry;
+    let placed: Placed = row.scope === "project" && wider ? { ...entry, scope: "project", scopeKey: row.scopeKey } : entry;
     // Kept where it is, it keeps what entry it is there too (another device
     // sending it from that place still finds it).
     const current = placed === entry ? undefined : (await this.deps.query<{ identity: string }>(`select identity_key as identity
@@ -372,8 +390,10 @@ export class HubCliMemory {
         taken = await this.titled(placed, noteId);
       }
     }
-    const same = row.kind === placed.kind && row.scope === placed.scope && row.scopeKey === placed.scopeKey && row.title === placed.title &&
-      (row.body ?? "") === placed.body && JSON.stringify(parseTags(row.tagsJson)) === JSON.stringify(placed.tags) && !row.archivedAt;
+    // An old task status (the server archives every one) stays as it is
+    // while its entry says the same; only a change makes it an article.
+    const same = (row.kind === "status" || (row.kind === placed.kind && !row.archivedAt)) && row.scope === placed.scope && row.scopeKey === placed.scopeKey &&
+      row.title === placed.title && (row.body ?? "") === placed.body && JSON.stringify(parseTags(row.tagsJson)) === JSON.stringify(placed.tags);
     if (same) {
       await this.deps.run(`update member_memory_cli_notes set identity_key = ${quote(identity)} where note_id = ${quote(noteId)};`);
       return { outcome: "unchanged" };
@@ -390,6 +410,12 @@ export class HubCliMemory {
     this.deps.noteChanged({ id: noteId, title: placed.title, tags: placed.tags, body: placed.body });
     return { outcome: "updated" };
   }
+}
+
+/** A note's kind against an entry's: an old task status (2026-12-03) is
+ *  the article its entry is sent as now. */
+function sameKind(noteKind: string, entryKind: MemoryWrittenKind): boolean {
+  return noteKind === entryKind || (noteKind === "status" && entryKind === "article");
 }
 
 /** The provider, the place and the entry's name in its store: the same

@@ -8,7 +8,7 @@
  * new or changed; the server keeps one note per entry.
  */
 
-import type { MemoryNoteKind } from "./memory";
+import type { MemoryWrittenKind } from "./memory";
 
 export const CLI_MEMORY_PROVIDERS = ["claude-code", "codex"] as const;
 export type CliMemoryProvider = typeof CLI_MEMORY_PROVIDERS[number];
@@ -46,7 +46,9 @@ export interface CliMemoryEntry {
    *  (`foo.md`, `MEMORY.md#<task group>`): the same entry seen on two
    *  devices is one note. */
   name: string;
-  kind: MemoryNoteKind;
+  /** Never a task status (2026-12-03); the server takes one an app not
+   *  updated yet sends as an article. */
+  kind: MemoryWrittenKind;
   title: string;
   body: string;
   /** Besides `cli-memory` and the provider's tag, which the server adds. */
