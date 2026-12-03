@@ -4,7 +4,7 @@ import {
   APP_TASKS_UPDATE_TOOL
 } from "../../shared/appMcpToolContracts";
 import {
-  TASK_SUBSCRIBERS_MAX, type HubTasksRequest, type TaskBoard, type TaskBoardChange, type TaskComment, type TaskFieldsChange, type TaskLink,
+  TASK_SUBSCRIBERS_MAX, taskFollowLabel, type HubTasksRequest, type TaskBoard, type TaskBoardChange, type TaskComment, type TaskFieldsChange, type TaskLink,
   type TaskListValue, type TaskRecord, type TaskResult, type TaskSubscriber, type TaskSummary
 } from "../../shared/tasks";
 
@@ -75,7 +75,10 @@ export async function callTaskTool(access: TaskServerAccess | undefined, actor: 
     }
     case APP_TASKS_SUBSCRIBE_TOOL: {
       if (typeof args.on !== "boolean") return { ok: false, error: { code: "invalid_request", message: "Say on: true to follow the task, false to stop." } };
-      const result = await access.tasks<{ subscribers: TaskSubscriber[] }>({ action: "subscribe", ...member, taskId: text(args.taskId) ?? "", on: args.on });
+      const result = await access.tasks<{ subscribers: TaskSubscriber[] }>({
+        action: "subscribe", ...member, taskId: text(args.taskId) ?? "", on: args.on,
+        ...(args.columns !== undefined ? { columns: args.columns as string[] } : {}), ...(args.comments !== undefined ? { comments: args.comments as TaskSubscriber["comments"] } : {})
+      });
       if (!result.ok) return result;
       return { ok: true, value: { following: args.on, subscribers: result.value.subscribers.map((item) => subscriberForMember(item, actor.conversationId)) } };
     }
@@ -144,7 +147,8 @@ function fieldsChange(args: Record<string, unknown>): TaskFieldsChange {
     ...(fields ? { fields } : {}),
     ...(links(args.links) ? { links: links(args.links) } : {}),
     ...(links(args.addLinks) ? { addLinks: links(args.addLinks) } : {}),
-    ...(typeof args.assignee === "string" ? { assignee: args.assignee } : {})
+    ...(typeof args.assignee === "string" ? { assignee: args.assignee } : {}),
+    ...(typeof args.reason === "string" ? { reason: args.reason } : {})
   };
 }
 
@@ -165,6 +169,8 @@ function taskForMember(task: TaskRecord, conversationId: string): Record<string,
     ...summaryForMember(task, conversationId),
     notes: task.notes,
     ...(task.plan?.length ? { plan: task.plan } : {}),
+    ...(task.members?.some((member) => member.plan?.length)
+      ? { memberPlans: Object.fromEntries(task.members.filter((member) => member.plan?.length).map((member) => [`@${member.handle}`, member.plan])) } : {}),
     history: task.history,
     ...(task.subscribers?.length ? { subscribers: task.subscribers.map((item) => subscriberForMember(item, conversationId)) } : {}),
     ...(task.comments?.length ? { comments: task.comments.map((comment) => commentForMember(comment, conversationId)) } : {}),
@@ -178,7 +184,9 @@ function chatName(id: string | undefined, title: string | undefined, conversatio
 }
 
 function subscriberForMember(subscriber: TaskSubscriber, conversationId: string): string {
-  return `@${subscriber.handle} (${chatName(subscriber.conversationId, subscriber.chatTitle, conversationId)})`;
+  // A server from before the choice sends none: what following meant then.
+  const wakes = Array.isArray(subscriber.columns) ? taskFollowLabel(subscriber) : "blocked and done columns · all comments";
+  return `@${subscriber.handle} (${chatName(subscriber.conversationId, subscriber.chatTitle, conversationId)}): ${wakes}`;
 }
 
 function commentForMember(comment: TaskComment, conversationId: string): Record<string, unknown> {
@@ -204,7 +212,7 @@ function toldLine(comment: TaskComment): string {
     !comment.deliveries.length && !comment.quiet ? "Nobody else works on or follows this task: the comment is kept under it for whoever reads it." : "",
     comment.following === false
       ? `You do not follow this task: it has ${TASK_SUBSCRIBERS_MAX} followers, as many as it keeps, so answers under it do not reach you.`
-      : "You follow this task now: answers under it reach you."
+      : "The answers to your comment reach you (app_tasks_subscribe names more, or stops it)."
   ];
   return parts.filter(Boolean).join(" ");
 }
@@ -217,11 +225,17 @@ function summaryForMember(task: TaskSummary, conversationId: string): Record<str
     ...(task.labels.priority ? { priority: task.labels.priority } : {}),
     column: task.labels.column ?? task.column,
     ...(task.labels.columnKind ? { columnKind: task.labels.columnKind } : {}),
-    // The app moved it there, its assignee unable to: why.
+    // Why it stands there: the app's reason (its assignee unable to move it), or the blocked reason its member gave.
     ...(task.columnNote ? { movedBecause: task.columnNote } : {}),
     ...(task.labels.fields ? { fields: task.labels.fields } : {}),
     chat: task.conversationId ? (task.conversationId === conversationId ? "this chat" : task.chatTitle ?? task.conversationId) : "none",
     ...(task.assignee ? { assignee: `@${task.assignee.handle}` } : {}),
+    // A task split among members: where each one's part stands.
+    ...(task.members?.length ? { members: task.members.map((member) => ({
+      handle: `@${member.handle}`, part: member.columnName ?? member.column, ...(member.columnKind ? { partKind: member.columnKind } : {}),
+      ...(member.progress ? { progress: `${member.progress.done}/${member.progress.total}` } : {}), ...(member.live ? { live: member.live.state } : {}),
+      ...(member.columnNote ? { blockedBecause: member.columnNote } : {})
+    })) } : {}),
     ...(task.links.length ? { links: task.links } : {}),
     ...(task.progress ? { progress: `${task.progress.done}/${task.progress.total}${task.progress.current ? ` · ${task.progress.current}` : ""}` } : {}),
     ...(task.live ? { live: task.live.state } : {}),

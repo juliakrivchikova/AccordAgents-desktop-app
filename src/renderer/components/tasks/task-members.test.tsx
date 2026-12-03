@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { act as domAct, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { memberLiveKey } from "../../../shared/taskLive";
+import { defaultTaskBoard, type TaskLive, type TaskMember, type TaskRecord, type TaskSummary } from "../../../shared/tasks";
+import { BoardColumns } from "./board/board-columns";
+import { ChatTasksSection, type ChatTasksSectionProps } from "./chat-tasks-section";
+import { TaskView } from "./task-view";
+import { useChatTaskLives, type ChatTaskLiveInputs } from "./use-chat-task-lives";
+
+/**
+ * A task several members work on (mockup v7, 13 and 14; the User,
+ * 2026-12-03): the task's Members block, its card on the board, its rows in
+ * the chat's side panel, and the side panel's Tasks fold.
+ */
+
+const board = defaultTaskBoard("/repo");
+const main = { participantId: "p-main", handle: "main" };
+const since = "2026-12-02T11:00:00.000Z";
+
+function part(participantId: string, handle: string, patch: Partial<TaskMember> = {}): TaskMember {
+  return { participantId, handle, column: "in-progress", columnName: "In progress", columnKind: "working", ...patch };
+}
+
+const taylor = part("p-taylor", "taylor", { progress: { done: 2, total: 4, current: "Store members" },
+  plan: [{ text: "Read", status: "completed" }, { text: "Plan", status: "completed" }, { text: "Store members", status: "in_progress" }, { text: "Test", status: "pending" }] });
+const drew = part("p-drew", "drew", { column: "backlog", columnName: "Backlog", columnKind: "backlog", plan: [{ text: "Wait", status: "pending" }] });
+
+function splitTask(patch: Partial<TaskSummary> = {}): TaskSummary {
+  return {
+    id: "task-s", project: "/repo", title: "Tasks with members", column: "in-progress", fields: {}, conversationId: "chat-1", links: [], version: 3,
+    createdAt: since, updatedAt: since, createdBy: "@main", updatedBy: "@main", columnAt: since, columnSeq: 1, movedBy: "@main",
+    labels: { column: "In progress", columnKind: "working", type: "Feature" }, assignee: main, members: [taylor, drew],
+    progress: { done: 1, total: 3 }, ...patch
+  };
+}
+
+function mount(element: JSX.Element): { host: HTMLDivElement; render: (next: JSX.Element) => void; done: () => void } {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (next: JSX.Element): void => domAct(() => root.render(<TooltipProvider>{next}</TooltipProvider>));
+  render(element);
+  return { host, render, done: () => { domAct(() => root.unmount()); host.remove(); } };
+}
+
+const click = (element: Element | null | undefined): void => {
+  assert.ok(element, "the element is there");
+  domAct(() => (element as HTMLElement).click());
+};
+
+const running: TaskLive = { state: "running", step: "Writing hubTasks", since };
+
+test("the task's Members block: a row each with its status and plan count, the running member's plan open, its session opened from the handle or the arrow", () => {
+  const record: TaskRecord = { ...splitTask(), notes: "What and why.", history: [] };
+  const opened: string[] = [];
+  const lives = new Map([[taylor.participantId, running]]);
+  const view = mount(<TaskView task={record} board={board} live={{ state: "running", since }} update={async () => undefined} reload={() => undefined}
+    members={{ liveOf: (id) => lives.get(id), kindOf: (id) => id === "p-taylor" ? "claude-code" : "codex-cli", onOpenMember: (id) => opened.push(id) }} />);
+  const block = view.host.querySelector("[data-testid=task-members]");
+  assert.match(block?.textContent ?? "", /^Members2/);
+  const rows = [...view.host.querySelectorAll("[data-testid=task-member]")];
+  assert.deepEqual(rows.map((row) => row.getAttribute("data-participant-id")), ["p-taylor", "p-drew"]);
+  const [first, second] = rows;
+  // Its part's column, grey, then Running in purple (mockup v7, 16).
+  assert.equal(first!.querySelector(".chat-task-status")?.textContent, "In progress");
+  assert.equal(first!.querySelector("[data-testid=task-session-state]")?.className, "chat-task-status is-run");
+  assert.equal(first!.querySelector("[data-testid=task-session-state]")?.textContent, "Running");
+  assert.equal(first!.querySelector(".chat-agent-dot")?.className, "chat-agent-dot is-running");
+  assert.equal(first!.querySelector(".task-member-progress")?.textContent, "2/4");
+  // Running: its plan is open and its step shows there, not twice.
+  assert.ok(first!.querySelector(".task-member-plan"));
+  assert.equal(first!.querySelector(".task-member-row .chat-task-detail"), null);
+  assert.equal(second!.querySelector(".chat-task-status")?.textContent, "Backlog");
+  assert.equal(second!.querySelector(".task-member-plan"), null, "an idle member's plan is folded");
+  click(second!.querySelector(".task-member-caret"));
+  assert.ok(view.host.querySelectorAll("[data-testid=task-member]")[1]!.querySelector(".task-member-plan"), "opened by the User");
+  click(first!.querySelector("[data-testid=task-member-handle]"));
+  click(second!.querySelector("[data-testid=task-member-open]"));
+  assert.deepEqual(opened, ["p-taylor", "p-drew"]);
+  assert.equal(second!.querySelector("[data-testid=task-member-open]")?.getAttribute("aria-label"), "Open @drew's session");
+  // The task's own plan is its members': no Plan section of the assignee's, no word after the assignee.
+  assert.equal(view.host.querySelector("[data-testid=task-assignee] .task-assignee-state"), null);
+  assert.ok(![...view.host.querySelectorAll(".task-section-title, h3")].some((node) => node.textContent === "Plan"));
+  assert.ok([...view.host.querySelectorAll("*")].some((node) => node.childElementCount === 0 && node.textContent === "Description"));
+  view.done();
+
+  // Where its chat is not open here (the board, another device): no way to open a session.
+  const elsewhere = mount(<TaskView task={record} board={board} update={async () => undefined} reload={() => undefined}
+    members={{ liveOf: () => undefined, kindOf: () => undefined }} />);
+  assert.equal(elsewhere.host.querySelector("[data-testid=task-member-open]"), null);
+  assert.equal(elsewhere.host.querySelector("[data-testid=task-member-handle]"), null);
+  elsewhere.done();
+});
+
+test("the board card of a split task says how many members and not a plan count; a task of one keeps its count", () => {
+  const view = mount(<BoardColumns board={board} tasks={[splitTask(), splitTask({ id: "task-one", members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" } })]}
+    doneTotals={{}} live={() => running} chatTitle={() => "Chat"} onOpenTask={() => undefined} onShowMore={() => undefined} />);
+  const [split, one] = [...view.host.querySelectorAll("[data-testid=tasks-board-card]")];
+  assert.equal(split!.querySelector("[data-testid=tasks-board-card-members]")?.textContent, "2 members");
+  assert.doesNotMatch(split!.querySelector(".tasks-board-card-foot")?.textContent ?? "", /1\/3/);
+  assert.equal(split!.querySelector(".chat-task-status")?.textContent, "Running");
+  assert.equal(one!.querySelector("[data-testid=tasks-board-card-members]"), null);
+  assert.match(one!.querySelector(".tasks-board-card-foot")?.textContent ?? "", /1\/3/);
+  view.done();
+});
+
+test("the side panel lists a split task's members under its row; a click opens the session; the Tasks section folds, the board icon opens the board", () => {
+  const opened: string[] = [];
+  let boards = 0;
+  const lives = new Map<string, TaskLive>([["task-s", running], [memberLiveKey("task-s", "p-taylor"), running]]);
+  const Section = (props: Partial<ChatTasksSectionProps>): JSX.Element => {
+    const [open, setOpen] = useState(true);
+    return (
+      <ChatTasksSection tasks={[splitTask()]} board={board} closedTotal={0} lives={lives} onOpenTask={() => undefined} onOpenBoard={() => { boards += 1; }}
+        memberKind={(id) => id === "p-taylor" ? "claude-code" : undefined} onOpenMember={(id) => opened.push(id)}
+        fold={{ open, toggle: () => setOpen((value) => !value) }} {...props} />
+    );
+  };
+  const view = mount(<Section />);
+  const row = view.host.querySelector("[data-testid=chat-task-row]");
+  assert.match(row?.querySelector(".chat-task-meta")?.textContent ?? "", /2 members/);
+  assert.doesNotMatch(row?.querySelector(".chat-task-meta")?.textContent ?? "", /1\/3/);
+  const members = [...view.host.querySelectorAll("[data-testid=chat-task-member]")];
+  assert.deepEqual(members.map((item) => item.querySelector(".chat-task-member-handle")?.textContent), ["taylor", "drew"]);
+  assert.equal(members[0]!.querySelector(".chat-task-meta")?.textContent, "In progress·Running·2/4·Writing hubTasks");
+  assert.equal(members[0]!.querySelector(".chat-agent-dot")?.className, "chat-agent-dot is-running");
+  assert.equal(members[1]!.querySelector(".chat-task-meta")?.textContent, "Backlog");
+  click(members[1]);
+  assert.deepEqual(opened, ["p-drew"]);
+  click(view.host.querySelector("[data-testid=chat-tasks-open-board]"));
+  assert.equal(boards, 1);
+  assert.equal(view.host.querySelector("[data-testid=chat-tasks-open-board]")?.getAttribute("aria-label"), "Open board");
+
+  // Folded: the list goes, the open tasks' count stays in the header.
+  click(view.host.querySelector("[data-testid=chat-tasks-fold]"));
+  assert.equal(view.host.querySelector("[data-testid=chat-task-row]"), null);
+  assert.equal(view.host.querySelector("[data-testid=chat-tasks-fold]")?.getAttribute("aria-expanded"), "false");
+  assert.equal(view.host.querySelector("[data-testid=chat-tasks-fold] .chat-tasks-fold-count")?.textContent, "1");
+  click(view.host.querySelector("[data-testid=chat-tasks-fold]"));
+  assert.ok(view.host.querySelector("[data-testid=chat-task-row]"));
+
+  // Where a session cannot be opened, the member rows are not buttons.
+  view.render(<Section onOpenMember={undefined} />);
+  assert.ok([...view.host.querySelectorAll("[data-testid=chat-task-member]")].every((item) => item.tagName === "DIV"));
+  view.done();
+});
+
+test("in the open chat a split task's members are read each on its own, and the task's state is theirs together", () => {
+  const read = (statuses: Record<string, "running" | "idle">, task = splitTask()): ReadonlyMap<string, TaskLive> => {
+    const inputs: ChatTaskLiveInputs = {
+      archived: false, memberIds: new Set(["p-main", "p-taylor", "p-drew"]), statusById: new Map(Object.entries(statuses)), waitingSince: new Map(),
+      currentStep: (id) => id === "p-taylor" ? "Writing hubTasks" : undefined
+    };
+    let value: ReadonlyMap<string, TaskLive> | undefined;
+    const Probe = (): null => { value = useChatTaskLives([task], "chat-1", inputs); return null; };
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    domAct(() => root.render(<Probe />));
+    domAct(() => root.unmount());
+    return value!;
+  };
+  // The main session's own turn is not the task's work: its members' are.
+  const lives = read({ "p-main": "running", "p-taylor": "idle", "p-drew": "idle" });
+  assert.equal(lives.get("task-s")?.state, "idle");
+  const working = read({ "p-main": "idle", "p-taylor": "running", "p-drew": "idle" });
+  assert.deepEqual([working.get(memberLiveKey("task-s", "p-taylor"))?.state, working.get(memberLiveKey("task-s", "p-taylor"))?.step], ["running", "Writing hubTasks"]);
+  assert.equal(working.get(memberLiveKey("task-s", "p-drew"))?.state, "idle");
+  assert.equal(working.get("task-s")?.state, "running");
+  // A task of another chat: what the server says of each.
+  const other = read({ "p-taylor": "running" }, splitTask({ conversationId: "chat-2", live: { state: "idle", since },
+    members: [{ ...taylor, live: { state: "background", backgroundTasks: 1, since } }, drew] }));
+  assert.equal(other.get(memberLiveKey("task-s", "p-taylor"))?.state, "background");
+  assert.equal(other.get(memberLiveKey("task-s", "p-drew")), undefined);
+  assert.equal(other.get("task-s")?.state, "idle");
+});

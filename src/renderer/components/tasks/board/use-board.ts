@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { TaskLive, TaskProjectsValue, TaskSummary, TasksBoardTarget } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
@@ -57,8 +57,12 @@ export function useChatSummaries(): ReadonlyMap<string, ConversationSummary> {
  *  chat list where it knows better (a chat that went to the archive, or one
  *  no longer running after a quit cut its turn). */
 export function boardTaskLive(task: TaskSummary, chat: ConversationSummary | undefined): TaskLive | undefined {
-  const live = task.live;
-  if (!live || !chat || !task.assignee) return live;
+  return task.assignee ? boardLive(task.live, chat) : task.live;
+}
+
+/** A live state (a task's, a member's on it) put right by its chat. */
+export function boardLive(live: TaskLive | undefined, chat: ConversationSummary | undefined): TaskLive | undefined {
+  if (!live || !chat) return live;
   if (chat.archived === true) return live.state === "archived" ? live : { state: "archived", since: live.since };
   // Its turn ended: its CLI's background tasks may still run (their own state).
   if (live.state === "running" && chat.running !== true && chat.replyPending !== true) {
@@ -67,14 +71,11 @@ export function boardTaskLive(task: TaskSummary, chat: ConversationSummary | und
   return live;
 }
 
-/** The board's own filters, kept on the client (the server filters by chat
- *  and words). */
-export interface BoardFilters {
-  type: string;
-  priority: string;
-}
-
-export function useFilteredTasks(tasks: readonly TaskSummary[] | undefined, filters: BoardFilters): TaskSummary[] {
-  return useMemo(() => (tasks ?? []).filter((task) =>
-    (!filters.type || task.type === filters.type) && (!filters.priority || task.priority === filters.priority)), [tasks, filters.type, filters.priority]);
+/** The last value read for this scope (a project), kept on screen while the
+ *  next read for it loads: a change of chats or words does not empty the
+ *  board, nor close the filter list it was made from. */
+export function useHeldValue<T>(value: T | undefined, scope: string | undefined): T | undefined {
+  const held = useRef<{ scope?: string; value?: T }>({});
+  if (value !== undefined) held.current = { scope, value };
+  return value ?? (held.current.scope === scope ? held.current.value : undefined);
 }

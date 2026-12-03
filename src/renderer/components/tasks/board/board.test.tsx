@@ -98,7 +98,7 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
     const blocked = columns.find((column) => column.dataset.columnId === "blocked")!;
     const waiting = blocked.querySelector<HTMLElement>("[data-testid=tasks-board-card]")!;
     assert.ok(waiting.classList.contains("is-waiting"), "a yellow edge");
-    assert.match(waiting.textContent ?? "", /BugCriticalWaits for your answer.*Задачи и доска3\/7/);
+    assert.match(waiting.textContent ?? "", /BugCriticalWaits for answer.*Задачи и доска3\/7/);
     assert.match(host.querySelector("[data-column-id=backlog]")?.textContent ?? "", /Board on the phoneFeatureMinorM8 ptsNot started/, "story points with their unit");
     const done = host.querySelector<HTMLElement>("[data-column-id=done]")!;
     assert.match(done.textContent ?? "", /Done9/);

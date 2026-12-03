@@ -1,5 +1,6 @@
 import * as React from "react"
 import { Select as SelectPrimitive } from "radix-ui"
+import { cva } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
 import { CaretDownIcon, CheckIcon, CaretUpIcon } from "@phosphor-icons/react";
@@ -29,6 +30,21 @@ function SelectValue({
   return <SelectPrimitive.Value data-slot="select-value" {...props} />
 }
 
+/** The select's closed control; a menu that opens from a button and picks
+ *  values (DropdownMenu) wears the same, so the two read as one control. */
+const selectTriggerVariants = cva(
+  "flex w-fit max-w-full min-w-0 items-center rounded-ui-8 text-ui-13 whitespace-nowrap outline-none select-none disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-muted-foreground *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  {
+    variants: {
+      variant: {
+        default: "justify-between gap-2 border border-ui-border bg-ui-bg py-1 pr-2 pl-2.5 transition-[border-color,box-shadow] duration-120 ease-ui-out hover:border-ui-border-strong data-[state=open]:border-ui-primary focus-visible:border-ui-primary focus-visible:ring-3 focus-visible:ring-ui-focus aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-[size=default]:h-7 data-[size=sm]:h-6 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
+        ghost: "h-6 gap-1 border border-transparent bg-transparent px-1.5 text-ui-text-2 transition-colors duration-120 ease-ui-out enabled:hover:bg-ui-row-hover enabled:hover:text-ui-text data-[state=open]:bg-ui-row-hover data-[state=open]:text-ui-text focus-visible:ring-2 focus-visible:ring-ui-focus-ring",
+      },
+    },
+    defaultVariants: { variant: "default" },
+  }
+)
+
 function SelectTrigger({
   className,
   size = "default",
@@ -45,13 +61,7 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       data-size={size}
-      className={cn(
-        "flex w-fit max-w-full min-w-0 items-center rounded-ui-8 text-ui-13 whitespace-nowrap outline-none select-none disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-muted-foreground *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        variant === "ghost"
-          ? "h-6 gap-1 border border-transparent bg-transparent px-1.5 text-ui-text-2 transition-colors duration-120 ease-ui-out enabled:hover:bg-ui-row-hover enabled:hover:text-ui-text data-[state=open]:bg-ui-row-hover data-[state=open]:text-ui-text focus-visible:ring-2 focus-visible:ring-ui-focus-ring"
-          : "justify-between gap-2 border border-ui-border bg-ui-bg py-1 pr-2 pl-2.5 transition-[border-color,box-shadow] duration-120 ease-ui-out hover:border-ui-border-strong data-[state=open]:border-ui-primary focus-visible:border-ui-primary focus-visible:ring-3 focus-visible:ring-ui-focus aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-[size=default]:h-7 data-[size=sm]:h-6 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
-        className
-      )}
+      className={cn(selectTriggerVariants({ variant }), className)}
       {...props}
     >
       {children}
@@ -217,4 +227,5 @@ export {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
+  selectTriggerVariants,
 }

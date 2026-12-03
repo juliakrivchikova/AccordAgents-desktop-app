@@ -4,16 +4,17 @@ import { ArrowBendUpLeftIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { taskDayLabel } from "../../../shared/taskView";
-import { TASK_COMMENT_MAX_CHARS, type TaskComment, type TaskRecord, type TaskSubscriber } from "../../../shared/tasks";
+import { TASK_COMMENT_MAX_CHARS, taskFollowLabel, type TaskComment, type TaskRecord, type TaskSubscriber } from "../../../shared/tasks";
 import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, IconButton } from "../primitives";
 import { TaskSectionHead } from "./task-sections";
 import { postTaskComment, setTaskSubscriber, useOlderComments, useProjectMembers } from "./use-task-comments";
 
-/** Who follows the task (told of its comments and of its moves to a
- *  blocked or done column): each taken off with its ×, a member of any chat
- *  of the project added from the list (the User, 2026-12-02: everything by
- *  hand and by asking an agent). */
+/** Who follows the task and what wakes each (the columns it named, the
+ *  comments it asked for; the User, 2026-12-03): each taken off with its ×,
+ *  a member of any chat of the project added from the list, woken by Done
+ *  and every comment (the User, 2026-12-02: everything by hand and by
+ *  asking an agent). */
 export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void }): JSX.Element => {
   const subscribers = props.task.subscribers ?? [];
   const { members, reload: reloadMembers } = useProjectMembers(props.task.project);
@@ -40,6 +41,7 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
           <span key={key(subscriber)} className="task-subscriber" data-testid="task-subscriber">
             <span>@{subscriber.handle}</span>
             {subscriber.chatTitle && <span className="task-muted" title={subscriber.chatTitle}>({subscriber.chatTitle})</span>}
+            {Array.isArray(subscriber.columns) && <span className="task-muted task-subscriber-wakes" data-testid="task-subscriber-wakes">· {taskFollowLabel(subscriber)}</span>}
             <IconButton icon={XIcon} size="xs" label={`Unsubscribe @${subscriber.handle}`} tooltip="Unsubscribe" disabled={busy}
               onClick={() => void change(subscriber, false)} />
           </span>

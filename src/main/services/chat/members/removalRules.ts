@@ -73,6 +73,20 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
   if (taskId && !/^[A-Za-z0-9-]{8,64}$/.test(taskId)) {
     throw new Error("taskId is a task's id from app_tasks_list.");
   }
+  if (record.onBoard !== undefined && typeof record.onBoard !== "boolean") {
+    throw new Error("onBoard is true or false.");
+  }
+  const onBoard = record.onBoard !== false;
+  if (!onBoard && taskId) {
+    throw new Error("A task given again (taskId) is on the board: leave onBoard out.");
+  }
+  if (!onBoard && assignee === "self") {
+    throw new Error("Nothing to give yourself off the board: just do the work.");
+  }
+  const description = text(record.description);
+  if (description && description.length > DELEGATION_DESCRIPTION_MAX_CHARS) {
+    throw new Error(`description is what and why in 2 to 3 lines, at most ${DELEGATION_DESCRIPTION_MAX_CHARS} characters; the full brief goes in task.`);
+  }
   return {
     task,
     ...(title ? { title: shortenAtWord(title, SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS) } : {}),
@@ -87,9 +101,14 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
     ...(assignee && assignee !== "new" ? { assignee } : {}),
     ...(text(record.type) ? { type: text(record.type)!.slice(0, 60) } : {}),
     ...(text(record.priority) ? { priority: text(record.priority)!.slice(0, 60) } : {}),
-    ...(taskId ? { taskId } : {})
+    ...(taskId ? { taskId } : {}),
+    ...(onBoard ? {} : { onBoard: false }),
+    ...(onBoard && description ? { description } : {})
   };
 }
+
+/** A delegated task's description, at most: a few lines, not a brief. */
+export const DELEGATION_DESCRIPTION_MAX_CHARS = 1_000;
 
 /** Members a member added without a card in a chat with a main session
  *  say who added them, so every device holds them to the main session's

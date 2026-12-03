@@ -18,33 +18,41 @@ export const TaskSectionHead = (props: { title: string; children?: ReactNode }):
 
 /** The assignee CLI's own plan (parity 1: as its CLI keeps it): the steps
  *  done folded into one line, the rest as they stand. */
-export const TaskPlan = (props: { plan: readonly TaskPlanStep[] }): JSX.Element => {
+export const TaskPlan = (props: { plan: readonly TaskPlanStep[] }): JSX.Element => (
+  <section className="task-section" data-testid="task-plan">
+    <TaskSectionHead title="Plan">
+      <span className="task-section-count">{props.plan.filter((step) => step.status === "completed").length}/{props.plan.length}</span>
+    </TaskSectionHead>
+    <TaskPlanSteps plan={props.plan} />
+  </section>
+);
+
+/** A CLI's plan steps, the done ones folded into one line (a task's plan,
+ *  a member's under its row). */
+export const TaskPlanSteps = (props: { plan: readonly TaskPlanStep[] }): JSX.Element => {
   const [doneOpen, setDoneOpen] = useState(false);
   const done = props.plan.filter((step) => step.status === "completed");
   const shown = doneOpen ? props.plan : props.plan.filter((step) => step.status !== "completed");
   return (
-    <section className="task-section" data-testid="task-plan">
-      <TaskSectionHead title="Plan"><span className="task-section-count">{done.length}/{props.plan.length}</span></TaskSectionHead>
-      <ol className="task-plan">
-        {done.length > 0 && (
-          <li>
-            <button type="button" className="task-plan-fold" aria-expanded={doneOpen} onClick={() => setDoneOpen((value) => !value)}>
-              <CheckCircleIcon size={16} weight="fill" className="task-plan-mark is-completed" aria-hidden="true" />
-              <span>{done.length} done</span>
-              <CaretRightIcon size={11} className="task-plan-caret" aria-hidden="true" />
-            </button>
-          </li>
-        )}
-        {shown.map((step, index) => (
-          <li key={`${index}:${step.text}`} className={`task-plan-step is-${step.status}`}>
-            {step.status === "completed" ? <CheckCircleIcon size={16} weight="fill" className="task-plan-mark is-completed" aria-hidden="true" />
-              : step.status === "in_progress" ? <DotsThreeCircleIcon size={16} className="task-plan-mark is-in-progress" aria-hidden="true" />
-                : <CircleIcon size={16} className="task-plan-mark" aria-hidden="true" />}
-            <span>{step.text}</span>
-          </li>
-        ))}
-      </ol>
-    </section>
+    <ol className="task-plan">
+      {done.length > 0 && (
+        <li>
+          <button type="button" className="task-plan-fold" aria-expanded={doneOpen} onClick={() => setDoneOpen((value) => !value)}>
+            <CheckCircleIcon size={16} weight="fill" className="task-plan-mark is-completed" aria-hidden="true" />
+            <span>{done.length} done</span>
+            <CaretRightIcon size={11} className="task-plan-caret" aria-hidden="true" />
+          </button>
+        </li>
+      )}
+      {shown.map((step, index) => (
+        <li key={`${index}:${step.text}`} className={`task-plan-step is-${step.status}`}>
+          {step.status === "completed" ? <CheckCircleIcon size={16} weight="fill" className="task-plan-mark is-completed" aria-hidden="true" />
+            : step.status === "in_progress" ? <DotsThreeCircleIcon size={16} className="task-plan-mark is-in-progress" aria-hidden="true" />
+              : <CircleIcon size={16} className="task-plan-mark" aria-hidden="true" />}
+          <span>{step.text}</span>
+        </li>
+      ))}
+    </ol>
   );
 };
 

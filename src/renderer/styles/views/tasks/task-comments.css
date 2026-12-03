@@ -35,6 +35,11 @@
   white-space: nowrap;
 }
 
+/* What wakes it, whole: "Done, In review · all comments". */
+.task-subscriber > .task-subscriber-wakes {
+  max-width: none;
+}
+
 .task-subscriber .aa-icon-button {
   opacity: 0;
 }

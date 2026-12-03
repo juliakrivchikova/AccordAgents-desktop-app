@@ -35,48 +35,17 @@
   font-weight: 600;
 }
 
-.tasks-board-filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 320px;
-  height: 26px;
-  padding: 0 4px 0 10px;
-  border-radius: 999px;
-  background: var(--ui-bg-muted);
-  color: var(--ui-text);
-  font-size: 12px;
-}
-
-.tasks-board-filter-chip-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tasks-board-filter-chip-clear {
-  display: inline-grid;
+/* The filters, in a row under the title bar (the User, 2026-12-03): a
+   filter in force is a chip (AppMultiSelect), Reset at the row's end. */
+.tasks-board-filters {
+  display: flex;
   flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ui-text-3);
-  cursor: pointer;
-}
-
-.tasks-board-filter-chip-clear:hover {
-  background: var(--ui-row-hover);
-  color: var(--ui-text);
-}
-
-.tasks-board-filter-chip-clear:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 .tasks-board-search {

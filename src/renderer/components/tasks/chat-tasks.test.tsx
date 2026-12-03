@@ -43,7 +43,7 @@ function summary(id: string, patch: Partial<TaskSummary>): TaskSummary {
 const nora = { participantId: "p-nora", handle: "nora" };
 const drew = { participantId: "p-drew", handle: "drew" };
 const tasks: TaskSummary[] = [
-  summary("Idle one", { assignee: drew, updatedAt: "2026-12-02T11:00:00.000Z", column: "waiting-to-deploy", labels: { column: "Waiting to deploy", columnKind: "other" } }),
+  summary("Idle one", { assignee: drew, updatedAt: "2026-12-02T11:00:00.000Z", column: "waiting-to-deploy", labels: { column: "Waiting for delivery", columnKind: "other" } }),
   summary("Running one", { assignee: drew, progress: { done: 2, total: 6, current: "Drawing" }, labels: { column: "In progress", columnKind: "working", type: "Feature" } }),
   summary("Waiting one", { assignee: nora, column: "blocked", labels: { column: "Blocked", columnKind: "blocked", type: "Bug", priority: "Critical", priorityRed: true } }),
   summary("Closed one", { column: "done", labels: { column: "Done", columnKind: "done", type: "Bug" } })
@@ -68,9 +68,9 @@ test("a chat's tasks sit on top of its side panel: waiting first, then at work, 
     const root = renderer.root;
     const rows = root.findAll(byTestId("chat-task-row"));
     assert.deepEqual(rows.map((row) => row.props["data-task-id"]), ["Waiting one", "Running one", "Idle one"]);
-    assert.equal(textOf(rows[0]), "Waiting onenoraBug·Critical·Waits for your answer·2h");
-    assert.equal(textOf(rows[1]), "Running onedrewFeature·In progress·2/6·Drawing mockups");
-    assert.match(textOf(rows[2]), /^Idle onedrewWaiting to deploy·since \d\d:\d\d$/);
+    assert.equal(textOf(rows[0]), "Waiting onenoraBug·Critical·Blocked·Waits for answer·2h");
+    assert.equal(textOf(rows[1]), "Running onedrewFeature·In progress·Running·2/6·Drawing mockups");
+    assert.match(textOf(rows[2]), /^Idle onedrewWaiting for delivery·since \d\d:\d\d$/);
     assert.equal(textOf(root.find(byTestId("chat-tasks-waits"))), "1 waits for you");
     // Closed: folded with the chat's whole count; opened, the few the list gave.
     const closed = root.find(byTestId("chat-tasks-closed"));
@@ -185,7 +185,7 @@ test("a task waiting for the User shows its question in one amber box, answered 
     assert.deepEqual(answers[1], { id: "question-1", approve: false });
     await domAct(async () => { button("Open in chat").click(); });
     assert.deepEqual(focused, ["question-1"]);
-    assert.match(box.querySelector(".task-waitbox-title")?.textContent ?? "", /^Waits for your answer/);
+    assert.match(box.querySelector(".task-waitbox-title")?.textContent ?? "", /^Waits for answer/);
     assert.match(box.querySelector(".task-waitbox-age")?.textContent ?? "", /^ · \d+[smhd]/, "its age apart, small letters (mockup v5, 02)");
     assert.equal(host.querySelector(".chat-task-panel-crumb")?.tagName, "SPAN", "a crumb, not the header's title");
     assert.match(host.querySelector("[data-testid=task-plan]")?.textContent ?? "", /0\/1Choose/);
@@ -322,7 +322,7 @@ test("a member's turn and cards show on the task of the request they answer: its
   assert.deepEqual(taskCards(conversation, "p-nora", "task-a").map((card) => card.kind), ["message"], "A's own choice stays A's");
 });
 
-test("an open task says after its assignee how it is doing: working, background tasks, removed from the chat, chat archived; never \"not running\"", () => {
+test("an open task says after its assignee how it is doing: Running in purple, background tasks, removed from the chat, chat archived; never \"not running\"", () => {
   const realNow = Date.now;
   Date.now = () => NOW;
   try {
@@ -335,16 +335,17 @@ test("an open task says after its assignee how it is doing: working, background 
       domAct(() => {
         root.render(<TooltipProvider><TaskView task={task} board={board} live={live} update={async () => undefined} reload={noop} /></TooltipProvider>);
       });
-      const state = host.querySelector("[data-testid=task-assignee] .task-assignee-state")?.textContent ?? undefined;
+      const shown = host.querySelector("[data-testid=task-assignee] .task-assignee-state"); // At work: the card's purple (the User, 2026-12-03).
+      const state = shown ? `${shown.textContent}${shown.querySelector(".chat-task-status.is-run") ? " (purple)" : ""}` : undefined;
       domAct(() => root.unmount());
       host.remove();
       return state;
     };
-    assert.equal(said(record({}), { state: "running", since: "2026-12-02T11:00:00.000Z" }), "· working");
+    assert.equal(said(record({}), { state: "running", since: "2026-12-02T11:00:00.000Z" }), "· Running (purple)");
     // The User, 2026-12-02: no "not running" in the work column; the column is the truth.
     assert.equal(said(record({}), { state: "idle", since: "2026-12-02T11:00:00.000Z" }), undefined);
     assert.equal(said(record({}), { state: "background", backgroundTasks: 2, since: "2026-12-02T11:00:00.000Z" }), "· background tasks");
-    const onHold = record({ column: "on-hold", labels: { column: "On hold", columnKind: "paused" } });
+    const onHold = record({ column: "on-hold", labels: { column: "Paused", columnKind: "paused" } });
     assert.equal(said(onHold, { state: "removed", since: "2026-12-02T11:00:00.000Z" }), "· removed from the chat", "no status line: the assignee row says it");
     assert.equal(said(onHold, { state: "archived", since: "2026-12-02T11:00:00.000Z" }), "· chat archived");
     assert.equal(said(onHold), undefined);
@@ -388,9 +389,9 @@ test("background tasks alone are their own state in the side panel, neutral, not
     root.render(<TooltipProvider><ChatTasksSection tasks={[task]} board={board} closedTotal={0}
       lives={new Map([["Build", { state: "background", backgroundTasks: 2, since: "2026-12-02T11:00:00.000Z" }]])} onOpenTask={() => undefined} /></TooltipProvider>);
   });
-  const status = host.querySelector("[data-testid=chat-task-row] .chat-task-status");
+  const status = host.querySelector("[data-testid=chat-task-row] [data-testid=task-session-state]");
   assert.equal(status?.className, "chat-task-status is-background");
-  assert.equal(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent, "Background·2 tasks");
+  assert.equal(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent, "In progress·2 background tasks");
   domAct(() => root.unmount());
   host.remove();
 });
@@ -423,8 +424,8 @@ test("background work that stopped without finishing: amber in the side panel, k
     domAct(() => {
       root.render(<TooltipProvider><ChatTasksSection tasks={[task]} board={board} closedTotal={0} lives={new Map([["Soak", stopped]])} onOpenTask={() => undefined} /></TooltipProvider>);
     });
-    assert.equal(host.querySelector("[data-testid=chat-task-row] .chat-task-status")?.className, "chat-task-status is-stopped");
-    assert.match(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent ?? "", /^Background stopped·1h$/);
+    assert.equal(host.querySelector("[data-testid=chat-task-row] [data-testid=task-session-state]")?.className, "chat-task-status is-stopped");
+    assert.match(host.querySelector("[data-testid=chat-task-row] .chat-task-meta")?.textContent ?? "", /^In progress·Background stopped·1h$/);
     domAct(() => {
       root.render(<TooltipProvider><TaskView task={{ ...task, notes: "", history: [] }} board={board} live={stopped} update={async () => undefined} /></TooltipProvider>);
     });
@@ -453,7 +454,8 @@ test("the User comments under a task and answers a comment, sees whom one did no
   };
   const record: TaskRecord = {
     ...summary("Release 1.12", { assignee: drew, commentCount: 1 }), notes: "", history: [],
-    subscribers: [{ conversationId: "chat-2", participantId: "p-rel", handle: "rel", chatTitle: "Release", at: "2026-12-02T10:00:00.000Z", by: "@rel" }],
+    subscribers: [{ conversationId: "chat-2", participantId: "p-rel", handle: "rel", chatTitle: "Release", at: "2026-12-02T10:00:00.000Z", by: "@rel",
+      columns: ["In review", "Done"], comments: "replies" }],
     comments: [{
       id: "c-1", taskId: "Release 1.12", seq: 1, at: "2026-12-02T10:00:00.000Z", by: "@rel", chat: { id: "chat-2", title: "Release" },
       body: "Don't release the version, I'll release it myself.", chain: 0,
@@ -496,6 +498,7 @@ test("the User comments under a task and answers a comment, sees whom one did no
     await type("OK.");
     await send();
     assert.equal(asked.filter((request) => request.action === "comment").at(-1)!.replyTo, "c-1");
+    assert.equal(host.querySelector("[data-testid=task-subscriber-wakes]")?.textContent, "· In review, Done · replies to its comments");
     // A subscriber taken off from the task.
     await domAct(async () => {
       host.querySelector<HTMLButtonElement>("[data-testid=task-subscriber] button")!.click();

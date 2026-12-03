@@ -1,6 +1,6 @@
 import { useMemo, useRef } from "react";
 
-import { backgroundLive, backgroundOnTask, waitingOnTask, waitsForOnTask, worksOnAnother, type ChatTaskWork } from "../../../shared/taskLive";
+import { backgroundLive, backgroundOnTask, memberLiveKey, teamTaskLive, waitingOnTask, waitsForOnTask, turnOnTask, partAtWork, taskAtWork, type ChatTaskWork } from "../../../shared/taskLive";
 import type { TaskLive, TaskSummary } from "../../../shared/tasks";
 import type { ChatParticipantRosterStatus } from "../chat/chat-roster-status";
 
@@ -28,7 +28,7 @@ type LocalLive = Pick<TaskLive, "state" | "step" | "backgroundTasks" | "backgrou
  *  server keeps (shared/taskLive.ts, written by this computer a second
  *  later), read from what this window shows now, so the task's status and
  *  its agent's row never disagree. */
-export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: string, taskId?: string): LocalLive {
+export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: string, taskId?: string, atWork = true): LocalLive {
   if (inputs.archived) return { state: "archived" };
   if (!inputs.memberIds.has(participantId)) return { state: "removed" };
   const { work } = inputs;
@@ -41,8 +41,9 @@ export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: str
   const all = inputs.backgroundTasks?.(participantId) ?? [];
   // Those its turn on this task started, and those of no task.
   const background = taskId ? backgroundOnTask(work, all, taskId) : all;
-  // At work on another of its tasks: not on this one.
-  if (turn && !(work && taskId && worksOnAnother(work, participantId, taskId))) {
+  // At work on this task: its turn is the task's, or of no task while the
+  // task is the one it has at work (turnOnTask).
+  if (turn && (!taskId || turnOnTask(work, participantId, taskId, atWork))) {
     const step = inputs.currentStep(participantId);
     return { state: "running", ...(step ? { step } : {}), ...backgroundLive(background) };
   }
@@ -54,35 +55,55 @@ export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: str
   return { state: "idle" };
 }
 
-/** The open chat's tasks' live states, by task id. A state keeps the time
- *  it began while it lasts (the server's, else when this window first saw it). */
+/** The open chat's tasks' live states, by task id, and for a task split
+ *  among members each member's under memberLiveKey (the task's own is
+ *  theirs together, teamTaskLive). A state keeps the time it began while it
+ *  lasts (the server's, else when this window first saw it). */
 export function useChatTaskLives(tasks: readonly TaskSummary[] | undefined, conversationId: string, inputs: ChatTaskLiveInputs): ReadonlyMap<string, TaskLive> {
   const seen = useRef(new Map<string, TaskLive>());
   return useMemo(() => {
     const next = new Map<string, TaskLive>();
     const now = new Date().toISOString();
-    for (const task of tasks ?? []) {
-      if (!task.assignee || task.conversationId !== conversationId) {
-        if (task.live) next.set(task.id, task.live);
-        continue;
-      }
-      const local = chatTaskLiveState(inputs, task.assignee.participantId, task.id);
+    // One member's state on one task as this window reads it, kept under key.
+    const resolve = (key: string, participantId: string, taskId: string, server: TaskLive | undefined, atWork: boolean): TaskLive => {
+      const local = chatTaskLiveState(inputs, participantId, taskId, atWork);
       // Its background work stopped without finishing (TaskSync, on the
       // server): until its member works on the task again or it moves.
-      if (local.state === "idle" && !local.waitsFor?.length && task.live?.state === "background-stopped") {
-        next.set(task.id, task.live);
-        continue;
-      }
-      const before = seen.current.get(task.id) ?? task.live;
+      if (local.state === "idle" && !local.waitsFor?.length && server?.state === "background-stopped") return server;
+      const before = seen.current.get(key) ?? server;
       const since = local.since ?? (before?.state === local.state ? before.since : now);
       // A step this window has not seen (it opened while the step was
       // running): the one the server has, as the board shows it.
-      const step = local.step ?? (local.state === "running" && task.live?.state === "running" ? task.live.step : undefined);
-      next.set(task.id, {
+      const step = local.step ?? (local.state === "running" && server?.state === "running" ? server.step : undefined);
+      return {
         state: local.state, since, ...(step ? { step } : {}),
         ...(local.backgroundTasks ? { backgroundTasks: local.backgroundTasks } : {}), ...(local.backgroundLabels ? { backgroundLabels: local.backgroundLabels } : {}),
         ...(local.waitsFor?.length ? { waitsFor: local.waitsFor } : {})
-      });
+      };
+    };
+    for (const task of tasks ?? []) {
+      const here = Boolean(task.assignee) && task.conversationId === conversationId;
+      if (task.members?.length) {
+        const states: TaskLive[] = [];
+        for (const member of task.members) {
+          const key = memberLiveKey(task.id, member.participantId);
+          const live = here ? resolve(key, member.participantId, task.id, member.live, partAtWork(member)) : member.live;
+          if (!live) continue;
+          next.set(key, live);
+          states.push(live);
+        }
+        const team = here ? teamTaskLive(states) : task.live;
+        const before = seen.current.get(task.id);
+        // It keeps the time it began while it lasts.
+        const kept = team && before?.state === team.state ? { ...team, since: before.since } : team;
+        if (kept) next.set(task.id, kept);
+        continue;
+      }
+      if (!here) {
+        if (task.live) next.set(task.id, task.live);
+        continue;
+      }
+      next.set(task.id, resolve(task.id, task.assignee!.participantId, task.id, task.live, taskAtWork(task)));
     }
     seen.current = next;
     return next;

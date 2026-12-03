@@ -1,0 +1,187 @@
+/* A task split among members (mockup v7, 13 and 14; the User, 2026-12-03). */
+
+/* The task view's Members: a row each, its plan under the running one. */
+.task-members {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-member-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 4px 0 2px;
+  border-radius: var(--ui-radius-8);
+  font-size: 13px;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.task-member-row:hover {
+  background: var(--ui-row-hover);
+}
+
+.task-member-row .grow {
+  flex: 1;
+}
+
+.task-member-caret {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-6);
+  background: transparent;
+  color: var(--ui-text-3);
+  cursor: pointer;
+}
+
+span.task-member-caret {
+  cursor: default;
+}
+
+.task-member-caret svg {
+  transition: transform var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.task-member-caret[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.task-member-caret:focus-visible,
+.task-member-handle:focus-visible,
+.chat-task-member:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.task-member-handle {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-6);
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-weight: 500;
+}
+
+button.task-member-handle {
+  cursor: pointer;
+}
+
+button.task-member-handle:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.task-member-row .chat-task-status,
+.task-member-row .chat-task-detail {
+  font-size: 12px;
+}
+
+.task-member-row .chat-task-detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-member-progress {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+/* The way into its session: a quiet arrow, not a repeated "Open session". */
+.task-member-open {
+  flex: none;
+  color: var(--ui-text-3);
+}
+
+.task-member-plan {
+  padding: 4px 0 6px 26px;
+}
+
+/* The side panel: a split task's members under its row. */
+.chat-task-members {
+  display: grid;
+  gap: 0;
+  margin: 0 0 4px;
+  padding: 0 0 0 10px;
+  list-style: none;
+}
+
+.chat-task-member {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px 0 4px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  text-align: left;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+button.chat-task-member {
+  cursor: pointer;
+}
+
+button.chat-task-member:hover {
+  background: var(--ui-row-hover);
+}
+
+.chat-task-member .chat-agent-dot {
+  border-color: var(--app-surface);
+}
+
+button.chat-task-member:hover .chat-agent-dot {
+  border-color: var(--app-surface-hover);
+}
+
+.chat-task-member-handle {
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.chat-task-member .chat-task-meta {
+  flex: 1;
+}
+
+/* Shown on hover: a click on the row opens the member's session. */
+.chat-task-member-open {
+  flex: none;
+  color: var(--ui-text-2);
+  opacity: 0;
+  transition: opacity var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+button.chat-task-member:hover .chat-task-member-open,
+button.chat-task-member:focus-visible .chat-task-member-open {
+  opacity: 1;
+}
+
+/* The Tasks heading folds like the panel's other sections. */
+.chat-tasks-head > .chat-tasks-fold {
+  flex: 0 1 auto;
+  width: auto;
+}
+
+.chat-tasks-board {
+  color: var(--ui-text-3);
+}

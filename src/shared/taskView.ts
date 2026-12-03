@@ -1,5 +1,5 @@
 import { sessionsCompactDuration } from "./mainSessionView";
-import type { TaskBoard, TaskField, TaskFieldValue, TaskLive, TaskSummary } from "./tasks";
+import type { TaskBoard, TaskField, TaskFieldValue, TaskLive, TaskMember, TaskSummary } from "./tasks";
 
 /**
  * How a task reads in a list (the chat's side panel, the board's cards):
@@ -14,14 +14,20 @@ export type TaskStatusTone = "run" | "wait" | "stopped" | "background" | "quiet"
 
 export interface TaskStatusView {
   tone: TaskStatusTone;
-  /** The status word(s): coloured by the tone. */
+  /** The status word(s): coloured by the tone, unless a state follows. */
   label: string;
+  /** In the side panel, after the column (label, then grey): what its
+   *  assignee's session does on it, coloured by the tone. */
+  state?: string;
   /** What follows it, grey: how long, since when, or what the agent does now. */
   detail?: string;
 }
 
-/** The side panel lists a chat's tasks: a running one says its column (the
- *  panel has no columns); the board's card says "Running" (its column is
+/** The side panel lists a chat's tasks: each line says the task's column
+ *  (the panel has no columns), then its assignee's session state as a field
+ *  of its own (the User, 2026-12-03: "Running is the assignee's status,
+ *  another field: In progress | Running, In progress | 2 background
+ *  tasks"); the board's card says the session state alone (its column is
  *  where it stands). */
 export type TaskStatusPlace = "panel" | "board";
 
@@ -124,49 +130,76 @@ export function taskStatus(
   const kind = task.labels.columnKind;
   const column = task.labels.column ?? "";
   if (kind === "done") return { tone: "quiet", label: column, detail: taskDayLabel(task.columnAt, nowMs) };
-  if (task.assignee && live?.state === "archived") return { tone: "quiet", label: "Chat archived" };
-  if (task.assignee && live?.state === "removed") return { tone: "quiet", label: "Assignee removed" };
-  if (task.assignee && live?.state === "waiting") return { tone: "wait", label: "Waits for your answer", ...withDetail(elapsed(live.since, nowMs)) };
-  // Its background work went away without finishing (a quit, a crash, a
-  // kill): she sees it in any column, nothing is woken (the User, 2026-12-02).
-  if (task.assignee && live?.state === "background-stopped") {
-    return { tone: "stopped", label: "Background stopped", ...withDetail(elapsed(live.since, nowMs)) };
-  }
-  if (task.assignee && live?.state === "running") {
-    // Its turn and, beside it, its CLI's background tasks ("Running · step ·
-    // 2 background tasks").
-    const background = live.backgroundTasks ? taskBackgroundLabel(live.backgroundTasks) : undefined;
-    const detail = [live.step ?? task.progress?.current, background].filter(Boolean).join(" · ");
-    return { tone: "run", label: place === "panel" ? column : "Running", ...withDetail(detail) };
-  }
-  // Its turn ended waiting on members it asked (it moves the task to Blocked).
-  if (task.assignee && live?.waitsFor?.length) {
-    const waits = `Waits for ${live.waitsFor.map((handle) => `@${handle}`).join(", ")}`;
-    return place === "panel" ? { tone: "quiet", label: column, detail: waits } : { tone: "quiet", label: waits };
+  const session = task.assignee ? sessionState(live, nowMs, task.progress?.current, "Assignee removed") : undefined;
+  if (place === "panel") {
+    // Blocked: why, as its member said, under a state with no detail of its own ("Waits for @main").
+    if (session) return { tone: session.tone, label: column, state: session.label, ...withDetail(session.detail ?? (kind === "blocked" ? task.columnNote : undefined)) };
+    // Why it stands there: moved by the app, its assignee unable to ("Stopped
+    // by you", "Usage limit until 15:00", "CLI error", "Interrupted"), or the
+    // blocked reason its member gave (taskReasons).
+    if (task.assignee && task.columnNote) return { tone: "quiet", label: column, detail: task.columnNote };
+    return { tone: "quiet", label: column, ...withDetail(kind === "backlog" || !task.assignee ? undefined : sinceLabel(task.columnAt, nowMs)) };
   }
   // Only background tasks of its CLI run on it, no turn (the User,
   // 2026-12-02), in any column: a task parked in the project's own "Auto
   // review" column with a watcher in the background says so.
-  if (task.assignee && live?.state === "background" && live.backgroundTasks) {
+  if (session?.tone === "background" && live?.backgroundTasks) {
     return { tone: "background", label: "Background", detail: live.backgroundTasks === 1 ? "1 task" : `${live.backgroundTasks} tasks` };
   }
-  if (kind === "backlog") return { tone: "quiet", label: place === "panel" ? column : "Not started" };
-  if (!task.assignee) return { tone: "quiet", label: place === "panel" ? column : "No assignee" };
-  // Moved by the app, its assignee unable to: why ("Stopped by you",
-  // "Usage limit until 15:00", "CLI error", "Interrupted"), since when.
-  if (task.columnNote) {
-    const age = elapsed(task.columnAt, nowMs);
-    return place === "panel" ? { tone: "quiet", label: column, detail: task.columnNote } : { tone: "quiet", label: task.columnNote, ...withDetail(age) };
-  }
+  if (session) return { tone: session.tone, label: session.label, ...withDetail(session.detail) };
+  if (kind === "backlog") return { tone: "quiet", label: "Not started" };
+  if (!task.assignee) return { tone: "quiet", label: "No assignee" };
+  if (task.columnNote) return { tone: "quiet", label: task.columnNote, ...withDetail(elapsed(task.columnAt, nowMs)) };
   // Paused: how long it has waited there (mockup v5, "Paused 6d").
-  if (kind === "paused" && place === "board") {
+  if (kind === "paused") {
     const paused = elapsed(task.columnAt, nowMs);
     return { tone: "quiet", label: paused ? `Paused ${paused}` : "Paused" };
   }
   const since = sinceLabel(task.columnAt, nowMs);
-  return place === "panel"
-    ? { tone: "quiet", label: column, ...withDetail(since) }
-    : { tone: "quiet", label: since ? since[0].toUpperCase() + since.slice(1) : column };
+  return { tone: "quiet", label: since ? since[0].toUpperCase() + since.slice(1) : column };
+}
+
+/** What an assignee's (or a member's) session does on a task, from its live
+ *  state: none while it does nothing there. */
+function sessionState(live: TaskLive | undefined, nowMs: number, current: string | undefined, removed: string, waitsTone: TaskStatusTone = "quiet"): Omit<TaskStatusView, "state"> | undefined {
+  if (live?.state === "archived") return { tone: "quiet", label: "Chat archived" };
+  if (live?.state === "removed") return { tone: "quiet", label: removed };
+  if (live?.state === "waiting") return { tone: "wait", label: "Waits for answer", ...withDetail(elapsed(live.since, nowMs)) };
+  // Its background work went away without finishing (a quit, a crash, a
+  // kill): she sees it in any column, nothing is woken (the User, 2026-12-02).
+  if (live?.state === "background-stopped") return { tone: "stopped", label: "Background stopped", ...withDetail(elapsed(live.since, nowMs)) };
+  if (live?.state === "running") {
+    // Its turn and, beside it, its CLI's background tasks ("Running · step ·
+    // 2 background tasks").
+    const background = live.backgroundTasks ? taskBackgroundLabel(live.backgroundTasks) : undefined;
+    return { tone: "run", label: "Running", ...withDetail([live.step ?? current, background].filter(Boolean).join(" · ")) };
+  }
+  // Its turn ended waiting on members it asked (it moves the task to Blocked).
+  if (live?.waitsFor?.length) return { tone: waitsTone, label: `Waits for ${live.waitsFor.map((handle) => `@${handle}`).join(", ")}` };
+  if (live?.state === "background" && live.backgroundTasks) return { tone: "background", label: taskBackgroundLabel(live.backgroundTasks) };
+  return undefined;
+}
+
+/**
+ * A member's row in a task split among members (mockup v7, 13, 14 and 16):
+ * its part's column, then its session's state on it, as a task's line in
+ * the side panel. Waiting on someone and a part in a blocked column take the
+ * waiting colour (the User, 2026-12-03: "if something is blocked or waits,
+ * we have a special colour for that").
+ */
+export function taskMemberStatus(member: Pick<TaskMember, "columnName" | "columnKind" | "progress" | "columnNote">, live: TaskLive | undefined, nowMs: number): TaskStatusView {
+  const column = member.columnName ?? "";
+  if (member.columnKind === "done") return { tone: "quiet", label: column || "Done" };
+  const session = sessionState(live, nowMs, member.progress?.current, "Removed from the chat", "wait");
+  // A blocked part says why, as its member said (taskReasons).
+  const reason = member.columnKind === "blocked" ? member.columnNote : undefined;
+  if (session) return { tone: session.tone, label: column, state: session.label, ...withDetail(session.detail ?? reason) };
+  return { tone: member.columnKind === "blocked" ? "wait" : "quiet", label: column, ...withDetail(reason) };
+}
+
+/** "3 members" on a split task's card and row. */
+export function taskMembersLabel(count: number): string {
+  return `${count} ${count === 1 ? "member" : "members"}`;
 }
 
 function withDetail(detail: string | undefined): { detail?: string } {

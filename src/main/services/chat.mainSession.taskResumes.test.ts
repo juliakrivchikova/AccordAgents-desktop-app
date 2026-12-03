@@ -50,8 +50,8 @@ test("the tasks of one main-session turn resume it once, after the turn and the 
   const turn = liveTurn(service, "turn-1");
   const actor = mainActor(undefined, { turnSegmentId: "turn-1" });
 
-  const first = await service.delegateTaskFromTool(actor, { title: "Write tests", task: "Write the tests." });
-  const second = await service.delegateTaskFromTool(actor, { title: "Update docs", task: "Update the docs." });
+  const first = await service.delegateTaskFromTool(actor, { title: "Write tests", description: "What and why.", task: "Write the tests." });
+  const second = await service.delegateTaskFromTool(actor, { title: "Update docs", description: "What and why.", task: "Update the docs." });
   assert.equal(first.ok, true, JSON.stringify(first));
   assert.equal(second.ok, true, JSON.stringify(second));
   assert.equal(first.handle, "@codex");
@@ -99,8 +99,8 @@ test("tasks that all end while their turn still runs resume the main session onc
   const { service, storage, runs, debugEvents } = testService({ conversation });
   const turn = liveTurn(service, "turn-2");
   const actor = mainActor(undefined, { turnSegmentId: "turn-2" });
-  await service.delegateTaskFromTool(actor, { title: "One", task: "Do one." });
-  await service.delegateTaskFromTool(actor, { title: "Two", task: "Do two." });
+  await service.delegateTaskFromTool(actor, { title: "One", description: "What and why.", task: "Do one." });
+  await service.delegateTaskFromTool(actor, { title: "Two", description: "What and why.", task: "Do two." });
   await waitFor(() => delegationBatches(storage.current).every((batch) => batch.items[0]?.status === "answered"));
   await waitFor(() => debugEvents.filter((event) => event.payload.reason === "delegating-turn-running").length >= 2);
   assert.equal(resumesOf(runs, main.id).length, 0, "the turn still runs");
@@ -122,9 +122,9 @@ test("a task stopped by User and a task that failed still resume the main sessio
   });
   const turn = liveTurn(service, "turn-3");
   const actor = mainActor(undefined, { turnSegmentId: "turn-3" });
-  const stopped = await service.delegateTaskFromTool(actor, { title: "Long job", task: "Run the long job." });
-  const failing = await service.delegateTaskFromTool(actor, { title: "Broken job", task: "Run the broken job." });
-  const ok = await service.delegateTaskFromTool(actor, { title: "Quick job", task: "Run the quick job." });
+  const stopped = await service.delegateTaskFromTool(actor, { title: "Long job", description: "What and why.", task: "Run the long job." });
+  const failing = await service.delegateTaskFromTool(actor, { title: "Broken job", description: "What and why.", task: "Run the broken job." });
+  const ok = await service.delegateTaskFromTool(actor, { title: "Quick job", description: "What and why.", task: "Run the quick job." });
   turn.end();
   await waitFor(() => [stopped, failing, ok].every((result) => held.started(String(result.participantId))));
   held.release(String(failing.participantId), { ok: false, error: "Model not found: gpt-unknown" });
@@ -156,7 +156,7 @@ test("a lone task the User stopped resumes the main session with the task list t
       : held.run(participant, prompt, runOptions, signal)
   });
   const turn = liveTurn(service, "turn-lone");
-  const lone = await service.delegateTaskFromTool(mainActor(undefined, { turnSegmentId: "turn-lone" }), { title: "Long job", task: "Run the long job." });
+  const lone = await service.delegateTaskFromTool(mainActor(undefined, { turnSegmentId: "turn-lone" }), { title: "Long job", description: "What and why.", task: "Run the long job." });
   assert.equal(lone.ok, true, JSON.stringify(lone));
   turn.end();
   await waitFor(() => held.started(String(lone.participantId)));
@@ -186,7 +186,7 @@ test("a combined resume cuts oversized replies from their start: each to 12,000 
   const turn = liveTurn(service, "turn-big");
   const actor = mainActor(undefined, { turnSegmentId: "turn-big" });
   for (const index of [0, 1, 2, 3, 4, 5]) {
-    const result = await service.delegateTaskFromTool(actor, { title: `Big ${index}`, task: `Write a long report ${index}.` });
+    const result = await service.delegateTaskFromTool(actor, { title: `Big ${index}`, description: "What and why.", task: `Write a long report ${index}.` });
     assert.equal(result.ok, true, JSON.stringify(result));
   }
   turn.end();
@@ -409,7 +409,7 @@ test("a task given after its turn ended (a CLI still at work in the background) 
   const main = mainSession("codex-cli", { model: undefined });
   const conversation = mainSessionChat([main], { participantSessions: [sessionRecord(main, "main-thread")] });
   const { service, storage, runs } = testService({ conversation });
-  const late = await service.delegateTaskFromTool(mainActor(undefined, { turnSegmentId: "turn-over" }), { title: "Late", task: "Do it later." });
+  const late = await service.delegateTaskFromTool(mainActor(undefined, { turnSegmentId: "turn-over" }), { title: "Late", description: "What and why.", task: "Do it later." });
   assert.equal(late.ok, true, JSON.stringify(late));
   assert.deepEqual(delegationBatches(storage.current)[0]!.delegation, { start: "clean" }, "no turn to wait for");
   await waitFor(() => Boolean(delegationBatches(storage.current)[0]?.autoResumeMessageId));
@@ -423,8 +423,8 @@ test("a cloud machine's main session: the tasks of its turn resume it once, on t
   service.setHostMachineId("machine-1");
   const turn = liveTurn(service, "turn-m");
   const actor = mainActor(undefined, { turnSegmentId: "turn-m" });
-  const a = await service.delegateTaskFromTool(actor, { title: "Machine A", task: "Do A." });
-  const b = await service.delegateTaskFromTool(actor, { title: "Machine B", task: "Do B." });
+  const a = await service.delegateTaskFromTool(actor, { title: "Machine A", description: "What and why.", task: "Do A." });
+  const b = await service.delegateTaskFromTool(actor, { title: "Machine B", description: "What and why.", task: "Do B." });
   assert.equal(a.ok, true, JSON.stringify(a));
   assert.equal(b.ok, true, JSON.stringify(b));
   const children = participantsOf(storage.current).filter((participant) => participant.id !== main.id);

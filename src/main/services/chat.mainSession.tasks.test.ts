@@ -16,7 +16,7 @@ import {
  */
 
 /** The User's server as the chat service reaches it: what was asked, and a task back. */
-function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined) {
+function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined, options: { ignoresAddMember?: boolean } = {}) {
   const asked: HubTasksRequest[] = [];
   /** Where each task stands on the board (In progress unless set). */
   const columns = new Map<string, string>();
@@ -37,7 +37,13 @@ function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined) {
       const refusal = refuse?.(request);
       if (refusal) return { ok: false, error: { code: "invalid_request", message: refusal } };
       const id = (request as { id?: string; taskId?: string }).id ?? (request as { taskId?: string }).taskId ?? "task-x";
-      const record = { id, version: 1, labels: { column: "In progress", columnKind: "working", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
+      const given = request as { assignee?: unknown; addMember?: unknown };
+      // A server older than split tasks ignores addMember (ChatTasks gives it the task again).
+      const takes = {
+        ...(given.assignee ? { assignee: given.assignee } : {}),
+        ...(given.addMember && !options.ignoresAddMember ? { members: [given.addMember] } : {})
+      };
+      const record = { id, version: 1, ...takes, labels: { column: "In progress", columnKind: "working", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
       return { ok: true, value: record as unknown as T };
     }
   };
@@ -58,7 +64,7 @@ test("a task given to a new member is on the board, assigned to it in the backlo
   chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
   const server = fakeServer();
   service.tasks.setAccess(() => server.access);
-  const result = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", task: "Stop must end a waiting task.\nDetails…", type: "Bug", priority: "Critical" });
+  const result = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", description: "A waiting task survives Stop.\nStop must end it.", task: "Stop must end a waiting task.\nDetails…", type: "Bug", priority: "Critical" });
   assert.equal(result.ok, true, JSON.stringify(result));
   const child = participantsOf(storage.current).find((participant) => participant.id === result.participantId)!;
   const item = delegationBatches(storage.current).at(-1)!.items[0];
@@ -72,7 +78,8 @@ test("a task given to a new member is on the board, assigned to it in the backlo
   assert.equal(create.column, undefined, "the backlog, where a new task lands");
   assert.deepEqual(create.assignee, { participantId: child.id, handle: child.handle });
   assert.equal(create.title, "Fix the stop path");
-  assert.equal(create.notes, "Stop must end a waiting task.\nDetails…");
+  // Its description is the main session's few lines, not the brief (the User, 2026-12-03).
+  assert.equal(create.notes, "A waiting task survives Stop.\nStop must end it.");
   assert.equal(create.type, "Bug");
   assert.equal(create.priority, "Critical");
 });
@@ -83,7 +90,7 @@ test("a task for a member already in the chat goes as its member request; for it
   const { service, storage, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
   const server = fakeServer();
   service.tasks.setAccess(() => server.access);
-  const given = await service.delegateTaskFromTool(mainActor(), { title: "Review the board", task: "Review the board's drawer.", assignee: "@Other", type: "Feature" });
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Review the board", description: "What and why.", task: "Review the board's drawer.", assignee: "@Other", type: "Feature" });
   assert.equal(given.ok, true, JSON.stringify(given));
   assert.equal(given.assignee, "@other");
   assert.equal(participantsOf(storage.current).length, 2, "nobody added");
@@ -95,15 +102,15 @@ test("a task for a member already in the chat goes as its member request; for it
   assert.deepEqual((server.asked[0] as { assignee: unknown }).assignee, { participantId: other.id, handle: "other" });
   await waitFor(() => runs.some((run) => run.participant.id === other.id));
 
-  const mine = await service.delegateTaskFromTool(mainActor(), { title: "Plan the release", task: "Plan the release notes.", assignee: "self", type: "Analysis" });
+  const mine = await service.delegateTaskFromTool(mainActor(), { title: "Plan the release", description: "What and why.", task: "Plan the release notes.", assignee: "self", type: "Analysis" });
   assert.equal(mine.ok, true, JSON.stringify(mine));
   assert.equal(mine.status, "yours");
   assert.deepEqual((server.asked[1] as { assignee: unknown }).assignee, { participantId: main.id, handle: "main" });
   assert.equal(requests().length, 1, "nothing sent for its own task");
 
-  const unknown = await service.delegateTaskFromTool(mainActor(), { title: "Ghost", task: "Do it.", assignee: "ghost", type: "Bug" });
+  const unknown = await service.delegateTaskFromTool(mainActor(), { title: "Ghost", description: "What and why.", task: "Do it.", assignee: "ghost", type: "Bug" });
   assert.equal(unknown.code, "unknown_member");
-  const forked = await service.delegateTaskFromTool(mainActor(), { title: "Fork", task: "Do it.", assignee: "other", start: "fork", type: "Bug" });
+  const forked = await service.delegateTaskFromTool(mainActor(), { title: "Fork", description: "What and why.", task: "Do it.", assignee: "other", start: "fork", type: "Bug" });
   assert.equal(forked.code, "invalid_request");
 });
 
@@ -113,28 +120,49 @@ test("rework is the same task given again; a new task needs one of the board's t
   const { service, storage } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
   const server = fakeServer();
   service.tasks.setAccess(() => server.access);
-  const rework = await service.delegateTaskFromTool(mainActor(), { title: "Fix review findings", task: "Fix the two findings.", assignee: "other", taskId: "task-0001" });
+  const rework = await service.delegateTaskFromTool(mainActor(), { title: "Fix review findings", description: "What and why.", task: "Fix the two findings.", assignee: "other", taskId: "task-0001" });
   assert.equal(rework.ok, true, JSON.stringify(rework));
   const update = server.asked[0] as Extract<HubTasksRequest, { action: "update" }>;
   assert.equal(update.action, "update");
   assert.equal(update.taskId, "task-0001");
   assert.equal(update.startOpen, undefined, "given again where it stands: its assignee moves it to In progress as it takes the rework up");
   assert.equal(update.column, undefined);
-  assert.match(update.historyNote ?? "", /Given again to @other: Fix review findings/);
+  // Given to a member: the server splits it when another member has it (addMember).
+  assert.deepEqual(update.addMember, { participantId: other.id, handle: "other" });
+  assert.match(update.historyNote ?? "", /Given to @other: Fix review findings/);
+  assert.equal(server.asked.length, 1, "the server took the member: asked once");
+
+  // A server older than split tasks ignores addMember: the task is given to
+  // the member again as its assignee, the way it was before (review 2026-12-03).
+  const old = fakeServer(undefined, { ignoresAddMember: true });
+  service.tasks.setAccess(() => old.access);
+  const again = await service.delegateTaskFromTool(mainActor(), { title: "Fix review findings", description: "What and why.", task: "Fix them again.", assignee: "other", taskId: "task-0001" });
+  assert.equal(again.ok, true, JSON.stringify(again));
+  assert.equal(old.asked.length, 2);
+  const retry = old.asked[1] as Extract<HubTasksRequest, { action: "update" }>;
+  assert.deepEqual([retry.action, retry.taskId, retry.addMember], ["update", "task-0001", undefined]);
+  assert.deepEqual(retry.assignee, { participantId: other.id, handle: "other" });
+  assert.match(retry.historyNote ?? "", /Given again to @other: Fix review findings/);
+  const requests = storage.current.messages.flatMap((message) => message.metadata?.participantRequest ? [message.metadata.participantRequest] : []);
+  assert.equal((requests[0]?.items[0] as { taskPart?: boolean } | undefined)?.taskPart, true, "split on a new server: the member's part");
+  const item = requests.at(-1)?.items[0] as { taskPart?: boolean } | undefined;
+  assert.equal(item?.taskPart, undefined, "the member's request is the whole task, not a part");
+  service.tasks.setAccess(() => server.access);
 
   // Every task has a type of its board (the User, 2026-12-02): none, or one
   // the board lacks, is refused before a task is made or a member asked.
   const before = server.asked.length;
-  const epic = await service.delegateTaskFromTool(mainActor(), { title: "Big thing", task: "Do the big thing.", assignee: "other", type: "Epic" });
+  const epic = await service.delegateTaskFromTool(mainActor(), { title: "Big thing", description: "What and why.", task: "Do the big thing.", assignee: "other", type: "Epic" });
   assert.equal(epic.code, "invalid_request");
   assert.match(String(epic.reason), /no type "Epic"\. Types: Bug, Feature, Analysis/);
-  const untyped = await service.delegateTaskFromTool(mainActor(), { title: "Untyped", task: "Do it." });
+  const untyped = await service.delegateTaskFromTool(mainActor(), { title: "Untyped", description: "What and why.", task: "Do it." });
   assert.equal(untyped.code, "invalid_request");
   assert.match(String(untyped.reason), /needs a type: one of Bug, Feature, Analysis/);
   assert.equal(server.asked.length, before, "no task made, nobody asked");
   assert.equal(participantsOf(storage.current).length, 2, "no member added");
 
   service.tasks.setAccess(() => undefined);
+  // No server linked: no task is made, so no description is asked for.
   const offline = await service.delegateTaskFromTool(mainActor(), { title: "Offline", task: "Do it offline.", assignee: "self", type: "Bug" });
   assert.equal(offline.ok, true);
   assert.match(String(offline.taskError), /not linked/);
@@ -147,7 +175,7 @@ test("a member is told its task only when the board has it: not when the server 
   const server = fakeServer((request) => (request as { title?: string }).title === "Refused" ? "The server is down." : undefined);
   service.tasks.setAccess(() => server.access);
   const promptOf = async (title: string, assignee?: string) => {
-    const given = await service.delegateTaskFromTool(mainActor(), { title, task: `Do ${title}.`, type: "Bug", ...(assignee ? { assignee } : {}) });
+    const given = await service.delegateTaskFromTool(mainActor(), { title, description: "What and why.", task: `Do ${title}.`, type: "Bug", ...(assignee ? { assignee } : {}) });
     assert.notEqual(given.ok, false, JSON.stringify(given));
     const its = () => runs.find((run) => run.participant.id !== main.id && run.prompt.includes(`Do ${title}.`));
     await waitFor(() => Boolean(its()));
@@ -167,9 +195,9 @@ test("a member is told its task only when the board has it: not when the server 
   // What would refuse the request is checked before the task goes on the board.
   service.tasks.setAccess(() => server.access);
   const asked = server.asked.length;
-  const tooDeep = await service.delegateTaskFromTool(mainActor(undefined, { participantRequestDepth: 99 }), { title: "Too deep", task: "Do it.", assignee: "other", type: "Bug" });
+  const tooDeep = await service.delegateTaskFromTool(mainActor(undefined, { participantRequestDepth: 99 }), { title: "Too deep", description: "What and why.", task: "Do it.", assignee: "other", type: "Bug" });
   assert.equal(tooDeep.code, "limit");
-  const notAllowed = await service.delegateTaskFromTool(mainActor(["participants.delegate"]), { title: "Not allowed", task: "Do it.", assignee: "other", type: "Bug" });
+  const notAllowed = await service.delegateTaskFromTool(mainActor(["participants.delegate"]), { title: "Not allowed", description: "What and why.", task: "Do it.", assignee: "other", type: "Bug" });
   assert.equal(notAllowed.code, "not_allowed");
   assert.equal(server.asked.length, asked, "no task was put on the board for them");
 });
@@ -200,7 +228,7 @@ test("an assignee whose turn left its task In progress is told on its next turn;
     }
   }));
   const give = async (title: string) => {
-    const given = await service.delegateTaskFromTool(mainActor(), { title, task: `Do ${title}.`, type: "Bug", assignee: "other" });
+    const given = await service.delegateTaskFromTool(mainActor(), { title, description: "What and why.", task: `Do ${title}.`, type: "Bug", assignee: "other" });
     assert.equal(given.ok, true, JSON.stringify(given));
     await waitFor(() => runs.some((run) => run.participant.id === other.id && run.prompt.includes(`Do ${title}.`)));
     return { taskId: String(given.taskId), prompt: runs.find((run) => run.participant.id === other.id && run.prompt.includes(`Do ${title}.`))!.prompt };
@@ -240,7 +268,7 @@ test("a new task the server took but did not confirm is read before it is taken 
       return { ok: false, error: { code: "not_found", message: "No such task." } };
     }
   }));
-  const given = await service.delegateTaskFromTool(mainActor(), { title: "Slow server", task: "Do it.", assignee: "other", type: "Bug" });
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Slow server", description: "What and why.", task: "Do it.", assignee: "other", type: "Bug" });
   assert.equal(given.ok, true, JSON.stringify(given));
   assert.equal(given.taskError, undefined);
   await waitFor(() => runs.some((run) => run.participant.id === other.id));
@@ -265,6 +293,9 @@ test("someone else closing a task wakes the main session once; its own move, or 
   await service.tasks.tasksChanged({ tasks: [summary({ columnSeq: 5 })], deleted: [], boards: [], head: 12 }, 11);
   await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0002", columnSeq: 13, movedBy: "@main" })], deleted: [], boards: [], head: 13 }, 12);
   await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0003", columnSeq: 14, labels: { column: "In review", columnKind: "other" } })], deleted: [], boards: [], head: 14 }, 13);
+  // The app's Blocked while its member waits for an answer: the member's card wakes it, not this (taskWaits).
+  await service.tasks.tasksChanged({ tasks: [summary({ id: "task-0004", columnSeq: 15, movedBy: "AccordAgents", columnNote: "Waits for answer",
+    labels: { column: "Blocked", columnKind: "blocked" } })], deleted: [], boards: [], head: 15 }, 14);
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(wakes().length, 1);
   assert.equal(storage.current.messages.filter((message) => message.metadata?.taskWake).length, 1);
@@ -287,7 +318,7 @@ test("a move while the task's member still works is folded into the resume that 
   const server = fakeServer();
   service.tasks.setAccess(() => server.access);
   let taskId = "";
-  const given = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", task: "Fix it.", assignee: "other", type: "Bug" });
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", description: "What and why.", task: "Fix it.", assignee: "other", type: "Bug" });
   taskId = String(given.taskId);
   assert.ok(taskId);
   // One turn of the main session: the resume, which says where its task went.
@@ -306,7 +337,7 @@ test("finished work nobody moved: a task answered while still In progress has it
   const server = fakeServer();
   service.tasks.setAccess(() => server.access);
   const resumeOf = async (title: string): Promise<string> => {
-    const given = await service.delegateTaskFromTool(mainActor(), { title, task: `Do ${title}.`, assignee: "other", type: "Bug" });
+    const given = await service.delegateTaskFromTool(mainActor(), { title, description: "What and why.", task: `Do ${title}.`, assignee: "other", type: "Bug" });
     assert.equal(given.ok, true, JSON.stringify(given));
     if (title === "Reviewed") server.columns.set(String(given.taskId), "in-review");
     await waitFor(() => runs.some((run) => run.participant.id === main.id && run.prompt.includes(`task "${title}"`)), 5000);
@@ -418,4 +449,63 @@ test("a member's plan goes with its live progress when it changes, stays on its 
   const secondReply = storage.current.messages.find((message) => message.participantId === other.id && message.content.startsWith("Done 2"))!;
   assert.deepEqual(secondReply.metadata?.plan, [{ id: "1", text: "Repro", status: "completed" }, { id: "2", text: "Fix", status: "completed" }]);
   assert.ok(runs.length >= 2);
+});
+
+test("work off the board (onBoard false) makes no task: the member is asked, nothing reaches the server; a new board task needs a short description", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, storage, runs } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const server = fakeServer();
+  service.tasks.setAccess(() => server.access);
+  // A one-off check: no type, no description, no task (the User, 2026-12-03).
+  const check = await service.delegateTaskFromTool(mainActor(), { title: "Check the logs", task: "Is the server up?", assignee: "other", onBoard: false });
+  assert.equal(check.ok, true, JSON.stringify(check));
+  assert.equal(check.taskId, undefined);
+  assert.equal(server.asked.length, 0, "nothing on the board");
+  const requestOf = () => storage.current.messages.flatMap((message) => message.metadata?.participantRequest ? [message.metadata.participantRequest] : []).at(-1)!.items[0];
+  const item = requestOf();
+  assert.equal(item.targetParticipantId, other.id);
+  assert.equal(item.taskId, undefined);
+  await waitFor(() => runs.some((run) => run.participant.id === other.id));
+  assert.doesNotMatch(runs.find((run) => run.participant.id === other.id)!.prompt, /on the project's board/);
+
+  for (const [label, input, reason] of [
+    ["no description", { title: "New", task: "Do it.", assignee: "other", type: "Bug" }, /needs a description/],
+    ["a brief as description", { title: "New", task: "Do it.", description: "x".repeat(1_001), assignee: "other", type: "Bug" }, /at most 1000 characters/],
+    ["off the board, given again", { title: "Again", task: "Do it.", assignee: "other", taskId: "task-0001", onBoard: false }, /leave onBoard out/],
+    ["off the board, for itself", { title: "Mine", task: "Do it.", assignee: "self", onBoard: false }, /just do the work/]
+  ] as const) {
+    const refused = await service.delegateTaskFromTool(mainActor(), input);
+    assert.equal(refused.code, "invalid_request", label);
+    assert.match(String(refused.reason), reason, label);
+  }
+  assert.equal(server.asked.length, 0, "nothing made");
+  assert.equal(participantsOf(storage.current).length, 2, "nobody added");
+});
+
+test("a task given to a second member is split on the server: that member is asked for its part, with the part's rules", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const third = member("third-id", "third");
+  const { service, storage, runs } = testService({ conversation: mainSessionChat([main, other, third], { participantSessions: [sessionRecord(main, "s")] }) });
+  const asked: HubTasksRequest[] = [];
+  service.tasks.setAccess(() => ({
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      if (request.action === "board") return { ok: true, value: defaultTaskBoard("") as unknown as T };
+      if (request.action === "list") return { ok: true, value: { board: defaultTaskBoard(""), tasks: [], doneTotals: {} } as unknown as T };
+      asked.push(request);
+      // The server split it: the main session leads it, both members do parts.
+      return { ok: true, value: { id: "task-0001", version: 4, labels: { column: "In progress", columnKind: "working", type: "Feature" },
+        assignee: { participantId: main.id, handle: "main" },
+        members: [{ participantId: other.id, handle: "other", column: "in-progress" }, { participantId: third.id, handle: "third", column: "backlog" }] } as unknown as T };
+    }
+  }));
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "The server part", task: "Store the members.", assignee: "third", taskId: "task-0001" });
+  assert.equal(given.ok, true, JSON.stringify(given));
+  assert.deepEqual((asked[0] as { addMember?: unknown }).addMember, { participantId: third.id, handle: "third" });
+  assert.deepEqual(given.task, { column: "In progress", type: "Feature", version: 4, members: 2 });
+  const item = storage.current.messages.flatMap((message) => message.metadata?.participantRequest ? [message.metadata.participantRequest] : []).at(-1)!.items[0];
+  assert.deepEqual([item.taskId, item.taskPart], ["task-0001", true]);
+  await waitFor(() => runs.some((run) => run.participant.id === third.id));
+  assert.match(runs.find((run) => run.participant.id === third.id)!.prompt, /your part of task task-0001/);
 });

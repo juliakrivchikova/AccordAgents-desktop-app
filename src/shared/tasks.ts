@@ -47,6 +47,8 @@ export const TASK_COMMENTS_MAX = 1_000;
 export const TASK_COMMENTS_SERVER_MAX = 200_000;
 /** Members subscribed to one task, at most. */
 export const TASK_SUBSCRIBERS_MAX = 50;
+/** A blocked reason's length on a card, at most. */
+export const TASK_BLOCKED_REASON_MAX_CHARS = 160;
 /** The newest comments a read of a task gives; older ones a page at a time. */
 export const TASK_COMMENTS_SHOWN = 10;
 export const TASK_COMMENTS_PAGE_MAX = 50;
@@ -62,9 +64,9 @@ export const TASK_CHANGES_PAGE = 200;
  *  the User's (the User, 2026-12-02: the kind is the contract, so agents
  *  move by meaning on any board): new tasks wait in the Backlog; Working is
  *  where an assignee works on its task right now (In progress), Paused where
- *  it put it aside (On hold); Blocked where it waits for someone; Done;
+ *  it put it aside (Paused); Blocked where it waits for someone; Done;
  *  Other for any column the project gives its own meaning (In review,
- *  Waiting to deploy, "Auto review"). A board has one Backlog, one Working
+ *  Waiting for delivery, "Auto review"). A board has one Backlog, one Working
  *  and at least one Done column, and at most one Paused column. */
 export type TaskColumnKind = "backlog" | "working" | "paused" | "blocked" | "done" | "other";
 export const TASK_COLUMN_KINDS: readonly TaskColumnKind[] = ["backlog", "working", "paused", "blocked", "done", "other"];
@@ -129,10 +131,19 @@ export function migratedColumns(columns: ReadonlyArray<StoredColumn>): TaskColum
   const out: TaskColumn[] = [];
   named.forEach((column, index) => {
     const kind = kinds[index];
-    if (kind) out.push({ id: column.id, name: column.name, kind });
+    const renamed = RENAMED_DEFAULT_COLUMNS[column.id];
+    if (kind) out.push({ id: column.id, name: renamed && column.name === renamed.from ? renamed.to : column.name, kind });
   });
   return out;
 }
+
+/** Default columns renamed (the User, 2026-12-03: "Paused fits better than
+ *  On hold"): a stored board that kept the old default name under its id
+ *  reads the new one; one its owner renamed keeps hers. */
+const RENAMED_DEFAULT_COLUMNS: Readonly<Record<string, { from: string; to: string }>> = {
+  "on-hold": { from: "On hold", to: "Paused" },
+  "waiting-to-deploy": { from: "Waiting to deploy", to: "Waiting for delivery" }
+};
 
 export interface TaskColumn {
   id: string;
@@ -223,6 +234,30 @@ export interface TaskAssignee {
   handle: string;
 }
 
+/** Members a task has besides its assignee, at most. */
+export const TASK_MEMBERS_MAX = 12;
+
+/**
+ * A member that does a part of a task its assignee leads (the User,
+ * 2026-12-03): work split among several members has the chat's main session
+ * as its assignee, which owns the task's column, and each member owns its
+ * part. A task one member does end to end has no members.
+ */
+export interface TaskMember extends TaskAssignee {
+  /** Where its part stands: a column of the task's board, as the member
+   *  moved it (by the column's kind, as an assignee moves a task). */
+  column: string;
+  /** That column's name and kind on the board now. */
+  columnName?: string;
+  columnKind?: TaskColumnKind;
+  /** Its CLI's plan, as tasks read in full give it (lists give progress). */
+  plan?: TaskPlanStep[];
+  progress?: TaskSummary["progress"];
+  live?: TaskLive;
+  /** Why its part is blocked, as its member said moving it there. */
+  columnNote?: string;
+}
+
 export interface TaskHistoryEntry {
   at: string;
   /** A member's handle, or "User". */
@@ -247,6 +282,8 @@ export interface TaskSummary {
   /** That chat's title as the server has it. */
   chatTitle?: string;
   assignee?: TaskAssignee;
+  /** Members doing parts of it, when its work is split (TaskMember). */
+  members?: TaskMember[];
   links: TaskLink[];
   /** Steps done and in all, and the step in progress, from the plan. */
   progress?: { done: number; total: number; current?: string };
@@ -296,8 +333,14 @@ export interface TaskRecord extends TaskSummary {
   olderComments?: boolean;
 }
 
-/** A member told of a task's comments and its moves to a blocked or done
- *  column (besides its assignee, who is told of comments anyway). */
+/** Which comments under a task wake a follower: none, only answers to its
+ *  own comments, or every one. */
+export type TaskFollowComments = "none" | "replies" | "all";
+
+/** A member woken by what it chose of a task's changes (the User,
+ *  2026-12-03: "the agent subscribes to a specific change, not everything"):
+ *  its moves to the columns it named and the comments it asked for (besides
+ *  its assignee and members, who are told of comments anyway). */
 export interface TaskSubscriber {
   conversationId: string;
   participantId: string;
@@ -307,6 +350,15 @@ export interface TaskSubscriber {
   at: string;
   /** Who subscribed it: "User", itself, or another member. */
   by: string;
+  /** The columns whose arrival wakes it, by name, in the board's order. */
+  columns: string[];
+  comments: TaskFollowComments;
+}
+
+/** What a follower is woken by, in words: "Done, In review · all comments". */
+export function taskFollowLabel(subscriber: Pick<TaskSubscriber, "columns" | "comments">): string {
+  const comments = subscriber.comments === "all" ? "all comments" : subscriber.comments === "replies" ? "replies to its comments" : "";
+  return [subscriber.columns.join(", "), comments].filter(Boolean).join(" · ") || "nothing";
 }
 
 /** Where a comment (or a move) went: woken in its chat, or why not. */
@@ -368,7 +420,8 @@ export interface TaskNotice {
   columnKind?: TaskColumnKind;
   /** The member it is for, and why: its assignee or a subscriber. */
   participantId: string;
-  reason: "assignee" | "subscriber";
+  /** Why it is told: its assignee, a member doing a part of it, a follower. */
+  reason: "assignee" | "member" | "subscriber";
   /** Who commented or moved it: "User" or "@handle". */
   by: string;
   /** That member's chat's title (another chat than this one). */
@@ -438,6 +491,16 @@ export interface TaskFieldsChange {
   assignee?: string | null | TaskAssignee;
   /** Into the board's first open column (delegated work). */
   startOpen?: boolean;
+  /** Why the task (or the member's own part) is blocked: required of a
+   *  member moving it to a blocked column, one short line its card shows
+   *  (the User, 2026-12-03: "of course there must be a reason"). */
+  reason?: string;
+  /** The chat's main session gives a member (by id and handle) a part of
+   *  the task (a delegation of a task already on the board): a task with no
+   *  assignee becomes the member's; one given to another member is split,
+   *  the main session becoming its assignee and the earlier assignee one of
+   *  its members (the User, 2026-12-03). */
+  addMember?: TaskAssignee;
 }
 
 export interface TaskCreateRequest extends TaskFieldsChange {
@@ -478,6 +541,8 @@ export interface TaskSyncEntry {
   taskId: string;
   plan?: TaskPlanStep[] | null;
   live?: TaskLive | null;
+  /** Its members' plan and live state, each by id (members it has only). */
+  members?: Array<{ participantId: string; plan?: TaskPlanStep[] | null; live?: TaskLive | null }>;
 }
 
 export interface TaskHeadValue {
@@ -519,6 +584,8 @@ export interface TaskChatTarget {
   /** A pending request card of the chat (a question, a permission), which
    *  belongs to no message: the chat opens on it. */
   approvalId?: string;
+  /** A member of the chat: its session opens (a member of a split task). */
+  participantId?: string;
 }
 
 /** What the windows are told when tasks may have changed (tasks:updated). */
@@ -538,6 +605,11 @@ export function taskNoticeOfMessage(message: { role?: string; metadata?: { serve
   if (!notice || typeof notice !== "object" || (notice.kind !== "comment" && notice.kind !== "moved") || typeof notice.taskId !== "string" ||
     typeof notice.participantId !== "string") return undefined;
   return notice;
+}
+
+/** Why a member is told of a task's comment or move, in its words. */
+export function taskNoticeWhy(reason: TaskNotice["reason"]): string {
+  return reason === "assignee" ? "you are its assignee" : reason === "member" ? "you work on a part of it" : "you follow it";
 }
 
 /** Who a task's notice is from, as its card and the phone say it. */
@@ -561,14 +633,18 @@ export type HubTasksRequest =
   | ({ action: "update" } & TaskMemberRef & TaskUpdateRequest)
   | ({ action: "board"; project?: string; /** With typeUse (removing a type). */ typeUse?: boolean } & TaskMemberRef)
   | ({ action: "board-update"; requestId: string; project?: string; baseVersion: number } & TaskMemberRef & TaskBoardChange)
-  /** A comment under a task; its assignee and subscribers are woken (not its
-   *  author). A member that comments follows the task from then on. */
+  /** A comment under a task; its assignee, members and the subscribers that
+   *  asked for it are woken (not its author). A member that comments is told
+   *  of the answers to it from then on. */
   | ({ action: "comment"; taskId: string; body: string; replyTo?: string; requestId: string } & TaskMemberRef)
   /** A task's comments before `before` (its seq), newest last. */
   | ({ action: "comments"; taskId: string; before?: number; limit?: number } & TaskMemberRef)
   /** Follow a task or stop. A member does it for itself; the owner names
-   *  the member (`member`), any member of a chat of the task's project. */
-  | ({ action: "subscribe"; taskId: string; on: boolean; member?: { conversationId: string; participantId: string } } & TaskMemberRef)
+   *  the member (`member`), any member of a chat of the task's project.
+   *  `columns` (names or ids) and `comments` say what wakes it; sent again,
+   *  they replace what it chose. */
+  | ({ action: "subscribe"; taskId: string; on: boolean; member?: { conversationId: string; participantId: string };
+    columns?: string[]; comments?: TaskFollowComments } & TaskMemberRef)
   // The owner only.
   | { action: "projects" }
   /** The members of the project's chats not archived: who the User may
@@ -599,8 +675,8 @@ export function defaultTaskBoard(project: string): TaskBoard {
       { id: "in-progress", name: "In progress", kind: "working" },
       { id: "in-review", name: "In review", kind: "other" },
       { id: "blocked", name: "Blocked", kind: "blocked" },
-      { id: "on-hold", name: "On hold", kind: "paused" },
-      { id: "waiting-to-deploy", name: "Waiting to deploy", kind: "other" },
+      { id: "on-hold", name: "Paused", kind: "paused" },
+      { id: "waiting-to-deploy", name: "Waiting for delivery", kind: "other" },
       { id: "done", name: "Done", kind: "done" }
     ],
     types: [
@@ -651,7 +727,7 @@ export function workColumn(board: Pick<TaskBoard, "columns">): TaskColumn | unde
   return board.columns.find((column) => column.kind === "working");
 }
 
-/** The default board's On hold column (its id stays when it is renamed). */
+/** The default board's Paused column (its id stays when it is renamed). */
 export const TASK_ON_HOLD_COLUMN_ID = "on-hold";
 
 /** Where the app puts a task out of the Working column when its assignee

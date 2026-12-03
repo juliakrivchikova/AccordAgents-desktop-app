@@ -16,6 +16,8 @@ export interface ChatTaskPanelProps {
   taskId: string;
   board?: TaskBoard;
   live?: TaskLive;
+  /** A member's state on the task, when its work is split. */
+  memberLive?: (participantId: string) => TaskLive | undefined;
   conversation: Conversation;
   participants: ChatParticipant[];
   messageContext: ChatPanelMessageContext;
@@ -35,7 +37,14 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
   const assigneeId = task?.conversationId === props.conversation.id ? task.assignee?.participantId : undefined;
   const assignees = useMemo(() => props.participants.map((member) => ({ id: member.id, handle: member.handle })), [props.participants]);
   const memberHere = assigneeId ? props.participants.some((member) => member.id === assigneeId) : false;
-  const cards = useMemo(() => assigneeId ? taskCards(props.conversation, assigneeId, props.taskId) : [], [props.conversation, assigneeId, props.taskId]);
+  // A split task waits on its members' cards; the main session leading it
+  // asks the User in the chat itself.
+  const members = task?.conversationId === props.conversation.id ? task.members : undefined;
+  const waitingOn = useMemo(() => members?.length ? members.map((member) => member.participantId) : assigneeId ? [assigneeId] : [],
+    [members, assigneeId]);
+  const cards = useMemo(() => waitingOn.flatMap((id) => taskCards(props.conversation, id, props.taskId)).sort((left, right) => left.at.localeCompare(right.at)),
+    [props.conversation, waitingOn, props.taskId]);
+  const here = useMemo(() => new Map(props.participants.map((member) => [member.id, member.kind])), [props.participants]);
   return (
     <section className="chat-thread-panel chat-task-panel" aria-label="Task" data-testid="chat-task-panel">
       <header className="thread-panel-head chat-thread-head chat-member-session-head" data-titlebar>
@@ -64,6 +73,11 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
             cards={cards.length > 0 ? <ChatTaskCards cards={cards} messageContext={props.messageContext} /> : undefined}
             {...(assigneeId && memberHere ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
+            members={{
+              liveOf: (participantId) => props.memberLive?.(participantId),
+              kindOf: (participantId) => here.get(participantId),
+              onOpenMember: (participantId) => { if (here.has(participantId)) props.onOpenMember(participantId); }
+            }}
           />
         ) : error ? (
           <p className="chat-members-empty" role="alert">{error}</p>

@@ -5,6 +5,7 @@ import type { DockedAccord } from "../../../shared/accordProgress";
 import { memberSessionMessages } from "../../../shared/mainSession";
 import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsOwnRequestWaitLabel, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
 import { sessionsActivityRow } from "../../../shared/sessionsActivity";
+import { memberLiveKey } from "../../../shared/taskLive";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { AccordLinesContext } from "./chat-accord-closed-line";
 import { ChatAccordPanel } from "./chat-accord-panel";
@@ -136,6 +137,7 @@ export function ChatSessionsRightPanel(props: {
         taskId={panel.taskId}
         board={chatTasks.board}
         live={chatTasks.lives.get(panel.taskId)}
+        memberLive={(participantId) => chatTasks.lives.get(memberLiveKey(panel.taskId, participantId))}
         conversation={conversation}
         participants={props.participants}
         messageContext={messageContext}
@@ -165,7 +167,9 @@ export function ChatSessionsRightPanel(props: {
         conversationId={conversation.id}
         tasks={chatTasks.board && (chatTasks.tasks.length > 0 || chatTasks.closedTotal > 0)
           ? { tasks: chatTasks.tasks, board: chatTasks.board, closedTotal: chatTasks.closedTotal, lives: chatTasks.lives, onOpenTask: rightPanel.openTask,
-            onOpenBoard: () => void window.consensus.openTasksBoard({ project: conversation.repoPath ?? "", chat: conversation.id }) }
+            onOpenBoard: () => void window.consensus.openTasksBoard({ project: conversation.repoPath ?? "", chat: conversation.id }),
+            memberKind: (participantId: string) => props.participants.find((member) => member.id === participantId)?.kind,
+            onOpenMember: rightPanel.openMember }
           : undefined}
         accord={props.latestAccord}
         onOpenAccord={props.onOpenAccord}
