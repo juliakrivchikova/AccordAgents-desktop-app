@@ -2,6 +2,7 @@ import type { ConversationSummary } from "../../../../shared/types";
 import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../../../shared/conversationSummary";
 import { pendingReplyRowHintSql } from "../constants";
 import { sqlString } from "../database/sqlText";
+import { chatsWorkWaitingForUser } from "./chatsWaitingForUser";
 import type { ChatMemberProviderRow } from "../types";
 import type { StorageModules } from "../modules";
 
@@ -65,7 +66,7 @@ export class ConversationLists {
        from conversations
        order by updated_at desc;`
     );
-    return rows.map((row) => {
+    const summaries: ConversationSummary[] = rows.map((row) => {
       const activeCount = typeof row.activeRunIdsCount === "string"
         ? Number.parseInt(row.activeRunIdsCount, 10) || 0
         : (row.activeRunIdsCount ?? 0);
@@ -97,6 +98,23 @@ export class ConversationLists {
         ...(mainSessionKind ? { mainSessionKind } : {})
       };
     });
+    return this.withWorkWaitingForUser(summaries);
+  }
+
+  /** The chats at work whose work is all held up by the User's cards say so
+   *  (`ConversationSummary.waitsForUser`), as their live updates do. A read
+   *  that fails leaves them working, as before. */
+  private async withWorkWaitingForUser(summaries: ConversationSummary[]): Promise<ConversationSummary[]> {
+    const atWork = summaries.filter((summary) => summary.kind === "chat" && (summary.running === true || summary.replyPending === true));
+    if (atWork.length === 0) return summaries;
+    let waiting: Set<string>;
+    try {
+      waiting = await chatsWorkWaitingForUser(this.storage, atWork.map((summary) => summary.id));
+    } catch (error) {
+      console.warn(`[StorageService] Could not read which chats wait for the User: ${error instanceof Error ? error.message : String(error)}`);
+      return summaries;
+    }
+    return waiting.size === 0 ? summaries : summaries.map((summary) => waiting.has(summary.id) ? { ...summary, waitsForUser: true } : summary);
   }
 
   /** The CLI sessions the chats already hold, by chat: every member's

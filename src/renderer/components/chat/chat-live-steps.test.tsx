@@ -118,3 +118,24 @@ test("a long running turn's opened live line draws its newest 50 steps under a m
     "an event whose place does not move keeps its own object, so its row is not drawn again");
 });
 
+
+test("a running reply whose turn is held up by the User's card says Waiting for you instead of Working for, and Working for again once she answers", () => {
+  const sessions = sessionsOf(sessionsConversation());
+  const running = chatMessage("main-run", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-main" } });
+  const live = { liveProgress: { participantLabel: "main", state: "running" as const, partialContent: "", activityEvents: workEvents().slice(0, 2) }, onStopRun: noop } as Partial<Parameters<typeof ChatMessageItem>[0]>;
+  const tree = (waitingForUser: ReadonlySet<string>) => (
+    <TooltipProvider>
+      <ChatSessionsPresentationContext.Provider value>
+        <ChatSessionsTimelineRow itemProps={itemProps(running, live)} context={{ sessions: { ...sessions, waitingForUser }, onOpenMember: noop, onOpenTask: noop }} />
+      </ChatSessionsPresentationContext.Provider>
+    </TooltipProvider>
+  );
+  let renderer: ReactTestRenderer | undefined;
+  act(() => { renderer = create(tree(new Set([MAIN.id]))); });
+  const header = () => renderer!.root.find((node) => node.props?.["data-testid"] === "chat-sessions-working");
+  assert.equal(textOf(header()), "Waiting for you");
+  assert.equal(header().props["data-waiting"], "true");
+  act(() => renderer!.update(tree(new Set())));
+  assert.match(textOf(header()), /^Working for \d+(s|m \d+s|h \d+m)$/);
+  assert.equal(header().props["data-waiting"], undefined);
+});

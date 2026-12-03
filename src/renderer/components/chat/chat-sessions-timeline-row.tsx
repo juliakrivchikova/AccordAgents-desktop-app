@@ -70,6 +70,7 @@ export function ChatSessionsTimelineRow(props: {
       onOpenThread={undefined}
       waitingRunId={waiting?.runId}
       waitingBehindRunId={waiting?.behind?.runId}
+      sessionsWaitingForUser={message.participantId ? sessions.waitingForUser.has(message.participantId) : undefined}
       sessionsWork={sessions.workByReplyId.get(message.id)}
       sessionsReplied={sessions.repliedByMessageId.get(message.id)}
       onOpenTask={context.onOpenTask}

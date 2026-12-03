@@ -116,6 +116,8 @@ export function saveChats(chats) {
       running: chat.running === true,
       ...(chat.pinned === true ? { pinned: true, ...(typeof chat.pinnedAt === "string" ? { pinnedAt: chat.pinnedAt } : {}) } : {}),
       ...(chat.waitingChoice === true ? { waitingChoice: true } : {}),
+      // Its work is all held up by her cards (the desktop's rule).
+      ...(chat.waitsForUser === true ? { waitsForUser: true } : {}),
       // A chat with a main session, and the view it opens in (the desktop's
       // switch, shared through her server like the pin).
       ...(typeof chat.mainSessionParticipantId === "string" && chat.mainSessionParticipantId
@@ -142,7 +144,7 @@ export function saveChats(chats) {
   if (openBefore && !normalized.some(function (chat) { return chat.id === openId; })) {
     // Nothing of it runs or waits on her as far as any list says now; its
     // page says the rest.
-    const { activity: _activity, waitingChoice: _waiting, pendingCards: _cards, ...kept } = openBefore;
+    const { activity: _activity, waitingChoice: _waiting, waitsForUser: _held, pendingCards: _cards, ...kept } = openBefore;
     normalized.push({ ...kept, running: false, unlisted: true });
   }
   // A full storage must not stop the list: without the members' recent

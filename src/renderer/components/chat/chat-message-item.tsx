@@ -129,6 +129,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
    *  run it waits as), and the reply being written meanwhile. */
   waitingRunId?: string;
   waitingBehindRunId?: string;
+  /** The sessions view: its member's turn is held up by the User's card. */
+  sessionsWaitingForUser?: boolean;
   onOpenTask?: (entry: SessionsTaskEntry) => void;
   replyCount?: number;
   replyPreviewMessages?: Conversation["messages"];
@@ -508,6 +510,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
                 attachments={allImageAttachments}
                 conversationId={props.conversationId}
                 foldSteps={foldSteps}
+                waitingForUser={props.sessionsWaitingForUser}
                 tasks={props.sessionsWork?.length || repliedRows ? (
                   <>
                     {repliedRows}

@@ -36,9 +36,11 @@ interface SidebarSessionRowProps {
 
 /** The one mark a chat row shows (the User, 2026-11-15): work in progress,
  *  else a member's question waiting for her, else something new, else none.
- *  A member's background tasks show as work too (the User, 2026-11-30), but
- *  after a question or something new: a dev server or a watcher runs for
- *  hours and must not hide them. */
+ *  Work that is all held up by her cards (a member's question, permission or
+ *  plan approval; `waitsForUser`) is a question waiting for her, not work in
+ *  progress (the User, 2026-12-03). A member's background tasks show as work
+ *  too (the User, 2026-11-30), but after a question or something new: a dev
+ *  server or a watcher runs for hours and must not hide them. */
 export type SidebarSessionMark = "working" | "waiting" | "unread" | "none";
 
 export function sidebarSessionMark(state: { working: boolean; waitingChoice: boolean; unread: boolean; backgroundWork?: boolean }): SidebarSessionMark {
@@ -70,7 +72,7 @@ export const SidebarSessionRow = ({
   // A chat being opened shows as selected at once and gets no spinner: one
   // for half a second pushed the title aside on every click (the User,
   // 2026-11-22). The spinner is for work only.
-  const mark = sidebarSessionMark({ working, waitingChoice: summary.waitingChoice === true, unread, backgroundWork });
+  const mark = sidebarSessionMark({ working, waitingChoice: summary.waitingChoice === true || summary.waitsForUser === true, unread, backgroundWork });
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>

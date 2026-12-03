@@ -237,6 +237,7 @@ export function ChatSessionsRightPanel(props: {
       {...(ownWait && (props.stoppingWaits?.has(memberId) || !waitsForUser)
         ? { statusLabel: props.stoppingWaits?.has(memberId) ? WAITING_TASK_STOPPING_LABEL : sessionsOwnRequestWaitLabel(ownWait) } : {})}
       waiting={waiting}
+      waitingForUser={sessions.waitingForUser.has(memberId)}
       sendNow={composerSendNow(conversation.messages, memberId, messageContext.onSendNow)}
       onBack={rightPanel.openMembers}
       onClose={rightPanel.close}

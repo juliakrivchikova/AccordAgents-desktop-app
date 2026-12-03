@@ -26,6 +26,11 @@ export interface ConversationSummary {
   /** A member's choice card in the chat waits for the User's answer
    *  (`isWaitingChoice`): the chat list marks the chat with it. */
   waitingChoice?: boolean;
+  /** The chat's work is all held up by her cards (`chatWorkWaitsForUser`:
+   *  a question, a permission or a plan approval stops each member at
+   *  work): the chat list shows it waiting for her answer, not working.
+   *  `running` still says a run is live (it cannot be deleted). */
+  waitsForUser?: boolean;
   chatParticipants?: ConversationSummaryChatParticipant[];
   /** The provider of the chat's main session (shared/mainSession.ts): the
    *  chat list shows its glyph before the title (the User, 2026-11-26,
@@ -163,6 +168,9 @@ export interface ConversationMessageDelta {
   /** Whether any member's choice card in the whole chat waits for the User
    *  (`isWaitingChoice`; `ConversationSummary.waitingChoice`). */
   waitingChoice?: boolean;
+  /** Whether the whole chat's work is held up by her cards
+   *  (`chatWorkWaitsForUser`; `ConversationSummary.waitsForUser`). */
+  waitsForUser?: boolean;
 }
 
 export interface ConversationUpdate extends Conversation {

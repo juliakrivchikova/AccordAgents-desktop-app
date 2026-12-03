@@ -1,5 +1,6 @@
 import type { ConversationSummary, ConversationUpdate } from "../../shared/types";
 import { isPendingReply, isWaitingChoice } from "../../shared/chatActiveRuns";
+import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../shared/conversationSummary";
 import type { ProjectSessionGroup } from "../components/shell";
 import { NO_PROJECT_GROUP_KEY } from "./constants";
@@ -117,6 +118,10 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
   const waitingChoice = conversation.messageDelta
     ? conversation.messageDelta.waitingChoice === true
     : conversation.messages.some(isWaitingChoice);
+  // And whether all its work waits for her answer on a card.
+  const waitsForUser = conversation.messageDelta
+    ? conversation.messageDelta.waitsForUser === true
+    : conversation.kind === "chat" && chatWorkWaitsForUser(conversation);
   const pinned = conversation.metadata?.pinned === true;
   const pinnedAt = typeof conversation.metadata?.pinnedAt === "string" ? conversation.metadata.pinnedAt : undefined;
   const chatParticipants = conversation.kind === "chat"
@@ -137,6 +142,7 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
     archived: conversation.metadata?.archived === true,
     ...(pinned ? { pinned: true, ...(pinnedAt ? { pinnedAt } : {}) } : {}),
     ...(waitingChoice ? { waitingChoice: true } : {}),
+    ...(waitsForUser ? { waitsForUser: true } : {}),
     ...(chatParticipants ? { chatParticipants } : {}),
     ...(mainSessionKind ? { mainSessionKind } : {})
   };

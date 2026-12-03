@@ -107,6 +107,8 @@ export function ChatMemberSessionPanel(props: {
   onStopWaiting?: () => void;
   /** The User's messages to it that it has not taken yet, by message id. */
   waiting?: ReadonlyMap<string, WaitingMessage>;
+  /** Its turn is held up by the User's card: its reply says so. */
+  waitingForUser?: boolean;
   sendNow?: ChatComposerSendNow;
   onBack: () => void;
   onClose: () => void;
@@ -271,6 +273,7 @@ export function ChatMemberSessionPanel(props: {
               authorMark={mainSession ? mainSessionMark(mainSession) : undefined}
               waitingRunId={props.waiting?.get(message.id)?.runId}
               waitingBehindRunId={props.waiting?.get(message.id)?.behind?.runId}
+              sessionsWaitingForUser={props.waitingForUser === true && message.participantId === member.id ? true : undefined}
               onOpenThread={undefined}
             />
           );

@@ -227,16 +227,24 @@ function sessionsRunningStatus(entry) {
 
 
 /** "Working for 4s" (ticking, startThinkingClock) over a hairline, then
- *  the reply's live step line (or where the run stands) and its notices. */
-function sessionsWorkingElement(entry) {
+ *  the reply's live step line (or where the run stands) and its notices;
+ *  "Waiting for you" while its member's turn is held up by her card, as on
+ *  the desktop (the User, 2026-12-03). */
+function sessionsWorkingElement(entry, heldForUser) {
   const wrap = document.createElement("div");
   wrap.className = "sessions-working";
   const head = document.createElement("div");
   head.className = "sessions-working-head";
   head.setAttribute("role", "status");
-  // From the turn's own start (a machine's run, once it started), not from
-  // when the reply was queued, as on the desktop.
-  head.append(document.createTextNode("Working for "), sessionsElapsedElement(entry.startedAt || entry.createdAt || nowIso()));
+  if (heldForUser) {
+    const shared = sessionsRules();
+    head.dataset.waiting = "true";
+    head.append(document.createTextNode(shared && shared.SESSIONS_WORK_STATUS_LABELS ? shared.SESSIONS_WORK_STATUS_LABELS.waiting : "Waiting for you"));
+  } else {
+    // From the turn's own start (a machine's run, once it started), not from
+    // when the reply was queued, as on the desktop.
+    head.append(document.createTextNode("Working for "), sessionsElapsedElement(entry.startedAt || entry.createdAt || nowIso()));
+  }
   wrap.append(head);
   const steps = liveStepsElement(headSteps(entry), sessionsRunningStatus(entry));
   if (steps) wrap.append(steps);
@@ -251,18 +259,20 @@ function headSteps(entry) {
 }
 
 /** A row updated in place keeps its "Working for …" in step: right under
- *  its meta while it runs, redrawn when its steps change, gone once done. */
-export function syncSessionsWorking(copy, meta, entry) {
+ *  its meta while it runs, redrawn when its steps change or its turn is held
+ *  up by her card or goes on, gone once done. */
+export function syncSessionsWorking(copy, meta, entry, heldForUser) {
   const existing = Array.from(copy.children).find(function (child) { return child.classList.contains("sessions-working"); });
   // Queued: its meta says so; it works for nothing yet.
   if (!isSessionsRunningEntry(entry) || entry.queued) {
     existing?.remove();
     return;
   }
-  const signature = (entry.startedAt || entry.createdAt || "") + "|" + liveStepsSignature(headSteps(entry), sessionsRunningStatus(entry));
+  const signature = (entry.startedAt || entry.createdAt || "") + "|" + liveStepsSignature(headSteps(entry), sessionsRunningStatus(entry)) +
+    (heldForUser ? "|held" : "");
   let node = existing;
   if (!node || node.dataset.workingSignature !== signature) {
-    node = sessionsWorkingElement(entry);
+    node = sessionsWorkingElement(entry, heldForUser);
     node.dataset.workingSignature = signature;
     if (existing) existing.replaceWith(node);
   }
