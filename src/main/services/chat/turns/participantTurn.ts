@@ -469,7 +469,7 @@ export class ParticipantTurn {
       if (sharedClaudeTurn && preparedPromptContext.pointerAdvance) {
         this.chat.promptContext.registerInFlightPromptContext(conversation.id, participant.id, preparedPromptContext.pointerAdvance, runId);
       }
-      if (sharedClaudeTurn) {
+      if (sharedClaudeTurn || options.queuedInCli) {
         const started = cliStartedReplyStart(conversation, pendingMessage, start);
         if (started) {
           // The run's own copy too: its "Worked for …" is counted from it.
@@ -600,7 +600,15 @@ export class ParticipantTurn {
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
         // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
         // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate).
-        onPromptSent: () => { this.chat.activeRuns.promptSent(runId); if (participant.kind !== "claude-code") { options.writeGate?.markWritten(); if (grantAtReplyStart) grantThisRun(); } },
+        onPromptSent: () => {
+          this.chat.activeRuns.promptSent(runId);
+          if (participant.kind !== "claude-code") {
+            // A steer was accepted, or its fallback prompt actually went in.
+            // Claude reports a separate reply start after its own queue.
+            onReplyStarted();
+            options.writeGate?.markWritten();
+          }
+        },
         onOutput: progressSink.emit,
         onSessionId: persistSessionId,
         onCodexServerRequest: (request) => this.chat.codexApprovals.requestCodexApprovalFromCli(

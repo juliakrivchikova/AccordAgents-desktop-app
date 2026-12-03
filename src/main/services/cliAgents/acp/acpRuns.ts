@@ -88,8 +88,6 @@ export class AcpRuns {
       const taken = await live.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items, options.onPromptSent)
         .catch(() => undefined);
       const steered = taken === "after-turn" ? undefined : taken;
-      // In the CLI's running turn now: its prompt went there.
-      if (steered) options.onPromptSent?.();
       // Stopped meanwhile: nothing is cut for it.
       if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");
       if (steered) return steered.reply;

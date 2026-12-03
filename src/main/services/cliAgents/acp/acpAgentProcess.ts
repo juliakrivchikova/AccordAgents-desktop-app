@@ -887,6 +887,8 @@ export abstract class AcpAgentProcess {
     // Taken: the running prompt came back for it.
     next.activate = () => {
       activate();
+      // The cancellation response also hands off to settle the waiting reply.
+      if (!running.cancelled && !next.cancelled) onTaken?.();
       decide("taken");
     };
     running.handover = next;
@@ -923,7 +925,6 @@ export abstract class AcpAgentProcess {
     if (outcome !== "taken") return outcome;
     void this.launch.debugLogs?.write(`${this.names.log}.steered`, { sessionId });
     reportSessionId(onSessionId, sessionId);
-    onTaken?.();
     return { reply: done.then((turn) => ({
       participant: this.launch.participant,
       ok: true,

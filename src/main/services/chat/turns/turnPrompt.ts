@@ -217,11 +217,18 @@ export class TurnPrompt {
     options: ChatMemberAccess
   ): string {
     const canRequestPermissions = this.chat.permissionRequests.canRequestPermissionChanges(session);
+    const collaboration = [
+      ...handleWritingLines(conversation),
+      "All work and communication with another provider goes through AccordAgents chat members. This also applies when a review skill gives shell commands to launch reviewers: pass its brief and review criteria to the member. Never start the other provider through a terminal, script, API or native subagent. Report an unavailable provider in the chat.",
+      isMainSessionParticipant(conversation.metadata, participant.id)
+        ? "For each requested reviewer or provider assignment, call `app_chat_delegate_task` with that provider so User can follow its task in the right sidebar."
+        : "Use `app_chat_request_participants` for another member. In a chat with a main session, ask the main session to delegate each new provider assignment."
+    ];
     if (isAdministratorSession(session)) {
       return [
         chatAssistantPermissionPolicy(participant.kind, options.agentMode, options.permissions, canRequestPermissions, antigravityPrintMode(participant)),
         ...compactionAccessLines(options.permissions),
-        ...handleWritingLines(conversation)
+        ...collaboration
       ].join("\n");
     }
     return [
@@ -231,7 +238,7 @@ export class TurnPrompt {
       ...compactionAccessLines(options.permissions, isMainSessionParticipant(conversation.metadata, participant.id), participant.kind),
       ...scheduledTaskAccessLines(participant.kind, options.agentMode, options.permissions),
       ...environmentAccessLines(options.saveEnvironmentWithoutAsking === true),
-      ...handleWritingLines(conversation)
+      ...collaboration
     ].filter(Boolean).join("\n");
   }
 

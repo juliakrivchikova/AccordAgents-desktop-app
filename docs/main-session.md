@@ -17,6 +17,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
   has no fork, and a fork cannot cross providers or devices: the tool refuses
   it and the main session starts a clean member with a full brief instead.
+- Work with another provider goes through AccordAgents. The main session
+  delegates one task to each requested reviewer so the User can follow each
+  review in the right panel. A review skill supplies the brief and criteria.
+  The provider runs as a chat member, including when the skill describes a
+  standalone CLI invocation. An unavailable reviewer is reported in the chat.
 - **It gives tasks only to the chat's agents** (the User, 2026-11-26;
   `src/shared/subagentProviders.ts`). The side panel's Agents list the CLIs it
   may use, each with a model and an effort: every CLI that is ready (installed,

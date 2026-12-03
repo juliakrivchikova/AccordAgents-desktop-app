@@ -41,6 +41,7 @@ function busyWorker(kind: WorkerKind) {
           steer(state.refuseSteer ? "not-steered" : "steered");
           if (!state.refuseSteer) state.steer?.();
         }
+        await state.holdReply;
         return /also add tests/.test(prompt) ? "Added the tests." : /Check the logs/.test(prompt) ? "Checked the logs." : "Other.";
       } finally {
         state.running -= 1;
@@ -80,7 +81,16 @@ for (const [kind, name] of Object.entries(JOINS) as Array<[keyof typeof JOINS, s
     const worker = await secondMessageWaits(kind);
     const { chat, state } = worker;
     const waiting = worker.waitingRuns()[0];
-    await chat.service.sendNow(worker.runningRun(), waiting);
+    let finish!: () => void;
+    state.holdReply = new Promise<void>((resolve) => { finish = resolve; });
+    try {
+      await chat.service.sendNow(worker.runningRun(), waiting);
+      // The accepted reply is the running one before its CLI finishes.
+      await waitFor(() => worker.runningRun() === waiting, 3_000);
+      assert.deepEqual(worker.waitingRuns(), []);
+    } finally {
+      finish();
+    }
     await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
     assert.equal(state.longAborted, undefined, "the running turn is never cut");
     assert.equal(state.most, 2, "the message ran while the long turn did, joining it");
