@@ -101,6 +101,12 @@ test("an agreement the server could not give is named, never dropped; a server t
   assert.ok(Date.now() - started < 3_000, "waits a moment, not the whole turn");
   assert.match(agreements(text), /### Who does the work here \(aaaa0001 · by @main\)\nCould not be read just now: open it with app_memory_read before you go on\.\n### How reports go \(aaaa0002-0000-4000-8000-000000000002 · by @main\)\nCould not be read just now/);
 
+  // The search not answering in time: the list's agreements are named, none is read.
+  const silent = server({ [own.id]: "Never read." }, { search: () => new Promise(() => undefined) });
+  const unread = agreements((await memoryIndex(silent.access, actor, 200)).text);
+  assert.match(unread, /### Who does the work here \(aaaa0001 · by @main\)\nCould not be read just now/);
+  assert.equal(silent.asked.filter((request) => request.action === "read").length, 0);
+
   // The search failing: the list's own runbooks of this chat are still given.
   const fallback = server({ [own.id]: "From the list." }, { search: async () => ({ ok: false, error: { code: "server_unavailable", message: "Down." } }) });
   const listed = agreements((await memoryIndex(fallback.access, actor)).text);

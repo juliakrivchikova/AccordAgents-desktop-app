@@ -64,7 +64,7 @@ test("the main session does User's work itself, starts members the way Claude De
     assert.match(role.instructions, /User asked in words for a separate, parallel or background member[^\n]*start it at once, one member per independent task\./);
     // No card of its own: the question card she already has (the User, 2026-12-03).
     assert.match(role.instructions, /ask her on a question card \(your CLI's own question tool, or `app_chat_ask_user`\): a new member, or do it here[^\n]*When unsure, it is a continuation\./);
-    assert.match(role.instructions, /propose it on a question card, one choice per independent piece, three per turn at most, none twice[^\n]*start it only on her yes\. Never start a member she did not ask for\./);
+    assert.match(role.instructions, /propose it on a question card, one choice per independent piece, three per turn at most, none twice[^\n]*start it only on her yes\. Never start a member she did not ask for, but for the fork that takes your task over when she writes about something else mid-task \(below\)\./);
     assert.match(role.instructions, /The fix for what this session just found[^\n]*stays here while this session has nothing else in flight/);
     assert.match(role.instructions, /A new message from User about something else while you are mid-task: hand the task off to a fork/);
     assert.match(role.instructions, /`start` is your call, never User's/);

@@ -327,7 +327,8 @@ async function chatAgreements(
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id));
     if (!all.length) return { lines: [], given: [] };
     const runbooks = all.slice(0, MEMORY_AGREEMENTS_MAX_READS);
-    const read = await Promise.all(runbooks.map((note) => Promise.race([
+    // Past the wait (the search did not answer in time) none is read: each is named.
+    const read = abort.signal.aborted ? runbooks.map(() => undefined) : await Promise.all(runbooks.map((note) => Promise.race([
       access.memory<MemoryNote>({ action: "read", ...member, noteId: note.id }, abort.signal).catch(() => undefined),
       late
     ])));
