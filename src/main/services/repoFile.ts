@@ -1,5 +1,8 @@
 import { lstat, realpath, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+
+import { expandHomeFolder } from "../../shared/localFilePath";
 
 // Shared file reference resolution helpers. Repository file references stay repo-contained
 // because they can become agent prompt context. Local file references are opener-only, but still
@@ -101,10 +104,11 @@ export async function resolveLocalFile(basePath: string | undefined, rawPath: un
   if (typeof rawPath !== "string") {
     return { ok: false, reason: "invalid-path" };
   }
-  const trimmed = rawPath.trim();
-  if (!trimmed || trimmed.includes("\0")) {
+  if (!rawPath.trim() || rawPath.includes("\0")) {
     return { ok: false, reason: "invalid-path" };
   }
+  // `~/x` and `$HOME/x` name a file under the home folder, not under the chat's folder.
+  const trimmed = expandHomeFolder(rawPath.trim(), os.homedir());
 
   let absolutePath: string;
   let baseRealPath: string | undefined;

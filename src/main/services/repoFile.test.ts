@@ -160,6 +160,29 @@ test("resolveLocalFile resolves parent-relative paths outside the selected works
   }
 });
 
+test("resolveLocalFile reads ~, $HOME and ${HOME} as the home folder, with or without a workspace", async () => {
+  const { repo, outside, cleanup } = await makeRepo();
+  const savedHome = process.env.HOME;
+  // os.homedir() follows $HOME on POSIX; the fake home holds outside/secret.txt.
+  process.env.HOME = path.dirname(outside);
+  try {
+    for (const link of ["~/outside/secret.txt", "$HOME/outside/secret.txt", "${HOME}/outside/secret.txt"]) {
+      for (const base of [repo, undefined]) {
+        const result = await resolveLocalFile(base, link);
+        assert.equal(result.ok, true, `${link} from ${base ?? "no workspace"}`);
+        assert.equal(result.ok && result.absolutePath, path.join(outside, "secret.txt"));
+        assert.equal(result.ok && result.insideWorkspace, false, "a file under the home folder still asks before it opens");
+      }
+    }
+    const tildeFile = await resolveLocalFile(repo, "~user/outside/secret.txt");
+    assert.equal(tildeFile.ok === false && tildeFile.reason, "not-found", "another user's ~ is not guessed");
+  } finally {
+    if (savedHome === undefined) delete process.env.HOME;
+    else process.env.HOME = savedHome;
+    await cleanup();
+  }
+});
+
 test("resolveLocalFile requires a selected workspace for relative paths", async () => {
   const result = await resolveLocalFile(undefined, "src/main.ts");
   assert.equal(result.ok, false);

@@ -241,8 +241,18 @@ export function parseFileLinkTarget(rawTarget: string): FileLinkTarget | undefin
     const parsedUri = parseFileUriTarget(target);
     return parsedUri && isPathLikeFileTarget(parsedUri.path) ? parsedUri : undefined;
   }
-  const parsed = parseTargetWithLineSuffix(target);
+  const decoded = decodeLinkDestination(target);
+  const parsed = decoded === undefined ? undefined : parseTargetWithLineSuffix(decoded);
   return parsed && isPathLikeFileTarget(parsed.path) ? parsed : undefined;
+}
+
+/** A link's destination is a URL, so `%20` stands for a space, as in a file:// link.
+ *  A `%` that starts no escape (`100%.md`) is kept as written. */
+function decodeLinkDestination(target: string): string | undefined {
+  if (!target.includes("%")) return target;
+  let decoded: string;
+  try { decoded = decodeURIComponent(target); } catch { return target; }
+  return /[\0\r\n\t]/.test(decoded) ? undefined : decoded;
 }
 
 function parseFileUriTarget(target: string): FileLinkTarget | undefined {

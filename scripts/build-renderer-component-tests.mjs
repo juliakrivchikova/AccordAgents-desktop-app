@@ -26,6 +26,7 @@ await build({
     "renderer/components/chat/chat-claude-plan-approval-card.test.tsx",
     "renderer/components/chat/chat-user-question-card.test.tsx",
     "renderer/components/chat/chat-turn-finished-note.test.tsx",
+    "renderer/components/chat/use-chat-local-file-open.test.tsx",
     "renderer/components/chat/chat-composer-mention-token.test.ts",
     "renderer/components/chat/chat-composer-plugin-token.test.ts",
     "renderer/components/chat/slash-menu-model.test.ts",
