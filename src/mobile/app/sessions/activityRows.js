@@ -3,7 +3,7 @@
 // kind and what it is about in muted text. Drawn by a running reply's live
 // line when opened (chat/liveSteps.js) and by a finished reply's folds
 // (sessionsStatus.js, sessionsCards.js).
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 
 // Outline icons by step (lucide's brain, globe, terminal, file-text, pencil,
 // wrench and activity), the desktop's own.

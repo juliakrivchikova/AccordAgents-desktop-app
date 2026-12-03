@@ -1,3 +1,40 @@
+/* ---- Settings ---- */
+.set-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.set-button {
+  position: relative;
+  min-height: 36px;
+  padding: 0 15px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg1);
+  font: 600 13.5px var(--sans);
+  cursor: pointer;
+}
+
+/* The pill is drawn 36px tall; what a finger can hit is 44px. */
+.set-button::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  bottom: -4px;
+}
+
+.set-button[disabled] {
+  opacity: 0.5;
+}
+
 .set-group-title {
   padding: 0 4px 7px;
   font: 600 12.5px var(--mono);
@@ -61,18 +98,12 @@
 
 /* ---- Pressed and focused, for every new control ---- */
 .pb-tab:active,
-.pb-action:active,
-.act-tab:active,
-.act-stop:active .act-stop-ring,
-.act-open-chat:active {
+.pb-action:active {
   background: var(--press);
 }
 
-.act-pill:active,
 .set-button:active,
-.act-swipe-action:active,
 .thread-reply-button:active,
-.act-detail .control-card-option:active,
 .finished-note-open:active,
 .finished-note-close:active {
   background: var(--press);
@@ -89,21 +120,10 @@
   background: transparent;
 }
 
-.act-pill-primary:active {
-  background: var(--fg);
-}
-
 .pb-tab:focus-visible,
 .pb-action:focus-visible,
-.act-tab:focus-visible,
-.act-main:focus-visible,
-.act-pill:focus-visible,
 .set-button:focus-visible,
-.act-stop:focus-visible,
-.act-open-chat:focus-visible,
-.act-swipe-action:focus-visible,
 .thread-reply-button:focus-visible,
-.act-detail .control-card-option:focus-visible,
 .finished-note-open:focus-visible,
 .finished-note-close:focus-visible {
   outline: 2px solid var(--fg1);

@@ -1,4 +1,4 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { answerControlCard, controlCardAnswering, isCardLocked } from "./cardAnswers.js";
 import { blurWithin } from "./choiceCard.js";
 import { applyDockAfterTap, applyDockKeepingReader } from "../shell/home.js";
@@ -16,8 +16,8 @@ import { applyDockAfterTap, applyDockKeepingReader } from "../shell/home.js";
 const OTHER_ID = "__other__";
 const ANSWER_MAX_CHARS = 20000;
 
-// What was picked and typed and not sent yet, by card: the same card is
-// drawn in the chat and on Activity, and drawn again when it changes.
+// What was picked and typed and not sent yet, by card: the card is drawn
+// again when it changes.
 const questionDrafts = new Map();
 
 function questionDraft(card) {

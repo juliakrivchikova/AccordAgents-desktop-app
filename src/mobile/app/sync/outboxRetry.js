@@ -112,8 +112,8 @@ export function flushOutbox() {
 export let outboxUnreachable = false;
 
 async function flushOutboxInternal() {
-  // Every chat's queue, not only the open chat's: an answer given from
-  // Activity for a chat that was then never opened again sat here for days.
+  // Every chat's queue, not only the open chat's: an answer given in a chat
+  // that was then left and never opened again sat here for days.
   const entries = await listOutboxEntries();
   const owed = entries.filter(serverOwesEntry);
   if (!isHubPairing(loadPairing())) {

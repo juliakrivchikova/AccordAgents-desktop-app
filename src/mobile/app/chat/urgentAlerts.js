@@ -1,4 +1,4 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { sessionsViewLabelFor, sessionsViewTextFor } from "../cards/cardText.js";
 import { FINISHED_NOTE_CLOSE_PATHS } from "./finishedNoteCard.js";
 import { formatClockTime } from "./messageRows.js";

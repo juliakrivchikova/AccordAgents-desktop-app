@@ -1,4 +1,4 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { appendCardWho, cardAppText, cardRequesterLabel } from "./cardText.js";
 import { controlCardsFor } from "./controlCardStore.js";
 import { artifactNoteCardForEntry } from "../chat/artifactNotes.js";

@@ -3,8 +3,8 @@
  * through the real PWA in a browser against a real hub: the card the
  * member's device raises is the desktop's question card (every question,
  * its options, one answer or several, her own words, a note); Submit sends
- * her answers by question id, Cancel sends a Cancel; Activity opens the
- * card instead of answering in the row.
+ * her answers by question id, Cancel sends a Cancel; a tapped notification
+ * opens the chat on the whole card.
  *
  * A browser check, not the installed phone: it runs the files the phone runs,
  * under the same origin headers.
@@ -113,18 +113,13 @@ test("a CLI's own questions on the phone are one card, answered together or canc
     await hub.settle();
     assert.deepEqual((await hub.card("question-cancel")).answer, { approve: false });
 
-    // Activity: the row opens the card, answered in full there.
-    await hub.raiseApproval(CONVERSATION, questionApproval("question-activity", 2), { participantId: DREW.id });
+    // A tapped notification opens the chat on the card, answered in full there.
+    await hub.raiseApproval(CONVERSATION, questionApproval("question-tapped", 2), { participantId: DREW.id });
     await evaluate(`document.getElementById("back-to-chats").click()`);
-    await app.waitFor(`Boolean(document.querySelector('[data-home-tab="activity"]'))`, "the Activity tab", 20_000);
-    await evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-    await app.waitFor(`Boolean(document.querySelector('[data-activity-tab="pending"]'))`, "the Pending tab", 20_000);
-    await evaluate(`document.querySelector('[data-activity-tab="pending"]').click()`);
-    await app.waitFor(`Boolean(document.querySelector('.act-row[data-card-id="question-activity"]'))`, "the question's Activity row", 20_000);
-    assert.equal(await evaluate(`document.querySelectorAll('.act-row[data-card-id="question-activity"] .act-pill').length`), 0, "no answer pills in the row");
-    await evaluate(`document.querySelector('.act-row[data-card-id="question-activity"]').click()`);
-    await app.waitFor(`/Which fruits do you like\\?/.test(document.querySelector('[data-card-id="question-activity"].control-card')?.innerText || "")`,
-      "the row opens the whole card", 20_000);
+    await app.waitFor(`!document.getElementById("timeline-screen").classList.contains("is-active")`, "back home", 20_000);
+    await evaluate(`globalThis.AccordAgentsMobile.openChatFromNotification({ conversationId: ${JSON.stringify(CONVERSATION)} })`);
+    await app.waitFor(`/Which fruits do you like\\?/.test(document.querySelector('#timeline-screen.is-active [data-card-id="question-tapped"].control-card')?.innerText || "")`,
+      "the tap opens the whole card in its chat", 20_000);
   } finally {
     app?.close();
     chrome.kill("SIGKILL");

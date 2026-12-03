@@ -2,7 +2,7 @@
  * The sessions view names nobody by handle on the phone either (the User,
  * 2026-11-21: "and so that I never see this crap '@main' anywhere in the UI").
  * What the app wrote — a failed or stopped reply, a task's failure, a
- * permission card, a document's note, Activity's rows — names a member by its
+ * permission card, a document's note — names a member by its
  * task and the main session by nothing; a classic chat keeps every handle.
  *
  * Driven through the real PWA in a browser against a real hub: supporting
@@ -58,7 +58,7 @@ const permission = (conversationId, requester, id) => ({
   summary: `Grant @${requester.handle} shell access`, createdAt: at(5), updatedAt: at(5)
 });
 
-test("a sessions-view chat names nobody by handle on the phone (failed replies, task rows, cards, notes, Activity); a classic chat keeps its handles", { timeout: 240_000 }, async (t) => {
+test("a sessions-view chat names nobody by handle on the phone (failed replies, task rows, cards, notes); a classic chat keeps its handles", { timeout: 240_000 }, async (t) => {
   const hub = await startMobileHub();
   const site = await serveMobileShell({ port: 8402, hubOrigins: [hub.base] });
   const profile = await tempProfile("aa-mobile-nohandles-");
@@ -128,36 +128,17 @@ test("a sessions-view chat names nobody by handle on the phone (failed replies, 
   await app.waitFor(`document.querySelector('[data-card-id="card-drew"] .control-card-who')?.textContent === "Restyle the button"`, "the member's card, by its task");
   const drewCard = await app.evaluate(`document.querySelector('[data-card-id="card-drew"]').innerText`);
   assert.doesNotMatch(drewCard, HANDLES, drewCard);
-  // Activity: the main session by nothing, a member by its task.
-  await app.evaluate(`document.getElementById("timeline-back")?.click()`);
-  await app.waitFor(`(() => { const dock = document.getElementById("home-dock"); return Boolean(dock && !dock.hidden); })()`, "the bottom bar");
-  await app.evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-  await app.evaluate(`document.querySelector('[data-activity-tab="pending"]')?.click()`);
-  await app.waitFor(`document.querySelectorAll("#activity-list .act-row[data-card-id]").length >= 4`, "the Pending list");
-  const rows = await app.evaluate(`[...document.querySelectorAll("#activity-list .act-row")].map((row) => ({ card: row.dataset.cardId || "", text: row.innerText.replace(/\\s+/g, " ").trim() }))`);
-  t.diagnostic(`pending rows: ${JSON.stringify(rows)}`);
-  const sessionsRows = rows.filter((row) => row.card === "card-main" || row.card === "card-drew");
-  assert.ok(sessionsRows.length >= 2, "both cards of the sessions-view chat are listed");
-  for (const row of sessionsRows) assert.doesNotMatch(row.text, HANDLES, row.text);
-  // No avatars in the sessions view: its rows show their member's provider logo.
-  const marks = await app.evaluate(`[...document.querySelectorAll("#activity-list .act-row[data-card-id]")].map((row) => ({ card: row.dataset.cardId,
-    glyph: row.querySelector(".act-avatar-glyph .provider-logo")?.dataset.providerKind ?? "", avatar: Boolean(row.querySelector(".mobile-chat-avatar")) }))`);
-  const kinds = { "card-main": MAIN.kind, "card-cmd": MAIN.kind, "card-drew": DREW.kind };
-  for (const mark of marks.filter((item) => item.card !== "card-classic")) assert.deepEqual({ glyph: mark.glyph, avatar: mark.avatar }, { glyph: kinds[mark.card], avatar: false }, mark.card);
-  assert.equal(marks.find((item) => item.card === "card-classic")?.avatar, true, "a classic chat's row keeps its avatar");
-  const classicRow = rows.find((row) => row.card === "card-classic");
-  assert.ok(classicRow, "the classic chat's card is listed");
-  assert.match(classicRow.text, /@main/, "a classic chat keeps the handle in Activity");
-
   // --- the classic view keeps its handles ---------------------------------
   await app.evaluate(`document.querySelector('[data-home-tab="chats"]').click()`);
   await openChat(app, "conv-classic");
   await app.waitFor(`document.querySelector('#message-list .message-row[data-row-key="c-r2"], #message-list .message-row[data-thread-root="c-r2"]') !== null`, "the classic chat's failed reply");
   const classic = await app.evaluate(`document.getElementById("message-list").innerText`);
   assert.match(classic, /@main stopped before it returned a response\./);
+  await app.waitFor(`document.querySelector('[data-card-id="card-classic"]') !== null`, "the classic chat's card");
+  assert.match(await app.evaluate(`document.querySelector('[data-card-id="card-classic"]').innerText`), /@main/, "a classic chat's card keeps the handle");
 });
 
-test("a sessions-view chat the phone has not opened names its members by their kept task title, else Agent, never by handle", { timeout: 240_000 }, async (t) => {
+test("a sessions-view chat's cards name its members by their kept task title, else Agent, never by handle", { timeout: 240_000 }, async (t) => {
   const hub = await startMobileHub();
   const site = await serveMobileShell({ port: 8403, hubOrigins: [hub.base] });
   const profile = await tempProfile("aa-mobile-closed-names-");
@@ -185,22 +166,18 @@ test("a sessions-view chat the phone has not opened names its members by their k
   await hub.raiseApproval("conv-closed", permission("conv-closed", named, "card-named"), { participantId: named.id });
   app = await attachApp({ port: 9553 });
   await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
-  // Activity, with the chat never opened on this phone.
-  await app.waitFor(`(() => { const dock = document.getElementById("home-dock"); return Boolean(dock && !dock.hidden); })()`, "the bottom bar");
-  await app.evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-  await app.evaluate(`document.querySelector('[data-activity-tab="pending"]')?.click()`);
-  await app.waitFor(`document.querySelectorAll("#activity-list .act-row[data-card-id]").length >= 3`, "the Pending list");
-  const rows = await app.evaluate(`Object.fromEntries([...document.querySelectorAll("#activity-list .act-row[data-card-id]")].map((row) => [row.dataset.cardId, row.innerText.replace(/\\s+/g, " ").trim()]))`);
-  t.diagnostic(`pending rows: ${JSON.stringify(rows)}`);
+  // The chat opened for the first time on this phone: its cards wait at its end.
+  await openChat(app, "conv-closed");
+  await app.waitFor(`document.querySelectorAll("#control-cards [data-card-id]").length >= 3`, "the chat's cards");
+  const rows = await app.evaluate(`Object.fromEntries([...document.querySelectorAll("#control-cards [data-card-id]")].map((card) => [card.dataset.cardId, card.innerText.replace(/\\s+/g, " ").trim()]))`);
+  t.diagnostic(`cards: ${JSON.stringify(rows)}`);
   assert.match(rows["card-titled"], /Fix the footer/, rows["card-titled"]);
   assert.match(rows["card-untitled"], /\bAgent\b/, rows["card-untitled"]);
   assert.match(rows["card-named"], /First, ask main \(with the tool\)/, rows["card-named"]);
   assert.doesNotMatch(rows["card-named"], /@/, rows["card-named"]);
   for (const text of Object.values(rows)) assert.doesNotMatch(text, /(^|[^A-Za-z0-9_@./-])@?(drew|ana)\b/i, text);
-  // Opened: a member's chip in the main session's reply is its title, and a
-  // handle the title names is a word, no "@".
-  await app.evaluate(`document.querySelector('[data-home-tab="chats"]').click()`);
-  await openChat(app, "conv-closed");
+  // A member's chip in the main session's reply is its title, and a handle
+  // the title names is a word, no "@".
   await app.waitFor(`document.querySelectorAll('#message-list .sessions-member-chip').length >= 2`, "the members' chips");
   const chips = await app.evaluate(`[...document.querySelectorAll('#message-list .sessions-member-chip')].map((chip) => [chip.dataset.openMember, chip.textContent.trim()])`);
   assert.deepEqual(chips, [["p-lee", "First, ask main (with the tool)"], ["p-drew", "Fix the footer"]]);

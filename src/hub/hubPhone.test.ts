@@ -140,8 +140,9 @@ test("a machine's card on the server is the phone's card: it rings once, an answ
   assert.deepEqual(chats.chats.find((chat) => chat.id === "chat-1")?.pendingCards?.map((card) => card.id), ["approval-1"]);
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(h.rings.length, 1, "rung once for the card");
-  const notices = await client.getJson<{ notices: Array<{ kind: string; conversationId: string; body: string; seq: number }>; head: number }>("/v1/phone/notices");
-  assert.deepEqual(notices.notices.map((notice) => [notice.kind, notice.conversationId, notice.body]), [["approval", "chat-1", "@box is waiting for your answer."]]);
+  const notices = await client.getJson<{ notices: Array<{ kind: string; conversationId: string; body: string; seq: number; messageId?: string }>; head: number }>("/v1/phone/notices");
+  assert.deepEqual(notices.notices.map((notice) => [notice.kind, notice.conversationId, notice.body, notice.messageId]), [["approval", "chat-1", "@box is waiting for your answer.", undefined]],
+    "a permission names no message: it waits at the chat's end");
   await client.postJson("/v1/phone/seen", { through: notices.head });
   assert.deepEqual((await client.getJson<{ notices: unknown[] }>("/v1/phone/notices")).notices, [], "seen is not shown again");
   // Answered on the phone: the server holds the answer, the card waits for the machine.
@@ -179,6 +180,10 @@ test("a member's choice raised on the server stands under its message, and its a
   await write(h.owner, { opId: opId(), kind: "message.create", conversationId: "chat-1", message: asking });
   await write(h.owner, { opId: opId(), kind: "card.raise", conversationId: "chat-1", cardId: choice.id, cardKind: "choice", participantId: localMember.id, messageId: asking.id,
     card: { choice, sourceMessageId: asking.id } });
+  await h.settle();
+  const notices = await client.getJson<{ notices: Array<{ kind: string; messageId?: string; threadRootId?: string }> }>("/v1/phone/notices");
+  assert.deepEqual(notices.notices.filter((notice) => notice.kind === "approval").map((notice) => [notice.messageId, notice.threadRootId]), [["ask-1", undefined]],
+    "a tap on the choice's notification lands on the message it waits under");
   let timeline = await client.getJson<{ cards: Array<{ id: string; kind: string; status: string; sourceMessageId?: string; requesterLabel?: string; recommendedOptionId?: string; outcome?: string }> }>("/v1/phone/timeline", { conversationId: "chat-1" });
   assert.deepEqual(timeline.cards.map((card) => [card.id, card.kind, card.status, card.sourceMessageId, card.requesterLabel, card.recommendedOptionId]),
     [["choice-1", "choice", "pending", "ask-1", "@mac", "a"]]);
@@ -258,8 +263,25 @@ test("a machine's live progress shows as the pending row with the turn it is, th
   assert.equal(h.rings.length, 0, "an open app shows the reply itself");
   const after = await client.getJson<{ events: unknown[] }>("/v1/phone/progress", { conversationId: "chat-1" });
   assert.deepEqual(after.events, [], "a settled reply has no live row");
-  const notices = await client.getJson<{ notices: Array<{ kind: string; body: string }> }>("/v1/phone/notices");
-  assert.deepEqual(notices.notices.map((notice) => [notice.kind, notice.body]), [["reply", "@box replied."]], "a notice names who, not what");
+  const notices = await client.getJson<{ notices: Array<{ kind: string; body: string; messageId?: string; threadRootId?: string }> }>("/v1/phone/notices");
+  assert.deepEqual(notices.notices.map((notice) => [notice.kind, notice.body, notice.messageId, notice.threadRootId]), [["reply", "@box replied.", "bubble-1", undefined]],
+    "a notice names who, not what, and the reply a tap lands on");
+});
+
+test("a reply in a thread rings with its thread, so a tap opens the thread on it", async (t) => {
+  const h = await hub(t);
+  const machine = createDeviceIdentity(new Date().toISOString());
+  const { opId, write } = await seedChat(h, machine);
+  const { client } = await pairPhone(h);
+  await client.registerPushSubscription({ endpoint: "https://fcm.googleapis.com/fcm/send/phone-3", keys: { p256dh: "x", auth: "y" } });
+  const root: ChatMessage = { id: "root-1", role: "user", content: "@box look at this", createdAt: new Date().toISOString(), status: "done" };
+  const reply: ChatMessage = { id: "thread-reply-1", role: "participant", participantId: machineMember.id, participantLabel: "@box", content: "Looked.",
+    createdAt: new Date().toISOString(), status: "done", metadata: { chatThreadRootId: root.id } as ChatMessage["metadata"] };
+  await write(h.owner, { opId: opId(), kind: "message.create", conversationId: "chat-1", message: root });
+  await write(machine, { opId: opId(), kind: "message.create", conversationId: "chat-1", message: reply });
+  await h.settle();
+  const notices = await client.getJson<{ notices: Array<{ kind: string; messageId?: string; threadRootId?: string }> }>("/v1/phone/notices");
+  assert.deepEqual(notices.notices.map((notice) => [notice.kind, notice.messageId, notice.threadRootId]), [["reply", "thread-reply-1", "root-1"]]);
 });
 
 test("a picture the phone puts on the server is read back by its message, and a custom avatar from the catalog", async (t) => {

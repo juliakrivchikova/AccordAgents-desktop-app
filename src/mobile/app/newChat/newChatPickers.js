@@ -1,4 +1,4 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { mobileSharedRules } from "../members/avatars.js";
 import { memberKindLabel, memberLocationLabel } from "../members/membersSheet.js";
 import {

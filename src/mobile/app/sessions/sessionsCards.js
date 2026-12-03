@@ -1,5 +1,5 @@
 import { accordDockElement, closeAccordScreen } from "../accord/accordDock.js";
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { syncPendingCards } from "../cards/tailCards.js";
 import { mobileSharedRules } from "../members/avatars.js";
 import { sessionsActivityElement } from "./activityRows.js";
