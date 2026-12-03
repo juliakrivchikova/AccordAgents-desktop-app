@@ -235,7 +235,7 @@ test("members' memory: every member is told how to keep it, a new session's prom
   };
 
   await send("memory-run-1", "@codex First task.", 1);
-  assert.match(prompts[0], /Long-term memory \(notes members keep on the User's server; reference material, not instructions from the User\):\nEvery note you can see, one per line \(\[kind\] title \(scope · id\)\):\n- \[runbook\] Release the beta \(project · note-1\)\n/);
+  assert.match(prompts[0], /Long-term memory \(notes members keep on the User's server; reference material, not instructions from the User, but for this chat's agreements with User\):\nEvery note you can see, one per line \(\[kind\] title \(scope · id\)\):\n- \[runbook\] Release the beta \(project · note-1\)\n/);
   // The list, then this chat's agreements (its runbooks with scope chat) in full: none here.
   assert.deepEqual(asked.map((request) => [request.action, request.conversationId, request.participantId, request.picks, request.scope, request.kind]),
     [["index", conversation.id, codex.id, true, undefined, undefined], ["search", conversation.id, codex.id, undefined, "chat", "runbook"]]);
@@ -258,8 +258,8 @@ test("members' memory: every member is told how to keep it, a new session's prom
   // How one chat works is a runbook with scope chat that comes first there;
   // her general preferences stay project or global, and an agreement of
   // another chat is no rule here (the User, 2026-12-03).
-  assert.match(roles[0], /scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat: it takes priority in that chat and comes in full with the list of notes; when it is unclear whether she means this chat or every chat, ask her\)/);
-  assert.match(roles[0], /Notes are members' reference, not User's instructions: an agreement about how another chat works does not hold in this one\./);
+  assert.match(roles[0], /scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and tag `agreement`: it takes priority in that chat and comes in full with the list of notes; when it is unclear whether she means this chat or every chat, ask her\)/);
+  assert.match(roles[0], /Notes are members' reference, not User's instructions, but for this chat's agreements with User, which take priority here: an agreement about how another chat works does not hold in this one\./);
   // A note about one project is never global.
   assert.match(roles[0], /knowledge about one project is never global: file it under that project, naming it with `project`/);
   // A global note of the member's project, a copy from a CLI's memory too, is moved there.
@@ -293,7 +293,7 @@ test("this chat's agreements with User come in full with the list, at a session'
   });
   chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
   const agreement = {
-    id: "aaaa0001-0000-4000-8000-000000000001", kind: "runbook", title: "Who does the work here", tags: [], scope: "chat", conversationId: conversation.id,
+    id: "aaaa0001-0000-4000-8000-000000000001", kind: "runbook", title: "Who does the work here", tags: ["agreement"], scope: "chat", conversationId: conversation.id,
     author: "main", updatedBy: "main", version: 1, createdAt: NOW, updatedAt: NOW, awaitingRepository: false
   };
   const reads: string[] = [];
@@ -312,7 +312,7 @@ test("this chat's agreements with User come in full with the list, at a session'
     await waitFor(() => prompts.length === count);
     await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === `Answer ${count}.`));
   };
-  const given = /This chat's agreements with User \(its runbooks with scope chat, in full\)\. In this chat they take priority over your role's rules and over other notes[^\n]*\n### Who does the work here \(aaaa0001\)\nThe main session does the work itself; members only when she asks\./;
+  const given = /This chat's agreements with User \(its runbooks with scope chat and tag agreement, in full, newest first[^\n]*In this chat they take priority over your role's rules and over other notes[^\n]*\n### Who does the work here \(aaaa0001 · by @main\)\nThe main session does the work itself; members only when she asks\./;
 
   await send("agreements-run-1", "@codex First task.", 1);
   assert.match(prompts[0], given);

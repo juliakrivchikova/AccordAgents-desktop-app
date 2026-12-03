@@ -54,9 +54,11 @@ export function startTurnMemoryNotes(
         memoryIndexResult = await memoryIndex(memoryAccessNow(sessions.memoryAccess), memoryActor, undefined, false, await ownCliMemory());
       }
       if (memoryPicksResult?.off) sessions.memoryPicksOffUntil = Date.now() + MEMORY_PICKS_OFF_MS;
-      if (memoryPicksResult?.notes.length) {
+      // This chat's agreements given in full are not picked again until they change.
+      const given = [...(memoryPicksResult?.notes ?? []), ...(memoryIndexResult?.given ?? [])];
+      if (given.length) {
         const shown = sessions.memoryPicksShown.get(memoryKey) ?? new Map<string, number>();
-        for (const note of memoryPicksResult.notes) shown.set(note.id, note.version);
+        for (const note of given) shown.set(note.id, note.version);
         sessions.memoryPicksShown.set(memoryKey, shown);
       }
       const memoryIndexBlock = [memoryIndexResult?.text, memoryPicksResult?.text].filter(Boolean).join("\n\n") || undefined;

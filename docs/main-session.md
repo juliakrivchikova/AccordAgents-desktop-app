@@ -33,7 +33,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   карточку не нужно"): it is the question card she already answers (the CLI's
   own question tool, or `app_chat_ask_user`). As in Desktop, the fix for what
   the main session just diagnosed stays with it; a new message about something
-  else mid-task hands the task off to a fork first; after an accepted plan with
+  else mid-task hands the task off to a fork first (it takes the work as it
+  stands; nothing is committed she did not ask for); after an accepted plan with
   independent steps one card asks which go to members; `fork` or `clean` is the
   main session's call; two writers never share files; follow-ups go to the
   member with the context; a member's report is not proof; a member's branch is
@@ -42,8 +43,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   договоренности с пользователем фиксируются в runbook со скоупом этого
   конкретного чата и имеют приоритет"). How a chat works (who does its work,
   when members come in, how the main session reports) is agreed in that chat
-  and saved at once as a runbook with scope `chat`; in that chat it takes
-  priority over the role's rules and over other notes. An agreement about
+  and saved at once as a runbook with scope `chat` and tag `agreement` (a
+  member's own runbook of the chat, without the tag, is no agreement); in that
+  chat it takes priority over the role's rules and over other notes. An agreement about
   another chat is not a rule in this one, while her general preferences
   (project and global notes) hold in every chat unless this chat's agreement
   says otherwise. Every member of the chat gets its runbooks in full with the
