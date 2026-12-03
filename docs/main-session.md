@@ -40,8 +40,10 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   asking; after an accepted plan with
   independent steps one card asks which go to members; `fork` or `clean` is the
   main session's call; two writers never share files; follow-ups go to the
-  member with the context; a member's report is not proof; a member's branch is
-  merged only on her word. Text: `DEFAULT_MAIN_SESSION_INSTRUCTIONS`.
+  member with the context; a member's report is not proof. Desktop's rule that
+  a session merges other sessions' branches only on the user's word is left
+  out of the role (the User, 2026-12-03). Text:
+  `DEFAULT_MAIN_SESSION_INSTRUCTIONS`.
 - **This chat's agreements come first in it** (the User, 2026-12-03: "любые
   договоренности с пользователем фиксируются в runbook со скоупом этого
   конкретного чата и имеют приоритет"). How a chat works (who does its work,

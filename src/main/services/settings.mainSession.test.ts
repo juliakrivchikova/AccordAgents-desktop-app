@@ -72,7 +72,8 @@ test("the main session does User's work itself, starts members the way Claude De
     assert.match(role.instructions, /`start` is your call, never User's/);
     assert.match(role.instructions, /two writers never touch the same files/);
     assert.match(role.instructions, /A member's reply is its report, not proof: check the result or diff before telling User it is done\./);
-    assert.match(role.instructions, /Merge or push a member's branch only when User herself tells you to, not another member/);
+    // Merging members' branches is not a rule of the role (the User, 2026-12-03).
+    assert.doesNotMatch(role.instructions, /Merge or push a member's branch/);
     assert.doesNotMatch(role.instructions, /should not occupy this session|give it to a member at once|do not do independent tasks one after another|worth delegating/);
     // How a chat works is agreed in that chat, kept as its runbook, and comes first there.
     assert.match(role.instructions, /Save every agreement with User about how this chat works[^\n]*as a runbook with scope `chat` \(`app_memory_write`\), and update it when she changes it\./);
