@@ -23,6 +23,11 @@ export interface ConversationSummary {
   /** Pinned by the User, shared through her server like the archive state. */
   pinned?: boolean;
   pinnedAt?: string;
+  /** Her last message, or a member's last finished reply or post
+   *  (shared/chatLastMessage.ts): what Recents ranks the chat by, never
+   *  updatedAt, which every save of the chat moves. Absent while it has none,
+   *  and when the list was read without it. */
+  lastMessageAt?: string;
   /** A member's choice card in the chat waits for the User's answer
    *  (`isWaitingChoice`): the chat list marks the chat with it. */
   waitingChoice?: boolean;
@@ -163,6 +168,8 @@ export interface ConversationMessageDelta {
   /** Whether any member's choice card in the whole chat waits for the User
    *  (`isWaitingChoice`; `ConversationSummary.waitingChoice`). */
   waitingChoice?: boolean;
+  /** The whole chat's last message (`ConversationSummary.lastMessageAt`). */
+  lastMessageAt?: string;
 }
 
 export interface ConversationUpdate extends Conversation {
