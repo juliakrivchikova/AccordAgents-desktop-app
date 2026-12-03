@@ -436,6 +436,7 @@ function App(): JSX.Element {
           open={accordDialogOpen}
           participants={accordEligibleParticipants}
           providers={accordAgents}
+          mainSession={accordMain}
           disabled={!canStartAccord}
           participantRoleLabel={(participant) => chatRoleLabel(state.settings.chatRoleConfigs, participant)}
           onOpenChange={setAccordDialogOpen}
@@ -527,6 +528,7 @@ function App(): JSX.Element {
                 onOpenProviderSettings={() => openSettingsSection("general")}
                 onRefreshAgents={() => conversationActions.refreshAgents({ force: true, trigger: "manual" })}
                 onStart={(repoFileMentions, imageAttachments, skillMentions) => chatActions.startChat({ repoFileMentions, imageAttachments, skillMentions })}
+                onStartAccord={(accord) => chatActions.startChat({ accord })}
               />
             </section>
           )}

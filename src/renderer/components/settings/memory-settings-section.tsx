@@ -1,20 +1,19 @@
 import { useEffect, useState } from "react";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 
-import type { MemoryNoteKind, MemoryNoteSummary, MemoryScope, MemorySettingsListRequest, MemorySettingsListResult } from "../../../shared/memory";
+import type { MemoryNoteSummary, MemoryScope, MemorySettingsListRequest, MemorySettingsListResult, MemoryWrittenKind } from "../../../shared/memory";
 import { errorText } from "../review/review-conversation-data";
 import { MemoryNoteCard } from "./memory-settings-item";
 import { MemoryNoteDialog } from "./memory-note-dialog";
 import { Delayed } from "@/components/ui/delayed";
 
-type KindFilter = "all" | MemoryNoteKind;
+type KindFilter = "all" | MemoryWrittenKind;
 type ScopeFilter = "all" | MemoryScope;
 
 const KIND_TABS: Array<{ key: KindFilter; label: string }> = [
   { key: "all", label: "All" },
   { key: "runbook", label: "Runbooks" },
-  { key: "article", label: "Articles" },
-  { key: "status", label: "Statuses" }
+  { key: "article", label: "Articles" }
 ];
 
 const SCOPE_TABS: Array<{ key: ScopeFilter; label: string }> = [

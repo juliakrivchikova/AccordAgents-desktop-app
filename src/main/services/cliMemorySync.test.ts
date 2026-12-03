@@ -8,7 +8,7 @@ import { lineHoldsSecret, withoutSecretLines } from "../../shared/secretPatterns
 import { noteBody, noteTitle, splitFrontMatter } from "./cliMemorySync/entryText";
 import { claudeProjectFolderName } from "./memberSessionFiles";
 import { ProjectFolders, projectsOfChats, projectsOfMachine } from "./cliMemorySync/projects";
-import { claudeIndex, claudeMemoryEntry, codexSummaryEntry, codexTaskGroups } from "./cliMemorySync/stores";
+import { claudeIndex, claudeLoadedIndex, claudeMemoryEntry, codexSummaryEntry, codexTaskGroups } from "./cliMemorySync/stores";
 
 test("Claude Code memory files read in both front matter formats, titled by the index", () => {
   const index = "- [Reply in Russian](reply-in-russian.md) — she writes Russian\n* [Cloud Runs feature](./cloud-runs.md) — branch\n- [Elsewhere](../x.md)\n";
@@ -26,9 +26,10 @@ test("Claude Code memory files read in both front matter formats, titled by the 
   const older = "---\nname: Answer questions with words, not code changes\ndescription: CRITICAL — answer first.\ntype: feedback\n---\nWhen the user asks a question, explain.\n";
   assert.equal(claudeMemoryEntry("feedback_answer.md", older, undefined)?.title, "Answer questions with words, not code changes");
 
-  // A project memory about where work stands is a status; a decision is an article.
+  // No task status is kept (the User, 2026-12-03): a project memory about
+  // where work stands is an article, as a decision is.
   const status = claudeMemoryEntry("cloud.md", "---\nname: cloud\ndescription: remote runs; branch feature/cloud-runs, merged to beta\ntype: project\n---\nBody.", undefined);
-  assert.equal(status?.kind, "status");
+  assert.equal(status?.kind, "article");
   assert.deepEqual(status?.tags, []);
   const decision = claudeMemoryEntry("parity.md", "---\nname: parity\ndescription: two hard requirements and the exceptions register\ntype: project\n---\nBody.", undefined);
   assert.equal(decision?.kind, "article");
@@ -59,12 +60,23 @@ test("Claude Code memory files read in both front matter formats, titled by the 
   assert.equal(claudeIndex("- [x.md](x.md) — *never* use ~~npm~~ pnpm, see ![logo](l.png), keep snake_case_names").get("x.md")?.hook, "never use npm pnpm, see logo, keep snake_case_names");
   assert.equal(claudeMemoryEntry("preferences.md", "---\nname: preferences\n---\nShort.", claudeIndex("- [Preferences](preferences.md) — how she likes replies").get("preferences.md"))?.title, "Preferences");
   assert.equal(claudeMemoryEntry("preferences.md", "---\nname: preferences\n---\nShort.", claudeIndex("- [preferences](preferences.md) — how she likes replies").get("preferences.md"))?.title, "how she likes replies");
-  // Whether it is a status is told as before titles came from the hook.
+  // A title from the index line changes nothing of its kind.
   const proj = claudeMemoryEntry("proj_x.md", "---\nname: proj_x\ndescription: Experiment results\ntype: project\n---\nNumbers.",
     claudeIndex("- [proj_x.md](proj_x.md) — Merged to beta, waiting on review").get("proj_x.md"));
   assert.deepEqual([proj?.title, proj?.kind], ["Merged to beta, waiting on review", "article"]);
   // Nothing in it: no entry.
   assert.equal(claudeMemoryEntry("empty.md", "---\nname: empty\ntype: user\n---\n\n", undefined), undefined);
+});
+
+test("the part of a Claude Code index the CLI loads by itself: its first 200 lines, at most 25,000 characters", () => {
+  const lines = Array.from({ length: 250 }, (_, index) => `- [Memory ${index}](m${index}.md) — hook ${index}`);
+  const loaded = [...claudeIndex(claudeLoadedIndex(`\n\n${lines.join("\n")}\n`)).keys()];
+  assert.deepEqual([loaded.length, loaded[0], loaded[199]], [200, "m0.md", "m199.md"]);
+  // Long lines: cut by characters before the 200th line.
+  const long = Array.from({ length: 150 }, (_, index) => `- [Memory ${index}](m${index}.md) — ${"x".repeat(240)}`);
+  const kept = [...claudeIndex(claudeLoadedIndex(long.join("\n"))).keys()];
+  assert.ok(kept.length < 150 && kept.length > 90, String(kept.length));
+  assert.equal(kept[kept.length - 1], `m${kept.length - 1}.md`);
 });
 
 test("front matter: quotes, Windows line ends, a top-level key over a nested one", () => {

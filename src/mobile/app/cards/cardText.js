@@ -42,7 +42,7 @@ export function sessionsViewNamesFor(conversationId) {
   if (!shared || typeof shared.sessionsViewNames !== "function" || !conversationId) return undefined;
   const open = sessionsStateState.lastSessionsState && sessionsStateState.lastSessionsState.conversationId === conversationId ? sessionsStateState.lastSessionsState : undefined;
   // Worked out once per chat list and drawing of the open chat, not per
-  // label: Activity and a chat's cards ask for every row.
+  // label: a chat's cards ask for every row.
   // A chat not open now names its members by the title each keeps, else
   // by the tasks it had when it was last open here (titles are read from
   // its messages, which only an open chat has); a member with neither is
@@ -99,8 +99,8 @@ export function cardAppText(card, text, summary) {
   return summary ? sessionsViewSummaryTextFor(card.conversationId, text) : sessionsViewTextFor(card.conversationId, text);
 }
 
-/** A member's own words in one plain line (an Activity preview, the chat
- *  list's subtitle), by the sessions view's mention rule. */
+/** A member's own words in one plain line (the chat list's subtitle), by
+ *  the sessions view's mention rule. */
 export function sessionsMentionTextFor(conversationId, text) {
   if (typeof text !== "string" || text.indexOf("@") < 0) return text;
   const shared = sessionsRules();

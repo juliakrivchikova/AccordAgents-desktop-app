@@ -1,6 +1,6 @@
 import { CheckIcon } from "@phosphor-icons/react";
 
-import { commentsLabel, taskDayLabel, taskFieldChipText, taskMembersLabel, taskStatus } from "../../../../shared/taskView";
+import { taskDayLabel, taskFieldChipText, taskMembersLabel, taskStatus } from "../../../../shared/taskView";
 import type { TaskBoard, TaskColumn, TaskLive, TaskSummary } from "../../../../shared/tasks";
 
 export interface BoardColumnsProps {
@@ -85,11 +85,10 @@ const BoardCard = (props: {
           {status.detail && <span className="chat-task-detail">{status.detail}</span>}
         </span>
       )}
-      {(props.chatTitle || task.progress || task.commentCount || task.members?.length || task.checklistProgress) && (
+      {(props.chatTitle || task.progress || task.members?.length || task.checklistProgress) && (
         <span className="tasks-board-card-foot">
           <span className="tasks-board-card-chat">{props.chatTitle ?? ""}</span>
-          {task.commentCount ? <span className="tabular-nums" data-testid="tasks-board-card-comments">{commentsLabel(task.commentCount)}</span> : null}
-          {/* Split among members: how many, their plans are in the task (mockup v7, 13). */}
+          {/* Split among members: how many, their plans are in the task; no comment count on a card (mockup v7, 13; the User, 2026-12-03). */}
           {task.members?.length
             ? <span className="tabular-nums" data-testid="tasks-board-card-members">{taskMembersLabel(task.members.length)}</span>
             : task.progress && <span className="tabular-nums">{task.progress.done}/{task.progress.total}</span>}

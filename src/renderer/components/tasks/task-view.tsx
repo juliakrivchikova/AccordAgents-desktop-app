@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
-import { PencilSimpleIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { taskStatus } from "../../../shared/taskView";
 import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskFieldValue, type TaskLive, type TaskRecord } from "../../../shared/tasks";
+import type { ChatProviderKind } from "../../../shared/types";
+import { ChatProviderMark } from "../chat/chat-member-mark";
 import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, IconButton } from "../primitives";
 import { TaskChecklist } from "./task-checklist";
@@ -42,7 +44,7 @@ export interface TaskViewProps {
 /** One task, as the chat's side panel and the board's drawer show it
  *  (mockup v5): its title, type and column, priority and the board's
  *  fields, the cards it waits on, its assignee, its members when its work
- *  is split, its CLI's plan, its description, links, who follows it and its
+ *  is split, its assignee's plan, its description, links, who follows it and its
  *  comments, and its history. Every field is changed here or by asking an
  *  agent. */
 export const TaskView = (props: TaskViewProps): JSX.Element => {
@@ -64,7 +66,9 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
   // the User, 2026-12-03); a server from before checklists gives none.
   const checklist = task.checklist && <TaskChecklist items={task.checklist} update={update} />;
   const assignee = (
-    <TaskAssignee task={task} assignees={props.assignees} update={update} onOpenSession={props.onOpenSession}
+    // A split task's assignee is its chat's main session, never picked (the User, 2026-12-03).
+    <TaskAssignee task={task} assignees={split ? undefined : props.assignees} update={update} onOpenSession={props.onOpenSession}
+      kindOf={props.members?.kindOf}
       state={split ? undefined : assigneeState(status.tone, props.live?.state)} />
   );
   return (
@@ -154,18 +158,25 @@ interface AssigneeState {
   run?: boolean;
 }
 
-/** The assignee: a picker of the chat's members when the chat is open,
- *  else its handle; "Open session" opens its session. */
+/** The assignee: its provider's mark (mockup v7, 13), then a picker of the
+ *  chat's members when the chat is open, else its handle; its session opens
+ *  from the handle or the grey arrow at the row's end, as a member's does (no
+ *  "Open session" link; the User, 2026-12-03). */
 const TaskAssignee = (props: {
   task: TaskRecord;
   assignees?: ReadonlyArray<{ id: string; handle: string }>;
   update: TaskUpdate;
   onOpenSession?: () => void;
+  /** A member's provider, when its chat is known here. */
+  kindOf?: (participantId: string) => ChatProviderKind | undefined;
   /** How it is doing, in a word after its handle. */
   state?: AssigneeState;
 }): JSX.Element => {
   const current = props.task.assignee;
   const [shown, setShown] = useState<string>();
+  // The mark of the one the row shows, the new one while it is saved.
+  const shownId = shown ?? current?.participantId;
+  const kind = shownId ? props.kindOf?.(shownId) : undefined;
   const options = props.assignees
     ? [...props.assignees.map((member) => ({ value: member.id, label: member.handle })), { value: "", label: "Not assigned" }]
     : undefined;
@@ -176,6 +187,7 @@ const TaskAssignee = (props: {
   return (
     <div className="task-assignee" data-testid="task-assignee">
       <span className="task-label">Assignee</span>
+      {kind && <span className="chat-agent-glyph"><ChatProviderMark member={{ kind }} /></span>}
       {options ? (
         <AppSelect
           variant="ghost"
@@ -190,7 +202,11 @@ const TaskAssignee = (props: {
             void props.update({ assignee: value || null }).finally(() => setShown(undefined));
           }}
         />
-      ) : current ? <span>{current.handle}</span> : <span className="task-muted">not assigned yet</span>}
+      ) : current
+        ? props.onOpenSession
+          ? <button type="button" className="task-member-handle" onClick={props.onOpenSession} data-testid="task-assignee-handle">{current.handle}</button>
+          : <span>{current.handle}</span>
+        : <span className="task-muted">not assigned yet</span>}
       {current && props.state && (
         <span className="task-assignee-state" data-testid="task-assignee-state">
           · {props.state.run ? <span className="chat-task-status is-run">{props.state.label}</span> : props.state.label}
@@ -198,7 +214,8 @@ const TaskAssignee = (props: {
       )}
       <span className="grow" />
       {current && props.onOpenSession && (
-        <button type="button" className="message-link" onClick={props.onOpenSession} data-testid="task-open-session">Open session</button>
+        <IconButton icon={ArrowUpRightIcon} size="xs" label={`Open @${current.handle}'s session`} tooltip={`Open @${current.handle}'s session`}
+          className="task-member-open" onClick={props.onOpenSession} data-testid="task-open-session" />
       )}
     </div>
   );

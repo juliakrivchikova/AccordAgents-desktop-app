@@ -1,7 +1,6 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon, SVG_NS } from "../base/icons.js";
 import { pendingAttachments, pickedImagesState } from "./pickedImages.js";
 import { sessionsCanStop, sessionsStopping } from "../sessions/sessionsState.js";
-import { SVG_NS } from "../shell/home.js";
 
 // The sessions view the composer last drew its button for, and whose run
 // it stops: the main session's on the main timeline, a member's in its

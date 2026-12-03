@@ -1,6 +1,7 @@
 // The chat's main session compacts other members (app_chat_compact_participant;
-// the User, 2026-11-26): only while it compacts without asking, as she would
-// with `@x /compact <instructions>`, wherever the member runs.
+// the User, 2026-11-26), as she would with `@x /compact <instructions>`,
+// wherever the member runs: at once while it compacts without asking, on her
+// card otherwise (2026-12-03; chat.compact.switch.test.ts).
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import test from "node:test";
@@ -41,11 +42,13 @@ function actorOf(main: ChatParticipant, capabilities = ["participants.compact", 
   return { conversationId: "chat-compact", participantId: main.id, roleConfigId: main.roleConfigId, roleConfigVersion: 1, capabilities, runId: "main-turn" };
 }
 
-test("only the main session gets the tool, and only while it compacts without asking", () => {
+test("only the main session gets the tool, unless its compaction is denied", () => {
   const caps = (right: "allow" | "ask" | "deny", isMain: boolean) => appToolCapabilitiesForRolePolicy(["participants.compact"], undefined, permissions(right), isMain);
-  assert.ok(caps("allow", true).includes("participants.compact"));
-  assert.ok(appMcpToolNamesFor(caps("allow", true)).includes(APP_CHAT_COMPACT_PARTICIPANT_TOOL));
-  for (const [right, isMain] of [["ask", true], ["deny", true], ["allow", false]] as const) {
+  for (const right of ["allow", "ask"] as const) {
+    assert.ok(caps(right, true).includes("participants.compact"), right);
+    assert.ok(appMcpToolNamesFor(caps(right, true)).includes(APP_CHAT_COMPACT_PARTICIPANT_TOOL), `${right}: asked on her card`);
+  }
+  for (const [right, isMain] of [["deny", true], ["allow", false], ["ask", false]] as const) {
     assert.equal(caps(right, isMain).includes("participants.compact"), false, `${right} ${isMain ? "main" : "member"}: a role cannot give it`);
     assert.equal(appMcpToolNamesFor(caps(right, isMain)).includes(APP_CHAT_COMPACT_PARTICIPANT_TOOL), false);
   }
@@ -143,8 +146,8 @@ test("the main session compacts an idle member on this computer: its CLI gets th
 });
 
 test("refused: without the right, by another member, for itself, one that never worked, without instructions, an unknown handle", async () => {
-  const cases: Array<{ name: string; setup: ReturnType<typeof chat>; actor?: (main: ChatParticipant) => any; request: Record<string, unknown>; status: string }> = [
-    { name: "Compact without asking off", setup: chat({ mainRight: "ask" }), request: { target: "worker", instructions: "Keep it." }, status: "rejected" },
+  const cases: Array<{ name: string; setup: ReturnType<typeof chat>; actor?: (main: ChatParticipant) => any; request: Record<string, unknown>; status: string; switchOn?: boolean }> = [
+    { name: "its own right deny, the switch on", setup: chat({ mainRight: "deny" }), switchOn: true, request: { target: "worker", instructions: "Keep it." }, status: "rejected" },
     { name: "not the main session", setup: chat(), actor: () => ({ ...actorOf(chatParticipant({ id: "worker-id" })), participantId: "worker-id" }),
       request: { target: "main", instructions: "Keep it." }, status: "rejected" },
     { name: "itself", setup: chat(), request: { target: "main", instructions: "Keep it." }, status: "rejected" },
@@ -157,6 +160,7 @@ test("refused: without the right, by another member, for itself, one that never 
     let compactions = 0;
     const { service } = testService({
       conversation: item.setup.conversation,
+      compactWithoutAsking: item.switchOn,
       compactSession: async (runParticipant) => { compactions += 1; return { participant: runParticipant, ok: true }; }
     });
     const answer = await service.compactParticipantFromTool(item.actor ? item.actor(item.setup.main) : actorOf(item.setup.main), item.request);

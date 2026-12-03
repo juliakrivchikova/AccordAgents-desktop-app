@@ -163,7 +163,7 @@ function avatarImage(src, mediaMode) {
   img.src = src;
   img.alt = "";
   img.decoding = "async";
-  // Eighty message rows and a week of Activity rows are built at once;
+  // Eighty message rows are built at once;
   // only the discs on screen need their picture now.
   img.loading = "lazy";
   return img;

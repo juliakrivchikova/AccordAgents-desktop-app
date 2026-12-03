@@ -83,10 +83,8 @@
 
 /* An answer on its way: the card or row fades a little, and says nothing more
    (the User, 2026-09-24). One fade for the whole of it: the lines already
-   muted on their own, and an Activity row's dead pills, do not fade a second
-   time inside it. */
+   muted on their own do not fade a second time inside it. */
 .control-card.is-on-its-way,
-.act-row.is-on-its-way,
 .message-row.is-on-its-way .message-bubble {
   opacity: 0.6;
 }
@@ -97,8 +95,7 @@
 }
 
 .is-on-its-way .control-card-state,
-.is-on-its-way .control-card-who,
-.is-on-its-way .act-pill[disabled] {
+.is-on-its-way .control-card-who {
   opacity: 1;
 }
 

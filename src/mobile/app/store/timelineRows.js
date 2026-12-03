@@ -5,11 +5,6 @@ import { openDb, requestToPromise } from "./database.js";
 import { loadSettleTurns, settleGivenUp } from "../sync/settledTurns.js";
 import { activitySignature, interimPostsSignature, mergedInterimPosts } from "../sync/timelinePayload.js";
 
-// Bumped by every write to the timeline store. The home screens redraw on
-// every batch and poll; rereading a week of messages each time for the
-// Activity badge would cost the phone far more than the list is worth.
-export let timelineGeneration = 0;
-
 // One chat's rows, as they stand in the store. Every delivered row is
 // deduplicated against the chat it belongs to, and reading that chat back
 // from the database for each of them is what a streaming member costs: a
@@ -71,15 +66,6 @@ export function withTimeline(mode, fn, options) {
         db.close();
       };
       tx.oncomplete = function () {
-        // Activity keeps what it read until the store changes. The write
-        // helpers resolve false or 0 when a replayed row changed nothing;
-        // anything else counts as a change. Registered on the value before
-        // it is handed back, so the count moves before the caller resumes.
-        if (mode === "readwrite") {
-          Promise.resolve(value).then(function (result) {
-            if (result !== false && result !== 0) timelineGeneration += 1;
-          }, function () { timelineGeneration += 1; });
-        }
         if (dropsHeldRows) {
           dropCachedChatRows();
         }
@@ -93,6 +79,14 @@ export function withTimeline(mode, fn, options) {
         reject(error);
       }
     });
+  });
+}
+
+/** One stored row by its key (the chat's id and the message's, joined by a
+ *  colon), read directly rather than with its whole chat. */
+export function getTimelineEntry(entryId) {
+  return withTimeline("readonly", function (store) {
+    return requestToPromise(store.get(entryId));
   });
 }
 
@@ -286,16 +280,15 @@ export function putTimelineEntryDeduped(entry, options) {
       if (prior && prior.status === entry.status) {
         entry = {
           ...entry,
-          ...(prior.receivedAt && !entry.receivedAt ? { receivedAt: prior.receivedAt } : {}),
-          ...(prior.settledAt && !entry.settledAt ? { settledAt: prior.settledAt } : {})
+          ...(prior.receivedAt && !entry.receivedAt ? { receivedAt: prior.receivedAt } : {})
         };
       } else if (!entry.receivedAt) {
         entry = { ...entry, receivedAt: arrivedAt || nowIso() };
       }
       // A later copy of a row this phone already holds can name less than
       // the first one did: a machine's delta carries no run id, a page read
-      // no thread root. What was known stays known, or the row's identity
-      // in Activity flips and a cleared update comes back as news.
+      // no thread root. What was known stays known: the run is how the row's
+      // turn is stopped and settled, the thread where it opens.
       if (stored) {
         entry = {
           ...entry,
@@ -343,7 +336,6 @@ export function putTimelineEntryDeduped(entry, options) {
         }
       }
       if (stored && sameTimelineEntryContent(stored, entry) &&
-        (stored.settledAt || "") === (entry.settledAt || "") &&
         (stored.receivedAt || "") === (entry.receivedAt || "")) {
         return false;
       }

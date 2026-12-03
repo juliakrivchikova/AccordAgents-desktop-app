@@ -73,7 +73,11 @@ export interface ChatComposerProps {
   /** Members' next-prompt suggestions, newest first (main composer only). */
   suggestions?: ChatComposerSuggestion[];
   placeholder: string;
+  /** Work in progress: Send shows the spinner. Not while all of it waits for
+   *  the User's answer on her cards (the User, 2026-12-03). */
   isRunning: boolean;
+  /** Every member at work waits for her answer: the running pill says so. */
+  runsWaitForUser?: boolean;
   activeRunCount?: number;
   activeRunParticipantRows?: ChatActiveRunParticipantRow[];
   onStopAllRuns?: () => void;
@@ -446,6 +450,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
             {(activeRunCount > 0 || (props.waitingTaskCount ?? 0) > 0) && props.onStopAllRuns && (
               <ChatActiveRunPopover
                 activeRunCount={activeRunCount}
+                waitingForUser={props.runsWaitForUser}
                 waitingTaskCount={props.waitingTaskCount}
                 onStopWaiting={props.onStopWaiting}
                 activeRunParticipantRows={activeRunParticipantRows}

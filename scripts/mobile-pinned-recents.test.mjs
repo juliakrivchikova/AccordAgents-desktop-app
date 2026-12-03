@@ -5,7 +5,8 @@
  *    newest chats of every project), then the projects; a chat may be listed
  *    in all three;
  *  - each row shows one mark: a member at work, else a choice waiting for
- *    the User (yellow), else something new, else none;
+ *    the User (yellow), else something new, else none; work all held up by
+ *    her cards waits for her (yellow), not works;
  *  - a long press on a row pins or unpins the chat for every device, through
  *    the server, without making the chat recent.
  *
@@ -73,10 +74,26 @@ test("Pinned, Recents and projects on the phone; one mark per row; a long press 
     await hub.addMessages("chat-20", [{ id: "news-1", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "Also, the build is green.", status: "done", createdAt: new Date().toISOString() }]);
     await app.waitFor(`JSON.parse(localStorage.getItem("accordagents.mobile.unreadConversationIds.v1") || "[]").includes("chat-20")`, "the news marked the chat unread");
     await app.waitFor(`JSON.stringify(${dotsOf("chat-20")}) === JSON.stringify([["waiting", false, 1], ["waiting", false, 1]])`, "waiting over unread, one dot");
-    // A member at work: that wins over the question.
-    const working = { id: "work-1", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "", status: "pending", createdAt: new Date().toISOString() };
+    // A member at work: that wins over the question. Its turn's run tells
+    // it from the question its earlier turn ended on (the desktop's rule).
+    const working = { id: "work-1", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "", status: "pending", createdAt: new Date().toISOString(),
+      metadata: { runId: "run-work-1" } };
     await hub.writeMessage("chat-20", working);
     await app.waitFor(`JSON.stringify(${dotsOf("chat-20")}) === JSON.stringify([["running", false, 1], ["running", false, 1]])`, "running over waiting, one dot");
+    // Its work stops on a question for her (its CLI's question tool, a card
+    // that holds its turn): the chat waits for her, it is not shown at work
+    // (the User, 2026-12-03); answered, it is at work again.
+    const heldQuestion = {
+      id: "question-1", conversationId: "chat-20", requesterParticipantId: DREW.id, requesterHandle: "drew", requesterRoleConfigId: "software-engineer",
+      toolName: "app_tool_permission", capability: "permissions.request", status: "pending", summary: "Which store?", createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      request: { kind: "toolPermission", toolName: "AskUserQuestion", userQuestion: { questions: [{ id: "Which store?", question: "Which store?",
+        options: [{ label: "SQLite" }, { label: "Files" }], multiSelect: false, allowsOther: true }] } }
+    };
+    await hub.raiseApproval("chat-20", heldQuestion, { participantId: DREW.id });
+    await app.waitFor(`JSON.stringify(${dotsOf("chat-20")}) === JSON.stringify([["waiting", false, 1], ["waiting", false, 1]])`, "work held by her card waits for her");
+    await hub.settleCard("chat-20", "question-1", { applied: true });
+    await app.waitFor(`JSON.stringify(${dotsOf("chat-20")}) === JSON.stringify([["running", false, 1], ["running", false, 1]])`, "answered: at work again");
     await hub.rewriteMessage("chat-20", { ...working, status: "done", content: "Done." });
     await app.waitFor(`${dotsOf("chat-20")}.every((row) => row[0] === "waiting")`, "the question again once the work ended");
 

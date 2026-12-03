@@ -16,8 +16,9 @@ export const TaskSectionHead = (props: { title: string; children?: ReactNode }):
   </div>
 );
 
-/** The assignee CLI's own plan (parity 1: as its CLI keeps it): the steps
- *  done folded into one line, the rest as they stand. */
+/** The assignee's plan: its CLI's own list (parity 1: as its CLI keeps it),
+ *  or the one it wrote with app_tasks_plan when its CLI keeps none, shown
+ *  alike: the steps done folded into one line, the rest as they stand. */
 export const TaskPlan = (props: { plan: readonly TaskPlanStep[] }): JSX.Element => (
   <section className="task-section" data-testid="task-plan">
     <TaskSectionHead title="Plan">
@@ -27,8 +28,8 @@ export const TaskPlan = (props: { plan: readonly TaskPlanStep[] }): JSX.Element 
   </section>
 );
 
-/** A CLI's plan steps, the done ones folded into one line (a task's plan,
- *  a member's under its row). */
+/** A plan's steps, the done ones folded into one line (a task's plan, a
+ *  member's under its row). */
 export const TaskPlanSteps = (props: { plan: readonly TaskPlanStep[] }): JSX.Element => {
   const [doneOpen, setDoneOpen] = useState(false);
   const done = props.plan.filter((step) => step.status === "completed");

@@ -194,13 +194,14 @@ instance instead of the running one:
 
 ```bash
 qa_profile=$(mktemp -d)
-ACCORDAGENTS_USER_DATA_DIR="$qa_profile" VITE_DEV_SERVER_URL=http://127.0.0.1:5173 \
+ACCORDAGENTS_QA_BACKGROUND=1 ACCORDAGENTS_USER_DATA_DIR="$qa_profile" VITE_DEV_SERVER_URL=http://127.0.0.1:5173 \
   node_modules/.bin/electron . --user-data-dir="$qa_profile" --remote-debugging-port=9223 \
   --use-mock-keychain --disable-backgrounding-occluded-windows \
   --disable-renderer-backgrounding --disable-background-timer-throttling
 ```
 
 - Use a **distinct port and `--user-data-dir`** so you avoid the SQLite lock and never touch the host's data.
+- `ACCORDAGENTS_QA_BACKGROUND=1` keeps the copy out of the user's way (`src/main/services/backgroundTestCopy.ts`): on macOS it runs without a Dock icon and may not become the active app, and its windows (the main one, Tasks, the server-update loader) open behind every other window. Without it the copy takes the user's keyboard and clicks as it opens, even when its window is shown inactive, because an app started from the active app may activate itself. Its page still paints behind the others with the flags below, so CDP screenshots, clicks and typing work. `document.hasFocus()` is false there; enable `Emulation.setFocusEmulationEnabled` for a check that needs focus. It has no menu bar, so menu shortcuts (Cmd+W, Cmd+Q) do nothing: drive the page through CDP and stop the copy by its PID.
 - For live source-change QA, keep Vite running on port 5173 and pass `VITE_DEV_SERVER_URL` as shown. For dist QA, build the desktop outputs if stale and omit `VITE_DEV_SERVER_URL`.
 - The backgrounding flags are not optional. An **unfocused/occluded** Electron window gets its compositor
   throttled, so it produces no new frames. Symptoms: `scripts/screenshot.cjs` (screencast) returns a **stale or

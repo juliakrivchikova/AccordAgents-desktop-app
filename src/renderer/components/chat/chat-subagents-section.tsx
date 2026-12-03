@@ -8,6 +8,7 @@ import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { SessionsMemberRow } from "../../../shared/mainSessionView";
 import { reasoningEffortOptionsForProvider } from "../../../shared/reasoningEffort";
+import { subagentMemberRuntime } from "../../../shared/subagentProviders";
 import type { ChatParticipant, ChatProviderKind } from "../../../shared/types";
 
 import { IconButton } from "../primitives";
@@ -151,19 +152,18 @@ function SubagentValues(props: { provider: SubagentPanelProvider; main?: Subagen
   const { catalog } = useMemberModelCatalog({ kind: provider.kind });
   // As delegation.ts gives them: the main session's model only when nothing
   // is set for its CLI, its effort only with its own model.
-  const same = props.main?.kind === provider.kind;
-  const modelId = provider.model ?? (same && !provider.reasoningEffort ? props.main?.model : undefined);
+  const runtime = subagentMemberRuntime(provider, props.main);
+  const modelId = runtime.model;
   const account = {
     kind: provider.kind,
     model: modelId,
-    hostId: same && !provider.model ? props.main?.hostId : undefined,
+    hostId: runtime.hostId,
     homeMachineId: props.main?.homeMachineId,
     cloudRun: props.main?.cloudRun
   };
   const found = modelId ? catalog?.models.find((item) => item.id === modelId) : undefined;
   const model = found ? chipModelLabel(found) : modelId ?? "Default";
-  const inheritsEffort = same && modelId === props.main?.model;
-  const effortId = provider.reasoningEffort ?? (inheritsEffort ? props.main?.reasoningEffort : undefined);
+  const effortId = runtime.reasoningEffort;
   const effort = effortId ? reasoningEffortOptionsForProvider(provider.kind).find((item) => item.id === effortId)?.label ?? effortId : undefined;
   return (
     <>

@@ -12,8 +12,18 @@
 
 import type { CliMemoryEntry } from "./cliMemory";
 
+/** Every kind a stored note may have. `status` is no longer written (the
+ *  User, 2026-12-03: where work stands lives on its task on the board):
+ *  the server archives the old ones, lists, picks, finds and shows none of
+ *  them, and a member reads them only when asked to look in the archive
+ *  (app_memory_search `archived`). */
 export const MEMORY_NOTE_KINDS = ["runbook", "article", "status"] as const;
 export type MemoryNoteKind = typeof MEMORY_NOTE_KINDS[number];
+/** The kinds a note is written as. */
+export const MEMORY_WRITTEN_KINDS = ["runbook", "article"] as const;
+export type MemoryWrittenKind = typeof MEMORY_WRITTEN_KINDS[number];
+/** What a member trying to keep a task status is told. */
+export const MEMORY_NO_STATUS_NOTES = "Status notes are no longer kept: where work stands goes on its task on the board (app_tasks_update, or app_tasks_create for work not on it yet). kind is runbook or article.";
 
 export const MEMORY_SCOPES = ["global", "project", "role", "chat"] as const;
 export type MemoryScope = typeof MEMORY_SCOPES[number];
@@ -26,8 +36,6 @@ export const MEMORY_SOURCE_MAX_CHARS = 500;
 export const MEMORY_QUERY_MAX_CHARS = 500;
 export const MEMORY_SEARCH_DEFAULT_LIMIT = 20;
 export const MEMORY_SEARCH_MAX_LIMIT = 100;
-/** A task status nobody updated for this long is archived by the server. */
-export const MEMORY_STATUS_STALE_DAYS = 30;
 /** A session starts with every note its member sees, one line each (the
  *  User, 2026-11-27: a full index), in this order: the User's preferences
  *  (tag `preference`), members' notes of the chat's own project, role and
@@ -47,8 +55,21 @@ export const MEMORY_LIST_MAX = 500;
 /** At most this many notes are kept unarchived on a server: a member that
  *  loops cannot fill it. */
 export const MEMORY_LIVE_NOTES_MAX = 2000;
-/** How often the server archives stale task statuses, at most. */
+/** How often the server archives old task statuses, at most. */
 export const MEMORY_SWEEP_INTERVAL_MS = 10 * 60_000;
+/** A note's id in the list a session starts with and in the notes picked
+ *  for a message: its first characters (a UUID is mostly noise to a
+ *  member, 28% of the list on the User's notes, 2026-12-03), more where two
+ *  listed notes share them. The server takes them wherever a member names a
+ *  note (noteNamed). */
+export const MEMORY_SHORT_ID_LENGTH = 8;
+/** At most this many of a member's own CLI memory places (files, mostly:
+ *  each topic file its Claude Code index links) are named when the list or
+ *  picks are asked for (ownCliMemory); Claude Code's own scan of a memory
+ *  folder stops at 200 files. */
+export const MEMORY_OWN_CLI_PLACES_MAX = 256;
+/** Longest such place. */
+export const MEMORY_OWN_CLI_PLACE_MAX_CHARS = 400;
 
 /** Where the server keeps members' memory (protocol v3, signed requests). */
 export const HUB_MEMORY_PATH = "/v3/memory";
@@ -96,9 +117,12 @@ export interface MemoryMemberRef {
 export interface MemorySearchQuery {
   query?: string;
   tags?: string[];
-  kind?: MemoryNoteKind;
+  kind?: MemoryWrittenKind;
   scope?: MemoryScope;
   limit?: number;
+  /** Archived notes instead (old task statuses among them): only when the
+   *  User asks to look in the archive; by words, tags, kind or scope. */
+  archived?: boolean;
 }
 
 export interface MemoryWriteRequest {
@@ -106,7 +130,7 @@ export interface MemoryWriteRequest {
   noteId?: string;
   /** Required with noteId: the version the change is based on. */
   baseVersion?: number;
-  kind?: MemoryNoteKind;
+  kind?: MemoryWrittenKind;
   title?: string;
   body?: string;
   tags?: string[];
@@ -152,14 +176,17 @@ export type HubMemoryRequest =
   // (memoryPicks). `full`: every note the member sees (an app asking
   // without it gets the 25 most relevant, or none while notes are picked;
   // an older server ignores it).
-  | ({ action: "index"; picks?: boolean; full?: boolean } & MemoryMemberRef)
+  // `ownCliMemory`: where the asking member's own CLI keeps the memory it
+  // loads by itself on this device (MemoryOwnCliPlaces): the notes copied
+  // from there are not listed or picked again (an older server ignores it).
+  | ({ action: "index"; picks?: boolean; full?: boolean; ownCliMemory?: string[] } & MemoryMemberRef)
   | ({ action: "tags" } & MemoryMemberRef)
   | ({ action: "search" } & MemoryMemberRef & MemorySearchQuery)
   | ({ action: "read"; noteId: string } & MemoryMemberRef)
   | ({ action: "write" } & MemoryMemberRef & MemoryWriteRequest)
   | ({ action: "archive" } & MemoryMemberRef & MemoryArchiveRequest)
   // Notes that fit a message, by meaning (only with the User's OpenAI key).
-  | ({ action: "pick"; text: string; shown?: MemoryShownNote[] } & MemoryMemberRef)
+  | ({ action: "pick"; text: string; shown?: MemoryShownNote[]; ownCliMemory?: string[] } & MemoryMemberRef)
   // Messages of the chats of this chat's project.
   | ({ action: "chat-search"; query: string; limit?: number } & MemoryMemberRef)
   // The owner only: the OpenAI key for search by meaning (Settings → General).
@@ -213,7 +240,7 @@ export const MEMORY_IMPORT_PAGE_BYTES = 180 * 1024;
 export interface MemoryOwnerListQuery {
   query?: string;
   tag?: string;
-  kind?: MemoryNoteKind;
+  kind?: MemoryWrittenKind;
   scope?: MemoryScope;
   /** Archived notes only (otherwise only notes not archived). */
   archived?: boolean;
@@ -233,6 +260,10 @@ export interface MemoryIndexValue {
   /** Every note the member sees was asked for (`full`) and given, as
    *  MEMORY_INDEX_MAX_BYTES describes; absent from an older server. */
   full?: boolean;
+  /** The server takes a note's short id (MEMORY_SHORT_ID_LENGTH) wherever a
+   *  member names a note, and leaves out the notes the member's own CLI has
+   *  (ownCliMemory); absent from an older server, whose list keeps whole ids. */
+  shortIds?: boolean;
 }
 
 /** A tag in use, with how many notes (not archived) carry it. */
@@ -260,6 +291,9 @@ export interface MemorySearchValue {
    *  ranked. Absent from an older server, which finds only notes holding
    *  every word. */
   ranking?: "any-word" | "meaning";
+  /** These are archived notes (`archived` asked of a server that has the
+   *  archive search); absent from an older one, which searched live notes. */
+  archived?: boolean;
 }
 
 /** A note a member was already given in its session (not given again
@@ -281,6 +315,8 @@ export interface MemoryPickValue {
   enabled: boolean;
   /** The notes that fit, closest first; often none. */
   notes: MemoryNoteSummary[];
+  /** As MemoryIndexValue.shortIds. */
+  shortIds?: boolean;
 }
 
 export const CHAT_SEARCH_DEFAULT_LIMIT = 10;
@@ -359,6 +395,10 @@ export function isMemoryNoteKind(value: unknown): value is MemoryNoteKind {
   return typeof value === "string" && (MEMORY_NOTE_KINDS as readonly string[]).includes(value);
 }
 
+export function isMemoryWrittenKind(value: unknown): value is MemoryWrittenKind {
+  return typeof value === "string" && (MEMORY_WRITTEN_KINDS as readonly string[]).includes(value);
+}
+
 export function isMemoryScope(value: unknown): value is MemoryScope {
   return typeof value === "string" && (MEMORY_SCOPES as readonly string[]).includes(value);
 }
@@ -432,10 +472,43 @@ export function isMemoryPostAction(action: string): boolean {
 }
 
 /** One note in the list a session starts with: kind, title, scope, id
- *  (the server and the app count and write it alike). */
-export function memoryIndexLine(note: Pick<MemoryNoteSummary, "id" | "kind" | "title" | "scope" | "awaitingRepository">): string {
+ *  (the server and the app count and write it alike). `id`: the id it is
+ *  shown with (memoryShortIds), the note's whole id without it. */
+export function memoryIndexLine(note: Pick<MemoryNoteSummary, "id" | "kind" | "title" | "scope" | "awaitingRepository">, id = note.id): string {
   const where = note.scope === "project" ? "project" : note.scope === "role" ? "your role" : note.scope === "chat" ? "this chat" : "global";
-  return `- [${oneLineText(note.kind, 20)}] ${oneLineText(note.title, 160)} (${where}${note.awaitingRepository ? ", waits for the repository" : ""} · ${note.id})`;
+  return `- [${oneLineText(note.kind, 20)}] ${oneLineText(note.title, 160)} (${where}${note.awaitingRepository ? ", waits for the repository" : ""} · ${id})`;
+}
+
+/** Each note's short id: its first MEMORY_SHORT_ID_LENGTH characters, or as
+ *  many more as tell it apart from every other note given (two notes whose
+ *  ids start alike). */
+export function memoryShortIds(ids: readonly string[]): Map<string, string> {
+  // Sorted, an id shares its longest start with a neighbour.
+  const sorted = [...new Set(ids)].sort();
+  const common = (left: string | undefined, right: string): number => {
+    let length = 0;
+    while (left !== undefined && length < left.length && length < right.length && left[length] === right[length]) length += 1;
+    return length;
+  };
+  const shown = new Map<string, string>();
+  sorted.forEach((id, index) => {
+    const shared = Math.max(common(sorted[index - 1], id), common(sorted[index + 1], id));
+    shown.set(id, id.slice(0, Math.min(id.length, Math.max(MEMORY_SHORT_ID_LENGTH, shared + 1))));
+  });
+  return shown;
+}
+
+/** A note's place, the asking member's own CLI memory (ownCliMemory): a
+ *  folder (ending with "/" or "\\") holds every file in it, a file only itself. */
+export function memoryOwnCliPlaceHolds(place: string, file: string): boolean {
+  return /[\\/]$/.test(place) ? file.startsWith(place) : file === place;
+}
+
+/** The places a member named as its own CLI memory, as the server takes them. */
+export function memoryOwnCliPlaces(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((place): place is string => typeof place === "string" && place.length > 1 && place.length <= MEMORY_OWN_CLI_PLACE_MAX_CHARS && !place.includes("\u0000"))
+    .slice(0, MEMORY_OWN_CLI_PLACES_MAX);
 }
 
 function oneLineText(text: string, max: number): string {

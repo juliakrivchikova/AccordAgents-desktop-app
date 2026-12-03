@@ -11,14 +11,25 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   ordinary member on the User's CLI (Claude Code, Codex or Antigravity) with
   ordinary rights. It does ordinary work itself, as the CLI would. Every
   message without an @addressee on the main timeline goes to it.
-- **It creates members itself, without a card**, and gives them a task in the
+- **It does the User's work itself; members come in only when she asks for
+  them or agrees to it in that chat** (the User, 2026-12-03, after a main
+  session she asked to look into a bug handed the fix to a new member on its
+  own). A task is not handed over because it is long or could run in
+  parallel; when the main session thinks a member would help, it says so and
+  she decides. How a chat works (who does the work, when members come in, how
+  the main session reports) is agreed in that chat: an agreement about another
+  chat, a memory note with it included, is not a rule in this one, while her
+  general preferences hold in every chat. Such an agreement is kept as a
+  memory note with scope `chat` (docs/member-memory.md).
+- **It creates members itself, without a card** (once the User asked for a
+  member or agreed to one in that chat), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
   task, or a **fork** of the main session's own CLI session (Claude
   `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
   has no fork, and a fork cannot cross providers or devices: the tool refuses
   it and the main session starts a clean member with a full brief instead.
 - Work with another provider goes through AccordAgents. The main session
-  delegates one task to each requested reviewer so the User can follow each
+  delegates one task to each reviewer the User asked for so the User can follow each
   review in the right panel. A review skill supplies the brief and criteria.
   The provider runs as a chat member, including when the skill describes a
   standalone CLI invocation. An unavailable reviewer is reported in the chat.
@@ -1212,13 +1223,39 @@ name no main session.
   as Cloud run on that instance (its first turn makes it ready and copies
   the project), another machine as its own; the phone puts the main session
   on the machine, as its Runs on does.
-- **Compact without asking**, a switch, on by default: the main session's
-  right to compact its context without a card (`requestCompaction` `allow`;
-  off: `ask`). With the right it is told when to compact on its own (before
-  a new task, before the next stage of a big one); after its compaction the
-  app calls it again (docs/chat-roles-and-participants.md). With it, and only
-  with it, the main session also compacts other members
-  (`app_chat_compact_participant`, the User, 2026-11-26): before it gives
+- **Compact without asking**, a switch, on by default: in every chat, old
+  and new, at once (the User, 2026-12-03; until then it only seeded a new
+  main session's `requestCompaction`), every member's right to compact its
+  own context without a card (`CompactionRight`, `compactionRightNow`:
+  on, `allow`; off, `ask`). Two of her answers about one member in one chat
+  stand over it, as a CLI's allow and deny rules stand over its permission
+  mode: `deny` (Not now with "Don't ask again in this chat", or Deny in its
+  settings) always refuses, and Compact with "Don't ask again in this chat"
+  on its own card (`compactsByHerAnswer`) lets it compact without a card with
+  the switch off too. Every turn reads the switch, so a flip reaches running
+  and resumed sessions as "Your access changed" with their tools; the tools
+  read it again when called; a machine reads it as the computer published
+  it, and the server gets it with her member rules (`compactWithoutAsking`).
+  With the right a member is told when to compact on its own (before a new
+  task, before the next stage of a big one); after its compaction the app
+  calls it again (docs/chat-roles-and-participants.md). Asked on a card, it
+  is told nothing about compacting: no section, no per-request line; the
+  tool stays, and a call shows her card. The main session also compacts
+  other members (`app_chat_compact_participant`, the User, 2026-11-26):
+  with the right at once; asked on a card, it is told nothing about it, and
+  a call (its own, or because she asked for it) shows her the same
+  compaction card naming that member, "Compact @x's conversation?", on the
+  desktop and the phone, and her Compact runs it (the User, 2026-12-03);
+  denied, it does not get the tool. That card's "Don't ask again in this
+  chat" means what it means on the main session's own card: its compaction
+  requests in this chat, its own and other members' (Compact: without a
+  card; Not now: turned down). A member's own "Request compaction" row
+  (adding a member, a role's defaults) offers As in Settings and Deny; a
+  stored Allow or Ask reads as As in Settings, and its value says what the
+  member does now. A member's Mode in its hover card names her answer on
+  its own card when it stands over the switch, so the right it runs with is
+  never hidden (`chat-compaction-right.ts`; the User, 2026-12-03). With the
+  right, before it gives
   more work to a member whose last turn ended over an hour ago and whose
   context is over 100,000 tokens, it compacts that member first with
   instructions naming what the work needs, because the member's prompt cache

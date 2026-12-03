@@ -1,5 +1,6 @@
 import { app, autoUpdater, dialog } from "electron";
 import { currentUpdateWindows } from "../services/appUpdater";
+import { bringWindowForward, showWindow } from "../services/backgroundTestCopy";
 import { createWindow, updatePromptWindow } from "./windows";
 import type { DesktopApp } from "./desktopApp";
 
@@ -54,7 +55,7 @@ export function listenToAppEvents(desktopApp: DesktopApp): void {
       if (!window) return;
       const say = (): void => {
         if (window.isDestroyed()) return;
-        if (!window.isVisible()) window.show();
+        if (!window.isVisible()) showWindow(window);
         void dialog.showMessageBox(window, {
           type: "warning",
           buttons: ["OK"],
@@ -81,6 +82,5 @@ export function showMainWindow(desktopApp: DesktopApp): void {
   }
   if (window.webContents.isCrashed()) window.webContents.reload();
   if (window.isMinimized()) window.restore();
-  window.show();
-  window.focus();
+  bringWindowForward(window);
 }

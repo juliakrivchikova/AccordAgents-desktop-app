@@ -1,11 +1,11 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { answerControlCard, controlCardAnswering, isCardLocked } from "./cardAnswers.js";
 import { cardRequesterLabel } from "./cardText.js";
 import { applyDockAfterTap, applyDockKeepingReader } from "../shell/home.js";
 
 // What was picked on a choice and not sent yet, by card. Outside the card:
-// the same card is drawn in the chat and on Activity, and drawn again when
-// it changes, and a half-written answer must survive both.
+// the card is drawn again when it changes, and a half-written answer must
+// survive that.
 const CHOICE_CUSTOM_ID = "custom";
 
 // What the desktop calls your own answer. Sent without it, an own answer was
@@ -14,9 +14,9 @@ const CHOICE_CUSTOM_OPTION_ID = "__custom__";
 
 export const choiceDrafts = new Map();
 
-// Every drawing of a choice now on screen, by card: a pick made in one (the
-// chat, say) shows in the other (Activity) instead of leaving it showing a
-// pick its Submit would not send.
+// Every drawing of a choice now on screen, by card: a pick made in one shows
+// in any other instead of leaving it showing a pick its Submit would not
+// send.
 export const choiceViews = new Map();
 
 function syncChoiceViews(cardId) {
@@ -245,7 +245,7 @@ function choiceReply(card, draft) {
 }
 
 /** A field a pick just opened, brought into sight in whatever scrolls the
- *  card, the chat or Activity: without focus and without moving the page,
+ *  card: without focus and without moving the page,
  *  so the finger still takes it and iOS lifts a tapped field itself. Opened
  *  under a row at the bottom edge, it was below the fold with nothing to say so. */
 function revealInCardScroller(node) {

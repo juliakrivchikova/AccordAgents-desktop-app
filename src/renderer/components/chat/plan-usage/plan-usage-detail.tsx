@@ -6,7 +6,7 @@ import {
 } from "../../../../shared/planUsage";
 import type { ChatParticipant, PlanUsageRefreshResult, PlanUsageTone, PlanUsageWindow } from "../../../../shared/types";
 import { ChatProviderMark } from "../chat-member-mark";
-import { PlanUsageStatus } from "./plan-usage-card";
+import { failureText, PlanUsageStatus } from "./plan-usage-card";
 
 /** The kit's tones for a window's. */
 export const PLAN_USAGE_KIT_TONE: Record<PlanUsageTone, "neutral" | "warning" | "danger"> = {
@@ -23,6 +23,7 @@ interface PlanUsageDetailProps {
   /** Where the figures come from: "This computer", "build-box (cloud)". */
   place: string;
   /** Why the machine's figures could not be read now: they are its last ones. */
+  reading?: boolean;
   readFailed?: PlanUsageRefreshResult["failed"];
   now: number;
   /** A read is under way, or where to read is not known yet. */
@@ -49,7 +50,7 @@ export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
         <span className="plan-usage-detail-title">{`${cli} usage`}</span>
         {snapshot?.plan && <span className="plan-usage-detail-plan">{snapshot.plan}</span>}
       </div>
-      {usage.state === "unread" && <p className="plan-usage-detail-note">Usage not read yet.</p>}
+      {usage.state === "unread" && <p className="plan-usage-detail-note">{props.readFailed ? failureText(props.readFailed) : props.reading ? "Checking plan usage…" : "Usage not read yet."}</p>}
       {snapshot?.windows.filter((window) => !window.group).map((window) => <PlanUsageWindowRow key={window.id} window={window} now={props.now} />)}
       {snapshot?.groups?.map((group) => {
         const windows = snapshot.windows.filter((window) => window.group === group.name);
@@ -94,7 +95,7 @@ export const PlanUsageDetail = (props: PlanUsageDetailProps): JSX.Element => {
 /** "This computer, 1 min ago"; "build-box (cloud) is offline, read 2 h ago";
  *  "Your server is not reachable, read 2 h ago". */
 function placeText(place: string, failed: PlanUsageRefreshResult["failed"], age: string | undefined): string {
-  const why = failed === "machine-offline" ? `${place} is offline` : failed === "server-unreachable" ? "Your server is not reachable" : undefined;
+  const why = failed === "machine-offline" ? `${place} is offline` : failed ? failureText(failed) : undefined;
   if (why) return age ? `${why}, read ${age}` : why;
   return age ? `${place}, ${age}` : place;
 }

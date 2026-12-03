@@ -49,18 +49,15 @@ export const CHAT_TITLES_META_KEY = "chatTitles";
 // has messages before the oldest one shown, and which message to ask before.
 export const TIMELINE_PAGES_KEY = "accordagents.mobile.timelinePages.v1";
 
-// When each chat was last looked at on this phone. Activity reads a finished
-// update as seen when the chat was opened after it arrived.
-export const VIEWED_AT_KEY = "accordagents.mobile.viewedAt.v1";
-
-// When the desktop's chat list last reached this phone, on its own clock.
-// Activity drops an "in progress" row that reached the phone well before a
-// list saying nothing runs in that chat: a run the phone never saw end.
+// When the desktop's chat list last reached this phone, on its own clock. A
+// member's turn "in progress" that reached the phone well before a list
+// saying nothing runs in that chat is one the phone never saw end: the
+// members sheet does not open it as the member's turn.
 export const CHAT_LIST_AT_KEY = "accordagents.mobile.chatListAt.v1";
 
-// When each member message the chat list carries for Activity first reached
-// this phone in its current state, on this phone's clock: what Activity
-// judges "new since you looked" by for a chat whose pages it never read.
+// When each member message the chat list carries first reached this phone in
+// its current state, on this phone's clock: the same judgement for the
+// turns a chat's list names as for the rows this phone stored itself.
 export const LIST_ACTIVITY_SEEN_KEY = "accordagents.mobile.listActivitySeen.v1";
 
 // The status of every queue entry this phone has seen, by event id, so a

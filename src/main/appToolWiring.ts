@@ -15,7 +15,7 @@ import type {
 import type { ArtifactOperations } from "./services/artifactClient";
 import { validateArtifactCreateToolRequest } from "./services/artifactToolRequest";
 import type { ChatService } from "./services/chat";
-import { callMemoryTool, memoryAccessNow, type MemoryServerAccess } from "./services/memoryTools";
+import { callMemoryTool, memoryAccessNow, type MemoryServerAccess, type OwnCliMemoryPlaces } from "./services/memoryTools";
 import { callTaskTool, isTaskChangeTool, taskAccessNow, type TaskServerAccess } from "./services/taskTools";
 import { APP_MEMORY_WRITE_TOOL } from "../shared/appMcpToolContracts";
 import {
@@ -97,7 +97,10 @@ export function wireMemoryToolHandler(
   chatService: ChatService,
   access: () => MemoryServerAccess | undefined,
   /** Told when a member's note was written (the computer's usage signals). */
-  onNoteWritten?: () => void
+  onNoteWritten?: () => void,
+  /** Where members' CLIs keep their own memory: their copies on the server
+   *  are left out of their list of notes (CliMemorySync.ownMemoryPlaces). */
+  ownCliMemory?: OwnCliMemoryPlaces
 ): void {
   appMcpService.setMemoryToolHandler(async (actor, toolName, request) => {
     const result = await callMemoryTool(memoryAccessNow(access), actor, toolName, request);
@@ -110,7 +113,7 @@ export function wireMemoryToolHandler(
     }
     return result;
   });
-  chatService.setMemoryAccess(access);
+  chatService.setMemoryAccess(access, ownCliMemory);
 }
 
 /** Registers members' task tools (shared/tasks.ts). `access` is read at each

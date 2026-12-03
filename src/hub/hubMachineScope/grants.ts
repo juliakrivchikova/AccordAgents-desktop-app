@@ -1,5 +1,5 @@
 import {
-  APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_PERMISSIONS_REQUEST_CHANGE_TOOL,
+  APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_PERMISSIONS_REQUEST_CHANGE_TOOL,
   APP_ROSTER_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
 } from "../../shared/appMcpToolContracts";
 import { isClaudePlanApprovalRequest } from "../../shared/claudePlanApproval";
@@ -160,6 +160,14 @@ export function keptApproval(card: HubCard): HubCard | undefined {
       answer: planAnswer,
       card: { approval: { ...approval, request: { kind: "toolPermission", toolName: approval.request.toolName, planApproval: asked } } }
     };
+  }
+  // The main session's card naming another member: the member she let it
+  // compact, once (machineMayCompact), and nothing of what it was told.
+  const target = approval.toolName === APP_CHAT_REQUEST_COMPACTION_TOOL
+    ? (approval.request as { targetParticipantId?: unknown } | undefined)?.targetParticipantId : undefined;
+  if (typeof target === "string") {
+    const { draftOverride: _draft, ...answer } = (card.answer ?? {}) as Record<string, unknown>;
+    return { ...card, answer, card: { approval: { ...approval, request: { type: "self_compaction", targetParticipantId: target } as ChatAppToolApproval["request"] } } };
   }
   if ((card.answer as { scope?: unknown } | undefined)?.scope !== "chat") return undefined;
   // A right she granted for the chat: what it grants, so the machine may

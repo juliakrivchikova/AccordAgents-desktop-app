@@ -123,16 +123,17 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     },
   },
   {
-    // The main session's own, only while its compaction right is allow
-    // (Settings → General → New chats → Compact without asking): it compacts
-    // another member as User would with `@x /compact` (docs/main-session.md).
+    // The main session's own, unless its compaction is denied: it compacts
+    // another member as User would with `@x /compact`, without asking while
+    // it compacts without asking (Settings → General → New chats → Compact
+    // without asking), on her compaction card otherwise (docs/main-session.md).
     name: APP_CHAT_COMPACT_PARTICIPANT_TOOL,
     policyOrder: 50,
     effect: "app-managed",
     capability: "participants.compact",
     desktop: {
       "title": "Compact Another Member's Context",
-      "description": "Compact another member's context, as User would with `@handle /compact <instructions>`: its CLI replaces the older part of its conversation with a summary that keeps what instructions name. User is not asked; the chat shows a line when it is done. Returns once the compaction is queued (status started): a request you give that member afterwards runs after the compaction, so do not wait or poll for it. Refused for yourself (use app_chat_request_compaction), for a member that is working or waiting, and for one that has not worked in this chat yet.",
+      "description": "Compact another member's context, as User would with `@handle /compact <instructions>`: its CLI replaces the older part of its conversation with a summary that keeps what instructions name. While you compact without asking, User is not asked: it returns once the compaction is queued (status started), and a request you give that member afterwards runs after the compaction. Otherwise User approves it on a card first (status pending_user_approval): it runs once she does. Either way the chat shows a line when it is done; do not wait or poll for it. Refused for yourself (use app_chat_request_compaction), for a member that is working or waiting, and for one that has not worked in this chat yet.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

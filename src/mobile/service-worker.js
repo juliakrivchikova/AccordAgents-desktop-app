@@ -1,4 +1,4 @@
-const ASSET_VERSION = "2026-12-03-app-icon";
+const ASSET_VERSION = "2026-12-03-indicator";
 // Tied to the marker the documented deploy step bumps, so a new shell really
 // replaces the cached one rather than living beside it.
 const CACHE_NAME = `accordagents-mobile-shell-v73-${ASSET_VERSION}`;
@@ -16,7 +16,7 @@ const APP_SHELL = [
   `./mobile-shared.js?v=${ASSET_VERSION}`,
   `./mobile-hub-client.js?v=${ASSET_VERSION}`,
   "./mobile-hub-client.js",
-  `./mobile-activity.js?v=${ASSET_VERSION}`,
+  `./mobile-running-turns.js?v=${ASSET_VERSION}`,
   "./manifest.webmanifest",
   "./apple-touch-icon.png",
   "./assets/accordagents-mark.png"
@@ -161,13 +161,26 @@ async function backgroundServerSync() {
       arrivals: notices.map((notice) => ({
         conversationId: typeof notice.conversationId === "string" ? notice.conversationId : "",
         kind: notice.kind === "approval" ? APPROVAL_NOTICE_KIND : REPLY_NOTICE_KIND,
-        title: typeof notice.title === "string" ? notice.title : ""
+        title: typeof notice.title === "string" ? notice.title : "",
+        // Where a tap lands: the message the notice is about, and its thread.
+        // A server from before these leaves them out; the chat opens at its end.
+        ...noticeLanding(notice)
       })),
       hubAcknowledge: Number.isSafeInteger(answer && answer.head) ? { hubUrl: pairing.hubUrl, through: answer.head, identity } : undefined
     };
   } catch (error) {
     return { synced: false, reason: String(error && error.message || error) };
   }
+}
+
+function noticeId(value) {
+  return typeof value === "string" && value && value.length <= 200 ? value : "";
+}
+
+function noticeLanding(notice) {
+  const messageId = noticeId(notice && notice.messageId);
+  const threadRootId = messageId ? noticeId(notice.threadRootId) : "";
+  return messageId ? { messageId, ...(threadRootId ? { threadRootId } : {}) } : {};
 }
 
 /** Tells the server this phone has shown what it was rung for. */
@@ -202,10 +215,14 @@ async function describeArrivals(arrivals) {
       continue;
     }
     const entry = byConversation.get(arrival.conversationId) || { approval: false, reply: false };
+    // The newest of each kind is the one a tap lands on (arrivals come
+    // oldest first).
     if (arrival.kind === APPROVAL_NOTICE_KIND) {
       entry.approval = true;
+      entry.approvalLanding = noticeLanding(arrival);
     } else {
       entry.reply = true;
+      entry.replyLanding = noticeLanding(arrival);
     }
     byConversation.set(arrival.conversationId, entry);
   }
@@ -251,7 +268,7 @@ async function describeArrivals(arrivals) {
     // name of whoever wrote it stays out, as the message text does. An
     // approval outranks a reply: it is the one that is waiting on the User.
     const body = entry.approval ? `Approval needed in ${title}` : `New message in ${title}`;
-    notifications.push({ conversationId, body, approval: entry.approval });
+    notifications.push({ conversationId, body, approval: entry.approval, landing: (entry.approval ? entry.approvalLanding : entry.replyLanding) || {} });
   }
   return notifications;
 }
@@ -313,9 +330,11 @@ async function showArrivalNotifications(result, namedOnly) {
       icon: NOTIFICATION_ICON,
       badge: NOTIFICATION_ICON,
       tag: "accordagents-chat-" + notification.conversationId,
-      // An approval is answered on Activity's Pending list; a reply is read
-      // there among what finished. The tap lands on the right one.
-      data: { action: "open", conversationId: notification.conversationId, list: notification.approval ? "pending" : "finished" }
+      // The tap opens the chat on what the notification is about: the reply,
+      // or the message a choice waits under. A permission waits at the
+      // chat's end, where the chat opens anyway. `list` is for a page still
+      // running from before Activity was removed (see notificationclick).
+      data: { action: "open", conversationId: notification.conversationId, list: notification.approval ? "pending" : "finished", ...notification.landing }
     });
   }
   return true;
@@ -391,24 +410,37 @@ self.addEventListener("message", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  // Which of Activity's lists holds what the notification was about: an
-  // approval waits on Pending, a reply is among what finished. Without this
-  // the tap landed on whichever list was last read.
-  const list = data.list === "pending" ? "pending" : data.list === "finished" ? "finished" : "";
+  // The chat the notification named, and the message in it it is about. A
+  // notification shown before these were kept names only its chat (it opens
+  // at its end); the one that says "Open AccordAgents" names none and opens
+  // the chat list.
+  const conversationId = noticeId(data.conversationId);
+  const landing = conversationId ? noticeLanding(data) : {};
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
       for (const client of clients) {
         if ("focus" in client) {
           const focused = await client.focus();
-          // Activity, not the chat: there are many chats and a reply can sit
-          // in a thread, so the list of what just happened is the one place
-          // that always holds the thing the notification was about. The page
-          // owns navigation; it is told the tab and the list, nothing more.
-          (focused || client).postMessage({ type: "accord-open-activity", ...(list ? { list } : {}) });
+          const page = focused || client;
+          // The page owns navigation; it is told where, nothing more.
+          page.postMessage({ type: "accord-open-chat", ...(conversationId ? { conversationId, ...landing } : {}) });
+          // A page still running from before Activity was removed (a phone
+          // app left suspended across the update: this worker takes it over
+          // without reloading it) knows only this message, and opens its
+          // Activity on the list the notification was about. A page that
+          // knows accord-open-chat leaves it to that one.
+          const list = data.list === "pending" ? "pending" : data.list === "finished" ? "finished" : "";
+          page.postMessage({ type: "accord-open-activity", opensChat: true, ...(list ? { list } : {}) });
           return focused;
         }
       }
-      return self.clients.openWindow("./?tab=activity" + (list ? "&list=" + list : ""));
+      if (!conversationId) {
+        return self.clients.openWindow("./?tab=chats");
+      }
+      const url = new URLSearchParams({ open: conversationId });
+      if (landing.messageId) url.set("message", landing.messageId);
+      if (landing.threadRootId) url.set("thread", landing.threadRootId);
+      return self.clients.openWindow("./?" + url.toString());
     })
   );
 });

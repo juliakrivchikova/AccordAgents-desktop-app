@@ -115,6 +115,8 @@ export function harness(options: {
   powerRefusal?: string;
   powerFailure?: { exitCode: number | null; timedOut?: boolean };
   connectedSequence?: boolean[];
+  /** This computer's own link to the machine's room is down (roomLinkDown). */
+  roomLinkDown?: () => boolean;
   revertFailure?: boolean;
   /** Fails sealing the key on the machine (the AWS check passed). */
   configureFailure?: { exitCode: number | null; timedOut?: boolean };
@@ -155,6 +157,7 @@ export function harness(options: {
       if (options.connectedSequence?.length) return options.connectedSequence.shift()!;
       return options.connected !== false;
     },
+    roomLinkDown: options.roomLinkDown ? () => options.roomLinkDown!() : undefined,
     payload: { dir: bundleDir, source: "checkout" },
     machineName: async () => "cloud-box",
     beforeDrain: options.beforeDrain,

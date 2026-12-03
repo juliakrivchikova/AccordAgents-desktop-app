@@ -1,7 +1,9 @@
 // "Don't ask again in this chat" on a member's compaction card holds, for a
 // member the main session started too (the User, 2026-11-30: in a chat whose
 // main session still asks, the card of the member it started came back after
-// every answer with the box ticked).
+// every answer with the box ticked). With Compact without asking off (the
+// User, 2026-12-03: the switch decides in every chat at once), her answer on
+// the card still holds, as a CLI's allow and deny rules stand over its mode.
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChatAppToolApproval, ChatParticipant, Conversation } from "../../shared/types";
@@ -27,6 +29,7 @@ test("Compact with the tick on a started member's card: it is not asked again, t
   let compactions = 0;
   const { service, storage } = testService({
     conversation,
+    compactWithoutAsking: false,
     compactSession: async (runParticipant) => {
       compactions += 1;
       return { participant: runParticipant, ok: true, sessionId: "session-member" };
@@ -61,6 +64,7 @@ test("Not now with the tick: the member's later compaction requests are declined
   let compactions = 0;
   const { service, storage } = testService({
     conversation,
+    compactWithoutAsking: false,
     compactSession: async (runParticipant) => {
       compactions += 1;
       return { participant: runParticipant, ok: true, sessionId: "session-member" };
@@ -101,6 +105,7 @@ test("a started member's \"allow\" it only took from the main session follows th
     : item);
   const { service } = testService({
     conversation,
+    compactWithoutAsking: false,
     compactSession: async (runParticipant) => ({ participant: runParticipant, ok: true, sessionId: "session-member" })
   });
   const asked = await service.requestSelfCompactionFromTool(selfCompactionActor(member), {});

@@ -166,6 +166,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     }
     await desktopApp.appMcpService.start();
     await desktopApp.storageService.init();
+    void desktopApp.cliAgentRunner.rememberPlanUsageEnvironment();
     // A scheduled script wakes members by writing into a chat: with the server
     // being updated first, it starts once the chats go through the server.
     const startScripts = (): void => {
@@ -176,6 +177,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     if (!serverUpdate) startScripts();
     // A laptop that slept through a due time runs it (or records it missed) on wake.
     powerMonitor.on("resume", () => {
+      desktopApp.planUsageLink?.resumed();
       void desktopApp.scriptService.tick();
     });
     // Before any machine connects: what the shared relay set up goes first.
@@ -195,7 +197,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
             const client = desktopApp.hubClient;
             if (!client || client.hubUrl !== (pairing.hubUrl ?? "").replace(/\/+$/, "")) throw new Error("This room is not on the server this computer is linked to.");
             await client.health();
-          }
+          },
+          log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
         }) : undefined,
         appVersion: app.getVersion(),
         desktopDeviceId: desktopIdentity.originId,

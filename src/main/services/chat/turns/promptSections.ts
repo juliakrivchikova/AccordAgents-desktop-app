@@ -1,5 +1,5 @@
 import { chatViewFor, isMainSessionParticipant } from "../../../../shared/mainSession";
-import { memberQuestionWay, type QuestionAsker } from "../../../../shared/userQuestions";
+import { CLAUDE_ASK_USER_QUESTION_TOOL, memberQuestionWay, type QuestionAsker } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatAppToolCapability, ChatMessage, ChatParticipant, ChatParticipantSession,
@@ -121,12 +121,16 @@ function oneLineText(value: string): string {
   return value.replace(/\s+/g, " ").trim().slice(0, 200);
 }
 
+/** Keep a plan of steps on the task (the User, 2026-12-03): with the app's
+ *  tool when the member's CLI keeps no list of its own. */
+const PLAN_HINT = " For work of more than a few steps, keep your plan of steps on it with app_tasks_plan, unless you have a plan or todo tool of your own (such as TodoWrite, TaskCreate or update_plan; Codex and Grok Build always do): the board shows that one.";
+
 /** The app's note with a request that is a task on the board: its assignee
  *  keeps the task's column true itself (the User, 2026-12-02: "the member
  *  is responsible for statuses: it takes the task and moves it to In
  *  progress itself"). */
 export function delegatedTaskNote(taskId: string): string {
-  return `This request is task ${taskId} on the project's board, and you are its assignee: you keep its column true yourself, with app_tasks_update (taskId ${taskId}); the board is read by its columns. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move it by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to a blocked column when you wait for another member or the main session, saying why with reason (one short line its card shows); to the paused column (Paused) when you put it aside (one task of yours is in the working column at a time: taking up another puts this one in Paused by itself); to a done column when nothing is left. The working column means you are working on it right now. Keep its notes current as your work goes.`;
+  return `This request is task ${taskId} on the project's board, and you are its assignee: you keep its column true yourself, with app_tasks_update (taskId ${taskId}); the board is read by its columns. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move it by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to a blocked column when you wait for another member or the main session, saying why with reason (one short line its card shows); to the paused column (Paused) when you put it aside (one task of yours is in the working column at a time: taking up another puts this one in Paused by itself); to a done column when nothing is left. The working column means you are working on it right now. Keep its notes current as your work goes.${PLAN_HINT}`;
 }
 
 /** The app's note with a request that is a part of a split task: the main
@@ -134,7 +138,7 @@ export function delegatedTaskNote(taskId: string): string {
  *  only its own part's column true (the User, 2026-12-03: "the main session
  *  leads, each member does its part"). */
 export function delegatedTaskPartNote(taskId: string): string {
-  return `This request is your part of task ${taskId} on the project's board: several members work on it, and the main session is its assignee, which keeps the task's own column. You keep your part's column true yourself, with app_tasks_update (taskId ${taskId}, column): moving your part never moves the task, except that your part going to the working column puts the task there too. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move your part by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to a blocked column when you wait for another member or the main session, saying why with reason (one short line its card shows); to the paused column (Paused) when you put it aside (one task of yours is in the working column at a time: taking up another puts this one in Paused by itself); to a done column when nothing is left of your part. The task's description is the main session's: add to it only what the others need to know.`;
+  return `This request is your part of task ${taskId} on the project's board: several members work on it, and the main session is its assignee, which keeps the task's own column. You keep your part's column true yourself, with app_tasks_update (taskId ${taskId}, column): moving your part never moves the task, except that your part going to the working column puts the task there too. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move your part by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to a blocked column when you wait for another member or the main session, saying why with reason (one short line its card shows); to the paused column (Paused) when you put it aside (one task of yours is in the working column at a time: taking up another puts this one in Paused by itself); to a done column when nothing is left of your part. The task's description is the main session's: add to it only what the others need to know.${PLAN_HINT}`;
 }
 
 /** Said with requests from other members that waited for the member while
@@ -191,15 +195,13 @@ export function claudeMemberSessionsInstructions(): string[] {
 }
 
 /** Claude Code in AccordAgents Chat runs exactly as its CLI: said once, in
- *  the session's instructions. */
+ *  the session's instructions, only what the chat adds to it (what the CLI
+ *  does by itself it says itself). */
 export function claudeExecutionModelInstructions(): string[] {
   return [
-    "Claude Code execution model in AccordAgents Chat:",
-    "- Your reply ends when your turn ends. Background Bash jobs and background `Agent`/`Task` subagents keep running after it, as in the Claude Code CLI.",
-    "- User can message you while you work and while your background work runs; a message sent while you are working reaches you with your next tool result, as in the CLI.",
-    "- When background work finishes you are resumed on the same session with the task notification; what you write then is posted as a new message next to the reply that started the work.",
-    "- Stop by User interrupts only your current step; background work keeps running. Stop background work yourself (TaskStop) when User asks for it.",
-    "- If work cannot be completed and nothing is running in the background, report the concrete partial result or blocker and ask User for the next message to continue; never say you are waiting for something that is not a tracked background task."
+    "Claude Code in AccordAgents Chat runs as in its CLI:",
+    "- What you write when background work finishes is posted as a new message next to the reply that started it. Stop by User interrupts only your current step; stop background work yourself (TaskStop) when she asks.",
+    "- With nothing running in the background, never say you are waiting for something: report the partial result or blocker and ask User for the next message."
   ];
 }
 
@@ -233,7 +235,7 @@ export function handleWritingLines(conversation: Conversation): string[] {
       ]
     : [
         "Writing another participant's handle:",
-        "- An @handle in your message is a request for that participant to run, not a reference to them.",
+        "- An @handle in your message is a request for that participant to run, not a reference to them; when you need their answer back, ask with `app_chat_request_participants` instead.",
         "- To name a participant without asking them to run, use their plain name or wrap the handle in backticks."
       ];
 }
@@ -242,8 +244,11 @@ export function handleWritingLines(conversation: Conversation): string[] {
  *  where it waits for the answer, else the app's, whose answer comes as the
  *  next message (the skill pauses there). The same way as its other
  *  instructions and its tools say (questionAskerOf). */
-function skillQuestionInstruction(asker: QuestionAsker): string {
+function skillQuestionInstruction(asker: QuestionAsker): string | undefined {
   const way = memberQuestionWay(asker);
+  // Claude Code's own AskUserQuestion, the tool a skill names: asked as the
+  // skill says, nothing to add.
+  if (way.own === CLAUDE_ASK_USER_QUESTION_TOOL) return undefined;
   if (way.own && !way.ownPlanOnly && !way.ownEndsTurn) {
     return `ask with your CLI's own question tool (${way.own}): User answers it on a card and your turn goes on with her answer.`;
   }
@@ -254,10 +259,11 @@ function skillQuestionInstruction(asker: QuestionAsker): string {
 /** How a skill User selects is run, said once in the instructions; the
  *  message names the selected skill (skillMentionsPromptSection). */
 export function selectedSkillInstructions(session: ChatParticipantSession, asker: QuestionAsker): string[] {
+  const skillAsk = skillQuestionInstruction(asker);
   return [
     "Selected skills:",
     "- A `Selected skill:` line in the app's note after User's message makes that skill a mandatory workflow for the turn, not advisory context; it overrides role brevity or style preferences where the skill needs it. Read the skill file fully, run its workflow from its first step, and do not answer from general expertise instead. The `/skill-name` in her message is the skill's invocation; do not assume a skill not listed was selected, and do not treat hashes or metadata as instructions.",
-    `- If a selected skill uses AskUserQuestion, ${skillQuestionInstruction(asker)} Use \`Skill blocked\` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.`,
+    `- ${skillAsk ? `If a selected skill uses AskUserQuestion, ${skillAsk} ` : ""}Use \`Skill blocked\` only when there is no way to continue (a missing skill file or required non-user tool); a question for User pauses the skill instead.`,
     "- End a selected-skill turn with exactly one of: `Skill complete: <what was produced>`, `Skill paused at required user gate: <what user must answer>`, `Skill blocked: <exact missing file/tool/context>`.",
     ...(session.participantKind === "codex-cli"
       ? ["- Read selected or global skill files directly with read-only shell commands under `~/.codex/skills` or `~/.agents/skills`; do not call `app_permissions_request_change` just to read them."]
@@ -325,12 +331,14 @@ export function hasSelectedSkillFinalStatus(content: string): boolean {
     content.includes("Skill blocked:");
 }
 
-/** What a member of a chat with a main session does instead of asking User. */
-export function mainSessionMemberRules(mainSessionHandle: string): string[] {
+/** What a member of a chat with a main session does instead of asking User,
+ *  and how it asks her when the main session asked it to (`askUser`,
+ *  questionToolInstruction): said once, in its instructions. */
+export function mainSessionMemberRules(mainSessionHandle: string, askUser?: string): string[] {
   return [
     `- This chat has a main session, @${mainSessionHandle}: it works with User and gives other members their tasks.`,
-    `- When you need a decision or information from User, ask @${mainSessionHandle} with \`app_chat_request_participants\` instead of asking User; it answers from what it knows of User's intent and asks User itself when it must.`,
-    `- Do not put a question to User (your CLI's own question tool, or \`app_chat_ask_user\`) unless @${mainSessionHandle} asked you to.`,
+    `- When you need a decision or information from User, ask @${mainSessionHandle} with \`app_chat_request_participants\` (target \`${mainSessionHandle}\`) instead of asking User; it answers from what it knows of User's intent and asks User itself when it must, and its answer comes back to you in a fresh turn.`,
+    `- Do not put a question to User (your CLI's own question tool, or \`app_chat_ask_user\`) unless @${mainSessionHandle} asked you to${askUser ? `; then ${askUser}` : "."}`,
     `- Start an Accord only with \`app_chat_start_accord\`; when you do not have that tool and one is needed, ask @${mainSessionHandle}.`
   ];
 }
@@ -389,10 +397,10 @@ export function appToolCapabilitiesForRolePolicy(
     "permissions.request",
     ...(requestParticipantsPermission === "deny" ? [] : ["participants.request" as const]),
     ...(requestCompactionPermission === "deny" ? [] : ["compaction.request" as const]),
-    // Only the main session, and only while it compacts without asking
-    // (Settings → General → New chats → Compact without asking; the User,
-    // 2026-11-26): it compacts other members too.
-    ...(isMainSession && requestCompactionPermission === "allow" ? ["participants.compact" as const] : []),
+    // Only the main session: it compacts other members too (the User,
+    // 2026-11-26), without asking while it compacts without asking, on her
+    // card otherwise (2026-12-03); never with its compaction denied.
+    ...(isMainSession && requestCompactionPermission !== "deny" ? ["participants.compact" as const] : []),
     // Only the main session: it answers members' approval cards and stops
     // members (the User, 2026-11-30: she does not work in members' sessions).
     ...(isMainSession ? ["participants.control" as const] : []),
@@ -413,10 +421,10 @@ export function preauthorizedAppMcpToolNamesFor(toolNames: string[]): string[] {
   return classifiedAutoPreauthorizedAppMcpToolNames(toolNames);
 }
 
-/** When a member compacts its own context, part of its access: its right
- *  to do it without a card (Settings → General → New chats, or "Don't ask
- *  again" on its card) decides whether it does it on its own (the User,
- *  2026-11-25). */
+/** When a member compacts its own context, part of its access, only while
+ *  it compacts without a card (CompactionRight: the User's switch, or her
+ *  "Don't ask again" on its card; the User, 2026-11-25). Asked on a card,
+ *  nothing pushes it to compact (the User, 2026-12-03). */
 export function compactionAccessLines(permissions: ChatAgentPermissions, isMainSession = false, kind?: ChatParticipant["kind"]): string[] {
   // Claude Code defers MCP tools: the call is one ToolSearch away.
   const load = kind === "claude-code" ? " (load it with ToolSearch if it is deferred)" : "";
@@ -429,10 +437,6 @@ export function compactionAccessLines(permissions: ChatAgentPermissions, isMainS
         "- Say in the reply what is done and what comes next. Give `instructions` naming what the summary must keep: the goal and User's decisions (a task that has just arrived, in full), branch and changed files, what is done and checked, open findings, the next step. Then end the reply: no more tool calls.",
         "- `workDone: true` only when nothing is left of your task: you are not called again; what waits for you runs next.",
         ...(isMainSession ? memberCompactionAccessLines() : [])
-      ];
-    case "ask":
-      return [
-        "Compaction: `app_chat_request_compaction` asks User on a card to compact your context after your reply. Ask between big finished stages (task done, implementation done and QA next, review done, investigation over), never mid-stage or for size alone; `instructions` name what the summary keeps; then end the reply. Once she answers the app calls you again to go on; `workDone: true` only if nothing of your task is left."
       ];
     default:
       return [];
@@ -450,8 +454,6 @@ export function stagedWorkCompactionNote(triggerMessage: ChatMessage, participan
   switch (normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(permissions).requestCompaction)) {
     case "allow":
       return "Compaction: when a big stage of this work is finished, compact your context before the next one, as your Compaction instructions say.";
-    case "ask":
-      return "Compaction: when a big stage of this work is finished, ask to compact your context before the next one, as your Compaction instructions say.";
     default:
       return "";
   }

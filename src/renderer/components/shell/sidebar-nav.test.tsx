@@ -253,6 +253,24 @@ test("a chat row shows one mark: work, else a waiting question, else something n
   assert.equal(row("asks").findAll((node) => node.props["data-testid"] === "session-waiting-mark").length, 1);
 });
 
+test("a chat whose work is all held up by her cards waits for her, not works, and works again once she answers", () => {
+  const rows = [
+    // A member's question, permission or plan approval stops its turn: the run is live.
+    { ...summary("held", "Held"), running: true, replyPending: true, waitsForUser: true },
+    // A machine member's turn, no run here: its card holds it all the same.
+    { ...summary("held-remote", "Held remote"), replyPending: true, waitsForUser: true },
+    // She answered: the turn goes on.
+    { ...summary("answered", "Answered"), running: true, replyPending: true }
+  ];
+  const renderer = renderSidebar({ recentSessions: rows, unreadIds: new Set(["held"]) });
+  const row = (id: string) => renderer.root.find((node) => typeof node.type === "string" && node.props["data-section"] === "recent" && node.props["data-conversation-id"] === id);
+  const marks = (id: string) => [row(id).props["data-running"], row(id).props["data-waiting"], row(id).props["data-unread"], row(id).props["aria-busy"]];
+  assert.deepEqual(marks("held"), [undefined, "true", undefined, undefined]);
+  assert.deepEqual(marks("held-remote"), [undefined, "true", undefined, undefined]);
+  assert.deepEqual(marks("answered"), ["true", undefined, undefined, "true"]);
+  assert.equal(row("held").findAll((node) => node.props["data-testid"] === "session-waiting-mark").length, 1);
+});
+
 test("a chat stays working while any member's background tasks run, by the first read and every change after it", () => {
   const changes = (...items: Array<[string, string, boolean]>) => {
     const byChat = new Map<string, Map<string, boolean>>();

@@ -52,6 +52,33 @@ test("an install from before gets the main session's role, and its rights to ask
   });
 });
 
+test("the main session does User's work itself, brings in members only when she asks in that chat, and a stored copy from before takes the new text", async () => {
+  await withSettings(async (make, file) => {
+    const fresh = await make().getPublicSettings();
+    const role = fresh.chatRoleConfigs.find((item) => item.id === MAIN_SESSION_ROLE_ID);
+    assert.ok(role);
+    // She asked it to look into a bug, and it handed the fix to a new member on its own (the User, 2026-12-03).
+    assert.match(role.instructions, /What she asks you to do \(look into a bug, fix it, review a change\) you do: a task is not handed to another member because it is long or could run in parallel\./);
+    assert.match(role.instructions, /Bring in another member only when User asks for it or agrees to it in this chat/);
+    assert.match(role.instructions, /When you think a member would help, say so in one line and let her decide; do not start one first\./);
+    assert.doesNotMatch(role.instructions, /should not occupy this session|give it to a member at once|do not do independent tasks one after another|worth delegating/);
+    // How a chat works is agreed in that chat; her general preferences hold everywhere.
+    assert.match(role.instructions, /How this chat works \(who does the work, when members come in, how you report\) is agreed with User in this chat\./);
+    assert.match(role.instructions, /An agreement about how another chat works, a memory note with it included, is not a rule here/);
+    assert.match(role.instructions, /Her general preferences hold in every chat\./);
+    assert.match(role.instructions, /save such an agreement with scope `chat`/);
+
+    // An install that stored the role's text before gets the new one.
+    const older = fresh.chatRoleConfigs.map((item) => item.id === MAIN_SESSION_ROLE_ID
+      ? { ...item, version: 6, instructions: "Delegate only when it clearly helps: a long task that should not occupy this session." }
+      : item);
+    await writeFile(file, JSON.stringify({ settingsVersion: 1, providers: [], chatRoleConfigs: older }));
+    const reread = (await make().getPublicSettings()).chatRoleConfigs.find((item) => item.id === MAIN_SESSION_ROLE_ID);
+    assert.equal(reread?.version, role.version);
+    assert.equal(reread?.instructions, role.instructions);
+  });
+});
+
 test("Settings → General → New chats: compaction without asking by default, the CLI's own model, effort and mode, kept across launches", async () => {
   await withSettings(async (make, file) => {
     assert.deepEqual((await make().getPublicSettings()).newChatDefaults, { compactWithoutAsking: true }, "unset: the CLI's own, compaction without asking");

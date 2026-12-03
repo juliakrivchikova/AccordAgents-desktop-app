@@ -6,7 +6,7 @@
 // tap folds it. With the pieces of the reply in order (liveOrder.js) it is at
 // the bottom under the latest words; from a server before them it is at the
 // top, its notices about the run itself in view under it.
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { openLiveSteps } from "../sessions/sessionsState.js";
 import { SESSIONS_ACTIVITY_ICONS, sessionsActivityElement } from "../sessions/activityRows.js";
 import { isPlaceholderTimelineContent } from "../store/timelineRows.js";

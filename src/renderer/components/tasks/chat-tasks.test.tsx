@@ -495,7 +495,9 @@ test("the User comments under a task and answers a comment, sees whom one did no
     assert.match(host.querySelector(".task-comment-replying")?.textContent ?? "", /Replying to @rel/);
     await type("OK.").then(send);
     assert.equal(asked.filter((request) => request.action === "comment").at(-1)!.replyTo, "c-1");
-    assert.equal(host.querySelector("[data-testid=task-subscriber-wakes]")?.textContent, "· In review, Done · replies to its comments");
+    // Who, its chat in plain words, under them what wakes it (the User, 2026-12-03).
+    assert.deepEqual([...host.querySelector("[data-testid=task-subscriber]")!.children].map((child) => child.textContent).slice(0, 3),
+      ["@rel", "Release", "In review, Done · replies to its comments"]);
     // A subscriber taken off from the task.
     await domAct(async () => {
       host.querySelector<HTMLButtonElement>("[data-testid=task-subscriber] button")!.click();

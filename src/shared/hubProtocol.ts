@@ -225,12 +225,40 @@ export const HUB_PLAN_USAGE_REFRESH_PATH = "/v1/plan-usage/refresh";
 export const HUB_PLAN_USAGE_MAX_SNAPSHOTS = 6;
 export const HUB_PLAN_USAGE_MAX_SNAPSHOT_BYTES = 2_048;
 
+export interface PlanUsageReceipt {
+  requestId: string;
+  provider: PlanUsageProvider;
+  failed?: "signed-out" | "read-failed";
+}
+
+// These fields describe a check and are transported alongside the original bounded CLI snapshot.
+export function planUsageCheckFields(snapshot: Partial<PlanUsageSnapshot>) {
+  const { checkedAt, attemptedAt, changedAt, invalidated, needsVerification, failure, ordinaryUsageAllowed, spendControlReached } = snapshot;
+  return { checkedAt, attemptedAt, changedAt, invalidated, needsVerification, failure, ordinaryUsageAllowed, spendControlReached };
+}
+
+export function planUsageUpload(snapshots: PlanUsageSnapshot[], receipt?: PlanUsageReceipt): HubPlanUsagePut {
+  const checks: HubPlanUsagePut["checks"] = {};
+  const readings = snapshots.map((snapshot) => {
+    const fields = planUsageCheckFields(snapshot);
+    checks[snapshot.provider] = fields;
+    const reading = { ...snapshot };
+    for (const key of Object.keys(fields) as (keyof typeof fields)[]) delete reading[key];
+    return reading;
+  });
+  return { snapshots: readings, checks, receipt, receiptsSupported: true };
+}
+
 export interface HubPlanUsagePut {
+  checks?: Partial<Record<PlanUsageProvider, ReturnType<typeof planUsageCheckFields>>>;
+  receiptsSupported?: boolean;
+  receipt?: PlanUsageReceipt;
   snapshots: PlanUsageSnapshot[];
 }
 
 export interface HubPlanUsageDevice {
   deviceId: string;
+  receiptsSupported?: boolean;
   /** The machine it is, as the server's roster names it. */
   machineId?: string;
   snapshots: PlanUsageSnapshot[];
@@ -242,23 +270,30 @@ export interface HubPlanUsageResponse {
 }
 
 export interface HubPlanUsageRefresh {
+  requestId?: string;
   machineId: string;
   provider: PlanUsageProvider;
-  /** The User pressed Refresh: read sooner than an opened card would. */
+  /** The ring's own check: read sooner than a member's events would. */
   force?: boolean;
+  /** The User pressed Refresh: read now, even during the pause after failures. */
+  userRequested?: boolean;
 }
 
 /** The live word that a device put its plan usage (to every live device). */
 export interface HubLivePlanUsage {
   type: "plan-usage";
+  machineId?: string;
+  receipt?: PlanUsageReceipt;
   deviceId: string;
 }
 
 /** The live word to a machine: read this CLI's plan usage again now. */
 export interface HubLivePlanUsageRefresh {
   type: "plan-usage-refresh";
+  requestId?: string;
   provider: PlanUsageProvider;
   force?: boolean;
+  userRequested?: boolean;
 }
 
 export function hubPhoneInviteSigningText(invite: HubPhoneInvite): string {
@@ -466,6 +501,12 @@ export interface HubMemberRules {
    *  facilitator leave to ask the members, as the main session's does, never
    *  more than that member's own (src/hub/hubMachineScope/grants.ts). */
   accordFromAnySession?: true;
+  /** Settings → General → New chats → "Compact without asking", as it is
+   *  now: the main session on a machine compacts a member that runs
+   *  elsewhere only while its compaction right with it is allow
+   *  (compactionRightNow, machineMayCompact). Absent from a computer from
+   *  before: the main session's stored right decides. */
+  compactWithoutAsking?: boolean;
 }
 
 export const HUB_MEMBER_RULES_PATH = "/v1/member-rules";
@@ -505,6 +546,13 @@ export const HUB_ROOM_MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 /** The room closes a device's older connection with this code when a newer
  *  one takes its seat. */
 export const HUB_ROOM_REPLACED_CLOSE_CODE = 4001;
+/** A join with this query parameter set to "1" takes the device's seat only
+ *  when it is free: a seat held by another connection of the device answers
+ *  HUB_ROOM_SEAT_TAKEN_STATUS instead of replacing it. A connection that was
+ *  replaced comes back this way, so two copies of one desktop do not take
+ *  the seat from each other in turn. */
+export const HUB_ROOM_ONLY_IF_FREE_PARAM = "onlyIfFree";
+export const HUB_ROOM_SEAT_TAKEN_STATUS = 409;
 
 /** A hub address a device may use: HTTPS, or plain HTTP only on this
  *  computer (a local test hub). Everything a device sends travels to it. */

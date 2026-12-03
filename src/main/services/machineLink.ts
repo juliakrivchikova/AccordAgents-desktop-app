@@ -248,6 +248,12 @@ export class MachineLinkService {
     return this.modules.machineConnections.reachesRoom(machineId);
   }
 
+  /** This desktop has its own way into the machine's room and it is down
+   *  (MachineConnections.roomLinkDown). */
+  roomLinkDown(machineId: string): boolean {
+    return this.modules.machineConnections.roomLinkDown(machineId);
+  }
+
   /** Whether the machine's program is in touch, as its room says. */
   presenceState(machineId: string): MachineRecoveryLinkState {
     return this.modules.machineConnections.presenceState(machineId);

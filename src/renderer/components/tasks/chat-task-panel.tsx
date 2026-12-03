@@ -1,6 +1,7 @@
 import { useContext, useMemo } from "react";
-import { CaretLeftIcon, XIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, KanbanIcon, XIcon } from "@phosphor-icons/react";
 
+import { mainSessionParticipantId } from "../../../shared/mainSession";
 import type { TaskBoard, TaskLive } from "../../../shared/tasks";
 import type { ChatParticipant, Conversation } from "../../../shared/types";
 import { useFocusChatMessage } from "../content/markdown-text";
@@ -37,6 +38,8 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
   const assigneeId = task?.conversationId === props.conversation.id ? task.assignee?.participantId : undefined;
   const assignees = useMemo(() => props.participants.map((member) => ({ id: member.id, handle: member.handle })), [props.participants]);
   const memberHere = assigneeId ? props.participants.some((member) => member.id === assigneeId) : false;
+  // The main session's session is this chat: no way into it from here.
+  const mainId = mainSessionParticipantId(props.conversation.metadata);
   // A split task waits on its members' cards; the main session leading it
   // asks the User in the chat itself.
   const members = task?.conversationId === props.conversation.id ? task.members : undefined;
@@ -53,10 +56,9 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
           <span className="chat-task-panel-crumb">Tasks</span>
         </div>
         <div className="thread-panel-actions">
+          {/* The board's icon, as in the Tasks heading (the User, 2026-12-03: no blue link). */}
           {props.onOpenOnBoard && (
-            <button type="button" className="message-link chat-tasks-board-link" onClick={props.onOpenOnBoard}>
-              Open on the board
-            </button>
+            <IconButton icon={KanbanIcon} label="Open on the board" tooltip="Open on the board" onClick={props.onOpenOnBoard} data-testid="chat-task-open-on-board" />
           )}
           <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
         </div>
@@ -72,7 +74,7 @@ export const ChatTaskPanel = (props: ChatTaskPanelProps): JSX.Element => {
             hideEmptyFields
             assignees={task.conversationId === props.conversation.id ? assignees : undefined}
             cards={cards.length > 0 ? <ChatTaskCards cards={cards} messageContext={props.messageContext} /> : undefined}
-            {...(assigneeId && memberHere ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
+            {...(assigneeId && memberHere && assigneeId !== mainId ? { onOpenSession: () => props.onOpenMember(assigneeId) } : {})}
             members={{
               liveOf: (participantId) => props.memberLive?.(participantId),
               kindOf: (participantId) => here.get(participantId),

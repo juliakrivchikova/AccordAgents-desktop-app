@@ -24,8 +24,10 @@ import {
   isChatShellPermissionPatternSafe,
   normalizeChatAgentMode,
   normalizeChatAgentPermissions,
+  normalizeChatParticipantRequestPermission,
   normalizeChatRoleManagementPermission
 } from "../../../shared/agentPermissions";
+import { compactionRightSummary, type ChatCompactionRight } from "./chat-compaction-right";
 import { normalizeChatReasoningEffort } from "../../../shared/reasoningEffort";
 import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 import { chatProviderKind, preferredChatProviderSetting } from "../../../shared/chatProviders";
@@ -358,7 +360,7 @@ export function labelForProviderKind(providers: ProviderSettings[], kind: Provid
   return providers.find((provider) => provider.kind === kind)?.label ?? kind;
 }
 
-export function chatParticipantPermissionSummary(participant: Pick<ChatParticipant, "agentMode" | "permissions"> & { kind?: ChatProviderKind }): string {
+export function chatParticipantPermissionSummary(participant: Pick<ChatParticipant, "agentMode" | "permissions"> & { kind?: ChatProviderKind; id?: string }, compaction?: ChatCompactionRight): string {
   const mode = normalizeChatAgentMode(participant.agentMode);
   const permissions = participant.kind
     ? effectiveChatAgentPermissionsForProvider(participant.kind, mode, normalizeChatAgentPermissions(participant.permissions))
@@ -370,8 +372,7 @@ export function chatParticipantPermissionSummary(participant: Pick<ChatParticipa
     permissions.webAccess ? "web" : "",
     permissions.requestParticipants === "allow" ? "request allow" : "",
     permissions.requestParticipants === "deny" ? "request deny" : "",
-    permissions.requestCompaction === "allow" ? "compaction allow" : "",
-    permissions.requestCompaction === "deny" ? "compaction deny" : "",
+    compactionRightSummary(normalizeChatParticipantRequestPermission(permissions.requestCompaction), participant.id, compaction),
     permissions.manageRolesParticipants === "allow" ? "manage allow" : "",
     permissions.manageRolesParticipants === "ask" ? "manage ask" : "",
     permissions.manageRolesParticipants === "deny" ? "manage deny" : "",

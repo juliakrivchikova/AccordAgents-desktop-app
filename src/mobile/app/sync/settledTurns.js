@@ -1,8 +1,7 @@
-import { getTimelineEntry } from "../activity/activityItem.js";
 import { render } from "../chat/render.js";
 import { canSync } from "../outbox/sending.js";
 import { loadPairing } from "../pairing/pairing.js";
-import { deletePendingTimelineEntriesForRun, listTimelineEntries, turnsStillGoing } from "../store/timelineRows.js";
+import { deletePendingTimelineEntriesForRun, getTimelineEntry, listTimelineEntries, turnsStillGoing } from "../store/timelineRows.js";
 import { serverPhoneGet } from "./serverReads.js";
 import { handleRelayTimelinePayload } from "./timelinePayload.js";
 
@@ -192,11 +191,6 @@ function scheduleSettlePass() {
  *  message gone) or this phone's row is already settled; "missing" when
  *  this phone holds no row for it (yet); "pending" when it still runs;
  *  "failed" or "unsupported" otherwise. */
-// An end found soon after the turn left the list is one this phone watched
-// happen: Finished lists it by when it ended. A row settled long after
-// (a phone away, an old stuck row) keeps its own time.
-const SETTLE_LIVE_WINDOW_MS = 10 * 60_000;
-
 async function settleTurnByMessage(entry) {
   const conversationId = entry.conversationId;
   const messageId = entry.messageId;
@@ -224,7 +218,7 @@ async function settleTurnByMessage(entry) {
   }
   const event = payload.events.find(function (item) { return item && (item.messageId === messageId || item.id === messageId); });
   try {
-    await handleRelayTimelinePayload(payload, conversationId, { live: Date.now() - (entry.since || 0) < SETTLE_LIVE_WINDOW_MS });
+    await handleRelayTimelinePayload(payload, conversationId);
   } catch {
     return "failed";
   }

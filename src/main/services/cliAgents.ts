@@ -1,7 +1,7 @@
 import path from "node:path";
 import type {
   AgentContextUsage, AgentDetectionRequest, AgentHealth, ChatProviderKind, CliProviderHost, ClaudeChromeSetting, ConversationKind,
-  GitDiffMode, ParticipantConfig, PlanUsageProvider, PlanUsageSnapshot, ProviderModelCatalog
+  GitDiffMode, ParticipantConfig, PlanUsageProvider, PlanUsageReadReason, PlanUsageSnapshot, ProviderModelCatalog
 } from "../../shared/types";
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import { spawnCommand } from "./command";
@@ -151,8 +151,8 @@ export class CliAgentRunner {
    * its session in a new process with the new values (WarmEnvironment). A
    * turn in progress finishes on the process it started on. Nothing is
    * fenced: turns keep starting meanwhile. */
-  environmentChanged(): Promise<void> {
-    return this.modules.warmAgents.environmentChanged();
+  async environmentChanged(): Promise<void> {
+    await Promise.all([this.modules.planUsage.environmentChanged(), this.modules.warmAgents.environmentChanged()]);
   }
 
   /** The environment changes told so far: read before a turn reads the
@@ -168,6 +168,7 @@ export class CliAgentRunner {
   }
 
   terminateWarmAgentsImmediately(reason = "immediate shutdown"): void {
+    this.modules.planUsage.closeCodexProbe();
     this.modules.warmAgents.terminateWarmAgentsImmediately(reason);
   }
 
@@ -272,11 +273,16 @@ export class CliAgentRunner {
     return this.modules.planUsage.onChanged(listener);
   }
 
-  /** Reads one CLI's account again (a card opened, Refresh): not twice at
-   *  once, and not again within a minute (ten seconds for Refresh). */
-  async refreshPlanUsage(provider: PlanUsageProvider, force = false): Promise<PlanUsageSnapshot[]> {
-    await this.modules.planUsage.refresh(provider, force);
+  /** Reads one CLI's account again (a member's event, the ring's check, the
+   *  User's Refresh): not twice at once, and spaced as `reason` allows. */
+  async refreshPlanUsage(provider: PlanUsageProvider, reason: PlanUsageReadReason = "event"): Promise<PlanUsageSnapshot[]> {
+    await this.modules.planUsage.refresh(provider, reason);
     return this.modules.planUsage.list();
+  }
+
+  /** Capture the installed profiles before Settings can replace them, without polling any CLI. */
+  rememberPlanUsageEnvironment(): Promise<void> {
+    return this.modules.planUsage.rememberEnvironment();
   }
 
   /** Retire every warm process of one member, e.g. when the credential it was

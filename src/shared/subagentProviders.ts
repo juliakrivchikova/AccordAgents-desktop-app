@@ -154,3 +154,24 @@ export function chatSubagentProvidersOf(metadata: { subagentProviders?: unknown 
   const value = metadata?.subagentProviders as { entries?: unknown } | undefined;
   return value && typeof value === "object" ? { entries: normalizeSubagentProviderEntries(value.entries, true) } : undefined;
 }
+
+/** What the main session's new member for a CLI of the Agents list runs on
+ *  (delegation.ts makes it so; the Agents list and the Accord window show
+ *  it): what was asked for it, else the list's model and effort, else, for
+ *  the main session's own CLI with nothing set, the main session's own. The
+ *  main session's effort goes only with its own model: another model may lack
+ *  it. "" asks for the CLI's own default. An agent of the main session's CLI
+ *  with no model of its own runs through the same added provider. */
+export function subagentMemberRuntime(
+  agent: Pick<EffectiveSubagentProvider, "kind" | "model" | "reasoningEffort">,
+  main: { kind: ChatProviderKind; model?: string; reasoningEffort?: ChatReasoningEffort; hostId?: string } | undefined,
+  asked: { model?: string; reasoningEffort?: ChatReasoningEffort | "" } = {}
+): { model?: string; reasoningEffort?: ChatReasoningEffort; hostId?: string } {
+  const same = main?.kind === agent.kind;
+  const inheritsMain = same && !agent.model && !agent.reasoningEffort;
+  const model = asked.model ?? agent.model ?? (inheritsMain ? main?.model : undefined);
+  const inheritsEffort = same && model === main?.model;
+  const reasoningEffort = asked.reasoningEffort ?? agent.reasoningEffort ?? (inheritsEffort ? main?.reasoningEffort : undefined);
+  const hostId = same && !agent.model ? main?.hostId : undefined;
+  return { ...(model ? { model } : {}), ...(reasoningEffort ? { reasoningEffort } : {}), ...(hostId ? { hostId } : {}) };
+}

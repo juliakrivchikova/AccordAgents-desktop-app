@@ -42,8 +42,16 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  sent again. 32: Grok takes a request delivered now into its running turn
  *  too; a turn is cut for it only when its CLI cannot take it there, and a
  *  request answered in a turn that went on gets the reply the turn ends
- *  with. */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 32;
+ *  with. 33: where work stands goes on its task on the board, no status
+ *  notes; how to ask User is said once; the legacy, roles and permission
+ *  example lines and what Claude Code's CLI says itself are gone
+ *  (staticChatInstructions, MEMBER_MEMORY_INSTRUCTIONS). Instructions given
+ *  again no longer bring the list of notes again (the session has it). 34:
+ *  the main session does User's work itself and brings in members only when
+ *  she asks or agrees in that chat; how a chat works is agreed in that chat
+ *  and kept with scope chat, her general preferences hold everywhere
+ *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS, MEMBER_MEMORY_INSTRUCTIONS). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 34;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;

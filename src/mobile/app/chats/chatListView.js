@@ -122,10 +122,11 @@ function recentChats(chats) {
 }
 
 /** The one mark a chat shows (the User, 2026-11-15): a member at work, else
- *  a question waiting for her, else something new, else none. */
+ *  a question waiting for her, else something new, else none. Work all held
+ *  up by her cards waits for her, as on the desktop (the User, 2026-12-03). */
 function chatRowMark(chat, unread) {
-  if (chat.running) return "running";
-  if (chat.waitingChoice === true) return "waiting";
+  if (chat.running && chat.waitsForUser !== true) return "running";
+  if (chat.waitingChoice === true || chat.waitsForUser === true) return "waiting";
   if (unread) return "unread";
   return "none";
 }
@@ -164,6 +165,7 @@ export function renderChatList() {
         running: chat.running,
         pinned: chat.pinned === true ? chat.pinnedAt || true : false,
         waitingChoice: chat.waitingChoice === true,
+        waitsForUser: chat.waitsForUser === true,
         updatedAt: chat.updatedAt
       };
     })

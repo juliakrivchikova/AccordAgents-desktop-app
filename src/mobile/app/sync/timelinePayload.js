@@ -1,8 +1,7 @@
-import { refreshChatListSoon } from "../activity/activityData.js";
 import { createEventId, nowIso, recordRelayDebug } from "../base/bytes.js";
 import { storeControlCards } from "../cards/controlCardStore.js";
 import { render } from "../chat/render.js";
-import { markConversationsUnread, markConversationViewed, noteChatArchived } from "../chats/chatStore.js";
+import { markConversationsUnread, noteChatArchived } from "../chats/chatStore.js";
 import { openChatState, selectedConversationId } from "../chats/openChat.js";
 import { timelineAttachmentsFromEvent } from "../media/attachments.js";
 import { isSupersededPendingEvent, rememberTerminalRun } from "../store/terminalRuns.js";
@@ -11,6 +10,7 @@ import {
   deletePendingTimelineEntriesForRun, deleteStalePlaceholderTimelineEntries, deleteTimelineEntry, putTimelineEntryDeduped
 } from "../store/timelineRows.js";
 import { dismissedFinishedNotes, dropRemovedFinishedNotes, finishedNoteOfEvent } from "./finishedNotes.js";
+import { refreshChatListSoon } from "./serverChanges.js";
 import { renderMessageContentIfChanged } from "../text/messageText.js";
 
 // The line a finished compaction left (shared/mainSession.ts
@@ -298,19 +298,13 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
     // clear anything pending now, nor crowd the recent runs out of the
     // terminal bookkeeping, which is bounded.
     const historyPage = Boolean(options && options.historyPage) || Boolean(payload.page && payload.page.earlier === true);
-    // When this phone watched the run end live (from the open chat), it notes when:
-    // the message keeps the time the run started, and Activity lists an
-    // update by when it finished. A backlog drained later carries no such
-    // moment, so it keeps the desktop's stamp.
-    let settledAt;
     // A member's post during its turn (its reply tool) is not the end of
     // the turn: the turn's own row stays running, and nothing of the run is
     // settled or barred from coming back. A server that does not mark posts
     // yet leaves this as it was.
     const midTurnPost = event.midTurn === true && status === "done";
     if (!historyPage && !midTurnPost && status !== "pending" && role === "participant" && (runId || mobileEventId || messageId)) {
-      const cleared = await deletePendingTimelineEntriesForRun(conversationId, runId, mobileEventId, messageId, status);
-      if (cleared > 0 && status === "done" && options && options.live) settledAt = nowIso();
+      await deletePendingTimelineEntriesForRun(conversationId, runId, mobileEventId, messageId, status);
       rememberTerminalRun(runId, mobileEventId, createdAt);
       await deleteStalePlaceholderTimelineEntries(conversationId, createdAt, historyPage ? undefined : payload.events);
     }
@@ -412,8 +406,7 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       // How it stands to the request its turn answered: "Waiting for @y".
       ...(role === "participant" ? requestAnswerOfEvent(event) : {}),
       // A reply stopped before its member finished (a Stop, a quit).
-      ...(role === "participant" && status === "error" && event.stopped === true ? { stopped: true } : {}),
-      ...(settledAt ? { settledAt: settledAt } : {})
+      ...(role === "participant" && status === "error" && event.stopped === true ? { stopped: true } : {})
     }, openedAt ? { arrivedAt: openedAt } : undefined);
     if (written) {
       changed += 1;
@@ -430,12 +423,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
   // phone's own message echoed back is news too; the desktop treats it so.
   const historyBatch = Boolean(options && options.historyPage) || Boolean(payload.page && payload.page.earlier === true);
   // The page a chat is opened with is what the User opened it to read, not
-  // news, even when it lands after she has left it again: its rows count
-  // as come and seen when she opened the chat. What came after that is
-  // still news, and the chat list says so.
-  if (opening && openedAt && changed > 0 && (conversationId !== selectedConversationId() || document.hidden)) {
-    markConversationViewed(conversationId, openedAt, openedAt);
-  }
+  // news, even when it lands after she has left it again. What came after
+  // that is still news, and the chat list says so.
   if (changed > 0 && !historyBatch && !opening && (conversationId !== selectedConversationId() || document.hidden)) {
     markConversationsUnread([conversationId]);
   }

@@ -246,7 +246,7 @@
 .tasks-board-card-foot {
   display: flex;
   justify-content: space-between;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
   color: var(--ui-text-3);
   font-size: 12px;
@@ -254,10 +254,17 @@
 
 /* The chat's name on the left, the counts together on the right. */
 .tasks-board-card-chat {
-  margin-right: auto;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its counts (comments, members or steps) on one line at the right; the
+   chat's name gives way to them. */
+.tasks-board-card-foot > .tabular-nums {
+  flex: none;
   white-space: nowrap;
 }
 
@@ -360,16 +367,15 @@
   padding: 0 8px 0 16px;
 }
 
-.tasks-board-chat-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+/* Its chat on the values' line of the fields below (task-fields). */
+.tasks-board-drawer-head > .task-label {
+  flex: 0 0 96px;
+}
+
+.tasks-board-drawer-head > .tasks-board-chat-link {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -469,15 +469,10 @@ test("the sessions view (T3 Code's way): tasks inside the turn's Worked fold, ch
       row.querySelector('.sessions-choice-from .provider-logo[data-provider-kind="claude-code"]') && row.querySelector('.control-card[data-card-id="choice-shade"]')); })()`,
   "drew's question with its card, on the main timeline, by its task and logo");
 
-  // --- a member's reply reached from Activity opens its session -------------
-  await app.evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-  await app.waitFor(`document.getElementById("activity-screen").classList.contains("is-active") && Boolean(document.querySelector('.act-tab[data-activity-tab="finished"]'))`, "Activity");
-  await app.evaluate(`document.querySelector('.act-tab[data-activity-tab="finished"]').click()`);
-  await app.waitFor(`[...document.querySelectorAll("#activity-list .act-row")].some((row) => row.innerText.includes("All 42 login tests pass"))`, "taylor's reply in Activity");
-  await sleep(700);
-  await app.evaluate(`[...document.querySelectorAll("#activity-list .act-row")].find((row) => row.innerText.includes("All 42 login tests pass")).click()`);
+  // --- a member's reply reached from a tapped notification opens its session
+  await app.evaluate(`AccordAgentsMobile.openChatFromNotification({ conversationId: "conv-main", messageId: "taylor-reply" })`);
   await app.waitFor(`${title} === "Login tests" && document.querySelector('#message-list .message-row[data-thread-root="taylor-reply"]') !== null`,
-    "taylor's session, from Activity");
+    "taylor's session, from the notification");
   await app.evaluate(`document.getElementById("back-to-timeline").click()`);
   await app.waitFor(mainShown, "back");
 

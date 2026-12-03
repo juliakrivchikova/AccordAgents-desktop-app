@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
+import { mainSessionParticipantId } from "../../../shared/mainSession";
 import type { TaskChatTarget } from "../../../shared/tasks";
 
 /** What the board's Open in chat asked the main window to show that belongs
@@ -45,15 +46,21 @@ export function useTaskChatOpens(navigation: {
 }
 
 /** In a chat's view: the request card or the member's session the board
- *  asked for, opened once this chat is the one shown. */
-export function useTaskChatFocus(conversationId: string, focus: { approval: (approvalId: string) => void; member: (participantId: string) => void }): void {
+ *  asked for, opened once this chat is the one shown. The main session's
+ *  session is the chat itself: nothing opens beside it. */
+export function useTaskChatFocus(
+  conversation: { id: string; metadata?: Parameters<typeof mainSessionParticipantId>[0] },
+  focus: { approval: (approvalId: string) => void; member: (participantId: string) => void }
+): void {
   const pending = useSyncExternalStore(subscribe, () => pendingFocus);
   const latest = useRef(focus);
   latest.current = focus;
+  const conversationId = conversation.id;
+  const mainId = mainSessionParticipantId(conversation.metadata);
   useEffect(() => {
     if (!pending || pending.conversationId !== conversationId) return;
     setPendingFocus(undefined);
     if (pending.approvalId) latest.current.approval(pending.approvalId);
-    else if (pending.participantId) latest.current.member(pending.participantId);
-  }, [pending, conversationId]);
+    else if (pending.participantId && pending.participantId !== mainId) latest.current.member(pending.participantId);
+  }, [pending, conversationId, mainId]);
 }

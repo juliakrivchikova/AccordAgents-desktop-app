@@ -12,6 +12,7 @@ const CURRENT_RUNTIME = runtimeConfigVersionFor({} as never);
 import { mergeStoredChatMetadata } from "./chat/store/mergeStoredMetadata";
 import { commitPromptContextPointerAdvance, forgetPromptContextPointers, mergePromptContextPointers, promptContextBlock } from "./chat/turns/promptContextRecords";
 import { messageDeliveryInstructions, triggerPromptText } from "./chat/turns/promptSections";
+import { memberCompactionRightNow } from "./chat/compaction/compactionRight";
 import { CliAgentRunner } from "./cliAgents";
 import { claudeWarmUserMessage } from "./cliAgents/claude/launch";
 import { codexAppServerTurnInput } from "./cliAgents/codex/appServerParams";
@@ -206,12 +207,15 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void
 
 /** Its sessions were told their access already (a turn of each succeeded
  *  under this app version), as the CLI's record of their instructions has it. */
-function markTold(service: ChatService, storage: { current: Conversation }): void {
+function markTold(service: ChatService, storage: { current: Conversation }, compactWithoutAsking = true): void {
   const internals = service as any;
   const participants = storage.current.metadata.participants as ChatParticipant[];
   const sessions = (storage.current.metadata.participantSessions as ChatParticipantSession[]).map((session) => {
     const participant = participants.find((item) => item.id === session.participantId)!;
-    const access = { agentMode: agentModeForSession(session, participant), permissions: chatParts(internals).permissionRequests.participantPermissionsForRun(storage.current, participant, [], []) };
+    // Its compaction right as its turns have it (the User's switch, on unless set).
+    const granted = chatParts(internals).permissionRequests.participantPermissionsForRun(storage.current, participant, [], []);
+    const permissions = { ...granted, requestCompaction: memberCompactionRightNow(storage.current, participant, compactWithoutAsking) };
+    const access = { agentMode: agentModeForSession(session, participant), permissions };
     return { ...session, instructionsAccessHash: chatParts(internals).memberSessions.accessHash(storage.current, participant, session, access) };
   });
   storage.current = { ...storage.current, metadata: { ...storage.current.metadata, participantSessions: sessions } };
@@ -241,7 +245,7 @@ test("User's message reaches a resumed main session exactly as she typed it; its
   assert.match(instructions, /^You are @main in AccordAgents Chat\.\nRole: Main session\./);
   assert.match(instructions, /How messages reach you:/);
   assert.match(instructions, /Writing another participant's handle:/);
-  assert.match(instructions, /Claude Code execution model in AccordAgents Chat:/);
+  assert.match(instructions, /Claude Code in AccordAgents Chat runs as in its CLI:/);
   assert.match(instructions, /Selected skills:/);
   assert.match(instructions, /Your access now \(a change later comes as a short note\):\nRepository: \/repo \(repoRead allowed\)\./);
   assert.doesNotMatch(instructions, /Follow each turn's chat prompt/);
@@ -263,7 +267,10 @@ test("a session made before the instructions moved into the CLI is told them onc
   const first = await send(service, storage, runs, "Where were we?");
   const stored = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((session) => session.participantId === main.id)!;
   assert.equal(stored.runtimeConfigVersion, CURRENT_RUNTIME, JSON.stringify(stored));
-  assert.match(first.prompt, /^<<<APP ([0-9a-f]{8})>>>\nAccordAgents session instructions \(from now on they apply instead of any given earlier\):\nYou are @main in AccordAgents Chat\.[\s\S]*\n<<<END APP \1>>>\n\n<<<MEMORY \1>>>\nLong-term memory [\s\S]*\n<<<END MEMORY \1>>>\n\nWhere were we\?$/, "the memory list is members' text, in a block of its own");
+  assert.match(first.prompt, /^<<<APP ([0-9a-f]{8})>>>\nAccordAgents session instructions \(from now on they apply instead of any given earlier\):\nYou are @main in AccordAgents Chat\.[\s\S]*\n<<<END APP \1>>>\n\nWhere were we\?$/);
+  // Its session has its list of notes from its start (or its last
+  // compaction): instructions given again do not bring the list again.
+  assert.doesNotMatch(first.prompt, /<<<MEMORY [0-9a-f]{8}>>>/);
   assert.ok(first.prompt.endsWith("\n\nWhere were we?"));
   assert.equal((first.prompt.match(/How messages reach you:/g) ?? []).length, 1);
 
