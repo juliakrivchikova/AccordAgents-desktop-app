@@ -247,9 +247,9 @@ test("members' memory: every member is told how to keep it, a new session's prom
   assert.match(roles[0], /3\) Whatever your CLI keeps in its own memory \(Claude Code's memory files, Codex memories\) stays as the CLI keeps it; the app copies it into this memory, read-only\./);
   assert.doesNotMatch(roles[0], /in addition to what your CLI keeps itself|Never your CLI's own memory/);
   // Where work stands goes on its task on the board, never into a status
-  // note (the User, 2026-12-03); own work not on the board becomes a task.
+  // note (the User, 2026-12-03); own work with a result to follow not on the board becomes a task, a question none.
   assert.match(roles[0], /Where your work stands goes on the board, not into memory: keep your task \(`app_tasks_list`\) current/);
-  assert.match(roles[0], /work of yours not on the board yet becomes a task with `app_tasks_create` \(assignee `self`\)/);
+  assert.match(roles[0], /work of yours with a result to follow \(a change, a fix, a review, an investigation with a report\) that is not on the board yet becomes a task with `app_tasks_create` \(assignee `self`\); a question, a lookup or a one-off check gets none\./);
   assert.match(roles[0], /When you merge or release work, say so on the tasks it ships \(merged or released, with the version\)/);
   assert.doesNotMatch(roles[0], /status note|status \(one task|task statuses|Update the task's status/);
   // A note about one project is never global.
