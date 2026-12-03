@@ -8,7 +8,8 @@ import type {
 import { accordCandidates } from "../../../../shared/accordCandidates";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { agentReadinessReason, CLI_PROVIDER_SETUP, readinessForProvider } from "../../../../shared/cliReadiness";
-import { chatSubagentProvidersOf, subagentRemovedInChat } from "../../../../shared/subagentProviders";
+import { chatSubagentProvidersOf, subagentMemberRuntime, subagentRemovedInChat } from "../../../../shared/subagentProviders";
+import type { AccordAgentRuntime } from "../../../../shared/types";
 import {
   clampChatAgentAccess, effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions
 } from "../../../../shared/agentPermissions";
@@ -319,10 +320,15 @@ export class Delegation {
    * names (src/shared/accordCandidates.ts). Each is made as the main
    * session's member for a task that names only its CLI: on the CLI's model
    * and effort from the list, with the main session's mode and rights at
-   * most, where the main session runs. Read before the chat's queue (probing
-   * the CLIs takes seconds); addAccordMembers adds them inside it.
+   * most, where the main session runs; a CLI the User chose a model and
+   * effort for in the Accord window runs on those. Read before the chat's
+   * queue (probing the CLIs takes seconds); addAccordMembers adds them inside it.
    */
-  async prepareAccordMembers(conversation: Conversation, kinds: readonly ChatProviderKind[]): Promise<PreparedAccordMembers> {
+  async prepareAccordMembers(
+    conversation: Conversation,
+    kinds: readonly ChatProviderKind[],
+    chosen: ReadonlyMap<ChatProviderKind, AccordAgentRuntime> = new Map()
+  ): Promise<PreparedAccordMembers> {
     const main = accordMainSession(conversation);
     const settings = await this.deps.settings.getPublicSettings();
     const agents = await this.readiness();
@@ -336,7 +342,7 @@ export class Delegation {
     const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(main);
     const members: PreparedMember[] = [];
     for (const kind of unique) {
-      const prepared = await this.newMemberInput(conversation, main, manage, settings, { kind, start: "clean" }, { agents, ready });
+      const prepared = await this.newMemberInput(conversation, main, manage, settings, { kind, start: "clean", ...chosen.get(kind) }, { agents, ready });
       if ("refusal" in prepared) {
         throw new Error(String(prepared.refusal.reason));
       }
@@ -371,7 +377,8 @@ export class Delegation {
     caller: ChatParticipant,
     manage: ChatParticipantRequestPermission,
     settings: AppSettings,
-    input: Omit<ChatTaskDelegationInput, "task" | "title" | "reason">,
+    /** A model or effort of "" is the CLI's own default (the Accord window's choice). */
+    input: Omit<ChatTaskDelegationInput, "task" | "title" | "reason" | "reasoningEffort"> & { reasoningEffort?: AccordAgentRuntime["reasoningEffort"] },
     known?: { agents: AgentHealth[]; ready: readonly ChatProviderKind[] }
   ): Promise<PreparedMember | { refusal: Record<string, unknown> }> {
     const refuse = (code: string, reason: string): { refusal: Record<string, unknown> } => ({ refusal: delegationRefusal(code, reason) });
@@ -409,9 +416,13 @@ export class Delegation {
     }
     const kind = subagent.kind;
     const sameProvider = kind === caller.kind;
-    // An agent with a model of its own runs on its CLI's own backend, not on
+    // The chat's model and effort for the CLI (its own, else Settings'). With
+    // nothing set for the main session's own CLI, the main session's model;
+    // an effort set without a model was chosen for the CLI's own model. An
+    // agent with a model of its own runs on its CLI's own backend, not on
     // another vendor the main session's CLI may be bound to; a fork goes there too.
-    const childHostId = sameProvider && !subagent.model ? caller.hostId : undefined;
+    const runtime = subagentMemberRuntime(subagent, caller, { model: input.model, reasoningEffort: input.reasoningEffort });
+    const childHostId = runtime.hostId;
     // A model named without a provider is one of the main session's own CLI's.
     if (!input.kind && input.model && !sameProvider) {
       return refuse("invalid_request", `Name the provider (kind) for model ${input.model}: this chat's agents send the task to ${CLI_PROVIDER_SETUP[kind].label}, not your own CLI.`);
@@ -441,22 +452,14 @@ export class Delegation {
       permissions.repoRead = ceiling.repoRead;
     }
 
-    // The chat's model and effort for the CLI (its own, else Settings'). With
-    // nothing set for the main session's own CLI, the main session's model;
-    // an effort set without a model was chosen for the CLI's own model.
-    const inheritsCaller = sameProvider && !subagent.model && !subagent.reasoningEffort;
-    const childModel = input.model ?? subagent.model ?? (inheritsCaller ? caller.model : undefined);
-    // The main session's effort goes with its own model: another model may lack it.
-    const inheritsCallerEffort = sameProvider && childModel === caller.model;
     const baseHandle = input.handle ?? delegatedMemberHandleBase(role, kind);
     const item: PreparedMember["item"] = {
       handle: uniqueHandle(baseHandle, new Set(chatParticipants(conversation).map((participant) => participant.handle.toLowerCase()))),
       roleConfigId: role.id,
       kind,
       // The provider's model and effort for this chat, then the main session's own.
-      model: childModel,
-      reasoningEffort: normalizeChatReasoningEffort(input.reasoningEffort ?? subagent.reasoningEffort ??
-        (inheritsCallerEffort ? caller.reasoningEffort : undefined), kind),
+      model: runtime.model,
+      reasoningEffort: normalizeChatReasoningEffort(runtime.reasoningEffort, kind),
       hostId: childHostId,
       agentMode,
       permissions,

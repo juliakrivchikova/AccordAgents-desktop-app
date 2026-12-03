@@ -13,6 +13,7 @@
     "src/renderer/components/chat/chat-active-run-popover.test.tsx",
     "src/renderer/components/chat/chat-hidden-window-frames.test.tsx",
     "src/renderer/app/progress-log.test.ts",
+    "src/renderer/app/new-chat-accord-start.test.tsx",
     "src/renderer/components/chat/chat-activity-groups.test.tsx",
     "src/renderer/components/chat/chat-artifact-note-card.test.tsx",
     "src/renderer/components/chat/chat-turn-finished-note.test.tsx",
