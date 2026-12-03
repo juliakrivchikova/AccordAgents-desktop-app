@@ -43,7 +43,9 @@
   min-width: 0;
 }
 
-.chat-view.resizing-thread {
+/* The right side panel's handle (SidePanelResizer) is the same on the task
+   board's drawer (tasks-board-main, board.css places it). */
+:is(.chat-view, .tasks-board-main).resizing-thread {
   cursor: col-resize;
   user-select: none;
 }
@@ -67,26 +69,33 @@
 .chat-view > .thread-resizer {
   grid-column: 2;
   grid-row: 1;
-  z-index: 4;
   justify-self: center;
+}
+
+:is(.chat-view, .tasks-board-main) > .thread-resizer {
+  position: relative;
+  z-index: 4;
   width: 10px;
   min-width: 0;
   background: transparent;
+  cursor: col-resize;
 }
 
 .chat-view.with-inline-topbar > .thread-resizer {
   grid-row: 1 / 3;
 }
 
-.chat-view > .thread-resizer::before {
+:is(.chat-view, .tasks-board-main) > .thread-resizer::before {
+  content: "";
+  position: absolute;
   inset: 0 auto 0 50%;
   width: 1px;
   background: var(--app-border);
   transform: translateX(-0.5px);
 }
 
-.chat-view > .thread-resizer:hover::before,
-.chat-view.resizing-thread > .thread-resizer::before {
+:is(.chat-view, .tasks-board-main) > .thread-resizer:hover::before,
+:is(.chat-view, .tasks-board-main).resizing-thread > .thread-resizer::before {
   background: var(--app-border-strong);
 }
 

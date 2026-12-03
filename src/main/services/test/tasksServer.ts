@@ -157,7 +157,9 @@ export async function setup(t: test.TestContext) {
   /** The User's computer as the server knows it (a request of hers made
    *  without the link, to a HubTasks of its own: the server after a restart). */
   const owner = { deviceId: desktopIdentity.originId, publicKeyDerBase64: desktopIdentity.publicKeyDerBase64, role: "owner" as const, name: "Desktop", addedAt: "" };
-  return { clock, tasks, desktopLink, machineLink, tool, hubUrl, desktopChat, page, hubStorage, ops, owner };
+  /** The server's database, for a row stored by an earlier version. */
+  const hubDb = path.join(dir, "hub.sqlite3");
+  return { clock, tasks, desktopLink, machineLink, tool, hubUrl, desktopChat, page, hubStorage, hubDb, ops, owner };
 }
 
 /** The notices a chat holds on the server, for one member. */

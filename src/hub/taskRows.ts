@@ -5,7 +5,7 @@ import {
   TASK_LINK_LABEL_MAX_CHARS, TASK_LINK_URL_MAX_CHARS, TASK_LIVE_STEP_MAX_CHARS, TASK_PLAN_MAX_STEPS, TASK_PLAN_STEP_MAX_CHARS,
   TASK_SINGLE_COLUMN_KINDS, boardEntry, lostColumnKind, migratedColumnKinds, migratedColumns, taskProgress,
   type TaskBoard, type TaskBoardChange, type TaskColumn, type TaskField, type TaskFieldValue, type TaskHistoryEntry, type TaskLabels,
-  type TaskLink, type TaskLive, type TaskLiveState, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
+  type TaskLink, type TaskLive, type TaskLiveState, type TaskMember, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
 } from "../shared/tasks";
 
 /** Tasks as the server's tables keep them (HubTasks). */
@@ -100,15 +100,30 @@ export const TASK_SCHEMA_SQL = `
   create table if not exists hub_task_move_tells (task_id text primary key, version integer not null, request text not null, told integer not null);
 `;
 
-/** Columns added to hub_tasks after it was first made (HubTasks.init adds
- *  each a server's table lacks). */
-export const TASK_ADDED_COLUMNS: ReadonlyArray<{ column: string; definition: string }> = [
+/** Columns added to the task tables after they were first made
+ *  (addTaskColumns adds each a server's table lacks). */
+export const TASK_ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; definition: string }> = [
   // Why the app put the task in its column (taskTurnEnds); cleared by the
   // next move, or when its assignee works on it again.
-  { column: "column_note", definition: "text" },
+  { table: "hub_tasks", column: "column_note", definition: "text" },
   // When the app wrote it.
-  { column: "column_note_at", definition: "text" }
+  { table: "hub_tasks", column: "column_note_at", definition: "text" },
+  // Members doing parts of it (StoredMember[] as JSON), when its work is
+  // split; null for a task one member does.
+  { table: "hub_tasks", column: "members_json", definition: "text" },
+  // What wakes a follower (taskFollows); null for one from before the choice.
+  { table: "hub_task_subscriptions", column: "events_json", definition: "text" }
 ];
+
+/** Adds the columns a server's task tables lack (after TASK_SCHEMA_SQL). */
+export async function addTaskColumns(io: { query: <T>(sql: string) => Promise<T[]>; run: (sql: string) => Promise<void> }): Promise<void> {
+  for (const table of new Set(TASK_ADDED_COLUMNS.map((added) => added.table))) {
+    const columns = new Set((await io.query<{ name: string }>(`pragma table_info(${table});`)).map((row) => row.name));
+    for (const added of TASK_ADDED_COLUMNS) {
+      if (added.table === table && !columns.has(added.column)) await io.run(`alter table ${table} add column ${added.column} ${added.definition};`);
+    }
+  }
+}
 
 /** Takes the next place in the order of changes; sent in the same batch as
  *  the change that uses TASK_SEQ_SQL (changes are made one at a time). */
@@ -134,6 +149,7 @@ export interface TaskRow {
   linksJson: string;
   planJson: string | null;
   liveJson: string | null;
+  membersJson?: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -150,7 +166,7 @@ export interface TaskRow {
 /** A task's columns without its notes and history (lists). */
 export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priority, t.column_id as columnId, t.column_at as columnAt,
   t.column_seq as columnSeq, t.moved_by as movedBy, t.column_note as columnNote, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
-  t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.version,
+  t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.members_json as membersJson, t.version,
   t.created_at as createdAt, t.updated_at as updatedAt, t.created_by as createdBy, t.updated_by as updatedBy, t.change_seq as changeSeq,
   (select count(*) from hub_task_comments k where k.task_id = t.id) as commentCount`;
 export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, t.history_json as historyJson, t.notes, t.last_request as lastRequest`;
@@ -188,6 +204,52 @@ export function rowLive(row: Pick<TaskRow, "liveJson">): TaskLive | undefined {
   return value && typeof value === "object" && typeof (value as TaskLive).state === "string" ? value as TaskLive : undefined;
 }
 
+/** A task's member as the server keeps it (TaskMember without the board's names). */
+export interface StoredMember {
+  participantId: string;
+  handle: string;
+  column: string;
+  plan?: TaskPlanStep[];
+  live?: TaskLive;
+  /** Its part is in Blocked because the app put it there while its member
+   *  waits for the User's answer (taskWaits); kept on the server only. */
+  waits?: true;
+  /** Why its member put its part in a blocked column (taskReasons). */
+  note?: string;
+}
+
+export function rowMembers(row: Pick<TaskRow, "membersJson">): StoredMember[] {
+  const value = parsed<unknown>(row.membersJson, []);
+  if (!Array.isArray(value)) return [];
+  return value.filter((member): member is StoredMember => typeof member?.participantId === "string" && typeof member?.handle === "string" &&
+    typeof member?.column === "string");
+}
+
+/** Members as stored: null when there are none. */
+export function membersJson(members: readonly StoredMember[]): string | null {
+  return members.length ? JSON.stringify(members) : null;
+}
+
+/** A task's members as lists (no plans) or a full read give them. */
+function membersOf(row: Pick<TaskRow, "membersJson">, board: TaskBoard, closed: boolean, withPlans: boolean): TaskMember[] {
+  return rowMembers(row).map((member) => {
+    const column = board.columns.find((entry) => entry.id === member.column);
+    const progress = taskProgress(member.plan);
+    return {
+      participantId: member.participantId,
+      handle: member.handle,
+      column: member.column,
+      ...(column ? { columnName: column.name, columnKind: column.kind } : {}),
+      ...(withPlans && member.plan?.length ? { plan: member.plan } : {}),
+      ...(progress ? { progress } : {}),
+      ...(member.note && column?.kind === "blocked" ? { columnNote: member.note } : {}),
+      ...(member.waits && column?.kind === "blocked" ? { heldForAnswer: true } : {}),
+      // A closed task's members keep no live state (summaryOfTask).
+      ...(member.live && !closed ? { live: member.live } : {})
+    };
+  });
+}
+
 export function rowHistory(row: Pick<TaskRow, "historyJson">): TaskHistoryEntry[] {
   const value = parsed<unknown>(row.historyJson, []);
   return Array.isArray(value) ? value as TaskHistoryEntry[] : [];
@@ -213,8 +275,10 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
   // A closed task has no live state: the computer stops keeping it current
   // once it leaves the open columns (open-assigned), so what is kept is the
   // state it had when it was closed (QA 2026-12-02: "running" for good).
-  const live = board.columns.find((column) => column.id === row.columnId)?.kind === "done" ? undefined : rowLive(row);
+  const closed = board.columns.find((column) => column.id === row.columnId)?.kind === "done";
+  const live = closed ? undefined : rowLive(row);
   const progress = taskProgress(rowPlan(row));
+  const members = membersOf(row, board, closed, false);
   return {
     id: row.id,
     project: row.project,
@@ -226,6 +290,7 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
     ...(row.conversationId ? { conversationId: row.conversationId } : {}),
     ...(row.chatTitle ? { chatTitle: row.chatTitle } : {}),
     ...(row.assigneeId && row.assigneeHandle ? { assignee: { participantId: row.assigneeId, handle: row.assigneeHandle } } : {}),
+    ...(members.length ? { members } : {}),
     links: rowLinks(row),
     ...(progress ? { progress } : {}),
     ...(live ? { live } : {}),
@@ -245,7 +310,10 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
 
 export function recordOfTask(row: TaskRow, board: TaskBoard): TaskRecord {
   const plan = rowPlan(row);
-  return { ...summaryOfTask(row, board), notes: row.notes ?? "", ...(plan ? { plan } : {}), history: rowHistory(row) };
+  const summary = summaryOfTask(row, board);
+  const closed = summary.labels.columnKind === "done";
+  const members = membersOf(row, board, closed, true);
+  return { ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", ...(plan ? { plan } : {}), history: rowHistory(row) };
 }
 
 /** Lower case by the language's own rules (sqlite's lower() knows only ASCII). */

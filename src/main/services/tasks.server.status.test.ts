@@ -15,16 +15,11 @@ import { CHAT_A, CHAT_B, CHAT_C, drew, main, notices, ok, refused, save, setup, 
  * server, computer and cloud machine as tasks.server.test.ts.
  */
 
-test("a stopped, failed or cut-off turn on a task in the work column moves it: On hold after a Stop, Blocked with the reason otherwise (the User, 2026-12-02)", async (t) => {
+test("a stopped, failed or cut-off turn on a task in the work column moves it: Paused after a Stop, Blocked with the reason otherwise (the User, 2026-12-02)", async (t) => {
   const { tool, desktopLink, desktopChat } = await setup(t);
   const make = async (title: string, column: string, member: ChatParticipant): Promise<string> =>
     ok<{ id: string }>(await tool(member === drew ? "machine" : "desktop", CHAT_A, member, APP_TASKS_CREATE_TOOL, { title, type: "Bug", column, assignee: "self" })).id;
   const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
-  const stopped = await make("Stopped work", "In progress", taylor);
-  const limited = await make("Limited work", "In progress", taylor);
-  const quit = await make("Work a quit cut", "In progress", drew);
-  const cut = await make("Work cut for a message", "In progress", taylor);
-  const reviewed = await make("Work in review", "In review", taylor);
   // The main session's requests to them, one per task, running.
   const conversation = await chatParts(desktopChat).store.requireChat(CHAT_A);
   const request = (taskId: string, target: ChatParticipant): ChatMessage => ({
@@ -33,38 +28,53 @@ test("a stopped, failed or cut-off turn on a task in the work column moves it: O
       updatedAt: "2026-12-02T09:00:00.000Z", items: [{ targetParticipantId: target.id, targetHandle: target.handle, prompt: "Do it.", status: "running", taskId,
         createdAt: "2026-12-02T09:00:00.000Z", updatedAt: "2026-12-02T09:00:00.000Z" }] } }
   } as unknown as ChatMessage);
-  const requests = [request(stopped, taylor), request(limited, taylor), request(quit, drew), request(cut, taylor), request(reviewed, taylor)];
-  conversation.messages.push(...requests);
-  await save(desktopChat, conversation);
-  await new Promise((resolve) => setTimeout(resolve, 600));
   const end = (message: ChatMessage, status: ChatParticipantRequestItem["status"], error: string) => {
     const batch = message.metadata!.participantRequest!;
     message.metadata = { ...message.metadata, participantRequest: { ...batch, status, items: batch.items.map((item) => ({ ...item, status, error })) } };
   };
-  end(requests[0], "interrupted", "Stopped by User.");
-  end(requests[1], "failed", "@taylor: You've hit your session limit · resets 3pm (Europe/Nicosia)");
-  end(requests[2], "interrupted", "Request was interrupted before completion.");
-  end(requests[3], "interrupted", "Interrupted before it finished: the member was sent a message to take now (by the User, or a request delivered now).");
-  end(requests[4], "failed", "@taylor: Claude Code exited with code 1.");
-  await save(desktopChat, conversation);
-
+  // One task of a member at work at a time (taskFocus): each of Taylor's
+  // turns runs and ends before it takes up the next.
+  const turn = async (taskId: string, target: ChatParticipant, status: ChatParticipantRequestItem["status"], error: string): Promise<void> => {
+    const asked = request(taskId, target);
+    conversation.messages.push(asked);
+    await save(desktopChat, conversation);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    end(asked, status, error);
+    await save(desktopChat, conversation);
+  };
+  const stopped = await make("Stopped work", "In progress", taylor);
+  await turn(stopped, taylor, "interrupted", "Stopped by User.");
   const onHold = await until(() => read(stopped), (task) => task.column === "on-hold");
   assert.equal(onHold.columnNote, "Stopped by you");
   assert.equal(onHold.movedBy, "AccordAgents");
-  assert.deepEqual([onHold.history.at(-1)?.by, onHold.history.at(-1)?.text], ["AccordAgents", "Stopped by you: moved to On hold"]);
+  assert.deepEqual([onHold.history.at(-1)?.by, onHold.history.at(-1)?.text], ["AccordAgents", "Stopped by you: moved to Paused"]);
+  const limited = await make("Limited work", "In progress", taylor);
+  await turn(limited, taylor, "failed", "@taylor: You've hit your session limit · resets 3pm (Europe/Nicosia)");
   const blocked = await until(() => read(limited), (task) => task.column === "blocked");
   assert.equal(blocked.columnNote, "Usage limit until 3pm (Europe/Nicosia)");
   // A machine member's turn cut by a quit or a restart: Blocked, Interrupted.
+  const quit = await make("Work a quit cut", "In progress", drew);
+  await turn(quit, drew, "interrupted", "Request was interrupted before completion.");
   const interrupted = await until(() => read(quit), (task) => task.column === "blocked");
   assert.equal(interrupted.columnNote, "Interrupted");
   assert.equal(interrupted.assignee?.handle, "drew", "its assignee keeps it");
   // Cut for a message to take now (its member goes on), or in another column: where it was.
+  const cut = await make("Work cut for a message", "In progress", taylor);
+  const reviewed = await make("Work in review", "In review", taylor);
+  await turn(cut, taylor, "interrupted", "Interrupted before it finished: the member was sent a message to take now (by the User, or a request delivered now).");
+  await turn(reviewed, taylor, "failed", "@taylor: Claude Code exited with code 1.");
+  await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal((await read(cut)).column, "in-progress");
   assert.equal((await read(reviewed)).column, "in-review");
 
   // A turn of its own (the User's message to it), stopped: the same, by its reply.
   const own = await make("Work asked in the chat", "In progress", taylor);
   const elsewhere = await make("Work of a member busy in another turn", "In progress", drew);
+  // Taking it up put Taylor's other task at work in Paused, its history
+  // saying why (its card's line after the column is the session's state only).
+  const switched = await read(cut);
+  assert.deepEqual([switched.column, switched.columnNote, switched.history.at(-1)?.by, switched.history.at(-1)?.text],
+    ["on-hold", undefined, "AccordAgents", "Switched to “Work asked in the chat”: moved to Paused"]);
   const replyOf = (id: string, member: ChatParticipant): ChatMessage => ({ id, role: "participant", participantId: member.id, participantLabel: `@${member.handle}`,
     content: "", createdAt: "2026-12-02T09:05:00.000Z", status: "pending", metadata: { runId: `run-${id}` } } as unknown as ChatMessage);
   const replies = [replyOf("reply-own", taylor), replyOf("reply-drew-1", drew), replyOf("reply-drew-2", drew)];
@@ -78,7 +88,7 @@ test("a stopped, failed or cut-off turn on a task in the work column moves it: O
   }
   await save(desktopChat, conversation);
   const ownStopped = await until(() => read(own), (task) => task.column === "on-hold");
-  assert.deepEqual([ownStopped.columnNote, ownStopped.history.at(-1)?.text], ["Stopped by you", "Stopped by you: moved to On hold"]);
+  assert.deepEqual([ownStopped.columnNote, ownStopped.history.at(-1)?.text], ["Stopped by you", "Stopped by you: moved to Paused"]);
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal((await read(elsewhere)).column, "in-progress", "another turn of its member still runs: it works on");
 
@@ -211,7 +221,7 @@ test("which request ends move a task, and why its card says so", () => {
 test("the app's move of a task to a blocked column, its assignee's turn on it failed, is told to its followers, by AccordAgents", async (t) => {
   const { tool, desktopLink, desktopChat, page } = await setup(t);
   const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Ship it", type: "Feature", column: "In progress", assignee: "drew" }));
-  ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_B, participantId: main.id } }));
+  ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_B, participantId: main.id }, columns: ["Blocked"] }));
   const conversation = await chatParts(desktopChat).store.requireChat(CHAT_A);
   const item = { targetParticipantId: drew.id, targetHandle: "drew", prompt: "Ship it.", status: "running", taskId: task.id, createdAt: "2026-12-02T09:00:00.000Z", updatedAt: "2026-12-02T09:00:00.000Z" };
   const request = {
@@ -227,5 +237,15 @@ test("the app's move of a task to a blocked column, its assignee's turn on it fa
   await save(desktopChat, conversation);
   const moved = await until(async () => (await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === task.id), (found) => found.length === 1);
   assert.deepEqual([moved[0].metadata?.taskNotice?.kind, moved[0].metadata?.taskNotice?.column, moved[0].metadata?.taskNotice?.by], ["moved", "Blocked", "AccordAgents"]);
-  assert.equal(ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).columnNote, "CLI error");
+  const blocked = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id }));
+  assert.equal(blocked.columnNote, "CLI error");
+  // Its member says why it stays there: the block is its own now, not a second move its followers hear of.
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Codex needs a new sign-in" }));
+  const said = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id }));
+  assert.deepEqual([said.columnNote, said.columnSeq, said.movedBy], ["Codex needs a new sign-in", blocked.columnSeq, "@drew"]);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal((await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === task.id).length, 1, "told once");
+  // Its member's next turn keeps its reason (the app's own note it would clear).
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, live: { state: "running", since: new Date(Date.now() + 60_000).toISOString() } }] }));
+  assert.equal(ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).columnNote, "Codex needs a new sign-in");
 });

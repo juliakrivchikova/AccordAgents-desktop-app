@@ -17,10 +17,10 @@ test("only the main session delegates; a role is not enough", async () => {
   const { service, storage } = testService({ conversation });
   const before = participantsOf(storage.current).length;
 
-  const refused = await service.delegateTaskFromTool(mainActor(undefined, { participantId: impostor.id }), { task: "Do it." });
+  const refused = await service.delegateTaskFromTool(mainActor(undefined, { participantId: impostor.id }), { description: "What and why.", task: "Do it." });
   assert.equal(refused.ok, false);
   assert.equal(refused.code, "not_main_session");
-  const noCapability = await service.delegateTaskFromTool(mainActor(["participants.request"]), { task: "Do it." });
+  const noCapability = await service.delegateTaskFromTool(mainActor(["participants.request"]), { description: "What and why.", task: "Do it." });
   assert.equal(noCapability.ok, false);
   assert.equal(noCapability.code, "not_main_session");
   assert.equal(participantsOf(storage.current).length, before, "nobody added");
@@ -30,7 +30,7 @@ test("the main session's task gives its member who added it, and that member run
   const main = mainSession("claude-code", { agentMode: "auto", permissions: permissions({ workspaceWrite: true, webAccess: true, requestParticipants: "allow" }) });
   const conversation = mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] });
   const { service, storage, runs } = testService({ conversation });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Check the docs online.", agentMode: "auto", permissions: { webAccess: true, workspaceWrite: true } });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Check the docs online.", agentMode: "auto", permissions: { webAccess: true, workspaceWrite: true } });
   assert.equal(result.ok, true, JSON.stringify(result));
   const child = participantsOf(storage.current).find((participant) => participant.id === result.participantId)!;
   assert.equal(child.delegatedByParticipantId, main.id);
@@ -84,7 +84,7 @@ test("the main session's tasks and members' questions to it are not held to the 
   }
   const { service } = testService({ conversation });
   chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
-  const delegated = await service.delegateTaskFromTool(mainActor(), { task: "Write the tests." });
+  const delegated = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Write the tests." });
   assert.equal(delegated.ok, true, JSON.stringify(delegated));
   const question = await service.requestParticipantsFromTool(childActor(undefined, { triggerMessageId: "child-turn", chainRootId: "user-message" }), {
     requests: [{ target: "main", prompt: "Which database did User pick?" }]
@@ -102,7 +102,7 @@ test("a member the main session made proposes a scheduled task on the normal car
   const conversation = mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] });
   const { service, storage } = testService({ conversation });
   chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
-  const delegated = await service.delegateTaskFromTool(mainActor(), { task: "Watch the build every minute." });
+  const delegated = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Watch the build every minute." });
   assert.equal(delegated.ok, true, JSON.stringify(delegated));
   const childId = String(delegated.participantId);
   const request = {

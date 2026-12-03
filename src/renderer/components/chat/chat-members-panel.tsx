@@ -16,7 +16,7 @@ import { subagentPanelProviders, subagentReadiness } from "./subagent-panel";
 import { useSubagentProvidersActions } from "./subagent-providers-context";
 import { useMachineList } from "./use-cli-start-defaults";
 import { WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
-import { useAgentsFold } from "../tasks/agents-fold-store";
+import { useAgentsFold, useTasksFold } from "../tasks/side-panel-folds";
 import { ChatTasksSection, type ChatTasksSectionProps } from "../tasks/chat-tasks-section";
 import type { SessionsFormerRow } from "./use-chat-sessions-view";
 
@@ -77,6 +77,7 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
   const list = { ready, defaults: props.subagents?.defaults, thread: props.subagents?.thread, cloudRun: Boolean(props.subagents?.main?.cloudRun) };
   const providers = subagentPanelProviders(list, props.rows.current);
   const agentsFold = useAgentsFold(props.conversationId ?? "");
+  const tasksFold = useTasksFold(props.conversationId ?? "");
   const renderRow = (row: SessionsMemberRow): JSX.Element => {
     const { participant, status } = row;
     const runIds = props.runIdsByParticipantId.get(participant.id) ?? [];
@@ -134,7 +135,7 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
             <ChatAccordRow launch={props.accord} testId="chat-members-accord" onOpen={() => props.onOpenAccord?.(props.accord!.launchId)} />
           </div>
         )}
-        {props.tasks && <ChatTasksSection {...props.tasks} />}
+        {props.tasks && <ChatTasksSection {...props.tasks} fold={tasksFold} />}
         <ChatSubagentsSection machines={machines} providers={providers} addable={addableSubagentProviders(list)} checking={checking}
           main={props.subagents?.main} add={props.subagents?.add} renderRow={renderRow}
           {...(props.tasks && props.subagents?.add === undefined ? { fold: agentsFold } : {})} />

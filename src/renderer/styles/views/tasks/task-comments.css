@@ -2,11 +2,16 @@
 
 .task-subscribers {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: start;
   column-gap: 8px;
   row-gap: 4px;
   font-size: 13px;
+}
+
+/* On the first row's line, as every field's label. */
+.task-subscribers > .task-label {
+  line-height: 28px;
 }
 
 .task-subscribers > .task-error {
@@ -14,28 +19,62 @@
 }
 
 .task-subscriber-list {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+}
+
+/* Nobody yet: "nobody" and its Add on the label's line. */
+.task-subscriber-list.is-empty {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 2px 10px;
-  min-width: 0;
+  gap: 16px;
 }
 
+.task-subscriber-list > .task-muted {
+  line-height: 28px;
+}
+
+/* Who and its chat on the label's line, under them what wakes it, so a
+   narrow drawer cuts nothing but a long chat title. */
 .task-subscriber {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: 28px auto;
   align-items: center;
-  gap: 4px;
+  column-gap: 8px;
+  justify-self: stretch;
   min-width: 0;
 }
 
-.task-subscriber > .task-muted {
-  max-width: 180px;
+.task-subscriber-handle {
+  color: var(--ui-text);
+  font-weight: 500;
+}
+
+.task-subscriber-chat {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.task-subscriber-wakes {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  margin-top: -4px;
+  padding-bottom: 4px;
+  font-size: 12px;
+}
+
+/* "Add": its ghost select's text on the values' line (task-fields dd). */
+.task-subscriber-list > button {
+  margin-left: -8px;
+}
+
 .task-subscriber .aa-icon-button {
+  grid-row: 1;
+  grid-column: 3;
   opacity: 0;
 }
 
@@ -52,13 +91,14 @@
   list-style: none;
 }
 
+/* A card each, as the members' list (mockup v6, 08; v7, 13). */
 .task-comment {
   display: grid;
-  gap: 2px;
-  padding: 8px 10px;
+  gap: 4px;
+  padding: 10px 12px;
   border: 1px solid var(--ui-border-subtle);
-  border-radius: var(--ui-radius-8);
-  background: var(--ui-bg-panel);
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg-elevated);
 }
 
 .task-comment-head {

@@ -67,7 +67,7 @@ export class ParticipantRequests {
     actor: ChatAppMcpActor,
     rawRequest: unknown,
     /** Set by the app only (a delegated task given to a member already in the chat). */
-    appOwned?: { title?: string; taskId?: string }
+    appOwned?: { title?: string; taskId?: string; taskPart?: boolean }
   ): Promise<Record<string, unknown>> {
     await this.chat.store.waitForQueuedSave(actor.conversationId);
     const conversation = await this.chat.store.requireChat(actor.conversationId);
@@ -357,7 +357,7 @@ export class ParticipantRequests {
         prompt: request?.prompt ?? "",
         ...(request?.title ? { title: request.title } : {}),
         reason: request?.reason,
-        ...(request?.taskId ? { taskId: request.taskId } : {}),
+        ...(request?.taskId ? { taskId: request.taskId, ...(request.taskPart ? { taskPart: true } : {}) } : {}),
         status: requestStatus,
         ...(source === "mcp" && request?.deliver === "now" && requester.id === mainId ? { deliver: "now" as const } : {}),
         createdAt: now,

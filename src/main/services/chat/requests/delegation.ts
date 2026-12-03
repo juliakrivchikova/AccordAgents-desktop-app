@@ -78,7 +78,9 @@ export class Delegation {
     }
     // Every task has a type of its board (the User, 2026-12-02): checked
     // before a member is added or asked.
-    const typeRefused = await this.chat.tasks.typeRefusal({ conversationId: conversation.id, mainId: caller.id, type: input.type, rework: Boolean(input.taskId) });
+    // Off the board (onBoard false) the work has no task, so no type.
+    const typeRefused = input.onBoard === false ? undefined
+      : await this.chat.tasks.typeRefusal({ conversationId: conversation.id, mainId: caller.id, type: input.type, rework: Boolean(input.taskId), description: input.description });
     if (typeRefused) return delegationRefusal("invalid_request", typeRefused);
     // A member already in the chat, or the main session itself: no member is added.
     if (input.assignee) return this.delegateToMember(actor, conversation, caller, input);
@@ -149,14 +151,14 @@ export class Delegation {
     // leaves the member a plain request). Settled before the request is
     // written, so every device running the member reads the same.
     const batchId = randomUUID();
-    const task = await this.chat.tasks.delegated({
+    const task: Record<string, unknown> = input.onBoard === false ? { onBoard: false } : await this.chat.tasks.delegated({
       conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title: input.title ?? firstLine(input.task),
-      brief: input.task, ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
+      description: input.description ?? "", ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
       assignee: { participantId: joined.child.id, handle: joined.child.handle }, requestId: `delegate-${batchId}`
     });
     // Its member is told the task when the board has it (one given again
     // whose change the server did not confirm is there all the same).
-    const { taskOnBoard, ...taskAnswer } = task;
+    const { taskOnBoard, taskPart, ...taskAnswer } = task;
     const given = typeof task.taskId === "string";
     const made = given || taskOnBoard === true;
     await this.chat.store.saveChatChange(conversation, async () => {
@@ -175,7 +177,7 @@ export class Delegation {
         prompt: input.task,
         ...(input.title ? { title: input.title } : {}),
         reason: input.reason,
-        ...(made ? { taskId } : {}),
+        ...(made ? { taskId, ...(taskPart === true ? { taskPart: true } : {}) } : {}),
         status: "running",
         createdAt: now,
         updatedAt: now
@@ -292,19 +294,19 @@ export class Delegation {
     }
     // The task is the member's on the board before it is asked, so it finds
     // it so; it is told the task's id only when the board has it.
-    const task = await this.chat.tasks.delegated({
-      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title, brief: input.task,
+    const task: Record<string, unknown> = input.onBoard === false ? { onBoard: false } : await this.chat.tasks.delegated({
+      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title, description: input.description ?? "",
       ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
       assignee: { participantId: target.id, handle: target.handle }, requestId: `delegate-${randomUUID()}`
     });
-    const { taskOnBoard, ...taskAnswer } = task;
+    const { taskOnBoard, taskPart, ...taskAnswer } = task;
     const given = typeof task.taskId === "string";
     const made = given || taskOnBoard === true;
     let request: Record<string, unknown> = {};
     if (!self) {
       request = await this.chat.participantRequests.requestParticipantsFromTool(actor, {
         requests: [{ target: target.handle, prompt: input.task, ...(input.reason ? { reason: input.reason } : {}) }]
-      }, { title, ...(made ? { taskId } : {}) });
+      }, { title, ...(made ? { taskId, ...(taskPart === true ? { taskPart: true } : {}) } : {}) });
       // Nobody was asked: the board says otherwise until the main session
       // sets it right (it is told so, nothing is undone by itself).
       if (request.ok === false) return given ? { ...request, taskError: notAskedNote(taskId, target.handle) } : request;

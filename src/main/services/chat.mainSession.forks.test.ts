@@ -10,9 +10,9 @@ import {
 
 test("a fork is refused across providers, for Antigravity, without a session, and from another device, and nothing is added", async () => {
   for (const [label, main, request, sessions] of [
-    ["another provider", mainSession("claude-code"), { task: "T", start: "fork", kind: "codex-cli" }, [sessionRecord(mainSession(), "main-cli-session")]],
-    ["Antigravity", mainSession("gemini-cli"), { task: "T", start: "fork" }, [sessionRecord(mainSession("gemini-cli"), "agy-conversation")]],
-    ["no session yet", mainSession("codex-cli"), { task: "T", start: "fork" }, []]
+    ["another provider", mainSession("claude-code"), { description: "What and why.", task: "T", start: "fork", kind: "codex-cli" }, [sessionRecord(mainSession(), "main-cli-session")]],
+    ["Antigravity", mainSession("gemini-cli"), { description: "What and why.", task: "T", start: "fork" }, [sessionRecord(mainSession("gemini-cli"), "agy-conversation")]],
+    ["no session yet", mainSession("codex-cli"), { description: "What and why.", task: "T", start: "fork" }, []]
   ] as const) {
     const conversation = mainSessionChat([main], { participantSessions: sessions });
     const { service, storage } = testService({ conversation });
@@ -43,6 +43,7 @@ test("a fork starts from a copy of the main session's CLI session and then keeps
   });
 
   const result = await service.delegateTaskFromTool(mainActor(), {
+    description: "What and why.",
     task: "Take over the refactor we discussed.",
     start: "fork",
     handle: "refactor",
@@ -95,7 +96,7 @@ test("a fork the CLI could not make starts clean in the same turn: the main sess
         return { participant, ok: false, content: `${participant.label} stopped before it returned a response.`, error, durationMs: 1, forkCopyFailed: true };
       }
     });
-    const result = await service.delegateTaskFromTool(mainActor(), { task: "Continue.", start: "fork" });
+    const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Continue.", start: "fork" });
     assert.equal(result.ok, true, JSON.stringify(result));
     const childId = String(result.participantId);
     const sessionOf = () => (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((item) => item.participantId === childId)!;
@@ -144,7 +145,7 @@ test("a delegated fork whose clean start fails too: the main session reads why i
         : { participant, ok: true, content: "Done.", durationMs: 1, sessionId: "clean-session" };
     }
   });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Continue.", start: "fork" });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Continue.", start: "fork" });
   assert.equal(result.ok, true, JSON.stringify(result));
   const childId = String(result.participantId);
   assert.ok(((storage.current.metadata.promptContextPointers ?? {}) as Record<string, unknown>)[childId], "the copy's chat context starts where the main session's did");
@@ -179,7 +180,7 @@ test("a failure that is not a missing source does not count as a failed fork", a
       ? { participant, ok: true, content: "Noted.", durationMs: 1 }
       : { participant, ok: false, content: "", error: "Model not found: gpt-unknown", durationMs: 1 }
   });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Continue.", start: "fork" });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Continue.", start: "fork" });
   assert.equal(result.ok, true, JSON.stringify(result));
   await waitFor(() => delegationBatches(storage.current)[0]?.items[0]?.status === "failed");
   const session = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((item) => item.participantId === result.participantId)!;
@@ -198,7 +199,7 @@ test("a fork the CLI starts clean (its source is gone) is still told who it is, 
       return { participant, ok: true, content: "Done.", durationMs: 1, sessionId: "fallback-session", sessionRestarted: true };
     }
   });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Continue the refactor.", start: "fork", handle: "refactor" });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Continue the refactor.", start: "fork", handle: "refactor" });
   assert.equal(result.ok, true, JSON.stringify(result));
   await waitFor(() => runs.some((run) => run.participant.id === result.participantId));
   const fallback = String(runs.find((run) => run.participant.id === result.participantId)!.options.resumeFallbackPrompt);

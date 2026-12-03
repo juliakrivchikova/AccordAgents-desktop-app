@@ -1,6 +1,6 @@
 import { activeRunSummaryForConversation } from "../../shared/chatActiveRuns";
 import { chatParticipantHome } from "../../shared/chatParticipantHome";
-import { backgroundOnTask, chatTaskWork, sameTaskLive, taskLiveFor } from "../../shared/taskLive";
+import { backgroundOnTask, chatTaskWork, memberLiveKey, partAtWork, sameTaskLive, taskAtWork, taskLiveFor, teamTaskLive } from "../../shared/taskLive";
 import type { TaskLive, TaskPlanStep, TaskSummary, TaskSyncEntry } from "../../shared/tasks";
 import type { ChatBackgroundTask, ChatBackgroundTasksEvent, ChatParticipant, Conversation, ReviewProgress } from "../../shared/types";
 import type { TaskServerAccess } from "./taskTools";
@@ -11,12 +11,32 @@ const RECENT_REQUESTS = 100;
 /** How long changes gather before they go to the server at once. */
 export const TASK_SYNC_DEBOUNCE_MS = 1_000;
 
+/** A member doing a part of an open task (TaskMember): its plan and live
+ *  state, kept as its assignee's are. */
+interface MemberSlot {
+  /** Its live state as the server last said it. */
+  live?: TaskLive;
+  /** Its plan as last sent. */
+  plan?: string;
+  /** Its plans count from this one on (OpenTask planFrom). */
+  planFrom: number;
+  /** Its part is in the board's working column (OpenTask atWork). */
+  atWork: boolean;
+}
+
 interface OpenTask {
   taskId: string;
   conversationId?: string;
   assigneeId: string;
+  /** Its members by id, when its work is split: its live state is theirs
+   *  together (teamTaskLive), and its assignee's plan is not its. */
+  members: Map<string, MemberSlot>;
   /** Its column as the server last said it (a move clears "Background stopped"). */
   column?: string;
+  /** It stands in the board's working column: a turn of its assignee's
+   *  that belongs to no task, and the plan it makes, are this task's only
+   *  then (turnOnTask). */
+  atWork: boolean;
   live?: TaskLive;
   plan?: string;
   /** Its assignee's plans count from this one on: a plan it made before
@@ -60,6 +80,8 @@ export class TaskSync {
   private readonly working = new Map<string, ReadonlyMap<string, readonly string[]>>();
   private readonly steps = new Map<string, string>();
   private readonly lives = new Map<string, TaskLive>();
+  /** Members' live states not sent yet, by memberLiveKey. */
+  private readonly memberLives = new Map<string, TaskLive>();
   /** The chats read last, while they are read (noteBackground reads one
    *  again when its members' background work changes). */
   private readonly chats = new Map<string, SyncedChat>();
@@ -131,9 +153,24 @@ export class TaskSync {
         this.lives.delete(task.id);
         this.cleared.add(task.id);
       }
+      const members = new Map<string, MemberSlot>();
+      for (const member of task.members ?? []) {
+        const slot = known?.members.get(member.participantId);
+        members.set(member.participantId, {
+          ...(member.live ?? slot?.live ? { live: member.live ?? slot?.live } : {}),
+          ...(slot?.plan ? { plan: slot.plan } : {}),
+          planFrom: slot ? slot.planFrom : this.loaded ? this.planSeq : 0,
+          atWork: partAtWork(member)
+        });
+      }
+      for (const participantId of known?.members.keys() ?? []) {
+        if (!members.has(participantId)) this.memberLives.delete(memberLiveKey(task.id, participantId));
+      }
       this.open.set(task.id, {
         taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}), assigneeId: task.assignee.participantId,
+        members,
         column: task.column,
+        atWork: taskAtWork(task),
         // What the server has (a newer one waiting here stays in lives and
         // goes with the next send), unless it was the last assignee's.
         live: (known && !same) || this.cleared.has(task.id) ? undefined : moved ? task.live : task.live ?? same?.live,
@@ -187,7 +224,17 @@ export class TaskSync {
       // Its running tasks show the new step without waiting for the chat's
       // next save.
       for (const task of this.open.values()) {
-        if (task.assigneeId !== agent.participantId) continue;
+        const slot = task.members.get(agent.participantId);
+        if (slot) {
+          const key = memberLiveKey(task.taskId, agent.participantId);
+          const live = this.memberLives.get(key) ?? slot.live;
+          if (live?.state !== "running" || live.step === step) continue;
+          this.memberLives.set(key, { ...live, step });
+          changed = true;
+          continue;
+        }
+        // A split task's line has no step (teamTaskLive).
+        if (task.assigneeId !== agent.participantId || task.members.size) continue;
         const live = this.lives.get(task.taskId) ?? task.live;
         if (live?.state !== "running" || live.step === step) continue;
         this.lives.set(task.taskId, { ...live, step });
@@ -232,12 +279,35 @@ export class TaskSync {
     const work = chatTaskWork(conversation, { liveRunIds: new Set(activeRunSummaryForConversation(conversation).runIds) });
     if (work.working.size) this.working.set(conversation.id, work.working);
     else this.working.delete(conversation.id);
+    // One member's state on one task, as the side panel's rows read it.
+    const liveOf = (taskId: string, participantId: string, before: TaskLive | undefined, atWork: boolean): TaskLive => {
+      const onTask = backgroundOnTask(work, background[participantId] ?? [], taskId);
+      const computed = taskLiveFor(conversation, work, { taskId, participantId, atWork }, before, this.steps.get(participantId), now, onTask);
+      return this.stoppedOr(conversation, participantId, before, computed, now);
+    };
     for (const task of this.open.values()) {
       if (task.conversationId !== conversation.id) continue;
       const before = this.lives.get(task.taskId) ?? task.live;
-      const onTask = backgroundOnTask(work, background[task.assigneeId] ?? [], task.taskId);
-      const computed = taskLiveFor(conversation, work, { taskId: task.taskId, participantId: task.assigneeId }, before, this.steps.get(task.assigneeId), now, onTask);
-      const live = this.stoppedOr(conversation, task.assigneeId, before, computed, now);
+      let live: TaskLive;
+      if (task.members.size) {
+        // Split among members: each one's state, and theirs together.
+        const states: TaskLive[] = [];
+        for (const [participantId, slot] of task.members) {
+          const key = memberLiveKey(task.taskId, participantId);
+          const was = this.memberLives.get(key) ?? slot.live;
+          const state = liveOf(task.taskId, participantId, was, slot.atWork);
+          states.push(state);
+          if (sameTaskLive(was, state)) continue;
+          this.memberLives.set(key, state);
+          changed = true;
+        }
+        // No member left in the chat: nobody works on it.
+        const team = teamTaskLive(states) ?? { state: "idle" as const, since: before?.state === "idle" ? before.since : now };
+        // It keeps the time it began while it lasts.
+        live = before?.state === team.state && sameTaskLive({ ...before, since: team.since }, team) ? before : team;
+      } else {
+        live = liveOf(task.taskId, task.assigneeId, before, task.atWork);
+      }
       if (sameTaskLive(before, live)) continue;
       this.lives.set(task.taskId, live);
       changed = true;
@@ -306,9 +376,22 @@ export class TaskSync {
   }
 
   private drop(taskId: string): void {
+    for (const participantId of this.open.get(taskId)?.members.keys() ?? []) this.memberLives.delete(memberLiveKey(taskId, participantId));
     this.open.delete(taskId);
     this.lives.delete(taskId);
     this.cleared.delete(taskId);
+  }
+
+  /** A member's (or the assignee's) plan that belongs to a task: one made at
+   *  work on it, even once the work ended; one made with no task named goes
+   *  to its open tasks given before it, unless it works on another now. */
+  private planFor(participantId: string, taskId: string, planFrom: number, atWork: boolean): TaskPlanStep[] | undefined {
+    const noted = this.plans.get(participantId);
+    const working = this.workingOf(participantId);
+    // Made at work on its tasks (a request's turn), or in a turn of no task
+    // on the one it has at work (turnOnTask's rule).
+    const mine = noted && (noted.taskIds ? noted.taskIds.includes(taskId) : noted.seq > planFrom && (working ? working.includes(taskId) : atWork));
+    return mine ? noted.steps : undefined;
   }
 
   private schedule(): void {
@@ -350,14 +433,24 @@ export class TaskSync {
     const entries: TaskSyncEntry[] = [];
     for (const task of this.open.values()) {
       const entry: TaskSyncEntry = { taskId: task.taskId };
-      // A plan made at work on a task is that task's, even once the work
-      // ended; one made with no task named goes to the member's open tasks
-      // given before it, unless it works on another now.
-      const noted = this.plans.get(task.assigneeId);
-      const working = this.workingOf(task.assigneeId);
-      const mine = noted && (noted.taskIds ? noted.taskIds.includes(task.taskId) : noted.seq > task.planFrom && (!working || working.includes(task.taskId)));
-      const plan = mine ? noted.steps : undefined;
+      // A split task's plans are its members' (the main session leading it
+      // plans all its work, not this task's).
+      const plan = task.members.size ? undefined : this.planFor(task.assigneeId, task.taskId, task.planFrom, task.atWork);
       if (plan && JSON.stringify(plan) !== task.plan) entry.plan = plan;
+      // A plan it had before it was split was its assignee's, not its members'.
+      if (task.members.size && task.plan) entry.plan = null;
+      const members: NonNullable<TaskSyncEntry["members"]> = [];
+      for (const [participantId, slot] of task.members) {
+        const update: NonNullable<TaskSyncEntry["members"]>[number] = { participantId };
+        const memberPlan = this.planFor(participantId, task.taskId, slot.planFrom, slot.atWork);
+        if (memberPlan && JSON.stringify(memberPlan) !== slot.plan) update.plan = memberPlan;
+        const key = memberLiveKey(task.taskId, participantId);
+        const memberLive = this.memberLives.get(key);
+        if (memberLive && sameTaskLive(memberLive, slot.live)) this.memberLives.delete(key);
+        else if (memberLive) update.live = memberLive;
+        if (update.plan !== undefined || update.live !== undefined) members.push(update);
+      }
+      if (members.length) entry.members = members;
       const live = this.lives.get(task.taskId);
       // One the server has already (read with the open tasks) needs no send.
       if (live && sameTaskLive(live, task.live)) this.lives.delete(task.taskId);
@@ -365,7 +458,7 @@ export class TaskSync {
       else if (this.cleared.has(task.taskId)) entry.live = null;
       // Nor is the last assignee's plan the new one's.
       if (this.cleared.has(task.taskId) && !entry.plan) entry.plan = null;
-      if (entry.plan !== undefined || entry.live !== undefined) entries.push(entry);
+      if (entry.plan !== undefined || entry.live !== undefined || entry.members) entries.push(entry);
     }
     if (!entries.length) return;
     // Whose each was: a task given to another member meanwhile keeps what
@@ -380,11 +473,22 @@ export class TaskSync {
       const task = this.open.get(entry.taskId);
       if (!task || task.assigneeId !== assignees.get(entry.taskId)) continue;
       if (entry.plan) task.plan = JSON.stringify(entry.plan);
+      if (entry.plan === null) task.plan = undefined;
       if (entry.live !== undefined) this.cleared.delete(task.taskId);
       if (entry.live === null) task.live = undefined;
       if (entry.live) {
         task.live = entry.live;
         if (this.lives.get(task.taskId) === entry.live) this.lives.delete(task.taskId);
+      }
+      for (const update of entry.members ?? []) {
+        const slot = task.members.get(update.participantId);
+        if (!slot) continue;
+        if (update.plan) slot.plan = JSON.stringify(update.plan);
+        if (update.live) {
+          slot.live = update.live;
+          const key = memberLiveKey(task.taskId, update.participantId);
+          if (this.memberLives.get(key) === update.live) this.memberLives.delete(key);
+        }
       }
     }
     for (const task of [...this.open.values()]) if (task.closing && !busy(this.lives.get(task.taskId) ?? task.live)) this.drop(task.taskId);

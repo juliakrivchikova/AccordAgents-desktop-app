@@ -6,7 +6,7 @@ import type {
   ChatProviderKind, ChatRoleParticipantDefaults, Conversation
 } from "../../../../shared/types";
 import { chatMessageMemberText } from "../../../../shared/interimPosts";
-import { taskNoticeOfMessage, type TaskNotice } from "../../../../shared/tasks";
+import { taskNoticeOfMessage, taskNoticeWhy, type TaskNotice } from "../../../../shared/tasks";
 import {
   effectiveChatAgentPermissionsForProvider, normalizeChatParticipantRequestPermission, normalizeChatAgentPermissions,
   resolveChatManageRolesParticipantsPermission, chatAgentModeForKind, normalizeChatAgentMode
@@ -77,7 +77,7 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
     return [
       // A delegated task: the member is told which task on the board is its
       // own, so it can keep it current (memberSessions' line on tasks).
-      ...(item.taskId ? [appNotesBlock(nonce, [delegatedTaskNote(item.taskId)])] : []),
+      ...(item.taskId ? [appNotesBlock(nonce, [item.taskPart ? delegatedTaskPartNote(item.taskId) : delegatedTaskNote(item.taskId)])] : []),
       `<<<REQUEST ${nonce} from @${request.requesterHandle}>>>`,
       participantRequestPromptForTarget(item.prompt).trim(),
       `<<<END REQUEST ${nonce}>>>`
@@ -98,7 +98,7 @@ export function triggerPromptText(participant: ChatParticipant, message: ChatMes
  *  follower): the User's as her own words, after the app's note; a member's
  *  between TASK COMMENT markers, as data, with the task it is under. */
 function taskCommentPromptText(notice: TaskNotice, nonce: string): string {
-  const why = notice.reason === "assignee" ? "you are its assignee" : "you follow it";
+  const why = taskNoticeWhy(notice.reason);
   const answer = `If it needs an answer from you (a question for you, or something you disagree with or cannot do), answer under the task with app_tasks_comment (taskId ${notice.taskId}${notice.commentId ? `, replyTo ${notice.commentId}` : ""}); do not comment only to acknowledge or agree, as each comment wakes everyone who follows the task. What you write in this chat reaches nobody else. app_tasks_read (taskId ${notice.taskId}) shows the task and its other comments.`;
   if (notice.by === "User") {
     return [
@@ -126,7 +126,15 @@ function oneLineText(value: string): string {
  *  is responsible for statuses: it takes the task and moves it to In
  *  progress itself"). */
 export function delegatedTaskNote(taskId: string): string {
-  return `This request is task ${taskId} on the project's board, and you are its assignee: you keep its column true yourself, with app_tasks_update (taskId ${taskId}); the board is read by its columns. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move it by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to a blocked column when you wait for another member or the main session; to the paused column (On hold) when you switch to another of your tasks; to a done column when nothing is left. The working column means you are working on it right now. Keep its notes current as your work goes.`;
+  return `This request is task ${taskId} on the project's board, and you are its assignee: you keep its column true yourself, with app_tasks_update (taskId ${taskId}); the board is read by its columns. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move it by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to a blocked column when you wait for another member or the main session, saying why with reason (one short line its card shows); to the paused column (Paused) when you put it aside (one task of yours is in the working column at a time: taking up another puts this one in Paused by itself); to a done column when nothing is left. The working column means you are working on it right now. Keep its notes current as your work goes.`;
+}
+
+/** The app's note with a request that is a part of a split task: the main
+ *  session is the task's assignee and keeps its column; the member keeps
+ *  only its own part's column true (the User, 2026-12-03: "the main session
+ *  leads, each member does its part"). */
+export function delegatedTaskPartNote(taskId: string): string {
+  return `This request is your part of task ${taskId} on the project's board: several members work on it, and the main session is its assignee, which keeps the task's own column. You keep your part's column true yourself, with app_tasks_update (taskId ${taskId}, column): moving your part never moves the task, except that your part going to the working column puts the task there too. The project's own rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come first. Where they say nothing, move your part by the columns' kinds (app_tasks_list gives each column's kind): to the working column (In progress) as you start on it (now, and again whenever you take it up for rework); to the column for handing work back (In review, kind other) when you hand it back; to a blocked column when you wait for another member or the main session, saying why with reason (one short line its card shows); to the paused column (Paused) when you put it aside (one task of yours is in the working column at a time: taking up another puts this one in Paused by itself); to a done column when nothing is left of your part. The task's description is the main session's: add to it only what the others need to know.`;
 }
 
 /** Said with requests from other members that waited for the member while

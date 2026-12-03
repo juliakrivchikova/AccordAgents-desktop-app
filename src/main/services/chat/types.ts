@@ -135,6 +135,12 @@ export interface ChatTaskDelegationInput {
   priority?: string;
   /** Rework: the task on the board given again. */
   taskId?: string;
+  /** false: no task on the board (a question, a lookup, a one-off check);
+   *  the member is asked as app_chat_request_participants asks it. */
+  onBoard?: boolean;
+  /** A new task's description on the board: what and why in 2 to 3 lines,
+   *  written by the main session (the brief stays in the member's chat). */
+  description?: string;
 }
 
 export interface PreparedRosterChange {

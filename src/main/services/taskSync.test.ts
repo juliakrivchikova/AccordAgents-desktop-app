@@ -476,3 +476,105 @@ test("a member's background tasks end lost when their process went away or their
   tasks.replaceMachineBackgroundTasks("box", []);
   assert.deepEqual([events.at(-1)?.participantId, events.at(-1)?.lost], ["drew-id", true], "gone from the machine's full list: died with it");
 });
+
+test("a task split among members: each member's plan and live state go by member, the task's line is theirs together with no step, and no plan of the main session leading it (the User, 2026-12-03)", async () => {
+  const split = task({
+    assignee: { participantId: "main-id", handle: "main" },
+    members: [{ participantId: "nora-id", handle: "nora", column: "in-progress" }, { participantId: "drew-id", handle: "drew", column: "backlog" }]
+  });
+  const { sync, entries } = recorder(() => [split]);
+  await sync.refresh();
+  // Nora's request is her part of the task; she runs and plans.
+  const request = { id: "q", role: "participant", participantId: "main-id", content: "", createdAt: "", metadata: { participantRequest: {
+    id: "b", items: [{ targetParticipantId: "nora-id", targetHandle: "nora", prompt: "Your part", taskId: "task-0001", taskPart: true, status: "running" }] } } };
+  const participants = [{ id: "main-id", handle: "main" }, { id: "nora-id", handle: "nora" }, { id: "drew-id", handle: "drew" }];
+  sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "nora-id", participantLabel: "@nora", state: "running",
+    activity: "Writing the store", plan: [{ text: "Store", status: "in_progress" }] } });
+  // The main session plans its own work: not this task's.
+  sync.noteProgress({ runId: "r2", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "main-id", participantLabel: "@main", state: "running",
+    plan: [{ text: "Lead everything", status: "in_progress" }] } });
+  const running = runningChat([request]);
+  sync.noteChat({ ...running, metadata: { ...running.metadata, participants } } as Conversation);
+  await sync.settle();
+  const sent = entries("task-0001");
+  assert.equal(sent.some((entry) => entry.plan), false, "no plan of the main session");
+  const nora = sent.flatMap((entry) => entry.members ?? []).filter((member) => member.participantId === "nora-id");
+  assert.deepEqual(nora.find((member) => member.plan)?.plan, [{ text: "Store", status: "in_progress" }]);
+  assert.equal(nora.filter((member) => member.live).at(-1)?.live?.state, "running");
+  const line = sent.filter((entry) => entry.live).at(-1)?.live;
+  assert.equal(line?.state, "running");
+  assert.equal(line?.step, undefined, "each member's step is in its own row");
+  // A new step goes to Nora's row only.
+  sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "nora-id", participantLabel: "@nora", state: "running", activity: "Running tests" } });
+  await sync.settle();
+  const latest = entries("task-0001").at(-1);
+  assert.equal(latest?.members?.find((member) => member.participantId === "nora-id")?.live?.step, "Running tests");
+  assert.equal(latest?.live, undefined);
+});
+
+test("a task split after its assignee planned on it: that plan is taken off once, the members' plans are its own (review 2026-12-03)", async () => {
+  const participants = [{ id: "main-id", handle: "main" }, { id: "nora-id", handle: "nora" }];
+  let open = [task({ assignee: { participantId: "main-id", handle: "main" } })];
+  const { sync, entries } = recorder(() => open);
+  await sync.refresh();
+  sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "main-id", participantLabel: "@main", state: "running",
+    plan: [{ text: "Do it all", status: "in_progress" }] } });
+  sync.noteChat(chat({ activeRunIds: ["run-1"], participants }, [{ id: "m", role: "participant", participantId: "main-id", status: "pending", content: "",
+    createdAt: "2026-12-02T10:00:00.000Z", metadata: { runId: "run-1" } }]));
+  await sync.settle();
+  assert.deepEqual(entries("task-0001").find((entry) => entry.plan)?.plan, [{ text: "Do it all", status: "in_progress" }]);
+  // The main session gives a part to Nora: the task is split, its assignee stays.
+  open = [task({ assignee: { participantId: "main-id", handle: "main" }, members: [{ participantId: "nora-id", handle: "nora", column: "in-progress" }] })];
+  await sync.refresh();
+  await sync.settle();
+  const cleared = entries("task-0001").filter((entry) => entry.plan === null);
+  assert.equal(cleared.length, 1, "the old plan goes");
+  // Read again and the main session plans on: nothing more for the task's own plan.
+  await sync.refresh();
+  sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "main-id", participantLabel: "@main", state: "running",
+    plan: [{ text: "Do it all", status: "completed" }] } });
+  await sync.settle();
+  assert.equal(entries("task-0001").filter((entry) => entry.plan === null).length, 1, "taken off once");
+  assert.equal(entries("task-0001").filter((entry) => Array.isArray(entry.plan)).length, 1, "no plan of the main session after the split");
+});
+
+test("a split task none of whose members is in the chat any more is idle, not running (review 2026-12-03)", async () => {
+  const split = task({
+    assignee: { participantId: "main-id", handle: "main" },
+    members: [{ participantId: "nora-id", handle: "nora", column: "in-progress" }]
+  });
+  const { sync, entries } = recorder(() => [split]);
+  await sync.refresh();
+  const running = runningChat();
+  sync.noteChat({ ...running, metadata: { ...running.metadata, participants: [{ id: "main-id", handle: "main" }, { id: "nora-id", handle: "nora" }] } } as Conversation);
+  await sync.settle();
+  assert.equal(entries("task-0001").filter((entry) => entry.live).at(-1)?.live?.state, "running");
+  // Nora is removed from the chat.
+  sync.noteChat(chat({ participants: [{ id: "main-id", handle: "main" }] }));
+  await sync.settle();
+  const last = entries("task-0001").filter((entry) => entry.live).at(-1);
+  assert.equal(last?.live?.state, "idle", "nobody works on it");
+  assert.equal(last?.members?.find((member) => member.participantId === "nora-id")?.live?.state, "removed");
+});
+
+test("a turn of no task (the User's message) and the plan it makes are the member's task at work only, not its tasks in other columns; a request's turn is its task's wherever it stands (the User, 2026-12-03)", async () => {
+  const atWork = task({ labels: { column: "In progress", columnKind: "working" } });
+  const waiting = task({ id: "task-0002", column: "backlog", labels: { column: "Backlog", columnKind: "backlog" } });
+  const { sync, entries } = recorder(() => [atWork, waiting]);
+  await sync.refresh();
+  sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: { participantId: "nora-id", participantLabel: "@nora", state: "running",
+    activity: "Answering the User", plan: [{ text: "Answer", status: "in_progress" }] } });
+  sync.noteChat(runningChat());
+  await sync.settle();
+  assert.equal(entries("task-0001").filter((entry) => entry.live).at(-1)?.live?.state, "running");
+  assert.deepEqual(entries("task-0001").find((entry) => entry.plan)?.plan, [{ text: "Answer", status: "in_progress" }]);
+  assert.equal(entries("task-0002").filter((entry) => entry.live).at(-1)?.live?.state ?? "idle", "idle", "not Running in the Backlog");
+  assert.equal(entries("task-0002").some((entry) => entry.plan), false, "nor its plan");
+  // Asked about the Backlog task: that turn is its own, wherever it stands.
+  const request = { id: "q", role: "participant", participantId: "main-id", content: "", createdAt: "", metadata: { participantRequest: {
+    id: "b", items: [{ targetParticipantId: "nora-id", targetHandle: "nora", prompt: "Look at it", taskId: "task-0002", status: "running" }] } } };
+  sync.noteChat(runningChat([request]));
+  await sync.settle();
+  assert.equal(entries("task-0002").filter((entry) => entry.live).at(-1)?.live?.state, "running");
+  assert.notEqual(entries("task-0001").filter((entry) => entry.live).at(-1)?.live?.state, "running");
+});

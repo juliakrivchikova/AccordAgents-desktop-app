@@ -1,7 +1,7 @@
 import { buildChatParticipantStatusMap } from "./chatRosterStatus";
 import { isWaitingChoice } from "./chatActiveRuns";
 import { approvalHoldsTurn, isWaitingMentionApproval, sessionsMemberActivity, sessionsTaskWaitsOn, type SessionsMemberActivity } from "./mainSessionView";
-import type { TaskLive, TaskLiveState } from "./tasks";
+import { TASK_APP_ACTOR, type TaskColumnKind, type TaskLive, type TaskLiveState, type TaskMember, type TaskSummary } from "./tasks";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation } from "./types";
 
 /**
@@ -192,11 +192,12 @@ export function waitsForOnTask(work: ChatTaskWork, participantId: string, taskId
 }
 
 /** Since when a member waits for the User on one of its tasks: a card of
- *  that task, or of no task. */
-export function waitingOnTask(work: ChatTaskWork, participantId: string, taskId: string): string | undefined {
+ *  that task, or of no task while the task is the one it has at work
+ *  (atWork, as turnOnTask). */
+export function waitingOnTask(work: ChatTaskWork, participantId: string, taskId: string, atWork: boolean): string | undefined {
   let since: string | undefined;
   for (const card of work.waiting.get(participantId) ?? []) {
-    if (card.taskIds.length && !card.taskIds.includes(taskId)) continue;
+    if (card.taskIds.length ? !card.taskIds.includes(taskId) : !atWork) continue;
     if (since === undefined || (card.at && (!since || card.at < since))) since = card.at;
   }
   return since;
@@ -220,10 +221,39 @@ export function turnTaskIds(conversation: Pick<Conversation, "messages">, partic
   });
 }
 
-/** Whether a member's turn in progress belongs to other tasks than this one. */
-export function worksOnAnother(work: ChatTaskWork, participantId: string, taskId: string): boolean {
-  const working = work.working.get(participantId);
-  return Boolean(working && !working.includes(taskId));
+/** Whether a member's turn in progress (or the plan it makes) is work on
+ *  this task: a turn answering a request of the task is; a turn of no task
+ *  (the User's message, one of its own) is work on the task it has at work,
+ *  in the board's working column, and on no other (the User, 2026-12-03: one
+ *  task at work at a time, the rest is paused). */
+export function turnOnTask(work: ChatTaskWork | undefined, participantId: string, taskId: string, atWork: boolean): boolean {
+  const working = work?.working.get(participantId);
+  return working ? working.includes(taskId) : atWork;
+}
+
+/** The note on a task the app put in Blocked while its assignee waits for
+ *  the User's answer (hub/taskWaits): its work goes on there. */
+export const TASK_WAITS_NOTE = "Waits for answer";
+
+/** Whether a task's assignee has it at work: in the working column, or in
+ *  Blocked only while it waits for the User's answer (turnOnTask): the app
+ *  moved it there, not a member giving the same words as its reason. */
+export function taskAtWork(task: Pick<TaskSummary, "labels" | "columnNote" | "movedBy">): boolean {
+  return atWorkColumn(task.labels.columnKind) || (task.columnNote === TASK_WAITS_NOTE && task.movedBy === TASK_APP_ACTOR);
+}
+
+/** Whether a member has its part of a split task at work, the same way:
+ *  in the working column, or held in Blocked by the app for its answer
+ *  (not one its member blocked itself, giving a reason). */
+export function partAtWork(member: Pick<TaskMember, "columnKind" | "heldForAnswer">): boolean {
+  return atWorkColumn(member.columnKind) || member.heldForAnswer === true;
+}
+
+/** Whether a task, or a member's part of one, stands in its board's working
+ *  column (turnOnTask). A summary from a server of before column kinds says
+ *  no kind: its tasks count as at work, as they all did then. */
+export function atWorkColumn(kind: TaskColumnKind | undefined): boolean {
+  return kind === undefined || kind === "working";
 }
 
 /** Which of a member's cards one task's view shows: a card of another of
@@ -252,7 +282,8 @@ export function cardTaskFilter(conversation: Pick<Conversation, "messages">): {
 export function taskLiveFor(
   conversation: Pick<Conversation, "metadata" | "messages">,
   work: ChatTaskWork,
-  task: { taskId: string; participantId: string },
+  /** atWork: the member holds the task (or its part of it) in the board's working column. */
+  task: { taskId: string; participantId: string; atWork: boolean },
   previous: TaskLive | undefined,
   /** The live step line its CLI shows now, while it runs. */
   step: string | undefined,
@@ -260,17 +291,17 @@ export function taskLiveFor(
   /** Its CLI's background tasks on this task running now (backgroundOnTask). */
   backgroundTasks: ReadonlyArray<{ label: string }> = []
 ): TaskLive {
-  const { participantId, taskId } = task;
+  const { participantId, taskId, atWork } = task;
   const since = (state: TaskLiveState, at = now): string => previous?.state === state ? previous.since : at;
   if (conversation.metadata.archived === true) return { state: "archived", since: since("archived") };
   const participants = (conversation.metadata.participants ?? []) as ChatParticipant[];
   if (!participants.some((participant) => participant.id === participantId)) return { state: "removed", since: since("removed") };
-  const waitingSince = waitingOnTask(work, participantId, taskId);
+  const waitingSince = waitingOnTask(work, participantId, taskId, atWork);
   if (waitingSince !== undefined) return { state: "waiting", since: since("waiting", waitingSince || now) };
   const status = buildChatParticipantStatusMap(conversation as Conversation).get(participantId);
   const turn = status === "running" || status === "compacting" || status === "pending";
   const background = backgroundLive(backgroundTasks);
-  if (turn && !worksOnAnother(work, participantId, taskId)) return { state: "running", ...(step ? { step } : {}), ...background, since: since("running") };
+  if (turn && turnOnTask(work, participantId, taskId, atWork)) return { state: "running", ...(step ? { step } : {}), ...background, since: since("running") };
   const waitsFor = waitsForOnTask(work, participantId, taskId);
   if (waitsFor.length) return { state: "idle", waitsFor: [...waitsFor], since: since("idle") };
   // Its CLI's background tasks on this task, its turn (if any) on another.
@@ -283,4 +314,38 @@ export function sameTaskLive(left: TaskLive | undefined, right: TaskLive | undef
   return left?.state === right?.state && left?.step === right?.step && left?.since === right?.since &&
     left?.backgroundTasks === right?.backgroundTasks && (left?.waitsFor ?? []).join(",") === (right?.waitsFor ?? []).join(",") &&
     (left?.backgroundLabels ?? []).join("\n") === (right?.backgroundLabels ?? []).join("\n");
+}
+
+/**
+ * How a task split among members reads as one (its card's line, the
+ * server's count of tasks waiting for the User): from its members' states,
+ * not its assignee's (the main session leading it talks with the User all
+ * the time; its turns are not work on the task). A member waiting for her
+ * answer first, then one at work ("Running", no step: each member's step is
+ * in its own row), then whom they wait for, background work, background
+ * work that stopped; nothing when no member has a state.
+ */
+export function teamTaskLive(members: ReadonlyArray<TaskLive | undefined>): TaskLive | undefined {
+  const lives = members.filter((live): live is TaskLive => Boolean(live) && live!.state !== "removed");
+  if (!lives.length) return undefined;
+  const earliest = (states: TaskLive[]): string => states.map((live) => live.since).sort()[0]!;
+  const latest = (states: TaskLive[]): string => states.map((live) => live.since).sort().at(-1)!;
+  const of = (state: TaskLiveState): TaskLive[] => lives.filter((live) => live.state === state);
+  if (of("waiting").length) return { state: "waiting", since: earliest(of("waiting")) };
+  if (of("running").length) return { state: "running", since: earliest(of("running")) };
+  const waiting = lives.filter((live) => live.state === "idle" && live.waitsFor?.length);
+  if (waiting.length) return { state: "idle", waitsFor: [...new Set(waiting.flatMap((live) => live.waitsFor ?? []))], since: latest(waiting) };
+  const background = of("background");
+  if (background.length) {
+    const count = background.reduce((sum, live) => sum + (live.backgroundTasks ?? 0), 0);
+    return { state: "background", ...(count ? { backgroundTasks: count } : {}), since: earliest(background) };
+  }
+  if (of("background-stopped").length) return { state: "background-stopped", since: latest(of("background-stopped")) };
+  if (lives.every((live) => live.state === "archived")) return { state: "archived", since: latest(lives) };
+  return { state: "idle", since: latest(lives) };
+}
+
+/** A member's live state on a task, keyed in maps of task lives. */
+export function memberLiveKey(taskId: string, participantId: string): string {
+  return `${taskId}\u0000${participantId}`;
 }

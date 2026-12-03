@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { defaultTaskBoard, type HubTasksRequest, type TaskListValue, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
+import { defaultTaskBoard, type HubTasksRequest } from "../../../../shared/tasks";
 import { BoardSettingsDialog } from "./board-settings";
 import { removedTypes, sentReplacements } from "./board-settings-types";
 import { NewTaskDialog } from "./new-task-dialog";
@@ -103,9 +103,9 @@ test("a board keeps its Backlog, Working and Done columns: removing the only Don
     assert.ok(names().includes("Done"), "it stays");
     await remove("In progress");
     assert.match(dialog.querySelector("[role=alert]")?.textContent ?? "", /^A board keeps a Working column/);
-    await remove("On hold");
+    await remove("Paused");
     assert.equal(dialog.querySelector("[role=alert]"), null, "a column of another kind goes, and the refusal with it");
-    assert.deepEqual(names(), ["Backlog", "In progress", "In review", "Blocked", "Waiting to deploy", "Done"]);
+    assert.deepEqual(names(), ["Backlog", "In progress", "In review", "Blocked", "Waiting for delivery", "Done"]);
     await act(async () => {
       dialog.querySelector<HTMLButtonElement>("[data-testid=tasks-settings-save]")!.click();
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -342,46 +342,6 @@ test("New task starts with the board's first type and Major; every task has a ty
     });
     const create = requests.find((request) => request.action === "create") as Extract<HubTasksRequest, { action: "create" }>;
     assert.deepEqual([create.type, create.priority], ["bug", "major"]);
-  } finally {
-    await view.done();
-  }
-});
-
-test("a board filtered to a chat says so in a chip; its × shows every chat again", async () => {
-  const lists: Array<string | undefined> = [];
-  const task: TaskSummary = {
-    id: "t-1", project: "/work/app", title: "Fix it", type: "bug", column: "in-progress", fields: {}, links: [], version: 1, conversationId: "chat-1",
-    createdAt: "2026-12-02T09:00:00.000Z", updatedAt: "2026-12-02T09:00:00.000Z", createdBy: "User", updatedBy: "User",
-    columnAt: "2026-12-02T09:00:00.000Z", columnSeq: 1, movedBy: "User", labels: { column: "In progress", columnKind: "working", type: "Bug" }
-  };
-  (window as unknown as { consensus: unknown }).consensus = {
-    tasksRequest: async (request: HubTasksRequest) => {
-      if (request.action === "projects") return { ok: true, value: { projects: [{ project: "/work/app", open: 1, waiting: 0 }] } };
-      if (request.action === "list") {
-        lists.push((request as { chat?: string }).chat);
-        return { ok: true, value: { board, tasks: [task], doneTotals: {} } satisfies TaskListValue };
-      }
-      return { ok: true, value: { ...task, notes: "", history: [] } satisfies TaskRecord };
-    },
-    watchTasks: async () => undefined,
-    onTasksUpdated: () => noop,
-    onTasksBoardTarget: () => noop,
-    listConversations: async () => [{ id: "chat-1", title: "Задачи и доска" }]
-  };
-  window.history.replaceState(null, "", "#tasks?project=%2Fwork%2Fapp&chat=chat-1");
-  const view = await mounted(<TasksBoardApp />);
-  try {
-    const chip = view.host.querySelector<HTMLElement>("[data-testid=tasks-board-chat-chip]")!;
-    assert.equal(chip.textContent, "Chat: Задачи и доска");
-    assert.equal(view.host.querySelector("[data-testid=tasks-board-chat]"), null, "no picker while a chat is chosen");
-    await act(async () => {
-      chip.querySelector<HTMLButtonElement>("[data-testid=tasks-board-chat-clear]")!.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    assert.equal(view.host.querySelector("[data-testid=tasks-board-chat-chip]"), null);
-    assert.ok(view.host.querySelector("[data-testid=tasks-board-chat]"), "the picker is back, at All");
-    assert.equal(lists.at(-1), undefined, "the list asks for every chat");
-    assert.equal(view.host.querySelector("[data-column-id=backlog] .tasks-board-column-empty")?.textContent, "—", "an empty column says so");
   } finally {
     await view.done();
   }

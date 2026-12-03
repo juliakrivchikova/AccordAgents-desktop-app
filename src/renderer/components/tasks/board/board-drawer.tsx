@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { XIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { taskProjectName, type TaskBoard, type TaskLive, type TaskRecord } from "../../../../shared/tasks";
+import { taskProjectName, type TaskBoard, type TaskLive, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
 import type {
-  ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatParticipant, ChatUserQuestionAnswers, Conversation
+  ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatParticipant, ChatProviderKind, ChatUserQuestionAnswers, Conversation
 } from "../../../../shared/types";
 import { IconButton } from "../../primitives";
 import { taskCards, type TaskCard } from "../task-cards-data";
@@ -40,6 +40,25 @@ function useTaskChat(conversationId: string | undefined): { conversation?: Conve
   return { ...(conversation && conversation.id === conversationId ? { conversation } : {}), reload };
 }
 
+/** The providers of a chat's members, read once (the assignee and a split
+ *  task's member rows show each one's mark, as in the chat's side panel). */
+function useChatKinds(conversationId: string | undefined): ReadonlyMap<string, ChatProviderKind> {
+  const [kinds, setKinds] = useState<{ id: string; kinds: ReadonlyMap<string, ChatProviderKind> }>();
+  useEffect(() => {
+    if (!conversationId) return;
+    let live = true;
+    void window.consensus.openConversation(conversationId, 1).then((result) => {
+      if (live && result?.conversation.id === conversationId) {
+        setKinds({ id: conversationId, kinds: new Map(chatParticipants(result.conversation).map((member) => [member.id, member.kind])) });
+      }
+    }, () => undefined);
+    return () => { live = false; };
+  }, [conversationId]);
+  return kinds && kinds.id === conversationId ? kinds.kinds : NO_KINDS;
+}
+
+const NO_KINDS: ReadonlyMap<string, ChatProviderKind> = new Map();
+
 /** A task opened on the board (mockup v5, 06): the same view as in the
  *  chat's side panel, its assignee's cards answered here as in the chat;
  *  Open in chat brings the main window forward on it; a task without a chat
@@ -47,18 +66,31 @@ function useTaskChat(conversationId: string | undefined): { conversation?: Conve
 export const BoardDrawer = (props: {
   taskId: string;
   board: TaskBoard;
-  live?: TaskLive;
-  chatTitle?: string;
+  /** The task's state, its member's on it when its work is split, and its
+   *  chat's title, read off the task as the drawer has it (one the board's
+   *  filters leave out included). */
+  live: (task: TaskSummary) => TaskLive | undefined;
+  memberLive: (task: TaskSummary, participantId: string) => TaskLive | undefined;
+  chatTitle: (task: TaskSummary) => string | undefined;
   starting: boolean;
   onStart: (task: TaskRecord) => void;
   onClose: () => void;
 }): JSX.Element => {
   const { value: task, error, update, reload } = useTaskRecord(props.taskId);
+  const live = task ? props.live(task) : undefined;
   const conversationId = task?.conversationId;
   const assigneeId = task?.assignee?.participantId;
-  const chat = useTaskChat(assigneeId && props.live?.state === "waiting" ? conversationId : undefined);
-  const cards = useMemo(() => chat.conversation && assigneeId ? taskCards(chat.conversation, assigneeId, props.taskId) : [], [chat.conversation, assigneeId, props.taskId]);
-  const openInChat = (at?: { messageId?: string; approvalId?: string }): void => {
+  const chat = useTaskChat(assigneeId && live?.state === "waiting" ? conversationId : undefined);
+  // A split task waits on its members' cards.
+  const members = task?.members;
+  const kinds = useChatKinds(conversationId);
+  const cards = useMemo(() => {
+    const conversation = chat.conversation;
+    if (!conversation || !assigneeId) return [];
+    const ids = members?.length ? members.map((member) => member.participantId) : [assigneeId];
+    return ids.flatMap((id) => taskCards(conversation, id, props.taskId)).sort((left, right) => left.at.localeCompare(right.at));
+  }, [chat.conversation, assigneeId, members, props.taskId]);
+  const openInChat = (at?: { messageId?: string; approvalId?: string; participantId?: string }): void => {
     if (conversationId) void window.consensus.openTaskChat({ conversationId, ...at });
   };
   return (
@@ -69,13 +101,16 @@ export const BoardDrawer = (props: {
           ? (
             <>
               <span className="task-label">Chat</span>
-              <button type="button" className="message-link tasks-board-chat-link" onClick={() => openInChat()} data-testid="tasks-board-open-in-chat">
-                {props.chatTitle || "Open in chat"}
+              {/* Its name in plain text and a grey arrow, as a member's session
+                  opens (no blue link; the User, 2026-12-03). */}
+              <button type="button" className="task-member-handle tasks-board-chat-link" onClick={() => openInChat()} data-testid="tasks-board-open-in-chat">
+                {(task && props.chatTitle(task)) || "Open in chat"}
               </button>
             </>
           )
           : task && <span className="task-label">{task.labels.column}</span>}
         <span className="grow" />
+        {conversationId && <IconButton icon={ArrowUpRightIcon} label="Open in chat" tooltip="Open in chat" onClick={() => openInChat()} />}
         <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
       </header>
       <div className="tasks-board-drawer-body">
@@ -83,14 +118,19 @@ export const BoardDrawer = (props: {
           <TaskView
             task={task}
             board={props.board}
-            live={props.live}
+            live={live}
             update={update}
             reload={reload}
             cards={cards.length > 0 && conversationId
               ? <BoardTaskCards conversationId={conversationId} participants={chatParticipants(chat.conversation)} cards={cards} onAnswered={chat.reload} onOpenInChat={openInChat} />
               : undefined}
-            {...(conversationId && assigneeId ? { onOpenSession: () => openInChat() } : {})}
-            start={!conversationId || props.live?.state === "archived"
+            {...(conversationId && assigneeId ? { onOpenSession: () => openInChat({ participantId: assigneeId }) } : {})}
+            members={{
+              liveOf: (participantId) => props.memberLive(task, participantId),
+              kindOf: (participantId) => kinds.get(participantId),
+              ...(conversationId ? { onOpenMember: (participantId: string) => openInChat({ participantId }) } : {})
+            }}
+            start={!conversationId || live?.state === "archived"
               ? (
                 // A task without a chat, or whose chat went to the archive, starts in a new one.
                 <div className="task-start">

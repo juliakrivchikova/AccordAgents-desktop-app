@@ -4,7 +4,7 @@ import type { HubDevice } from "../shared/hubProtocol";
 import type { ChatMessage, ChatParticipant, Conversation } from "../shared/types";
 import {
   TASKS_MAX, TASK_CHANGES_PAGE, TASK_DONE_SHOWN, TASK_LINKS_MAX, TASK_LIST_MAX, TASK_NOTES_MAX_CHARS, TASK_SYNC_MAX, TASK_TITLE_MAX_CHARS,
-  TASK_APP_ACTOR, appMoveColumn, backlogColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, taskTypeRefusal, workColumn,
+  TASK_APP_ACTOR, appMoveColumn, backlogColumn, boardColumn, boardEntry, defaultTaskBoard, defaultTaskPriority, taskTypeRefusal, workColumn,
   type HubTasksRequest, type TaskBoard, type TaskChangesValue, type TaskError, type TaskHeadValue, type TaskHistoryEntry,
   type TaskLink, type TaskListValue, type TaskProjectsValue, type TaskRecord, type TaskResult, type TaskSummary
 } from "../shared/tasks";
@@ -12,11 +12,16 @@ import { homeDeviceId } from "./hubOps";
 import type { HubOpApplied } from "./hubOps/types";
 import { TaskComments, type TaskCommentActor, type TaskNoticeWriter } from "./hubTaskComments";
 import { quote } from "./memoryRows";
+import { pauseSql, tellPaused, type PauseTold } from "./taskFocus";
+import { listChatsSql, listFilters, listHandlesSql } from "./taskListFilters";
+import { blockedReason, memberReason } from "./taskReasons";
+import { blockedForWait, reassignedOffWait, waitMoves } from "./taskWaits";
+import { memberAdded, memberMatch, normalizeHandle, partMoved, partTurnEndSql, removedMembersSql, syncedMembers } from "./taskMembers";
 import { taskTurnEnds, type TaskTurnEnd } from "./taskTurnEnds";
 import {
-  TASK_ADDED_COLUMNS, TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
-  changedBoard, checkedFieldValues, checkedLinks, checkedLive, checkedPlan, isError, oneLine, parseBoard, recordOfTask, rowFields,
-  rowHistory, rowLinks, summaryOfTask, taskSearchText, typeMoves, withHistory, type TaskRow
+  addTaskColumns, TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
+  changedBoard, checkedFieldValues, checkedLinks, checkedLive, checkedPlan, isError, membersJson, oneLine, parseBoard, recordOfTask, rowFields,
+  rowHistory, rowLinks, rowLive, rowMembers, summaryOfTask, taskSearchText, typeMoves, withHistory, type TaskRow
 } from "./taskRows";
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -51,6 +56,7 @@ export class HubTasks {
   private queue: Promise<unknown> = Promise.resolve();
   /** Comments under tasks and the members that follow them. */
   private readonly comments: TaskComments;
+  private readonly io = { query: <T>(sql: string) => this.query<T>(sql), run: (sql: string) => this.run(sql) };
 
   constructor(
     private readonly storage: StorageService,
@@ -77,10 +83,7 @@ export class HubTasks {
   private init(): Promise<void> {
     this.ready ??= (async () => {
       await this.run(TASK_SCHEMA_SQL);
-      const columns = new Set((await this.query<{ name: string }>("pragma table_info(hub_tasks);")).map((row) => row.name));
-      for (const added of TASK_ADDED_COLUMNS) {
-        if (!columns.has(added.column)) await this.run(`alter table hub_tasks add column ${added.column} ${added.definition};`);
-      }
+      await addTaskColumns(this.io);
     })().catch((error: unknown) => {
       this.ready = undefined;
       throw error;
@@ -240,35 +243,29 @@ export class HubTasks {
     const project = projectOf(actor, request.project);
     if (typeof project !== "string") return { ok: false, error: project };
     const board = await this.board(project);
-    const where = [`t.project = ${quote(project)}`];
-    if (typeof request.chat === "string" && request.chat) where.push(`t.conversation_id = ${quote(request.chat)}`);
-    if (typeof request.column === "string" && request.column.trim()) {
-      const column = boardEntry(board.columns, request.column);
-      if (!column) return invalid(`The board has no column "${oneLine(request.column, 60)}". Columns: ${board.columns.map((entry) => entry.name).join(", ")}.`);
-      where.push(`t.column_id = ${quote(column.id)}`);
-    }
-    if (typeof request.assignee === "string" && request.assignee.trim()) {
-      const asked = normalizeHandle(request.assignee);
-      where.push(`(t.assignee_id = ${quote(request.assignee.trim())} or lower(t.assignee_handle) = ${quote(asked)})`);
-    }
-    if (typeof request.query === "string" && request.query.trim()) {
-      for (const word of request.query.toLocaleLowerCase().split(/\s+/).filter(Boolean).slice(0, 12)) where.push(`instr(t.search_text, ${quote(word)}) > 0`);
-    }
+    const filters = listFilters(project, request, board);
+    if ("error" in filters) return invalid(filters.error);
+    const { where } = filters;
     const doneIds = board.columns.filter((column) => column.kind === "done").map((column) => column.id);
     const doneLimit = clamp(request.doneLimit, 0, TASK_LIST_MAX, TASK_DONE_SHOWN);
     const notDone = doneIds.length ? ` and t.column_id not in (${doneIds.map(quote).join(", ")})` : "";
-    const rows = await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where ${where.join(" and ")}${notDone}
+    const rows = await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where ${where}${notDone}
       order by t.updated_at desc limit ${TASK_LIST_MAX};`);
     const doneTotals: Record<string, number> = {};
     for (const columnId of doneIds) {
-      const inColumn = `${where.join(" and ")} and t.column_id = ${quote(columnId)}`;
+      const inColumn = `${where} and t.column_id = ${quote(columnId)}`;
       const total = await this.query<{ total: number }>(`select count(*) as total from ${TASK_FROM} where ${inColumn};`);
       doneTotals[columnId] = Number(total[0]?.total ?? 0);
       if (doneLimit > 0 && doneTotals[columnId] > 0) {
         rows.push(...await this.query<TaskRow>(`select ${TASK_SUMMARY_COLUMNS} from ${TASK_FROM} where ${inColumn} order by t.column_at desc limit ${doneLimit};`));
       }
     }
-    return { ok: true, value: { board, tasks: rows.map((row) => summaryOfTask(row, board)), doneTotals } };
+    const value: TaskListValue = { board, tasks: rows.map((row) => summaryOfTask(row, board)), doneTotals };
+    if (request.filterChoices === true) {
+      value.assignees = (await this.query<{ handle: string }>(listHandlesSql(filters.chatWhere))).map((row) => row.handle);
+      value.chats = (await this.query<{ id: string; title: string | null }>(listChatsSql(project))).map((row) => ({ id: row.id, ...(row.title ? { title: row.title } : {}) }));
+    }
+    return { ok: true, value };
   }
 
   private async create(actor: Actor, request: Create): Promise<TaskResult<TaskRecord>> {
@@ -280,8 +277,11 @@ export class HubTasks {
     const again = await this.query<TaskRow>(`select ${TASK_FULL_COLUMNS}, t.create_request_hash as createRequestHash from ${TASK_FROM}
       where t.create_request_key = ${quote(key)};`);
     if (again[0]) {
-      return again[0].createRequestHash === hash ? { ok: true, value: recordOfTask(again[0], await this.board(again[0].project)) }
-        : invalid("This requestId was already used for another task; send a new one or none.");
+      if (again[0].createRequestHash !== hash) return invalid("This requestId was already used for another task; send a new one or none.");
+      const board = await this.board(again[0].project);
+      // The tasks it paused whose telling a server stop cut short are told now.
+      await tellPaused(this.io, again[0].id, actor, `${key}:${hash}`, this.toldMoved);
+      return { ok: true, value: recordOfTask(again[0], board) };
     }
     if (typeof request.title !== "string" || !request.title.trim()) return invalid("A new task has a title.");
     if (request.id !== undefined) {
@@ -323,17 +323,20 @@ export class HubTasks {
     const applied = await this.applied(empty, priority ? { ...request, priority: priority.id } : request, board, actor, at);
     if ("code" in applied) return { ok: false, error: applied };
     const { row, history } = applied;
-    const created: TaskHistoryEntry = { at, by: actor.by, text: `Created in ${board.columns.find((column) => column.id === row.columnId)?.name ?? "the board"}` };
+    const created: TaskHistoryEntry = { at, by: actor.by, text: `Created in ${board.columns.find((column) => column.id === row.columnId)?.name ?? "the board"}${row.columnNote ? `: ${row.columnNote}` : ""}` };
     const entries = withHistory([], [created, ...history.filter((entry) => !entry.text.startsWith("Moved to "))]);
-    await this.run(`${TASK_BUMP_SQL} insert into hub_tasks(id, project, title, type, priority, column_id, column_at, column_seq, moved_by, fields_json,
+    const pause = await pauseSql(this.io, undefined, row, board, at, `${key}:${hash}`);
+    await this.run(`begin immediate; ${TASK_BUMP_SQL} insert into hub_tasks(id, project, title, type, priority, column_id, column_at, column_seq, moved_by, fields_json,
       conversation_id, assignee_id, assignee_handle, links_json, version, created_at, updated_at, created_by, updated_by, change_seq,
-      create_request_key, create_request_hash, last_request, history_json, notes, search_text) values (
+      create_request_key, create_request_hash, last_request, history_json, notes, search_text, column_note, column_note_at, members_json) values (
       ${quote(row.id)}, ${quote(project)}, ${quote(row.title)}, ${nullable(row.type)}, ${nullable(row.priority)}, ${quote(row.columnId)}, ${quote(at)},
       ${TASK_SEQ_SQL}, ${quote(actor.by)}, ${quote(row.fieldsJson)}, ${nullable(row.conversationId)}, ${nullable(row.assigneeId)}, ${nullable(row.assigneeHandle)},
       ${quote(row.linksJson)}, 1, ${quote(at)}, ${quote(at)}, ${quote(actor.by)}, ${quote(actor.by)}, ${TASK_SEQ_SQL},
       ${quote(key)}, ${quote(hash)}, ${quote(`${key}:${hash}`)}, ${quote(JSON.stringify(entries))}, ${quote(row.notes ?? "")},
-      ${quote(taskSearchText(row.title, row.notes ?? ""))});`);
-    this.log("hub.tasks.created", { taskId: row.id, deviceId: actor.deviceId, by: actor.kind });
+      ${quote(taskSearchText(row.title, row.notes ?? ""))}, ${nullable(row.columnNote ?? null)}, ${row.columnNote ? quote(at) : "null"}, ${nullable(row.membersJson)});
+      ${pause.sql} commit;`);
+    this.log("hub.tasks.created", { taskId: row.id, deviceId: actor.deviceId, by: actor.kind, paused: pause.count });
+    await tellPaused(this.io, row.id, actor, `${key}:${hash}`, this.toldMoved);
     return this.read(actor, row.id);
   }
 
@@ -350,14 +353,13 @@ export class HubTasks {
     const key = requestKey(actor, request.requestId);
     const done = `${key}:${requestHash(request)}`;
     const board = await this.board(found.project);
-    // The same change sent again (its answer was lost): it is done already.
-    // A move it made whose telling a server stop cut short is told now (the
-    // task is still at the version it made); a follower told already is not
-    // told twice.
+    // The same change sent again (its answer was lost): it is done already. Its moves (and the pauses
+    // it made) whose telling a server stop cut short are told now; a follower told already is not told twice.
     if (found.lastRequest === done) {
       const untold = await this.query<{ n: number }>(`select count(*) as n from hub_task_move_tells where task_id = ${quote(found.id)}
         and version = ${Number(found.version)} and request = ${quote(done)} and told = 0;`);
       if (Number(untold[0]?.n ?? 0) > 0) await this.tellMove(found, actor);
+      await tellPaused(this.io, found.id, actor, done, this.toldMoved);
       return { ok: true, value: await this.full(found, board) };
     }
     if (found.lastRequest?.startsWith(`${key}:`)) return invalid("This requestId was already used for another change; send a new one or none.");
@@ -370,7 +372,7 @@ export class HubTasks {
       return { ok: false, error: { code: "conflict", message: `The task changed since version ${request.baseVersion}; it is at version ${found.version} now. Read it again and redo the change on top of it.`, current: await this.full(found, board) } };
     }
     const at = this.now().toISOString();
-    const moved = await this.movedToChat(actor, found, request.chat);
+    const moved = await this.movedToChat(actor, found, request.chat, board);
     if ("code" in moved) return { ok: false, error: moved };
     const applied = await this.applied(moved.row, request, board, actor, at);
     if ("code" in applied) return { ok: false, error: applied };
@@ -379,34 +381,44 @@ export class HubTasks {
     if (typeof request.historyNote === "string" && request.historyNote.trim()) history.push({ at, by: actor.by, text: oneLine(request.historyNote, 300) });
     if (!history.length) return { ok: true, value: await this.full(found, board) };
     const columnMoved = row.columnId !== found.columnId;
-    // A move clears the app's note, and "Background stopped" (it lasts until
-    // the task moves; TaskSync keeps it till then).
-    const moveSql = columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}, column_note = null, column_note_at = null,
-      live_json = case when json_extract(live_json, '$.state') = 'background-stopped' then null else live_json end` : "";
-    await this.run(`${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
+    // A move clears the app's note, puts a member's reason in its place (taskReasons), clears "Background stopped". A reason given on
+    // a task the app put in Blocked makes the block the giver's (memberReason); over its hold for an answer, told as a move there.
+    const noteChanged = (row.columnNote ?? null) !== (found.columnNote ?? null);
+    const owned = !columnMoved && noteChanged && Boolean(row.columnNote) && found.movedBy === TASK_APP_ACTOR, claimed = owned && blockedForWait(found);
+    const noteSql = `, column_note = ${nullable(row.columnNote ?? null)}, column_note_at = ${row.columnNote ? quote(at) : "null"}`;
+    const moveSql = columnMoved ? `, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(actor.by)}${noteSql},
+      live_json = case when json_extract(live_json, '$.state') = 'background-stopped' then null else live_json end`
+      : owned ? `${claimed ? `, column_seq = ${TASK_SEQ_SQL}` : ""}, moved_by = ${quote(actor.by)}${noteSql}` : noteChanged ? noteSql : "";
+    const pause = await pauseSql(this.io, found, row, board, at, done);
+    await this.run(`begin immediate; ${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
       conversation_id = ${nullable(row.conversationId)}, column_id = ${quote(row.columnId)}${moveSql},
       fields_json = ${quote(row.fieldsJson)}, assignee_id = ${nullable(row.assigneeId)}, assignee_handle = ${nullable(row.assigneeHandle)},
+      members_json = ${nullable(row.membersJson)},${row.planJson === found.planJson ? "" : ` plan_json = ${nullable(row.planJson ?? null)},`}
       links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},
       updated_by = ${quote(actor.by)}, last_request = ${quote(done)}, change_seq = ${TASK_SEQ_SQL}
       where id = ${quote(found.id)} and version = ${Number(found.version)};
-      ${columnMoved ? `insert or replace into hub_task_move_tells(task_id, version, request, told) select id, version, last_request, 0 from hub_tasks
-        where id = ${quote(found.id)} and last_request = ${quote(done)};` : ""}`);
+      ${columnMoved || claimed ? `insert or replace into hub_task_move_tells(task_id, version, request, told) select id, version, last_request, 0 from hub_tasks
+        where id = ${quote(found.id)} and last_request = ${quote(done)};` : ""} ${pause.sql} commit;`);
     const after = await this.row(found.id);
     if (!after) return { ok: false, error: { code: "not_found", message: "The task was deleted meanwhile." } };
     if (after.lastRequest !== done) {
       return { ok: false, error: { code: "conflict", message: `The task changed meanwhile; it is at version ${after.version} now. Read it again and redo the change on top of it.`, current: await this.full(after, board) } };
     }
-    this.log("hub.tasks.updated", { taskId: found.id, version: after.version, moved: columnMoved, deviceId: actor.deviceId, by: actor.kind });
-    // Its followers hear of a move to a blocked or done column; a notice
-    // that cannot be written never undoes the move.
-    if (columnMoved) await this.tellMove(after, actor);
+    this.log("hub.tasks.updated", { taskId: found.id, version: after.version, moved: columnMoved, paused: pause.count, deviceId: actor.deviceId, by: actor.kind });
+    await tellPaused(this.io, found.id, actor, done, this.toldMoved);
+    // Its followers hear of a move; a notice that cannot be written never undoes it.
+    if (columnMoved || claimed) await this.tellMove(after, actor);
     return { ok: true, value: await this.full(after, board) };
   }
 
-  /** A task's followers hear of its move to a blocked or done column; a
-   *  notice that cannot be written never undoes the move. */
-  private async tellMove(task: TaskRow, actor: Actor): Promise<void> {
+  /** The followers of a column the app moved a task to hear of it (but the
+   *  member whose own move made it: taskFocus). */
+  private readonly toldMoved: PauseTold = (task, causedBy) => this.tellMove(task, { kind: "app", causedBy });
+
+  /** A task's followers hear of its move to a column they follow; a notice
+   *  that cannot be written never undoes the move. */
+  private async tellMove(task: TaskRow, actor: Parameters<TaskComments["moved"]>[1]): Promise<void> {
     try {
       await this.comments.moved(task, actor);
     } catch (error) {
@@ -459,6 +471,12 @@ export class HubTasks {
    *  server takes the chat's change, for members here and on machines alike. */
   async chatChanged(conversationId: string, change: { archived: boolean; removed: readonly string[] }): Promise<number> {
     await this.init();
+    // Members removed from it do their parts no more (removedMembersSql); first, as the moves below check versions.
+    for (const found of change.removed.length ? await this.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM}
+      where t.conversation_id = ${quote(conversationId)} and t.members_json is not null;`) : []) {
+      const sql = removedMembersSql(found, change.removed, this.now().toISOString());
+      if (sql) await this.run(sql);
+    }
     const rows = await this.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM}
       where t.conversation_id = ${quote(conversationId)} and t.assignee_id is not null;`);
     let moved = 0;
@@ -466,18 +484,20 @@ export class HubTasks {
       if (!change.archived && !change.removed.includes(found.assigneeId ?? "")) continue;
       const board = await this.board(found.project);
       const work = workColumn(board);
-      if (!work || found.columnId !== work.id) continue;
+      if (!work || (found.columnId !== work.id && !blockedForWait(found))) continue;
       // A board with no Backlog column: it stays, unassigned, its card says why.
       const backlog = appMoveColumn(board, "backlog");
       const target = backlog ?? work;
       const at = this.now().toISOString();
       const why = change.archived ? "Chat archived" : `Assignee @${found.assigneeHandle ?? "?"} removed from the chat`;
-      const text = backlog ? `${why}: back in ${backlog.name}${change.archived ? ", unassigned" : ""}` : `${why}: unassigned, stays in ${work.name} (the board has no Backlog column)`;
+      const parts = rowMembers(found).map((member) => `@${member.handle}`);
+      const text = `${backlog ? `${why}: back in ${backlog.name}${change.archived ? ", unassigned" : ""}` : `${why}: unassigned, stays in ${work.name} (the board has no Backlog column)`}${parts.length ? `; the parts of ${parts.join(", ")} end` : ""}`;
       const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text }]);
       await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(target.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
         moved_by = ${quote(TASK_APP_ACTOR)}, column_note = ${backlog ? "null" : quote(why)}, column_note_at = ${backlog ? "null" : quote(at)}, assignee_id = null, assignee_handle = null, live_json = null,
+        members_json = null,
         history_json = ${quote(JSON.stringify(history))}, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)},
-        change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
+        change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(found.columnId)};`);
       const after = await this.row(found.id);
       if (!after || after.version !== Number(found.version) + 1 || after.columnId !== target.id) continue;
       moved += 1;
@@ -507,7 +527,8 @@ export class HubTasks {
     let moved = 0;
     for (const end of ends) {
       const rows = end.taskId ? [await this.row(end.taskId)] : await this.query<TaskRow>(`select ${TASK_FULL_COLUMNS} from ${TASK_FROM}
-        where t.conversation_id = ${quote(conversationId)} and t.assignee_id = ${quote(end.participantId)};`);
+        where t.conversation_id = ${quote(conversationId)} and (t.assignee_id = ${quote(end.participantId)}
+        or instr(coalesce(t.members_json, ''), ${quote(`"participantId":${JSON.stringify(end.participantId)}`)}) > 0);`);
       for (const found of rows) if (found && await this.turnEndedOn(found, conversationId, end)) moved += 1;
     }
     return moved;
@@ -515,37 +536,47 @@ export class HubTasks {
 
   /** One task of an ended turn: whether it moved. */
   private async turnEndedOn(found: TaskRow, conversationId: string, end: TaskTurnEnd): Promise<boolean> {
-    if (found.conversationId !== conversationId || found.assigneeId !== end.participantId) return false;
+    if (found.conversationId !== conversationId) return false;
+    if (found.assigneeId !== end.participantId) return this.partTurnEnded(found, end);
     const board = await this.board(found.project);
     const work = workColumn(board);
-    if (!work || found.columnId !== work.id) return false;
+    // In Blocked while it waited for her answer, it was at work all the same (taskWaits).
+    if (!work || (found.columnId !== work.id && !blockedForWait(found))) return false;
+    // A split task is its members' work, not the main session's that leads it (taskFocus): its turn ends move it not.
+    if (rowMembers(found).length) return false;
     const moveTo = appMoveColumn(board, end.to);
-    const target = moveTo ?? work;
+    const target = moveTo?.id ?? found.columnId;
     const at = this.now().toISOString();
     const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text: moveTo
-      ? `${end.note}: moved to ${moveTo.name}` : `${end.note}: stays in ${work.name} (the board has no ${end.to === "paused" ? "Paused" : "Blocked"} column)` }]);
+      ? `${end.note}: moved to ${moveTo.name}` : `${end.note}: stays in ${board.columns.find((column) => column.id === found.columnId)?.name ?? work.name} (the board has no ${end.to === "paused" ? "Paused" : "Blocked"} column)` }]);
     const moveSql = moveTo ? `column_id = ${quote(moveTo.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL}, moved_by = ${quote(TASK_APP_ACTOR)},` : "";
     await this.run(`${TASK_BUMP_SQL} update hub_tasks set ${moveSql}
       column_note = ${quote(end.note)}, column_note_at = ${quote(at)}, history_json = ${quote(JSON.stringify(history))}, version = version + 1,
       updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)}, change_seq = ${TASK_SEQ_SQL}
-      where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(work.id)};`);
+      where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(found.columnId)};`);
     const after = await this.row(found.id);
-    if (!after || after.version !== Number(found.version) + 1 || after.columnId !== target.id) return false;
-    this.log("hub.tasks.turn-ended", { taskId: found.id, conversationId, to: target.id, note: end.note });
-    // Its followers hear of a move to a blocked column, by AccordAgents; a
-    // notice that cannot be written never undoes the move.
-    if (moveTo) {
-      await this.comments.moved(after, { kind: "app" }).catch((error: unknown) => {
-        this.log("hub.tasks.move-tell-error", { taskId: found.id, message: error instanceof Error ? error.message : String(error) });
-      });
-    }
+    if (!after || after.version !== Number(found.version) + 1 || after.columnId !== target) return false;
+    this.log("hub.tasks.turn-ended", { taskId: found.id, conversationId, to: target, note: end.note });
+    // Its followers hear of a move to a blocked column, by AccordAgents.
+    if (moveTo) await this.tellMove(after, { kind: "app" });
     return Boolean(moveTo);
+  }
+
+  /** A member's turn on its part was stopped or failed (partTurnEndSql). Whether its part moved. */
+  private async partTurnEnded(found: TaskRow, end: TaskTurnEnd): Promise<boolean> {
+    const change = partTurnEndSql(found, end, await this.board(found.project), this.now().toISOString());
+    if (!change) return false;
+    await this.run(change.sql);
+    const after = await this.row(found.id);
+    const moved = Boolean(after && after.version === Number(found.version) + 1);
+    if (moved) this.log("hub.tasks.part-turn-ended", { taskId: found.id, to: change.to, note: end.note });
+    return moved;
   }
 
   /** The task worked in another chat of its project: the User only (Start on
    *  the board). A chat this server has not heard of yet (just made on her
    *  computer) is taken on her word. */
-  private async movedToChat(actor: Actor, found: TaskRow, chat: unknown): Promise<{ row: TaskRow; note?: string } | TaskError> {
+  private async movedToChat(actor: Actor, found: TaskRow, chat: unknown, board: TaskBoard): Promise<{ row: TaskRow; note?: string } | TaskError> {
     if (chat === undefined || chat === found.conversationId) return { row: found };
     if (actor.kind !== "owner") return { code: "access_denied", message: "Only the User moves a task to another chat." };
     if (typeof chat !== "string" || !CHAT_ID.test(chat)) return { code: "invalid_request", message: "Name the chat by its id." };
@@ -554,11 +585,10 @@ export class HubTasks {
     if (access && (typeof access.repoPath === "string" ? access.repoPath.trim() : "") !== found.project) {
       return { code: "invalid_request", message: "That chat is in another project than the task." };
     }
-    // Its assignee was a member of the chat it leaves.
-    return {
-      row: { ...found, conversationId: chat, assigneeId: null, assigneeHandle: null },
-      note: found.conversationId ? "Moved to another chat" : "Started in a chat"
-    };
+    // Its assignee and its members were members of the chat it leaves: an app's hold for its assignee's answer ends (taskWaits).
+    const row: TaskRow = { ...found, conversationId: chat, assigneeId: null, assigneeHandle: null, membersJson: null };
+    const offWait = reassignedOffWait(found, row, board);
+    return { row, note: `${found.conversationId ? "Moved to another chat" : "Started in a chat"}${offWait ? `; ${offWait.replace(/^Moved/, "moved")}` : ""}` };
   }
 
   /** A task with a create's or a change's fields applied, checked, and the
@@ -586,19 +616,34 @@ export class HubTasks {
         row.notes = change.notes;
       }
     }
+    let members = rowMembers(row);
+    // A member doing a part of the task (not its assignee) moves its part,
+    // never the task: its assignee, which leads the work, owns the task's
+    // column (the User, 2026-12-03).
+    const ownPart = actor.kind === "member" && row.assigneeId !== actor.participantId
+      ? members.find((member) => member.participantId === actor.participantId) : undefined;
     if (change.startOpen === true) {
       // Into the Working column (the User's Start); a board without one keeps it.
       const column = workColumn(board);
       if (column && column.id !== row.columnId) {
         row.columnId = column.id;
+        row.columnNote = null;
         note(`Moved to ${column.name}`);
       }
     } else if (change.column !== undefined) {
-      const column = typeof change.column === "string" ? boardEntry(board.columns, change.column) : undefined;
+      const column = typeof change.column === "string" ? boardColumn(board.columns, change.column) : undefined;
       if (!column) return bad(`The board has no column "${oneLine(String(change.column), 60)}". Columns: ${board.columns.map((entry) => entry.name).join(", ")}.`);
-      if (column.id !== row.columnId) {
+      // A member says why it is blocked (taskReasons).
+      const why = blockedReason(change, column, actor, Boolean(current.version) && column.id === (ownPart ? ownPart.column : row.columnId));
+      if ("error" in why) return bad(why.error);
+      if (ownPart) {
+        const moved = partMoved(row, members, ownPart, column, board, why.reason);
+        members = moved.members;
+        for (const text of moved.notes) note(text);
+      } else if (column.id !== row.columnId || (why.reason && why.reason !== row.columnNote)) {
+        note(column.id !== row.columnId ? `Moved to ${column.name}${why.reason ? `: ${why.reason}` : ""}` : `Blocked: ${why.reason}`);
         row.columnId = column.id;
-        note(`Moved to ${column.name}`);
+        row.columnNote = why.reason ?? null;
       }
     }
     for (const what of ["type", "priority"] as const) {
@@ -673,6 +718,19 @@ export class HubTasks {
         row.assigneeHandle = normalizeHandle(member.handle);
       }
     }
+    // A split task is led by its chat's main session, given to nobody else nor left unassigned (the User, 2026-12-03).
+    if (members.length && row.assigneeId !== current.assigneeId && (!row.conversationId || row.assigneeId !== (await this.storage.conversationAccess(row.conversationId))?.mainSessionParticipantId)) return bad("A task split among members is led by its chat's main session: it is given to nobody else nor left unassigned.");
+    const offWait = reassignedOffWait(current, row, board);
+    if (offWait) note(offWait);
+    if (change.addMember !== undefined) {
+      const added = memberAdded(row, members, change.addMember, board, actor, row.conversationId ? await this.storage.conversationAccess(row.conversationId) : undefined);
+      if ("code" in added) return added;
+      members = added.members;
+      for (const text of added.notes) note(text);
+    }
+    // The assignee is not one of its own members.
+    members = members.filter((member) => member.participantId !== row.assigneeId);
+    row.membersJson = membersJson(members);
     return { row, history };
   }
 
@@ -766,21 +824,29 @@ export class HubTasks {
     if (!Array.isArray(entries) || entries.length > TASK_SYNC_MAX) return invalid(`A sync gives at most ${TASK_SYNC_MAX} tasks.`);
     const ids = entries.map((entry) => (entry as { taskId?: unknown } | null)?.taskId).filter((id): id is string => typeof id === "string" && TASK_ID.test(id));
     if (!ids.length) return { ok: true, value: { updated: 0 } };
-    const rows = await this.query<{ id: string; planJson: string | null; liveJson: string | null; columnNote: string | null; noteAt: string | null }>(`select id,
-      plan_json as planJson, live_json as liveJson, column_note as columnNote, column_note_at as noteAt from hub_tasks where id in (${ids.map(quote).join(", ")});`);
+    const rows = await this.query<TaskRow & { noteAt: string | null }>(`select id, project, plan_json as planJson, live_json as liveJson, members_json as membersJson, column_id as columnId,
+      column_note as columnNote, moved_by as movedBy, history_json as historyJson, column_note_at as noteAt from hub_tasks where id in (${ids.map(quote).join(", ")});`);
+    const boards = await this.boards(rows.map((row) => row.project));
+    const at = this.now().toISOString();
     const known = new Map(rows.map((row) => [row.id, row]));
     const statements: string[] = [];
-    for (const raw of entries as Array<{ taskId?: unknown; plan?: unknown; live?: unknown }>) {
+    for (const raw of entries as Array<{ taskId?: unknown; plan?: unknown; live?: unknown; members?: unknown }>) {
       const row = typeof raw?.taskId === "string" ? known.get(raw.taskId) : undefined;
       if (!row) continue;
       const plan = raw.plan === undefined ? row.planJson : raw.plan === null ? null : JSON.stringify(checkedPlan(raw.plan) ?? []);
       const liveValue = raw.live === undefined ? undefined : raw.live === null ? null : checkedLive(raw.live);
       const live = liveValue === undefined ? row.liveJson : liveValue === null ? null : JSON.stringify(liveValue);
-      const noteOver = Boolean(row.columnNote) && liveValue?.state === "running" &&
-        (liveState(row.liveJson) !== "running" || Date.parse(liveValue.since) > (Date.parse(row.noteAt ?? "") || 0));
-      if (plan === row.planJson && live === row.liveJson && !noteOver) continue;
-      statements.push(`${TASK_BUMP_SQL} update hub_tasks set plan_json = ${nullable(plan)}, live_json = ${nullable(live)},${noteOver ? " column_note = null, column_note_at = null," : ""}
-        change_seq = ${TASK_SEQ_SQL} where id = ${quote(row.id)};`);
+      // Its assignee or a member waiting for her answer is blocked meanwhile (taskWaits).
+      const synced = syncedMembers(row.membersJson ?? null, raw.members);
+      const board = boards.get(row.project) ?? defaultTaskBoard(row.project);
+      const waits = waitMoves(row, rowLive(row), liveValue === undefined ? rowLive(row) : liveValue ?? undefined, synced, board, at);
+      const members = waits ? waits.members : synced;
+      // The app's note, not a member's blocked reason (taskReasons): its next move clears that.
+      const noteOver = Boolean(row.columnNote) && !memberReason(row, board) && !waits?.set && liveValue?.state === "running" &&
+        (rowLive(row)?.state !== "running" || Date.parse(liveValue.since) > (Date.parse(row.noteAt ?? "") || 0));
+      if (plan === row.planJson && live === row.liveJson && members === row.membersJson && !noteOver && !waits?.set) continue;
+      statements.push(`${TASK_BUMP_SQL} update hub_tasks set plan_json = ${nullable(plan)}, live_json = ${nullable(live)}, members_json = ${nullable(members)},${noteOver ? " column_note = null, column_note_at = null," : ""}
+        ${waits?.set ? `${waits.set},` : ""} change_seq = ${TASK_SEQ_SQL} where id = ${quote(row.id)};`);
     }
     if (statements.length) await this.run(`begin immediate; ${statements.join("\n")} commit;`);
     return { ok: true, value: { updated: statements.length } };
@@ -899,24 +965,18 @@ function requestKey(actor: Actor, requestId: string): string {
 }
 
 /** What a request asked, to tell a retry from a reuse of its requestId. */
-function requestHash(request: object): string {
+export function requestHash(request: object): string {
   const fields = request as Record<string, unknown>;
   const asked = ["action", "taskId", "baseVersion", "title", "notes", "type", "priority", "column", "fields", "links", "addLinks", "assignee",
     "project", "chat", "historyNote", "columns", "types", "priorities", "typeReplacements", "startOpen", "id"]
     .map((field) => [field, fields[field] ?? null]);
   asked.push(["boardFields", fields.action === "board-update" ? fields.fields ?? null : null]);
+  // Fields added since, only when sent: a retry of a change a server before them recorded still matches it.
+  for (const field of ["addMember", "reason"]) if (fields[field] !== undefined) asked.push([field, fields[field]]);
   return createHash("sha256").update(JSON.stringify(asked)).digest("hex").slice(0, 32);
 }
 
-/** The state of a stored live state, if any. */
-function liveState(json: string | null): string | undefined {
-  try {
-    return json ? (JSON.parse(json) as { state?: string }).state : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
+/** SQL: the value, or null. */
 function nullable(value: string | null | undefined): string {
   return value === null || value === undefined ? "null" : quote(value);
 }
@@ -924,10 +984,6 @@ function nullable(value: string | null | undefined): string {
 function clamp(value: unknown, min: number, max: number, fallback: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   return Math.max(min, Math.min(max, Math.floor(value)));
-}
-
-function normalizeHandle(handle: string): string {
-  return handle.trim().replace(/^@+/, "").toLowerCase();
 }
 
 function invalid(message: string): { ok: false; error: TaskError } {

@@ -2,12 +2,15 @@ import { createHash, randomUUID } from "node:crypto";
 import type { ChatParticipant, ChatMessage } from "../shared/types";
 import {
   TASK_COMMENTS_MAX, TASK_COMMENTS_PAGE_MAX, TASK_COMMENTS_SERVER_MAX, TASK_COMMENTS_SHOWN, TASK_COMMENT_CHAIN_WAKES, TASK_COMMENT_MAX_CHARS,
-  TASK_SUBSCRIBERS_MAX, TASK_WAKES_PER_HOUR,
+  TASK_SUBSCRIBERS_MAX, TASK_WAKES_PER_HOUR, taskNoticeWhy,
   type HubTasksRequest, type TaskBoard, type TaskComment, type TaskDelivery, type TaskError, type TaskNotice, type TaskProjectMember, type TaskRecord,
   type TaskResult, type TaskSubscriber
 } from "../shared/tasks";
 import { quote } from "./memoryRows";
-import { TASK_BUMP_SQL, TASK_SEQ_SQL, type TaskRow } from "./taskRows";
+import { COMMENTER_FOLLOW, chosenFollowEvents, commentWakes, followedColumnNames, followedTogether, memberFollowDefault, ownerFollowDefault, storedFollowEvents,
+  type TaskFollowEvents } from "./taskFollows";
+import { TASK_BUMP_SQL, TASK_SEQ_SQL, rowMembers, type TaskRow } from "./taskRows";
+import { blockedForWait } from "./taskWaits";
 
 /** Who asks: the User (her computer) or a member in a chat (HubTasks). */
 export type TaskCommentActor =
@@ -77,6 +80,7 @@ interface SubscriptionRow {
   at: string;
   by: string;
   chatTitle: string | null;
+  eventsJson: string | null;
 }
 
 interface Recipient {
@@ -118,20 +122,33 @@ export class TaskComments {
     const older = rows.length > TASK_COMMENTS_SHOWN;
     return {
       ...record,
-      subscribers: await this.subscribers(record.id),
+      subscribers: await this.subscribers(record),
       comments: rows.slice(0, TASK_COMMENTS_SHOWN).reverse().map(commentOf),
       ...(older ? { olderComments: true } : {})
     };
   }
 
-  async subscribers(taskId: string): Promise<TaskSubscriber[]> {
+  async subscribers(task: { id: string; project: string }): Promise<TaskSubscriber[]> {
+    return (await this.followers(task)).map((follower) => follower.subscriber);
+  }
+
+  /** A task's followers with what wakes each (taskFollows). */
+  private async followers(task: { id: string; project: string }): Promise<Array<{ subscriber: TaskSubscriber; events: TaskFollowEvents }>> {
     const rows = await this.store.query<SubscriptionRow>(`select s.conversation_id as conversationId, s.participant_id as participantId, s.handle, s.at, s.by,
-      c.title as chatTitle from hub_task_subscriptions s left join conversations c on c.id = s.conversation_id
-      where s.task_id = ${quote(taskId)} order by s.at, s.handle;`);
-    return rows.map((row) => ({
-      conversationId: row.conversationId, participantId: row.participantId, handle: row.handle, at: row.at, by: row.by,
-      ...(row.chatTitle ? { chatTitle: row.chatTitle } : {})
-    }));
+      s.events_json as eventsJson, c.title as chatTitle from hub_task_subscriptions s left join conversations c on c.id = s.conversation_id
+      where s.task_id = ${quote(task.id)} order by s.at, s.handle;`);
+    if (!rows.length) return [];
+    const board = await this.store.board(task.project);
+    return rows.map((row) => {
+      const events = storedFollowEvents(row.eventsJson, board);
+      return {
+        events,
+        subscriber: {
+          conversationId: row.conversationId, participantId: row.participantId, handle: row.handle, at: row.at, by: row.by,
+          ...(row.chatTitle ? { chatTitle: row.chatTitle } : {}), columns: followedColumnNames(events, board), comments: events.comments
+        }
+      };
+    });
   }
 
   /** A task's comments before one (its seq), oldest first. */
@@ -173,9 +190,9 @@ export class TaskComments {
           chatTitle: earlier.chatTitle ?? undefined });
         this.store.log("hub.tasks.comment-told-again", { taskId: task.id, by: actor.kind, told: told.deliveries.filter((item) => item.outcome === "delivered").length,
           notTold: told.deliveries.filter((item) => item.outcome !== "delivered").length, ...(told.quiet ? { quiet: true } : {}) });
-        return { ok: true, value: { ...commentOf({ ...earlier, deliveriesJson: JSON.stringify(told.deliveries), quiet: told.quiet ?? "" }), ...(await this.authorFollows(task.id, actor)) } };
+        return { ok: true, value: { ...commentOf({ ...earlier, deliveriesJson: JSON.stringify(told.deliveries), quiet: told.quiet ?? "" }), ...(await this.authorFollows(task, actor)) } };
       }
-      return { ok: true, value: { ...commentOf(earlier), ...(await this.authorFollows(task.id, actor)) } };
+      return { ok: true, value: { ...commentOf(earlier), ...(await this.authorFollows(task, actor)) } };
     }
     if (request.replyTo !== undefined) {
       const answered = await this.store.query<{ id: string }>(`select id from hub_task_comments where id = ${quote(request.replyTo)} and task_id = ${quote(task.id)};`);
@@ -197,7 +214,7 @@ export class TaskComments {
       reply_to, chain, deliveries_json, quiet, request_key, request_hash) values (${quote(id)}, ${quote(task.id)}, ${quote(task.project)}, ${seq}, ${quote(at)},
       ${quote(actor.by)}, ${actor.kind === "member" ? quote(actor.conversationId) : "null"}, ${actor.kind === "member" ? quote(actor.participantId) : "null"},
       ${chatTitle ? quote(chatTitle) : "null"}, ${quote(body)}, ${request.replyTo ? quote(request.replyTo) : "null"}, ${chain}, null, null, ${quote(key)}, ${quote(hash)});
-      ${actor.kind === "member" ? this.subscribeSql(task.id, { conversationId: actor.conversationId, participantId: actor.participantId, handle: actor.handle }, actor.by, at) : ""}
+      ${actor.kind === "member" && !worksOn(task, actor) ? this.subscribeSql(task.id, { conversationId: actor.conversationId, participantId: actor.participantId, handle: actor.handle }, actor.by, at, COMMENTER_FOLLOW) : ""}
       ${TASK_BUMP_SQL} update hub_tasks set change_seq = ${TASK_SEQ_SQL} where id = ${quote(task.id)}; commit;`);
 
     let told: { deliveries: TaskDelivery[]; quiet?: string };
@@ -217,7 +234,7 @@ export class TaskComments {
       value: {
         id, taskId: task.id, seq, at, by: actor.by, ...(actor.kind === "member" ? { chat: { id: actor.conversationId, ...(chatTitle ? { title: chatTitle } : {}) } } : {}),
         body, ...(request.replyTo ? { replyTo: request.replyTo } : {}), chain, deliveries, ...(quiet ? { quiet } : {}),
-        ...(await this.authorFollows(task.id, actor))
+        ...(await this.authorFollows(task, actor))
       }
     };
   }
@@ -227,7 +244,10 @@ export class TaskComments {
    *  cut short), a member that has its notice already is not told twice. */
   private async tellComment(task: TaskRow, actor: TaskCommentActor, comment: { id: string; body: string; replyTo?: string; chain: number; chatTitle?: string }):
     Promise<{ deliveries: TaskDelivery[]; quiet?: string }> {
-    const recipients = (await this.recipients(task, "comment")).filter((recipient) => !isActor(actor, recipient));
+    // A follower that asked only for the answers to its comments: this one answers one of them.
+    const answers = comment.replyTo ? (await this.store.query<{ conversationId: string | null; participantId: string | null }>(`select conversation_id as conversationId,
+      participant_id as participantId from hub_task_comments where id = ${quote(comment.replyTo)};`))[0] : undefined;
+    const recipients = (await this.recipients(task, { kind: "comment", answers })).filter((recipient) => !isActor(actor, recipient));
     const board = await this.store.board(task.project);
     const column = board.columns.find((item) => item.id === task.columnId);
     let quiet: string | undefined;
@@ -250,27 +270,35 @@ export class TaskComments {
     return { deliveries, ...(quiet ? { quiet } : {}) };
   }
 
-  /** Whether a member that commented follows the task (it is subscribed
-   *  with its comment unless the task has as many followers as it keeps). */
-  private async authorFollows(taskId: string, actor: TaskCommentActor): Promise<{ following?: boolean }> {
+  /** Whether the answers to a member's comment reach it: as the task's
+   *  assignee or member, or following it (it is subscribed for them with
+   *  its comment unless the task has as many followers as it keeps). */
+  private async authorFollows(task: TaskRow, actor: TaskCommentActor): Promise<{ following?: boolean }> {
     if (actor.kind !== "member") return {};
+    if (worksOn(task, actor)) return { following: true };
+    const taskId = task.id;
     const rows = await this.store.query<{ n: number }>(`select count(*) as n from hub_task_subscriptions where task_id = ${quote(taskId)}
       and conversation_id = ${quote(actor.conversationId)} and participant_id = ${quote(actor.participantId)};`);
     return { following: Number(rows[0]?.n ?? 0) > 0 };
   }
 
-  /** A task moved to a blocked or done column: its followers are told, not
-   *  whoever moved it. */
-  async moved(task: TaskRow, mover: TaskCommentActor | { kind: "app" }): Promise<void> {
+  /** A task moved: the followers that named its column are told, not
+   *  whoever moved it. Its move to Blocked while its member waits for an
+   *  answer, and back, tells nobody (taskWaits): the card itself wakes the
+   *  main session, and the wait is over soon. */
+  async moved(task: TaskRow, mover: TaskCommentActor | { kind: "app"; causedBy?: { conversationId: string | null; participantId: string } }): Promise<void> {
     const started = Date.now();
     const board = await this.store.board(task.project);
     const column = board.columns.find((item) => item.id === task.columnId);
-    if (!column || (column.kind !== "blocked" && column.kind !== "done")) return;
+    if (!column || blockedForWait(task)) return;
     // The main session of the task's chat hears of a move to a blocked or
     // done column from its own chat (ChatTasks.taskReached): not told twice.
-    const main = task.conversationId ? await this.mainSessionOf(task.conversationId) : undefined;
-    const recipients = (await this.recipients(task, "moved")).filter((recipient) => (mover.kind === "app" || !isActor(mover, recipient)) &&
-      !(recipient.conversationId === task.conversationId && recipient.participantId === main));
+    const main = task.conversationId && (column.kind === "blocked" || column.kind === "done") ? await this.mainSessionOf(task.conversationId) : undefined;
+    // Nor is the member whose own move made the app's (its chat, or this task's).
+    const caused = mover.kind === "app" ? mover.causedBy : undefined;
+    const recipients = (await this.recipients(task, { kind: "moved" })).filter((recipient) => (mover.kind === "app" || !isActor(mover, recipient)) &&
+      !(recipient.conversationId === task.conversationId && recipient.participantId === main) &&
+      !(caused && recipient.participantId === caused.participantId && (recipient.conversationId === caused.conversationId || recipient.conversationId === task.conversationId)));
     if (!recipients.length) return;
     const by = mover.kind === "app" ? "AccordAgents" : mover.by;
     const moverChat = mover.kind === "member" ? mover.conversationId : undefined;
@@ -314,10 +342,18 @@ export class TaskComments {
     }
     const at = this.store.now().toISOString();
     if (request.on) {
+      // What wakes it: what it names, else a member's own following its done
+      // columns, the User's subscribing them and every comment.
+      const board = await this.store.board(task.project);
+      const had = (await this.store.query<{ eventsJson: string | null }>(`select events_json as eventsJson from hub_task_subscriptions where task_id = ${quote(task.id)}
+        and conversation_id = ${quote(target.conversationId)} and participant_id = ${quote(target.participantId)};`))[0];
+      const fallback = actor.kind === "member" ? memberFollowDefault(board) : ownerFollowDefault(board);
+      const chosen = chosenFollowEvents(request, board, had ? followedTogether(storedFollowEvents(had.eventsJson, board), fallback, board) : fallback);
+      if (!chosen.ok) return invalid(chosen.message);
       const present = await this.store.query<{ n: number }>(`select count(*) as n from hub_task_subscriptions where task_id = ${quote(task.id)}
         and not (conversation_id = ${quote(target.conversationId)} and participant_id = ${quote(target.participantId)});`);
       if (Number(present[0]?.n ?? 0) >= TASK_SUBSCRIBERS_MAX) return invalid(`A task has at most ${TASK_SUBSCRIBERS_MAX} subscribers.`);
-      await this.store.run(`begin immediate; ${this.subscribeSql(task.id, target, actor.by, at)}
+      await this.store.run(`begin immediate; ${this.subscribeSql(task.id, target, actor.by, at, chosen.events, true)}
         ${TASK_BUMP_SQL} update hub_tasks set change_seq = ${TASK_SEQ_SQL} where id = ${quote(task.id)}; commit;`);
     } else {
       await this.store.run(`begin immediate; delete from hub_task_subscriptions where task_id = ${quote(task.id)}
@@ -325,7 +361,7 @@ export class TaskComments {
         ${TASK_BUMP_SQL} update hub_tasks set change_seq = ${TASK_SEQ_SQL} where id = ${quote(task.id)}; commit;`);
     }
     this.store.log("hub.tasks.subscribed", { taskId: task.id, on: request.on, by: actor.kind });
-    return { ok: true, value: { subscribers: await this.subscribers(task.id) } };
+    return { ok: true, value: { subscribers: await this.subscribers(task) } };
   }
 
   /** What goes with a task's deletion (in the same batch). */
@@ -334,10 +370,21 @@ export class TaskComments {
       delete from hub_task_wakes where task_id = ${quote(taskId)}; delete from hub_task_move_tells where task_id = ${quote(taskId)};`;
   }
 
-  private subscribeSql(taskId: string, member: { conversationId: string; participantId: string; handle: string }, by: string, at: string): string {
-    return `insert or ignore into hub_task_subscriptions(task_id, conversation_id, participant_id, handle, at, by)
-      select ${quote(taskId)}, ${quote(member.conversationId)}, ${quote(member.participantId)}, ${quote(member.handle)}, ${quote(at)}, ${quote(by)}
-      where (select count(*) from hub_task_subscriptions where task_id = ${quote(taskId)}) < ${TASK_SUBSCRIBERS_MAX};`;
+  /** Follows the task with these events; `replace` puts them in place of
+   *  what an existing follower chose (a subscribe sent again), else one
+   *  that follows already keeps its own (a comment's author). */
+  private subscribeSql(taskId: string, member: { conversationId: string; participantId: string; handle: string }, by: string, at: string,
+    events: TaskFollowEvents, replace = false): string {
+    const insert = `insert into hub_task_subscriptions(task_id, conversation_id, participant_id, handle, at, by, events_json)
+      select ${quote(taskId)}, ${quote(member.conversationId)}, ${quote(member.participantId)}, ${quote(member.handle)}, ${quote(at)}, ${quote(by)},
+      ${quote(JSON.stringify(events))} where (select count(*) from hub_task_subscriptions where task_id = ${quote(taskId)}) < ${TASK_SUBSCRIBERS_MAX}`;
+    const kept = `update hub_task_subscriptions set events_json = ${quote(JSON.stringify(events))}, by = ${quote(by)} where task_id = ${quote(taskId)}
+      and conversation_id = ${quote(member.conversationId)} and participant_id = ${quote(member.participantId)};`;
+    // A comment's author that followed for no comments: the answers to its comment reach it now.
+    const answers = `update hub_task_subscriptions set events_json = json_set(events_json, '$.comments', 'replies') where task_id = ${quote(taskId)}
+      and conversation_id = ${quote(member.conversationId)} and participant_id = ${quote(member.participantId)} and json_extract(events_json, '$.comments') = 'none';`;
+    return `${replace ? kept : events.comments === "replies" ? answers : ""} ${insert} and not exists (select 1 from hub_task_subscriptions where task_id = ${quote(taskId)}
+      and conversation_id = ${quote(member.conversationId)} and participant_id = ${quote(member.participantId)});`;
   }
 
   /** Replies in a row before a member's comment: one more than the comment
@@ -358,9 +405,12 @@ export class TaskComments {
     return 0;
   }
 
-  /** Who a comment (its assignee and followers) or a move (its followers)
-   *  is told to, each once. */
-  private async recipients(task: TaskRow, kind: "comment" | "moved"): Promise<Recipient[]> {
+  /** Who a comment (its assignee, its members and the followers that asked
+   *  for it) or a move (the followers that named its column) is told to,
+   *  each once. */
+  private async recipients(task: TaskRow, event: { kind: "comment"; answers?: { conversationId: string | null; participantId: string | null } } | { kind: "moved" }):
+    Promise<Recipient[]> {
+    const kind = event.kind;
     const recipients: Recipient[] = [];
     const seen = new Set<string>();
     if (kind === "comment" && task.conversationId && task.assigneeId) {
@@ -368,7 +418,19 @@ export class TaskComments {
       recipients.push({ conversationId: task.conversationId, participantId: task.assigneeId, handle: task.assigneeHandle ?? "?",
         ...(task.chatTitle ? { chatTitle: task.chatTitle } : {}), reason: "assignee" });
     }
-    for (const subscriber of await this.subscribers(task.id)) {
+    // The members doing its parts, as its assignee is.
+    if (kind === "comment" && task.conversationId) {
+      for (const member of rowMembers(task)) {
+        const key = `${task.conversationId}\n${member.participantId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        recipients.push({ conversationId: task.conversationId, participantId: member.participantId, handle: member.handle,
+          ...(task.chatTitle ? { chatTitle: task.chatTitle } : {}), reason: "member" });
+      }
+    }
+    for (const { subscriber, events } of await this.followers(task)) {
+      const wakes = event.kind === "moved" ? events.columns.includes(task.columnId) : commentWakes(events, event.answers, subscriber);
+      if (!wakes) continue;
       const key = `${subscriber.conversationId}\n${subscriber.participantId}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -526,7 +588,9 @@ export class TaskComments {
 /** The notice's words in the member's chat (and its prompt on a program from
  *  before notices, which gives it as an app event). */
 export function noticeText(notice: TaskNotice, taskId: string): string {
-  const why = notice.reason === "assignee" ? "you are its assignee" : "you follow it";
+  // A follower is told how to stop (the User, 2026-12-03).
+  const why = notice.reason === "subscriber" ? `${taskNoticeWhy(notice.reason)} (app_tasks_subscribe with on: false stops it, or names other columns and comments)`
+    : taskNoticeWhy(notice.reason);
   const where = notice.byThisChat ? " in this chat" : notice.byChatTitle ? ` in chat "${notice.byChatTitle}"` : "";
   if (notice.kind === "moved") {
     return `Task "${notice.taskTitle}" (${taskId}) is now in ${notice.column}, moved by ${notice.by}${where}; ${why}. Read it with app_tasks_read (taskId ${taskId}) if it changes anything for you.`;
@@ -564,6 +628,13 @@ function deliveriesOf(json: string | null | undefined): TaskDelivery[] {
   } catch {
     return [];
   }
+}
+
+/** Whether a member is the task's assignee or does a part of it: told of
+ *  every comment, it needs no following for the answers to its own. */
+function worksOn(task: TaskRow, actor: Extract<TaskCommentActor, { kind: "member" }>): boolean {
+  if (task.conversationId !== actor.conversationId) return false;
+  return task.assigneeId === actor.participantId || rowMembers(task).some((member) => member.participantId === actor.participantId);
 }
 
 function isActor(actor: TaskCommentActor, recipient: { conversationId: string; participantId: string }): boolean {

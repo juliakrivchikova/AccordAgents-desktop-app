@@ -59,6 +59,7 @@ test("the main session adds a member without a card, within its own rights, and 
 
   const result = await service.delegateTaskFromTool(mainActor(), {
     title: "  Review   app.ts ",
+    description: "What and why.",
     task: "Review src/app.ts and report the bugs you find.",
     // Asks for more than the main session has: web access and Auto.
     agentMode: "auto",
@@ -120,7 +121,7 @@ test("the main session adds a member without a card, within its own rights, and 
 test("a member the main session gives no permissions inherits its rights, and member management stays off", async () => {
   const main = mainSession("claude-code", { agentMode: "plan" });
   const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Plan it." });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Plan it." });
   assert.equal(result.ok, true, JSON.stringify(result));
   const child = participantsOf(storage.current).find((participant) => participant.id === result.participantId)!;
   assert.equal(child.agentMode, "plan");
@@ -142,7 +143,7 @@ test("a main session in its CLI's never-asking mode gives every member it makes 
         { kind: "claude-code", label: "Claude Code", installed: true },
         { kind: "gemini-cli", label: "Antigravity", installed: true }
       ];
-      const result = await service.delegateTaskFromTool(mainActor(), { task: "Check it.", kind: memberKind });
+      const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Check it.", kind: memberKind });
       assert.equal(result.ok, true, JSON.stringify(result));
       const child = participantsOf(storage.current).find((participant) => participant.id === result.participantId)!;
       assert.equal(child.agentMode, "full-access", `a ${memberKind} member under a ${mainKind} main session`);
@@ -153,7 +154,7 @@ test("a main session in its CLI's never-asking mode gives every member it makes 
 test("a member given a task is a generic member: a chat with a main session uses no roles, and one named in the call is not taken", async () => {
   const main = mainSession();
   const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "T", roleConfigId: "administrator" });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "T", roleConfigId: "administrator" });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(participantsOf(storage.current).find((participant) => participant.id === result.participantId)!.roleConfigId, GENERIC_ROLE.id);
 });
@@ -581,7 +582,7 @@ test("scheduled tasks without a card: a member the main session makes creates on
   const conversation = mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] });
   const { service, storage } = testService({ conversation });
   chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
-  const delegated = await service.delegateTaskFromTool(mainActor(), { task: "Watch the build every minute.", agentMode: "auto" });
+  const delegated = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Watch the build every minute.", agentMode: "auto" });
   // Its saves are done before the chat is changed under it here.
   await chatParts(service).store.waitForQueuedSave(conversation.id);
   const stored = (): ChatParticipant[] => storage.current.metadata.participants as ChatParticipant[];
@@ -599,7 +600,7 @@ test("scheduled tasks without a card: a member the main session makes creates on
   const plain = mainSession();
   const without = testService({ conversation: mainSessionChat([plain], { participantSessions: [sessionRecord(plain, "s")] }) });
   chatParts(without.service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
-  const raised = await without.service.delegateTaskFromTool(mainActor(), { task: "Watch it.", permissions: { scheduleWithoutAsking: true } });
+  const raised = await without.service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Watch it.", permissions: { scheduleWithoutAsking: true } });
   const raisedChild = (without.storage.current.metadata.participants as ChatParticipant[]).find((participant) => participant.id === raised.participantId)!;
   assert.equal(raisedChild.permissions?.scheduleWithoutAsking, undefined);
 });

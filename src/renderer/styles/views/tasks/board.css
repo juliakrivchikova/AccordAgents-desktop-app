@@ -35,48 +35,17 @@
   font-weight: 600;
 }
 
-.tasks-board-filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 320px;
-  height: 26px;
-  padding: 0 4px 0 10px;
-  border-radius: 999px;
-  background: var(--ui-bg-muted);
-  color: var(--ui-text);
-  font-size: 12px;
-}
-
-.tasks-board-filter-chip-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tasks-board-filter-chip-clear {
-  display: inline-grid;
+/* The filters, in a row under the title bar (the User, 2026-12-03): a
+   filter in force is a chip (AppMultiSelect), Reset at the row's end. */
+.tasks-board-filters {
+  display: flex;
   flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ui-text-3);
-  cursor: pointer;
-}
-
-.tasks-board-filter-chip-clear:hover {
-  background: var(--ui-row-hover);
-  color: var(--ui-text);
-}
-
-.tasks-board-filter-chip-clear:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 .tasks-board-search {
@@ -277,16 +246,24 @@
 .tasks-board-card-foot {
   display: flex;
   justify-content: space-between;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
   color: var(--ui-text-3);
   font-size: 12px;
 }
 
 .tasks-board-card-chat {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its counts (comments, members or steps) on one line at the right; the
+   chat's name gives way to them. */
+.tasks-board-card-foot > .tabular-nums {
+  flex: none;
   white-space: nowrap;
 }
 
@@ -357,12 +334,27 @@
   font-size: 12px;
 }
 
+/* The drawer is the app's right side panel: its width and the handle on its
+   edge are the chat's (useSidePanelWidth, SidePanelResizer). The handle takes
+   1px, its line; its 10px target lies over the drawer, so the columns keep
+   their whole scrollbar. The line stays the board's own hairline (mockup v5). */
+.tasks-board-main > .thread-resizer {
+  flex: 0 0 10px;
+  margin-right: -9px;
+}
+
+.tasks-board-main > .thread-resizer::before {
+  left: 0;
+  background: var(--ui-border-subtle);
+  transform: none;
+}
+
 .tasks-board-drawer {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  flex: 0 0 420px;
+  flex: 0 1 var(--tasks-board-drawer-width);
+  min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--ui-border-subtle);
   background: var(--ui-bg-panel);
 }
 
@@ -374,16 +366,15 @@
   padding: 0 8px 0 16px;
 }
 
-.tasks-board-chat-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+/* Its chat on the values' line of the fields below (task-fields). */
+.tasks-board-drawer-head > .task-label {
+  flex: 0 0 96px;
+}
+
+.tasks-board-drawer-head > .tasks-board-chat-link {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
