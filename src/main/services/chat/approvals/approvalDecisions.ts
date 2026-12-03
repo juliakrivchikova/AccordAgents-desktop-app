@@ -13,6 +13,7 @@ import {
 } from "../../appMcp";
 import { isConnectorSignInRequest } from "../../../../shared/connectorSignIn";
 import { isChatEnvironmentSaveRequest } from "../../../../shared/environmentSave";
+import { isMainSessionParticipant } from "../../../../shared/mainSession";
 import {
   chatAppToolApprovals, isCodexApprovalRequest, isParticipantRemovalRequest, isParticipantRequestApprovalRequest,
   isRoleParticipantChangeRequest, isScriptChangeRequest, isSelfCompactionRequest, isToolPermissionRequest,
@@ -54,7 +55,7 @@ export class ApprovalDecisions {
     private readonly chat: Pick<
       ChatModules,
       | "codexApprovals" | "connectorSignIns" | "host" | "participantRequests" | "permissionRequests" | "questionMessages" | "queuedRosterChanges"
-      | "requestGrants" | "requestRecovery" | "requesterResumes" | "rosterChanges" | "scheduledTasks" | "environmentSaves" | "memberCompaction" | "selfCompaction"
+      | "requestGrants" | "requestRecovery" | "requesterResumes" | "rosterChanges" | "scheduledTasks" | "environmentSaves" | "compactionRight" | "memberCompaction" | "selfCompaction"
       | "selfCompactionResumes" | "serverCards" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "storage">
@@ -261,7 +262,11 @@ export class ApprovalDecisions {
       const members = chatParticipants(conversation);
       const caller = members.find((participant) => participant.id === approval.requesterParticipantId);
       const target = members.find((participant) => participant.id === targetId);
-      const error = !caller ? "The main session that asked is no longer in this chat." : !target ? `@${approval.request.targetHandle ?? "that member"} is no longer in this chat.` : undefined;
+      // As the server holds a machine's main session to it (machineMayCompact):
+      // still the main session, its compaction not denied since.
+      const error = !caller ? "The main session that asked is no longer in this chat." : !target ? `@${approval.request.targetHandle ?? "that member"} is no longer in this chat.`
+        : !isMainSessionParticipant(conversation.metadata, caller.id) ? `@${caller.handle} is no longer the chat's main session.`
+          : await this.chat.compactionRight.rightNow(conversation, caller) === "deny" ? `Compaction requests are disabled for @${caller.handle}.` : undefined;
       if (!caller || !target || error) {
         await this.chat.store.saveChatChange(conversation, () => {
           upsertAppToolApproval(conversation, { ...approval, status: "denied", updatedAt: now, error });

@@ -148,10 +148,12 @@ export class MemberCompaction {
     });
     try {
       const conversation = await this.chat.store.requireChat(conversationId);
+      const said = { line: false };
       const answer = this.chat.host.machineRuntime
         ? await this.compactThroughServer(conversation, caller, target, instructions, done, approvalId)
-        : await this.compactHere(conversation, caller, target, instructions, done);
-      if (answer.ok === false) await fail(String(answer.error ?? "it could not start"), typeof answer.runId === "string" ? answer.runId : undefined);
+        : await this.compactHere(conversation, caller, target, instructions, done, said);
+      // A compaction that ended wrote its own line (no session included).
+      if (answer.ok === false && !said.line) await fail(String(answer.error ?? "it could not start"));
     } catch (error) {
       done();
       await fail(error instanceof Error ? error.message : String(error));
@@ -159,7 +161,11 @@ export class MemberCompaction {
   }
 
   /** The computer: as the User's Compact, with its status line and Stop. */
-  private async compactHere(conversation: Conversation, caller: ChatParticipant, target: ChatParticipant, instructions: string, done: () => void): Promise<Record<string, unknown>> {
+  private async compactHere(
+    conversation: Conversation, caller: ChatParticipant, target: ChatParticipant, instructions: string, done: () => void,
+    /** Set when the compaction ended before it was queued: it wrote its own line. */
+    said?: { line: boolean }
+  ): Promise<Record<string, unknown>> {
     const runId = randomUUID();
     const run = this.chat.participantBatch.registerBackgroundRunController(runId, undefined);
     let wasQueued = false;
@@ -193,6 +199,7 @@ export class MemberCompaction {
     const first = await Promise.race([queued, ended]);
     if (first !== "queued") {
       if (first.kind === "threw") return refused("failed", first.error);
+      if (said && end) said.line = true;
       const reason = end?.kind === "failed" ? end.reason : undefined;
       if (reason === "no active session") return refused("no_active_session", `@${target.handle} does not have an active session to compact yet.`);
       if (reason) return refused("failed", reason);

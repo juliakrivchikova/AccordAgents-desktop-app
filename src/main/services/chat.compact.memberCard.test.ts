@@ -121,3 +121,36 @@ test("approved after the member left: the card ends as not compacted, nothing ru
   await delay(20);
   assert.deepEqual(setup.compacted, []);
 });
+
+test("approved after the main session was denied or replaced: refused as the server refuses a machine's, nothing runs", async () => {
+  for (const change of ["denied", "replaced"] as const) {
+    const setup = offService();
+    const asked = await setup.service.compactParticipantFromTool(actorOf(setup.main), { target: "worker", instructions: "Keep it." });
+    const metadata = setup.storage.current.metadata;
+    if (change === "denied") {
+      metadata.participants = metadata.participants.map((member: ChatParticipant) => member.id === setup.main.id
+        ? { ...member, permissions: normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestCompaction: "deny" }) } : member);
+    } else {
+      metadata.mainSessionParticipantId = setup.worker.id;
+    }
+    await setup.service.respondToAppToolApproval({ conversationId: setup.conversation.id, approvalId: String(asked.approvalId), approve: true, scope: "once" });
+    const card = setup.cards().find((item) => item.id === asked.approvalId)!;
+    assert.equal(card.status, "denied", change);
+    assert.match(String(card.error), change === "denied" ? /disabled for @main/ : /no longer the chat's main session/);
+    await delay(20);
+    assert.equal(setup.compacted.length, 0, change);
+  }
+});
+
+test("approved when the member has no session left: one line says so, not two", async () => {
+  const setup = offService();
+  const asked = await setup.service.compactParticipantFromTool(actorOf(setup.main), { target: "worker", instructions: "Keep it." });
+  setup.storage.current.metadata.participantSessions = setup.storage.current.metadata.participantSessions
+    .filter((session: { participantId: string }) => session.participantId !== setup.worker.id);
+  await setup.service.respondToAppToolApproval({ conversationId: setup.conversation.id, approvalId: String(asked.approvalId), approve: true, scope: "once" });
+  const lines = () => setup.storage.current.messages.filter((message: any) => message.role === "system" && /@worker/.test(message.content));
+  await waitFor(() => lines().length > 0, 3_000);
+  await delay(50);
+  assert.equal(lines().length, 1, JSON.stringify(lines().map((message: any) => message.content)));
+  assert.equal(setup.compacted.length, 0);
+});

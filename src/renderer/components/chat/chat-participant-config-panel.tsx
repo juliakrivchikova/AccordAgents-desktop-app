@@ -407,25 +407,21 @@ export function ChatParticipantInlineRequestParticipantsRow(props: {
   );
 }
 
-/** As in Settings (the switch decides, the User, 2026-12-03) or Deny; its
- *  value says what the member does now (chat-compaction-right.ts). */
 export function ChatParticipantInlineRequestCompactionRow(props: {
   participant: Pick<ChatRosterChangeParticipantInput, "permissions">;
-  /** A member already in the chat: her answer on its own card shows. */
-  participantId?: string;
   onChange: (permissions: ChatAgentPermissions) => void;
 }): JSX.Element {
-  const permissions = normalizeChatAgentPermissions(props.participant.permissions);
-  const stored = normalizeChatParticipantRequestPermission(permissions.requestCompaction);
+  // As in Settings or Deny, for a member being added (chat-compaction-right.ts).
+  const stored = normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(props.participant.permissions).requestCompaction);
   const right = useChatCompactionRight();
   return (
     <ChatParticipantInlineSelectRow
       label="Request compaction"
-      value={compactionRightLabel(stored, props.participantId, right)}
+      value={compactionRightLabel(stored, undefined, right)}
       current={compactionRightOption(stored)}
       options={[...COMPACTION_RIGHT_OPTIONS]}
       onSelect={(requestCompaction) => props.onChange({
-        ...permissions,
+        ...normalizeChatAgentPermissions(props.participant.permissions),
         requestCompaction: requestCompaction as ChatParticipantRequestPermission
       })}
     />
@@ -509,9 +505,7 @@ export function rosterPermissionGrantLabels(participant: ChatRosterChangePartici
   } else if (permissions.requestParticipants === "deny") {
     labels.push("member requests denied");
   }
-  // A stored allow follows the switch like ask (the User, 2026-12-03).
-  const compaction = compactionRightSummary(normalizeChatParticipantRequestPermission(permissions.requestCompaction), undefined, undefined);
-  if (compaction) labels.push(compaction);
+  if (permissions.requestCompaction === "deny") labels.push(compactionRightSummary("deny", undefined, undefined));
   if (permissions.manageRolesParticipants === "allow") {
     labels.push("manage members");
   } else if (permissions.manageRolesParticipants === "ask") {

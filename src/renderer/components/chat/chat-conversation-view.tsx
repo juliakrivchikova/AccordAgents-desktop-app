@@ -47,7 +47,7 @@ import {
   chatTopLevelMessages,
   liveMessageProgressById
 } from "./chat-conversation-data";
-import { ChatCompactionRightContext, chatCompactionRight } from "./chat-compaction-right";
+import { ChatCompactionRightContext, useChatCompactionRightOf } from "./chat-compaction-right";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ArtifactNoteProgressContext } from "./chat-artifact-note-card";
 import { artifactNoteProgressById } from "../../../shared/artifactNoteProgress";
@@ -171,10 +171,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   const continuedMentionRequestIds = useMemo(() => chatContinuedMentionRequestIds(props.conversation), [props.conversation.messages]);
   const contextUsageByParticipant = useMemo(() => chatContextUsageByParticipant(props.conversation), [props.conversation.metadata]);
   const sessionsByParticipant = useMemo(() => chatSessionsByParticipant(props.conversation), [props.conversation.metadata]);
-  const compactionRight = useMemo(
-    () => chatCompactionRight(props.settings.newChatDefaults, props.conversation.metadata.pendingAppToolApprovals, participants),
-    [props.settings.newChatDefaults, props.conversation.metadata.pendingAppToolApprovals, participants]
-  );
+  const compactionRight = useChatCompactionRightOf(props.settings.newChatDefaults, props.conversation.metadata.pendingAppToolApprovals, participants);
   const mentionDirectory = useMemo(
     () => chatMentionDirectory(participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant, compactionRight),
     [participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant, compactionRight]

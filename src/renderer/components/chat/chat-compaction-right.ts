@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useMemo } from "react";
 
 import { compactsByHerAnswer } from "../../../shared/forkToNewChat";
 import { compactWithoutAskingOn } from "../../../shared/newChatDefaults";
@@ -38,6 +38,11 @@ export function chatCompactionRight(newChatDefaults: unknown, approvals: unknown
     switchOn: compactWithoutAskingOn(newChatDefaults),
     herCardAllows: new Set(participants.filter((participant) => compactsByHerAnswer(approvals, participant)).map((participant) => participant.id))
   };
+}
+
+/** chatCompactionRight for the chat on screen, worked out again only when one of them changes. */
+export function useChatCompactionRightOf(newChatDefaults: unknown, approvals: unknown, participants: readonly ChatParticipant[]): ChatCompactionRight {
+  return useMemo(() => chatCompactionRight(newChatDefaults, approvals, participants), [newChatDefaults, approvals, participants]);
 }
 
 /** The row's choice for a stored right. */

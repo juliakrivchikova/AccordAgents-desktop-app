@@ -360,11 +360,7 @@ export function labelForProviderKind(providers: ProviderSettings[], kind: Provid
   return providers.find((provider) => provider.kind === kind)?.label ?? kind;
 }
 
-export function chatParticipantPermissionSummary(
-  participant: Pick<ChatParticipant, "agentMode" | "permissions"> & { kind?: ChatProviderKind; id?: string },
-  /** The chat's switch and her card answers (a member in a chat). */
-  compaction?: ChatCompactionRight
-): string {
+export function chatParticipantPermissionSummary(participant: Pick<ChatParticipant, "agentMode" | "permissions"> & { kind?: ChatProviderKind; id?: string }, compaction?: ChatCompactionRight): string {
   const mode = normalizeChatAgentMode(participant.agentMode);
   const permissions = participant.kind
     ? effectiveChatAgentPermissionsForProvider(participant.kind, mode, normalizeChatAgentPermissions(participant.permissions))
