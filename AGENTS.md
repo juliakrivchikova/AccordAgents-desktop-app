@@ -68,6 +68,10 @@ In AccordAgents Chat, use the repo-local `/electron-desktop-qa` skill for this w
 
 **Never leave the user an app instance they cannot close.** Never start a separate test instance of the app with `launchctl submit`: launchd restarts such a job every time it exits, so quitting the app only brings it back. A test instance that must outlive your turn uses only the detached recipe in `docs/inspecting-the-desktop-app.md`, which stays closed once the user quits it. Stop every temporary instance you started before you finish; leave one running only when the user asked to keep using it, and tell them its label and how to stop it. This rule covers separate test instances; it does not change how the user's own running app is restarted.
 
+**A test copy never takes the user's focus.** Start every separate test instance with `ACCORDAGENTS_QA_BACKGROUND=1`, as in the QA skill's recipe: on macOS it then runs without a Dock icon, cannot become the active app, and opens its windows behind the user's. A copy started without it took the user's keyboard and clicks as it opened, and its window looks like their own app, so they took it for a freeze (2026-12-03). Only an instance the user asked to use themselves (the detached recipe) opens normally. A check that needs the window focused uses CDP `Emulation.setFocusEmulationEnabled`.
+
+**Stop everything you started.** Before you finish, stop every process you started for the work: test instances, dev servers (Vite, Astro), local hubs, headless browsers, watchers and test runs left in the background. Stop each by its exact PID, port or profile path, never by a name pattern. Leave one running only when the user asked to keep it, and tell them what runs and how to stop it. Leftovers hold memory the user's own work needs; one forgotten dev server ran for four days (2026-12-03).
+
 If the real desktop check is blocked, report the exact missing access or capability and what you could verify independently. Ask the user when continuing requires their action, permission or a choice to accept a different level of evidence.
 
 ## Verifying changes

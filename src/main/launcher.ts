@@ -1,6 +1,7 @@
 import { app } from "electron";
 import { desktopUserDataDirOverride } from "./platform";
 import { runGeminiMcpProxy } from "./services/geminiMcpProxy";
+import { backgroundTestCopy } from "./services/backgroundTestCopy";
 
 if (require("electron-squirrel-startup")) {
   app.quit();
@@ -20,8 +21,9 @@ if (require("electron-squirrel-startup")) {
 } else {
   // The bundle starts without a Dock icon (LSUIElement in forge.config.ts) so
   // that its helpers above never show one. The desktop takes its Dock icon
-  // and menu bar before macOS finishes launching it.
-  if (process.platform === "darwin") app.setActivationPolicy("regular");
+  // and menu bar before macOS finishes launching it. A background test copy
+  // never becomes the active app (backgroundTestCopy.ts).
+  if (process.platform === "darwin") app.setActivationPolicy(backgroundTestCopy() ? "prohibited" : "regular");
   require("./main");
 }
 
