@@ -8,7 +8,7 @@ import { quote } from "./memoryRows";
 import type { TaskTurnEnd } from "./taskTurnEnds";
 import { memberReason } from "./taskReasons";
 import { blockedForWait, partBlockedForWait } from "./taskWaits";
-import { TASK_BUMP_SQL, TASK_SEQ_SQL, checkedLive, checkedPlan, membersJson, rowHistory, rowMembers, rowPlan, withHistory, type StoredMember, type TaskRow } from "./taskRows";
+import { TASK_BUMP_SQL, TASK_SEQ_SQL, checkedLive, checkedPlan, membersJson, rowHistory, rowMembers, rowPlanOf, withHistory, type StoredMember, type TaskRow } from "./taskRows";
 
 /**
  * A task split among members (the User, 2026-12-03): the chat's main
@@ -70,10 +70,11 @@ export function memberAdded(row: TaskRow, members: StoredMember[], raw: unknown,
       row.columnNote = null;
       notes.push(`Moved to ${work.name}`);
     }
-    // Its own blocked reason and its plan go with its part (taskReasons); the lead's plan is its own.
-    const plan = rowPlan(row);
+    // Its own blocked reason and its plan (its CLI's or its own) go with its part (taskReasons); the lead's plan is its own.
+    const plan = rowPlanOf(row);
     next.push({ participantId: row.assigneeId, handle: normalizeHandle(row.assigneeHandle ?? "?"), column: row.columnId,
-      ...(row.columnNote && memberReason(row, board) ? { note: row.columnNote } : {}), ...(plan?.length ? { plan } : {}) });
+      ...(row.columnNote && memberReason(row, board) ? { note: row.columnNote } : {}),
+      ...(plan?.steps.length ? { plan: plan.steps, ...(plan.by ? { planBy: plan.by } : {}) } : {}) });
     row.planJson = null;
     notes.push(`@${row.assigneeHandle ?? "?"} works on a part`);
     row.assigneeId = lead.participantId;
@@ -162,8 +163,11 @@ export function syncedMembers(stored: string | null, synced: unknown): string | 
       .find((item) => item?.participantId === member.participantId);
     if (!entry) return member;
     const updated: StoredMember = { ...member };
-    if (entry.plan !== undefined) {
+    // Its CLI's list takes the place of any plan; its clearing takes only its
+    // own, never the one the member wrote itself (taskPlans).
+    if (entry.plan !== undefined && !(entry.plan === null && member.planBy)) {
       const plan = entry.plan === null ? undefined : checkedPlan(entry.plan) ?? [];
+      delete updated.planBy;
       if (plan) updated.plan = plan;
       else delete updated.plan;
     }
@@ -176,6 +180,13 @@ export function syncedMembers(stored: string | null, synced: unknown): string | 
     return updated;
   });
   return changed ? membersJson(next) : stored;
+}
+
+/** The ids of a chat's members, as its metadata lists them. */
+export function memberIds(metadata: unknown): Set<string> {
+  const listed = (metadata as { participants?: unknown } | undefined)?.participants;
+  return new Set((Array.isArray(listed) ? listed as Array<{ id?: unknown }> : [])
+    .map((member) => member?.id).filter((id): id is string => typeof id === "string"));
 }
 
 /** SQL: the task has this member (by id or handle) among its members. */

@@ -15,6 +15,8 @@ machines and members reach them through it; nothing keeps a copy.
   that follow it (subscribers), and the notices the server writes into
   members' chats for them (`HubOps.writeServerNotice`).
 - `src/main/services/taskTools.ts` — members' `app_tasks_*` tools.
+- `src/hub/taskPlans.ts` — a member's own plan of steps (`app_tasks_plan`)
+  and how it shares a task or a part with its CLI's list (Plans, below).
 - `src/main/services/chat/tasks/chatTasks.ts` — the task a delegation makes or
   gives again, the main session's wake when someone else moves one of its
   tasks to a blocked or done column (once per move, folded into a resume that
@@ -334,9 +336,49 @@ machines and members reach them through it; nothing keeps a copy.
   task it served); a card belongs to the tasks of the turn it holds. Plan,
   step line, "Running" and cards show only on those tasks. Work no
   task-bearing request asked for shows on all of the member's tasks.
-- **Plans** are the CLI's own: Claude Code `TaskCreate`/`TaskUpdate` (and its
-  list on disk after a restart), Codex `turn/plan/updated`, Grok's ACP `plan`.
-  Antigravity sends none; its task shows only its live step.
+- **Plans** are the CLI's own where it keeps one: Claude Code
+  `TaskCreate`/`TaskUpdate` or `TodoWrite` (and its list on disk after a
+  restart), Codex `turn/plan/updated`, Grok's ACP `plan`. Claude Code offers
+  its list only on older models (Opus 4.7 and before, Sonnet 4.6 and before,
+  Haiku 4.5, the 3.x family): on Opus, Sonnet and Haiku 5.5, Fable 5.2 and any
+  model id it does not know, none of these tools exists, in every entrypoint
+  (the dedicated CLI, Claude desktop, `-p`), by the CLI's design since about
+  2.1.233 (probed on 2.1.333 and 2.1.335, 2026-12-03). They come back with
+  `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` (env, or `env` in Claude Code settings,
+  `~/.claude/settings.json` included) or with one of them named in `--tools`
+  or `--allowedTools`; the app sets none of these. The `system/init` event's
+  `tools` list, or the `deferred_tools_delta` attachment of a transcript,
+  shows whether a session has them (QA on claude-haiku-4-5 showed plans;
+  a 5.x member showed none). Antigravity keeps none either.
+- **A member's own plan** (the User, 2026-12-03: progress on long runs for
+  every member, whatever its CLI and model; `src/hub/taskPlans.ts`). A member
+  whose CLI keeps no list writes its plan of steps with `app_tasks_plan`
+  (text and status: pending, in progress, completed; the whole plan each
+  time, `[]` clears it), into its task as its assignee, or into its own part
+  of a split task (the lead of a split one has none of its own; other members
+  and the User's devices are refused). It shows where a CLI's list does: the
+  Plan block, "2/6" on the card and in the side panel's row, the member's row
+  of a split task. The tool's description, the members' instructions, the
+  task notes and the main session's role text ask for one on work of more
+  than a few steps, and tell a member whose CLI keeps its own list to keep
+  that one instead (no duplicate). It is not the task's checklist: the plan
+  is the member's working steps and never holds the task back from Done.
+  How the two sources share a task or a part: one plan shows, the one written
+  last. A member's write takes the place of its CLI's list (its answer then
+  asks it to keep the CLI's list if its CLI has one), and its CLI's next list
+  takes the place of the member's: a member that follows its instructions
+  never makes both, and a CLI that lost its list (the User switched the
+  member to a 5.x model) never leaves a stale one standing. Stored in
+  `plan_json` as `{ by: "agent", participantId, steps }` (a CLI's list stays a
+  bare array) and in a part as `planBy: "agent"`; reads give `planBy`. A
+  sync's clearing (`plan: null`, sent when a task was given to another member
+  or split) takes only a CLI's list; the member's own plan names its writer
+  and shows only while that member is the assignee, so a task given to
+  another member shows none of it, and a split moves it to the old
+  assignee's part. Like a sync's plan, a write makes no new version and no
+  history line; it moves the change feed so windows read it again. A server
+  from before plans refuses the action; the tool then says the server keeps
+  plans once it updates.
 - **TaskSync** reads only chats with a task here or one just given; a task
   given to another member clears the last assignee's state and plan on the
   server until its chat says the new one's. A split task sends no plan of

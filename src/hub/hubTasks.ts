@@ -16,11 +16,12 @@ import { pauseSql, tellPaused, type PauseTold } from "./taskFocus";
 import { listChatsSql, listFilters, listHandlesSql } from "./taskListFilters";
 import { blockedReason, memberReason } from "./taskReasons";
 import { blockedForWait, reassignedOffWait, waitMoves } from "./taskWaits";
-import { memberAdded, memberMatch, normalizeHandle, partMoved, partTurnEndSql, removedMembersSql, syncedMembers } from "./taskMembers";
+import { memberAdded, memberIds, memberMatch, normalizeHandle, partMoved, partTurnEndSql, removedMembersSql, syncedMembers } from "./taskMembers";
+import { planWritten, syncedPlan } from "./taskPlans";
 import { taskTurnEnds, type TaskTurnEnd } from "./taskTurnEnds";
 import {
   addTaskColumns, TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
-  changedBoard, checkedFieldValues, checkedLinks, checkedLive, checkedPlan, isError, membersJson, oneLine, parseBoard, recordOfTask, rowFields,
+  changedBoard, checkedFieldValues, checkedLinks, checkedLive, isError, membersJson, oneLine, parseBoard, recordOfTask, rowFields,
   rowHistory, rowLinks, rowLive, rowMembers, summaryOfTask, taskSearchText, typeMoves, withHistory, type TaskRow
 } from "./taskRows";
 
@@ -35,13 +36,6 @@ type Actor = TaskCommentActor;
 type Change = Extract<HubTasksRequest, { action: "update" }>;
 type Create = Extract<HubTasksRequest, { action: "create" }>;
 type BoardUpdate = Extract<HubTasksRequest, { action: "board-update" }>;
-
-/** The ids of a chat's members, as its metadata lists them. */
-function memberIds(metadata: Conversation["metadata"] | undefined): Set<string> {
-  const listed = (metadata as { participants?: unknown } | undefined)?.participants;
-  return new Set((Array.isArray(listed) ? listed as Array<{ id?: unknown }> : [])
-    .map((member) => member?.id).filter((id): id is string => typeof id === "string"));
-}
 
 /**
  * Tasks and their boards on the User's server (shared/tasks.ts). As with
@@ -140,6 +134,7 @@ export class HubTasks {
       case "board-update":
       case "comment":
       case "comments":
+      case "plan":
       case "subscribe": {
         const actor = forMember ? await this.member(device, ref) : device.role === "owner" ? { kind: "owner" as const, deviceId: device.deviceId, by: "User" as const } : undefined;
         if (!actor) return denied("A task request names the chat and the member it is for.");
@@ -156,10 +151,11 @@ export class HubTasks {
           const found = await this.visibleRow(actor, request.taskId);
           return "code" in found ? { ok: false, error: found } : this.comments.comments(found, request);
         }
-        if (request.action === "comment" || request.action === "subscribe") {
+        if (request.action === "comment" || request.action === "subscribe" || request.action === "plan") {
           return this.serialize(async () => {
             const found = await this.visibleRow(actor, request.taskId);
             if ("code" in found) return { ok: false, error: found };
+            if (request.action === "plan") return planWritten(this.io, actor, found, request.steps, this.log);
             return request.action === "comment" ? this.comments.comment(actor, found, request) : this.comments.subscribe(actor, found, request);
           });
         }
@@ -831,7 +827,7 @@ export class HubTasks {
     for (const raw of entries as Array<{ taskId?: unknown; plan?: unknown; live?: unknown; members?: unknown }>) {
       const row = typeof raw?.taskId === "string" ? known.get(raw.taskId) : undefined;
       if (!row) continue;
-      const plan = raw.plan === undefined ? row.planJson : raw.plan === null ? null : JSON.stringify(checkedPlan(raw.plan) ?? []);
+      const plan = syncedPlan(row.planJson, raw.plan);
       const liveValue = raw.live === undefined ? undefined : raw.live === null ? null : checkedLive(raw.live);
       const live = liveValue === undefined ? row.liveJson : liveValue === null ? null : JSON.stringify(liveValue);
       // Its assignee or a member waiting for her answer is blocked meanwhile (taskWaits).

@@ -41,7 +41,7 @@ export interface TaskViewProps {
 /** One task, as the chat's side panel and the board's drawer show it
  *  (mockup v5): its title, type and column, priority and the board's
  *  fields, the cards it waits on, its assignee, its members when its work
- *  is split, its CLI's plan, its description, links, who follows it and its
+ *  is split, its assignee's plan, its description, links, who follows it and its
  *  comments, and its history. Every field is changed here or by asking an
  *  agent. */
 export const TaskView = (props: TaskViewProps): JSX.Element => {
