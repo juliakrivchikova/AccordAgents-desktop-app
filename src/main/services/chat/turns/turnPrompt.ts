@@ -221,7 +221,7 @@ export class TurnPrompt {
       ...handleWritingLines(conversation),
       "All work and communication with another provider goes through AccordAgents chat members. This also applies when a review skill gives shell commands to launch reviewers: pass its brief and review criteria to the member. Never start the other provider through a terminal, script, API or native subagent. Report an unavailable provider in the chat.",
       isMainSessionParticipant(conversation.metadata, participant.id)
-        ? "For each requested reviewer or provider assignment, call `app_chat_delegate_task` with that provider so User can follow its task in the right sidebar."
+        ? "For each reviewer or provider assignment User asked for in this chat (herself, or through a skill she ran), call `app_chat_delegate_task` with that provider so User can follow its task in the right sidebar."
         : "Use `app_chat_request_participants` for another member. In a chat with a main session, ask the main session to delegate each new provider assignment."
     ];
     if (isAdministratorSession(session)) {

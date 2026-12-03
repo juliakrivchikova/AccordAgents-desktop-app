@@ -174,6 +174,7 @@ test("Claude's background-work execution model is said once, in its session's in
       ? { ...chatParticipant(kind), homeMachineId: "machine-1" }
       : chatParticipant(kind);
     const conversation = chatConversation([participant]);
+    if (roleConfigId === "main-session") conversation.metadata = { ...conversation.metadata, mainSessionParticipantId: participant.id };
     const session: ChatParticipantSession = {
       participantId: participant.id,
       sessionId: includeRoleInstructions ? "" : "provider-session",
@@ -208,6 +209,9 @@ test("Claude's background-work execution model is said once, in its session's in
   }
   // The main session on Claude Code: how to reach a Claude member the app's tools cannot reach in time (the User, 2026-11-29).
   const main = parts("claude-code", false, false, "main-session").instructions;
+  // A reviewer or another provider comes in only when User asked for it in this chat (the User, 2026-12-03).
+  assert.match(main, /For each reviewer or provider assignment User asked for in this chat \(herself, or through a skill she ran\), call `app_chat_delegate_task`/);
+  assert.doesNotMatch(main, /For each requested reviewer/);
   assert.match(main, /session named `<handle>-<first 8 characters of this chat's id>`/);
   assert.match(main, /find it with `ListAgents` and send with `SendMessage`/);
   assert.match(main, /use `app_chat_request_participants` with `deliver: "now"` first: it reaches every member, local or on a cloud machine/,
