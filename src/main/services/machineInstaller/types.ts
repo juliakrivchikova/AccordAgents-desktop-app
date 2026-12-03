@@ -73,6 +73,10 @@ export interface MachineInstallerOptions {
    *  merely open does not count: after a restart it can still be the old
    *  process. */
   waitForConnected: (machineId: string, timeoutMs: number, expectAppVersion?: string) => Promise<boolean>;
+  /** This computer has its own way into the machine's room and it is down:
+   *  a hello that did not arrive may have been sent where this side cannot
+   *  see it, which says nothing of the runtime. */
+  roomLinkDown?: (machineId: string) => boolean;
   /** Where the runtime payload lives, resolved per operation so rebuilding it
    *  does not need an app restart, and so a packaged app can point at its own
    *  resources while a checkout points at `dist/machine`. */

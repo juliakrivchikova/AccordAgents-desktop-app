@@ -368,6 +368,82 @@ test("a device that takes its own seat again is announced to the room, so the ot
     "the new connection is announced, and the replaced one does not read as the machine leaving");
 });
 
+test("a desktop whose seat another copy of it took comes back once that copy is gone", async (t) => {
+  const h = await hub(t);
+  const machine = createDeviceIdentity(new Date().toISOString());
+  await roster(h, [{ identity: machine, role: "machine", name: "Box", machineId: "machine-1" }]);
+  const { HubTunnelClient } = await import("../main/services/hubTunnelClient");
+  const machineTunnel = new HubTunnelClient({ hubUrl: h.base, rendezvousId: "rv-back", role: "machine", identity: async () => machine, reconnectDelayMs: 50 });
+  const logged: string[] = [];
+  const desktop = new HubTunnelClient({ hubUrl: h.base, rendezvousId: "rv-back", role: "desktop", identity: async () => h.owner, reconnectDelayMs: 50, replacedRetryMs: 150,
+    log: (event) => { logged.push(event); } });
+  desktop.on("error", () => undefined);
+  // A second copy of the same desktop (a copy of its profile) that runs a while.
+  const copy = new HubTunnelClient({ hubUrl: h.base, rendezvousId: "rv-back", role: "desktop", identity: async () => h.owner, reconnectDelayMs: 50, replacedRetryMs: 150 });
+  const copyStates: string[] = [];
+  copy.on("state", (state) => copyStates.push(state));
+  t.after(() => { machineTunnel.close(); desktop.close(); copy.close(); });
+  const seen: string[] = [];
+  machineTunnel.on("peer", (event) => seen.push(event.type === "peer-connected" ? `+${event.peer.deviceId}` : event.type === "peer-disconnected" ? `-${event.peer.deviceId}` : event.type));
+  const states: string[] = [];
+  desktop.on("state", (state) => states.push(state));
+  const wait = async (check: () => boolean) => { for (let i = 0; i < 150 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 20)); };
+  const desktopEvents = () => seen.filter((item) => item.endsWith(h.owner.originId));
+  await machineTunnel.connect();
+  await wait(() => seen.includes("ready"));
+  await desktop.connect();
+  await wait(() => desktopEvents().length === 1);
+  await copy.connect();
+  await wait(() => states.includes("tunnel-reconnecting"));
+  assert.ok(!states.includes("closed"), "pushed out, the desktop does not stop for good");
+  // While the copy runs, the desktop asks only for a free seat: the two do
+  // not push each other out in turn.
+  await wait(() => logged.filter((event) => event === "hub-room.seat-taken").length >= 3);
+  assert.ok(logged.filter((event) => event === "hub-room.seat-taken").length >= 3, "the desktop kept asking");
+  assert.deepEqual(desktopEvents(), [`+${h.owner.originId}`, `+${h.owner.originId}`], "the copy keeps the seat while it is there");
+  assert.equal(copy.currentState(), "connected");
+  assert.ok(!copyStates.includes("tunnel-reconnecting"), "the copy is never pushed out");
+  copy.close();
+  await wait(() => desktopEvents().length === 4);
+  assert.deepEqual(desktopEvents(), [`+${h.owner.originId}`, `+${h.owner.originId}`, `-${h.owner.originId}`, `+${h.owner.originId}`],
+    "the copy takes the seat and leaves; the desktop comes back and the machine sees it again");
+  assert.equal(desktop.currentState(), "connected");
+});
+
+test("a room link whose first join failed before it reached the server is tried again", async (t) => {
+  const h = await hub(t);
+  const { HubTunnelClient } = await import("../main/services/hubTunnelClient");
+  let reads = 0;
+  // Its identity could not be read the first time (a keychain hiccup, say).
+  const client = new HubTunnelClient({ hubUrl: h.base, rendezvousId: "rv-retry", role: "desktop", reconnectDelayMs: 20,
+    identity: async () => { reads += 1; if (reads === 1) throw new Error("identity unavailable"); return h.owner; } });
+  t.after(() => client.close());
+  await assert.rejects(client.connect(), /identity unavailable/);
+  for (let i = 0; i < 100 && client.currentState() !== "connected"; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(client.currentState(), "connected");
+});
+
+test("a room join the server never answers is given up and tried again", async (t) => {
+  const { createServer } = await import("node:net");
+  // Takes the connection and says nothing: a connection the network dropped.
+  const held: import("node:net").Socket[] = [];
+  const silent = createServer((socket) => { held.push(socket); });
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  t.after(() => { for (const socket of held) socket.destroy(); silent.close(); });
+  const { HubTunnelClient } = await import("../main/services/hubTunnelClient");
+  const owner = createDeviceIdentity(new Date().toISOString());
+  const client = new HubTunnelClient({ hubUrl: `http://127.0.0.1:${(silent.address() as AddressInfo).port}`, rendezvousId: "rv-silent", role: "desktop",
+    identity: async () => owner, reconnectDelayMs: 20, handshakeTimeoutMs: 150 });
+  t.after(() => client.close());
+  const states: string[] = [];
+  client.on("state", (state) => states.push(state));
+  client.on("error", () => undefined);
+  await client.connect();
+  for (let i = 0; i < 100 && held.length < 2; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(held.length >= 2, "a second join was tried after the first got no answer");
+  assert.ok(states.includes("tunnel-reconnecting"));
+});
+
 test("a renewed certificate is noticed though its chain ends the same as before", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-hub-cert-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

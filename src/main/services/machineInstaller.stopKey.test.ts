@@ -306,3 +306,37 @@ test("a runtime that will not start after taking the key gets its previous key b
   assert.equal(result.snapshot.phase, "ready");
   assert.deepEqual(result.record.power, PREVIOUS_KEY);
 });
+
+test("a runtime this computer could not see connect, its own link to the server being down, keeps its new key: nothing is put back or started again", async () => {
+  const same = runningSameBundle();
+  // Her desktop's link to the machine's room was down; the machine was fine (2026-12-03).
+  const h = harness({ bundleDir: same.dir, probe: same.probe, machinePower: async () => POWER, connectedSequence: [false, false], roomLinkDown: () => true });
+  h.records.set("m1", installedRecord({ power: PREVIOUS_KEY }));
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op-button", target: INSTANCE });
+  assert.equal(h.calls.findIndex((call) => call.script.includes("--revert-power")), -1, "the previous key is not put back");
+  assert.equal(h.calls.filter((call) => /systemctl.* start /.test(call.script)).length, 1, "the runtime is not started a second time");
+  assert.equal(result.snapshot.phase, "needs-attention");
+  assert.match(result.snapshot.message, /could not see it connect: its own link to your server was down/);
+});
+
+test("a runtime that the machine itself says is not running is handled as one that did not come back, even with this computer's link down", async () => {
+  const h = harness({ machinePower: async () => POWER, connectedSequence: [false, false, false], roomLinkDown: () => true,
+    probeAfter: probeOutput({ "service-scope": "system", "service-state": "failed", enrollment: "present" }) });
+  const result = await h.service.install({ machineId: "m1", operationId: "op-failed", target: INSTANCE });
+  assert.ok(at(h, "--revert-power") > 0, "the previous key is put back");
+  assert.ok(h.calls.some((call) => call.script.includes("journalctl")), "its service log is read");
+  assert.doesNotMatch(result.snapshot.message, /could not see it connect/);
+  assert.notEqual(result.snapshot.phase, "ready");
+});
+
+test("a runtime greets once this computer's link to its room is back: the setup finishes", async () => {
+  const same = runningSameBundle();
+  let linkUp = false;
+  const h = harness({ bundleDir: same.dir, probe: same.probe, machinePower: async () => POWER, connectedSequence: [false, true],
+    roomLinkDown: () => { const down = !linkUp; linkUp = true; return down; } });
+  h.records.set("m1", installedRecord({ power: PREVIOUS_KEY }));
+  const result = await h.service.upgrade({ machineId: "m1", operationId: "op-button", target: INSTANCE });
+  assert.equal(h.calls.findIndex((call) => call.script.includes("--revert-power")), -1);
+  assert.equal(result.snapshot.phase, "ready");
+  assert.equal(result.record.power?.keyId, POWER.credentials.accessKeyId, "the new key counts as taken");
+});
