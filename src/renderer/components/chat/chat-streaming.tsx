@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useState } from "react";
 
 import { MarkdownText } from "../content/markdown-text";
 import { formatChatTime } from "./chat-format";
@@ -15,15 +15,20 @@ import { activityGroupKey, ChatInlineActivityEvent, ChatInlineActivityGroup } fr
 import type { ChatThinkingRow } from "./chat-conversation-progress";
 import type { ChatActivityDisclosureState } from "./use-chat-activity-disclosure";
 import { ChatLiveSteps } from "./chat-live-steps";
+import { ChatMembersWaitingForUserContext, runWaitsForUser } from "./use-chat-work-held";
+import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
 
 const NO_EVENTS: ChatAgentActivityEvent[] = [];
 
 export const ChatThinkingRowItem = memo(function ChatThinkingRowItem({ row }: { row: ChatThinkingRow }): JSX.Element {
+  // Its run waits for the User's answer on her card: it says so, still (the
+  // User, 2026-12-03: held is waiting, not working).
+  const held = runWaitsForUser(useContext(ChatMembersWaitingForUserContext), row.participantId, row.startedAt);
   return (
-    <div className="chat-thinking-row" aria-live="polite">
+    <div className="chat-thinking-row" aria-live="polite" data-waiting={held ? "true" : undefined}>
       <div className="chat-thinking-primary">
         <strong>{row.participantLabel}</strong>
-        <span className="streaming-status-label">Thinking</span>
+        {held ? <span>{SESSIONS_WORK_STATUS_LABELS.waiting}</span> : <span className="streaming-status-label">Thinking</span>}
       </div>
       {/* Its steps folded into the one live line, as in a running reply (the User, 2026-11-27). */}
       <ChatLiveSteps events={row.activityEvents ?? NO_EVENTS} fallback={row.activity && !/^thinking\b/i.test(row.activity) ? row.activity : undefined} />

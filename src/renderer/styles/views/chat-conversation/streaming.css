@@ -80,6 +80,19 @@
   white-space: nowrap;
 }
 
+/* A reply whose turn waits for the User's answer on her card is not at work
+   (the User, 2026-12-03): its status stays still and it shows no caret. */
+.chat-message[data-waiting="true"] .streaming-status-label {
+  background: none;
+  color: var(--app-muted);
+  -webkit-text-fill-color: currentColor;
+  animation: none;
+}
+
+.chat-message[data-waiting="true"] .streaming-caret {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .streaming-status-label {
     background: none;

@@ -7,7 +7,8 @@ import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation } 
 import { ChatActiveRunPopover, ChatActiveRunRow } from "./chat-active-run-popover";
 import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 import { ChatMemberWaitLabelsContext, RosterStatusIndicator } from "./chat-roster-status";
-import { useChatWorkHeld } from "./use-chat-work-held";
+import { ChatMembersWaitingForUserContext, runWaitsForUser, useChatWorkHeld } from "./use-chat-work-held";
+import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -240,6 +241,24 @@ test("the running pill says Waiting for you without its spinner while every memb
   assert.equal(working.waiting, undefined);
 });
 
+test("the pill's list says a member held by her card waits for her, not running, and running again once she answers", () => {
+  const row = { participant: PARTICIPANTS[0]!, runIds: ["run-alpha"], status: "running" as const };
+  const status = (held: ReadonlyMap<string, string>) => {
+    const renderer = renderRows(
+      <ChatMembersWaitingForUserContext.Provider value={held}>
+        <ChatActiveRunRow {...row} renderParticipantAvatar={() => null} participantRoleLabel={() => ""} onStopParticipantRuns={() => undefined} />
+      </ChatMembersWaitingForUserContext.Provider>
+    );
+    const node = renderer.root.find((item) => typeof item.type === "string" && String(item.props.className ?? "").startsWith("chat-rt-status"));
+    const result = { text: node.children.filter((child) => typeof child === "string").join(""), className: node.props.className as string };
+    renderer.unmount();
+    return result;
+  };
+  assert.deepEqual(status(new Map([[PARTICIPANTS[0]!.id, ""]])), { text: "Waiting for you", className: "chat-rt-status is-pending" });
+  assert.deepEqual(status(new Map([[PARTICIPANTS[1]!.id, ""]])), { text: "Running", className: "chat-rt-status is-running" }, "another member held");
+  assert.deepEqual(status(new Map()), { text: "Running", className: "chat-rt-status is-running" }, "she answered");
+});
+
 test("the chat's work counts as held only while every member at work waits for her card; Send and the pill read it", () => {
   const at = (minute: number) => new Date(Date.UTC(2026, 11, 3, 10, minute)).toISOString();
   const reply = (id: string, participantId: string, runId: string): ChatMessage => ({
@@ -253,29 +272,37 @@ test("the chat's work counts as held only while every member at work waits for h
     messages,
     metadata: { participants: PARTICIPANTS, activeRunIds: messages.map((message) => message.metadata!.runId!), pendingAppToolApprovals: approvals } as Conversation["metadata"]
   });
-  const held = (conversation: Pick<Conversation, "metadata" | "messages">, sessionsHeld?: ReadonlySet<string>) => {
+  const held = (conversation: Pick<Conversation, "metadata" | "messages">, sessionsHeld?: ReadonlyMap<string, string>) => {
     let result: ReturnType<typeof useChatWorkHeld> | undefined;
     function Probe(): null {
-      result = useChatWorkHeld(conversation, sessionsHeld, (conversation.metadata.activeRunIds as string[] | undefined) ?? []);
+      result = useChatWorkHeld(conversation, sessionsHeld, activeRunSummaryForConversation(conversation));
       return null;
     }
     const renderer = create(<Probe />);
     renderer.unmount();
-    return { all: result!.all, members: [...result!.members] };
+    return { all: result!.all, members: [...result!.members.keys()], since: result!.members };
   };
   const alpha = reply("r-alpha", "participant-1", "run-alpha");
   const beta = reply("r-beta", "participant-2", "run-beta");
-  assert.deepEqual(held(chat([alpha], [card("participant-1", "run-alpha")])), { all: true, members: ["participant-1"] }, "its only member waits for her");
-  assert.deepEqual(held(chat([alpha], [])), { all: false, members: [] }, "no card: it works");
-  assert.deepEqual(held(chat([alpha, beta], [card("participant-1", "run-alpha")])), { all: false, members: ["participant-1"] },
+  const pick = (result: ReturnType<typeof held>) => ({ all: result.all, members: result.members });
+  assert.deepEqual(pick(held(chat([alpha], [card("participant-1", "run-alpha")]))), { all: true, members: ["participant-1"] }, "its only member waits for her");
+  assert.equal(held(chat([alpha], [card("participant-1", "run-alpha")])).since.get("participant-1"), at(2), "since its card");
+  assert.deepEqual(pick(held(chat([alpha], []))), { all: false, members: [] }, "no card: it works");
+  assert.deepEqual(pick(held(chat([alpha, beta], [card("participant-1", "run-alpha")]))), { all: false, members: ["participant-1"] },
     "another member works on: the chat works, the held one still waits");
-  assert.deepEqual(held(chat([alpha], [card("participant-1", "run-alpha")]), new Set(["participant-2"])).members, ["participant-2"],
+  assert.deepEqual(held(chat([alpha], [card("participant-1", "run-alpha")]), new Map([["participant-2", at(3)]])).members, ["participant-2"],
     "the sessions view's own held members are used as they are");
+  // A new run of its, no reply made yet: its choice from the turn before
+  // began the wait before the run's first step, so the run's row works.
+  const choice = { ...alpha, id: "r-choice", status: "done", metadata: { runId: "run-old", pendingChoice: { status: "pending" } } } as ChatMessage;
+  const newRun = { ...chat([choice], []), metadata: { participants: PARTICIPANTS, activeRunIds: ["run-new"], activeRunParticipantIdsByRunId: { "run-new": "participant-1" } } as unknown as Conversation["metadata"] };
+  assert.equal(runWaitsForUser(held(newRun).since, "participant-1", at(5)), false, "a new run with no reply yet works");
+  assert.equal(runWaitsForUser(held(chat([alpha], [card("participant-1", "run-alpha")])).since, "participant-1", at(1)), true, "a card raised in the run holds it");
   // The rows read it from a context, past their memo: while the same members
   // wait, a new update of the chat keeps the same set.
-  const seen: Array<ReadonlySet<string>> = [];
+  const seen: Array<ReadonlyMap<string, string>> = [];
   function Rerender(props: { conversation: Pick<Conversation, "metadata" | "messages"> }): null {
-    seen.push(useChatWorkHeld(props.conversation, undefined, ["run-alpha"]).members);
+    seen.push(useChatWorkHeld(props.conversation, undefined, activeRunSummaryForConversation(props.conversation)).members);
     return null;
   }
   const first = chat([{ ...alpha, content: "a" }], [card("participant-1", "run-alpha")]);

@@ -74,6 +74,16 @@ export function buildChatTimelineRows(input: {
   return rows;
 }
 
+/** The latest progress of the work that is not a reply's (the composer's
+ *  status line), skipping that of runs `held` says wait for the User. */
+export function latestNonMessageProgress(progress: readonly ReviewProgress[], held: (item: ReviewProgress) => boolean): ReviewProgress | undefined {
+  for (let i = progress.length - 1; i >= 0; i -= 1) {
+    const item = progress[i]!;
+    if ((!item.agentProgress || !item.agentProgress.messageId) && !held(item)) return item;
+  }
+  return undefined;
+}
+
 export function chatThinkingRows(progress: ReviewProgress[]): ChatThinkingRow[] {
   const rows = new Map<string, ChatThinkingRow>();
   for (const item of progress) {

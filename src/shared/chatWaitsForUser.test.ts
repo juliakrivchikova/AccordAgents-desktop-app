@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chatWorkWaitsForUser } from "./chatWaitsForUser";
+import { sessionsMembersWaitingForUser, sessionsMembersWaitingSince } from "./mainSessionView";
 import {
   APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
 } from "./appMcpToolContracts";
@@ -109,4 +110,36 @@ test("the phone's list reads her server's cards by the same rule", () => {
   // A run here of another member that has no reply (a compaction) keeps it working, as on the desktop.
   const compacting = chat(["main"], [reply("victor", "machine-run")]);
   assert.equal(chatWorkWaitsForUser(compacting, [card]), false);
+});
+
+test("a machine member's old card does not hold its new turn", () => {
+  // Its previous turn asked and ended; the card was left unanswered. A new
+  // turn of its is at work on its machine (its reply names the machine's
+  // run): only a card of that turn holds it.
+  const asked = approval("victor", APP_TOOL_PERMISSION_TOOL, { homeMachineId: "box", createdAt: "2026-12-03T10:00:05.000Z" } as never);
+  const newTurn = reply("victor", "machine-run-2", "pending", "2026-12-03T10:00:10.000Z");
+  assert.equal(chatWorkWaitsForUser(chat([], [newTurn], [asked])), false, "it works");
+  assert.equal(chatWorkWaitsForUser(chat([], [newTurn], [{ ...asked, createdAt: "2026-12-03T10:00:11.000Z" }])), true, "a card of its turn holds it");
+  // Her server's card for it, as the phone's list reads it.
+  const card = { status: "pending" as const, requesterParticipantId: "victor", holdsTurn: true, createdAt: "2026-12-03T10:00:05.000Z" };
+  assert.equal(chatWorkWaitsForUser(chat([], [newTurn]), [card]), false, "her server's old card");
+});
+
+test("a choice a member posts mid-turn does not hold the turn it keeps working in; once its turn is over it does", () => {
+  const choice = (createdAt: string, status: ChatMessage["status"] = "done"): ChatMessage => ({
+    id: `choice-${createdAt}`, role: "participant", participantId: "main", content: "User choice:", createdAt, status,
+    metadata: { pendingChoice: { status: "pending" } } as never
+  });
+  const turn = reply("main", "run-main", "pending", "2026-12-03T10:00:01.000Z");
+  // Posted while its turn goes on (app_chat_send_message): it works.
+  assert.equal(chatWorkWaitsForUser(chat(["main"], [turn, choice("2026-12-03T10:00:05.000Z")])), false);
+  // A card that stops the turn still holds it beside such a choice.
+  assert.equal(chatWorkWaitsForUser(chat(["main"], [turn, choice("2026-12-03T10:00:05.000Z")], [approval("main", APP_CHAT_ASK_USER_TOOL)])), true);
+  // At the end of its reply, the turn over: the member waits for her answer.
+  const ended = reply("main", "run-main", "done", "2026-12-03T10:00:01.000Z");
+  assert.deepEqual([...sessionsMembersWaitingSince([ended, choice("2026-12-03T10:00:05.000Z")], undefined, new Set()).keys()], ["main"]);
+  assert.deepEqual([...sessionsMembersWaitingSince([turn, choice("2026-12-03T10:00:05.000Z")], undefined, new Set(["run-main"])).keys()], [], "mid-turn: not waiting");
+  // Without the live runs (the phone's copy) a reply marked running may be a
+  // dead turn's: a choice after it still waits for her.
+  assert.deepEqual([...sessionsMembersWaitingForUser([turn, choice("2026-12-03T10:00:05.000Z")])], ["main"]);
 });

@@ -485,6 +485,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
             queued={Boolean(queuedBehind)}
             isStreaming={isStreaming}
             streamingStartedAt={streamingStartedAt}
+            waitingForUser={heldForUser}
             sessions={sessions}
             authorLabel={props.authorLabel}
             authorMark={props.authorMark}

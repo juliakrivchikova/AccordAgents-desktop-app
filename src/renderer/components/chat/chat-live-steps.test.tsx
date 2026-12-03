@@ -11,6 +11,7 @@ import type { ChatAgentActivityEvent } from "../../../shared/types";
 import { ChatMessageItem } from "./chat-message-item";
 import { ChatSessionsPresentationContext } from "./chat-member-mark";
 import { ChatMembersWaitingForUserContext } from "./use-chat-work-held";
+import { ChatThinkingRowItem } from "./chat-streaming";
 import { ChatSessionsTimelineRow } from "./chat-sessions-timeline-row";
 import { sameActivityRow } from "./chat-activity-rows";
 import { chatInlineTranscriptParts } from "../../../shared/processingTranscript";
@@ -124,7 +125,7 @@ test("a running reply whose turn is held up by the User's card says Waiting for 
   const sessions = sessionsOf(sessionsConversation());
   const running = chatMessage("main-run", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-main" } });
   const live = { liveProgress: { participantLabel: "main", state: "running" as const, partialContent: "", activityEvents: workEvents().slice(0, 2) }, onStopRun: noop } as Partial<Parameters<typeof ChatMessageItem>[0]>;
-  const tree = (waitingForUser: ReadonlySet<string>) => (
+  const tree = (waitingForUser: ReadonlyMap<string, string>) => (
     <TooltipProvider>
       <ChatMembersWaitingForUserContext.Provider value={waitingForUser}>
         <ChatSessionsPresentationContext.Provider value>
@@ -134,14 +135,14 @@ test("a running reply whose turn is held up by the User's card says Waiting for 
     </TooltipProvider>
   );
   let renderer: ReactTestRenderer | undefined;
-  act(() => { renderer = create(tree(new Set([MAIN.id]))); });
+  act(() => { renderer = create(tree(new Map([[MAIN.id, ""]]))); });
   const header = () => renderer!.root.find((node) => node.props?.["data-testid"] === "chat-sessions-working");
   // The step's shimmer is the CSS of .is-current under a reply not marked waiting.
   const article = () => renderer!.root.find((node) => node.type === "article");
   assert.equal(textOf(header()), "Waiting for you");
   assert.equal(header().props["data-waiting"], "true");
   assert.equal(article().props["data-waiting"], "true", "its step stays still");
-  act(() => renderer!.update(tree(new Set())));
+  act(() => renderer!.update(tree(new Map())));
   assert.match(textOf(header()), /^Working for \d+(s|m \d+s|h \d+m)$/);
   assert.equal(header().props["data-waiting"], undefined);
   assert.equal(article().props["data-waiting"], undefined, "its step shimmers again");
@@ -150,7 +151,7 @@ test("a running reply whose turn is held up by the User's card says Waiting for 
 test("a classic reply held by the User's card keeps its step still; once she answers it shimmers again", () => {
   const running = chatMessage("drew-run", "participant", 12, { participantId: DREW.id, status: "pending", content: "", metadata: { runId: "run-drew" } });
   const live = { liveProgress: { participantLabel: "drew", state: "running" as const, partialContent: "", activityEvents: workEvents().slice(0, 2) }, onStopRun: noop } as Partial<Parameters<typeof ChatMessageItem>[0]>;
-  const tree = (waitingForUser: ReadonlySet<string>) => (
+  const tree = (waitingForUser: ReadonlyMap<string, string>) => (
     <TooltipProvider>
       <ChatMembersWaitingForUserContext.Provider value={waitingForUser}>
         <ChatMessageItem {...itemProps(running, live)} />
@@ -158,13 +159,43 @@ test("a classic reply held by the User's card keeps its step still; once she ans
     </TooltipProvider>
   );
   let renderer: ReactTestRenderer | undefined;
-  act(() => { renderer = create(tree(new Set([DREW.id]))); });
+  act(() => { renderer = create(tree(new Map([[DREW.id, ""]]))); });
   // The step's shimmer is the CSS of .is-current under a reply not marked waiting.
   const article = () => renderer!.root.find((node) => node.type === "article");
+  // Its header line: its state in words, and a clock that runs only while it works.
+  const status = () => textOf(renderer!.root.find((node) => typeof node.props?.className === "string" && node.props.className.startsWith("chat-rt-status")));
+  const clock = () => renderer!.root.find((node) => typeof node.props?.className === "string" && node.props.className.startsWith("message-when")).props.className as string;
   assert.equal(article().props["data-waiting"], "true", "its step stays still");
   assert.ok(liveLineOf(renderer!.root).includes("current"), "its step is still the one it is at");
-  act(() => renderer!.update(tree(new Set([MAIN.id]))));
+  assert.equal(status(), "Waiting for you");
+  assert.equal(clock(), "message-when", "its clock stops: the time it was sent");
+  act(() => renderer!.update(tree(new Map([[MAIN.id, ""]]))));
   assert.equal(article().props["data-waiting"], undefined, "another member held: it works on");
-  act(() => renderer!.update(tree(new Set())));
+  assert.equal(status(), "Running");
+  assert.equal(clock(), "message-when is-elapsed");
+  act(() => renderer!.update(tree(new Map())));
   assert.equal(article().props["data-waiting"], undefined, "its step shimmers again");
+  assert.equal(status(), "Running", "once she answers it runs again");
+  assert.equal(clock(), "message-when is-elapsed");
+});
+
+test("a run with no reply yet whose turn waits for the User's card raised in it says Waiting for you, still, in place of Thinking", () => {
+  const row = { key: "run-drew:drew", runId: "run-drew", participantId: DREW.id, participantLabel: "drew", activityEvents: workEvents().slice(0, 2), startedAt: "2026-12-03T10:00:00.000Z", updatedAt: "2026-12-03T10:00:01.000Z" };
+  const tree = (waitingForUser: ReadonlyMap<string, string>) => (
+    <ChatMembersWaitingForUserContext.Provider value={waitingForUser}><ChatThinkingRowItem row={row} /></ChatMembersWaitingForUserContext.Provider>
+  );
+  let renderer: ReactTestRenderer | undefined;
+  act(() => { renderer = create(tree(new Map([[DREW.id, "2026-12-03T10:00:05.000Z"]]))); });
+  const thinking = () => renderer!.root.find((node) => node.props?.className === "chat-thinking-row");
+  const label = () => renderer!.root.find((node) => node.props?.className === "chat-thinking-primary").findByType("span");
+  assert.equal(textOf(label()), "Waiting for you");
+  assert.equal(label().props.className, undefined, "no shimmer");
+  assert.equal(thinking().props["data-waiting"], "true", "its step stays still");
+  // A card or choice of its turn before this run began is one it went on from.
+  act(() => renderer!.update(tree(new Map([[DREW.id, "2026-12-03T09:59:00.000Z"]]))));
+  assert.equal(textOf(label()), "Thinking", "held from before this run: it works");
+  act(() => renderer!.update(tree(new Map())));
+  assert.equal(textOf(label()), "Thinking");
+  assert.equal(label().props.className, "streaming-status-label");
+  assert.equal(thinking().props["data-waiting"], undefined);
 });

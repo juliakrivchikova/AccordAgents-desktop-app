@@ -711,7 +711,7 @@ const BLOCKING_APPROVAL_TOOLS: ReadonlySet<string> = new Set([APP_TOOL_PERMISSIO
 /** Members held up by the User: a request of theirs that stops their turn
  *  until she answers (BLOCKING_APPROVAL_TOOLS, or one that names its run;
  *  `approvals`: the chat's pendingAppToolApprovals), or an open choice or
- *  mention question of theirs no newer turn of theirs has gone past. Such a
+ *  mention question of theirs once their turn is over. Such a
  *  member is "Waiting for you", not running, even while its run is live
  *  (Codex's "Needs input"). */
 export function sessionsMembersWaitingForUser(
@@ -743,10 +743,15 @@ export function sessionsMembersWaitingSince(
     turnStartedAt.set(participantId, sessionsReplyStartedAt(message));
     if (typeof message.metadata?.runId === "string") turnRunId.set(participantId, message.metadata.runId);
   }
+  // A choice or mention question holds its member once its turn is over: one
+  // posted mid-turn leaves the member working on, and one before its turn
+  // in progress is one it went on from. Without the live runs (the phone's
+  // copy) a reply marked running may be a dead turn's: a question after it
+  // still holds.
   for (const message of messages) {
     if (message.role !== "participant" || !message.participantId || !(isWaitingChoice(message) || isWaitingMentionApproval(message))) continue;
     const started = turnStartedAt.get(message.participantId);
-    if (started === undefined || started <= message.createdAt) note(message.participantId, message.createdAt);
+    if (started === undefined || (!liveRunIds && started <= message.createdAt)) note(message.participantId, message.createdAt);
   }
   for (const approval of Array.isArray(approvals) ? approvals : []) {
     if (approval?.status !== "pending" || typeof approval.requesterParticipantId !== "string") continue;
