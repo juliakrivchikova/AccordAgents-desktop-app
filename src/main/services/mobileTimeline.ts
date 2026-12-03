@@ -60,6 +60,11 @@ export interface MobileChatListItem {
   pinnedAt?: string;
   /** A member's choice card in it waits for the User's answer. */
   waitingChoice?: boolean;
+  /** Its work is all held up by her cards (the desktop's
+   *  chatWorkWaitsForUser): every member at work waits for her answer, so
+   *  the list shows it waiting for her, not working. `running` still says
+   *  a turn is live. */
+  waitsForUser?: boolean;
   /** The chat's main session (docs/main-session.md), while it is a member:
    *  only such a chat is shown in the sessions view. */
   mainSessionParticipantId?: string;

@@ -124,6 +124,22 @@ test("a chat's pin state is taken without its other fields, and a full update ca
 });
 
 
+test("a live update says when the chat's work is all held up by her cards, and when it works again", () => {
+  const question = (status: string) => ({ id: "q", requesterParticipantId: "victor", toolName: "app_tool_permission", status, createdAt: "2026-11-01T10:00:02.000Z" });
+  const held = (status: string) => chat([asked, replying], {
+    participants: [{ id: "victor", handle: "victor" }], activeRunIds: ["turn-asked-victor"],
+    activeRunParticipantIdsByRunId: { "turn-asked-victor": "victor" }, running: true, pendingAppToolApprovals: [question(status)]
+  });
+  const full = upsertConversationSummary([], held("pending"))[0];
+  assert.deepEqual([full.running, full.replyPending, full.waitsForUser], [true, true, true], "a full update reads the whole chat");
+  assert.equal(upsertConversationSummary([], held("approved"))[0].waitsForUser, undefined, "answered");
+  // A delta speaks for the whole chat: the reply may be older than what it carries.
+  const delta: ConversationUpdate = { ...held("pending"), messages: [asked], messageDelta: { totalMessages: 300, tailCount: 1, removedIds: [], replyPending: true, waitsForUser: true } };
+  assert.equal(upsertConversationSummary([], delta)[0].waitsForUser, true);
+  const answered: ConversationUpdate = { ...delta, messageDelta: { ...delta.messageDelta!, waitsForUser: false } };
+  assert.equal(upsertConversationSummary([], answered)[0].waitsForUser, undefined);
+});
+
 test("a live update names the provider of the chat's main session, as the stored list does", () => {
   const member = (id: string, kind: string, roleConfigId: string) => ({ id, handle: id, kind, roleConfigId });
   const kindOf = (metadata: Record<string, unknown>) => upsertConversationSummary([], chat([asked], metadata))[0]?.mainSessionKind;

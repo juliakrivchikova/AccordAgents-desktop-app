@@ -102,7 +102,8 @@ export const Sidebar = ({
     // being left.
     const selected = pendingId ? pending : summary.id === activeId;
     const running = summary.running === true;
-    const working = running || summary.replyPending === true;
+    // Work held up by her cards is not shown as work: the row waits for her.
+    const working = (running || summary.replyPending === true) && summary.waitsForUser !== true;
     const archived = section === "archived";
     const unread = !archived && !selected && !working && unreadIds?.has(summary.id) === true;
     return (
