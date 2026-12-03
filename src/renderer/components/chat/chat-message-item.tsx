@@ -1,5 +1,5 @@
 import { CloudProviderAuth } from "../cloud-provider-auth";
-import { memo, useState, type ReactNode } from "react";
+import { memo, useContext, useState, type ReactNode } from "react";
 import { messageDelivery } from "../../../shared/messageDelivery";
 import { isEmptyFinishedReply } from "../../../shared/turnContinues";
 import { ChatMessageRefusal } from "./chat-message-refusal";
@@ -57,6 +57,7 @@ import { ChatImageAttachmentStrip } from "./chat-image-attachments";
 import { ChatExpandedProcessingTranscript, ChatInlineTranscript } from "./chat-streaming";
 import { ChatInterimPostList, StreamingContentWithInterimPosts, chatReplyPictures } from "./chat-interim-posts";
 import { ChatMessageHoverWhen, ChatMessageMeta } from "./chat-message-meta";
+import { ChatMembersWaitingForUserContext } from "./use-chat-work-held";
 import { ChatMessageReactionList } from "./chat-message-reactions";
 import { chatReplyPreviewAvatars } from "./chat-reply-preview";
 import { Avatar, avatarForMessage } from "../avatar/avatar";
@@ -129,8 +130,6 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
    *  run it waits as), and the reply being written meanwhile. */
   waitingRunId?: string;
   waitingBehindRunId?: string;
-  /** The sessions view: its member's turn is held up by the User's card. */
-  sessionsWaitingForUser?: boolean;
   onOpenTask?: (entry: SessionsTaskEntry) => void;
   replyCount?: number;
   replyPreviewMessages?: Conversation["messages"];
@@ -175,6 +174,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
   const sessionsNames = useSessionsViewNames();
   const appText = useSessionsViewText();
   const nameOf = useSessionsViewLabel();
+  const membersHeld = useContext(ChatMembersWaitingForUserContext);
   const urgentAlert = urgentAlertOfMessage(message);
   if (urgentAlert) {
     return <ChatUrgentAlertCard conversationId={props.conversationId} message={message} alert={urgentAlert} participant={props.participants?.find((item) => item.id === message.participantId)} />;
@@ -214,6 +214,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
   const processingTranscriptOpen = props.activityDisclosure.expandedProcessingTranscriptMessageIds.has(message.id);
   const author = authorForMessage(message, "chat");
   const isStreaming = message.status === "pending" && message.role === "participant";
+  // Its member's turn waits for her answer on her card: its step stays still.
+  const heldForUser = isStreaming && membersHeld.has(message.participantId ?? "");
   const mainSessionHandle = props.presentation === "sessions" ? mainSessionMemberOf(props.participants ?? [])?.handle : undefined;
   const rawDisplayContent = chatDisplayContent(message, author, mainSessionHandle);
   // The sessions view writes to the main session by default: its leading
@@ -412,7 +414,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
   const sessions = props.presentation === "sessions";
   return (
     <>
-      <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""}`}>
+      <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""}`}
+        data-waiting={heldForUser ? "true" : undefined}>
         {sessions ? null : message.role === "participant" ? (
           <AgentAvatarWithDetails
             className="message-avatar"
@@ -510,7 +513,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
                 attachments={allImageAttachments}
                 conversationId={props.conversationId}
                 foldSteps={foldSteps}
-                waitingForUser={props.sessionsWaitingForUser}
+                waitingForUser={heldForUser}
                 tasks={props.sessionsWork?.length || repliedRows ? (
                   <>
                     {repliedRows}

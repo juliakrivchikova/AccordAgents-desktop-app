@@ -3,10 +3,11 @@ import test from "node:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { ChatParticipant } from "../../../shared/types";
+import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation } from "../../../shared/types";
 import { ChatActiveRunPopover, ChatActiveRunRow } from "./chat-active-run-popover";
 import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
 import { ChatMemberWaitLabelsContext, RosterStatusIndicator } from "./chat-roster-status";
+import { useChatWorkHeld } from "./use-chat-work-held";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -203,4 +204,86 @@ test("a member idle by its runs but waiting in its task reads the wait wherever 
   assert.doesNotMatch(status(waiting, "idle"), /Idle/);
   assert.match(status(new Map(), "idle"), /Idle/, "no wait: idle");
   assert.match(status(waiting, "running"), /Running/, "a turn it runs meanwhile is what it does");
+});
+
+// Work all held by the User's cards waits for her, not works (the User,
+// 2026-12-03): the classic view's running pill says so without the spinner,
+// and a held member's state says it wherever it is shown.
+test("the running pill says Waiting for you without its spinner while every member at work waits for her answer", () => {
+  const pill = (waitingForUser: boolean, waitingTaskCount = 0) => {
+    const renderer = renderRows(
+      <ChatActiveRunPopover activeRunCount={1} waitingForUser={waitingForUser} waitingTaskCount={waitingTaskCount} activeRunParticipantRows={[]}
+        renderParticipantAvatar={() => null} participantRoleLabel={() => ""} onStopAllRuns={() => undefined} />
+    );
+    const info = renderer.root.find((node) => node.type === "button" && node.props.className === "composer-active-run-info");
+    const stop = renderer.root.find((node) => node.props["data-testid"] === "composer-active-run-stop");
+    const result = {
+      text: JSON.stringify(info.findAll((node) => typeof node.type === "string").map((node) => node.children.filter((child) => typeof child === "string")).flat()),
+      spinner: info.findAll((node) => typeof node.type === "string" && String(node.props.className ?? "").includes("aa-spinner")).length > 0,
+      aria: info.props["aria-label"] as string,
+      waiting: info.props["data-waiting"] as string | undefined,
+      stop: stop.props.label as string
+    };
+    renderer.unmount();
+    return result;
+  };
+  const held = pill(true);
+  assert.match(held.text, /Waiting for you/);
+  assert.equal(held.spinner, false, "no spinner: nothing works");
+  assert.equal(held.aria, "1 active run, waiting for you. Show running members.");
+  assert.equal(held.waiting, "true");
+  assert.equal(held.stop, "Stop 1 active run", "its Stop still names the run");
+  assert.match(pill(true, 2).text, /Waiting for you, 2 waiting/, "its waiting tasks are still counted");
+  const working = pill(false);
+  assert.match(working.text, /1 active run/);
+  assert.equal(working.spinner, true);
+  assert.equal(working.waiting, undefined);
+});
+
+test("the chat's work counts as held only while every member at work waits for her card; Send and the pill read it", () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 3, 10, minute)).toISOString();
+  const reply = (id: string, participantId: string, runId: string): ChatMessage => ({
+    id, role: "participant", participantId, status: "pending", content: "", createdAt: at(1), metadata: { runId, turnStartedAt: at(1) }
+  } as ChatMessage);
+  const card = (participantId: string, runId: string): ChatAppToolApproval => ({
+    id: `card-${participantId}`, status: "pending", toolName: "app_tool_permission", requesterParticipantId: participantId,
+    resumeContext: { runId }, createdAt: at(2)
+  } as ChatAppToolApproval);
+  const chat = (messages: ChatMessage[], approvals: ChatAppToolApproval[]): Pick<Conversation, "metadata" | "messages"> => ({
+    messages,
+    metadata: { participants: PARTICIPANTS, activeRunIds: messages.map((message) => message.metadata!.runId!), pendingAppToolApprovals: approvals } as Conversation["metadata"]
+  });
+  const held = (conversation: Pick<Conversation, "metadata" | "messages">, sessionsHeld?: ReadonlySet<string>) => {
+    let result: ReturnType<typeof useChatWorkHeld> | undefined;
+    function Probe(): null {
+      result = useChatWorkHeld(conversation, sessionsHeld, (conversation.metadata.activeRunIds as string[] | undefined) ?? []);
+      return null;
+    }
+    const renderer = create(<Probe />);
+    renderer.unmount();
+    return { all: result!.all, members: [...result!.members] };
+  };
+  const alpha = reply("r-alpha", "participant-1", "run-alpha");
+  const beta = reply("r-beta", "participant-2", "run-beta");
+  assert.deepEqual(held(chat([alpha], [card("participant-1", "run-alpha")])), { all: true, members: ["participant-1"] }, "its only member waits for her");
+  assert.deepEqual(held(chat([alpha], [])), { all: false, members: [] }, "no card: it works");
+  assert.deepEqual(held(chat([alpha, beta], [card("participant-1", "run-alpha")])), { all: false, members: ["participant-1"] },
+    "another member works on: the chat works, the held one still waits");
+  assert.deepEqual(held(chat([alpha], [card("participant-1", "run-alpha")]), new Set(["participant-2"])).members, ["participant-2"],
+    "the sessions view's own held members are used as they are");
+  // The rows read it from a context, past their memo: while the same members
+  // wait, a new update of the chat keeps the same set.
+  const seen: Array<ReadonlySet<string>> = [];
+  function Rerender(props: { conversation: Pick<Conversation, "metadata" | "messages"> }): null {
+    seen.push(useChatWorkHeld(props.conversation, undefined, ["run-alpha"]).members);
+    return null;
+  }
+  const first = chat([{ ...alpha, content: "a" }], [card("participant-1", "run-alpha")]);
+  const renderer = create(<Rerender conversation={first} />);
+  renderer.update(<Rerender conversation={chat([{ ...alpha, content: "ab" }], [card("participant-1", "run-alpha")])} />);
+  renderer.update(<Rerender conversation={chat([{ ...alpha, content: "abc" }], [])} />);
+  renderer.unmount();
+  assert.equal(seen[0], seen[1], "same members waiting: same set");
+  assert.notEqual(seen[1], seen[2], "her answer: a new set");
+  assert.deepEqual([...seen[2]], []);
 });

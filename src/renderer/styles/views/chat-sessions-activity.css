@@ -80,6 +80,16 @@
   animation-play-state: paused;
 }
 
+/* A reply whose turn waits for the User's answer on her card (her question,
+   permission or plan approval) is not at work: its step stays still (the
+   User, 2026-12-03). */
+.chat-message[data-waiting="true"] .chat-sessions-activity-row.is-current .chat-sessions-activity-text {
+  background: none;
+  color: var(--app-muted);
+  -webkit-text-fill-color: currentColor;
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chat-sessions-activity-row.is-current .chat-sessions-activity-text {
     background: none;

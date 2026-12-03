@@ -70,6 +70,7 @@ import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
 import { useChatRightPanel, useChatRightPanelWidth } from "./use-chat-right-panel";
 import { useSidePanelMotion } from "./use-side-panel-motion";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
+import { ChatMembersWaitingForUserContext, useChatWorkHeld } from "./use-chat-work-held";
 import { chatViewFor } from "../../../shared/mainSession";
 import { ChatViewHeaderContext } from "./chat-view-switch";
 import type { ChatPanelMessageContext } from "./chat-sessions-right-panel";
@@ -153,6 +154,11 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     participantStatusById: participantStatusById,
     liveRunIds: activeRunSummary.runIds
   });
+  // Work all held by her cards waits for her, not works (the User,
+  // 2026-12-03): Send keeps its arrow and the running pill says so; a held
+  // member's reply shows its current step still (ChatMembersWaitingForUserContext).
+  const held = useChatWorkHeld(props.conversation, sessions?.waitingForUser, activeRunSummary.runIds);
+  const working = props.isRunning && !held.all;
   const sessionsMainMessages = sessions?.mainMessages;
   // The branch is this computer's checkout: not shown for a main session that
   // runs on a machine, whose copy it is not.
@@ -427,7 +433,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     conversationId: props.conversation.id,
     participants,
     participantStatusById: participantStatusById,
-    busy: props.isRunning,
+    busy: working,
     submittingChoiceIds: choiceSubmission.submittingIds,
     submittingApprovalIds: approvalSubmission.submittingIds,
     settings: props.settings,
@@ -494,6 +500,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
     <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
+    <ChatMembersWaitingForUserContext.Provider value={held.members}>
     <MentionDirectoryContext.Provider value={mentionDirectory}><ChatCompactionRightContext.Provider value={compactionRight}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={viewport.focusApproval}>
       <ArtifactsContext.Provider value={artifacts.context}>
@@ -584,7 +591,8 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               onSend={sendDraft}
               accordDisabledReason={props.accordDisabledReason}
               {...(props.accordNeedsAgent && sessions ? { accordHint: ACCORD_NEEDS_AGENT_TOOLTIP, onOpenAccord: openAgentsToAdd } : { onOpenAccord: props.onOpenAccord })}
-              isRunning={props.isRunning}
+              isRunning={working}
+              runsWaitForUser={held.all}
               activeRunCount={activeRunSummary.runIds.length}
               activeRunParticipantRows={[...activeRunParticipantRows, ...waitingTaskRows]}
               waitingTaskCount={waitingTaskRows.length}
@@ -631,6 +639,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </ArtifactsContext.Provider>
     </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
     </ChatCompactionRightContext.Provider></MentionDirectoryContext.Provider>
+    </ChatMembersWaitingForUserContext.Provider>
     </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>
   );

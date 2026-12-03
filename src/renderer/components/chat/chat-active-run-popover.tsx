@@ -4,6 +4,7 @@ import type React from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { IconButton } from "../primitives";
+import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
 import type { ChatParticipant } from "../../../shared/types";
 import { chatParticipantDisplayName } from "../conversation/conversation-display";
 import { RosterStatusIndicator, type ChatParticipantRosterStatus } from "./chat-roster-status";
@@ -78,6 +79,10 @@ export function ChatActiveRunRow(props: ChatActiveRunParticipantRow & {
 
 export function ChatActiveRunPopover(props: {
   activeRunCount: number;
+  /** Every member at work waits for the User's answer on her card: the pill
+   *  says so with the chat list's mark, not the spinner (the User,
+   *  2026-12-03); its Stop still names the runs. */
+  waitingForUser?: boolean;
   /** Members with no run waiting on their own requests in a task. */
   waitingTaskCount?: number;
   activeRunParticipantRows: ChatActiveRunParticipantRow[];
@@ -100,10 +105,13 @@ export function ChatActiveRunPopover(props: {
             type="button"
             className="composer-active-run-info"
             title="Show running members"
-            aria-label={`${activeRunLabel}. Show running members.`}
+            aria-label={`${props.waitingForUser ? `${activeRunLabel}, ${SESSIONS_WORK_STATUS_LABELS.waiting.toLowerCase()}` : activeRunLabel}. Show running members.`}
+            data-waiting={props.waitingForUser ? "true" : undefined}
           >
-            <Spinner size={13} />
-            <span>{activeRunLabel}</span>
+            {props.waitingForUser
+              ? <span className="size-1.5 shrink-0 rounded-full bg-ui-warning" aria-hidden />
+              : <Spinner size={13} />}
+            <span>{props.waitingForUser ? [SESSIONS_WORK_STATUS_LABELS.waiting, waiting].filter(Boolean).join(", ") : activeRunLabel}</span>
           </button>
         </PopoverTrigger>
         <IconButton

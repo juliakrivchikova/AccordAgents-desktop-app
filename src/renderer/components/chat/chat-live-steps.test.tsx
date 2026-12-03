@@ -10,10 +10,11 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ChatAgentActivityEvent } from "../../../shared/types";
 import { ChatMessageItem } from "./chat-message-item";
 import { ChatSessionsPresentationContext } from "./chat-member-mark";
+import { ChatMembersWaitingForUserContext } from "./use-chat-work-held";
 import { ChatSessionsTimelineRow } from "./chat-sessions-timeline-row";
 import { sameActivityRow } from "./chat-activity-rows";
 import { chatInlineTranscriptParts } from "../../../shared/processingTranscript";
-import { MAIN, chatMessage, sessionsConversation } from "./chat-sessions-fixtures.test";
+import { DREW, MAIN, chatMessage, sessionsConversation } from "./chat-sessions-fixtures.test";
 
 import { WORK_ROWS, activity, hasClass, itemProps, liveLineOf, manySteps, noop, pressLiveLine, renderSessionsRow, rowsOf, sessionsOf, textOf, workEvents } from "./chat-sessions-activity-fixtures.test";
 
@@ -119,23 +120,51 @@ test("a long running turn's opened live line draws its newest 50 steps under a m
 });
 
 
-test("a running reply whose turn is held up by the User's card says Waiting for you instead of Working for, and Working for again once she answers", () => {
+test("a running reply whose turn is held up by the User's card says Waiting for you instead of Working for, its step stays still, and Working for again once she answers", () => {
   const sessions = sessionsOf(sessionsConversation());
   const running = chatMessage("main-run", "participant", 12, { participantId: MAIN.id, status: "pending", content: "", metadata: { runId: "run-main" } });
   const live = { liveProgress: { participantLabel: "main", state: "running" as const, partialContent: "", activityEvents: workEvents().slice(0, 2) }, onStopRun: noop } as Partial<Parameters<typeof ChatMessageItem>[0]>;
   const tree = (waitingForUser: ReadonlySet<string>) => (
     <TooltipProvider>
-      <ChatSessionsPresentationContext.Provider value>
-        <ChatSessionsTimelineRow itemProps={itemProps(running, live)} context={{ sessions: { ...sessions, waitingForUser }, onOpenMember: noop, onOpenTask: noop }} />
-      </ChatSessionsPresentationContext.Provider>
+      <ChatMembersWaitingForUserContext.Provider value={waitingForUser}>
+        <ChatSessionsPresentationContext.Provider value>
+          <ChatSessionsTimelineRow itemProps={itemProps(running, live)} context={{ sessions, onOpenMember: noop, onOpenTask: noop }} />
+        </ChatSessionsPresentationContext.Provider>
+      </ChatMembersWaitingForUserContext.Provider>
     </TooltipProvider>
   );
   let renderer: ReactTestRenderer | undefined;
   act(() => { renderer = create(tree(new Set([MAIN.id]))); });
   const header = () => renderer!.root.find((node) => node.props?.["data-testid"] === "chat-sessions-working");
+  // The step's shimmer is the CSS of .is-current under a reply not marked waiting.
+  const article = () => renderer!.root.find((node) => node.type === "article");
   assert.equal(textOf(header()), "Waiting for you");
   assert.equal(header().props["data-waiting"], "true");
+  assert.equal(article().props["data-waiting"], "true", "its step stays still");
   act(() => renderer!.update(tree(new Set())));
   assert.match(textOf(header()), /^Working for \d+(s|m \d+s|h \d+m)$/);
   assert.equal(header().props["data-waiting"], undefined);
+  assert.equal(article().props["data-waiting"], undefined, "its step shimmers again");
+});
+
+test("a classic reply held by the User's card keeps its step still; once she answers it shimmers again", () => {
+  const running = chatMessage("drew-run", "participant", 12, { participantId: DREW.id, status: "pending", content: "", metadata: { runId: "run-drew" } });
+  const live = { liveProgress: { participantLabel: "drew", state: "running" as const, partialContent: "", activityEvents: workEvents().slice(0, 2) }, onStopRun: noop } as Partial<Parameters<typeof ChatMessageItem>[0]>;
+  const tree = (waitingForUser: ReadonlySet<string>) => (
+    <TooltipProvider>
+      <ChatMembersWaitingForUserContext.Provider value={waitingForUser}>
+        <ChatMessageItem {...itemProps(running, live)} />
+      </ChatMembersWaitingForUserContext.Provider>
+    </TooltipProvider>
+  );
+  let renderer: ReactTestRenderer | undefined;
+  act(() => { renderer = create(tree(new Set([DREW.id]))); });
+  // The step's shimmer is the CSS of .is-current under a reply not marked waiting.
+  const article = () => renderer!.root.find((node) => node.type === "article");
+  assert.equal(article().props["data-waiting"], "true", "its step stays still");
+  assert.ok(liveLineOf(renderer!.root).includes("current"), "its step is still the one it is at");
+  act(() => renderer!.update(tree(new Set([MAIN.id]))));
+  assert.equal(article().props["data-waiting"], undefined, "another member held: it works on");
+  act(() => renderer!.update(tree(new Set())));
+  assert.equal(article().props["data-waiting"], undefined, "its step shimmers again");
 });
