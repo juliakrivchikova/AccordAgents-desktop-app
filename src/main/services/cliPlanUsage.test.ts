@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
+import { PlanUsage } from "./cliAgents/usage/planUsage";
 import test from "node:test";
 
 import {
@@ -27,6 +29,42 @@ const claudeGetUsage = {
 };
 
 const rateLimitEvent = (info: Record<string, unknown>) => ({ type: "rate_limit_event", rate_limit_info: info, uuid: "u", session_id: "s" });
+
+test("Incomplete reads preserve the last Claude windows and forced checks respect Retry-After", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const answers: Array<Record<string, unknown> | Error> = [claudeGetUsage, { rate_limits_available: true, rate_limits: null },
+    new Error("429 Retry-After: 120"), { rate_limits_available: false }];
+  const service = new PlanUsage({
+    warmAgents: { entries: new Map([["member", { providerKind: "claude-code", ownSignIn: true, closed: false,
+      cliCapabilities: () => new Set(["get_usage_detached_v1"]), control: async () => {
+        const response = answers.shift();
+        if (!response || response instanceof Error) throw response;
+        return response;
+      }
+    }]]) },
+    cliRuns: { codexExecutableForRun: async () => "codex", writeDebugLog: async () => {} }
+  }, {});
+  const off = service.onChanged(() => {});
+  const check = () => service.refresh("claude-code", true);
+  await check();
+  const original = service.list()[0];
+  t.mock.timers.tick(1001);
+  await check();
+  assert.equal(service.list()[0].failure, "read-failed");
+  assert.deepEqual(service.list()[0].windows, original.windows);
+  assert.equal(service.list()[0].checkedAt, original.checkedAt);
+  t.mock.timers.tick(5001);
+  await check();
+  const failedAt = service.list()[0].attemptedAt;
+  t.mock.timers.tick(119999);
+  await check();
+  assert.equal(service.list()[0].attemptedAt, failedAt);
+  t.mock.timers.tick(2);
+  await check();
+  assert.equal(service.list()[0].hasPlanLimits, false);
+  assert.equal(answers.length, 0);
+  off();
+});
 
 test("Claude: /usage's rows, the server's severity and headline, and an event newer than the read", () => {
   const read = claudePlanUsage({ usage: { value: claudeGetUsage, at: "2026-11-27T10:00:00.000Z" } });
@@ -109,6 +147,94 @@ const codexRead = {
   rateLimitUpsell: null
 };
 
+test("A restarted machine preserves hub readings unless the imported sign-in actually changed", async () => {
+  let env: NodeJS.ProcessEnv = { CLAUDE_CONFIG_DIR: "/profile/original" };
+  const usage = new PlanUsage({
+    warmAgents: { entries: new Map() },
+    cliRuns: { codexExecutableForRun: async () => { throw new Error("unexpected CLI read"); }, writeDebugLog: async () => {} }
+  }, { manualReadinessEnvironment: async () => ({ env }) });
+  await usage.rememberEnvironment();
+  env = { ...env, UNRELATED_SETTING: "on" };
+  await usage.environmentChanged();
+  assert.deepEqual(usage.list(), [], "an untouched hub snapshot keeps its figures and original age across startup");
+  env = { ...env, CLAUDE_CONFIG_DIR: "/profile/another" };
+  await usage.environmentChanged();
+  assert.deepEqual(usage.list().map((s) => [s.provider, s.invalidated]), [["claude-code", true]]);
+});
+
+test("A poll observing a new sign-in before the Settings notification drops the previous account", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  let env = { CODEX_HOME: "/test/account-a" };
+  const entry = { providerKind: "codex-cli" as const, closed: false, get ownSignIn(): boolean { return usage.codexEpoch === 0; },
+    readCodexAccount: async (method: string) => method === "account/read" ? { account: { type: "chatgpt" } } : codexRead };
+  const usage: PlanUsage = new PlanUsage({
+    warmAgents: { entries: new Map([["member", entry]]) },
+    cliRuns: { codexExecutableForRun: async () => { throw new Error("new account has no CLI"); }, writeDebugLog: async () => {} }
+  }, { manualReadinessEnvironment: async () => ({ env }) });
+  const off = usage.onChanged(() => {});
+  await usage.refresh("codex-cli");
+  assert.equal(usage.list()[0].windows[0].usedPercent, 18);
+  env = { CODEX_HOME: "/test/account-b" };
+  t.mock.timers.tick(1001);
+  await usage.refresh("codex-cli", true);
+  await usage.environmentChanged();
+  assert.equal(usage.codexEpoch, 1);
+  assert.deepEqual(usage.list()[0].windows, []);
+  assert.equal(usage.list()[0].failure, "read-failed");
+  off();
+});
+
+test("A late full read preserves concurrent Codex updates and cannot restore a previous login", async () => {
+  const events = new EventEmitter();
+  let env: NodeJS.ProcessEnv = {};
+  const started = once(events, "started");
+  const service = new PlanUsage({
+    warmAgents: { entries: new Map([["member", { providerKind: "codex-cli", closed: false, ownSignIn: true,
+      readCodexAccount: async (method) => {
+        if (method === "account/read") return { account: { type: "chatgpt" } };
+        events.emit("started");
+        return (await once(events, "response"))[0];
+      }
+    }]]) },
+    cliRuns: { codexExecutableForRun: async () => { throw new Error("unexpected cold read"); }, writeDebugLog: async () => {} }
+  }, { manualReadinessEnvironment: async () => ({ env }) });
+  const off = service.onChanged(() => {});
+  const update = (usedPercent: number) => ({ rateLimits: { limitId: "codex", primary: { usedPercent, windowDurationMins: 300 } } });
+  service.noteCodexRateLimitsUpdated(update(21));
+  assert.equal(service.list()[0]?.windows[0]?.usedPercent, 21);
+  const read = service.refresh("codex-cli", true);
+  await started;
+  service.noteCodexRateLimitsUpdated(update(22));
+  events.emit("response", { ...codexRead, rateLimits: update(19).rateLimits });
+  await read;
+  assert.equal(service.list()[0]?.windows[0]?.usedPercent, 22);
+  assert.equal(service.list()[0]?.needsVerification, true);
+  env = { CLAUDE_CODE_SILENT_TURN_INTERVAL_MS: "60000" };
+  const epoch = service.codexEpoch;
+  await service.environmentChanged();
+  assert.equal(service.codexEpoch, epoch);
+  assert.equal(service.list().find((s) => s.provider === "codex-cli")?.windows[0]?.usedPercent, 22);
+  env = { CODEX_HOME: "/test/new-codex-profile" };
+  await service.environmentChanged();
+  assert.notEqual(service.codexEpoch, epoch);
+  service.invalidate("codex-cli");
+  const second = once(events, "started");
+  const stale = service.refresh("codex-cli", true);
+  await second;
+  service.invalidate("codex-cli");
+  events.emit("response", codexRead);
+  await stale;
+  assert.equal(service.list().find((s) => s.provider === "codex-cli")?.invalidated, true);
+  const third = once(events, "started");
+  service.noteCodexRateLimitsUpdated(update(100));
+  const recovered = service.refresh("codex-cli", true);
+  await third;
+  events.emit("response", { ...codexRead, rateLimits: update(0).rateLimits });
+  await recovered;
+  assert.equal(service.list().find((s) => s.provider === "codex-cli")?.windows[0]?.usedPercent, 0);
+  off();
+});
+
 test("Codex: its windows by length, plan and credits; the warning from 75%; a refusal", () => {
   const read = codexPlanUsage(codexRead, { account: { type: "chatgpt", planType: "prolite" } }, "2026-11-27T10:00:00.000Z");
   assert.deepEqual(read?.windows.map((w) => [w.label, w.usedPercent, w.tone, w.resetsAt]), [["Weekly limit", 18, "normal", "2026-12-03T14:06:55.000Z"]]);
@@ -122,6 +248,8 @@ test("Codex: its windows by length, plan and credits; the warning from 75%; a re
     credits: null, planType: null, rateLimitReachedType: "rate_limit_reached"
   } });
   const refused = codexPlanUsage(later, undefined, "2026-11-27T10:05:00.000Z");
+  const sparse = mergeCodexRateLimitsUpdate(later, { rateLimits: { secondary: null, spendControlReached: null, rateLimitReachedType: null } });
+  assert.deepEqual(codexPlanUsage(sparse, undefined, "2026-11-27T10:05:00.000Z"), refused);
   assert.deepEqual(refused?.windows.map((w) => [w.label, w.tone]), [["5h limit", "reached"], ["Weekly limit", "warning"]]);
   assert.equal(refused?.refused, true);
   assert.equal(refused?.plan, "Pro Lite plan", "a sparse update keeps what it does not carry");
@@ -129,11 +257,11 @@ test("Codex: its windows by length, plan and credits; the warning from 75%; a re
 
   assert.equal(codexPlanUsage(codexRead, { account: { type: "apiKey" } }, "2026-11-27T10:00:00.000Z")?.hasPlanLimits, false);
 
-  // A read that refused ordinary usage ends with the next response's update.
+  // A partial notification cannot grant ordinary usage.
   const blocked = { ...codexRead, ordinaryUsageAllowed: false };
   assert.equal(codexPlanUsage(blocked, undefined, "2026-11-27T10:00:00.000Z")?.refused, true);
   const answered = mergeCodexRateLimitsUpdate(blocked, { rateLimits: { limitId: "codex", primary: { usedPercent: 19, windowDurationMins: 10080 }, rateLimitReachedType: null } });
-  assert.equal(codexPlanUsage(answered, undefined, "2026-11-27T10:05:00.000Z")?.refused, undefined);
+  assert.equal(codexPlanUsage(answered, undefined, "2026-11-27T10:05:00.000Z")?.refused, true);
 
   // A named bucket (a model's own limit) is kept and updated by its limitId.
   const spark = { limitId: "codex_spark", limitName: "GPT-5.3-Codex-Spark", normalModelSlug: "gpt-5.3-codex-spark",

@@ -1,7 +1,7 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
-import { EMPTY_PLAN_USAGE_VIEW } from "../../../../shared/planUsage";
-import type { PlanUsageRefreshRequest, PlanUsageRefreshResult, PlanUsageView } from "../../../../shared/types";
+import { EMPTY_PLAN_USAGE_VIEW, planUsagePollMs } from "../../../../shared/planUsage";
+import type { PlanUsageProvider, PlanUsageRefreshRequest, PlanUsageRefreshResult, PlanUsageSnapshot, PlanUsageView } from "../../../../shared/types";
 
 /**
  * The plan usage of the members' CLI accounts as the main process knows it
@@ -14,7 +14,25 @@ const listeners = new Set<() => void>();
 let stopListening: (() => void) | undefined;
 
 function publish(next: PlanUsageView): void {
+  const woke = current.wake !== next.wake && current.wake !== undefined;
+  const previous = current;
   current = next;
+  for (const target of targets.values()) {
+    const before = snapshotOf(target, previous);
+    const after = snapshotOf(target, next);
+    if (target.state.failed && after?.checkedAt && !after.failure && after.checkedAt !== before?.checkedAt) {
+      target.failures = 0;
+      target.lastComplete = Date.now();
+      signal(target, { failed: undefined });
+    }
+    if (after?.needsVerification && before?.changedAt !== after.changedAt) target.verifyAt ??= Date.now() + 1_000;
+    if ((before && !after) || (after?.invalidated && before?.changedAt !== after.changedAt)) {
+      target.lastComplete = 0;
+      target.failures = 0;
+      target.due = 0;
+    } else if (woke) requestOnReturn(target);
+  }
+  schedule();
   for (const listener of listeners) listener();
 }
 
@@ -49,12 +67,147 @@ export function usePlanUsageView(): PlanUsageView {
   return useSyncExternalStore(subscribe, () => current, () => EMPTY_PLAN_USAGE_VIEW);
 }
 
-/** Asks for a fresh read (a card opened, Refresh); the answer arrives as a
- *  change. Resolves when the read ended, whatever it found, saying why a
- *  machine's could not be read. */
-export async function refreshPlanUsage(request: PlanUsageRefreshRequest): Promise<PlanUsageRefreshResult["failed"]> {
-  const bridge = globalThis.window?.consensus;
-  const result = await bridge?.refreshPlanUsage?.(request).catch(() => undefined);
-  if (result?.view) publish(result.view);
-  return result ? result.failed : request.machineId ? "server-unreachable" : undefined;
+interface CheckState {
+  now: number;
+  reading: boolean;
+  failed?: PlanUsageRefreshResult["failed"];
+}
+interface Target {
+  request: PlanUsageRefreshRequest;
+  observers: Map<() => void, string | undefined>;
+  state: CheckState;
+  due: number;
+  verifyAt?: number;
+  failures: number;
+  lastReset: number;
+  resetRetries: number;
+  lastAttempt?: string;
+  lastComplete: number;
+}
+const idle: CheckState = { now: 0, reading: false };
+const targets = new Map<string, Target>();
+let timer: ReturnType<typeof setTimeout> | undefined;
+const visible = () => globalThis.document?.visibilityState === "visible";
+const snapshotOf = (t: Target, view = current): PlanUsageSnapshot | undefined =>
+  (t.request.machineId ? view.machines[t.request.machineId]?.snapshots : view.local)?.find((s) => s.provider === t.request.provider);
+
+function requestOnReturn(t: Target): void {
+  if (!t.state.reading && !t.failures && Date.now() - t.lastComplete >= 60_000) t.due = 0;
+}
+
+function signal(t: Target, change: Partial<CheckState> = {}): void {
+  t.state = { ...t.state, now: Date.now(), ...change };
+  for (const fn of t.observers.keys()) fn();
+}
+
+function check(t: Target): void {
+  if (t.state.reading || !window.consensus?.refreshPlanUsage) return;
+  const previous = current;
+  t.due = Infinity;
+  t.verifyAt = undefined;
+  signal(t, { reading: true });
+  void window.consensus.refreshPlanUsage({ ...t.request, force: true }).catch(() => undefined).then((result) => {
+    if (current === previous && result?.view) publish(result.view);
+    const snapshot = snapshotOf(t);
+    const superseded = snapshot?.checkedAt && !snapshot.failure && snapshot.checkedAt !== snapshotOf(t, previous)?.checkedAt &&
+      result?.view && snapshot.checkedAt !== snapshotOf(t, result.view)?.checkedAt;
+    const failed = superseded ? undefined : result ? result.failed : "read-failed";
+    const attempt = snapshot?.attemptedAt;
+    const cliFailure = failed === "read-failed" || failed === "signed-out";
+    if (!failed || failed === "unconfirmed") t.failures = 0;
+    else if (!cliFailure || !attempt || attempt !== t.lastAttempt) t.failures++;
+    t.lastAttempt = attempt;
+    t.lastComplete = Date.now();
+    if (!failed && snapshot?.windows.some((window) => Date.parse(window.resetsAt ?? "") === t.lastReset)) t.resetRetries++;
+    const delay = t.failures ? Math.min(300_000, 5_000 * 2 ** Math.min(t.failures - 1, 6)) : planUsagePollMs(t.request.provider, snapshot, t.observers.values());
+    if (t.due !== 0) t.due = t.lastComplete + delay;
+    signal(t, { reading: false, failed });
+
+    schedule();
+  });
+}
+
+function schedule(): void {
+  clearTimeout(timer);
+  if (!targets.size || !visible()) return;
+  const now = Date.now();
+  let next = now + 60_000;
+  for (const t of targets.values()) {
+    if (!t.observers.size) continue;
+    const snapshot = snapshotOf(t);
+    const poll = snapshot?.hasPlanLimits === false ? Infinity : planUsagePollMs(t.request.provider, snapshot, t.observers.values());
+    const full = Date.parse(snapshot?.checkedAt ?? "");
+    if (!t.state.reading && t.due !== 0 && !t.failures && t.lastComplete) {
+      const retry = t.resetRetries > 0 && t.resetRetries <= 3 ? 30_000 * t.resetRetries : Infinity;
+      t.due = t.lastComplete + Math.min(poll, retry);
+    }
+    if (t.verifyAt !== undefined && !t.failures) t.due = Math.min(t.due, t.verifyAt);
+    const resets = snapshot?.windows.map((w) => Date.parse(w.resetsAt ?? "")).filter(Number.isFinite) ?? [];
+    const expired = Math.max(0, ...resets.filter((at) => at <= now));
+    if (expired > t.lastReset) {
+      t.lastReset = expired;
+      t.resetRetries = 0;
+      if (!t.failures && (!Number.isFinite(full) || full < expired)) t.due = 0;
+    }
+    if (!resets.includes(t.lastReset)) t.resetRetries = 0;
+    const networkDue = document.hasFocus() && !t.state.reading ? t.due : Infinity;
+    const ageTick = t.state.now + 60_000;
+    next = Math.min(next, Math.max(now, ageTick), networkDue, ...resets.filter((at) => at > now));
+  }
+  if ([...targets.values()].some((target) => target.observers.size)) timer = setTimeout(tick, Math.max(0, next - now));
+}
+
+function tick(): void {
+  if (!visible()) return;
+  const now = Date.now();
+  for (const t of targets.values()) {
+    if (!t.observers.size) continue;
+    signal(t);
+    if (document.hasFocus() && t.due <= now) check(t);
+  }
+  schedule();
+}
+
+function activity(): void {
+  if (visible()) for (const t of targets.values()) {
+    if (!t.observers.size) continue;
+    signal(t);
+    if (document.hasFocus()) requestOnReturn(t);
+  }
+  schedule();
+}
+
+function keyFor(provider?: string, machineId?: string): string {
+  return JSON.stringify([machineId, provider]);
+}
+
+export function usePlanUsageCheck(provider: PlanUsageProvider | undefined, machineId: string | undefined, model: string | undefined) {
+  const key = keyFor(provider, machineId);
+  const observe = useCallback((listener: () => void) => {
+    if (!provider || !globalThis.document || !window.consensus?.refreshPlanUsage) return () => undefined;
+    // Retain a recent result across model changes and chat switches without keeping a timer for it.
+    for (const [otherKey, item] of targets) {
+      if (!item.observers.size && !item.state.reading && Date.now() - item.lastComplete > 300_000) targets.delete(otherKey);
+    }
+    let target = targets.get(key);
+    if (!target) {
+      target = { request: { provider, machineId }, observers: new Map(), state: { now: Date.now(), reading: false }, due: 0, lastReset: 0, resetRetries: 0, failures: 0, lastComplete: 0 };
+      targets.set(key, target);
+    }
+    if (!target.observers.size) requestOnReturn(target);
+    target.observers.set(listener, model);
+    for (const event of ["focus", "blur", "online"]) window.addEventListener(event, activity);
+    document.addEventListener("visibilitychange", activity);
+    schedule();
+    return () => {
+      target.observers.delete(listener);
+      if (![...targets.values()].some((t) => t.observers.size)) {
+        for (const event of ["focus", "blur", "online"]) window.removeEventListener(event, activity);
+        document.removeEventListener("visibilitychange", activity);
+      }
+      schedule();
+    };
+  }, [key, provider, machineId, model]);
+  const state = useSyncExternalStore(observe, () => targets.get(key)?.state ?? idle, () => idle);
+  return { ...state, refresh: () => { const t = targets.get(key); if (t) check(t); } };
 }

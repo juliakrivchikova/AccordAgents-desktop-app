@@ -358,11 +358,20 @@ export function codexPlanUsage(read: unknown, account: unknown, observedAt: stri
     return { provider: "codex-cli", hasPlanLimits: false, windows: [], facts: [], observedAt };
   }
   const answer = asRecord(read);
-  const limits = asRecord(answer?.rateLimits);
-  if (!limits) return undefined;
+  const own = asRecord(answer?.rateLimits);
+  if (!own && !Object.keys(asRecord(answer?.rateLimitsByLimitId) ?? {}).length) return undefined;
+  const limits = own ?? {};
   const ownId = text(limits.limitId) ?? "codex";
-  const ownRefused = Boolean(text(limits.rateLimitReachedType)) || answer?.ordinaryUsageAllowed === false;
+  const ownRefused = Boolean(text(limits.rateLimitReachedType));
+  const spend = asRecord(limits.individualLimit);
+  const spendRemaining = finiteNumber(spend?.remainingPercent);
+  const spendReached = limits.spendControlReached === true;
   const windows = codexBucketWindows(limits, "", undefined, ownRefused);
+  if (spendRemaining !== undefined) {
+    const resetsAt = isoFromEpochSeconds(spend?.resetsAt);
+    windows.push({ id: "individualLimit", label: "Individual spend limit", usedPercent: percent(100 - spendRemaining),
+      ...(resetsAt ? { resetsAt } : {}), tone: spendReached ? "reached" : "normal" });
+  }
   const groups: PlanUsageGroup[] = [];
   for (const [limitId, value] of Object.entries(asRecord(answer?.rateLimitsByLimitId) ?? {})) {
     const bucket = asRecord(value);
@@ -384,9 +393,12 @@ export function codexPlanUsage(read: unknown, account: unknown, observedAt: stri
     ...(plan ? { plan } : {}),
     hasPlanLimits: true,
     windows,
-    ...(windows.some((window) => window.tone === "reached") ? { refused: true } : {}),
+    ...(typeof answer?.ordinaryUsageAllowed === "boolean" ? { ordinaryUsageAllowed: answer.ordinaryUsageAllowed } : {}),
+    ...(typeof limits.spendControlReached === "boolean" ? { spendControlReached: limits.spendControlReached } : {}),
+    ...(answer?.ordinaryUsageAllowed === false || spendReached || windows.some((window) => window.tone === "reached") ? { refused: true } : {}),
     ...(groups.length ? { groups } : {}),
-    facts: [...(credits ? [credits] : []), ...(resets !== undefined ? [{ label: "Limit resets available", value: String(resets) }] : [])],
+    facts: [...(answer?.ordinaryUsageAllowed === false ? [{ label: "Ordinary usage", value: "Unavailable" }] : []),
+      ...(spendReached ? [{ label: "Spend control", value: "Limit reached" }] : []), ...(credits ? [credits] : []), ...(resets !== undefined ? [{ label: "Limit resets available", value: String(resets) }] : [])],
     observedAt
   };
 }
@@ -397,10 +409,8 @@ function windowMinutes(limits: RecordValue, id: string): number {
 
 /** `account/rateLimits/updated` merged into the last read, into the bucket
  *  its `limitId` names (the account's own when it names none): a value it
- *  carries replaces the read's, a missing one (null) keeps it, and whether
- *  the bucket is refused is taken as the update says. An update to the
- *  account's own bucket that is not refused also ends a read's
- *  `ordinaryUsageAllowed: false`: it comes with a response the model gave. */
+ *  carries replaces the read's. Absent and null data cannot establish
+ *  recovery. A subsequent full read replaces the entire table. */
 export function mergeCodexRateLimitsUpdate(lastRead: unknown, params: unknown): RecordValue | undefined {
   const update = asRecord(asRecord(params)?.rateLimits);
   if (!update) return asRecord(lastRead);
@@ -414,11 +424,9 @@ export function mergeCodexRateLimitsUpdate(lastRead: unknown, params: unknown): 
   for (const [key, value] of Object.entries(update)) {
     if (value !== null && value !== undefined) merged[key] = value;
   }
-  if ("rateLimitReachedType" in update) merged.rateLimitReachedType = update.rateLimitReachedType;
   buckets[limitId] = merged;
   if (limitId !== ownId) return { ...base, rateLimitsByLimitId: buckets };
-  const cleared = "rateLimitReachedType" in update && !text(update.rateLimitReachedType) && base.ordinaryUsageAllowed === false;
-  return { ...base, rateLimits: merged, rateLimitsByLimitId: buckets, ...(cleared ? { ordinaryUsageAllowed: null } : {}) };
+  return { ...base, rateLimits: merged, rateLimitsByLimitId: buckets };
 }
 
 // --- Antigravity -------------------------------------------------------------

@@ -1,3 +1,4 @@
+import { runsOnOwnSignIn } from "../../../cliPlanUsage";
 import { capturePosixDescendantsFromTable, capturePosixProcessIdentity, type CapturedPosixProcess } from "../../../processTermination";
 import type { ParticipantRunResult } from "../../../providers";
 import { CodexAppServerRunError, isCodexCollaborationModeRefusal } from "../appServerErrors";
@@ -159,7 +160,14 @@ export class AppServerTurns {
     this.server.thread.threadId = this.launch.options.sessionId;
     this.server.thread.activeModel = this.launch.participant.model;
     this.server.connection.listen();
+    const { server, launch } = this;
     return {
+      get readCodexAccount() {
+        return server.thread.initialized ? (method: string, params: object) => server.connection.sendRequest(method, params, 15_000) : undefined;
+      },
+      get ownSignIn() {
+        return server.connection.accountEpoch === launch.cli.planUsage.codexEpoch && runsOnOwnSignIn(launch.participant, launch.options.agentEnv);
+      },
       key: this.launch.key,
       scopeKey: this.launch.scopeKey,
       providerKind: this.launch.participant.kind,
