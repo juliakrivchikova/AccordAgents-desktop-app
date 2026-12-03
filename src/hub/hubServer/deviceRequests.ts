@@ -184,7 +184,8 @@ export class DeviceRequests {
         throw new HubRequestError(400, "Invalid plan usage refresh.");
       }
       const sent = await this.server.liveSockets.tellMachine(parsed.machineId,
-        { type: "plan-usage-refresh", provider: parsed.provider, ...(isRequestId(parsed.requestId) ? { requestId: parsed.requestId } : {}), ...(parsed.force === true ? { force: true } : {}) });
+        { type: "plan-usage-refresh", provider: parsed.provider, ...(isRequestId(parsed.requestId) ? { requestId: parsed.requestId } : {}), ...(parsed.force === true ? { force: true } : {}),
+          ...(parsed.userRequested === true ? { userRequested: true } : {}) });
       json(response, 200, { ok: true, delivered: sent > 0, receiptsSupported: true });
       return 200;
     }
@@ -225,7 +226,9 @@ export class DeviceRequests {
         const stored = (await hub.document(planUsageKey(item.deviceId)))?.value as { snapshots?: unknown; updatedAt?: unknown; receiptsSupported?: boolean } | undefined;
         if (!stored || typeof stored.updatedAt !== "string" || !Array.isArray(stored.snapshots)) continue;
         const snapshots = stored.snapshots.map(normalizePlanUsageSnapshot).filter((snapshot) => snapshot !== undefined);
-        devices.push({ deviceId: item.deviceId, receiptsSupported: stored.receiptsSupported === true, ...(item.machineId ? { machineId: item.machineId } : {}), snapshots, updatedAt: stored.updatedAt });
+        // A document put before receipts existed does not say: unknown, not a device without them.
+        devices.push({ deviceId: item.deviceId, ...(typeof stored.receiptsSupported === "boolean" ? { receiptsSupported: stored.receiptsSupported } : {}),
+          ...(item.machineId ? { machineId: item.machineId } : {}), snapshots, updatedAt: stored.updatedAt });
       }
       json(response, 200, { devices } satisfies HubPlanUsageResponse);
       return 200;

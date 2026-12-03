@@ -407,6 +407,14 @@ function windowMinutes(limits: RecordValue, id: string): number {
   return finiteNumber(asRecord(limits[id])?.windowDurationMins) ?? Number.MAX_SAFE_INTEGER;
 }
 
+/** Codex's `account/updated` that says the sign-in is the same one:
+ *  `workspaceRoutingReady` ("initial routing discovery completes for the same
+ *  authenticated owner", codex 0.171 app-server schema), sent about a second
+ *  after every app-server starts. */
+export function codexAccountUpdateKeepsSignIn(params: unknown): boolean {
+  return asRecord(params)?.reason === "workspaceRoutingReady";
+}
+
 /** `account/rateLimits/updated` merged into the last read, into the bucket
  *  its `limitId` names (the account's own when it names none): a value it
  *  carries replaces the read's. Absent and null data cannot establish
@@ -486,7 +494,8 @@ export function antigravityPlanUsage(output: unknown, observedAt: string): PlanU
   return { provider: "gemini-cli", hasPlanLimits: true, windows, groups: named, facts: [], observedAt };
 }
 
-/** agy on a Gemini API key: `/usage` exits with code 2, and there is no plan. */
+/** agy on a Gemini API key: `usage` exits with code 2 and says why ("not
+ *  available with a Gemini API key"), and there is no plan. */
 export const ANTIGRAVITY_NO_PLAN_EXIT_CODE = 2;
 
 export function noPlanLimits(provider: PlanUsageSnapshot["provider"], observedAt: string): PlanUsageSnapshot {

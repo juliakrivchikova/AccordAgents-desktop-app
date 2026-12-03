@@ -1,7 +1,7 @@
 import path from "node:path";
 import type {
   AgentContextUsage, AgentDetectionRequest, AgentHealth, ChatProviderKind, CliProviderHost, ClaudeChromeSetting, ConversationKind,
-  GitDiffMode, ParticipantConfig, PlanUsageProvider, PlanUsageSnapshot, ProviderModelCatalog
+  GitDiffMode, ParticipantConfig, PlanUsageProvider, PlanUsageReadReason, PlanUsageSnapshot, ProviderModelCatalog
 } from "../../shared/types";
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import { spawnCommand } from "./command";
@@ -273,10 +273,10 @@ export class CliAgentRunner {
     return this.modules.planUsage.onChanged(listener);
   }
 
-  /** Reads one CLI's account again (a card opened, Refresh): not twice at
-   *  once, and not again within a minute (ten seconds for Refresh). */
-  async refreshPlanUsage(provider: PlanUsageProvider, force = false): Promise<PlanUsageSnapshot[]> {
-    await this.modules.planUsage.refresh(provider, force);
+  /** Reads one CLI's account again (a member's event, the ring's check, the
+   *  User's Refresh): not twice at once, and spaced as `reason` allows. */
+  async refreshPlanUsage(provider: PlanUsageProvider, reason: PlanUsageReadReason = "event"): Promise<PlanUsageSnapshot[]> {
+    await this.modules.planUsage.refresh(provider, reason);
     return this.modules.planUsage.list();
   }
 

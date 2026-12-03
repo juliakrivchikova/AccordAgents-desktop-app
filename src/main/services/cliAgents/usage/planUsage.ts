@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import type { PlanUsageProvider, PlanUsageSnapshot } from "../../../../shared/types";
+import type { PlanUsageProvider, PlanUsageReadReason, PlanUsageSnapshot } from "../../../../shared/types";
 import { CommandError, commandEnvironment, ensureLoginShellEnvPrimed, resolveCommandPath, runCommand } from "../../command";
 import {
-  CLAUDE_GET_USAGE_CAPABILITY, antigravityPlanUsage, claudePlanUsage, codexPlanUsage,
+  ANTIGRAVITY_NO_PLAN_EXIT_CODE, CLAUDE_GET_USAGE_CAPABILITY, antigravityPlanUsage, claudePlanUsage, codexAccountUpdateKeepsSignIn, codexPlanUsage,
   mergeClaudeRateLimitEvent, mergeCodexRateLimitsUpdate, noPlanLimits, type ClaudeUsageReading
 } from "../../cliPlanUsage";
 import { openCodexReadConnection } from "../codex/appServerOneOff";
@@ -15,6 +15,8 @@ import type { WarmAgentEntry } from "../types";
 import type { CliDependencies } from "../dependencies";
 
 const DEBOUNCE_MS = 1_000;
+/** A member's event (its process started, a Gemini turn ended) reads again only this long after the last read. */
+const EVENT_READ_AFTER_MS = 60_000;
 const READ_TIMEOUT_MS = 30_000;
 class SignedOut extends Error {}
 
@@ -135,14 +137,17 @@ export class PlanUsage {
     }
   }
 
+  /** A member's live event: figures that changed replace the shown ones and
+   *  end a read failure (the CLI just reported them); the same figures
+   *  change nothing, so a failure still stands next to them. */
   private push(snapshot?: PlanUsageSnapshot): void {
     if (!snapshot) return;
     const previous = this.snapshots.get(snapshot.provider);
-    if (previous && !previous.failure && !previous.invalidated && previous.hasPlanLimits === snapshot.hasPlanLimits &&
+    if (previous && !previous.invalidated && previous.hasPlanLimits === snapshot.hasPlanLimits &&
         previous.plan === snapshot.plan && previous.headlineId === snapshot.headlineId && previous.refused === snapshot.refused &&
         JSON.stringify([previous.windows, previous.facts, previous.groups]) === JSON.stringify([snapshot.windows, snapshot.facts, snapshot.groups])) return;
     this.snapshots.set(snapshot.provider, { ...snapshot, ...(snapshot.provider === "codex-cli" ? { needsVerification: true } : {}), changedAt: new Date().toISOString(), attemptedAt: previous?.attemptedAt, checkedAt: previous?.checkedAt,
-      failure: previous?.failure, observedAt: previous?.checkedAt ? previous.observedAt : snapshot.observedAt });
+      observedAt: previous?.checkedAt ? previous.observedAt : snapshot.observedAt });
     this.emit();
   }
 
@@ -163,15 +168,39 @@ export class PlanUsage {
     if (first) void this.refresh("codex-cli");
   }
 
-  geminiTurnEnded(): void { void this.refresh("gemini-cli", true); }
+  /** agy's `usage` takes seconds: a turn's end reads it at most once a minute. */
+  geminiTurnEnded(): void { void this.refresh("gemini-cli"); }
 
-  refresh(provider: PlanUsageProvider, force = false): Promise<void> {
+  /** Codex said `account/updated`, which it also says for the same sign-in
+   *  (`workspaceRoutingReady` after every start): the account is read again
+   *  through the connection that said it, and the reading is dropped only
+   *  when the sign-in really changed. Resolves with the epoch the change
+   *  started, or undefined when nothing changed. */
+  async confirmCodexAccountUpdate(params: unknown, request: (method: "account/read", params: object) => Promise<unknown>): Promise<number | undefined> {
+    if (codexAccountUpdateKeepsSignIn(params) || !this.codexAccount) return undefined;
+    const epoch = this.codexEpoch;
+    const account = await request("account/read", {});
+    const known = asRecord(asRecord(this.codexAccount)?.account);
+    if (epoch !== this.codexEpoch || !known) return undefined;
+    const identity = asRecord(asRecord(account)?.account);
+    if (identity && identity.type === known.type && identity.email === known.email) return undefined;
+    this.invalidate("codex-cli");
+    return this.codexEpoch;
+  }
+
+  /** Reads one CLI's account, unless it is being read (that read is waited
+   *  for) or was read too recently for `reason`: a member's event a minute
+   *  apart, the ring's check a second apart and not during the pause after
+   *  failures, the User's Refresh a second apart even then. */
+  refresh(provider: PlanUsageProvider, reason: PlanUsageReadReason = "event"): Promise<void> {
     if (!this.listeners.size) return Promise.resolve();
     const pending = this.reading.get(provider);
     if (pending) return pending;
     const now = Date.now();
     const attempt = this.attempts.get(provider);
-    if (attempt && (now < attempt.retryAt || now - attempt.at < (force ? DEBOUNCE_MS : 60_000))) return Promise.resolve();
+    if (attempt && ((reason !== "user" && now < attempt.retryAt) || now - attempt.at < (reason === "event" ? EVENT_READ_AFTER_MS : DEBOUNCE_MS))) {
+      return Promise.resolve();
+    }
     this.attempts.set(provider, { at: now, failures: attempt?.failures ?? 0, retryAt: 0 });
     const epoch = this.epoch(provider);
     const at = new Date(now).toISOString();
@@ -210,7 +239,7 @@ export class PlanUsage {
     if (this.updateProfile(provider, env)) {
       // Settings may have been saved before their change notification reached us.
       // Start in the new epoch so neither the old process nor its values can be reused.
-      await this.refresh(provider, true);
+      await this.refresh(provider, "check");
       return;
     }
     const warm = [...this.cli.warmAgents.entries.values()].find((entry) => entry.providerKind === provider && !entry.closed && entry.ownSignIn &&
@@ -231,8 +260,9 @@ export class PlanUsage {
       if (!this.codexProbe || this.codexProbe.closed) {
         const executable = await this.cli.cliRuns.codexExecutableForRun();
         if (epoch !== this.codexEpoch) return;
-        this.codexProbe = openCodexReadConnection({ executable, env, purpose: "plan usage", timeoutMs: READ_TIMEOUT_MS },
-          () => this.invalidate("codex-cli"));
+        const probe = openCodexReadConnection({ executable, env, purpose: "plan usage", timeoutMs: READ_TIMEOUT_MS },
+          (params) => { void this.confirmCodexAccountUpdate(params, probe.request).catch(() => undefined); });
+        this.codexProbe = probe;
       }
       clearTimeout(this.probeIdle);
       this.probeIdle = setTimeout(() => this.closeCodexProbe(), 90_000);
@@ -281,8 +311,11 @@ export class PlanUsage {
   }
 }
 
-async function readAntigravity(env: NodeJS.ProcessEnv): Promise<PlanUsageSnapshot | undefined> {
-  const executable = await resolveCommandPath("agy", env);
+/** agy's `usage` (`-p /usage` before agy had the command). Exit code 2 is
+ *  also agy's code for a usage error, so "no plan" needs its words too (agy
+ *  1.5.23 on a key: "usage is not available with a Gemini API key"). */
+export async function readAntigravity(env: NodeJS.ProcessEnv, agy?: string): Promise<PlanUsageSnapshot | undefined> {
+  const executable = agy ?? await resolveCommandPath("agy", env);
   const run = (args: string[]) => runCommand(executable, args, { cwd: tmpdir(), env, timeoutMs: READ_TIMEOUT_MS, killProcessGroup: true });
   try {
     let output;
@@ -296,7 +329,7 @@ async function readAntigravity(env: NodeJS.ProcessEnv): Promise<PlanUsageSnapsho
   } catch (error) {
     if (error instanceof CommandError) {
       const message = error.result.stderr + error.result.stdout;
-      if (error.result.exitCode === 2 && /api[ _-]?key/i.test(message)) return noPlanLimits("gemini-cli", new Date().toISOString());
+      if (error.result.exitCode === ANTIGRAVITY_NO_PLAN_EXIT_CODE && /api[ _-]?key/i.test(message)) return noPlanLimits("gemini-cli", new Date().toISOString());
       if (error.result.exitCode === 1 && /sign[ -]?in|not authenticated|not logged in|authentication required/i.test(message)) throw new SignedOut();
     }
     throw error;

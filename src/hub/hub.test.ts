@@ -12,7 +12,7 @@ import { signHubRequest, type HubSigningIdentity } from "../main/services/hubAut
 import { StorageService } from "../main/services/storage";
 import { BLOB_FRAGMENT_MAX_BYTES } from "../shared/deviceEventBlobs";
 import { planUsageUpload } from "../shared/hubProtocol";
-import { validPlanUsage } from "./hubServer/requestChecks";
+import { planUsageKey, validPlanUsage } from "./hubServer/requestChecks";
 import { HubClient } from "../main/services/hubClient";
 import { PlanUsageLink } from "../main/services/planUsageLink";
 import type { PlanUsageSnapshot } from "../shared/types";
@@ -423,6 +423,7 @@ test("a machine's plan usage is kept for the computer, which asks that machine t
   const devices = read.body.devices as Array<{ machineId?: string; snapshots: Array<{ windows: Array<{ usedPercent: number }> }> }>;
   assert.deepEqual(devices.map((device) => [device.machineId, device.snapshots[0]?.windows[0]?.usedPercent]), [["machine-1", 82]], "the refused put kept nothing");
   assert.deepEqual(devices[0].snapshots[0], snapshot);
+  assert.equal((devices[0] as { receiptsSupported?: boolean }).receiptsSupported, false, "a machine that puts no receipts says so by omitting them");
   const old = { ...snapshot, changedAt: new Date(0).toISOString(), windows: [] };
   await h.call(machine, "PUT", "/v1/plan-usage", { snapshots: [old] });
   const afterOld = (await h.call(h.owner, "GET", "/v1/plan-usage")).body.devices as typeof devices;
@@ -450,7 +451,59 @@ test("a machine's plan usage is kept for the computer, which asks that machine t
     socket.addEventListener("error", () => reject(new Error("socket failed")));
   });
   assert.equal((await h.call(h.owner, "POST", "/v1/plan-usage/refresh", { machineId: "machine-1", provider: "codex-cli", force: true, requestId: "fda20641-872b-4dd7-9625-f712730e436a" })).body.delivered, true);
-  for (let i = 0; i < 50 && !frames.some((frame) => frame.type === "plan-usage-refresh"); i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+  // The User's Refresh reaches the machine as hers, so it reads during its pause after failures too.
+  assert.equal((await h.call(h.owner, "POST", "/v1/plan-usage/refresh", { machineId: "machine-1", provider: "codex-cli", force: true, userRequested: true })).body.delivered, true);
+  for (let i = 0; i < 50 && frames.filter((frame) => frame.type === "plan-usage-refresh").length < 2; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
   socket.close();
-  assert.deepEqual(frames.filter((frame) => frame.type === "plan-usage-refresh"), [{ type: "plan-usage-refresh", provider: "codex-cli", force: true, requestId: "fda20641-872b-4dd7-9625-f712730e436a" }]);
+  assert.deepEqual(frames.filter((frame) => frame.type === "plan-usage-refresh"), [
+    { type: "plan-usage-refresh", provider: "codex-cli", force: true, requestId: "fda20641-872b-4dd7-9625-f712730e436a" },
+    { type: "plan-usage-refresh", provider: "codex-cli", force: true, userRequested: true }
+  ]);
+});
+
+test("A machine's usage put before receipts existed is not taken for a machine without them", async (t) => {
+  const h = await hub(t);
+  const machine = createDeviceIdentity(new Date().toISOString());
+  await roster(h, [{ identity: machine, role: "machine", name: "Box", machineId: "m-1" }]);
+  const snapshot: PlanUsageSnapshot = { provider: "codex-cli", hasPlanLimits: true, windows: [], facts: [], observedAt: new Date().toISOString() };
+  // What the server kept from a machine before this version: no receiptsSupported at all.
+  await h.storage.hub().setDocument(planUsageKey(machine.originId), { snapshots: [snapshot], updatedAt: snapshot.observedAt }, snapshot.observedAt);
+  const devices = (await h.call(h.owner, "GET", "/v1/plan-usage")).body.devices as Array<{ machineId?: string; receiptsSupported?: boolean }>;
+  assert.deepEqual(devices.map((device) => [device.machineId, "receiptsSupported" in device]), [["m-1", false]]);
+  // The computer asks that machine and waits for its receipt instead of answering "cannot confirm" at once.
+  const asked: Array<Record<string, unknown>> = [];
+  let read = 0;
+  const client = {
+    live: (status: (connected: boolean) => void) => { setImmediate(() => status(true)); return () => undefined; },
+    planUsage: async () => { read++; return { devices: devices.map((device) => ({ ...device, snapshots: [snapshot], updatedAt: snapshot.observedAt })) }; },
+    requestPlanUsageRefresh: async (request: Record<string, unknown>) => { asked.push(request); return { ok: true, delivered: true, receiptsSupported: true }; },
+    putPlanUsage: async () => ({ ok: true })
+  };
+  const link = new PlanUsageLink({ client: () => client as unknown as HubClient, readsMachines: true, log: () => {},
+    runner: { planUsage: () => [], refreshPlanUsage: async () => [], onPlanUsageChanged: () => () => {} } });
+  link.start();
+  try {
+    for (let i = 0; i < 50 && !read; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const result = link.refresh({ machineId: "m-1", provider: "codex-cli", force: true, userRequested: true });
+    for (let i = 0; i < 50 && !asked.length; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(asked.map(({ requestId: _id, ...rest }) => rest), [{ machineId: "m-1", provider: "codex-cli", force: true, userRequested: true }]);
+    let settled = false;
+    void result.then(() => { settled = true; });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(settled, false, "the old document alone does not make it 'unconfirmed'");
+    link.handleLiveFrame({ type: "plan-usage", deviceId: machine.originId, machineId: "m-1", receipt: { requestId: asked[0].requestId, provider: "codex-cli" } });
+    assert.equal((await result).failed, undefined);
+  } finally { link.stop(); }
+});
+
+test("A machine reads for the reason the computer asked: the User's Refresh, the ring's check, an event", async () => {
+  const reasons: unknown[] = [];
+  const link = new PlanUsageLink({ client: () => undefined, readsMachines: false, log: () => {},
+    runner: { planUsage: () => [], refreshPlanUsage: async (_provider, reason) => { reasons.push(reason); return []; }, onPlanUsageChanged: () => () => {} } });
+  link.handleLiveFrame({ type: "plan-usage-refresh", provider: "codex-cli", force: true, userRequested: true });
+  link.handleLiveFrame({ type: "plan-usage-refresh", provider: "codex-cli", force: true });
+  link.handleLiveFrame({ type: "plan-usage-refresh", provider: "codex-cli" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(reasons, ["user", "check", "event"]);
 });

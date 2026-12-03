@@ -17,6 +17,7 @@ export class AppServerConnection {
   accountEpoch: number;
   private readonly profileEpoch: number;
   private confirmingAccount = false;
+  private checkingAccountUpdate = false;
   private nextRequestId = 1;
   private readonly pendingRequests = new Map<number, CodexAppServerPendingRequest>();
 
@@ -36,6 +37,17 @@ export class AppServerConnection {
     void this.sendRequest("account/rateLimits/read", { excludeResetCreditDetails: true }, 15_000).then((read) => {
       if (epoch === usage.codexEpoch && usage.matchesCodexAccount(read)) this.accountEpoch = epoch;
     }).catch(() => undefined).finally(() => { this.confirmingAccount = false; });
+  }
+
+  /** Codex said `account/updated` on this connection: the plan usage is
+   *  dropped only if the sign-in really changed, and then this connection,
+   *  which saw the new one, reads for it (the others confirm theirs first). */
+  private checkAccountUpdate(params: unknown): void {
+    if (this.checkingAccountUpdate) return;
+    this.checkingAccountUpdate = true;
+    void this.launch.cli.planUsage.confirmCodexAccountUpdate(params, (method, request) => this.sendRequest(method, request, 15_000)).then((epoch) => {
+      if (epoch !== undefined) this.accountEpoch = epoch;
+    }).catch(() => undefined).finally(() => { this.checkingAccountUpdate = false; });
   }
 
   /** `onAnswer`: told as Codex's answer is read, before the notifications
@@ -140,10 +152,8 @@ export class AppServerConnection {
       if (this.accountEpoch !== this.launch.cli.planUsage.codexEpoch) {
         this.checkAccountAfterChange();
       } else if (record.method === "account/updated") {
-        if (![...this.pendingRequests.values()].some((item) => item.method === "account/read")) {
-          this.launch.cli.planUsage.invalidate("codex-cli");
-          this.accountEpoch = this.launch.cli.planUsage.codexEpoch;
-        }
+        // An account/read in flight answers for itself.
+        if (![...this.pendingRequests.values()].some((item) => item.method === "account/read")) this.checkAccountUpdate(record.params);
       } else if (record.method === "account/rateLimits/updated") {
         this.launch.cli.planUsage.noteCodexRateLimitsUpdated(record.params);
       }

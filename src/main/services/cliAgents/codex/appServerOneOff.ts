@@ -44,8 +44,10 @@ export async function withCodexAppServerOneOff<T>(
   }
 }
 
-/** A control-only connection. The owner releases it on idle, sign-in change and shutdown. */
-export function openCodexReadConnection(launch: CodexAppServerOneOffLaunch, accountChanged?: () => void): CodexReadConnection & { ready: Promise<void> } {
+/** A control-only connection. The owner releases it on idle, sign-in change and shutdown.
+ *  `accountUpdated`: Codex's `account/updated` outside an `account/read` (it
+ *  may still be the same sign-in; the owner checks). */
+export function openCodexReadConnection(launch: CodexAppServerOneOffLaunch, accountUpdated?: (params: unknown) => void): CodexReadConnection & { ready: Promise<void> } {
   const child = spawnCommand(launch.executable, ["app-server", "--listen", "stdio://"], {
     env: launch.env,
     stdio: ["pipe", "pipe", "pipe"],
@@ -154,8 +156,8 @@ export function openCodexReadConnection(launch: CodexAppServerOneOffLaunch, acco
             } else if (kind === "response") {
               handleResponse(record);
             } else if (record.method === "account/updated" && ![...pendingRequests.values()].some((item) => item.method === "account/read")) {
-              // Codex emits this immediately before answering account/read, even for an unchanged login.
-              accountChanged?.();
+              // An account/read in flight answers for itself.
+              accountUpdated?.(record.params);
             }
           }
         } catch {

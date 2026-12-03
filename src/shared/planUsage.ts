@@ -1,5 +1,6 @@
 import type {
-  ChatProviderKind, PlanUsageGroup, PlanUsageProvider, PlanUsageSnapshot, PlanUsageTone, PlanUsageView, PlanUsageWindow
+  ChatProviderKind, PlanUsageGroup, PlanUsageProvider, PlanUsageReadReason, PlanUsageRefreshRequest, PlanUsageSnapshot, PlanUsageTone,
+  PlanUsageView, PlanUsageWindow
 } from "./types";
 
 /** The CLIs whose accounts have plan limits, by the name each calls itself. */
@@ -13,11 +14,25 @@ export function isPlanUsageProvider(kind: ChatProviderKind | string | undefined)
   return kind === "claude-code" || kind === "codex-cli" || kind === "gemini-cli";
 }
 
+/** What a refresh request asks of the CLI's reader. */
+export function planUsageReadReason(request: Pick<PlanUsageRefreshRequest, "force" | "userRequested">): PlanUsageReadReason {
+  return request.userRequested === true ? "user" : request.force === true ? "check" : "event";
+}
+
+/** How often the ring checks a CLI's account while it is shown: Codex more
+ *  often as a window it can still use climbs toward its limit; slowly once
+ *  the account or every bucket it counts against refuses (nothing climbs
+ *  until a reset, and the ring checks again at the reset itself). */
 export function planUsagePollMs(provider: PlanUsageProvider, snapshot: PlanUsageSnapshot | undefined, models: Iterable<string | undefined>, now = Date.now()): number {
   if (provider !== "codex-cli" || snapshot?.hasPlanLimits === false) return 300_000;
+  if (snapshot?.ordinaryUsageAllowed === false || snapshot?.spendControlReached === true) return 300_000;
   const groups = new Set(Array.from(models, (model) => codexBucketForModel(snapshot?.groups, model)));
   const windows = (snapshot?.windows ?? []).filter((w) => (!w.group || groups.has(w.group)) && !(Date.parse(w.resetsAt ?? "") <= now));
-  const max = Math.max(0, ...windows.map((w) => w.usedPercent ?? 0));
+  // A bucket with a window at its limit refuses: none of its windows climbs.
+  const refusing = new Set(windows.filter((w) => w.tone === "reached" || (w.usedPercent ?? 0) >= 100).map((w) => w.group ?? ""));
+  const climbing = windows.filter((w) => !refusing.has(w.group ?? ""));
+  if (refusing.size && !climbing.length) return 300_000;
+  const max = Math.max(0, ...climbing.map((w) => w.usedPercent ?? 0));
   return max >= 99 ? 5_000 : max >= 90 ? 15_000 : max >= 75 ? 30_000 : 60_000;
 }
 

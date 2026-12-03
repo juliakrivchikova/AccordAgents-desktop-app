@@ -69,13 +69,13 @@ export interface PlanUsageSnapshot {
   spendControlReached?: boolean;
   groups?: PlanUsageGroup[];
   facts: PlanUsageFact[];
-  /** Last successful complete read. Push updates cover individual windows only. */
   /** Source revision for ordering successful reads, partial events and invalidations. */
   changedAt?: string;
   invalidated?: boolean;
   /** A Codex notification changed the displayed table since its full read. */
   needsVerification?: boolean;
   failure?: "read-failed" | "signed-out";
+  /** Last successful complete read. Push updates cover individual windows only. */
   checkedAt?: string;
   attemptedAt?: string;
   observedAt: string;
@@ -101,6 +101,14 @@ export interface PlanUsageRefreshResult {
 export interface PlanUsageRefreshRequest {
   provider: PlanUsageProvider;
   machineId?: string;
-  /** The User pressed Refresh (read sooner than an opened card would). */
+  /** The ring's own check (an opened card, its polling): read sooner than a
+   *  member's events would, still waiting out the pause after failures. */
   force?: boolean;
+  /** The User pressed Refresh: read now, even during the pause after failures. */
+  userRequested?: boolean;
 }
+
+/** Why a CLI's account is read: a member's event (a minute apart), the
+ *  ring's check (a second apart, after the pause that follows failures), or
+ *  the User's Refresh (a second apart, at once). */
+export type PlanUsageReadReason = "event" | "check" | "user";

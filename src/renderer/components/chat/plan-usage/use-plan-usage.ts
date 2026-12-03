@@ -24,6 +24,9 @@ function publish(next: PlanUsageView): void {
       target.failures = 0;
       target.lastComplete = Date.now();
       signal(target, { failed: undefined });
+    } else if (cliFailure(target.state.failed) && freshAfter(after, before)) {
+      // A member's live event brought new figures: the CLI answers again.
+      signal(target, { failed: undefined });
     }
     if (after?.needsVerification && before?.changedAt !== after.changedAt) target.verifyAt ??= Date.now() + 1_000;
     if ((before && !after) || (after?.invalidated && before?.changedAt !== after.changedAt)) {
@@ -90,6 +93,10 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 const visible = () => globalThis.document?.visibilityState === "visible";
 const snapshotOf = (t: Target, view = current): PlanUsageSnapshot | undefined =>
   (t.request.machineId ? view.machines[t.request.machineId]?.snapshots : view.local)?.find((s) => s.provider === t.request.provider);
+const cliFailure = (failed: CheckState["failed"]): boolean => failed === "read-failed" || failed === "signed-out";
+/** A reading newer than `before` without a failure: new figures from the CLI. */
+const freshAfter = (after: PlanUsageSnapshot | undefined, before: PlanUsageSnapshot | undefined): boolean =>
+  Boolean(after && !after.failure && !after.invalidated && after.changedAt !== before?.changedAt);
 
 function requestOnReturn(t: Target): void {
   if (!t.state.reading && !t.failures && Date.now() - t.lastComplete >= 60_000) t.due = 0;
@@ -100,18 +107,23 @@ function signal(t: Target, change: Partial<CheckState> = {}): void {
   for (const fn of t.observers.keys()) fn();
 }
 
-function check(t: Target): void {
+/** `userRequested`: the User pressed Refresh, so the CLI is read even
+ *  during its pause after failures (the ring's own checks wait it out). */
+function check(t: Target, userRequested = false): void {
   if (t.state.reading || !window.consensus?.refreshPlanUsage) return;
   const previous = current;
   t.due = Infinity;
   t.verifyAt = undefined;
   signal(t, { reading: true });
-  void window.consensus.refreshPlanUsage({ ...t.request, force: true }).catch(() => undefined).then((result) => {
+  void window.consensus.refreshPlanUsage({ ...t.request, force: true, ...(userRequested ? { userRequested: true } : {}) }).catch(() => undefined).then((result) => {
     if (current === previous && result?.view) publish(result.view);
     const snapshot = snapshotOf(t);
     const superseded = snapshot?.checkedAt && !snapshot.failure && snapshot.checkedAt !== snapshotOf(t, previous)?.checkedAt &&
       result?.view && snapshot.checkedAt !== snapshotOf(t, result.view)?.checkedAt;
-    const failed = superseded ? undefined : result ? result.failed : "read-failed";
+    // The read failed, but a live event brought new figures since its answer.
+    const answered = result?.view ? snapshotOf(t, result.view) : undefined;
+    const pushed = Boolean(answered?.failure) && freshAfter(snapshot, answered);
+    const failed = superseded || pushed ? undefined : result ? result.failed : "read-failed";
     const attempt = snapshot?.attemptedAt;
     const cliFailure = failed === "read-failed" || failed === "signed-out";
     if (!failed || failed === "unconfirmed") t.failures = 0;
@@ -209,5 +221,5 @@ export function usePlanUsageCheck(provider: PlanUsageProvider | undefined, machi
     };
   }, [key, provider, machineId, model]);
   const state = useSyncExternalStore(observe, () => targets.get(key)?.state ?? idle, () => idle);
-  return { ...state, refresh: () => { const t = targets.get(key); if (t) check(t); } };
+  return { ...state, refresh: () => { const t = targets.get(key); if (t) check(t, true); } };
 }

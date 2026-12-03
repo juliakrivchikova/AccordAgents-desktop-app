@@ -273,8 +273,10 @@ export interface HubPlanUsageRefresh {
   requestId?: string;
   machineId: string;
   provider: PlanUsageProvider;
-  /** The User pressed Refresh: read sooner than an opened card would. */
+  /** The ring's own check: read sooner than a member's events would. */
   force?: boolean;
+  /** The User pressed Refresh: read now, even during the pause after failures. */
+  userRequested?: boolean;
 }
 
 /** The live word that a device put its plan usage (to every live device). */
@@ -291,6 +293,7 @@ export interface HubLivePlanUsageRefresh {
   requestId?: string;
   provider: PlanUsageProvider;
   force?: boolean;
+  userRequested?: boolean;
 }
 
 export function hubPhoneInviteSigningText(invite: HubPhoneInvite): string {

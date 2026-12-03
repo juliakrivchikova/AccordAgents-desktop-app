@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { PlanUsageReceipt } from "../../shared/hubProtocol";
-import { isPlanUsageProvider, normalizePlanUsageSnapshot } from "../../shared/planUsage";
-import type { PlanUsageProvider, PlanUsageRefreshRequest, PlanUsageRefreshResult, PlanUsageSnapshot, PlanUsageView } from "../../shared/types";
+import { isPlanUsageProvider, normalizePlanUsageSnapshot, planUsageReadReason } from "../../shared/planUsage";
+import type {
+  PlanUsageProvider, PlanUsageReadReason, PlanUsageRefreshRequest, PlanUsageRefreshResult, PlanUsageSnapshot, PlanUsageView
+} from "../../shared/types";
 import { HubHttpError, type HubClient } from "./hubClient";
 
 /** A burst of changes (a reply's events) goes up once. */
@@ -15,7 +17,7 @@ const REMOTE_READ_TIMEOUT_MS = 3 * 30_000 + 60_000 + 30_000;
 interface PlanUsageRunner {
   planUsage(): PlanUsageSnapshot[];
   onPlanUsageChanged(listener: (snapshots: PlanUsageSnapshot[]) => void): () => void;
-  refreshPlanUsage(provider: PlanUsageProvider, force?: boolean): Promise<PlanUsageSnapshot[]>;
+  refreshPlanUsage(provider: PlanUsageProvider, reason?: PlanUsageReadReason): Promise<PlanUsageSnapshot[]>;
 }
 
 /**
@@ -129,7 +131,7 @@ export class PlanUsageLink {
   async refresh(request: PlanUsageRefreshRequest): Promise<PlanUsageRefreshResult> {
     if (!isPlanUsageProvider(request.provider)) return { view: this.view() };
     if (!request.machineId) {
-      const snapshots = await this.options.runner.refreshPlanUsage(request.provider, request.force === true);
+      const snapshots = await this.options.runner.refreshPlanUsage(request.provider, planUsageReadReason(request));
       const snapshot = snapshots.find((item) => item.provider === request.provider);
       return { view: this.view(), failed: snapshot ? snapshot.failure : "read-failed" };
     }
@@ -152,7 +154,8 @@ export class PlanUsageLink {
         clearTimeout(timer);
         timer = setTimeout(() => finish("timeout"), REMOTE_READ_TIMEOUT_MS);
         timer.unref();
-        void client.requestPlanUsageRefresh({ requestId, machineId, provider: request.provider, ...(request.force === true ? { force: true } : {}) })
+        void client.requestPlanUsageRefresh({ requestId, machineId, provider: request.provider, ...(request.force === true ? { force: true } : {}),
+          ...(request.userRequested === true ? { userRequested: true } : {}) })
           .then((answer) => {
             if (answer?.delivered === false) finish("machine-offline");
             else if (!answer?.receiptsSupported || this.legacyMachines.has(machineId)) finish("unconfirmed");
@@ -185,7 +188,7 @@ export class PlanUsageLink {
       const provider = frame.provider as PlanUsageProvider;
       const requestId = typeof frame.requestId === "string" ? frame.requestId : undefined;
       const generation = this.generation;
-      void this.options.runner.refreshPlanUsage(provider, frame.force === true).then((snapshots) => {
+      void this.options.runner.refreshPlanUsage(provider, planUsageReadReason({ force: frame.force === true, userRequested: frame.userRequested === true })).then((snapshots) => {
         const snapshot = snapshots.find((item) => item.provider === provider);
         if (generation === this.generation) return this.publish(requestId ? { requestId, provider, failed: snapshot ? snapshot.failure : "read-failed" } : undefined);
       }).catch(() => {
