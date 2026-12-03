@@ -26,7 +26,7 @@ import { ApprovalLinkContext } from "../tasks/task-card-links";
 import { useTaskChatFocus } from "../tasks/use-task-chat-opens";
 import { MentionDirectoryContext } from "../content/participant-hover-card";
 import { RunStatusLine } from "../conversation/timeline-primitives";
-import { IconButton } from "../primitives";
+import { IconButton, useSidePanelWidth } from "../primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatMemberWaitLabelsContext } from "./chat-roster-status";
 import { ChatComposer } from "./chat-composer";
@@ -66,7 +66,7 @@ import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-
 import { useStableChatMessageActions } from "./use-stable-chat-message-actions";
 import { useChatPromptSuggestions } from "./use-chat-prompt-suggestions";
 import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
-import { useChatRightPanel, useChatRightPanelWidth } from "./use-chat-right-panel";
+import { useChatRightPanel } from "./use-chat-right-panel";
 import { useSidePanelMotion } from "./use-side-panel-motion";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
 import { chatViewFor } from "../../../shared/mainSession";
@@ -365,7 +365,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     );
   }
 
-  const panelWidth = useChatRightPanelWidth(chatRoot, hasThread);
+  const panelWidth = useSidePanelWidth(chatRoot, hasThread);
 
   useLayoutEffect(() => {
     // Reset before descendant focus effects consume a target for the newly mounted conversation.

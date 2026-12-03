@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MagnifyingGlassIcon, PlusIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { isMacPlatform } from "../../../lib/platform";
 import { TASK_DONE_SHOWN, taskProjectName, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
-import { AppSelect, IconButton } from "../../primitives";
+import { AppSelect, IconButton, SidePanelResizer, useSidePanelWidth } from "../../primitives";
 import { useTaskList } from "../use-tasks";
 import { BoardColumns } from "./board-columns";
 import { BoardDrawer } from "./board-drawer";
@@ -101,6 +101,12 @@ export const TasksBoardApp = (): JSX.Element => {
     setNotice(failed);
     list.reload();
   };
+  // The drawer is the app's right side panel: resized as the chat's, its width
+  // kept while it is closed (the User, 2026-12-03); 420 px at first, as mockup v5.
+  const mainRef = useRef<HTMLDivElement>(null);
+  const mainRoot = useCallback(() => mainRef.current, []);
+  const drawerShown = Boolean(openTaskId && board);
+  const drawerWidth = useSidePanelWidth(mainRoot, drawerShown, 420);
   const projectOptions = useMemo(() => {
     const known = projects.map((entry) => ({ value: entry.project, label: taskProjectName(entry.project) }));
     if (shownProject !== undefined && !known.some((entry) => entry.value === shownProject)) known.unshift({ value: shownProject, label: taskProjectName(shownProject) });
@@ -133,13 +139,15 @@ export const TasksBoardApp = (): JSX.Element => {
       )}
       {/* A failed read shows, also over a board kept from the read before (other chats or words). */}
       {(notice || (list.error && (!board || !list.value))) && <p className="tasks-board-notice" role="alert">{notice ?? list.error}</p>}
-      <div className="tasks-board-main">
+      <div ref={mainRef} className={`tasks-board-main${drawerWidth.isResizing ? " resizing-thread" : ""}`}
+        style={{ "--tasks-board-drawer-width": `${drawerWidth.width}px` } as CSSProperties}>
         {board
           ? <BoardColumns board={shownBoard ?? board} tasks={tasks} doneTotals={listed?.doneTotals ?? {}} live={live} chatTitle={chatTitle}
             openTaskId={openTaskId} onOpenTask={setOpenTaskId} onShowMore={() => setDoneLimit((limit) => limit + DONE_MORE)} />
           : shownProject === undefined && projects.length === 0 && !list.error
             ? <p className="tasks-board-empty">No projects yet. Tasks appear here once a chat gives one.</p>
             : null}
+        {drawerShown && <SidePanelResizer onStartResize={drawerWidth.startResize} />}
         {openTaskId && board && (
           <BoardDrawer key={openTaskId} taskId={openTaskId} board={board} live={live} chatTitle={chatTitle}
             memberLive={(task, participantId) => boardLive(task.members?.find((member) => member.participantId === participantId)?.live,
