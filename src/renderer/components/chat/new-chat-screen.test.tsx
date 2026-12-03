@@ -422,7 +422,7 @@ test("the chip's picker chooses this chat's provider, model and effort, with acc
   await click(control(renderer.root, "effort"));
   await click(rowsOf(renderer.root, "chat-effort-option").find((row) => textOf(row) === "Low")!);
   await click(control(renderer.root, "mode"));
-  assert.deepEqual(rowsOf(renderer.root, "chat-access-option").map(rowLabel), ["Manual", "Accept edits", "Plan", "Auto"], "Claude Code's own permission modes");
+  assert.deepEqual(rowsOf(renderer.root, "chat-access-option").map(rowLabel), ["Manual", "Accept edits", "Plan", "Auto", "Bypass permissions"], "Claude Code's own permission modes");
   await click(rowsOf(renderer.root, "chat-access-option").find((row) => rowLabel(row) === "Accept edits")!);
   await settle();
   const main = seen.overrides["__new-chat-main-session__"] as ChatParticipantRuntimeOverride;

@@ -32,8 +32,10 @@ test("who an Accord can include, and what its button does", () => {
       { kind: "add-agent" }],
     ["classic chat with two members: can start", [member("a", "codex-cli"), member("b", "claude-code")], { main: false }, [], [], { kind: "ready" }],
     ["classic chat with one member: today's reason", [member("a", "codex-cli")], { main: false }, ["codex-cli"], [], { kind: "disabled", reason: ACCORD_NEEDS_MEMBERS_REASON }],
-    ["main session alone in the classic view, which has no Agents list: today's reason", [main()], { view: "classic" }, [], [],
-      { kind: "disabled", reason: ACCORD_NEEDS_MEMBERS_REASON }],
+    // One view per chat (2026-11-29): a chat with a main session is always in
+    // the sessions view, and a classic view saved by the old switch is not read.
+    ["main session alone with a classic view saved by the old switch: the sessions view's Agents list", [main()], { view: "classic" }, [], [],
+      { kind: "add-agent" }],
     ["a CLI that has a member is that member, not a second one", [main(), member("codex-id", "codex-cli")], {}, ["codex-cli"], [], { kind: "ready" }],
     ["the main session's own CLI is another agent", [main()], {}, ["claude-code"], ["claude-code"], { kind: "ready" }],
     ["Antigravity is not offered to a Cloud run main session", [main({ cloudRun: {} })], {}, ["gemini-cli"], [], { kind: "add-agent" }],
