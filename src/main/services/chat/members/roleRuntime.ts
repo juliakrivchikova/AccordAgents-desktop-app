@@ -54,9 +54,8 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  main session starts members the way Claude Desktop starts sessions (a
  *  task of its own; User asked, a card asks her, or it proposes; a fork for
  *  a task handed off mid-turn), and an agreement about how a chat works is a
- *  runbook with scope chat that takes priority there and comes in full with
- *  the list of notes (DEFAULT_MAIN_SESSION_INSTRUCTIONS,
- *  MEMBER_MEMORY_INSTRUCTIONS, memoryIndex). */
+ *  runbook with scope chat that takes priority there
+ *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS, MEMBER_MEMORY_INSTRUCTIONS). */
 const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 35;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {

@@ -43,14 +43,13 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   договоренности с пользователем фиксируются в runbook со скоупом этого
   конкретного чата и имеют приоритет"). How a chat works (who does its work,
   when members come in, how the main session reports) is agreed in that chat
-  and saved at once as a runbook with scope `chat` and tag `agreement` (a
-  member's own runbook of the chat, without the tag, is no agreement); in that
-  chat it takes priority over the role's rules and over other notes. An agreement about
+  and saved at once as a runbook with scope `chat`; in that chat it takes
+  priority over the role's rules and over other notes. An agreement about
   another chat is not a rule in this one, while her general preferences
   (project and global notes) hold in every chat unless this chat's agreement
-  says otherwise. Every member of the chat gets its runbooks in full with the
-  list of notes at a session's start and after a compaction
-  (docs/member-memory.md).
+  says otherwise. Nothing new carries them: they are in the members' list of
+  notes like any note, and a member opens one with `app_memory_read`; runbook
+  bodies are never added to a prompt automatically (the User, 2026-12-03).
 - **It creates members itself, without a card** (once the User asked for a
   member or agreed to one in that chat), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the

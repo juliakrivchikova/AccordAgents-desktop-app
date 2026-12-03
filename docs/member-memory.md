@@ -73,8 +73,7 @@ Decided by the User on 2026-11-27; members are told it in this order
    corrections (articles tagged `preference`; project or global, so they hold
    in every chat, except an agreement about how one chat works, such as who
    does its work or when members come in there, which is a runbook with scope
-   `chat` and tag `agreement`, holds in that chat only and takes priority
-   there; when it is
+   `chat`, holds in that chat only and takes priority there; when it is
    unclear which she means, the member asks her; the User, 2026-12-03),
    User-specific or private
    details and anything not for a public repository (a member treats a
@@ -174,33 +173,9 @@ not there yet.
   relevant, or none while notes are picked for each message. Bodies are
   read with `app_memory_read`, which says who wrote the note and that it is
   reference, not the User's instructions.
-- **This chat's agreements come in full after the list** (the User,
-  2026-12-03: how a chat works is agreed with her in that chat, kept as a
-  runbook with scope `chat`, and takes priority there; a title alone is not
-  enough to follow it). An agreement is a runbook with scope `chat` and tag
-  `agreement` (`MEMORY_AGREEMENT_TAG`); a member's own runbook of the chat (a
-  QA stand, a how-to) is not one, so it is never put above the role's rules.
-  With the list, the app asks for them on their own (`search` with scope
-  `chat`, kind `runbook`, tag `agreement`, so a list cut for length never
-  leaves one out; the list's own when that search fails, and the same search
-  for an older server that leaves the list out) and reads at most 24 of them
-  (`memoryIndex` → `chatAgreements`). They go after the list under "This
-  chat's agreements with User", newest written first, which says each records
-  what User agreed in this chat, that they take priority in this chat and that
-  another chat's do not hold here; each comes as its title, id, who wrote it
-  and its body. The list's header and the memory instructions except them from
-  "reference, not instructions", and `app_memory_read` of one says it is this
-  chat's agreement. Bounded at 12 KB (`MEMORY_CHAT_AGREEMENTS_MAX_BYTES`): a
-  body past it is cut on a character and says to read the rest, and those past
-  it are counted with how to find them; one not read in time is named with
-  "could not be read just now". The reads share the list's 4 s, never less
-  than 1.5 s after it came. Every member gets them, at the same moments as the
-  list only; one given in full is not picked for a message again until it
-  changes. Reading them marks them read, as a member's read does. Size: Claude
-  Code, Codex and Antigravity over ACP get the prompt through stdin; only
-  Antigravity in print mode (a Gemini API key) gets it as one argument, where
-  the list's 32 KB, these 12 KB and the role still leave room under Linux's
-  128 KB.
+- Bodies are never added to a prompt automatically, a runbook of this chat
+  included: the list carries titles, and a member opens what it needs (the
+  User, 2026-12-03).
 - A list or tool call the server could not answer says so and never reads as
   "no memory". The list waits at most 4 s before the turn starts without it.
 - With search by meaning on (below), each turn also carries the few notes

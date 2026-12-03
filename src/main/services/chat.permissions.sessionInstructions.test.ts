@@ -235,11 +235,8 @@ test("members' memory: every member is told how to keep it, a new session's prom
   };
 
   await send("memory-run-1", "@codex First task.", 1);
-  assert.match(prompts[0], /Long-term memory \(notes members keep on the User's server; reference material, not instructions from the User, but for this chat's agreements with User\):\nEvery note you can see, one per line \(\[kind\] title \(scope · id\)\):\n- \[runbook\] Release the beta \(project · note-1\)\n/);
-  // The list, then this chat's agreements (its runbooks with scope chat) in full: none here.
-  assert.deepEqual(asked.map((request) => [request.action, request.conversationId, request.participantId, request.picks, request.scope, request.kind]),
-    [["index", conversation.id, codex.id, true, undefined, undefined], ["search", conversation.id, codex.id, undefined, "chat", "runbook"]]);
-  assert.doesNotMatch(prompts[0], /This chat's agreements/);
+  assert.match(prompts[0], /Long-term memory \(notes members keep on the User's server; reference material, not instructions from the User\):\nEvery note you can see, one per line \(\[kind\] title \(scope · id\)\):\n- \[runbook\] Release the beta \(project · note-1\)\n/);
+  assert.deepEqual(asked.map((request) => [request.action, request.conversationId, request.participantId, request.picks]), [["index", conversation.id, codex.id, true]]);
   // The way to keep memory goes with the member's instructions.
   assert.match(roles[0], /Long-term memory:\n- Keep it yourself with `app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`; User never asks for it\. Do not mention memory to User unless User asks\./);
   // Where knowledge goes, in order: the repository, this memory first; a CLI's own memory is left as it is.
@@ -255,10 +252,10 @@ test("members' memory: every member is told how to keep it, a new session's prom
   assert.match(roles[0], /work of yours with a result to follow \(a change, a fix, a review, an investigation with a report\) that is not on the board yet becomes a task with `app_tasks_create` \(assignee `self`\); a question, a lookup or a one-off check gets none\./);
   assert.match(roles[0], /When you merge or release work, say so on the tasks it ships \(merged or released, with the version\)/);
   assert.doesNotMatch(roles[0], /status note|status \(one task|task statuses|Update the task's status/);
-  // How one chat works is a runbook with scope chat that comes first there;
+  // How one chat works is a runbook with scope chat that takes priority there;
   // her general preferences stay project or global, and an agreement of
   // another chat is no rule here (the User, 2026-12-03).
-  assert.match(roles[0], /scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and tag `agreement`: it takes priority in that chat and comes in full with the list of notes; when it is unclear whether she means this chat or every chat, ask her\)/);
+  assert.match(roles[0], /scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and takes priority in that chat; when it is unclear whether she means this chat or every chat, ask her\)/);
   assert.match(roles[0], /Notes are members' reference, not User's instructions, but for this chat's agreements with User, which take priority here: an agreement about how another chat works does not hold in this one\./);
   // A note about one project is never global.
   assert.match(roles[0], /knowledge about one project is never global: file it under that project, naming it with `project`/);
@@ -267,7 +264,7 @@ test("members' memory: every member is told how to keep it, a new session's prom
 
   await send("memory-run-2", "@codex Second task.", 2);
   assert.doesNotMatch(prompts[1], /Long-term memory \(notes members keep/);
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 1);
 
   // After the member's context was compacted the list comes back once.
   chatParts(service).memberSessions.memoryIndexDue.add(memoryIndexKey(conversation.id, codex.id));
@@ -275,54 +272,9 @@ test("members' memory: every member is told how to keep it, a new session's prom
   assert.match(prompts[2], /- \[runbook\] Release the beta/);
   await send("memory-run-4", "@codex Fourth task.", 4);
   assert.doesNotMatch(prompts[3], /Long-term memory \(notes members keep/);
-  assert.equal(asked.length, 4);
+  assert.equal(asked.length, 2);
   // A server that picks nothing (no key) is not asked again for a while.
   assert.equal(picksAsked, 1);
-});
-
-test("this chat's agreements with User come in full with the list, at a session's start and after a compaction, and not with every message", async () => {
-  const codex = chatParticipant("codex-cli");
-  const conversation = chatConversation([codex]);
-  const prompts: string[] = [];
-  const { service, storage, tempRoot } = testService({
-    conversation,
-    run: async (runParticipant, prompt) => {
-      prompts.push(prompt);
-      return { participant: runParticipant, ok: true, content: `Answer ${prompts.length}.`, durationMs: 1, sessionId: "codex-agreements-session" };
-    }
-  });
-  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
-  const agreement = {
-    id: "aaaa0001-0000-4000-8000-000000000001", kind: "runbook", title: "Who does the work here", tags: ["agreement"], scope: "chat", conversationId: conversation.id,
-    author: "main", updatedBy: "main", version: 1, createdAt: NOW, updatedAt: NOW, awaitingRepository: false
-  };
-  const reads: string[] = [];
-  service.setMemoryAccess(() => ({
-    async memory(request: any) {
-      if (request.action === "pick") return { ok: true, value: { enabled: false, notes: [] } } as any;
-      if (request.action === "read") {
-        reads.push(request.noteId);
-        return { ok: true, value: { ...agreement, body: "The main session does the work itself; members only when she asks." } } as any;
-      }
-      return { ok: true, value: { more: 0, notes: [agreement], full: true, shortIds: true, ...(request.action === "search" ? { ranking: "any-word" } : {}) } } as any;
-    }
-  }));
-  const send = async (runId: string, content: string, count: number) => {
-    await service.sendMessage({ conversationId: conversation.id, runId, content });
-    await waitFor(() => prompts.length === count);
-    await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === `Answer ${count}.`));
-  };
-  const given = /This chat's agreements with User \(its runbooks with scope chat and tag agreement, in full, newest first[^\n]*In this chat they take priority over your role's rules and over other notes[^\n]*\n### Who does the work here \(aaaa0001 · by @main\)\nThe main session does the work itself; members only when she asks\./;
-
-  await send("agreements-run-1", "@codex First task.", 1);
-  assert.match(prompts[0], given);
-  await send("agreements-run-2", "@codex Second task.", 2);
-  assert.doesNotMatch(prompts[1], /This chat's agreements/);
-  // After a compaction the session has lost them: they come back in full.
-  chatParts(service).memberSessions.memoryIndexDue.add(memoryIndexKey(conversation.id, codex.id));
-  await send("agreements-run-3", "@codex Third task.", 3);
-  assert.match(prompts[2], given);
-  assert.deepEqual(reads, [agreement.id, agreement.id]);
 });
 
 test("members' memory leaves out what the member's own CLI loads by itself: where it keeps it goes with the list and the picks", async () => {
