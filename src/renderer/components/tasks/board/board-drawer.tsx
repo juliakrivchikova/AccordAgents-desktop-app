@@ -40,8 +40,8 @@ function useTaskChat(conversationId: string | undefined): { conversation?: Conve
   return { ...(conversation && conversation.id === conversationId ? { conversation } : {}), reload };
 }
 
-/** The providers of a chat's members, read once (a split task's member rows
- *  show each one's mark). */
+/** The providers of a chat's members, read once (the assignee and a split
+ *  task's member rows show each one's mark, as in the chat's side panel). */
 function useChatKinds(conversationId: string | undefined): ReadonlyMap<string, ChatProviderKind> {
   const [kinds, setKinds] = useState<{ id: string; kinds: ReadonlyMap<string, ChatProviderKind> }>();
   useEffect(() => {
@@ -83,7 +83,7 @@ export const BoardDrawer = (props: {
   const chat = useTaskChat(assigneeId && live?.state === "waiting" ? conversationId : undefined);
   // A split task waits on its members' cards.
   const members = task?.members;
-  const kinds = useChatKinds(members?.length ? conversationId : undefined);
+  const kinds = useChatKinds(conversationId);
   const cards = useMemo(() => {
     const conversation = chat.conversation;
     if (!conversation || !assigneeId) return [];

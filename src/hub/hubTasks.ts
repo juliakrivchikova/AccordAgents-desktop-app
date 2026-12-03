@@ -718,6 +718,8 @@ export class HubTasks {
         row.assigneeHandle = normalizeHandle(member.handle);
       }
     }
+    // A split task is led by its chat's main session, given to nobody else nor left unassigned (the User, 2026-12-03).
+    if (members.length && row.assigneeId !== current.assigneeId && (!row.conversationId || row.assigneeId !== (await this.storage.conversationAccess(row.conversationId))?.mainSessionParticipantId)) return bad("A task split among members is led by its chat's main session: it is given to nobody else nor left unassigned.");
     const offWait = reassignedOffWait(current, row, board);
     if (offWait) note(offWait);
     if (change.addMember !== undefined) {

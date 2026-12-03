@@ -85,6 +85,8 @@ test("the task's Members block: a row each with its status and plan count, the r
   assert.equal(second!.querySelector("[data-testid=task-member-open]")?.getAttribute("aria-label"), "Open @drew's session");
   // The task's own plan is its members': no Plan section of the assignee's, no word after the assignee.
   assert.equal(view.host.querySelector("[data-testid=task-assignee] .task-assignee-state"), null);
+  // Its assignee with its provider's mark, as its members (mockup v7, 13).
+  assert.ok(view.host.querySelector("[data-testid=task-assignee] .chat-provider-icon"), "the assignee's mark");
   assert.ok(![...view.host.querySelectorAll(".task-section-title, h3")].some((node) => node.textContent === "Plan"));
   assert.ok([...view.host.querySelectorAll("*")].some((node) => node.childElementCount === 0 && node.textContent === "Description"));
   view.done();
@@ -94,7 +96,20 @@ test("the task's Members block: a row each with its status and plan count, the r
     members={{ liveOf: () => undefined, kindOf: () => undefined }} />);
   assert.equal(elsewhere.host.querySelector("[data-testid=task-member-open]"), null);
   assert.equal(elsewhere.host.querySelector("[data-testid=task-member-handle]"), null);
+  assert.equal(elsewhere.host.querySelector("[data-testid=task-assignee] .chat-provider-icon"), null, "no mark for a provider not known here");
   elsewhere.done();
+
+  // Its main session leads it: no assignee picker, even where the chat's members could be picked (the User, 2026-12-03).
+  const picked = mount(<TaskView task={record} board={board} update={async () => undefined} reload={() => undefined}
+    assignees={[{ id: "p-main", handle: "main" }, { id: "p-taylor", handle: "taylor" }]}
+    members={{ liveOf: () => undefined, kindOf: () => "claude-code" }} />);
+  assert.equal(picked.host.querySelector("[data-testid=task-assignee] [role=combobox]"), null);
+  assert.equal(picked.host.querySelector("[data-testid=task-assignee]")?.textContent, "Assigneemain");
+  picked.done();
+  const plain = mount(<TaskView task={{ ...record, members: undefined }} board={board} update={async () => undefined} reload={() => undefined}
+    assignees={[{ id: "p-main", handle: "main" }, { id: "p-taylor", handle: "taylor" }]} />);
+  assert.ok(plain.host.querySelector("[data-testid=task-assignee] [role=combobox]"), "a task of one keeps its picker");
+  plain.done();
 });
 
 test("the board card of a split task says how many members and not a plan count; a task of one keeps its count", () => {

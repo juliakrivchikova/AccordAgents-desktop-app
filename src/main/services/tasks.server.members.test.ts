@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import type { TaskListValue, TaskPlanStep, TaskRecord } from "../../shared/tasks";
 import type { ChatMessage, ChatParticipant } from "../../shared/types";
@@ -79,10 +80,21 @@ test("a task given to a second member splits: the main session leads it, each me
   const told = ok<{ deliveries: Array<{ handle: string; outcome: string }> }>(await desktopLink.tasks({ action: "comment", taskId: made.id, body: "How is it going?", requestId: "c-1" }));
   assert.deepEqual(told.deliveries.map((item) => item.handle).sort(), ["drew", "main", "taylor"]);
 
-  // The User gives it to one of its members: that member leads it, no longer one of its members.
-  ok(await desktopLink.tasks({ action: "update", requestId: "u-1", taskId: made.id, assignee: drew.id }));
+  // Its main session leads it (the User, 2026-12-03): nobody gives it to another or leaves it unassigned; naming its lead again changes nothing.
+  refused(await desktopLink.tasks({ action: "update", requestId: "u-1", taskId: made.id, assignee: drew.id }), "invalid_request");
+  refused(await desktopLink.tasks({ action: "update", requestId: "u-2", taskId: made.id, assignee: null }), "invalid_request");
+  refused(await desktopLink.tasks({ action: "update", ...asMain, requestId: "d-5", taskId: made.id, assignee: taylor.handle }), "invalid_request");
+  const before = await read(made.id);
+  ok(await desktopLink.tasks({ action: "update", requestId: "u-3", taskId: made.id, assignee: main.id, baseVersion: before.version, title: "Tasks with members, led" }));
   task = await read(made.id);
-  assert.deepEqual([task.assignee?.handle, task.members?.map((member) => member.handle)], ["drew", ["taylor"]]);
+  assert.deepEqual([task.assignee?.handle, task.members?.map((member) => member.handle), task.title], ["main", ["taylor", "drew"], "Tasks with members, led"]);
+  assert.equal(task.history.length, before.history.length + 1);
+  // One left unassigned by an earlier version goes back to its main session, and to nobody else.
+  execFileSync("sqlite3", [context.hubDb, `update hub_tasks set assignee_id = null, assignee_handle = null where id = '${made.id}';`]);
+  refused(await desktopLink.tasks({ action: "update", requestId: "u-4", taskId: made.id, assignee: drew.id }), "invalid_request");
+  ok(await desktopLink.tasks({ action: "update", requestId: "u-5", taskId: made.id, assignee: main.id }));
+  task = await read(made.id);
+  assert.deepEqual([task.assignee?.handle, task.members?.map((member) => member.handle)], ["main", ["taylor", "drew"]]);
 });
 
 test("a member's turn on its part, stopped, moves its part; the main session's own turn ending leaves a task its members work on", async (t) => {

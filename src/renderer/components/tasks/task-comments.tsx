@@ -35,7 +35,7 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
   return (
     <div className="task-subscribers" data-testid="task-subscribers">
       <span className="task-label">Subscribed</span>
-      <div className="task-subscriber-list">
+      <div className={subscribers.length === 0 ? "task-subscriber-list is-empty" : "task-subscriber-list"}>
         {subscribers.length === 0 && <span className="task-muted">nobody</span>}
         {subscribers.map((subscriber) => (
           // Who and its chat, under them what wakes it (the User, 2026-12-03).
