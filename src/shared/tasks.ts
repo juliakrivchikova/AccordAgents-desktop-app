@@ -274,6 +274,8 @@ export interface TaskMember extends TaskAssignee {
   plan?: TaskPlanStep[];
   /** Who keeps that plan (TaskPlanBy). */
   planBy?: TaskPlanBy;
+  /** When its member last wrote its own plan (TaskSummary planAt). */
+  planAt?: string;
   progress?: TaskSummary["progress"];
   live?: TaskLive;
   /** Why its part is blocked, as its member said moving it there. */
@@ -315,6 +317,10 @@ export interface TaskSummary {
   /** Who keeps that plan (TaskPlanBy): the computer's sync sends its CLI's
    *  next list over a member's own one. */
   planBy?: TaskPlanBy;
+  /** When its assignee last wrote its own plan (app_tasks_plan, [] too), by
+   *  the clock of the device it runs on: a list its CLI made before then
+   *  never takes that plan's place (TaskSyncEntry planAt). */
+  planAt?: string;
   live?: TaskLive;
   version: number;
   createdAt: string;
@@ -594,9 +600,12 @@ export interface TaskBoardChange {
 export interface TaskSyncEntry {
   taskId: string;
   plan?: TaskPlanStep[] | null;
+  /** When its CLI made that list, by the clock of the device its member runs
+   *  on (its progress's createdAt): a member's own plan written later stays. */
+  planAt?: string;
   live?: TaskLive | null;
   /** Its members' plan and live state, each by id (members it has only). */
-  members?: Array<{ participantId: string; plan?: TaskPlanStep[] | null; live?: TaskLive | null }>;
+  members?: Array<{ participantId: string; plan?: TaskPlanStep[] | null; planAt?: string; live?: TaskLive | null }>;
 }
 
 export interface TaskHeadValue {
@@ -694,9 +703,10 @@ export type HubTasksRequest =
   /** A task's comments before `before` (its seq), newest last. */
   | ({ action: "comments"; taskId: string; before?: number; limit?: number } & TaskMemberRef)
   /** A member writes its plan of steps (app_tasks_plan): its task's as its
-   *  assignee, its own part's on a split one; [] clears it. Never a new
-   *  version, as a sync's plan is not. */
-  | ({ action: "plan"; taskId: string; steps: TaskPlanStep[] } & TaskMemberRef)
+   *  assignee, its own part's on a split one; [] clears it. `at`: when, by
+   *  the clock of the device the member runs on (TaskSummary planAt). Never
+   *  a new version, as a sync's plan is not. */
+  | ({ action: "plan"; taskId: string; steps: TaskPlanStep[]; at?: string } & TaskMemberRef)
   /** Follow a task or stop. A member does it for itself; the owner names
    *  the member (`member`), any member of a chat of the task's project.
    *  `columns` (names or ids) and `comments` say what wakes it; sent again,

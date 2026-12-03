@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import type { TaskChangesValue, TaskHeadValue, TaskListValue, TaskRecord } from "../../shared/tasks";
 import { APP_TASKS_PLAN_TOOL, APP_TASKS_READ_TOOL } from "./appMcp";
-import { CHAT_A, PROJECT, chat, drew, main, ok, refused, save, setup, taylor, until } from "./test/tasksServer";
+import { CHAT_A, CHAT_B, PROJECT, chat, drew, main, ok, refused, save, setup, taylor, until } from "./test/tasksServer";
 
 /**
  * A member's own plan of steps (the User, 2026-12-03): app_tasks_plan writes
@@ -12,6 +13,23 @@ import { CHAT_A, PROJECT, chat, drew, main, ok, refused, save, setup, taylor, un
  */
 
 const CHAT_E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+/** A CLI's list made long before or long after a member's write (TaskSyncEntry planAt). */
+const BEFORE = "2000-01-01T00:00:00.000Z";
+const AFTER = "2100-01-01T00:00:00.000Z";
+
+/** A chat led by its main session (tasks split among its members), and a split task in it: Taylor's part, Drew's. */
+async function ledSplit(context: Awaited<ReturnType<typeof setup>>, title: string) {
+  const { desktopChat, desktopLink, page } = context;
+  const led = chat(CHAT_E, PROJECT, [{ ...main, roleConfigId: "main-session" }, taylor, drew], "Led chat");
+  led.metadata.mainSessionParticipantId = main.id;
+  await save(desktopChat, led);
+  await until(async () => (await page(CHAT_E)).conversation?.metadata?.mainSessionParticipantId, (id) => id === main.id);
+  const asMain = { conversationId: CHAT_E, participantId: main.id };
+  const made = ok<TaskRecord>(await desktopLink.tasks({ action: "create", ...asMain, requestId: `split-${title.replace(/\s/g, "-")}`, title, type: "Feature",
+    column: "In progress", assignee: { participantId: taylor.id, handle: taylor.handle } }));
+  ok(await desktopLink.tasks({ action: "update", ...asMain, requestId: `split-${made.id}`, taskId: made.id, addMember: { participantId: drew.id, handle: drew.handle } }));
+  return { asMain, made };
+}
 const steps = [
   { text: "Read the code", status: "completed" },
   { text: "Write the tool", status: "in_progress" },
@@ -177,4 +195,87 @@ test("a split task: each member writes its own part's plan, the lead has none of
   ok(await desktopLink.tasks({ action: "update", ...asMain, requestId: "d-4", taskId: own.id, addMember: { participantId: taylor.id, handle: taylor.handle } }));
   const ownSplit = await read(own.id);
   assert.deepEqual([ownSplit.assignee?.handle, ownSplit.members?.map((member) => member.handle), ownSplit.plan, ownSplit.progress], ["main", ["taylor"], undefined, undefined]);
+});
+
+const cli = [{ text: "CLI step", status: "in_progress" as const }];
+
+/** A task of Taylor's in progress in CHAT_A, and how to read it. */
+async function taylorsTask(context: Awaited<ReturnType<typeof setup>>, title: string) {
+  const { desktopLink } = context;
+  const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
+  const made = ok<TaskRecord>(await desktopLink.tasks({ action: "create", requestId: `make-${title.replace(/\s/g, "-")}`, project: PROJECT, chat: CHAT_A, title,
+    type: "Feature", column: "In progress", assignee: taylor.id }));
+  return { made, read };
+}
+
+test("a task the User moves to another chat with no new assignee keeps none of its plan (review 2026-12-03)", async (t) => {
+  const context = await setup(t);
+  const { made, read } = await taylorsTask(context, "Moved on");
+  ok(await context.desktopLink.tasks({ action: "sync", entries: [{ taskId: made.id, plan: cli }] }));
+  ok(await context.desktopLink.tasks({ action: "update", requestId: "move-1", taskId: made.id, chat: CHAT_B }));
+  const now = await read(made.id);
+  assert.deepEqual([now.conversationId, now.assignee, now.plan, now.progress], [CHAT_B, undefined, undefined, undefined]);
+});
+
+test("a sync's clearing takes a plan an earlier assignee wrote, left by an earlier version: only the assignee's own stays (review 2026-12-03)", async (t) => {
+  const context = await setup(t);
+  const { made } = await taylorsTask(context, "Left behind");
+  const stored = () => execFileSync("sqlite3", [context.hubDb, `select coalesce(plan_json, 'null') from hub_tasks where id = '${made.id}';`]).toString().trim();
+  execFileSync("sqlite3", [context.hubDb, `update hub_tasks set plan_json = '${JSON.stringify({ by: "agent", participantId: drew.id, steps })}' where id = '${made.id}';`]);
+  ok(await context.desktopLink.tasks({ action: "sync", entries: [{ taskId: made.id, plan: null }] }));
+  assert.equal(stored(), "null");
+});
+
+test("on the server, a CLI's list made before its member's own plan never covers it, nor a plan it cleared; one made after does: a task's and a part's (review 2026-12-03)", async (t) => {
+  const context = await setup(t);
+  const { tool, desktopLink } = context;
+  const { made: task, read } = await taylorsTask(context, "Timed plans");
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_PLAN_TOOL, { taskId: task.id, steps }));
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, plan: cli, planAt: BEFORE }] }));
+  let now = await read(task.id);
+  assert.deepEqual([now.plan, now.planBy, typeof now.planAt], [steps, "agent", "string"], "a list made before the write, synced late, leaves it");
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_PLAN_TOOL, { taskId: task.id, steps: [] }));
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, plan: cli, planAt: BEFORE }] }));
+  now = await read(task.id);
+  assert.deepEqual([now.plan, now.progress, now.planBy, typeof now.planAt], [undefined, undefined, undefined, "string"], "a cleared plan keeps an older list out");
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, plan: cli, planAt: AFTER }] }));
+  now = await read(task.id);
+  assert.deepEqual([now.plan, now.planBy, now.planAt], [cli, undefined, undefined], "a list made after it takes its place");
+
+  // A part of a split task, the same.
+  const { made } = await ledSplit(context, "Timed parts");
+  const part = async (handle: string) => (await read(made.id)).members?.find((member) => member.handle === handle);
+  ok(await tool("desktop", CHAT_E, taylor, APP_TASKS_PLAN_TOOL, { taskId: made.id, steps }));
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: made.id, members: [{ participantId: taylor.id, plan: cli, planAt: BEFORE }] }] }));
+  assert.deepEqual((await part("taylor"))?.plan, steps);
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: made.id, members: [{ participantId: taylor.id, plan: cli, planAt: AFTER }] }] }));
+  assert.deepEqual([(await part("taylor"))?.plan, (await part("taylor"))?.planBy], [cli, undefined]);
+  ok(await tool("machine", CHAT_E, drew, APP_TASKS_PLAN_TOOL, { taskId: made.id, steps: [] }));
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: made.id, members: [{ participantId: drew.id, plan: cli, planAt: BEFORE }] }] }));
+  assert.equal((await part("drew"))?.plan, undefined);
+});
+
+test("a task or a part in a done column takes no plan; its card's progress stays as it was (review 2026-12-03)", async (t) => {
+  const context = await setup(t);
+  const { tool, desktopLink } = context;
+  const { made: task, read } = await taylorsTask(context, "Done work");
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, plan: cli }] }));
+  ok(await desktopLink.tasks({ action: "update", requestId: "done-1", taskId: task.id, column: "Done" }));
+  assert.match(refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_PLAN_TOOL, { taskId: task.id, steps }), "invalid_request").message, /done column/);
+  assert.deepEqual((await read(task.id)).plan, cli);
+  const { made } = await ledSplit(context, "Done part");
+  ok(await tool("desktop", CHAT_E, taylor, "app_tasks_update", { taskId: made.id, column: "Done" }));
+  assert.match(refused(await tool("desktop", CHAT_E, taylor, APP_TASKS_PLAN_TOOL, { taskId: made.id, steps }), "invalid_request").message, /done column/);
+  ok(await tool("machine", CHAT_E, drew, APP_TASKS_PLAN_TOOL, { taskId: made.id, steps })); // a part still open takes one
+});
+
+test("a split task left unassigned by an earlier version, given to one of its members: its part's plan comes along (review 2026-12-03)", async (t) => {
+  const context = await setup(t);
+  const { tool, desktopLink } = context;
+  const { asMain, made } = await ledSplit(context, "Given to a part");
+  ok(await tool("machine", CHAT_E, drew, APP_TASKS_PLAN_TOOL, { taskId: made.id, steps: steps.slice(0, 2) }));
+  execFileSync("sqlite3", [context.hubDb, `update hub_tasks set assignee_id = null, assignee_handle = null where id = '${made.id}';`]);
+  ok(await desktopLink.tasks({ action: "update", ...asMain, requestId: "d-5", taskId: made.id, addMember: { participantId: drew.id, handle: drew.handle } }));
+  const task = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: made.id }));
+  assert.deepEqual([task.assignee?.handle, task.members?.map((member) => member.handle), task.plan, task.planBy], ["drew", ["taylor"], steps.slice(0, 2), "agent"]);
 });

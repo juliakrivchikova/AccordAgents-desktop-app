@@ -18,10 +18,8 @@ interface MemberSlot {
   live?: TaskLive;
   /** Its plan as last sent. */
   plan?: string;
-  /** The server shows the plan its member wrote itself (OpenTask ownPlan,
-   *  ownSince). */
-  ownPlan: boolean;
-  ownSince?: number;
+  /** When its member last wrote its own plan, as the server says (OpenTask ownAt). */
+  ownAt?: number;
   /** Its plans count from this one on (OpenTask planFrom). */
   planFrom: number;
   /** Its part is in the board's working column (OpenTask atWork). */
@@ -43,14 +41,12 @@ interface OpenTask {
   atWork: boolean;
   live?: TaskLive;
   plan?: string;
-  /** The server shows the plan its assignee wrote itself (app_tasks_plan)
-   *  over its CLI's list: the CLI's next list goes, even with the steps
-   *  last sent (the one written last shows, hub/taskPlans.ts). */
-  ownPlan: boolean;
-  /** The number (planSeq) of the last list noted when the server was first
-   *  seen showing that plan: a list made before it (one waiting out the
-   *  debounce, or the same steps stated again) never goes over it. */
-  ownSince?: number;
+  /** When its assignee last wrote its own plan (app_tasks_plan, [] too), as
+   *  the server says (planAt, by the clock of the device it runs on): a list
+   *  its CLI made after that goes, even with the steps last sent; one made
+   *  before (waiting out the debounce, or the same steps stated again) never
+   *  does (the one made last shows, hub/taskPlans.ts). */
+  ownAt?: number;
   /** Its assignee's plans count from this one on: a plan it made before
    *  the task was given to it belongs to its earlier work. */
   planFrom: number;
@@ -69,6 +65,19 @@ function hadBackground(live: TaskLive | undefined): live is TaskLive {
   return live?.state === "background" || (live?.state === "running" && Boolean(live.backgroundTasks));
 }
 
+interface NotedPlan {
+  steps: TaskPlanStep[];
+  seq: number;
+  at: number;
+  taskIds?: readonly string[];
+}
+
+/** A time the server gave, as a number; none when it gave none. */
+function timeOf(at: string | undefined): { ownAt?: number } {
+  const value = at ? Date.parse(at) : NaN;
+  return Number.isFinite(value) ? { ownAt: value } : {};
+}
+
 function memberKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
 }
@@ -81,9 +90,10 @@ function memberKey(conversationId: string, participantId: string): string {
  */
 export class TaskSync {
   private readonly open = new Map<string, OpenTask>();
-  /** Each member's latest plan, numbered in the order they came, with the
-   *  task it worked on when it made it, when the chat named one. */
-  private readonly plans = new Map<string, { steps: TaskPlanStep[]; seq: number; taskIds?: readonly string[] }>();
+  /** Each member's latest plan, numbered in the order they came, when it was
+   *  made (its progress's time, by the clock of the device the member runs
+   *  on), with the task it worked on when it made it, when the chat named one. */
+  private readonly plans = new Map<string, NotedPlan>();
   private planSeq = 0;
   /** The open tasks were read once: a task seen later is a new one. */
   private loaded = false;
@@ -171,7 +181,7 @@ export class TaskSync {
         members.set(member.participantId, {
           ...(member.live ?? slot?.live ? { live: member.live ?? slot?.live } : {}),
           ...(slot?.plan ? { plan: slot.plan } : {}),
-          ...TaskSync.own(member.planBy === "agent", slot, this.planSeq),
+          ...timeOf(member.planAt),
           planFrom: slot ? slot.planFrom : this.loaded ? this.planSeq : 0,
           atWork: partAtWork(member)
         });
@@ -188,7 +198,7 @@ export class TaskSync {
         // goes with the next send), unless it was the last assignee's.
         live: (known && !same) || this.cleared.has(task.id) ? undefined : moved ? task.live : task.live ?? same?.live,
         plan: same?.plan,
-        ...TaskSync.own(task.planBy === "agent", same, this.planSeq),
+        ...timeOf(task.planAt),
         planFrom: same ? same.planFrom : this.loaded ? this.planSeq : 0
       });
     }
@@ -229,7 +239,9 @@ export class TaskSync {
     if (agent.plan) {
       this.planSeq += 1;
       const working = this.workingOf(agent.participantId);
-      this.plans.set(agent.participantId, { steps: agent.plan, seq: this.planSeq, ...(working ? { taskIds: working } : {}) });
+      const made = Date.parse(progress.createdAt);
+      const at = Number.isFinite(made) ? made : (this.options.now?.() ?? new Date()).getTime();
+      this.plans.set(agent.participantId, { steps: agent.plan, seq: this.planSeq, at, ...(working ? { taskIds: working } : {}) });
       changed = true;
     }
     const step = agent.state === "running" ? agent.activity?.trim() : undefined;
@@ -399,7 +411,7 @@ export class TaskSync {
   /** A member's (or the assignee's) plan that belongs to a task: one made at
    *  work on it, even once the work ended; one made with no task named goes
    *  to its open tasks given before it, unless it works on another now. */
-  private planFor(participantId: string, taskId: string, planFrom: number, atWork: boolean): { steps: TaskPlanStep[]; seq: number } | undefined {
+  private planFor(participantId: string, taskId: string, planFrom: number, atWork: boolean): NotedPlan | undefined {
     const noted = this.plans.get(participantId);
     const working = this.workingOf(participantId);
     // Made at work on its tasks (a request's turn), or in a turn of no task
@@ -409,19 +421,13 @@ export class TaskSync {
   }
 
   /** A CLI's list to send: changed since the one last sent, or, while the
-   *  server shows the member's own plan, made after it was seen there
+   *  server shows the member's own plan, made after the member wrote it
    *  (never an older one: a CLI that made no new list leaves the member's
-   *  standing). */
-  private static due(plan: { steps: TaskPlanStep[]; seq: number } | undefined, sent: { plan?: string; ownPlan: boolean; ownSince?: number }): boolean {
+   *  standing). The server checks the same with the list's time (planAt):
+   *  a list sent before this computer read the member's write stays under it. */
+  private static due(plan: NotedPlan | undefined, sent: { plan?: string; ownAt?: number }): boolean {
     if (!plan) return false;
-    return sent.ownPlan ? plan.seq > (sent.ownSince ?? -1) : JSON.stringify(plan.steps) !== sent.plan;
-  }
-
-  /** Whether the server shows a member's own plan, and since which list
-   *  noted here (kept from the read that first showed it). */
-  private static own(own: boolean, known: { ownPlan: boolean; ownSince?: number } | undefined, planSeq: number): { ownPlan: boolean; ownSince?: number } {
-    if (!own) return { ownPlan: false };
-    return { ownPlan: true, ownSince: known?.ownPlan ? known.ownSince : planSeq };
+    return sent.ownAt !== undefined ? plan.at > sent.ownAt : JSON.stringify(plan.steps) !== sent.plan;
   }
 
   private schedule(): void {
@@ -468,6 +474,7 @@ export class TaskSync {
       const plan = task.members.size ? undefined : this.planFor(task.assigneeId, task.taskId, task.planFrom, task.atWork);
       if (plan && TaskSync.due(plan, task)) {
         entry.plan = plan.steps;
+        entry.planAt = new Date(plan.at).toISOString();
       }
       // A plan it had before it was split was its assignee's, not its members'.
       if (task.members.size && task.plan) entry.plan = null;
@@ -477,6 +484,7 @@ export class TaskSync {
         const memberPlan = this.planFor(participantId, task.taskId, slot.planFrom, slot.atWork);
         if (memberPlan && TaskSync.due(memberPlan, slot)) {
           update.plan = memberPlan.steps;
+          update.planAt = new Date(memberPlan.at).toISOString();
         }
         const key = memberLiveKey(task.taskId, participantId);
         const memberLive = this.memberLives.get(key);
@@ -506,7 +514,10 @@ export class TaskSync {
     for (const entry of entries.slice(0, 200)) {
       const task = this.open.get(entry.taskId);
       if (!task || task.assigneeId !== assignees.get(entry.taskId)) continue;
-      if (entry.plan) Object.assign(task, { plan: JSON.stringify(entry.plan), ownPlan: false });
+      if (entry.plan) {
+        task.plan = JSON.stringify(entry.plan);
+        delete task.ownAt;
+      }
       if (entry.plan === null) task.plan = undefined;
       if (entry.live !== undefined) this.cleared.delete(task.taskId);
       if (entry.live === null) task.live = undefined;
@@ -517,7 +528,10 @@ export class TaskSync {
       for (const update of entry.members ?? []) {
         const slot = task.members.get(update.participantId);
         if (!slot) continue;
-        if (update.plan) Object.assign(slot, { plan: JSON.stringify(update.plan), ownPlan: false });
+        if (update.plan) {
+          slot.plan = JSON.stringify(update.plan);
+          delete slot.ownAt;
+        }
         if (update.live) {
           slot.live = update.live;
           const key = memberLiveKey(task.taskId, update.participantId);

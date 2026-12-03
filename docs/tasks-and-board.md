@@ -365,30 +365,42 @@ machines and members reach them through it; nothing keeps a copy.
   than a few steps, and tell a member whose CLI keeps its own list to keep
   that one instead (no duplicate). It is not the task's checklist: the plan
   is the member's working steps and never holds the task back from Done.
-  How the two sources share a task or a part: one plan shows, the one written
+  How the two sources share a task or a part: one plan shows, the one made
   last. A member's write takes the place of its CLI's list (its answer then
-  asks it to keep the CLI's list if it has a plan tool), and its CLI's next
-  list takes the place of the member's: a member that follows its
-  instructions never makes both, and a CLI that lost its list (the User
-  switched the member to a 5.x model) never leaves a stale one standing.
-  TaskSync sends a CLI's list again when it changed, or, while the server
-  shows the member's own (`planBy` in the open tasks it reads), when the CLI
-  made one after the read that first showed it, even with the same steps;
-  never a list made before that read (the same steps stated again, or one
-  still waiting out the debounce).
-  Stored in `plan_json` as `{ by: "agent", participantId, steps }` (a CLI's
-  list stays a bare array) and in a part as `planBy: "agent"`; reads and
-  lists give `planBy`. A sync's clearing (`plan: null`) takes only a CLI's
-  list. A plan is its assignee's, either kind: the server drops it when the
-  task is given to another member or to nobody (`assigneesPlan`, and an
-  archived chat or a removed assignee in `chatChanged`; given back later, it
-  has none), whether or not the computer that synced a CLI's list is on; a
-  split moves it to the old assignee's part, and a task
-  split under its main session keeps no plan of its own, the lead's
-  included. Like a sync's plan, a write makes no new version and no history
-  line; it moves the change feed so windows read it again. A server from
-  before plans refuses the action; the tool then says the server keeps
-  plans once it updates.
+  asks it to keep the CLI's list if it has a plan tool), and a list its CLI
+  makes after the write takes the place of the member's: a member that
+  follows its instructions never makes both, and a CLI that lost its list
+  (the User switched the member to a 5.x model) never leaves a stale one
+  standing. "After" is by the clock of the device the member runs on, the
+  one place that sees both: the tool sends its write's time (`at`, stamped
+  where the tool runs, on the computer or the member's machine), and a CLI's
+  list goes with its progress's `createdAt` (`planAt` in the sync entry,
+  stamped on that same device). The server keeps a member's own plan over a
+  list made before it, however late the list is synced (`madeAfter`; a list
+  with no time, from a computer before this, counts as later); a cleared
+  plan (`[]`) keeps its time, so an older list does not come back. TaskSync
+  sends a CLI's list when it changed, or, while the server shows the
+  member's own (`planAt` in the open tasks it reads), when the CLI made it
+  after that time, even with the same steps; never an older one.
+  Stored in `plan_json` as `{ by: "agent", participantId, steps, at }` (a
+  CLI's list stays a bare array; `steps` is empty once the member cleared
+  it) and in a part as `planBy: "agent"` and `planAt`; reads and lists give
+  `planBy` (with a plan) and `planAt`. A sync's clearing (`plan: null`)
+  takes a CLI's list or a plan an earlier assignee wrote, never the
+  assignee's own. A plan is its assignee's, either kind: the server drops it
+  when the task is given to another member or to nobody (`assigneesPlan`,
+  and an archived chat or a removed assignee in `chatChanged`; given back
+  later, it has none) or moved to another chat (`movedToChat`), whether or
+  not the computer that synced a CLI's list is on; a split moves it to the
+  old assignee's part, a part member given the task takes its part's plan
+  along (`partsWithoutAssignee`: a split task left unassigned by an earlier
+  version, or a main session that had a part), and a task split under its
+  main session keeps no plan of its own, the lead's included. A task or a
+  part in a done column takes no plan (the tool refuses it), so a closed
+  card never shows progress again. Like a sync's plan, a write makes no new
+  version and no history line; it moves the change feed so windows read it
+  again. A server from before plans refuses the action; the tool then says
+  the server keeps plans once it updates.
 - **TaskSync** reads only chats with a task here or one just given; a task
   given to another member clears the last assignee's state and plan on the
   server until its chat says the new one's. A split task sends no plan of

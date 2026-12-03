@@ -29,7 +29,7 @@ export const TASK_SCHEMA_SQL = `
     assignee_handle text,
     links_json text not null default '[]',
     -- Its assignee's plan: its CLI's own list (steps), or one it wrote with
-    -- app_tasks_plan ({ by: "agent", participantId, steps }; rowPlanOf).
+    -- app_tasks_plan ({ by: "agent", participantId, steps, at }; rowPlanOf).
     plan_json text,
     live_json text,
     version integer not null,
@@ -203,7 +203,10 @@ export function rowLinks(row: Pick<TaskRow, "linksJson">): TaskLink[] {
 export interface StoredAgentPlan {
   by: TaskPlanBy;
   participantId: string;
+  /** Empty once its member cleared it: when it did still counts (at). */
   steps: TaskPlanStep[];
+  /** When its member wrote it, by its device's clock (TaskSummary planAt). */
+  at?: string;
 }
 
 /** plan_json as kept: the CLI's list, a member's own plan, or nothing. */
@@ -216,11 +219,11 @@ export function storedPlan(json: string | null | undefined): TaskPlanStep[] | St
 
 /** The task's plan as shown: its CLI's list, or the one its assignee wrote
  *  itself (one written by an earlier assignee is not the new one's). */
-export function rowPlanOf(row: Pick<TaskRow, "planJson" | "assigneeId">): { steps: TaskPlanStep[]; by?: TaskPlanBy } | undefined {
+export function rowPlanOf(row: Pick<TaskRow, "planJson" | "assigneeId">): { steps: TaskPlanStep[]; by?: TaskPlanBy; at?: string } | undefined {
   const plan = storedPlan(row.planJson);
   if (!plan) return undefined;
   if (Array.isArray(plan)) return { steps: plan };
-  return plan.participantId === row.assigneeId ? { steps: plan.steps, by: plan.by } : undefined;
+  return plan.participantId === row.assigneeId ? { steps: plan.steps, by: plan.by, ...(plan.at ? { at: plan.at } : {}) } : undefined;
 }
 
 export function rowLive(row: Pick<TaskRow, "liveJson">): TaskLive | undefined {
@@ -234,8 +237,10 @@ export interface StoredMember {
   handle: string;
   column: string;
   plan?: TaskPlanStep[];
-  /** Its member wrote that plan with app_tasks_plan (TaskPlanBy). */
+  /** Its member wrote that plan with app_tasks_plan (TaskPlanBy), or
+   *  cleared it so (no plan), at planAt (StoredAgentPlan at). */
   planBy?: TaskPlanBy;
+  planAt?: string;
   live?: TaskLive;
   /** Its part is in Blocked because the app put it there while its member
    *  waits for the User's answer (taskWaits); kept on the server only. */
@@ -268,6 +273,7 @@ function membersOf(row: Pick<TaskRow, "membersJson">, board: TaskBoard, closed: 
       ...(column ? { columnName: column.name, columnKind: column.kind } : {}),
       ...(withPlans && member.plan?.length ? { plan: member.plan } : {}),
       ...(member.plan?.length && member.planBy ? { planBy: member.planBy } : {}),
+      ...(member.planBy && member.planAt ? { planAt: member.planAt } : {}),
       ...(progress ? { progress } : {}),
       ...(member.note && column?.kind === "blocked" ? { columnNote: member.note } : {}),
       ...(member.waits && column?.kind === "blocked" ? { heldForAnswer: true } : {}),
@@ -322,6 +328,7 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
     links: rowLinks(row),
     ...(progress ? { progress } : {}),
     ...(progress && plan?.by ? { planBy: plan.by } : {}),
+    ...(plan?.by && plan.at ? { planAt: plan.at } : {}),
     ...(live ? { live } : {}),
     version: Number(row.version),
     createdAt: row.createdAt,
@@ -342,7 +349,7 @@ export function recordOfTask(row: TaskRow, board: TaskBoard): TaskRecord {
   const summary = summaryOfTask(row, board);
   const closed = summary.labels.columnKind === "done";
   const members = membersOf(row, board, closed, true);
-  return { ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", ...(plan ? { plan: plan.steps } : {}), history: rowHistory(row) };
+  return { ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", ...(plan?.steps.length ? { plan: plan.steps } : {}), history: rowHistory(row) };
 }
 
 /** Lower case by the language's own rules (sqlite's lower() knows only ASCII). */

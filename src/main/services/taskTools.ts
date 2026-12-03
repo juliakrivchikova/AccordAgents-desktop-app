@@ -83,7 +83,8 @@ export async function callTaskTool(access: TaskServerAccess | undefined, actor: 
       return { ok: true, value: { following: args.on, subscribers: result.value.subscribers.map((item) => subscriberForMember(item, actor.conversationId)) } };
     }
     case APP_TASKS_PLAN_TOOL: {
-      const result = await access.tasks<TaskPlanWritten>({ action: "plan", ...member, taskId: text(args.taskId) ?? "", steps: args.steps as TaskPlanStep[] });
+      // When, by this device's clock, the one its member's CLI lists are timed by (TaskSyncEntry planAt).
+      const result = await access.tasks<TaskPlanWritten>({ action: "plan", ...member, taskId: text(args.taskId) ?? "", steps: args.steps as TaskPlanStep[], at: new Date().toISOString() });
       return result.ok ? { ok: true, value: planForMember(result.value) } : planRefusal(result);
     }
     case APP_TASKS_CREATE_TOOL: {

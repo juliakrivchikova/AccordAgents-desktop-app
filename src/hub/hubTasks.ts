@@ -17,7 +17,7 @@ import { listChatsSql, listFilters, listHandlesSql } from "./taskListFilters";
 import { blockedReason, memberReason } from "./taskReasons";
 import { blockedForWait, reassignedOffWait, waitMoves } from "./taskWaits";
 import { memberAdded, memberIds, memberMatch, normalizeHandle, partMoved, partTurnEndSql, removedMembersSql, syncedMembers } from "./taskMembers";
-import { assigneesPlan, planWritten, syncedPlan } from "./taskPlans";
+import { assigneesPlan, partsWithoutAssignee, planWritten, syncedPlan } from "./taskPlans";
 import { taskTurnEnds, type TaskTurnEnd } from "./taskTurnEnds";
 import {
   addTaskColumns, TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
@@ -155,7 +155,7 @@ export class HubTasks {
           return this.serialize(async () => {
             const found = await this.visibleRow(actor, request.taskId);
             if ("code" in found) return { ok: false, error: found };
-            if (request.action === "plan") return planWritten(this.io, actor, found, request.steps, this.log);
+            if (request.action === "plan") return planWritten(this.io, actor, found, request, { board: await this.board(found.project), now: this.now().toISOString(), log: this.log });
             return request.action === "comment" ? this.comments.comment(actor, found, request) : this.comments.subscribe(actor, found, request);
           });
         }
@@ -581,8 +581,8 @@ export class HubTasks {
     if (access && (typeof access.repoPath === "string" ? access.repoPath.trim() : "") !== found.project) {
       return { code: "invalid_request", message: "That chat is in another project than the task." };
     }
-    // Its assignee and its members were members of the chat it leaves: an app's hold for its assignee's answer ends (taskWaits).
-    const row: TaskRow = { ...found, conversationId: chat, assigneeId: null, assigneeHandle: null, membersJson: null };
+    // Its assignee and its members (their plans too) were members of the chat it leaves: an app's hold for its assignee's answer ends (taskWaits).
+    const row: TaskRow = { ...found, conversationId: chat, assigneeId: null, assigneeHandle: null, membersJson: null, planJson: null };
     const offWait = reassignedOffWait(found, row, board);
     return { row, note: `${found.conversationId ? "Moved to another chat" : "Started in a chat"}${offWait ? `; ${offWait.replace(/^Moved/, "moved")}` : ""}` };
   }
@@ -725,8 +725,8 @@ export class HubTasks {
       members = added.members;
       for (const text of added.notes) note(text);
     }
-    // The assignee is not one of its own members.
-    members = members.filter((member) => member.participantId !== row.assigneeId);
+    // The assignee is not one of its own members (its part's plan goes with it).
+    members = partsWithoutAssignee(row, members);
     row.membersJson = membersJson(members);
     return { row, history };
   }
@@ -821,16 +821,16 @@ export class HubTasks {
     if (!Array.isArray(entries) || entries.length > TASK_SYNC_MAX) return invalid(`A sync gives at most ${TASK_SYNC_MAX} tasks.`);
     const ids = entries.map((entry) => (entry as { taskId?: unknown } | null)?.taskId).filter((id): id is string => typeof id === "string" && TASK_ID.test(id));
     if (!ids.length) return { ok: true, value: { updated: 0 } };
-    const rows = await this.query<TaskRow & { noteAt: string | null }>(`select id, project, plan_json as planJson, live_json as liveJson, members_json as membersJson, column_id as columnId,
+    const rows = await this.query<TaskRow & { noteAt: string | null }>(`select id, project, assignee_id as assigneeId, plan_json as planJson, live_json as liveJson, members_json as membersJson, column_id as columnId,
       column_note as columnNote, moved_by as movedBy, history_json as historyJson, column_note_at as noteAt from hub_tasks where id in (${ids.map(quote).join(", ")});`);
     const boards = await this.boards(rows.map((row) => row.project));
     const at = this.now().toISOString();
     const known = new Map(rows.map((row) => [row.id, row]));
     const statements: string[] = [];
-    for (const raw of entries as Array<{ taskId?: unknown; plan?: unknown; live?: unknown; members?: unknown }>) {
+    for (const raw of entries as Array<{ taskId?: unknown; plan?: unknown; planAt?: unknown; live?: unknown; members?: unknown }>) {
       const row = typeof raw?.taskId === "string" ? known.get(raw.taskId) : undefined;
       if (!row) continue;
-      const plan = syncedPlan(row.planJson, raw.plan);
+      const plan = syncedPlan(row, raw.plan, raw.planAt);
       const liveValue = raw.live === undefined ? undefined : raw.live === null ? null : checkedLive(raw.live);
       const live = liveValue === undefined ? row.liveJson : liveValue === null ? null : JSON.stringify(liveValue);
       // Its assignee or a member waiting for her answer is blocked meanwhile (taskWaits).
