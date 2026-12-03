@@ -122,7 +122,10 @@ export function validMemberRules(value: unknown): HubMemberRules {
     version: 1, roles, presets,
     ...(Object.keys(machineCliModes).length > 0 ? { machineCliModes } : {}),
     ...(Object.keys(machineNeverAsking).length > 0 ? { machineNeverAsking } : {}),
-    ...((value as { accordFromAnySession?: unknown } | undefined)?.accordFromAnySession === true ? { accordFromAnySession: true as const } : {})
+    ...((value as { accordFromAnySession?: unknown } | undefined)?.accordFromAnySession === true ? { accordFromAnySession: true as const } : {}),
+    ...(typeof (value as { compactWithoutAsking?: unknown } | undefined)?.compactWithoutAsking === "boolean"
+      ? { compactWithoutAsking: (value as { compactWithoutAsking: boolean }).compactWithoutAsking }
+      : {})
   };
 }
 

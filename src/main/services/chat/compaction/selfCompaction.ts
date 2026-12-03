@@ -4,7 +4,6 @@ import type { HubTurn } from "../../../../shared/hubOps";
 import type {
   ChatMessage, ChatParticipant, ChatParticipantRequestStatus, ChatSelfCompactionRequest, Conversation
 } from "../../../../shared/types";
-import { normalizeChatParticipantRequestPermission, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { APP_CHAT_REQUEST_COMPACTION_TOOL } from "../../appMcp";
 import { APP_TOOL_PERMISSION_WAIT_MS } from "../../../../shared/appMcpToolContracts";
@@ -14,13 +13,14 @@ import {
   compactionAnchor, compactionFailureLine, compactMessageMetadata, normalizeSelfCompactionRequest, pendingCompactionCard,
   recordSelfCompactionRequested, repliesOfRun, selfCompactionRequestGuard, selfCompactionResumeKey
 } from "./compactionText";
+import { memberCompactionRightNow } from "./compactionRight";
 import { agentContextUsageByParticipant, updateParticipantContextUsage } from "./contextUsage";
 import {
   runIdBase, type SelfCompactedAnswer, type SelfCompactionEnd, type SelfCompactionResume, selfCompactionResumeFrom,
   selfCompactionResumeRunId
 } from "./selfCompactionMarks";
 import { PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION, PARTICIPANT_REQUEST_STOPPED_BY_USER } from "../constants";
-import { chatParticipants, participantForRun } from "../members/identity";
+import { chatParticipants } from "../members/identity";
 import { NOT_GONE_ON_AFTER_COMPACTION } from "../requests/requestAnswers";
 import { markAnswersNotContinued } from "./selfCompactionResumes";
 import { rollupParticipantRequestStatus, updateParticipantRequestBatch } from "../requests/requestRecords";
@@ -77,7 +77,7 @@ export class SelfCompaction {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appQuit" | "compaction" | "contextMeter" | "host" | "participantBatch" | "runCancel"
+      | "activeRuns" | "appQuit" | "compaction" | "compactionRight" | "contextMeter" | "host" | "participantBatch" | "runCancel"
       | "selfCompactionResumes" | "serverLink" | "serverTurns" | "store" | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress" | "storage">
@@ -93,10 +93,9 @@ export class SelfCompaction {
     if (!hasChatAppToolCapability(actor.capabilities, "compaction.request")) {
       return { ok: false, status: "rejected", error: "This member is not allowed to request context compaction." };
     }
-    const permission = normalizeChatParticipantRequestPermission(
-      normalizeChatAgentPermissions(participantForRun(conversation, requester).permissions).requestCompaction
-    );
-    if (permission === "deny") {
+    // The User's switch as it is now (CompactionRight), in every chat.
+    const switchOn = await this.chat.compactionRight.switchOn();
+    if (memberCompactionRightNow(conversation, requester, switchOn) === "deny") {
       return { ok: false, status: "rejected", error: `Context compaction requests are disabled for @${requester.handle}.` };
     }
     const request = normalizeSelfCompactionRequest(rawRequest);
@@ -125,9 +124,7 @@ export class SelfCompaction {
         return { ok: false, status: "rejected", error: "The requesting member is no longer in this chat." };
       }
       compactingRequester = requesterNow;
-      const permissionNow = normalizeChatParticipantRequestPermission(
-        normalizeChatAgentPermissions(participantForRun(conversation, requesterNow).permissions).requestCompaction
-      );
+      const permissionNow = memberCompactionRightNow(conversation, requesterNow, switchOn);
       if (permissionNow === "deny") {
         return { ok: false, status: "rejected", error: `Context compaction requests are disabled for @${requesterNow.handle}.` };
       }

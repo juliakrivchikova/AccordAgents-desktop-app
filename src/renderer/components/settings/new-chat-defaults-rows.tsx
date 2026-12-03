@@ -27,7 +27,7 @@ const SELECT_CLASS_NAME = "assistant-provider-select min-h-7 border-ui-border bg
 const THIS_COMPUTER = "__this-computer__";
 
 export const COMPACT_WITHOUT_ASKING_DESCRIPTION =
-  "The agent summarizes the older part of the conversation when the work ahead no longer needs it, for example before a new task or the next stage of a big one, like /compact in Claude Code, and goes on by itself. Off: it asks you first.";
+  "In every chat, an agent summarizes the older part of its conversation when the work ahead no longer needs it, for example before a new task or the next stage of a big one, like /compact in Claude Code, and goes on by itself; the agent you talk to compacts the other agents too. Off: no agent compacts on its own, and one that asks shows you a card, unless you chose \"Don't ask again in this chat\" on its card.";
 
 export const SCHEDULE_WITHOUT_ASKING_DESCRIPTION =
   "In every chat, an agent in a mode that runs commands without asking (Auto, Approve for me, Full Access and the like) creates, changes, switches on or off and deletes scheduled tasks on its own; their code runs with your permissions. Off, or in a mode that asks: it asks you first. A task that needs keys still asks for them.";

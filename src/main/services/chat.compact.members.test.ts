@@ -589,6 +589,7 @@ test("compactParticipant records a clear note when the participant has no active
 test("the User's answer to a compaction card calls the member again: compacted, or as it is after Not now; a Stop of its turn withdraws the card", async () => {
   for (const approve of [true, false]) {
     const chat = selfCompactingChat({
+      compactWithoutAsking: false,
       turn: async ({ actor, service, call }) => {
         if (call === 1) {
           const asked = await service.requestSelfCompactionFromTool(actor, { instructions: "The open findings." });
@@ -609,6 +610,7 @@ test("the User's answer to a compaction card calls the member again: compacted, 
 
   // It went on at her word already: Not now only closes the card.
   const wentOn = selfCompactingChat({
+    compactWithoutAsking: false,
     turn: async ({ actor, service, call }) => {
       if (call === 1) await service.requestSelfCompactionFromTool(actor, {});
       return `Reply ${call}.`;
@@ -625,6 +627,7 @@ test("the User's answer to a compaction card calls the member again: compacted, 
   // Stopped: the card goes with the work it was for.
   let release!: () => void;
   const stopped = selfCompactingChat({
+    compactWithoutAsking: false,
     turn: async ({ actor, service }) => {
       await service.requestSelfCompactionFromTool(actor, {});
       await new Promise<void>((resolve) => { release = resolve; });
@@ -640,7 +643,7 @@ test("the User's answer to a compaction card calls the member again: compacted, 
   assert.equal(stopped.prompts.length, 1);
 });
 
-test("a member's access says when to compact: on its own when it may, on a card when it asks, nothing when it may not", () => {
+test("a member's access says when to compact only when it compacts on its own; asked on a card or refused, nothing pushes it (the User, 2026-12-03)", () => {
   const { service } = testService({ conversation: chatConversation([], []), compactSession: async () => ({}) });
   const lines = (right: "allow" | "ask" | "deny"): string =>
     compactionAccessLines(normalizeChatAgentPermissions({ ...defaultChatAgentPermissions(), requestCompaction: right })).join("\n");
@@ -653,9 +656,8 @@ test("a member's access says when to compact: on its own when it may, on a card 
   assert.match(lines("allow"), /your task is done and the next one starts; implementation is done and QA starts; QA or review is done and the report or the next fix starts; an investigation ended/);
   assert.match(lines("allow"), /Never in the middle of a stage, not because of context size alone/);
   assert.match(lines("allow"), /Say in the reply what is done and what comes next\..*Then end the reply/s);
-  assert.match(lines("ask"), /asks User on a card/);
-  assert.match(lines("ask"), /Ask between big finished stages .*never mid-stage or for size alone/);
-  assert.doesNotMatch(lines("allow") + lines("ask"), /\d+ ?%|percent|how full|tokens/i);
+  assert.equal(lines("ask"), "", "Compact without asking off: no section, no nudge to ask");
+  assert.doesNotMatch(lines("allow"), /\d+ ?%|percent|how full|tokens/i);
   assert.equal(lines("deny"), "");
 });
 
@@ -872,7 +874,7 @@ test("work another member gives carries one line on compacting between its stage
   const request = { id: "r", role: "participant", content: "", createdAt: "", metadata: { participantRequest: { items: [{ targetParticipantId: member.id }] } } } as never;
   const typed = { id: "u", role: "user", content: "do both stages", createdAt: "" } as never;
   assert.match(stagedWorkCompactionNote(request, member, rights("allow")), /when a big stage of this work is finished, compact your context before the next one/);
-  assert.match(stagedWorkCompactionNote(request, member, rights("ask")), /ask to compact your context before the next one/);
+  assert.equal(stagedWorkCompactionNote(request, member, rights("ask")), "", "Compact without asking off: no line (the User, 2026-12-03)");
   assert.equal(stagedWorkCompactionNote(request, member, rights("deny")), "");
   assert.equal(stagedWorkCompactionNote(typed, member, rights("allow")), "");
 });

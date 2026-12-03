@@ -2,12 +2,11 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { newOpId } from "../../chatServerOps";
 import type { ChatParticipant, Conversation } from "../../../../shared/types";
-import { normalizeChatAgentPermissions, normalizeChatParticipantRequestPermission } from "../../../../shared/agentPermissions";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { buildChatParticipantActivitySnapshot } from "../../../../shared/chatParticipantActivity";
 import { isMainSessionParticipant } from "../../../../shared/mainSession";
 import { participantForMentionHandle } from "../choices/mentions";
-import { chatParticipants, participantForRun } from "../members/identity";
+import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import { isMachineCompactionLine } from "../../../../shared/machineLink";
 import {
@@ -28,8 +27,8 @@ const IDLE_STATUSES = new Set(["idle", "stopped", "error"]);
 /**
  * The chat's main session compacts another member (`app_chat_compact_participant`;
  * the User, 2026-11-26), as she would with `@x /compact <instructions>`: only
- * while its own compaction right is allow (Settings → General → New chats →
- * Compact without asking). On this computer the compaction runs as hers does,
+ * while its own compaction right is allow as it runs now (CompactionRight:
+ * Settings → General → New chats → Compact without asking). On this computer the compaction runs as hers does,
  * here or on the member's machine; on a machine it is a turn of that member on
  * the User's server, which the device the member runs on takes, as a member's
  * own compaction there is. The tool answers once the compaction holds the
@@ -42,7 +41,7 @@ export class MemberCompaction {
   private readonly compacting = new Set<string>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "backgroundTasks" | "compaction" | "host" | "participantBatch" | "serverLink" | "serverTurns" | "store">,
+    private readonly chat: Pick<ChatModules, "backgroundTasks" | "compaction" | "compactionRight" | "host" | "participantBatch" | "serverLink" | "serverTurns" | "store">,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
   ) {}
 
@@ -55,9 +54,10 @@ export class MemberCompaction {
     if (!hasChatAppToolCapability(actor.capabilities, "participants.compact") || !isMainSessionParticipant(conversation.metadata, caller.id)) {
       return refused("rejected", "Only the chat's main session compacts other members.");
     }
-    const right = normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(participantForRun(conversation, caller).permissions).requestCompaction);
-    if (right !== "allow") {
-      return refused("rejected", "You compact other members only while you compact without asking (Settings → General → New chats → Compact without asking).");
+    // The User's switch as it is now (CompactionRight): turned off while
+    // this turn ran, the tool it was given is refused.
+    if (await this.chat.compactionRight.rightNow(conversation, caller) !== "allow") {
+      return refused("rejected", "You compact other members only while you compact without asking (Settings → General → New chats → Compact without asking), and now you do not: User compacts a member herself with `@handle /compact`.");
     }
     let request: { target: string; instructions: string };
     try {

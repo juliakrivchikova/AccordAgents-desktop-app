@@ -1212,12 +1212,25 @@ name no main session.
   as Cloud run on that instance (its first turn makes it ready and copies
   the project), another machine as its own; the phone puts the main session
   on the machine, as its Runs on does.
-- **Compact without asking**, a switch, on by default: the main session's
-  right to compact its context without a card (`requestCompaction` `allow`;
-  off: `ask`). With the right it is told when to compact on its own (before
-  a new task, before the next stage of a big one); after its compaction the
-  app calls it again (docs/chat-roles-and-participants.md). With it, and only
-  with it, the main session also compacts other members
+- **Compact without asking**, a switch, on by default: in every chat, old
+  and new, at once (the User, 2026-12-03; until then it only seeded a new
+  main session's `requestCompaction`), every member's right to compact its
+  own context without a card (`CompactionRight`, `compactionRightNow`:
+  on, `allow`; off, `ask`). Two of her answers about one member in one chat
+  stand over it, as a CLI's allow and deny rules stand over its permission
+  mode: `deny` (Not now with "Don't ask again in this chat", or Deny in its
+  settings) always refuses, and Compact with "Don't ask again in this chat"
+  on its own card (`compactsByHerAnswer`) lets it compact without a card with
+  the switch off too. Every turn reads the switch, so a flip reaches running
+  and resumed sessions as "Your access changed" with their tools; the tools
+  read it again when called; a machine reads it as the computer published
+  it, and the server gets it with her member rules (`compactWithoutAsking`).
+  With the right a member is told when to compact on its own (before a new
+  task, before the next stage of a big one); after its compaction the app
+  calls it again (docs/chat-roles-and-participants.md). Asked on a card, it
+  is told nothing about compacting: no section, no per-request line; the
+  tool stays, and a call shows her card. With the right, and only with it,
+  the main session also compacts other members
   (`app_chat_compact_participant`, the User, 2026-11-26): before it gives
   more work to a member whose last turn ended over an hour ago and whose
   context is over 100,000 tokens, it compacts that member first with

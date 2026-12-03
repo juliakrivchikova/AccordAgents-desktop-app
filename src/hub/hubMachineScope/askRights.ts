@@ -4,6 +4,8 @@ import { accordLaunchCardForMessage } from "../../shared/accordLaunchCard";
 import type { HubUserApproval } from "../../shared/hubOps";
 import type { HubMemberRules } from "../../shared/hubProtocol";
 import { mainSessionParticipantId } from "../../shared/mainSession";
+import { compactsByHerAnswer } from "../../shared/forkToNewChat";
+import { compactionRightNow } from "../../shared/newChatDefaults";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestPermission, Conversation } from "../../shared/types";
 import { approvedRequests, askGrantKey } from "./grants";
 import { CHAT_ASSISTANT_ROLE_ID, handleKey, lowerRight, participantsOf, permissionsOf, rank, requestRight, runsOnMachine } from "./records";
@@ -106,19 +108,26 @@ export function askNeedsApproval(conversation: Conversation, message: ChatMessag
  * Whether a machine may name the chat's main session as the one compacting a
  * member (app_chat_compact_participant; the User, 2026-11-26), wherever that
  * member runs: only when the main session runs on that machine and compacts
- * without asking (its `requestCompaction` as the server holds it), never for
- * itself, and never with a member's own going on after it (`resume` starts a
- * turn of the member, which a compaction is not). The computer compacts any
- * member, as it always could.
+ * without asking (its `requestCompaction` as the server holds it, under her
+ * switch as her computer published it: compactionRightNow, the same rule
+ * the app's turns apply), never for itself, and never with a member's own
+ * going on after it (`resume` starts a turn of the member, which a
+ * compaction is not). The computer compacts any member, as it always could.
  */
-export function machineMayCompact(conversation: Conversation, machineId: string | undefined, targetId: string, request: Record<string, unknown> | undefined): boolean {
+export function machineMayCompact(
+  conversation: Conversation, machineId: string | undefined, targetId: string, request: Record<string, unknown> | undefined,
+  rules?: Pick<HubMemberRules, "compactWithoutAsking">
+): boolean {
   const members = participantsOf(conversation.metadata?.participants);
   const mainId = mainSessionParticipantId(conversation.metadata);
   const main = mainId ? members.find((member) => member.id === mainId) : undefined;
   if (!main || !runsOnMachine(main, machineId) || request?.requestedByParticipantId !== main.id || targetId === main.id) return false;
   if (request.resume !== undefined) return false;
   if (!members.some((member) => member.id === targetId)) return false;
-  return normalizeChatParticipantRequestPermission(permissionsOf(main).requestCompaction as ChatParticipantRequestPermission | undefined) === "allow";
+  const stored = normalizeChatParticipantRequestPermission(permissionsOf(main).requestCompaction as ChatParticipantRequestPermission | undefined);
+  // A computer from before publishes no switch: the stored right decides.
+  if (rules?.compactWithoutAsking === undefined) return stored === "allow";
+  return compactionRightNow(stored, rules.compactWithoutAsking, compactsByHerAnswer(conversation.metadata?.pendingAppToolApprovals, main)) === "allow";
 }
 
 /**

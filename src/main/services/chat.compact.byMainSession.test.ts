@@ -143,8 +143,11 @@ test("the main session compacts an idle member on this computer: its CLI gets th
 });
 
 test("refused: without the right, by another member, for itself, one that never worked, without instructions, an unknown handle", async () => {
-  const cases: Array<{ name: string; setup: ReturnType<typeof chat>; actor?: (main: ChatParticipant) => any; request: Record<string, unknown>; status: string }> = [
-    { name: "Compact without asking off", setup: chat({ mainRight: "ask" }), request: { target: "worker", instructions: "Keep it." }, status: "rejected" },
+  const cases: Array<{ name: string; setup: ReturnType<typeof chat>; actor?: (main: ChatParticipant) => any; request: Record<string, unknown>; status: string; switchOn?: boolean }> = [
+    // Its stored "allow" is the switch's seed, not her answer: the switch
+    // as it is now decides (the User, 2026-12-03).
+    { name: "Compact without asking off", setup: chat(), switchOn: false, request: { target: "worker", instructions: "Keep it." }, status: "rejected" },
+    { name: "its own right deny, the switch on", setup: chat({ mainRight: "deny" }), switchOn: true, request: { target: "worker", instructions: "Keep it." }, status: "rejected" },
     { name: "not the main session", setup: chat(), actor: () => ({ ...actorOf(chatParticipant({ id: "worker-id" })), participantId: "worker-id" }),
       request: { target: "main", instructions: "Keep it." }, status: "rejected" },
     { name: "itself", setup: chat(), request: { target: "main", instructions: "Keep it." }, status: "rejected" },
@@ -157,6 +160,7 @@ test("refused: without the right, by another member, for itself, one that never 
     let compactions = 0;
     const { service } = testService({
       conversation: item.setup.conversation,
+      compactWithoutAsking: item.switchOn,
       compactSession: async (runParticipant) => { compactions += 1; return { participant: runParticipant, ok: true }; }
     });
     const answer = await service.compactParticipantFromTool(item.actor ? item.actor(item.setup.main) : actorOf(item.setup.main), item.request);

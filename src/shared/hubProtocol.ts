@@ -466,6 +466,12 @@ export interface HubMemberRules {
    *  facilitator leave to ask the members, as the main session's does, never
    *  more than that member's own (src/hub/hubMachineScope/grants.ts). */
   accordFromAnySession?: true;
+  /** Settings → General → New chats → "Compact without asking", as it is
+   *  now: the main session on a machine compacts a member that runs
+   *  elsewhere only while its compaction right with it is allow
+   *  (compactionRightNow, machineMayCompact). Absent from a computer from
+   *  before: the main session's stored right decides. */
+  compactWithoutAsking?: boolean;
 }
 
 export const HUB_MEMBER_RULES_PATH = "/v1/member-rules";
