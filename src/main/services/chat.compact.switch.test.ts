@@ -7,6 +7,7 @@
 // deny rules stand over its permission mode.
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { HubUserApproval } from "../../shared/hubOps";
 import type { ChatAppToolApproval, ChatParticipant, ChatParticipantRequestPermission, Conversation } from "../../shared/types";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL } from "../../shared/appMcpToolContracts";
@@ -150,7 +151,7 @@ test("flipped in a running chat: the next turn says the change, with its tools; 
   assert.match(second, /Your access changed:/, "said as an access change, not the whole instructions again");
   assert.doesNotMatch(second, /Compaction:|compact your context|Members' compaction|app_chat_compact_participant/);
   assert.ok(tools[1].includes(APP_CHAT_REQUEST_COMPACTION_TOOL), "the tool stays: a call shows her card");
-  assert.equal(tools[1].includes(APP_CHAT_COMPACT_PARTICIPANT_TOOL), false, "the main session no longer compacts other members");
+  assert.ok(tools[1].includes(APP_CHAT_COMPACT_PARTICIPANT_TOOL), "and compacting another member: on her card (chat.compact.memberCard.test.ts)");
   assert.equal(asked[0]?.status, "pending_user_approval", JSON.stringify(asked[0]));
   assert.equal(chat.approvals().filter((card) => card.status === "pending").length, 1);
 
@@ -177,6 +178,25 @@ test("the User's server holds a machine's main session to her switch as her comp
   assert.equal(machineMayCompact(seeded, "box", worker.id, asked, { compactWithoutAsking: false }), true, "off: her answer on its card");
   const denied = { ...conversation, metadata: { ...conversation.metadata, participants: [{ ...main, permissions: rights("deny") }, worker] as ChatParticipant[] } };
   assert.equal(machineMayCompact(denied, "box", worker.id, asked, { compactWithoutAsking: true }), false, "her deny");
+
+  // Off: her Compact on the main session's card naming that member, once.
+  const card = { ...herCompactAnswer(main.id), id: "card-member", status: "pending", approvalScope: undefined,
+    request: { type: "self_compaction", instructions: "Keep it.", targetParticipantId: worker.id, targetHandle: "worker" } };
+  const answered = (answer: Record<string, unknown>): HubUserApproval[] => [{
+    cardId: "c1", conversationId: conversation.id, cardKind: "permission", participantId: main.id, card: { approval: card }, state: "answered",
+    answer, answerOpId: "op-answer"
+  } as unknown as HubUserApproval];
+  const withCard = { ...asked, approvalId: "card-member" };
+  const off = { compactWithoutAsking: false };
+  // Its stored "allow" only the seed, no answer of hers in this chat yet.
+  (seeded.metadata as Conversation["metadata"]).pendingAppToolApprovals = [];
+  assert.deepEqual(machineMayCompact(seeded, "box", worker.id, withCard, off, answered({ approve: true, scope: "once" })), { grant: `compact:op-answer:${worker.id}` });
+  assert.equal(machineMayCompact(seeded, "box", worker.id, withCard, off, answered({ approve: true, scope: "once" }), new Set([`compact:op-answer:${worker.id}`])), false, "once");
+  assert.equal(machineMayCompact(seeded, "box", worker.id, withCard, off, answered({ approve: false })), false, "Not now");
+  assert.equal(machineMayCompact(seeded, "box", worker.id, withCard, off, answered({ approve: true, auto: true })), false, "never a machine's own word");
+  assert.equal(machineMayCompact(seeded, "box", "other-id", withCard, off, answered({ approve: true })), false, "only the member it names");
+  assert.equal(machineMayCompact(seeded, "box", worker.id, asked, off, answered({ approve: true })), false, "only the compaction that names her card");
+  assert.equal(machineMayCompact(denied, "box", worker.id, withCard, off, answered({ approve: true })), false, "never over her deny");
 
   // Her computer publishes it, and the server keeps it.
   const settings = { chatRoleConfigs: [], chatParticipantConfigs: [] };

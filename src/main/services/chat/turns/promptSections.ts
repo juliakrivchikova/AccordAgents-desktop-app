@@ -381,10 +381,10 @@ export function appToolCapabilitiesForRolePolicy(
     "permissions.request",
     ...(requestParticipantsPermission === "deny" ? [] : ["participants.request" as const]),
     ...(requestCompactionPermission === "deny" ? [] : ["compaction.request" as const]),
-    // Only the main session, and only while it compacts without asking
-    // (Settings → General → New chats → Compact without asking; the User,
-    // 2026-11-26): it compacts other members too.
-    ...(isMainSession && requestCompactionPermission === "allow" ? ["participants.compact" as const] : []),
+    // Only the main session: it compacts other members too (the User,
+    // 2026-11-26), without asking while it compacts without asking, on her
+    // card otherwise (2026-12-03); never with its compaction denied.
+    ...(isMainSession && requestCompactionPermission !== "deny" ? ["participants.compact" as const] : []),
     // Only the main session: it answers members' approval cards and stops
     // members (the User, 2026-11-30: she does not work in members' sessions).
     ...(isMainSession ? ["participants.control" as const] : []),

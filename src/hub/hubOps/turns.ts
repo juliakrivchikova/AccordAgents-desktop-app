@@ -136,9 +136,14 @@ export class Turns {
         // without asking; a compaction that names it otherwise is refused,
         // so the line never says it compacted a member when it did not.
         const namesMain = op.request?.kind === "compaction" && op.request.requestedByParticipantId !== undefined;
-        if (namesMain && !machineMayCompact(conversation, device.machineId, op.participantId, op.request, await this.ops.memberRules.memberRules())) {
-          return reject(opId, "Only the chat's main session on this machine compacts other members, and only while it compacts without asking.");
+        const compacts = namesMain && machineMayCompact(conversation, device.machineId, op.participantId, op.request, await this.ops.memberRules.memberRules(),
+          typeof op.request?.approvalId === "string" ? await store.userApprovals(op.conversationId, device.deviceId) : [],
+          typeof op.request?.approvalId === "string" ? await store.usedGrants(op.conversationId) : new Set());
+        if (namesMain && !compacts) {
+          return reject(opId, "Only the chat's main session on this machine compacts other members: without asking while it compacts without asking, otherwise with your approval of that compaction.");
         }
+        // Her approval compacts the member once: noted with the turn.
+        if (typeof compacts === "object") askGrant = store.useGrantsSql(op.conversationId, [compacts.grant], acceptedAt);
         // The chat's main session on this machine stops any member, one that
         // runs elsewhere too, as the computer may (the User, 2026-11-30).
         const stopsForMain = isMemberRestartTurnRequest(op.request) && op.request?.stop !== undefined;

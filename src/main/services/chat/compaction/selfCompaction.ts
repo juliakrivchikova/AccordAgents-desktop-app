@@ -124,7 +124,9 @@ export class SelfCompaction {
         return { ok: false, status: "rejected", error: "The requesting member is no longer in this chat." };
       }
       compactingRequester = requesterNow;
-      const permissionNow = memberCompactionRightNow(conversation, requesterNow, switchOn);
+      // The switch as it is at this decision: it may have been flipped while
+      // the context was read or the queue was waited for.
+      const permissionNow = memberCompactionRightNow(conversation, requesterNow, await this.chat.compactionRight.switchOn());
       if (permissionNow === "deny") {
         return { ok: false, status: "rejected", error: `Context compaction requests are disabled for @${requesterNow.handle}.` };
       }

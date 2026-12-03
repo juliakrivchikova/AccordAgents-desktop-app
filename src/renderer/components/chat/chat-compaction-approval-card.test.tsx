@@ -185,3 +185,16 @@ test("answered, the card folds to one line that says how it ended", () => {
     act(() => renderer.unmount());
   }
 });
+
+test("the main session's card for another member names it, live and folded (the User, 2026-12-03)", () => {
+  const target = { targetParticipantId: "worker-id", targetHandle: "worker" };
+  const live = render(approval({}, target));
+  assert.equal(text(byClass(live.root, "chat-compaction-card-title")[0]), "Compact @worker's conversation?");
+  assert.equal(text(byClass(live.root, "chat-compaction-card-desc")[0]),
+    "The older part of @worker's conversation is replaced by a short summary, and its work continues from it.");
+  button(live.root, "Compact");
+  act(() => live.renderer.unmount());
+  const folded = render(approval({ status: "approved", approvalScope: "once" }, target));
+  assert.match(text(folded.root), /Compact @worker's conversation/);
+  act(() => folded.renderer.unmount());
+});

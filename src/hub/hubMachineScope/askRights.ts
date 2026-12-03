@@ -1,5 +1,5 @@
 import { chatParticipantRequestPermissionExceeds, normalizeChatParticipantRequestPermission } from "../../shared/agentPermissions";
-import { APP_CHAT_REQUEST_PARTICIPANTS_TOOL } from "../../shared/appMcpToolContracts";
+import { APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL } from "../../shared/appMcpToolContracts";
 import { accordLaunchCardForMessage } from "../../shared/accordLaunchCard";
 import type { HubUserApproval } from "../../shared/hubOps";
 import type { HubMemberRules } from "../../shared/hubProtocol";
@@ -110,14 +110,20 @@ export function askNeedsApproval(conversation: Conversation, message: ChatMessag
  * member runs: only when the main session runs on that machine and compacts
  * without asking (its `requestCompaction` as the server holds it, under her
  * switch as her computer published it: compactionRightNow, the same rule
- * the app's turns apply), never for itself, and never with a member's own
- * going on after it (`resume` starts a turn of the member, which a
- * compaction is not). The computer compacts any member, as it always could.
+ * the app's turns apply) or with her Compact on its card naming that member
+ * (`request.approvalId`; the User, 2026-12-03), once, never for itself, and
+ * never with a member's own going on after it (`resume` starts a turn of the
+ * member, which a compaction is not). The computer compacts any member, as
+ * it always could.
  */
 export function machineMayCompact(
   conversation: Conversation, machineId: string | undefined, targetId: string, request: Record<string, unknown> | undefined,
-  rules?: Pick<HubMemberRules, "compactWithoutAsking">
-): boolean {
+  rules?: Pick<HubMemberRules, "compactWithoutAsking">,
+  /** The machine's cards as the server holds them, with her answers, and
+   *  the grants already used: her approval compacts the member it names once. */
+  approvals: HubUserApproval[] = [],
+  used: ReadonlySet<string> = new Set()
+): boolean | { grant: string } {
   const members = participantsOf(conversation.metadata?.participants);
   const mainId = mainSessionParticipantId(conversation.metadata);
   const main = mainId ? members.find((member) => member.id === mainId) : undefined;
@@ -126,8 +132,20 @@ export function machineMayCompact(
   if (!members.some((member) => member.id === targetId)) return false;
   const stored = normalizeChatParticipantRequestPermission(permissionsOf(main).requestCompaction as ChatParticipantRequestPermission | undefined);
   // A computer from before publishes no switch: the stored right decides.
-  if (rules?.compactWithoutAsking === undefined) return stored === "allow";
-  return compactionRightNow(stored, rules.compactWithoutAsking, compactsByHerAnswer(conversation.metadata?.pendingAppToolApprovals, main)) === "allow";
+  const right = rules?.compactWithoutAsking === undefined
+    ? stored
+    : compactionRightNow(stored, rules.compactWithoutAsking, compactsByHerAnswer(conversation.metadata?.pendingAppToolApprovals, main));
+  if (right === "allow") return true;
+  if (right === "deny" || typeof request.approvalId !== "string") return false;
+  const approved = approvedRequests(approvals).find((item) => item.card.participantId === main.id && item.approval.id === request.approvalId &&
+    item.approval.toolName === APP_CHAT_REQUEST_COMPACTION_TOOL && item.request.targetParticipantId === targetId &&
+    !used.has(compactGrantKey(item.card.answerOpId!, targetId)));
+  return approved ? { grant: compactGrantKey(approved.card.answerOpId!, targetId) } : false;
+}
+
+/** How her approval of one compaction of a member is noted on the server. */
+export function compactGrantKey(answerOpId: string, participantId: string): string {
+  return `compact:${answerOpId}:${participantId}`;
 }
 
 /**

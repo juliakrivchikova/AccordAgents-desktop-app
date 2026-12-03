@@ -1229,9 +1229,16 @@ name no main session.
   task, before the next stage of a big one); after its compaction the app
   calls it again (docs/chat-roles-and-participants.md). Asked on a card, it
   is told nothing about compacting: no section, no per-request line; the
-  tool stays, and a call shows her card. With the right, and only with it,
-  the main session also compacts other members
-  (`app_chat_compact_participant`, the User, 2026-11-26): before it gives
+  tool stays, and a call shows her card. The main session also compacts
+  other members (`app_chat_compact_participant`, the User, 2026-11-26):
+  with the right at once; asked on a card, it is told nothing about it, and
+  a call (its own, or because she asked for it) shows her the same
+  compaction card naming that member, "Compact @x's conversation?", on the
+  desktop and the phone, and her Compact runs it (the User, 2026-12-03);
+  denied, it does not get the tool. That card's "Don't ask again in this
+  chat" means what it means on the main session's own card: its compaction
+  requests in this chat, its own and other members' (Compact: without a
+  card; Not now: turned down). With the right, before it gives
   more work to a member whose last turn ended over an hour ago and whose
   context is over 100,000 tokens, it compacts that member first with
   instructions naming what the work needs, because the member's prompt cache
