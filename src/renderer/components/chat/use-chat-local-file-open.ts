@@ -8,6 +8,7 @@ import type {
   RepoFileExternalOpenAction,
   RepoFileOpenAction
 } from "../../../shared/types";
+import { cleanIpcError } from "../../lib/ipc-error";
 import type { FileLinkRef } from "../content/local-file-link";
 
 export function useChatLocalFileOpen(props: {
@@ -54,7 +55,7 @@ export function useChatLocalFileOpen(props: {
       }
       return result;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not open the file.");
+      toast.error((error instanceof Error && cleanIpcError(error)) || "Could not open the file.");
       return undefined;
     }
   }, [props.conversationId]);
@@ -98,7 +99,7 @@ export function useChatLocalFileOpen(props: {
       setChooserFileRef({ ...nextRef, panelCannotShow });
       setChooserOpen(true);
     }).catch((error) => {
-      toast.error(error instanceof Error ? error.message : "Could not inspect the file.");
+      toast.error((error instanceof Error && cleanIpcError(error)) || "Could not inspect the file.");
     });
   }, [externalAction, openLocalFileReference, props.conversationId, props.openInPanel, props.repoFileOpenAction]);
 
