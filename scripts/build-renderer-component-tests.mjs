@@ -41,6 +41,7 @@ await build({
     "renderer/components/chat/subagent-panel.test.ts",
     "renderer/components/chat/composer-menu.test.tsx",
     "renderer/components/chat/chat-accord-launcher-dialog.test.tsx",
+    "renderer/components/chat/new-chat-accord.test.tsx",
     "renderer/components/chat/chat-timeline-topup.test.tsx",
     "renderer/components/chat/chat-sessions-view.test.tsx",
     "renderer/components/chat/chat-sessions-panels.test.tsx",

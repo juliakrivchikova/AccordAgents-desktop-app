@@ -37,7 +37,8 @@ export function NewChatAccordButton(props: {
   const machines = useMachineList();
   const { main, settings } = props;
   const members = main ? [main] : [];
-  const chat: AccordChat = { metadata: { mainSessionParticipantId: main?.id } };
+  // The chat New chat will make: its main session its only member, in the sessions view.
+  const chat: AccordChat = { metadata: { mainSessionParticipantId: main?.id, participants: members, chatView: "sessions" } };
   const ready = subagentReadiness({ agents: props.agents, providers: settings.providers, hosts: settings.cliProviderHosts ?? [], main, machines }).ready;
   const candidates = accordCandidates(members, chat, { ready, defaults: settings.subagentDefaults });
   const launch = main ? accordLaunch(candidates, chat) : undefined;
