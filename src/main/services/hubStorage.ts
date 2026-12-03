@@ -76,7 +76,9 @@ export const HUB_SCHEMA_SQL = `
 const HUB_ADDED_COLUMNS: Array<{ table: string; column: string; definition: string }> = [
   { table: "hub_devices", column: "scope_json", definition: "text" },
   { table: "hub_devices", column: "invite_id", definition: "text" },
-  { table: "hub_phone_state", column: "rung_notice_seq", definition: "integer not null default 0" }
+  { table: "hub_phone_state", column: "rung_notice_seq", definition: "integer not null default 0" },
+  { table: "hub_notices", column: "message_id", definition: "text" },
+  { table: "hub_notices", column: "thread_root_id", definition: "text" }
 ];
 
 /** A notice the hub keeps for a phone's notification. */
@@ -87,6 +89,12 @@ export interface HubNotice {
   title: string;
   body: string;
   createdAt: string;
+  /** Where a tap on the notification lands: the reply, or the message a
+   *  choice waits under. None for a permission, which waits at the chat's
+   *  end, and for a notice kept from before these were. */
+  messageId?: string;
+  /** The thread that message is in, when it is in one. */
+  threadRootId?: string;
 }
 
 /** How many notices the hub keeps (the newest). */
@@ -263,8 +271,9 @@ export class HubStorage {
   async addNotice(notice: Omit<HubNotice, "seq">): Promise<number> {
     await this.init();
     const rows = await this.database.query<{ seq: number }>(`
-      insert into hub_notices(conversation_id, kind, title, body, created_at)
-        values (${quote(notice.conversationId)}, ${quote(notice.kind)}, ${quote(notice.title)}, ${quote(notice.body)}, ${quote(notice.createdAt)});
+      insert into hub_notices(conversation_id, kind, title, body, created_at, message_id, thread_root_id)
+        values (${quote(notice.conversationId)}, ${quote(notice.kind)}, ${quote(notice.title)}, ${quote(notice.body)}, ${quote(notice.createdAt)},
+          ${notice.messageId ? quote(notice.messageId) : "null"}, ${notice.messageId && notice.threadRootId ? quote(notice.threadRootId) : "null"});
       select last_insert_rowid() as seq;
     `);
     await this.database.execute(`delete from hub_notices where seq <= (select max(seq) from hub_notices) - ${HUB_NOTICES_KEPT};`);
@@ -273,11 +282,16 @@ export class HubStorage {
 
   async notices(afterSeq: number, limit = 50): Promise<HubNotice[]> {
     await this.init();
-    const rows = await this.database.query<HubNotice>(`
-      select seq, conversation_id as conversationId, kind, title, body, created_at as createdAt from hub_notices
+    const rows = await this.database.query<Omit<HubNotice, "messageId" | "threadRootId"> & { messageId: string | null; threadRootId: string | null }>(`
+      select seq, conversation_id as conversationId, kind, title, body, created_at as createdAt,
+        message_id as messageId, thread_root_id as threadRootId from hub_notices
       where seq > ${Math.max(0, Math.floor(afterSeq))} order by seq limit ${Math.max(1, Math.min(limit, 200))};
     `);
-    return rows.map((row) => ({ ...row, seq: Number(row.seq) }));
+    return rows.map(({ messageId, threadRootId, ...row }) => ({
+      ...row,
+      seq: Number(row.seq),
+      ...(messageId ? { messageId, ...(threadRootId ? { threadRootId } : {}) } : {})
+    }));
   }
 
   async noticeHead(): Promise<number> {

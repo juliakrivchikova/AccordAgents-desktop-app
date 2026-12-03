@@ -177,8 +177,8 @@ test("each choice of a Codex, Grok and Antigravity approval answered on the phon
       const outcome = approval.request.options.find((option) => option.id === item.optionId).outcome;
       assert.equal(answered.status, outcome === "approve" ? "approved" : outcome === "cancel" ? "cancelled" : "denied", `${what}: recorded on the desktop`);
     }
-    // Activity: a CLI's approval is read with what it asks for before it is
-    // answered, so its row opens the card instead of answering in the row.
+    // A tapped notification: a CLI's approval is read with what it asks for
+    // before it is answered, so the tap opens its chat on the whole card.
     {
       const { method, params } = codexCommand();
       const id = requestId += 1;
@@ -191,17 +191,12 @@ test("each choice of a Codex, Grok and Antigravity approval answered on the phon
         approval = ((await storage.getConversation(CONVERSATION)).metadata.pendingAppToolApprovals ?? []).find((entry) => entry.request?.requestId === id);
         if (!approval) await sleep(100);
       }
-      await app.waitFor(`Boolean(document.querySelector('[data-card-id="${approval.id}"]'))`, "the Activity card in the chat", 30_000);
+      await app.waitFor(`Boolean(document.querySelector('[data-card-id="${approval.id}"]'))`, "the card in the chat", 30_000);
       await app.evaluate(`document.getElementById("back-to-chats").click()`);
-      await app.waitFor(`Boolean(document.querySelector('[data-home-tab="activity"]'))`, "the Activity tab", 20_000);
-      await app.evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-      await app.waitFor(`Boolean(document.querySelector('[data-activity-tab="pending"]'))`, "the Pending tab", 20_000);
-      await app.evaluate(`document.querySelector('[data-activity-tab="pending"]').click()`);
-      await app.waitFor(`Boolean(document.querySelector('.act-row[data-card-id="${approval.id}"]'))`, "the CLI approval's Activity row", 20_000);
-      assert.equal(await app.evaluate(`document.querySelectorAll('.act-row[data-card-id="${approval.id}"] .act-pill').length`), 0, "no answer pills in the row");
-      await app.evaluate(`document.querySelector('.act-row[data-card-id="${approval.id}"]').click()`);
-      await app.waitFor(`(document.querySelector('[data-card-id="${approval.id}"].control-card')?.innerText || "").includes("Working directory: /tmp/scratch")`,
-        "the row opens the whole card", 20_000);
+      await app.waitFor(`!document.getElementById("timeline-screen").classList.contains("is-active")`, "back home", 20_000);
+      await app.evaluate(`globalThis.AccordAgentsMobile.openChatFromNotification({ conversationId: ${JSON.stringify(CONVERSATION)} })`);
+      await app.waitFor(`(document.querySelector('#timeline-screen.is-active [data-card-id="${approval.id}"].control-card')?.innerText || "").includes("Working directory: /tmp/scratch")`,
+        "the tap opens the whole card in its chat", 20_000);
     }
     // In Codex's own protocol, and in ACP's.
     assert.deepEqual(prepareCodexApproval({ id: 1, ...codexCommand() }).responseByOptionId.get("acceptForSession"), { decision: "acceptForSession" });

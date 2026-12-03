@@ -1,6 +1,5 @@
-import { wireHomeDock } from "../activity/activityItem.js";
 import { recordRelayDebug } from "../base/bytes.js";
-import { ACTIVE_CONVERSATION_KEY, PAIRED_RELOAD_KEY } from "../base/storageKeys.js";
+import { PAIRED_RELOAD_KEY } from "../base/storageKeys.js";
 import {
   isNearBottom, keepingReaderAtLatest, openThreadRootId, placeJumpToLatest, scrollToLatest, scrollToLatestWhenSettled,
   setJumpToLatestVisible, setOpenThreadRootId, threadSurface
@@ -38,34 +37,49 @@ import {
 } from "../sessions/sessionsState.js";
 import { refreshHubMachines } from "../settings/machineWake.js";
 import {
-  afterTapLands, applyDock, applyDockAfterTap, applyDockKeepingReader, composerHasFocus, leaveOpenChat, setActivityTab,
-  setHomeTab, updateComposerShape
+  afterTapLands, applyDock, applyDockAfterTap, applyDockKeepingReader, composerHasFocus, leaveOpenChat, RETIRED_ACTIVITY_KEYS,
+  setHomeTab, updateComposerShape, wireHomeDock
 } from "./home.js";
 import { dropStoredInternalSystemRows } from "../store/timelineRows.js";
 import { startSyncProgressClock } from "../sync/connectionStatus.js";
-import { wireForegroundResync, wireWorkerMessages } from "../sync/foreground.js";
+import { openChatFromNotification, wireForegroundResync, wireWorkerMessages } from "../sync/foreground.js";
 import { retryOutboxNow } from "../sync/outboxRetry.js";
 import { attachPullToRefresh, refreshChatList, refreshOpenTimeline } from "../sync/pullToRefresh.js";
 import { requestChatListViaRelay, requestTimelineViaRelay } from "../sync/serverChanges.js";
 import { handOverBeforeDrawing, markHubNoticesSeen, startHubProgressPolling } from "../sync/serverReads.js";
 
-// A notification tapped while the app was closed opens it with the chat
-// named in the URL. The parameter is consumed once and removed, so a reload
-// does not keep re-opening that chat.
-function adoptOpenConversationFromLocation() {
+// A notification tapped while the app was closed opens it with where to go
+// in the URL: the chat (`open`), the message the notification is about and
+// its thread, or no chat at all (`tab`; an older worker still names
+// Activity there, which is gone). The parameters are consumed once and
+// removed, so a reload does not keep going there.
+function adoptNotificationFromLocation() {
   try {
     const url = new URL(globalThis.location.href);
     const open = url.searchParams.get("open");
-    if (!open || !open.trim()) {
-      return false;
+    const tab = url.searchParams.get("tab");
+    if ((!open || !open.trim()) && tab === null) {
+      return undefined;
     }
-    setOpenThreadRootId(undefined);
-    localStorage.setItem(ACTIVE_CONVERSATION_KEY, open.trim());
-    url.searchParams.delete("open");
+    const target = open && open.trim()
+      ? { conversationId: open.trim(), messageId: url.searchParams.get("message") || "", threadRootId: url.searchParams.get("thread") || "" }
+      : {};
+    for (const name of ["open", "message", "thread", "tab", "list"]) url.searchParams.delete(name);
     history.replaceState(null, "", url.pathname + (url.search || "") + (url.hash || ""));
-    return true;
+    return target;
   } catch {
-    return false;
+    return undefined;
+  }
+}
+
+/** What the Activity tab, gone now, kept on this phone. */
+function forgetRetiredActivity() {
+  for (const key of RETIRED_ACTIVITY_KEYS) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Nothing reads it any more; left behind it costs a few bytes.
+    }
   }
 }
 
@@ -90,7 +104,8 @@ export async function init() {
   const pairedReload = takePairedReload();
   if (pairedReload) setHomeTab("chats");
   const openedToPair = readBootstrapFromLocation(globalThis.location) || pairedReload;
-  const openedToChat = adoptOpenConversationFromLocation();
+  const openedFromNotification = adoptNotificationFromLocation();
+  forgetRetiredActivity();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("service-worker.js").catch(function () {
       return undefined;
@@ -130,23 +145,15 @@ export async function init() {
   // Opened from a notification while the app was not running: the worker
   // cannot postMessage to a page that does not exist yet, so it says it in
   // the URL instead.
-  const opening = new URLSearchParams(location.search);
-  const openedToActivity = opening.get("tab") === "activity";
-  if (openedToActivity) {
-    leaveOpenChat();
-    setHomeTab("activity");
-    const list = opening.get("list");
-    if (list === "pending" || list === "finished") {
-      setActivityTab(list);
-    }
-    history.replaceState(undefined, "", location.pathname);
+  if (openedFromNotification) {
+    openChatFromNotification(openedFromNotification);
   }
   // A fresh start opens on New chat (the User, 2026-11-01, after Claude's
   // app), not on the chat or tab open last; its menu button opens the
   // chats. A launch that says where to go (a tapped notification, a pairing
   // code) goes there instead, and coming back to the app while it is still
   // running is not a start: it keeps its place.
-  if (!openedToPair && !openedToChat && !openedToActivity && canStartChats(loadPairing())) {
+  if (!openedToPair && !openedFromNotification && canStartChats(loadPairing())) {
     leaveOpenChat();
     setHomeTab("chats");
     void openNewChat();

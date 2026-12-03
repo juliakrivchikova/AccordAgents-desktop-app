@@ -13,8 +13,7 @@
 }
 
 .message-cards > .control-card-folded,
-.control-cards > .control-card-folded,
-.act-detail > .control-card-folded {
+.control-cards > .control-card-folded {
   margin-top: 0;
 }
 
@@ -30,8 +29,8 @@
   font-weight: 500;
 }
 
-/* ---- Home: the floating bottom bar, Activity and Settings ----------------
-   With no chat open, the phone shows Chats, Activity or Settings, switched by
+/* ---- Home: the floating bottom bar and Settings --------------------------
+   With no chat open, the phone shows Chats or Settings, switched by
    a floating bar with New chat on its own round button beside it (a phone
    paired for every chat; search is in the Chats header). The bar
    floats over the lists, so each list keeps room at its end to scroll clear

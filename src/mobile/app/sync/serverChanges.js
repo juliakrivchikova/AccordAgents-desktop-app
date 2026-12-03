@@ -1,6 +1,9 @@
 import { render } from "../chat/render.js";
+import { loadChats } from "../chats/chatStore.js";
 import { selectedConversationId } from "../chats/openChat.js";
+import { canSync } from "../outbox/sending.js";
 import { serverPairing } from "../pairing/hubPairing.js";
+import { loadPairing } from "../pairing/pairing.js";
 import { handleRelayChatListPayload } from "./chatListPayload.js";
 import { markHubNoticesSeen, SERVER_CHANGES_WAIT_MS, serverPhoneGet, serverReadsState } from "./serverReads.js";
 import { settleHeldTurnsBeyondPage } from "./settledTurns.js";
@@ -107,6 +110,33 @@ export async function requestChatListViaRelay() {
   serverReadsState.serverReads = "yes";
   startServerChanges();
   return chats;
+}
+
+// A batch for a chat the stored list does not have asks for the list again,
+// at most this often.
+const CHAT_LIST_REFRESH_MIN_MS = 60_000;
+
+let chatListRefreshTimer;
+let lastChatListRefreshAt = 0;
+
+/** A batch for a chat the phone's list does not have yet (created on the
+ *  desktop while this app stayed open) asks for the list again, so the chat
+ *  and anything it is waiting on show up without a trip to the background. */
+export function refreshChatListSoon(conversationId) {
+  if (!conversationId || chatListRefreshTimer) return;
+  if (loadChats().some(function (chat) { return chat.id === conversationId; })) return;
+  const wait = Math.max(0, CHAT_LIST_REFRESH_MIN_MS - (Date.now() - lastChatListRefreshAt));
+  chatListRefreshTimer = setTimeout(function () {
+    chatListRefreshTimer = undefined;
+    lastChatListRefreshAt = Date.now();
+    const pairing = loadPairing();
+    if (!pairing || !canSync(pairing)) return;
+    void requestChatListViaRelay(pairing).then(function () {
+      return render("synced");
+    }).catch(function () {
+      return undefined;
+    });
+  }, wait);
 }
 
 /** A chat's newest page (or the page before a message), from the server. */

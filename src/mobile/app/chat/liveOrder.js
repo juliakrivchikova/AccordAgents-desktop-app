@@ -5,7 +5,7 @@
 // under the latest words (liveSteps.js); its notices about the run and its
 // posts where they came. The server sends the pieces (activityOrder) by the
 // text it sends (liveOrderOf); a row holding other text is drawn as before.
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { sessionsActivityElement } from "../sessions/activityRows.js";
 import { openLiveSteps } from "../sessions/sessionsState.js";
 import { renderMessageContentIfChanged } from "../text/messageText.js";

@@ -3,14 +3,13 @@ import { nowIso, recordRelayDebug, sha256Hex } from "../base/bytes.js";
 import {
   ACTIVE_CONVERSATION_KEY, CHAT_LIST_AT_KEY, CHAT_LIST_KEY, CHAT_TITLES_META_KEY, CONTROL_CARD_SENT_KEY, CONTROL_CARDS_KEY,
   LIST_ACTIVITY_SEEN_KEY, META_STORE, OLD_PAIRING_CLEARED_KEY, OPEN_STREAM_KEY, OPEN_THREAD_KEY, OUTBOX_STORE, OWN_CHATS_KEY,
-  PAIRED_RELOAD_KEY, SYNC_WAIT_KEY, TERMINAL_RUNS_KEY, TIMELINE_PAGES_KEY, TIMELINE_STORE, UNREAD_KEY, UNREAD_META_KEY,
-  VIEWED_AT_KEY
+  PAIRED_RELOAD_KEY, SYNC_WAIT_KEY, TERMINAL_RUNS_KEY, TIMELINE_PAGES_KEY, TIMELINE_STORE, UNREAD_KEY, UNREAD_META_KEY
 } from "../base/storageKeys.js";
 import { render } from "../chat/render.js";
 import { STARTED_CHATS_KEY } from "../chats/chatStore.js";
 import { SEND_FAILURES_STORE, SEND_LOG_SEEN_KEY } from "../outbox/sendLog.js";
 import { loadPairing } from "./pairing.js";
-import { ACTIVITY_CLEARED_KEY, setStoredValue } from "../shell/home.js";
+import { setStoredValue } from "../shell/home.js";
 import { initHubSession } from "../shell/launch.js";
 import { eventLogPort, readMetaRecord, replaceMetaRecord, replaceMetaRecordIf, writeMetaRecord } from "../store/database.js";
 import { SETTLE_TURNS_KEY } from "../sync/settledTurns.js";
@@ -262,8 +261,8 @@ async function forgetServerData() {
     ]);
   });
   const keys = [CHAT_LIST_KEY, CHAT_LIST_AT_KEY, CONTROL_CARDS_KEY, CONTROL_CARD_SENT_KEY, UNREAD_KEY, OWN_CHATS_KEY, TIMELINE_PAGES_KEY,
-    ACTIVE_CONVERSATION_KEY, OPEN_THREAD_KEY, OPEN_STREAM_KEY, STARTED_CHATS_KEY, VIEWED_AT_KEY, LIST_ACTIVITY_SEEN_KEY,
-    ACTIVITY_CLEARED_KEY, TERMINAL_RUNS_KEY, SYNC_WAIT_KEY, SEND_LOG_SEEN_KEY, SETTLE_TURNS_KEY, ACCORD_DOCK_STORAGE_KEY];
+    ACTIVE_CONVERSATION_KEY, OPEN_THREAD_KEY, OPEN_STREAM_KEY, STARTED_CHATS_KEY, LIST_ACTIVITY_SEEN_KEY,
+    TERMINAL_RUNS_KEY, SYNC_WAIT_KEY, SEND_LOG_SEEN_KEY, SETTLE_TURNS_KEY, ACCORD_DOCK_STORAGE_KEY];
   for (const key of keys) {
     try {
       localStorage.removeItem(key);

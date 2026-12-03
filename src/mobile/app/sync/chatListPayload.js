@@ -4,16 +4,15 @@ import { controlCardsFor, storeControlCards } from "../cards/controlCardStore.js
 import { render } from "../chat/render.js";
 import { saveChats } from "../chats/chatStore.js";
 
-// What the list may carry per chat, and how much of each message: the same
-// length Activity previews from.
+// What the list may carry per chat, and how much of each message.
 const LIST_ACTIVITY_PER_CHAT = 8;
 
 const LIST_ACTIVITY_CONTENT_CHARS = 880;
 
 /** The members' messages the server's list carries for a chat (its running
- *  members and newest finished replies), kept in the shape Activity reads
- *  timeline rows in. A chat the phone never opened has no other rows, and
- *  without these Activity listed only the chats opened on this phone. */
+ *  members and newest finished replies), kept in the shape of timeline rows.
+ *  A turn buried far above the newest page has no other row on this phone,
+ *  and without these the members list could not say it runs. */
 export function listActivityOf(chat) {
   if (!Array.isArray(chat.activity)) return {};
   const rows = [];
@@ -81,9 +80,9 @@ export function noteListActivitySeen(chats) {
   }
 }
 
-/** The rows Activity is built from: what this phone holds of the chats it
- *  read, and for every chat the list carries, the members' messages it
- *  names. The same message from both is one row: the stored one, unless the
+/** The rows the running turns are worked out from: what this phone holds
+ *  of the chats it read, and for every chat the list carries, the members'
+ *  messages it names. The same message from both is one row: the stored one, unless the
  *  list says a run the phone last saw going has finished. */
 export function withListActivity(entries, chats, seen) {
   const listed = new Map();
@@ -202,12 +201,12 @@ export function handleRelayChatListPayload(payload, options) {
   // A card the list closed leaves the screen now, whether or not the
   // caller redraws afterwards.
   if (reconcilePendingControlCards(payload, options) > 0) void render();
-  // When the desktop last said which chats have a run going; Activity
-  // trusts a "still running" row only if it started after that.
+  // When the desktop last said which chats have a run going; a "still
+  // running" row is trusted only if it reached this phone after that.
   try {
     localStorage.setItem(CHAT_LIST_AT_KEY, nowIso());
   } catch {
-    // Without it Activity simply shows what the chat shows.
+    // Without it the members list simply shows what the chat shows.
   }
   return saveChats(payload.chats);
 }

@@ -110,12 +110,20 @@ test("mobile shell builds static installable PWA assets", async () => {
   }
   assert.ok(html.indexOf('src="mobile-shared.js') < html.indexOf('src="mobile-app.js'), "the shared rules load before the app");
   assert.ok(worker.includes("./mobile-shared.js?v="), "service worker must precache the shared rules");
-  // Activity's rules: without them an installed phone opened offline or on a
-  // stale cache would show empty lists and a zero badge without any error.
-  await readFile(path.join(repoRoot, "dist/mobile/mobile-activity.js"), "utf8");
-  assert.ok(worker.includes("./mobile-activity.js?v=${ASSET_VERSION}"), "service worker must precache the Activity rules at the shell's version");
-  assert.ok(html.indexOf('src="mobile-activity.js') > 0 &&
-    html.indexOf('src="mobile-activity.js') < html.indexOf('src="mobile-app.js'), "the Activity rules load before the app");
+  // The running-turn rule: without it an installed phone opened offline or on
+  // a stale cache would open a running member at its last message, without
+  // any error.
+  await readFile(path.join(repoRoot, "dist/mobile/mobile-running-turns.js"), "utf8");
+  assert.ok(worker.includes("./mobile-running-turns.js?v=${ASSET_VERSION}"), "service worker must precache the running-turn rule at the shell's version");
+  assert.ok(html.indexOf('src="mobile-running-turns.js') > 0 &&
+    html.indexOf('src="mobile-running-turns.js') < html.indexOf('src="mobile-app.js'), "the running-turn rule loads before the app");
+  // The Activity tab is gone (the User, 2026-12-03): no screen, no tab, no rules.
+  assert.doesNotMatch(html, /activity-screen|data-home-tab="activity"|mobile-activity\.js/);
+  assert.doesNotMatch(worker, /mobile-activity\.js|tab=activity/);
+  // A page from before, left running across the update, is still told
+  // something it understands; this app leaves that message to the new one.
+  assert.match(worker, /postMessage\(\{ type: "accord-open-chat"[\s\S]+postMessage\(\{ type: "accord-open-activity", opensChat: true/);
+  assert.match(app, /event\.data\.type === "accord-open-activity" && event\.data\.opensChat !== true/);
   assert.doesNotMatch(app, /assets\/avatars\/(claude|codex)-(bunny|cat|dog|frog|hamster)\.png/, "the app names no avatar file itself; the catalog does");
   const { CHAT_AVATAR_CATALOG, chatAvatarAssetFileName } = await import(pathToFileURL(path.join(repoRoot, "dist/main/shared/chatAvatarCatalog.js")).href);
   for (const entry of CHAT_AVATAR_CATALOG) {
@@ -164,7 +172,7 @@ test("mobile shell builds static installable PWA assets", async () => {
   // Parsed the way a stable release reads the version the phone runs.
   const assetVersion = parseAssetVersion(worker);
   assert.ok(assetVersion, "service worker must declare an asset version of letters, digits, dots, dashes and underscores");
-  const htmlAssetVersions = [...html.matchAll(/(?:mobile-app\.css|mobile-db\.js|jsqr\.js|mobile-hub-client\.js|mobile-shared\.js|mobile-activity\.js|mobile-app\.js)\?v=([^"']+)/g)]
+  const htmlAssetVersions = [...html.matchAll(/(?:mobile-app\.css|mobile-db\.js|jsqr\.js|mobile-hub-client\.js|mobile-shared\.js|mobile-running-turns\.js|mobile-app\.js)\?v=([^"']+)/g)]
     .map((match) => match[1]);
   assert.deepEqual(htmlAssetVersions, [assetVersion, assetVersion, assetVersion, assetVersion, assetVersion, assetVersion, assetVersion]);
   assert.match(html, /data-screen-label="Mobile control"/);
@@ -469,7 +477,7 @@ test("mobile shell builds static installable PWA assets", async () => {
   assert.match(app, /await retryOutboxNow\(\)\.catch\(function \(\) \{ return undefined; \}\);\n\s*await requestChatListViaRelay\(pairing\)[\s\S]{0,240}startServerChanges\(\);/);
   // Opening the app: what it owes goes out, then the chats come in.
   assert.match(app, /async function initHubSession\(pairing\) \{[\s\S]+const flushResult = await retryOutboxNow\(\)[\s\S]+await requestChatListViaRelay\(pairing\);/);
-  // Opening a chat, from the list or from Activity, goes through one helper.
+  // Opening a chat, from the list or from a notification, goes through one helper.
   assert.match(app, /function openConversation\(conversationId, options\)[\s\S]+requestTimelineViaRelay\(pairing, conversationId\)/);
   // (After the tap that ended a long press, which opened the chat's actions instead.)
   assert.match(app, /row\.addEventListener\("click", function \(\) \{\s*(\/\/[^\n]*\n\s*)*(if \(row\.dataset\.longPressed === "1"\) \{[^}]*\}\s*)?(void )?openConversation\(chat\.id\)/);
@@ -654,10 +662,12 @@ test("mobile shell gives scaffolding one row and every real message its own", as
   );
 });
 
-test("mobile shell opens a running member's row at its turn in progress", async () => {
+test("mobile shell opens a chat on the message a running member or a tapped notification names", async () => {
   const app = await phoneAppSource(repoRoot);
-  // The Running row hands its member's turn to the chat it opens.
-  assert.match(app, /openConversation\(row\.conversationId, row\.openMessageId\s*\?\s*\{ threadRootId: row\.openThreadRootId, messageId: row\.openMessageId \}/);
+  // A running member in the members sheet hands its turn to the chat it opens.
+  assert.match(app, /void openConversation\(conversationId, \{ threadRootId: target\.threadRootId, messageId: target\.messageId \}\);/);
+  // So does a tapped notification, with the message and thread the server named.
+  assert.match(app, /export function openChatFromNotification\(target\) \{[\s\S]+void openConversation\(conversationId, \{\s+\.\.\.landing,\s+whenGone:/);
   // The chat lands on that row instead of its end, and gives up after a bounded read.
   assert.match(app, /pendingMessageFocus = focusRequest;/);
   assert.match(app, /const FOCUS_EARLIER_PAGE_LIMIT = \d+;/);
