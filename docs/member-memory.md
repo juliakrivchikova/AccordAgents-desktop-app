@@ -73,7 +73,8 @@ Decided by the User on 2026-11-27; members are told it in this order
    corrections (articles tagged `preference`; project or global, so they hold
    in every chat, except an agreement about how one chat works, such as who
    does its work or when members come in there, which is a runbook with scope
-   `chat`, holds in that chat only and takes priority there; when it is
+   `chat`, holds in that chat only and takes priority there over any other
+   instructions; when it is
    unclear which she means, the member asks her; the User, 2026-12-03),
    User-specific or private
    details and anything not for a public repository (a member treats a

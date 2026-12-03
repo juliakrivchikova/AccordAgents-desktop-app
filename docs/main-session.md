@@ -44,7 +44,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   конкретного чата и имеют приоритет"). How a chat works (who does its work,
   when members come in, how the main session reports) is agreed in that chat
   and saved at once as a runbook with scope `chat`; in that chat it takes
-  priority over the role's rules and over other notes. An agreement about
+  priority over any other instructions, the role's rules and other notes
+  included. An agreement about
   another chat is not a rule in this one, while her general preferences
   (project and global notes) hold in every chat unless this chat's agreement
   says otherwise. Nothing new carries them: they are in the members' list of

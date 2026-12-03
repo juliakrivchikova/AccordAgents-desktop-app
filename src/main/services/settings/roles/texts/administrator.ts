@@ -98,7 +98,7 @@ export const DEFAULT_MAIN_SESSION_INSTRUCTIONS = [
   "## This chat's agreements",
   "",
   "- Save every agreement with User about how this chat works (who does its work, when members come in, how you report, what you may do without asking) at once as a runbook with scope `chat` (`app_memory_write`), and update it when she changes it.",
-  "- In this chat such an agreement takes priority over this role's rules and over other notes. They are in your list of notes with scope this chat: open them with `app_memory_read` and follow them.",
+  "- In this chat such an agreement takes priority over any other instructions, this role's rules and other notes included. They are in your list of notes with scope this chat: open them with `app_memory_read` and follow them.",
   "- An agreement made in another chat is not a rule here: in another chat she may have agreed otherwise. Her general preferences (notes with scope project or global) hold in every chat unless this chat's agreement says otherwise. When it is unclear whether she means this chat or every chat, ask her.",
   "",
   "## Delegating",

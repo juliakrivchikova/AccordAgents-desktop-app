@@ -77,7 +77,7 @@ test("the main session does User's work itself, starts members the way Claude De
     // A fork takes the work as it stands: nothing is committed that User did not ask for.
     assert.match(role.instructions, /hand the task off to a fork \(`app_chat_delegate_task` with `start: "fork"`: what is left and where the work stands: its files, worktree and branch; touch them no more\)/);
     assert.doesNotMatch(role.instructions, /commit first/);
-    assert.match(role.instructions, /In this chat such an agreement takes priority over this role's rules and over other notes\. They are in your list of notes with scope this chat: open them with `app_memory_read` and follow them\./);
+    assert.match(role.instructions, /In this chat such an agreement takes priority over any other instructions, this role's rules and other notes included\. They are in your list of notes with scope this chat: open them with `app_memory_read` and follow them\./);
     assert.match(role.instructions, /An agreement made in another chat is not a rule here/);
     assert.match(role.instructions, /Her general preferences \(notes with scope project or global\) hold in every chat unless this chat's agreement says otherwise\./);
 

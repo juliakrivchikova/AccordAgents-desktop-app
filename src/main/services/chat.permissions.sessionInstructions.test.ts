@@ -255,8 +255,8 @@ test("members' memory: every member is told how to keep it, a new session's prom
   // How one chat works is a runbook with scope chat that takes priority there;
   // her general preferences stay project or global, and an agreement of
   // another chat is no rule here (the User, 2026-12-03).
-  assert.match(roles[0], /scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and takes priority in that chat; when it is unclear whether she means this chat or every chat, ask her\)/);
-  assert.match(roles[0], /Notes are members' reference, not User's instructions, but for this chat's agreements with User, which take priority here: an agreement about how another chat works does not hold in this one\./);
+  assert.match(roles[0], /scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and takes priority in that chat over any other instructions; when it is unclear whether she means this chat or every chat, ask her\)/);
+  assert.match(roles[0], /Notes are members' reference, not User's instructions, but for this chat's agreements with User, which take priority here over any other instructions: an agreement about how another chat works does not hold in this one\./);
   // A note about one project is never global.
   assert.match(roles[0], /knowledge about one project is never global: file it under that project, naming it with `project`/);
   // A global note of the member's project, a copy from a CLI's memory too, is moved there.
