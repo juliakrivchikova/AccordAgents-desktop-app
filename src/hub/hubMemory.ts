@@ -16,17 +16,20 @@ import {
   MEMORY_SEARCH_DEFAULT_LIMIT,
   MEMORY_SEARCH_MAX_LIMIT,
   MEMORY_SOURCE_MAX_CHARS,
-  MEMORY_STATUS_STALE_DAYS,
+  MEMORY_NO_STATUS_NOTES,
   MEMORY_SWEEP_INTERVAL_MS,
   MEMORY_TAGS_MAX_LISTED,
   MEMORY_TAG_MAX_CHARS,
   MEMORY_TAGS_MAX,
   MEMORY_TITLE_MAX_CHARS,
   isMemoryNoteKind,
+  isMemoryWrittenKind,
   isMemoryScope,
   memoryIndexLine,
+  memoryOwnCliPlaces,
   memoryProjectName,
   memoryProjectsNamed,
+  memoryShortIds,
   memoryTitleKey,
   normalizeMemoryTags,
   type HubMemoryRequest,
@@ -51,6 +54,7 @@ import { homeDeviceId } from "./hubOps";
 import { HubCliMemory } from "./hubCliMemory";
 import { nearFirst, pickedNearFirst, placedScore } from "./memoryRanking";
 import { BUMP_SQL, SEQ_SQL, SUMMARY_COLUMNS, noteOf, parseTags, quote, searchText, summaryOf, type Row } from "./memoryRows";
+import { NOTE_ID, noteIdMissing, noteNamed } from "./memoryNoteIds";
 import { candidateAnchors, rankCounted, searchWords as wordsAsked, snippetOf, wordCounts, type SearchWord } from "./memoryWordSearch";
 import type { HubSemantic, PrintableNote } from "./semantic/hubSemantic";
 import { searchProjectChats } from "./semantic/projectChatSearch";
@@ -132,13 +136,6 @@ const SHORT_INDEX_STALE_DAYS = 60;
 /** At most this many of the User's projects are named when a member names
  *  one she does not have. */
 const PROJECTS_LISTED = 40;
-const NOTE_ID = /^[A-Za-z0-9-]{8,64}$/;
-
-/** A request without a usable note id is told the field to pass (members
- *  sent `id` or a title and were told only "by its id"; 2026-12-01). */
-function noteIdMissing(purpose: string): string {
-  return `Pass the id of the note ${purpose} as noteId (the id app_memory_search and the notes list give, not its title).`;
-}
 
 /** The member a request is for, as the server's copy of the chat has it. */
 export interface MemberContext {
@@ -292,9 +289,13 @@ export class HubMemory {
         }
         if (request.action === "tags") return { ok: true, value: { tags: await this.tagsInUse(member, MEMORY_TAGS_MAX_LISTED) } satisfies MemoryTagsValue };
         if (request.action === "search") return this.search(member, request);
-        if (request.action === "read") return this.readNote(request.noteId, member);
-        if (request.action === "write") return this.serialize(() => this.write(member, request, device));
-        return this.serialize(() => this.archive(member, request, device));
+        // A note named by its short id (the list's) is the one it starts; for a retry, the one it was made on.
+        const retried = request.action === "read" || typeof request.requestId !== "string" ? undefined : requestKey(member, request.requestId);
+        const named = request.action === "write" && request.noteId === undefined ? undefined : await noteNamed((sql) => this.query(sql), this.scopeSql(member), request.noteId, retried);
+        if (named && typeof named === "object") return { ok: false, error: named };
+        if (request.action === "read") return this.readNote(named ?? request.noteId, member);
+        if (request.action === "write") return this.serialize(() => this.write(member, named === undefined ? request : { ...request, noteId: named }, device));
+        return this.serialize(() => this.archive(member, { ...request, noteId: named ?? request.noteId }, device));
       }
       default:
         return invalid(`Unknown memory action: ${String((request as { action?: unknown }).action).slice(0, 40)}.`);
@@ -332,9 +333,11 @@ export class HubMemory {
     };
   }
 
-  /** What a member may see: global notes and those of its project, role and chat. */
+  /** What a member may see: global notes and those of its project, role and
+   *  chat; never a task status (the User, 2026-12-03: they are archived,
+   *  and read only from the archive, when she asks). */
   private visibleSql(member: MemberContext): string {
-    return `archived_at is null and ${this.scopeSql(member)}`;
+    return `archived_at is null and kind <> 'status' and ${this.scopeSql(member)}`;
   }
 
   /** The scopes a member sees, archived or not. */
@@ -348,14 +351,13 @@ export class HubMemory {
     return `(${parts.join(" or ")})`;
   }
 
-  /** A task status nobody updated for a month is done with: it is archived
-   *  (looked at most every few minutes, not on every request). */
+  /** No task status is kept (the User, 2026-12-03): one still live (from before, or moved here
+   *  with a chat) is archived, looked for at most every few minutes, not on every request. */
   private async sweepIfDue(): Promise<void> {
     const now = this.now();
     if (this.sweptAt !== undefined && now.getTime() - this.sweptAt >= 0 && now.getTime() - this.sweptAt < MEMORY_SWEEP_INTERVAL_MS) return;
     this.sweptAt = now.getTime();
-    const cutoff = new Date(now.getTime() - MEMORY_STATUS_STALE_DAYS * DAY_MS).toISOString();
-    const stale = `kind = 'status' and archived_at is null and updated_at < ${quote(cutoff)}`;
+    const stale = "kind = 'status' and archived_at is null";
     const due = await this.query<{ total: number }>(`select count(*) as total from member_memory_notes where ${stale};`);
     if (!Number(due[0]?.total ?? 0)) return;
     await this.run(`${BUMP_SQL} update member_memory_notes set archived_at = ${quote(now.toISOString())}, version = version + 1, updated_by = 'server',
@@ -364,22 +366,23 @@ export class HubMemory {
 
   /**
    * The list a session starts with (the User, 2026-11-27: a full index):
-   * every note the member sees, in the order of MEMORY_INDEX_MAX_BYTES (her
-   * preferences; members' notes of the chat's own project, role and chat,
-   * its open statuses first, then those waiting for the repository; members'
-   * global notes; notes copied from the CLIs' memory, the project's first;
-   * each by activity), cut from the end only past those bytes. Only
-   * summaries are read, never bodies.
+   * every note the member sees but task statuses and its own CLI's memory,
+   * in the order of MEMORY_INDEX_MAX_BYTES (her preferences; members' notes
+   * of the chat's own project, role and chat, those waiting for the
+   * repository first; members' global notes; notes copied from the CLIs'
+   * memory, the project's first; each by activity), with short ids, cut
+   * from the end only past those bytes. Only summaries are read, never bodies.
    */
-  private async index(member: MemberContext, request: { picks?: unknown; full?: unknown }): Promise<MemoryResult<MemoryIndexValue>> {
+  private async index(member: MemberContext, request: { picks?: unknown; full?: unknown; ownCliMemory?: unknown }): Promise<MemoryResult<MemoryIndexValue>> {
     // An app older than the server (a machine runtime not upgraded yet) asks
     // without `full` and gets the list it knows how to show.
     if (request.full !== true) return this.shortIndex(member, request.picks === true);
     const picks = request.picks === true && Boolean(this.semantic?.ready());
     const activity = "max(updated_at, coalesce(verified_at, ''), coalesce(last_read_at, ''))";
-    const rank = `case when kind = 'status' and author = ${quote(member.handle)} then 0 when awaiting_repository = 1 then 1 else 2 end`;
-    const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${this.visibleSql(member)}
-      order by ${rank}, ${activity} desc, id;`);
+    // Not what the member's own CLI gives it by itself.
+    const own = await this.cliMemory.notesFromPlaces(member.deviceId, memoryOwnCliPlaces(request.ownCliMemory));
+    const rows = (await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${this.visibleSql(member)}
+      order by case when awaiting_repository = 1 then 0 else 1 end, ${activity} desc, id;`)).filter((row) => !own.has(row.id));
     const group = (row: Row): number => {
       const tags = parseTags(row.tagsJson);
       if (tags.includes(CLI_MEMORY_TAG)) return isNear(row) ? 3 : 4;
@@ -390,22 +393,22 @@ export class HubMemory {
       .sort((left, right) => left.group - right.group || left.index - right.index)
       .map((entry) => entry.row);
     // Cut as the app writes it, so a server never sends far more than fits.
+    const shortIds = memoryShortIds(ordered.map((row) => row.id));
     const notes: Row[] = [];
     let bytes = 0;
     for (const row of ordered) {
-      const size = Buffer.byteLength(memoryIndexLine(summaryOf(row))) + 1;
+      const size = Buffer.byteLength(memoryIndexLine(summaryOf(row), shortIds.get(row.id))) + 1;
       if (bytes + size > MEMORY_INDEX_MAX_BYTES) break;
       notes.push(row);
       bytes += size;
     }
     const tags = await this.tagsInUse(member, MEMORY_INDEX_MAX_TAGS);
-    return { ok: true, value: { notes: notes.map(summaryOf), more: rows.length - notes.length, ...(tags.length ? { tags } : {}), ...(picks ? { picks: true } : {}), full: true } };
+    return { ok: true, value: { notes: notes.map(summaryOf), more: rows.length - notes.length, ...(tags.length ? { tags } : {}), ...(picks ? { picks: true } : {}), full: true, shortIds: true } };
   }
 
   /** The list as apps before 2026-11-27 ask for it: the 25 most relevant
-   *  (statuses of the member, notes waiting for the repository, then those
-   *  used in the last 60 days), or none while notes are picked for each
-   *  message. */
+   *  (notes waiting for the repository, then those used in the last 60
+   *  days), or none while notes are picked for each message. */
   private async shortIndex(member: MemberContext, picks: boolean): Promise<MemoryResult<MemoryIndexValue>> {
     const counted = await this.query<{ total: number }>(`select count(*) as total from member_memory_notes where ${this.visibleSql(member)};`);
     const total = Number(counted[0]?.total ?? 0);
@@ -413,8 +416,7 @@ export class HubMemory {
     if (picks && this.semantic?.ready()) return { ok: true, value: { notes: [], more: total, ...(tags.length ? { tags } : {}), picks: true } };
     const cutoff = new Date(this.now().getTime() - SHORT_INDEX_STALE_DAYS * DAY_MS).toISOString();
     const activity = "max(updated_at, coalesce(verified_at, ''), coalesce(last_read_at, ''))";
-    const rank = `case when kind = 'status' and author = ${quote(member.handle)} then 0
-      when awaiting_repository = 1 and scope = 'project' then 1 else 2 end`;
+    const rank = "case when awaiting_repository = 1 and scope = 'project' then 1 else 2 end";
     const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${this.visibleSql(member)}
       and (${rank} < 2 or ${activity} >= ${quote(cutoff)}) order by ${rank}, ${activity} desc limit ${SHORT_INDEX_MAX_NOTES};`);
     return { ok: true, value: { notes: rows.map(summaryOf), more: Math.max(0, total - rows.length), ...(tags.length ? { tags } : {}) } };
@@ -438,19 +440,21 @@ export class HubMemory {
     const filters = this.filters(words.length ? { ...request, query: undefined } : request);
     if ("code" in filters) return { ok: false, error: filters };
     const limit = clampLimit(request.limit);
-    const where = `${this.visibleSql(member)}${filters.sql}`;
+    // The archive (old task statuses, swept yet or not) only when asked for.
+    const archive = `(archived_at is not null or kind = 'status') and ${this.scopeSql(member)}`;
+    const where = `${request.archived === true ? archive : this.visibleSql(member)}${filters.sql}`;
     const activity = "max(updated_at, coalesce(verified_at, ''), coalesce(last_read_at, ''))";
     if (!words.length) {
       const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${where} order by ${activity} desc limit ${limit};`);
       this.log("hub.memory.search", { conversationId: member.conversationId, found: rows.length });
-      return { ok: true, value: { notes: rows.map(summaryOf), ranking: "any-word" } };
+      return { ok: true, value: { notes: rows.map(summaryOf), ranking: "any-word", ...(request.archived === true ? { archived: true } : {}) } };
     }
     // With the User's OpenAI key: the closest in meaning and the best by
     // words take turns, meaning first (a name or an id asked is not buried).
     // Both with the chat's own notes first at similar relevance (memoryRanking).
     const [byWords, meaning] = await Promise.all([
       this.rankByWords(where, words),
-      this.semantic?.enabled() ? this.rankByMeaning(request.query as string, where) : Promise.resolve(undefined)
+      this.semantic?.enabled() && request.archived !== true ? this.rankByMeaning(request.query as string, where) : Promise.resolve(undefined)
     ]);
     const wordOrder: Array<{ row: Row; part?: number }> = byWords.map((row) => ({ row }));
     const ordered = meaning?.length ? takeTurns<{ row: Row; part?: number }>(meaning, wordOrder, (item) => item.row.id) : wordOrder;
@@ -463,7 +467,7 @@ export class HubMemory {
     const notes: MemorySearchHit[] = top.map((item) => ({ ...summaryOf(item.row), snippet: snippetOf(passageOf(bodies.get(item.row.id) ?? "", item.part), words) }));
     const ranking = meaning?.length ? "meaning" : "any-word";
     this.log("hub.memory.search", { conversationId: member.conversationId, found: notes.length, words: words.length, ranking });
-    return { ok: true, value: { notes, ranking } };
+    return { ok: true, value: { notes, ranking, ...(request.archived === true ? { archived: true } : {}) } };
   }
 
   /** The notes holding any word asked, best match first. */
@@ -523,8 +527,11 @@ export class HubMemory {
     }
     const print = await this.semantic.printQuery(request.text.slice(0, QUERY_MAX_CHARS), PICK_PRINT_TIMEOUT_MS);
     if (!print) return { ok: true, value: { enabled: false, notes: [] } };
-    // Every turn asks: only ids and versions are read for all, summaries for the few picked.
-    const visible = await this.query<{ id: string; version: number; scope: string }>(`select id, version, scope from member_memory_notes where ${this.visibleSql(member)};`);
+    // Every turn asks: only ids and versions are read for all, summaries for
+    // the few picked. Not the member's own CLI memory (index).
+    const own = await this.cliMemory.notesFromPlaces(member.deviceId, memoryOwnCliPlaces(request.ownCliMemory));
+    const visible = (await this.query<{ id: string; version: number; scope: string }>(`select id, version, scope from member_memory_notes
+      where ${this.visibleSql(member)};`)).filter((row) => !own.has(row.id));
     const scores = this.semantic.noteCloseness(print, visible.map((row) => row.id));
     const scored = visible.flatMap((row) => {
       const score = scores.get(row.id)?.score;
@@ -543,7 +550,7 @@ export class HubMemory {
       return row ? [summaryOf(row)] : [];
     });
     this.log("hub.memory.pick", { conversationId: member.conversationId, picked: notes.length, closest: Math.round(closest * 1000) / 1000 });
-    return { ok: true, value: { enabled: true, notes } };
+    return { ok: true, value: { enabled: true, notes, shortIds: true } };
   }
 
   private filters(request: { query?: unknown; tags?: unknown; tag?: unknown; kind?: unknown; scope?: unknown }): { sql: string } | MemoryError {
@@ -560,7 +567,7 @@ export class HubMemory {
       for (const tag of normalizeMemoryTags(tags)) sql += ` and instr(tags_json, ${quote(JSON.stringify(tag))}) > 0`;
     }
     if (request.kind !== undefined) {
-      if (!isMemoryNoteKind(request.kind)) return { code: "invalid_request", message: "kind is runbook, article or status." };
+      if (!isMemoryWrittenKind(request.kind)) return { code: "invalid_request", message: request.kind === "status" ? MEMORY_NO_STATUS_NOTES : "kind is runbook or article." };
       sql += ` and kind = ${quote(request.kind)}`;
     }
     if (request.scope !== undefined) {
@@ -572,7 +579,9 @@ export class HubMemory {
 
   private async readNote(noteId: unknown, member: MemberContext | undefined): Promise<MemoryResult<MemoryNote>> {
     if (typeof noteId !== "string" || !NOTE_ID.test(noteId)) return invalid(noteIdMissing("to read"));
-    const where = member ? ` and ${this.visibleSql(member)}` : "";
+    // A member reads an archived note of its places too (it was given its id
+    // by a search of the archive); it says archivedAt.
+    const where = member ? ` and ${this.scopeSql(member)}` : "";
     const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS}, body from member_memory_notes where id = ${quote(noteId)}${where};`);
     const row = rows[0];
     if (!row) return { ok: false, error: { code: "not_found", message: "There is no such note, or it is not one this member sees." } };
@@ -758,8 +767,9 @@ export class HubMemory {
     await this.serialize(() => this.sweepIfDue());
     const filters = this.filters(request);
     if ("code" in filters) return { ok: false, error: filters };
+    // No task status, archived or not: none is shown anywhere (2026-12-03).
     const archived = request.archived === true ? "archived_at is not null" : "archived_at is null";
-    const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${archived}${filters.sql}
+    const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${archived} and kind <> 'status'${filters.sql}
       order by updated_at desc limit ${MEMORY_LIST_MAX + 1};`);
     return { ok: true, value: { notes: rows.slice(0, MEMORY_LIST_MAX).map(summaryOf), truncated: rows.length > MEMORY_LIST_MAX } };
   }
@@ -858,7 +868,7 @@ function validFields(
 ): ValidFields | MemoryError {
   // Checked on every path (a change as well as a new note): a tool's schema
   // is not enforced before it reaches the server.
-  if (!isMemoryNoteKind(input.kind)) return { code: "invalid_request", message: "kind is runbook, article or status." };
+  if (!isMemoryWrittenKind(input.kind)) return { code: "invalid_request", message: input.kind === "status" ? MEMORY_NO_STATUS_NOTES : "kind is runbook or article." };
   if (!isMemoryScope(input.scope)) return { code: "invalid_request", message: "scope is global, project, role or chat." };
   if (typeof input.title !== "string" || typeof input.body !== "string") return { code: "invalid_request", message: "title and body are text." };
   if (typeof input.awaitingRepository !== "boolean") return { code: "invalid_request", message: "awaitingRepository is true or false." };
@@ -878,9 +888,6 @@ function validFields(
     source = input.source.trim() || undefined;
   }
   if ([title, body, ...tags, source ?? ""].some((text) => text.includes("\u0000"))) return { code: "invalid_request", message: "The note has a NUL character." };
-  if (input.kind === "status" && input.scope === "global") {
-    return { code: "invalid_request", message: "A task status is not for every chat: give it the project, role or chat scope." };
-  }
   if (input.awaitingRepository && input.scope !== "project") {
     return { code: "invalid_request", message: "Only a project note waits for the repository." };
   }

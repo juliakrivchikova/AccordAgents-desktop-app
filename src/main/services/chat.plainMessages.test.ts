@@ -241,7 +241,7 @@ test("User's message reaches a resumed main session exactly as she typed it; its
   assert.match(instructions, /^You are @main in AccordAgents Chat\.\nRole: Main session\./);
   assert.match(instructions, /How messages reach you:/);
   assert.match(instructions, /Writing another participant's handle:/);
-  assert.match(instructions, /Claude Code execution model in AccordAgents Chat:/);
+  assert.match(instructions, /Claude Code in AccordAgents Chat runs as in its CLI:/);
   assert.match(instructions, /Selected skills:/);
   assert.match(instructions, /Your access now \(a change later comes as a short note\):\nRepository: \/repo \(repoRead allowed\)\./);
   assert.doesNotMatch(instructions, /Follow each turn's chat prompt/);
@@ -263,7 +263,10 @@ test("a session made before the instructions moved into the CLI is told them onc
   const first = await send(service, storage, runs, "Where were we?");
   const stored = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((session) => session.participantId === main.id)!;
   assert.equal(stored.runtimeConfigVersion, CURRENT_RUNTIME, JSON.stringify(stored));
-  assert.match(first.prompt, /^<<<APP ([0-9a-f]{8})>>>\nAccordAgents session instructions \(from now on they apply instead of any given earlier\):\nYou are @main in AccordAgents Chat\.[\s\S]*\n<<<END APP \1>>>\n\n<<<MEMORY \1>>>\nLong-term memory [\s\S]*\n<<<END MEMORY \1>>>\n\nWhere were we\?$/, "the memory list is members' text, in a block of its own");
+  assert.match(first.prompt, /^<<<APP ([0-9a-f]{8})>>>\nAccordAgents session instructions \(from now on they apply instead of any given earlier\):\nYou are @main in AccordAgents Chat\.[\s\S]*\n<<<END APP \1>>>\n\nWhere were we\?$/);
+  // Its session has its list of notes from its start (or its last
+  // compaction): instructions given again do not bring the list again.
+  assert.doesNotMatch(first.prompt, /<<<MEMORY [0-9a-f]{8}>>>/);
   assert.ok(first.prompt.endsWith("\n\nWhere were we?"));
   assert.equal((first.prompt.match(/How messages reach you:/g) ?? []).length, 1);
 

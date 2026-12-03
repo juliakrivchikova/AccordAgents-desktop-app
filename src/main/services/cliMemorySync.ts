@@ -14,9 +14,9 @@ import {
 import { MEMORY_IMPORT_PAGE_BYTES, isUnknownMemoryAction } from "../../shared/memory";
 import { lineHoldsSecret } from "../../shared/secretPatterns";
 import { displayPath, noteBody, noteTitle } from "./cliMemorySync/entryText";
-import { ProjectFolders, type ClaudeFolderWithin, type DeviceProject } from "./cliMemorySync/projects";
-import { claudeIndex, claudeMemoryEntry, type ClaudeIndexLine, codexSummaryEntry, codexTaskGroups, type ReadEntry } from "./cliMemorySync/stores";
-import { claudeProjectsDir } from "./memberSessionFiles";
+import { ProjectFolders, gitRepositoryRoot, type ClaudeFolderWithin, type DeviceProject } from "./cliMemorySync/projects";
+import { claudeIndex, claudeLoadedIndex, claudeMemoryEntry, type ClaudeIndexLine, codexSummaryEntry, codexTaskGroups, type ReadEntry } from "./cliMemorySync/stores";
+import { claudeProjectFolderName, claudeProjectsDir } from "./memberSessionFiles";
 import { sqlString as quote } from "./storage/database/sqlText";
 import type { MemoryServerAccess } from "./memoryTools";
 
@@ -114,6 +114,8 @@ export class CliMemorySync {
   /** Per store folder: what its files were when they were last read, and the entries read. */
   private readonly read = new Map<string, { signature: string; entries: LocalEntry[] }>();
   private projectsCache?: Projects;
+  /** The repository each member's working folder is in (ownMemoryPlaces). */
+  private readonly repositoryRoots = new Map<string, { root: string | undefined; at: number }>();
   /** Where each Claude Code folder inside a project was last found: kept
    *  while that project is known when a look fails (a disk not answering),
    *  so its entries do not move out of the project and back. */
@@ -150,6 +152,38 @@ export class CliMemorySync {
     let wait: NodeJS.Timeout | undefined;
     await Promise.race([this.running?.catch(() => undefined), new Promise((resolve) => { wait = setTimeout(resolve, 2_000); })]);
     if (wait) clearTimeout(wait);
+  }
+
+  /**
+   * The memory a member's own CLI loads by itself, named as the notes copied
+   * from it name their files. Claude Code: the topic files its MEMORY.md
+   * links in the part it loads at a session's start (claudeLoadedIndex), as
+   * they are on disk now, in the folder of the repository its working folder
+   * is in (its main checkout for a worktree, the folder itself outside one);
+   * a file it does not link there, or one gone, is not its own memory any
+   * more. Codex: its memory summary (`memory_summary.md`; the rest of its
+   * memories it reads only when it looks). Its list of notes and the notes
+   * picked for its messages leave those out (MemberSessions.ownCliMemoryPlaces).
+   */
+  async ownMemoryPlaces(provider: CliMemoryProvider, cwd: string): Promise<string[]> {
+    const { home, claudeDir, codexDir } = await this.storesNow();
+    if (provider === "codex") return [displayPath(path.join(codexDir, "memory_summary.md"), home)];
+    const dir = cwd.trim();
+    if (!dir) return [];
+    const cached = this.repositoryRoots.get(dir);
+    let root = cached?.root;
+    if (!cached || Date.now() - cached.at >= PROJECTS_REFRESH_MS) {
+      // A lookup that found nothing never replaces a repository known before
+      // (git that timed out says nothing either).
+      root = (await gitRepositoryRoot(dir)) ?? cached?.root;
+      this.repositoryRoots.set(dir, { root, at: Date.now() });
+    }
+    const folder = claudeProjectFolderName(root ?? dir);
+    if (!folder) return [];
+    const memory = path.join(claudeDir, folder, "memory");
+    const [index, names] = await Promise.all([readRegularFile(path.join(memory, "MEMORY.md"), HANDBOOK_MAX_BYTES), readdir(memory).catch(() => [] as string[])]);
+    const present = new Set(names);
+    return [...claudeIndex(claudeLoadedIndex(index ?? "")).keys()].filter((name) => present.has(name)).map((name) => displayPath(path.join(memory, name), home));
   }
 
   /** The User's projects (or where the CLIs keep their memory) changed:

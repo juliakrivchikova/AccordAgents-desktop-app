@@ -29,7 +29,7 @@ import { DebugLogService } from "./debugLogs";
 import { SettingsService } from "./settings";
 import { StorageService } from "./storage";
 import { UserSkillsService } from "./userSkills";
-import type { MemoryServerAccess } from "./memoryTools";
+import type { MemoryServerAccess, OwnCliMemoryPlaces } from "./memoryTools";
 import type { UserSkillRunContext } from "./userSkills";
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../shared/memberRestart";
 import type { ChatAppToolApprovalDecisionEvent } from "./chat/approvals/approvalDecisions";
@@ -106,8 +106,8 @@ export class ChatService {
     return this.modules.activeRuns.settledParticipantRunResult(run);
   }
 
-  setMemoryAccess(access: () => MemoryServerAccess | undefined): void {
-    this.modules.memberSessions.setMemoryAccess(access);
+  setMemoryAccess(access: () => MemoryServerAccess | undefined, ownCliMemory?: OwnCliMemoryPlaces): void {
+    this.modules.memberSessions.setMemoryAccess(access, ownCliMemory);
   }
 
   /** Machines transport, machine side: members whose home is this id are

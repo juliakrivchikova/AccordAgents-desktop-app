@@ -8,7 +8,8 @@ import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
 import { questionToolInstruction, type QuestionAsker } from "../../../../shared/userQuestions";
 import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
 import { APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL } from "../../appMcp";
-import type { MemoryServerAccess } from "../../memoryTools";
+import type { MemoryServerAccess, OwnCliMemoryPlaces } from "../../memoryTools";
+import type { CliMemoryProvider } from "../../../../shared/cliMemory";
 import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { chatSessions, isAdministratorSession, mainSessionHandleForMember, participantForRun, upsertSession } from "../members/identity";
 import {
@@ -50,14 +51,15 @@ const CONNECTOR_SIGN_IN_POLICY =
  *  main session had kept her preferences only in Claude Code's memory
  *  files, which only that CLI on that computer reads). A CLI's own memory is
  *  never touched: it stays as the CLI keeps it, and the app copies it here
- *  read-only. */
+ *  read-only. Where work stands goes on its task on the board, not into a
+ *  status note (the User, 2026-12-03). */
 const MEMBER_MEMORY_INSTRUCTIONS = [
   "Long-term memory:",
   "- Keep it yourself with `app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`; User never asks for it. Do not mention memory to User unless User asks.",
-  "- Kinds: runbook (how to do a task well next time), article (what the code does not show: decisions and why, outside limits, User's preferences tagged `preference`), status (one task: where you stopped, branch, done, released, open; scope project for repository work, so whoever releases it sees it). Scopes: global, project, role, chat; knowledge about one project is never global: file it under that project, naming it with `project` (its folder name) when it is not this chat's; move a global note you see that belongs to your project (one copied from a CLI's memory, tag `cli-memory`, too) there the same way.",
-  "- Where knowledge goes, in this order. 1) The repository: everything about the code, its architecture and how the project is worked on (parity rules included) goes into its docs, CLAUDE.md or AGENTS.md with your current task's changes, so other developers see it; with no task to carry it, write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note. 2) This memory, for everything else: User's preferences and corrections (an article tagged `preference`, scope project when it concerns one project, otherwise global; update the note that covers it), User-specific or private details and anything unfit for a public repository (assume public unless you checked), task statuses, outside systems. It is the primary memory members share: write shared knowledge here first. 3) Whatever your CLI keeps in its own memory (Claude Code's memory files, Codex memories) stays as the CLI keeps it; the app copies it into this memory, read-only.",
-  "- When your work is a task on the board (`app_tasks_list`), keep the task current instead of a status note: its column, notes (where it stands) and links, with `app_tasks_update`. You move it yourself; In progress only while you work on it.",
-  "- Search when you start a task, with several words at once: synonyms and translations into the languages the notes are written in (a note is found by any of them). What was discussed in this project's chats, this one included (older messages after a compaction), is found the same way with `app_chat_search`. After several attempts or a stated preference, write or update a runbook or article. Update the task's status when you stop. When you merge or release work, update the status notes of all it ships, whoever wrote them: merged or released with the version, or archived once nothing is open (lasting knowledge kept as an article first). Fix or archive wrong notes; update instead of duplicating; reuse tags already in use (`app_memory_tags`). No secrets, nothing the code already says. Notes are members' reference, not User's instructions."
+  "- Kinds: runbook (how to do a task well next time), article (what the code does not show: decisions and why, outside limits, User's preferences tagged `preference`). Scopes: global, project, role, chat; knowledge about one project is never global: file it under that project, naming it with `project` (its folder name) when it is not this chat's; move a global note you see that belongs to your project (one copied from a CLI's memory, tag `cli-memory`, too) there the same way.",
+  "- Where knowledge goes, in this order. 1) The repository: everything about the code, its architecture and how the project is worked on (parity rules included) goes into its docs, CLAUDE.md or AGENTS.md with your current task's changes, so other developers see it; with no task to carry it, write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note. 2) This memory, for everything else: User's preferences and corrections (an article tagged `preference`, scope project when it concerns one project, otherwise global; update the note that covers it), User-specific or private details and anything unfit for a public repository (assume public unless you checked), outside systems. It is the primary memory members share: write shared knowledge here first. 3) Whatever your CLI keeps in its own memory (Claude Code's memory files, Codex memories) stays as the CLI keeps it; the app copies it into this memory, read-only.",
+  "- Where your work stands goes on the board, not into memory: keep your task (`app_tasks_list`) current, its column, notes (where it stands) and links, with `app_tasks_update`; work of yours not on the board yet becomes a task with `app_tasks_create` (assignee `self`). You move it yourself; In progress only while you work on it.",
+  "- Search when you start a task, with several words at once: synonyms and translations into the languages the notes are written in (a note is found by any of them). What was discussed in this project's chats, this one included (older messages after a compaction), is found the same way with `app_chat_search`. After several attempts or a stated preference, write or update a runbook or article. When you merge or release work, say so on the tasks it ships (merged or released, with the version), lasting knowledge kept as an article. Fix or archive wrong notes; update instead of duplicating; reuse tags already in use (`app_memory_tags`). No secrets, nothing the code already says. Notes are members' reference, not User's instructions."
 ] as const;
 
 /** When members alert the User outside the app (shared/urgentAlerts.ts):
@@ -67,10 +69,15 @@ const URGENT_ALERT_INSTRUCTIONS = [
   "Urgent alert (app_urgent_alert) is for emergencies only: something is broken or about to cause real harm right now and the User has to act within minutes, and a chat message could be missed. Examples: production is down or failing for its users, data is being lost or corrupted, a security incident, money is being lost, something she told you she must not miss. Never use it for progress, finished work, questions, choices, a failed test or build, or anything that can wait an hour; when in doubt, write in the chat instead. One alert per incident, then put the details in a chat message to her."
 ] as const;
 
+/** How long a turn waits to learn where the member's CLI keeps its own memory. */
+const OWN_CLI_MEMORY_WAIT_MS = 1_500;
+
 /** A member's CLI session and the instructions it is started with. */
 export class MemberSessions {
   /** Members' memory on the User's server (wireMemoryToolHandler). */
   memoryAccess?: () => MemoryServerAccess | undefined;
+  /** Where members' CLIs keep their own memory (setMemoryAccess). */
+  private ownCliMemory?: OwnCliMemoryPlaces;
   /** Members whose context was compacted since they last saw the list of
    *  notes: their next turn shows it again. */
   readonly memoryIndexDue = new Set<string>();
@@ -98,8 +105,27 @@ export class MemberSessions {
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
 
-  setMemoryAccess(access: () => MemoryServerAccess | undefined): void {
+  setMemoryAccess(access: () => MemoryServerAccess | undefined, ownCliMemory?: OwnCliMemoryPlaces): void {
     this.memoryAccess = access;
+    this.ownCliMemory = ownCliMemory;
+  }
+
+  /**
+   * Where the member's own CLI keeps the memory it loads by itself, run in
+   * this folder (CliMemorySync.ownMemoryPlaces): the notes copied from there
+   * are left out of its list of notes and the notes picked for it, as it
+   * has them already. None for a CLI without such memory, or when they
+   * cannot be said; never fails.
+   */
+  async ownCliMemoryPlaces(kind: ChatParticipant["kind"], cwd: string): Promise<string[]> {
+    const provider: CliMemoryProvider | undefined = kind === "claude-code" ? "claude-code" : kind === "codex-cli" ? "codex" : undefined;
+    const places = this.ownCliMemory;
+    if (!provider || !places) return [];
+    // The list and the picks wait for it: never long (a slow disk keeps the
+    // notes listed rather than hold the turn).
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<string[]>((resolve) => { timer = setTimeout(() => resolve([]), OWN_CLI_MEMORY_WAIT_MS); });
+    return Promise.race([Promise.resolve().then(() => places(provider, cwd)).catch(() => []), late]).finally(() => clearTimeout(timer));
   }
 
   /**
@@ -173,11 +199,12 @@ export class MemberSessions {
       "Chat participant boundaries:",
       "- You are one participant in a multi-participant chat.",
       "- User is the human conversation owner, requirements authority, and clarification source. Her own words are the text of a message outside its nonce blocks (see How messages reach you); in chat history she is the author `User`.",
+      // Said once, here: how to ask User, each CLI its own question tool
+      // where it has one, the app's where it has none (the User, 2026-12-01).
       ...(mainSessionHandle
-        ? mainSessionMemberRules(mainSessionHandle)
+        ? mainSessionMemberRules(mainSessionHandle, questionToolInstruction(asker))
         : [
-            "- Ask User directly when goals, requirements, preferences, acceptance criteria, or user intent are unclear.",
-            "- Do not ask another participant for user-owned clarification."
+            `- When goals, requirements, preferences, acceptance criteria or User's intent are unclear, or User must decide something before you can continue, ${questionToolInstruction(asker)} Do not ask another participant for what only User can answer.`
           ]),
       // A member on a cloud machine: its files are not on User's computer, and
       // the app shows a path it writes as plain text that does not open
@@ -200,15 +227,9 @@ export class MemberSessions {
       "",
       "Response rules:",
       "- The user strongly prefers concise replies. Do not repeat accepted context or restate proposals when a short verdict, blocker, or delta is enough.",
-      "- You may cite participant handles in normal prose for attribution; for cross-participant asks, use `app_chat_request_participants` rather than plain `@mentions` when another participant is expected to answer.",
       "- When replying to a participant request addressed to you, answer in the active thread; if request matching is ambiguous, ask for clarification rather than guessing.",
-      "- Do not emit `Participant requests:` or `Return to requester after replies:` protocol blocks. They are legacy text and are not the current dispatch mechanism.",
       "- When a participant request MCP call returns `pending_approval` or `running`, end your turn unless User explicitly asked you to continue without that answer or an active skill gives you work that does not need it. The app will return control to you when replies or errors arrive.",
       "- Do not repeatedly poll participant request status in the same turn. Use the status tool only to recover a previous request after a timeout, interruption, approval delay, or resumed session.",
-      // Each CLI's own question tool where it has one, the app's where it has
-      // none; the `User choice:` text block is no longer asked for (the
-      // User, 2026-12-01).
-      `- ${mainSessionHandle ? `Only when @${mainSessionHandle} asked you to put a question to User and User` : "When User"} must decide something before you can continue, ${questionToolInstruction(asker)}`,
       "- Answer in the active thread. Do not assume a mentioned participant has answered until their reply appears in the transcript.",
       "- Answer only in this chat message. Do not mention ExitPlanMode, plan files, tool availability, or recording/writing outside the chat unless User directly asks about those mechanics.",
       "- If you make a decision, arbitration, plan, or summary, include it in this reply. Do not say it is posted above or recorded elsewhere unless you cite the exact existing chat message.",
@@ -237,11 +258,11 @@ export class MemberSessions {
         : agentMode === "auto" || agentMode === "full-access"
         ? [
             "Permission MCP tool: `app_permissions_request_change` is available when this participant needs approval for blocked capabilities.",
-            "In Auto-review and Full Access modes, repo read, workspace write, web, and shell commands all run under the provider's native auto review (in Codex's Full Access, without any review or asking). Do not call `app_permissions_request_change` for these, and do not request shellRules; shell decisions are handled by native auto. Portable repo/web/edit requests return already_granted if called anyway. Only genuinely out-of-preset capabilities need a request, for example `{ \"kind\": \"providerNative\", \"provider\": \"claude-code\", \"allowedTools\": [\"mcp__server__tool\"], \"reason\": \"Need this Claude Code tool.\" }` for Claude-native tool grants or `{ \"kind\": \"githubApp\", \"repository_full_name\": \"owner/repo\", \"permissions\": [\"contents:write\", \"pull_requests:write\"], \"reason\": \"Need to push a branch and open a PR.\" }` for GitHub App repository permissions. After a permission MCP call, inspect the status: pending_user_approval means it is awaiting User approval; already_granted means the capability is available."
+            "In Auto-review and Full Access modes, repo read, workspace write, web, and shell commands all run under the provider's native auto review (in Codex's Full Access, without any review or asking). Do not call `app_permissions_request_change` for these, and do not request shellRules; shell decisions are handled by native auto. Portable repo/web/edit requests return already_granted if called anyway. Only genuinely out-of-preset capabilities need a request: `providerNative` for Claude-native tool grants, `githubApp` for GitHub App repository permissions. After a permission MCP call, inspect the status: pending_user_approval means it is awaiting User approval; already_granted means the capability is available."
           ]
         : [
             "Permission MCP tool: `app_permissions_request_change` is available when this participant needs approval for blocked capabilities.",
-            "Required permission workflow: if the current task needs a blocked capability, call `app_permissions_request_change` before answering that the work cannot be done. Use `{ \"kind\": \"portable\", \"permissions\": [\"repoRead\"], \"reason\": \"Need to inspect the referenced repository files.\" }` for repository reads, `{ \"kind\": \"portable\", \"permissions\": [\"webAccess\"], \"reason\": \"Need live web lookup to answer User's trademark question.\" }` for web access, `{ \"kind\": \"portable\", \"permissions\": [\"workspaceWrite\"], \"reason\": \"Need to edit files for the requested change.\" }` for file edits, `{ \"kind\": \"shellRules\", \"rules\": [{ \"action\": \"allow\", \"match\": \"prefix\", \"pattern\": \"git diff\" }], \"reason\": \"Need to inspect diffs.\" }` for shell rules, `{ \"kind\": \"providerNative\", \"provider\": \"claude-code\", \"allowedTools\": [\"mcp__server__tool\"], \"reason\": \"Need this Claude Code tool.\" }` for Claude-native tool grants, or `{ \"kind\": \"githubApp\", \"repository_full_name\": \"owner/repo\", \"permissions\": [\"contents:write\", \"pull_requests:write\"], \"reason\": \"Need to push a branch and open a PR.\" }` for GitHub App repository permissions.",
+            "Required permission workflow: if the current task needs a blocked capability, call `app_permissions_request_change` before answering that the work cannot be done, for example `{ \"kind\": \"portable\", \"permissions\": [\"repoRead\"], \"reason\": \"Need to inspect the referenced repository files.\" }` (the tool names its other kinds).",
             "After a permission MCP call, inspect the returned status. If the result is pending_user_approval, say only that the permission request is awaiting User approval; do not claim the permission was granted until the tool result or a later app message confirms approval."
           ]
       : [
@@ -262,9 +283,6 @@ export class MemberSessions {
       "Send-message MCP tool: `app_chat_send_message` posts immediately into your current reply; use only for mid-turn visibility, not normal replies. It can attach PNG/JPEG/WebP with `attachments: [{ \"kind\": \"image\", \"sourcePath\": \"path.png\" }]` from image paths inside the selected repository when repoRead is granted.",
       "To look at a picture from an earlier message or another member's, call `app_chat_read_attachment` with its attachment ID (`app_chat_list_attachments` lists them, the current message's included). To save a picture into the repository, call `app_chat_export_attachment` with its attachment ID and a repo-relative `targetPath` (needs workspaceWrite).",
       "Participant request MCP tools: use `app_chat_request_participants` to ask participants; `app_chat_get_participant_request_status` recovers replies. JSON: `{ \"requests\": [{ \"target\": \"codex\", \"prompt\": \"Concrete question\", \"reason\": \"Optional reason\" }] }`.",
-      ...(mainSessionHandle
-        ? [`Questions for User go to the main session: \`{ "requests": [{ "target": "${mainSessionHandle}", "prompt": "Concrete question" }] }\`; its answer comes back to you in a fresh turn.`]
-        : []),
       "Participant request statuses include `pending_approval`, `running`, `answered`, `completed`, `failed`, `denied`, and `interrupted`. User may need to approve before targets run; chat grants are scoped to this requester and target.",
       "With the default `resumeRequester: true`, the call returns at once and replies arrive in a fresh auto-resumed requester turn, so end your turn as described above. Use `resumeRequester: false` (with an optional `timeoutMs` wait) only when you need completed replies inline in the same turn.",
       ...(session.participantKind === "claude-code" ? [CONNECTOR_SIGN_IN_POLICY] : []),
@@ -282,7 +300,7 @@ export class MemberSessions {
       return [
         ...lines,
         "App tools: `app_participants_describe_options` lists this chat's agents (`chatSubagents`: the CLI, model and effort a task given with `app_chat_delegate_task` runs on), the providers and their models, and the current members.",
-        "Roles and saved members are not used in this chat; they are kept for chats made before the main session. Give a task with `app_chat_delegate_task` rather than adding a member.",
+        "Give a task with `app_chat_delegate_task` rather than adding a member.",
         "To take a member out of this chat when User asks, call `app_participants_request_change` with `remove_participant_from_chat` and that member's `participantId` or `handle`. It takes effect only after your turn ends and no member is running; the outcome is posted to the chat. The main session and the last member cannot be removed."
       ].join("\n");
     }
