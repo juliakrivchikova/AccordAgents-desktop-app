@@ -369,15 +369,19 @@ machines and members reach them through it; nothing keeps a copy.
   list takes the place of the member's: a member that follows its
   instructions never makes both, and a CLI that lost its list (the User
   switched the member to a 5.x model) never leaves a stale one standing.
-  TaskSync sends a CLI's list again when it changed, or when the CLI made
-  one after the server came to show the member's own (`planBy` in the open
-  tasks it reads), even with the same steps; never the list it sent before.
+  TaskSync sends a CLI's list again when it changed, or, while the server
+  shows the member's own (`planBy` in the open tasks it reads), when the CLI
+  made one after the read that first showed it, even with the same steps;
+  never a list made before that read (the same steps stated again, or one
+  still waiting out the debounce).
   Stored in `plan_json` as `{ by: "agent", participantId, steps }` (a CLI's
   list stays a bare array) and in a part as `planBy: "agent"`; reads and
   lists give `planBy`. A sync's clearing (`plan: null`) takes only a CLI's
-  list. The member's own plan goes with its writer: the server drops it when
-  the task is given to another member (`assigneesPlan`; given back later,
-  it has none), a split moves it to the old assignee's part, and a task
+  list. A plan is its assignee's, either kind: the server drops it when the
+  task is given to another member or to nobody (`assigneesPlan`, and an
+  archived chat or a removed assignee in `chatChanged`; given back later, it
+  has none), whether or not the computer that synced a CLI's list is on; a
+  split moves it to the old assignee's part, and a task
   split under its main session keeps no plan of its own, the lead's
   included. Like a sync's plan, a write makes no new version and no history
   line; it moves the change feed so windows read it again. A server from

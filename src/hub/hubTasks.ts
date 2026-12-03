@@ -491,7 +491,7 @@ export class HubTasks {
       const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text }]);
       await this.run(`${TASK_BUMP_SQL} update hub_tasks set column_id = ${quote(target.id)}, column_at = ${quote(at)}, column_seq = ${TASK_SEQ_SQL},
         moved_by = ${quote(TASK_APP_ACTOR)}, column_note = ${backlog ? "null" : quote(why)}, column_note_at = ${backlog ? "null" : quote(at)}, assignee_id = null, assignee_handle = null, live_json = null,
-        members_json = null,
+        members_json = null, plan_json = null,
         history_json = ${quote(JSON.stringify(history))}, version = version + 1, updated_at = ${quote(at)}, updated_by = ${quote(TASK_APP_ACTOR)},
         change_seq = ${TASK_SEQ_SQL} where id = ${quote(found.id)} and version = ${Number(found.version)} and column_id = ${quote(found.columnId)};`);
       const after = await this.row(found.id);
@@ -716,7 +716,7 @@ export class HubTasks {
     }
     const offWait = reassignedOffWait(current, row, board);
     if (offWait) note(offWait);
-    row.planJson = assigneesPlan(row);
+    row.planJson = assigneesPlan(current.assigneeId, row);
     if (change.addMember !== undefined) {
       const added = memberAdded(row, members, change.addMember, board, actor, row.conversationId ? await this.storage.conversationAccess(row.conversationId) : undefined);
       if ("code" in added) return added;

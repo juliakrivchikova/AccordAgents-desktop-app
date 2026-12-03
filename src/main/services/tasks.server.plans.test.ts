@@ -110,6 +110,27 @@ test("a CLI's own list and a member's plan: the last written shows, a sync's cle
   assert.deepEqual((await read(task.id)).plan, steps);
 });
 
+test("a plan is its assignee's on the server itself: given to another member or to nobody, the task keeps none, with no computer to clear it (review 2026-12-03)", async (t) => {
+  const { tool, desktopLink, desktopChat } = await setup(t);
+  const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
+  const task = ok<TaskRecord>(await desktopLink.tasks({ action: "create", requestId: "make-1", project: PROJECT, chat: CHAT_A, title: "Given on", type: "Feature",
+    column: "In progress", assignee: taylor.id }));
+  // Its CLI's list, then given to another member: no sync of a clearing comes (the computer is off), the list goes all the same.
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, plan: [{ text: "CLI step", status: "in_progress" }] }] }));
+  ok(await desktopLink.tasks({ action: "update", requestId: "give-1", taskId: task.id, assignee: drew.id }));
+  let now = await read(task.id);
+  assert.deepEqual([now.plan, now.progress], [undefined, undefined]);
+  // The member's own plan, then its chat archived: back in the backlog, unassigned, with no plan; given back, none.
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_PLAN_TOOL, { taskId: task.id, steps }));
+  assert.deepEqual((await read(task.id)).plan, steps);
+  await desktopChat.setArchived({ conversationId: CHAT_A, archived: true });
+  now = await until(() => read(task.id), (record) => record.column === "backlog");
+  assert.deepEqual([now.assignee, now.plan, now.progress], [undefined, undefined, undefined]);
+  await desktopChat.setArchived({ conversationId: CHAT_A, archived: false });
+  ok(await desktopLink.tasks({ action: "update", requestId: "give-2", taskId: task.id, assignee: drew.id }));
+  assert.equal((await read(task.id)).plan, undefined);
+});
+
 test("a split task: each member writes its own part's plan, the lead has none of its own, and the old assignee's plan goes with its part", async (t) => {
   const context = await setup(t);
   const { tool, desktopLink, desktopChat, page } = context;

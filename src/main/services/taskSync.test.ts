@@ -608,6 +608,37 @@ test("a member's own plan on the server (app_tasks_plan): its CLI's next list go
   assert.deepEqual(sentPlans(), ["A", "A"]);
 });
 
+test("a list the CLI made before the server showed the member's own plan never goes over it: neither the same steps stated again nor one still gathering (review 2026-12-03)", async () => {
+  let own = false;
+  const { sync, entries } = recorder(() => [task({ ...(own ? { planBy: "agent" as const, progress: { done: 0, total: 1 } } : {}) })]);
+  const plan = (steps: string[]) => sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: {
+    participantId: "nora-id", participantLabel: "@nora", state: "running", plan: steps.map((text) => ({ text, status: "pending" as const })) } });
+  const sentPlans = () => entries("task-0001").filter((entry) => entry.plan).map((entry) => entry.plan?.map((step) => step.text).join(","));
+  await sync.refresh();
+  plan(["A"]);
+  sync.noteChat(chat());
+  await sync.settle();
+  // The CLI states the same list again (nothing to send), then the member writes its own plan.
+  plan(["A"]);
+  await sync.settle();
+  own = true;
+  await sync.refresh();
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A"], "the same steps stated before the member's write stay under it");
+  // A list made just before the member's write, still gathering when the server shows that write.
+  own = false;
+  await sync.refresh();
+  plan(["B"]);
+  own = true;
+  await sync.refresh();
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A"], "a list older than the member's write does not replace it");
+  // The CLI's next list does.
+  plan(["C"]);
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A", "C"]);
+});
+
 test("a split task's member with its own plan on the server gets its CLI's next list over it, by member", async () => {
   let own = false;
   const split = () => task({ assignee: { participantId: "main-id", handle: "main" },

@@ -18,8 +18,9 @@ import {
  * the computer) takes the place of the member's. Members whose CLI keeps a
  * list are told to keep that one, so normally only one source writes. A
  * sync's clearing takes only a CLI's list: the member's own plan names its
- * writer and goes when the task is given to another member (assigneesPlan)
- * or split (memberAdded moves it to its writer's part). Like a sync, never
+ * writer. Either goes when the task is given to another member or to none
+ * (assigneesPlan, chatChanged), or moves to its writer's part when the task
+ * is split (memberAdded). Like a sync, never
  * a new version or a history line, and it never holds the task back from
  * Done.
  */
@@ -48,10 +49,12 @@ export function syncedPlan(stored: string | null, synced: unknown): string | nul
   return JSON.stringify(checkedPlan(synced) ?? []);
 }
 
-/** plan_json once the task's assignee may have changed: a member's own plan
- *  goes with its writer, so a task given to another member keeps none of it
- *  (a CLI's list is cleared by the computer's sync, as before). */
-export function assigneesPlan(row: Pick<TaskRow, "planJson" | "assigneeId">): string | null {
+/** plan_json once the task's assignee may have changed: a plan is its
+ *  assignee's (its CLI's list or its own), so a task given to another member,
+ *  or to none (chatChanged), keeps none of it, whether or not the computer
+ *  that synced the list is on. */
+export function assigneesPlan(before: TaskRow["assigneeId"], row: Pick<TaskRow, "planJson" | "assigneeId">): string | null {
+  if (before !== row.assigneeId) return null;
   const plan = storedPlan(row.planJson);
   return plan && !Array.isArray(plan) && plan.participantId !== row.assigneeId ? null : row.planJson;
 }
