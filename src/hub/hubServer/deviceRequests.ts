@@ -20,6 +20,9 @@ import type { HubServerDependencies } from "./dependencies";
 
 const readsUsage = (device: HubDevice): boolean => device.role !== "machine" && (device.role !== "phone" || device.scope?.scope === "device");
 const isRequestId = (id: unknown): id is string => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id);
+/** A kept reading stamped further ahead of the server's clock than this came
+ *  from a device clock that was fast: it no longer holds newer puts back. */
+const PLAN_USAGE_CLOCK_SLACK_MS = 60_000;
 
 /** Operations, members' memory and machine settings. */
 export class DeviceRequests {
@@ -206,7 +209,8 @@ export class DeviceRequests {
         const merged = new Map(previous.map((s) => [s.provider, s]));
         for (const next of snapshots) {
           const last = merged.get(next.provider);
-          if (!last || Date.parse(next.changedAt ?? next.observedAt) >= Date.parse(last.changedAt ?? last.observedAt)) merged.set(next.provider, next);
+          const lastAt = last ? Date.parse(last.changedAt ?? last.observedAt) : NaN;
+          if (!last || Date.parse(next.changedAt ?? next.observedAt) >= lastAt || lastAt > this.deps.now() + PLAN_USAGE_CLOCK_SLACK_MS) merged.set(next.provider, next);
         }
         await hub.setDocument(planUsageKey(device.deviceId), { snapshots: [...merged.values()], updatedAt, receiptsSupported: put?.receiptsSupported === true }, updatedAt);
       });

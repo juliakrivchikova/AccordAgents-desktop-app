@@ -34,7 +34,7 @@ export async function withCodexAppServerOneOff<T>(
   job: (server: CodexAppServerOneOff) => Promise<T>
 ): Promise<T> {
   const connection = openCodexReadConnection(launch);
-  const timeout = setTimeout(() => connection.close(new Error(`codex app-server ${launch.purpose} timed out`)), launch.timeoutMs);
+  const timeout = setTimeout(() => connection.close(new Error(`codex app-server ${launch.purpose} timed out${connection.stderrNote()}`)), launch.timeoutMs);
   try {
     await connection.ready;
     return await job(connection);

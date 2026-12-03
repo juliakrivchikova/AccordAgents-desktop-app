@@ -64,6 +64,7 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
         // back when the menu closes.
         if (open && menuOpen) return;
         setHoverOpen(open);
+        if (open) check.opened();
 
       }}
       openDelay={500}
@@ -84,6 +85,7 @@ export const MemberPlanUsageRing = ({ participant, machines, defaultModel, conte
               // pops back up after the menu closes.
               setHoverOpen(false);
               setMenuOpen(open);
+              if (open) check.opened();
 
             }}
             label={<ProgressRing value={headline && !headline.resetPending ? headline.usedPercent : undefined} tone={PLAN_USAGE_KIT_TONE[usage.state === "read" ? usage.tone : "normal"]} />}

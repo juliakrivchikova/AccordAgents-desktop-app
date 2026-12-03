@@ -11,6 +11,10 @@ const PUBLISH_DELAY_MS = 2_000;
 /** A put that failed (the server away) is tried again after this. */
 const PUBLISH_RETRY_MS = 60_000;
 const RECEIPT_RETRY_MS = 3_000;
+/** A read that changed only when it was checked goes up at most this often
+ *  (new figures and the answers to a Refresh go at once): each put wakes every
+ *  device that reads usage. */
+const CHECK_PUBLISH_MS = 60_000;
 // Allow three cold CLI RPCs, a retry of the signed upload and the desktop's final GET.
 const REMOTE_READ_TIMEOUT_MS = 3 * 30_000 + 60_000 + 30_000;
 
@@ -37,6 +41,8 @@ export class PlanUsageLink {
   private publishTimer?: ReturnType<typeof setTimeout>;
   private publishDue = Infinity;
   private published?: string;
+  private publishedFigures?: string;
+  private publishedAt = 0;
   private liveConnected = false;
   private readonly receipts = new Map<string, { receipt: PlanUsageReceipt; expiresAt: number }>();
   private reading?: Promise<void>;
@@ -88,7 +94,7 @@ export class PlanUsageLink {
     const generation = ++this.generation;
     this.receipts.clear();
     this.liveConnected = false;
-    this.published = undefined;
+    this.published = this.publishedFigures = undefined;
     this.machines = {};
     this.legacyMachines.clear();
     this.stopLive?.();
@@ -199,7 +205,7 @@ export class PlanUsageLink {
 
   /** The live link came back (the server may have restarted): put again. */
   reconnected(): void {
-    this.published = undefined;
+    this.published = this.publishedFigures = undefined;
     this.schedulePublish(0);
   }
 
@@ -241,7 +247,17 @@ export class PlanUsageLink {
       if (pending.expiresAt <= Date.now()) this.receipts.delete(id);
     }
     const pending = [...this.receipts.values()];
-    if (!client || (!pending.length && (snapshots.length === 0 || body === this.published))) return;
+    if (!client) {
+      // Away from the server for a moment: the answer to a Refresh still goes up.
+      if (pending.length) this.schedulePublish(RECEIPT_RETRY_MS);
+      return;
+    }
+    if (!pending.length && (snapshots.length === 0 || body === this.published)) return;
+    const figures = planUsageFigures(snapshots);
+    if (!pending.length && figures === this.publishedFigures && Date.now() - this.publishedAt < CHECK_PUBLISH_MS) {
+      this.schedulePublish(this.publishedAt + CHECK_PUBLISH_MS - Date.now());
+      return;
+    }
     try {
       if (!pending.length) await client.putPlanUsage(snapshots);
       for (const { receipt } of pending) {
@@ -249,7 +265,11 @@ export class PlanUsageLink {
         await client.putPlanUsage(snapshots, receipt);
         if (generation === this.generation) this.receipts.delete(receipt.requestId);
       }
-      if (generation === this.generation) this.published = body;
+      if (generation === this.generation) {
+        this.published = body;
+        this.publishedFigures = figures;
+        this.publishedAt = Date.now();
+      }
     } catch (error) {
       // A server older than plan usage says 404: put again at the next change.
       const older = error instanceof HubHttpError && error.status === 404;
@@ -295,4 +315,9 @@ export class PlanUsageLink {
     });
     return this.reading;
   }
+}
+
+/** The snapshots without when they were read: what a device's usage says. */
+function planUsageFigures(snapshots: readonly PlanUsageSnapshot[]): string {
+  return JSON.stringify(snapshots.map(({ checkedAt: _checked, attemptedAt: _attempted, changedAt: _changed, observedAt: _observed, ...figures }) => figures));
 }

@@ -507,3 +507,71 @@ test("A machine reads for the reason the computer asked: the User's Refresh, the
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(reasons, ["user", "check", "event"]);
 });
+
+test("A device's usage goes to the server at once when its figures change, its check times at most once a minute, and a Refresh's answer even while the server is away", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-03T12:00:00.000Z") });
+  const flush = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => process.nextTick(resolve)); };
+  const puts: Array<{ usedPercent?: number; checkedAt?: string; receipt?: string }> = [];
+  let online = true;
+  const client = { putPlanUsage: async (snapshots: PlanUsageSnapshot[], receipt?: { requestId: string }) => {
+    puts.push({ usedPercent: snapshots[0]?.windows[0]?.usedPercent, checkedAt: snapshots[0]?.checkedAt, receipt: receipt?.requestId });
+    return { ok: true };
+  } };
+  let listener: (() => void) | undefined;
+  const reading = (usedPercent: number): PlanUsageSnapshot => {
+    const at = new Date().toISOString();
+    return { provider: "codex-cli", hasPlanLimits: true, facts: [], observedAt: at, checkedAt: at, changedAt: at, attemptedAt: at,
+      windows: [{ id: "primary", label: "Weekly limit", usedPercent, tone: "normal" }] };
+  };
+  let snapshot = reading(40);
+  const link = new PlanUsageLink({ client: () => online ? client as unknown as HubClient : undefined, readsMachines: false, log: () => {},
+    runner: { planUsage: () => [snapshot], refreshPlanUsage: async () => [snapshot], onPlanUsageChanged: (next) => { listener = () => next([snapshot]); return () => {}; } } });
+  link.start();
+  try {
+    t.mock.timers.tick(0);
+    await flush();
+    assert.equal(puts.length, 1);
+    // The ring's poll read the same figures again: only its time changed.
+    t.mock.timers.tick(5_000);
+    snapshot = reading(40);
+    listener?.();
+    t.mock.timers.tick(2_000);
+    await flush();
+    assert.equal(puts.length, 1, "a check that changed nothing does not wake every device");
+    t.mock.timers.tick(53_000);
+    await flush();
+    assert.deepEqual(puts.map((put) => put.checkedAt), [puts[0].checkedAt, snapshot.checkedAt], "its time goes up a minute after the last put");
+    // New figures go at once (after the burst delay).
+    snapshot = reading(41);
+    listener?.();
+    t.mock.timers.tick(2_000);
+    await flush();
+    assert.equal(puts.at(-1)?.usedPercent, 41);
+    // The server is away when the machine answers a Refresh: the answer still goes up once it is back.
+    online = false;
+    link.handleLiveFrame({ type: "plan-usage-refresh", provider: "codex-cli", force: true, userRequested: true, requestId: "0e7f2a52-9c1e-4d5b-8a63-0f1f4b8e9a10" });
+    await flush();
+    const count = puts.length;
+    online = true;
+    t.mock.timers.tick(3_000);
+    await flush();
+    assert.deepEqual(puts.slice(count).map((put) => put.receipt), ["0e7f2a52-9c1e-4d5b-8a63-0f1f4b8e9a10"]);
+  } finally { link.stop(); }
+});
+
+test("A reading stamped by a device clock that ran fast does not freeze that device's usage on the server", async (t) => {
+  const h = await hub(t);
+  const machine = createDeviceIdentity(new Date().toISOString());
+  await roster(h, [{ identity: machine, role: "machine", name: "Box", machineId: "m-1" }]);
+  const reading = (changedAt: string, usedPercent: number) => ({ provider: "codex-cli", hasPlanLimits: true, facts: [], observedAt: changedAt, changedAt,
+    windows: [{ id: "primary", label: "Weekly limit", usedPercent, tone: "normal" }] });
+  const usedPercent = async () => ((await h.call(h.owner, "GET", "/v1/plan-usage")).body.devices as Array<{ snapshots: Array<{ windows: Array<{ usedPercent: number }> }> }>)[0].snapshots[0].windows[0].usedPercent;
+  await h.call(machine, "PUT", "/v1/plan-usage", { snapshots: [reading(new Date(Date.now() + 3 * 3_600_000).toISOString(), 10)] });
+  assert.equal(await usedPercent(), 10);
+  // The clock was corrected: later readings carry earlier times.
+  await h.call(machine, "PUT", "/v1/plan-usage", { snapshots: [reading(new Date().toISOString(), 11)] });
+  assert.equal(await usedPercent(), 11);
+  // An older reading than one stamped in the present is still held back.
+  await h.call(machine, "PUT", "/v1/plan-usage", { snapshots: [reading(new Date(Date.now() - 60_000).toISOString(), 9)] });
+  assert.equal(await usedPercent(), 11);
+});

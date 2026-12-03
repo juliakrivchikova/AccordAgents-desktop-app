@@ -221,5 +221,13 @@ export function usePlanUsageCheck(provider: PlanUsageProvider | undefined, machi
     };
   }, [key, provider, machineId, model]);
   const state = useSyncExternalStore(observe, () => targets.get(key)?.state ?? idle, () => idle);
-  return { ...state, refresh: () => { const t = targets.get(key); if (t) check(t, true); } };
+  return {
+    ...state,
+    refresh: () => { const t = targets.get(key); if (t) check(t, true); },
+    // Its card or detail opened: read what is over a minute old, even in a window without focus, where polling waits.
+    opened: () => {
+      const t = targets.get(key);
+      if (t && !t.state.reading && !t.failures && Date.now() - t.lastComplete >= 60_000) check(t);
+    }
+  };
 }

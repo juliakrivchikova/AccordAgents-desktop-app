@@ -48,3 +48,33 @@ test("The ring's checks wait out failures, the User's Refresh says it is hers, a
   assert.equal(check?.failed, undefined);
   await act(async () => root.unmount());
 });
+
+test("Opening a ring's card reads a stale account even in a window without focus, where polling waits", async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+  document.hasFocus = () => false;
+  const requests: PlanUsageRefreshRequest[] = [];
+  (window as unknown as { consensus: unknown }).consensus = {
+    getPlanUsage: async (): Promise<PlanUsageView> => ({ local: [], machines: {} }),
+    onPlanUsageChanged: () => () => undefined,
+    refreshPlanUsage: async (request: PlanUsageRefreshRequest): Promise<PlanUsageRefreshResult> => {
+      requests.push(request);
+      return { view: { local: [], machines: {} }, failed: "read-failed" };
+    }
+  };
+  let check: ReturnType<typeof usePlanUsageCheck> | undefined;
+  const Probe = (): null => {
+    usePlanUsageView();
+    check = usePlanUsageCheck("gemini-cli", undefined, undefined);
+    return null;
+  };
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe />));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+  assert.equal(requests.length, 0, "no focus: the ring does not poll");
+  await act(async () => check?.opened());
+  await waitFor(() => requests.length === 1 && !check?.reading);
+  assert.equal(requests[0].userRequested, undefined);
+  await act(async () => check?.opened());
+  assert.equal(requests.length, 1, "after a failed read the pause holds an opened card too");
+  await act(async () => root.unmount());
+});
