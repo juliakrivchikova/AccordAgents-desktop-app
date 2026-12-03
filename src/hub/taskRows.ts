@@ -175,7 +175,7 @@ export interface TaskRow {
 /** Its checklist's items for the counts, the ones `parsedChecklist` reads
  *  (stored JSON that does not read never stops a list). */
 const CHECKLIST_ITEMS_SQL = `json_each(case when json_valid(t.checklist_json) then case when json_type(t.checklist_json) = 'array' then t.checklist_json end end) i
-  where json_type(i.value, '$.id') = 'text' and json_type(i.value, '$.text') = 'text'`;
+  where i.type = 'object' and json_type(i.value, '$.id') = 'text' and json_type(i.value, '$.text') = 'text'`;
 /** A task's columns without its notes, history and checklist's items (lists). */
 export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priority, t.column_id as columnId, t.column_at as columnAt,
   t.column_seq as columnSeq, t.moved_by as movedBy, t.column_note as columnNote, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,

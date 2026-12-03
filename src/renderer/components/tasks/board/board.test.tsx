@@ -51,6 +51,13 @@ test("Start's first message is the task as written, with its id", () => {
     labels: { type: "Feature", priority: "Minor" }
   });
   assert.equal(text, "Board on the phone\n\nType: Feature. Priority: Minor.\n\nColumns as pages.\n\nLinks:\n- [Mock](https://example.com/m)\n\nThis is task t-1 on the board.");
+  // Items the User put on its checklist before Start go with it, so the main session ticks them (review 2026-12-03).
+  const listed = taskStartMessage({
+    id: "t-2", title: "Release", notes: "", links: [], labels: {},
+    checklist: [{ id: "a1", text: "Close the Jira ticket", done: false }, { id: "b2", text: "Write the notes", done: true }]
+  });
+  assert.equal(listed, "Release\n\nChecklist (tick each item with app_tasks_update as you do it; the task cannot go to Done while one is open):\n" +
+    "- [ ] Close the Jira ticket\n- [x] Write the notes\n\nThis is task t-2 on the board.");
 });
 
 test("the board shows a project's columns; Start makes a chat, gives it the task and its first message, and shows it", async () => {

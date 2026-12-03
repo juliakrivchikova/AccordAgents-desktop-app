@@ -587,7 +587,7 @@ test("a delegation's checklist goes on its task: a new task's items, a rework's 
   const past = await service.delegateTaskFromTool(mainActor(), { title: "Rework", task: "Again.", assignee: "other", taskId: "task-0001", checklist: ["One more"] });
   assert.equal(past.ok, true, JSON.stringify(past));
   assert.deepEqual(server.asked.slice(-2).map((request) => (request as { checklist?: unknown }).checklist), [{ add: ["One more"] }, undefined]);
-  assert.match(String(past.taskNote), /^A task's checklist keeps at most 50 items\. The task was put on the board without these checklist items; add them with app_tasks_update\.$/);
+  assert.match(String(past.taskNote), /^A task's checklist keeps at most 50 items\. The task was given again without these checklist items: it keeps the ones it has\.$/);
   refuse = undefined;
 
   // A server from before checklists makes the task and drops the items: the answer says they were not kept.

@@ -22,7 +22,6 @@ const FIELDS = {
   "additionalProperties": { "type": "string" }
 };
 
-/** Items named by their id or their text, as a list of a task's checklist. */
 /** A list of checklist items, as app_tasks_create and app_chat_delegate_task take it. */
 export const CHECKLIST_ITEMS = (description: string) => ({ "type": "array", "items": { "type": "string" }, "maxItems": TASK_CHECKLIST_MAX, "description": description });
 

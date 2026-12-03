@@ -227,9 +227,14 @@ test("an item's text is told from another's id, and lists count the items a read
   ok(await desktopLink.tasks({ action: "update", taskId: made.id, requestId: "u-id", checklist: { add: [id] } }));
   assert.deepEqual((await read(made.id)).checklist!.map((item) => item.text), ["First", id]);
   // Entries without an id or a text (written by hand, a later format) count nowhere.
-  const stored = JSON.stringify([...(await read(made.id)).checklist!, { text: "no id", done: false }, { id: "x", done: false }, 5]);
+  // A bare text among them never stops the list (sqlite cannot read it as JSON; review 2026-12-03).
+  const stored = JSON.stringify([...(await read(made.id)).checklist!, { text: "no id", done: false }, { id: "x", done: false }, 5, "just text"]);
   await hubStorage.sqlExecutor().runSql(`update hub_tasks set checklist_json = '${stored.replace(/'/g, "''")}' where id = '${made.id}';`);
   const listed = ok<TaskListValue>(await desktopLink.tasks({ action: "list", project: PROJECT }));
   assert.deepEqual(listed.tasks.find((task) => task.id === made.id)?.checklistProgress, { done: 0, total: 2 });
   assert.equal((await read(made.id)).checklist!.length, 2);
+  // A rename's history line is as short as the others: each text cut at 80 characters.
+  const long = "x".repeat(TASK_CHECKLIST_ITEM_MAX_CHARS);
+  ok(await desktopLink.tasks({ action: "update", taskId: made.id, requestId: "u-long", checklist: { rename: [{ item: "First", text: long }] } }));
+  assert.equal((await read(made.id)).history.at(-1)?.text, `Checklist: renamed “First” to “${"x".repeat(79)}…”`);
 });

@@ -92,7 +92,7 @@ function changedChecklist(before: readonly TaskChecklistItem[], raw: unknown, no
     if (flat === item.text) continue;
     const same = checklistItemWithText(items, flat);
     if (same && same !== item) return `The checklist has “${same.text}” already.`;
-    renamed.push(`“${item.text}” to “${flat}”`);
+    renamed.push(`${quoted([item.text])} to ${quoted([flat])}`);
     item.text = flat;
   }
   if (renamed.length) note(`Checklist: renamed ${renamed.join(", ")}`);

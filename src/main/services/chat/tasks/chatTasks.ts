@@ -236,7 +236,10 @@ export class ChatTasks {
         notes.push(`${result.error.message} The task was put on the board without it; set it with app_tasks_update.`);
         withPriority = false;
       } else if (withChecklist && /checklist/i.test(result.error.message)) {
-        notes.push(`${result.error.message} The task was put on the board without these checklist items; add them with app_tasks_update.`);
+        // A rework's items the task cannot take: it is given again without them.
+        notes.push(task.rework
+          ? `${result.error.message} The task was given again without these checklist items: it keeps the ones it has.`
+          : `${result.error.message} The task was put on the board without these checklist items; add them with app_tasks_update.`);
         withChecklist = false;
       } else break;
       result = await send(withPriority, withChecklist);

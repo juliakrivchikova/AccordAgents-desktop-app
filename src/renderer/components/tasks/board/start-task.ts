@@ -5,11 +5,17 @@ import { tasksRequest } from "../use-tasks";
 /** The first message of a chat started from the board: the task as the
  *  User wrote it, and its id, so the main session works on this task (and
  *  gives it on with app_chat_delegate_task's taskId). */
-export function taskStartMessage(task: Pick<TaskRecord, "id" | "title" | "notes" | "links" | "labels">): string {
+export function taskStartMessage(task: Pick<TaskRecord, "id" | "title" | "notes" | "links" | "labels" | "checklist">): string {
   const lines = [task.title];
   const kind = [task.labels.type ? `Type: ${task.labels.type}.` : "", task.labels.priority ? `Priority: ${task.labels.priority}.` : ""].filter(Boolean).join(" ");
   if (kind) lines.push("", kind);
   if (task.notes.trim()) lines.push("", task.notes.trim());
+  // What she put on its checklist before it started: the task goes to Done
+  // only once every item is ticked (shared/taskChecklist.ts).
+  if (task.checklist?.length) {
+    lines.push("", "Checklist (tick each item with app_tasks_update as you do it; the task cannot go to Done while one is open):",
+      ...task.checklist.map((item) => `- [${item.done ? "x" : " "}] ${item.text}`));
+  }
   if (task.links.length) lines.push("", "Links:", ...task.links.map((link) => `- [${link.label}](${link.url})`));
   lines.push("", `This is task ${task.id} on the board.`);
   return lines.join("\n");

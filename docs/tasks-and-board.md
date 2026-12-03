@@ -413,7 +413,8 @@ machines and members reach them through it; nothing keeps a copy.
   lacks, the server's add; a list that does not read is refused before a
   member is added or asked, none with `onBoard: false`; items a task cannot
   take, past its limit, leave it given without them and the answer says so),
-  and agents and the User add,
+  and agents and the User add (items she puts on a task before Start go in
+  its main session's first message, `taskStartMessage`),
   reword, tick, untick and remove them (`checklist` of `app_tasks_update`,
   items named by id or text, applied to the list as it stands, so no
   `baseVersion`). Nothing adds items by itself. One checklist per task, a

@@ -161,6 +161,8 @@ const TaskChecklistInput = (props: {
   const [error, setError] = useState<string>();
   const busy = useRef(false);
   const closed = useRef(false);
+  /** The text the server just refused: leaving the field does not send it again. */
+  const refusedText = useRef<string>();
   const close = (): void => {
     closed.current = true;
     props.onClose();
@@ -168,7 +170,7 @@ const TaskChecklistInput = (props: {
   const commit = async (andClose: boolean): Promise<void> => {
     if (busy.current || closed.current) return;
     const text = checklistText(draft);
-    if (!text || text === props.initial) {
+    if (!text || text === props.initial || (andClose && text === refusedText.current)) {
       close();
       return;
     }
@@ -183,7 +185,10 @@ const TaskChecklistInput = (props: {
     const refused = await props.onCommit(text);
     busy.current = false;
     setSending(false);
-    if (refused) return;
+    if (refused) {
+      refusedText.current = text;
+      return;
+    }
     setDraft("");
     if (andClose || !props.keepOpen) close();
   };

@@ -141,6 +141,18 @@ test("Add item: Enter adds it and leaves the line open for the next, a text the 
     assert.match(view.host.querySelector("[data-testid=task-checklist] [role=alert]")?.textContent ?? "", /already/);
     await key(again, "Escape");
     assert.equal(view.host.querySelector("input[aria-label='New item']"), null);
+    // A text the server refuses is not sent again when the line is left (review 2026-12-03).
+    await press(view.host.querySelector("[data-testid=task-checklist-add]"));
+    const refusedLine = view.host.querySelector<HTMLInputElement>("input[aria-label='New item']")!;
+    await type(refusedLine, "One too many");
+    await key(refusedLine, "Enter");
+    await view.answer("A task's checklist keeps at most 50 items.");
+    assert.equal(view.sent.length, 2);
+    await act(async () => {
+      refusedLine.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    assert.equal(view.sent.length, 2, "left after a refusal: not sent again");
+    assert.equal(view.host.querySelector("input[aria-label='New item']"), null, "and the line closes");
   } finally {
     await view.done();
   }
