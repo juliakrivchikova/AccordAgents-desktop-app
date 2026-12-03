@@ -22,10 +22,11 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   subagents. Who decides:
   - the User asked in words for a member, a provider or model, a review by
     another member, or to start that piece now: it starts at once;
-  - she named a new task that does not continue the current one: a question
-    card asks "a new member, or do it here" (Desktop's "offer"); a correction,
-    a follow-up or the next iteration continues here, and so does anything
-    unclear;
+  - after a task of its own was finished, she named a new one that does not
+    continue it: a question card asks "a new member, or do it here"
+    (Desktop's "offer"); her first task in the chat, a correction, a
+    follow-up, the next iteration and anything unclear are done here without
+    asking;
   - work the main session noticed itself: proposed on a question card (at most
     three per turn, none twice), started only on her yes (Desktop's
     "own_initiative").
@@ -33,8 +34,10 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   карточку не нужно"): it is the question card she already answers (the CLI's
   own question tool, or `app_chat_ask_user`). As in Desktop, the fix for what
   the main session just diagnosed stays with it; a new message about something
-  else mid-task hands the task off to a fork first (it takes the work as it
-  stands; nothing is committed she did not ask for); after an accepted plan with
+  else mid-task hands the task off to a member first (a fork or clean by the
+  same rule as any task; its brief carries what was found so far, and nothing
+  is committed she did not ask for) — the one member started without her
+  asking; after an accepted plan with
   independent steps one card asks which go to members; `fork` or `clean` is the
   main session's call; two writers never share files; follow-ups go to the
   member with the context; a member's report is not proof; a member's branch is
@@ -52,7 +55,8 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   notes like any note, and a member opens one with `app_memory_read`; runbook
   bodies are never added to a prompt automatically (the User, 2026-12-03).
 - **It creates members itself, without a card** (once the User asked for a
-  member or agreed to one in that chat), and gives them a task in the
+  member or agreed to one in that chat, or for the hand-off when she changes
+  the subject mid-task), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
   task, or a **fork** of the main session's own CLI session (Claude
   `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
