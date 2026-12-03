@@ -46,8 +46,12 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  notes; how to ask User is said once; the legacy, roles and permission
  *  example lines and what Claude Code's CLI says itself are gone
  *  (staticChatInstructions, MEMBER_MEMORY_INSTRUCTIONS). Instructions given
- *  again no longer bring the list of notes again (the session has it). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 33;
+ *  again no longer bring the list of notes again (the session has it). 34:
+ *  the main session does User's work itself and brings in members only when
+ *  she asks or agrees in that chat; how a chat works is agreed in that chat
+ *  and kept with scope chat, her general preferences hold everywhere
+ *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS, MEMBER_MEMORY_INSTRUCTIONS). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 34;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;

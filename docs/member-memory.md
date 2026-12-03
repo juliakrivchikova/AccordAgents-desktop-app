@@ -70,7 +70,11 @@ Decided by the User on 2026-11-27; members are told it in this order
    keeps it as a project note marked `awaitingRepository` and moves it into
    the repository with the next task in that project, then archives the note.
 2. **AccordAgents memory, for everything else:** the User's preferences and
-   corrections (articles tagged `preference`), User-specific or private
+   corrections (articles tagged `preference`; project or global, so they hold
+   in every chat, except an agreement about how one chat works, such as who
+   does its work or when members come in there, which is scope `chat` and
+   holds in that chat only; when it is unclear which she means, the member
+   asks her; the User, 2026-12-03), User-specific or private
    details and anything not for a public repository (a member treats a
    repository as public unless it checked it is private), outside systems. It is the primary memory members share: they write
    shared knowledge here first (on 2026-11-26 the main session had kept the

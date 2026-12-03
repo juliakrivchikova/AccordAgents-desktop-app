@@ -11,14 +11,25 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   ordinary member on the User's CLI (Claude Code, Codex or Antigravity) with
   ordinary rights. It does ordinary work itself, as the CLI would. Every
   message without an @addressee on the main timeline goes to it.
-- **It creates members itself, without a card**, and gives them a task in the
+- **It does the User's work itself; members come in only when she asks for
+  them or agrees to it in that chat** (the User, 2026-12-03, after a main
+  session she asked to look into a bug handed the fix to a new member on its
+  own). A task is not handed over because it is long or could run in
+  parallel; when the main session thinks a member would help, it says so and
+  she decides. How a chat works (who does the work, when members come in, how
+  the main session reports) is agreed in that chat: an agreement about another
+  chat, a memory note with it included, is not a rule in this one, while her
+  general preferences hold in every chat. Such an agreement is kept as a
+  memory note with scope `chat` (docs/member-memory.md).
+- **It creates members itself, without a card** (once the User asked for a
+  member or agreed to one in that chat), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
   task, or a **fork** of the main session's own CLI session (Claude
   `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
   has no fork, and a fork cannot cross providers or devices: the tool refuses
   it and the main session starts a clean member with a full brief instead.
 - Work with another provider goes through AccordAgents. The main session
-  delegates one task to each requested reviewer so the User can follow each
+  delegates one task to each reviewer the User asked for so the User can follow each
   review in the right panel. A review skill supplies the brief and criteria.
   The provider runs as a chat member, including when the skill describes a
   standalone CLI invocation. An unavailable reviewer is reported in the chat.
