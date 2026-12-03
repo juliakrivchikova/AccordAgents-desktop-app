@@ -38,13 +38,14 @@ export const TaskSubscribers = (props: { task: TaskRecord; onChanged: () => void
       <div className="task-subscriber-list">
         {subscribers.length === 0 && <span className="task-muted">nobody</span>}
         {subscribers.map((subscriber) => (
-          <span key={key(subscriber)} className="task-subscriber" data-testid="task-subscriber">
-            <span>@{subscriber.handle}</span>
-            {subscriber.chatTitle && <span className="task-muted" title={subscriber.chatTitle}>({subscriber.chatTitle})</span>}
-            {Array.isArray(subscriber.columns) && <span className="task-muted task-subscriber-wakes" data-testid="task-subscriber-wakes">· {taskFollowLabel(subscriber)}</span>}
+          // Who and its chat, under them what wakes it (the User, 2026-12-03).
+          <div key={key(subscriber)} className="task-subscriber" data-testid="task-subscriber">
+            <span className="task-subscriber-handle">@{subscriber.handle}</span>
+            {subscriber.chatTitle && <span className="task-muted task-subscriber-chat" title={subscriber.chatTitle}>{subscriber.chatTitle}</span>}
+            {Array.isArray(subscriber.columns) && <span className="task-muted task-subscriber-wakes" data-testid="task-subscriber-wakes">{taskFollowLabel(subscriber)}</span>}
             <IconButton icon={XIcon} size="xs" label={`Unsubscribe @${subscriber.handle}`} tooltip="Unsubscribe" disabled={busy}
               onClick={() => void change(subscriber, false)} />
-          </span>
+          </div>
         ))}
         {options.length > 0 && (
           <AppSelect

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { PencilSimpleIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -149,7 +149,9 @@ interface AssigneeState {
 }
 
 /** The assignee: a picker of the chat's members when the chat is open,
- *  else its handle; "Open session" opens its session. */
+ *  else its handle; its session opens from the handle or the grey arrow at
+ *  the row's end, as a member's does (no "Open session" link; the User,
+ *  2026-12-03). */
 const TaskAssignee = (props: {
   task: TaskRecord;
   assignees?: ReadonlyArray<{ id: string; handle: string }>;
@@ -184,7 +186,11 @@ const TaskAssignee = (props: {
             void props.update({ assignee: value || null }).finally(() => setShown(undefined));
           }}
         />
-      ) : current ? <span>{current.handle}</span> : <span className="task-muted">not assigned yet</span>}
+      ) : current
+        ? props.onOpenSession
+          ? <button type="button" className="task-member-handle" onClick={props.onOpenSession} data-testid="task-assignee-handle">{current.handle}</button>
+          : <span>{current.handle}</span>
+        : <span className="task-muted">not assigned yet</span>}
       {current && props.state && (
         <span className="task-assignee-state" data-testid="task-assignee-state">
           · {props.state.run ? <span className="chat-task-status is-run">{props.state.label}</span> : props.state.label}
@@ -192,7 +198,8 @@ const TaskAssignee = (props: {
       )}
       <span className="grow" />
       {current && props.onOpenSession && (
-        <button type="button" className="message-link" onClick={props.onOpenSession} data-testid="task-open-session">Open session</button>
+        <IconButton icon={ArrowUpRightIcon} size="xs" label={`Open @${current.handle}'s session`} tooltip={`Open @${current.handle}'s session`}
+          className="task-member-open" onClick={props.onOpenSession} data-testid="task-open-session" />
       )}
     </div>
   );

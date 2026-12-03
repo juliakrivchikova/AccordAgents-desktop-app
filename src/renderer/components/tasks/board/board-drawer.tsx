@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { XIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { taskProjectName, type TaskBoard, type TaskLive, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
@@ -101,13 +101,16 @@ export const BoardDrawer = (props: {
           ? (
             <>
               <span className="task-label">Chat</span>
-              <button type="button" className="message-link tasks-board-chat-link" onClick={() => openInChat()} data-testid="tasks-board-open-in-chat">
+              {/* Its name in plain text and a grey arrow, as a member's session
+                  opens (no blue link; the User, 2026-12-03). */}
+              <button type="button" className="task-member-handle tasks-board-chat-link" onClick={() => openInChat()} data-testid="tasks-board-open-in-chat">
                 {(task && props.chatTitle(task)) || "Open in chat"}
               </button>
             </>
           )
           : task && <span className="task-label">{task.labels.column}</span>}
         <span className="grow" />
+        {conversationId && <IconButton icon={ArrowUpRightIcon} label="Open in chat" tooltip="Open in chat" onClick={() => openInChat()} />}
         <IconButton icon={XIcon} label="Close" tooltip="Close" onClick={props.onClose} />
       </header>
       <div className="tasks-board-drawer-body">
@@ -121,7 +124,7 @@ export const BoardDrawer = (props: {
             cards={cards.length > 0 && conversationId
               ? <BoardTaskCards conversationId={conversationId} participants={chatParticipants(chat.conversation)} cards={cards} onAnswered={chat.reload} onOpenInChat={openInChat} />
               : undefined}
-            {...(conversationId && assigneeId ? { onOpenSession: () => openInChat() } : {})}
+            {...(conversationId && assigneeId ? { onOpenSession: () => openInChat({ participantId: assigneeId }) } : {})}
             members={{
               liveOf: (participantId) => props.memberLive(task, participantId),
               kindOf: (participantId) => kinds.get(participantId),

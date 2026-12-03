@@ -5,11 +5,12 @@ import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { memberLiveKey } from "../../../shared/taskLive";
-import { defaultTaskBoard, type TaskLive, type TaskMember, type TaskRecord, type TaskSummary } from "../../../shared/tasks";
+import { defaultTaskBoard, type TaskChatTarget, type TaskLive, type TaskMember, type TaskRecord, type TaskSummary } from "../../../shared/tasks";
 import { BoardColumns } from "./board/board-columns";
 import { ChatTasksSection, type ChatTasksSectionProps } from "./chat-tasks-section";
 import { TaskView } from "./task-view";
 import { useChatTaskLives, type ChatTaskLiveInputs } from "./use-chat-task-lives";
+import { useTaskChatFocus, useTaskChatOpens } from "./use-task-chat-opens";
 
 /**
  * A task several members work on (mockup v7, 13 and 14; the User,
@@ -176,4 +177,42 @@ test("in the open chat a split task's members are read each on its own, and the 
   assert.equal(other.get(memberLiveKey("task-s", "p-taylor"))?.state, "background");
   assert.equal(other.get(memberLiveKey("task-s", "p-drew")), undefined);
   assert.equal(other.get("task-s")?.state, "idle");
+});
+
+test("the assignee's session opens from its handle or the grey arrow, as a member's; the task view has no blue links", () => {
+  const record: TaskRecord = { ...splitTask({ members: undefined, assignee: { participantId: "p-taylor", handle: "taylor" } }), notes: "What and why.", history: [] };
+  let opened = 0;
+  const view = mount(<TaskView task={record} board={board} update={async () => undefined} reload={() => undefined} onOpenSession={() => { opened += 1; }} />);
+  try {
+    assert.equal(view.host.querySelector(".message-link"), null);
+    const arrow = view.host.querySelector("[data-testid=task-open-session]");
+    assert.equal(arrow?.getAttribute("aria-label"), "Open @taylor's session");
+    click(view.host.querySelector("[data-testid=task-assignee-handle]"));
+    click(arrow);
+    assert.equal(opened, 2);
+  } finally {
+    view.done();
+  }
+});
+
+test("a member's session the board asked for opens beside its chat; the main session's is the chat itself", () => {
+  let fire: ((target: TaskChatTarget) => void) | undefined;
+  const consensus = { onTaskChatOpen: (callback: (target: TaskChatTarget) => void) => { fire = callback; return () => undefined; } };
+  Object.assign(window, { consensus });
+  const shown: string[] = [];
+  const metadata = { mainSessionParticipantId: "p-main", participants: [{ id: "p-main", handle: "main" }, { id: "p-taylor", handle: "taylor" }] };
+  const Host = (): null => {
+    useTaskChatOpens({ openChat: () => undefined, openChatMessage: () => undefined });
+    useTaskChatFocus({ id: "chat-1", metadata }, { approval: () => undefined, member: (participantId) => { shown.push(participantId); } });
+    return null;
+  };
+  const view = mount(<Host />);
+  try {
+    domAct(() => fire!({ conversationId: "chat-1", participantId: "p-main" }));
+    domAct(() => fire!({ conversationId: "chat-1", participantId: "p-taylor" }));
+    assert.deepEqual(shown, ["p-taylor"]);
+  } finally {
+    view.done();
+    Reflect.deleteProperty(window, "consensus");
+  }
 });

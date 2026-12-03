@@ -311,7 +311,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     onLoadOlderMessages: props.onLoadOlderMessages,
     onLoadMessagePageForMessage: props.onLoadMessagePageForMessage
   });
-  useTaskChatFocus(props.conversation.id, { approval: viewport.focusApproval, member: rightPanel.openMember });
+  useTaskChatFocus(props.conversation, { approval: viewport.focusApproval, member: rightPanel.openMember });
   viewportRootRef.current = viewport.viewRef;
 
   async function sendDraft(
