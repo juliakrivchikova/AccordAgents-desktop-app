@@ -10,6 +10,7 @@ export function registerPlanUsageIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("plan-usage:refresh", (_event, request: Partial<PlanUsageRefreshRequest> | undefined) => {
     if (!isPlanUsageProvider(request?.provider)) throw new Error("Not a CLI with plan limits.");
     const machineId = typeof request.machineId === "string" && request.machineId.trim() ? request.machineId : undefined;
-    return desktopApp.planUsageLink.refresh({ provider: request.provider, ...(machineId ? { machineId } : {}), force: request.force === true });
+    return desktopApp.planUsageLink.refresh({ provider: request.provider, ...(machineId ? { machineId } : {}), force: request.force === true,
+      ...(request.userRequested === true ? { userRequested: true } : {}) });
   });
 }

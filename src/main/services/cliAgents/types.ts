@@ -342,6 +342,9 @@ export interface WarmAgentEntry {
    *  `mcp_authenticate`, `mcp_reconnect`), answered while a reply runs too.
    *  Its response, or an error with the CLI's words. */
   control?: (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => Promise<Record<string, unknown>>;
+  /** Codex only: asks the member's app-server for its account or its plan
+   *  usage (none until its thread is initialized). */
+  readCodexAccount?: (method: "account/read" | "account/rateLimits/read", params: object) => Promise<unknown>;
   /** Claude only: the capabilities the CLI announced on `system/init`. */
   cliCapabilities?: () => ReadonlySet<string>;
   /** Claude only: the member runs on the CLI's own sign-in (not an added

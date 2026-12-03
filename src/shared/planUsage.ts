@@ -1,5 +1,6 @@
 import type {
-  ChatProviderKind, PlanUsageGroup, PlanUsageProvider, PlanUsageSnapshot, PlanUsageTone, PlanUsageView, PlanUsageWindow
+  ChatProviderKind, PlanUsageGroup, PlanUsageProvider, PlanUsageReadReason, PlanUsageRefreshRequest, PlanUsageSnapshot, PlanUsageTone,
+  PlanUsageView, PlanUsageWindow
 } from "./types";
 
 /** The CLIs whose accounts have plan limits, by the name each calls itself. */
@@ -11,6 +12,28 @@ export const PLAN_USAGE_CLI_NAMES: Record<PlanUsageProvider, string> = {
 
 export function isPlanUsageProvider(kind: ChatProviderKind | string | undefined): kind is PlanUsageProvider {
   return kind === "claude-code" || kind === "codex-cli" || kind === "gemini-cli";
+}
+
+/** What a refresh request asks of the CLI's reader. */
+export function planUsageReadReason(request: Pick<PlanUsageRefreshRequest, "force" | "userRequested">): PlanUsageReadReason {
+  return request.userRequested === true ? "user" : request.force === true ? "check" : "event";
+}
+
+/** How often the ring checks a CLI's account while it is shown: Codex more
+ *  often as a window it can still use climbs toward its limit; slowly once
+ *  the account or every bucket it counts against refuses (nothing climbs
+ *  until a reset, and the ring checks again at the reset itself). */
+export function planUsagePollMs(provider: PlanUsageProvider, snapshot: PlanUsageSnapshot | undefined, models: Iterable<string | undefined>, now = Date.now()): number {
+  if (provider !== "codex-cli" || snapshot?.hasPlanLimits === false) return 300_000;
+  if (snapshot?.ordinaryUsageAllowed === false || snapshot?.spendControlReached === true) return 300_000;
+  const groups = new Set(Array.from(models, (model) => codexBucketForModel(snapshot?.groups, model)));
+  const windows = (snapshot?.windows ?? []).filter((w) => (!w.group || groups.has(w.group)) && !(Date.parse(w.resetsAt ?? "") <= now));
+  // A bucket with a window at its limit refuses: none of its windows climbs.
+  const refusing = new Set(windows.filter((w) => w.tone === "reached" || (w.usedPercent ?? 0) >= 100).map((w) => w.group ?? ""));
+  const climbing = windows.filter((w) => !refusing.has(w.group ?? ""));
+  if (refusing.size && !climbing.length) return 300_000;
+  const max = Math.max(0, ...climbing.map((w) => w.usedPercent ?? 0));
+  return max >= 99 ? 5_000 : max >= 90 ? 15_000 : max >= 75 ? 30_000 : 60_000;
 }
 
 export const EMPTY_PLAN_USAGE_VIEW: PlanUsageView = { local: [], machines: {} };
@@ -51,17 +74,15 @@ export type MemberPlanUsage =
     /** The group the member's model counts against: Antigravity's group of
      *  models, or a named Codex bucket (none: the account's own). */
     group?: string;
+    accountBlocked?: boolean;
     tone: PlanUsageTone;
   };
 
-/** A window as it stands at `now`: one whose reset has passed has reset, so
- *  it refuses nothing and has no reset ahead (the reading is stale until its
- *  CLI says more). */
+/** Only the CLI can confirm usage in the replacement window. */
 export function planUsageWindowAt(window: PlanUsageWindow, now: number): PlanUsageWindow {
   const at = Date.parse(window.resetsAt ?? "");
   if (!Number.isFinite(at) || at > now) return window;
-  return { id: window.id, label: window.label, ...(window.group ? { group: window.group } : {}), ...(window.model ? { model: window.model } : {}),
-    usedPercent: 0, tone: "normal" };
+  return { ...window, resetsAt: undefined, resetPending: true, tone: "normal" };
 }
 
 /** The Codex bucket a member's model counts against: the named one for its
@@ -95,7 +116,7 @@ export function memberPlanUsage(
   if (!isPlanUsageProvider(member.kind) || member.hostId) return { state: "none" };
   const provider = member.kind;
   const read = snapshots?.find((item) => item.provider === provider);
-  if (!read) return { state: "unread", provider };
+  if (!read || read.invalidated || (read.failure && !read.checkedAt && !read.windows.length)) return { state: "unread", provider };
   if (!read.hasPlanLimits) return { state: "none" };
   const snapshot = { ...read, windows: read.windows.map((window) => planUsageWindowAt(window, now)) };
   const group = provider === "gemini-cli" ? planUsageGroupForModel(snapshot.groups, member.model)?.name
@@ -111,7 +132,8 @@ export function memberPlanUsage(
     headline,
     others: windows.filter((window) => window !== headline),
     ...(group ? { group } : {}),
-    tone: headline?.tone ?? "normal"
+    ...(read.provider === "codex-cli" && (read.ordinaryUsageAllowed === false || read.spendControlReached === true)
+      ? { tone: "reached" as const, accountBlocked: true } : { tone: headline?.tone ?? "normal" })
   };
 }
 
@@ -119,9 +141,11 @@ export function memberPlanUsage(
  *  else any; within that tier the one the CLI puts first, else the one
  *  closest to its limit (the first of equals). */
 export function planUsageHeadline(windows: readonly PlanUsageWindow[], preferredId?: string): PlanUsageWindow | undefined {
-  const tier = windows.filter((window) => window.tone === "reached");
-  const warned = windows.filter((window) => window.tone === "warning");
-  const pool = tier.length > 0 ? tier : warned.length > 0 ? warned : windows;
+  const active = windows.filter((window) => !window.resetPending);
+  if (!active.length) return windows[0];
+  const tier = active.filter((window) => window.tone === "reached");
+  const warned = active.filter((window) => window.tone === "warning");
+  const pool = tier.length > 0 ? tier : warned.length > 0 ? warned : active;
   return pool.find((window) => window.id === preferredId)
     ?? pool.reduce<PlanUsageWindow | undefined>((best, window) => !best || (window.usedPercent ?? -1) > (best.usedPercent ?? -1) ? window : best, undefined);
 }
@@ -134,6 +158,7 @@ export function planUsageWindowTitle(window: PlanUsageWindow): string {
 
 /** A window's share: "23%", "23% used" where it stands alone, "Not used yet". */
 export function planUsagePercentText(window: PlanUsageWindow, used = false): string {
+  if (window.resetPending) return window.usedPercent === undefined ? "Awaiting reset confirmation" : `Last ${window.usedPercent}%, awaiting reset confirmation`;
   if (window.usedPercent === undefined) return "Not used yet";
   return used ? `${window.usedPercent}% used` : `${window.usedPercent}%`;
 }
@@ -142,7 +167,7 @@ export function planUsagePercentText(window: PlanUsageWindow, used = false): str
  *  models): 87%", Codex's "Weekly limit: 82% used", Antigravity's group
  *  "Gemini Models, weekly: 39% used". */
 export function planUsageHeadlineText(provider: PlanUsageProvider, window: PlanUsageWindow): string {
-  if (window.usedPercent === undefined) return `${planUsageWindowTitle(window)}: not used yet`;
+  if (!window.resetPending && window.usedPercent === undefined) return `${planUsageWindowTitle(window)}: not used yet`;
   return `${planUsageWindowTitle(window)}: ${planUsagePercentText(window, provider !== "claude-code")}`;
 }
 
@@ -224,9 +249,17 @@ export function normalizePlanUsageSnapshot(value: unknown): PlanUsageSnapshot | 
     hasPlanLimits: item.hasPlanLimits,
     windows,
     ...(headlineId ? { headlineId } : {}),
+    ...(typeof item.ordinaryUsageAllowed === "boolean" ? { ordinaryUsageAllowed: item.ordinaryUsageAllowed } : {}),
+    ...(typeof item.spendControlReached === "boolean" ? { spendControlReached: item.spendControlReached } : {}),
     ...(item.refused === true ? { refused: true } : {}),
     ...(groups?.length ? { groups } : {}),
     facts,
+    ...(isoText(item.changedAt) ? { changedAt: isoText(item.changedAt) } : {}),
+    ...(item.needsVerification === true ? { needsVerification: true } : {}),
+    ...(item.invalidated === true ? { invalidated: true } : {}),
+    ...(item.failure === "signed-out" || item.failure === "read-failed" ? { failure: item.failure } : {}),
+    ...(isoText(item.checkedAt) ? { checkedAt: isoText(item.checkedAt) } : {}),
+    ...(isoText(item.attemptedAt) ? { attemptedAt: isoText(item.attemptedAt) } : {}),
     observedAt
   };
 }

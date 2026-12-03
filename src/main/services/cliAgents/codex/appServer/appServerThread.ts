@@ -24,7 +24,7 @@ const CODEX_FORK_CUT_MAX_PAGES = 40;
 export class AppServerThread {
   threadId?: string;
   threadLoaded = false;
-  private initialized = false;
+  initialized = false;
   activeModel: string | undefined;
   // The effort the thread runs at as Codex says (her config's when the
   // member sets none): a collaboration mode said on a turn keeps it.
