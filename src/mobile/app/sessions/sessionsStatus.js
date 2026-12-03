@@ -1,4 +1,4 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon, SVG_NS } from "../base/icons.js";
 import { nowIso } from "../base/bytes.js";
 import { liveOrderOf, liveStepsElement, liveStepsSignature } from "../chat/liveSteps.js";
 import { sessionsActivityElement } from "./activityRows.js";
@@ -6,7 +6,6 @@ import { isThinkingEntry } from "../chat/messageRows.js";
 import { memberKindLabel } from "../members/membersSheet.js";
 import { sessionsDelegationsElement } from "./sessionsCards.js";
 import { openWorkedFolds, sessionsRules } from "./sessionsState.js";
-import { SVG_NS } from "../shell/home.js";
 import { activitySignature } from "../sync/timelinePayload.js";
 
 /** A desktop-style running time: 12s, 3m 4s, 1h 2m. */

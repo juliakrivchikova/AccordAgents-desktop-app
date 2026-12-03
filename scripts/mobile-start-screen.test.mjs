@@ -107,8 +107,8 @@ test("a fresh start opens on New chat; its menu opens the chats, the bar starts 
   await tap(app, "chat-search-toggle");
   await app.evaluate(`(() => { const input = document.getElementById("chat-search-input"); input.value = "alpha"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await openChat(app, "conv-alpha");
-  await app.evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-  await app.waitFor(`${active("activity-screen")} && ${shown("home-dock")} && document.getElementById("chat-search").hidden`, "Activity with its bar, the search closed");
+  await app.evaluate(`document.querySelector('[data-home-tab="settings"]').click()`);
+  await app.waitFor(`${active("settings-screen")} && ${shown("home-dock")} && document.getElementById("chat-search").hidden`, "Settings with its bar, the search closed");
   await app.evaluate(`document.querySelector('[data-home-tab="chats"]').click()`);
   await app.waitFor(`${active("chats-screen")} && ${rowTitles}.length === 2`, "the whole list again");
 
@@ -137,17 +137,24 @@ test("a fresh start opens on New chat; its menu opens the chats, the bar starts 
   assert.equal(await app.evaluate(`${active("timeline-screen")} && !${shown("new-chat-screen")}`), true, "coming back keeps the chat open");
   assert.equal(await app.evaluate(`localStorage.getItem(${JSON.stringify(ACTIVE)})`), "conv-alpha");
 
-  // A notification tapped while the app rests on New chat opens Activity.
+  // A notification tapped while the app rests on New chat opens the chat it
+  // is about.
   await reload(app);
   await app.waitFor(shown("new-chat-screen"), "New chat after a fresh start");
-  await app.evaluate(`AccordAgentsMobile.openActivityFromNotification("pending")`);
-  await app.waitFor(`${active("activity-screen")} && !${shown("new-chat-screen")}`, "Activity from a notification over New chat");
+  await app.evaluate(`AccordAgentsMobile.openChatFromNotification({ conversationId: "conv-beta" })`);
+  await app.waitFor(`${active("timeline-screen")} && !${shown("new-chat-screen")} &&
+    document.getElementById("message-list").dataset.conversationId === "conv-beta"`, "the notification's chat over New chat");
+  // One that names no chat opens the chats.
+  await app.evaluate(`AccordAgentsMobile.openChatFromNotification(undefined)`);
+  await app.waitFor(`${active("chats-screen")} && localStorage.getItem(${JSON.stringify(ACTIVE)}) === null`, "the chats from a notification that names no chat");
 
   // From another tab, the menu button opens the chats, not the tab it came from.
+  await app.evaluate(`document.querySelector('[data-home-tab="settings"]').click()`);
+  await app.waitFor(active("settings-screen"), "Settings");
   await tap(app, "new-chat-button");
-  await app.waitFor(shown("new-chat-screen"), "New chat from Activity");
+  await app.waitFor(shown("new-chat-screen"), "New chat from Settings");
   await tap(app, "new-chat-close");
-  await app.waitFor(`${active("chats-screen")} && localStorage.getItem("accordagents.mobile.homeTab.v1") === "chats"`, "the chats from New chat opened on Activity");
+  await app.waitFor(`${active("chats-screen")} && localStorage.getItem("accordagents.mobile.homeTab.v1") === "chats"`, "the chats from New chat opened on Settings");
 
   // A fresh start from Settings opens on New chat too.
   await app.evaluate(`document.querySelector('[data-home-tab="settings"]').click()`);
@@ -163,11 +170,15 @@ test("a fresh start opens on New chat; its menu opens the chats, the bar starts 
   assert.equal(await app.evaluate(shown("new-chat-screen")), false, "a link's launch is not sent to New chat");
   assert.equal(await app.evaluate(`new URLSearchParams(location.search).has("open")`), false, "the link is used once");
 
-  // A tapped notification opens the app on Activity, not on New chat.
-  await app.send("Page.navigate", { url: `${site.origin}/?qa=1&tab=activity` });
-  await app.waitFor(`document.readyState === "complete" && ${active("activity-screen")}`, "Activity from a notification", 20_000);
+  // A notification from before Activity was removed launches on the chats,
+  // not on New chat and not on a screen that is gone.
+  await app.send("Page.navigate", { url: `${site.origin}/?qa=1&tab=activity&list=finished` });
+  await app.waitFor(`document.readyState === "complete" && ${active("chats-screen")} && ${rowTitles}.length === 2`, "the chats from an old notification", 20_000);
   await sleep(1_000);
   assert.equal(await app.evaluate(shown("new-chat-screen")), false, "a notification's launch is not sent to New chat");
+  assert.equal(await app.evaluate(`Boolean(document.getElementById("activity-screen")) || Boolean(document.querySelector('[data-home-tab="activity"]'))`), false,
+    "there is no Activity to land on");
+  assert.equal(await app.evaluate(`["tab", "list"].some((key) => new URLSearchParams(location.search).has(key))`), false, "the launch is used once");
 });
 
 test("New chat reads the offer again after no connection or a server error, not after a refusal, and only while it is on screen", { timeout: 240_000 }, async (t) => {

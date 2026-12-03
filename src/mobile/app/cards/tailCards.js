@@ -79,6 +79,5 @@ export function controlCardSignature(card) {
 }
 
 // A card's "for the rest of the chat" box, by card, outside the card: the
-// same card is drawn in the chat and on Activity, and drawn again when it
-// changes, and a ticked box must survive both.
+// card is drawn again when it changes, and a ticked box must survive that.
 export const cardChatScopeTicked = new Set();

@@ -11,7 +11,7 @@
     <!-- The home screen icon: iOS reads this, not the manifest, and without it
          draws a grey letter (the User, 2026-11-01). -->
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="stylesheet" href="mobile-app.css?v=2026-12-03-app-icon" />
+    <link rel="stylesheet" href="mobile-app.css?v=2026-12-03-no-activity" />
   </head>
   <body>
     <div class="mobile-stage">
@@ -58,37 +58,6 @@
               </div>
             </div>
           </div>
-        </section>
-        <!-- What members are doing across every chat, from what the server
-             already delivered: runs in progress, questions waiting for you,
-             and finished updates. -->
-        <section id="activity-screen" class="mobile-screen" aria-label="Activity">
-          <header class="mobile-chats-header">
-            <h1>Activity</h1>
-          </header>
-          <div id="activity-tabs" class="act-tabs" role="group" aria-label="Activity lists"></div>
-          <div id="activity-list" class="act-list mscroll" aria-live="polite"></div>
-          <!-- A choice opened from Activity, answered in full. -->
-          <section id="activity-item" class="act-item" aria-label="Waiting for you" hidden>
-            <header class="mobile-chat-header">
-              <button id="activity-item-back" class="mobile-icon-button" type="button" aria-label="Back to Activity">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="m15 18-6-6 6-6"></path>
-                </svg>
-              </button>
-              <div class="mobile-title">
-                <span id="activity-item-title" class="mobile-title-name" role="heading" aria-level="1"></span>
-                <span id="activity-item-sub" class="mobile-title-state"></span>
-              </div>
-              <button id="activity-item-open" class="act-open-chat" type="button" aria-label="Open in chat">
-                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M7 7h10v10"></path>
-                  <path d="M7 17 17 7"></path>
-                </svg>
-              </button>
-            </header>
-            <div id="activity-item-body" class="act-detail mscroll"></div>
-          </section>
         </section>
         <section id="settings-screen" class="mobile-screen" aria-label="Settings">
           <header class="mobile-chats-header">
@@ -256,7 +225,7 @@
             </div>
           </form>
         </section>
-        <!-- The bottom bar: Chats, Activity and Settings, with New chat on its
+        <!-- The bottom bar: Chats and Settings, with New chat on its
              own round button beside it (a phone paired for every chat). It
              floats over the home screens; inside a chat it sits under the
              composer and leaves while the keyboard is up. -->
@@ -267,14 +236,6 @@
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
               </svg>
               <span>Chats</span>
-            </button>
-            <button type="button" class="pb-tab" data-home-tab="activity" data-active="false" aria-label="Activity">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
-                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
-              </svg>
-              <span id="activity-badge" class="pa-badge" hidden></span>
-              <span>Activity</span>
             </button>
             <button type="button" class="pb-tab" data-home-tab="settings" data-active="false">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -409,15 +370,15 @@
       </main>
     </div>
     <!-- The database description both the page and the service worker load. -->
-    <script src="mobile-db.js?v=2026-12-03-app-icon" defer></script>
-    <script src="jsqr.js?v=2026-12-03-app-icon" defer></script>
+    <script src="mobile-db.js?v=2026-12-03-no-activity" defer></script>
+    <script src="jsqr.js?v=2026-12-03-no-activity" defer></script>
     <!-- How the phone talks to the User's server (signed requests carrying
          its operations), and the rules shared with the desktop verbatim
          (avatars, timeline visibility), bundled from src/shared by the mobile
          build. -->
-    <script src="mobile-hub-client.js?v=2026-12-03-app-icon" defer></script>
-    <script src="mobile-shared.js?v=2026-12-03-app-icon" defer></script>
-    <script src="mobile-activity.js?v=2026-12-03-app-icon" defer></script>
-    <script src="mobile-app.js?v=2026-12-03-app-icon" defer></script>
+    <script src="mobile-hub-client.js?v=2026-12-03-no-activity" defer></script>
+    <script src="mobile-shared.js?v=2026-12-03-no-activity" defer></script>
+    <script src="mobile-running-turns.js?v=2026-12-03-no-activity" defer></script>
+    <script src="mobile-app.js?v=2026-12-03-no-activity" defer></script>
   </body>
 </html>

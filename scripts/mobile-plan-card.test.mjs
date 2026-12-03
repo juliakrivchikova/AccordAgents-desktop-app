@@ -3,8 +3,8 @@
  * browser against a real hub: the card the member's device raises for
  * ExitPlanMode is the CLI's "Ready to code?" dialog (its words, the plan,
  * its rows); a Yes answers with the row the CLI names, "No, keep planning"
- * with the words typed in its field; Activity opens the card instead of
- * answering in the row, so the plan is read before it is approved.
+ * with the words typed in its field; a tapped notification opens the chat
+ * on the whole card, so the plan is read before it is approved.
  *
  * A browser check, not the installed phone: it runs the files the phone runs,
  * under the same origin headers.
@@ -97,18 +97,16 @@ test("Claude Code's plan approval on the phone is the CLI's own card, and answer
     await hub.settle();
     assert.deepEqual((await hub.card("plan-no")).answer, { approve: false, planDecision: { optionId: "no", feedback: "Split it into two steps." } });
 
-    // Activity: a plan is read before it is approved, so its row opens the card.
-    await hub.raiseApproval(CONVERSATION, planApproval("plan-activity", 2), { participantId: DREW.id });
+    // A tapped notification: a plan is read before it is approved, so the
+    // tap opens its chat on the whole card, never answers it.
+    await hub.raiseApproval(CONVERSATION, planApproval("plan-tapped", 2), { participantId: DREW.id });
     await evaluate(`document.getElementById("back-to-chats").click()`);
-    await app.waitFor(`Boolean(document.querySelector('[data-home-tab="activity"]'))`, "the Activity tab", 20_000);
-    await evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-    await app.waitFor(`Boolean(document.querySelector('[data-activity-tab="pending"]'))`, "the Pending tab", 20_000);
-    await evaluate(`document.querySelector('[data-activity-tab="pending"]').click()`);
-    await app.waitFor(`Boolean(document.querySelector('.act-row[data-card-id="plan-activity"]'))`, "the plan's Activity row", 20_000);
-    assert.equal(await evaluate(`document.querySelectorAll('.act-row[data-card-id="plan-activity"] .act-pill').length`), 0, "no answer pills in the row");
-    await evaluate(`document.querySelector('.act-row[data-card-id="plan-activity"]').click()`);
-    await app.waitFor(`/Here is Claude's plan:/.test(document.querySelector('[data-card-id="plan-activity"].control-card')?.innerText || "")`,
-      "the row opens the whole card", 20_000);
+    await app.waitFor(`!document.getElementById("timeline-screen").classList.contains("is-active")`, "back home", 20_000);
+    await evaluate(`globalThis.AccordAgentsMobile.openChatFromNotification({ conversationId: ${JSON.stringify(CONVERSATION)} })`);
+    await app.waitFor(`/Here is Claude's plan:/.test(document.querySelector('#timeline-screen.is-active [data-card-id="plan-tapped"].control-card')?.innerText || "")`,
+      "the tap opens the whole card in its chat", 20_000);
+    await hub.settle();
+    assert.equal((await hub.card("plan-tapped")).answer, undefined, "the tap answered nothing");
   } finally {
     app?.close();
     chrome.kill("SIGKILL");

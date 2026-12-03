@@ -1,6 +1,6 @@
 import { accordIcon, accordLaunchAvatarSignature, accordStageElement } from "./accordCards.js";
 import { accordLinesState, closeAccordIntoChat } from "./accordLines.js";
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { sessionsViewTextFor } from "../cards/cardText.js";
 import { keepingReaderAtLatest } from "../chat/chatScroll.js";
 import { render } from "../chat/render.js";

@@ -1,4 +1,4 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { noteProgressOf } from "../cards/cardRows.js";
 import { sessionsViewLabelFor } from "../cards/cardText.js";
 import { formatClockTime } from "./messageRows.js";

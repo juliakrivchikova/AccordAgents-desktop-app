@@ -119,7 +119,7 @@ export function startHubProgressPolling() {
     void listTimelineEntries(conversationId).then(function (rows) {
       if (!rows.some(function (row) { return row.role === "participant" && row.status === "pending"; })) return undefined;
       return hubPhoneGet("/v1/phone/progress", { conversationId: conversationId }).then(function (payload) {
-        return handleRelayTimelinePayload(payload, conversationId, { live: true });
+        return handleRelayTimelinePayload(payload, conversationId);
       });
     }).catch(function () { return undefined; }).finally(function () { hubProgressBusy = false; });
   }, 1_500);

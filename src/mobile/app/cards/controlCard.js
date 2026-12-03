@@ -192,7 +192,7 @@ function permissionCardWithBox(wrap, card, sent) {
 }
 
 // Words typed for "No, keep planning" and not sent yet, by card: kept when
-// the card is drawn again (in the chat and on Activity alike).
+// the card is drawn again.
 const planFeedbackDrafts = new Map();
 
 /**

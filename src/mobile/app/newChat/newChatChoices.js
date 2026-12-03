@@ -1,4 +1,4 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { avatarForMember, mobileSharedRules, paintAvatar } from "../members/avatars.js";
 import { memberKindLabel } from "../members/membersSheet.js";
 import { NEW_CHAT_CHECK_ICON, newChatChosen, newChatOffer, newChatOfferState } from "./newChatOffer.js";

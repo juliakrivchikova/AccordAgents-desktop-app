@@ -1,7 +1,5 @@
 import { accordStillOpen, renderAccordDock, sessionsAccordOf, setAccordDockChoice } from "../accord/accordDock.js";
 import { accordFoldedRow, accordLinesState, accordProgressFor } from "../accord/accordLines.js";
-import { stopRunIdsOf } from "../activity/activityData.js";
-import { refreshDockBadge, renderHome } from "../activity/activityView.js";
 import { pendingControlCards } from "../cards/cardAnswers.js";
 import { buildCardIndex, cardRowsState, noteProgressFor, typingInChatCard } from "../cards/cardRows.js";
 import { controlCardSignature, renderTailCards } from "../cards/tailCards.js";
@@ -13,7 +11,7 @@ import { renderLoadEarlier } from "./loadEarlier.js";
 import { messageRowSignature, reconcileMessageRows, routedRows } from "./messageRows.js";
 import { renderStreamView } from "./streamView.js";
 import { renderChatList } from "../chats/chatListView.js";
-import { loadChats, markConversationRead, markConversationViewed } from "../chats/chatStore.js";
+import { loadChats, markConversationRead } from "../chats/chatStore.js";
 import {
   clearFocusMark, focusedMessage, focusMessageRow, messageRowFor, openChatState, selectedConversationId
 } from "../chats/openChat.js";
@@ -22,7 +20,7 @@ import { membersSheetOpen, noteClassicOwnRequestWaits, renderMembersButton, rend
 import { clearForPairingNote } from "../newChat/newChatOffer.js";
 import { OUTBOX_REFUSED } from "../outbox/hubOutbox.js";
 import { listOutboxEntries } from "../outbox/outboxStore.js";
-import { isMessageOutboxEntry, serverOwesEntry, stopRequestedRunIds } from "../outbox/sending.js";
+import { isMessageOutboxEntry, serverOwesEntry, stopRequestedRunIds, stopRunIdsOf } from "../outbox/sending.js";
 import { renderSendLogButton } from "../outbox/sendLog.js";
 import { canStartChats, isHubPairing, loadHubPairing, serverPairing } from "../pairing/hubPairing.js";
 import { loadPairing, oldPairingCleared } from "../pairing/pairing.js";
@@ -34,6 +32,7 @@ import {
   chatViewOf, openMemberSessionId, openMemberSessionMember, openSessionsTarget, ownRequestWaitsOfRows, sessionsMemberName, sessionsStateFor,
   sessionsStateState, setOpenMemberSessionId
 } from "../sessions/sessionsState.js";
+import { renderSettings } from "../settings/settingsView.js";
 import { homeTab, showScreen } from "../shell/home.js";
 import {
   dedupeRenderRowsByKey, dedupeTimelineEntries, isScaffoldingEntry, listTimelineEntries, timelineRenderRowKey
@@ -41,7 +40,7 @@ import {
 import { connectionStatusText, MARK_REFUSED } from "../sync/connectionStatus.js";
 
 export const renderState = {
-  // The thread to land in when the chat Activity is opening is first drawn.
+  // The thread to land in when the chat being opened is first drawn.
   pendingThreadOpen: undefined
 };
 
@@ -63,8 +62,9 @@ export async function render(connectionStatus) {
     // chat's rows and stream controls in the same turn, including on a failed
     // read; they must never remain actionable under the new chat's identity.
     if (list.dataset.conversationId !== undefined) {
-      // A thread opened from Activity is the one place a chat is entered
-      // straight into a thread; everything else starts on the main list.
+      // A chat opened on a message in a thread (a tapped notification, a
+      // member's turn in progress) is entered straight into that thread;
+      // everything else starts on the main list.
       setOpenThreadRootId(renderState.pendingThreadOpen && renderState.pendingThreadOpen.conversationId === activeId ? renderState.pendingThreadOpen.rootId : undefined);
       renderState.pendingThreadOpen = undefined;
       setOpenMemberSessionId(undefined);
@@ -160,7 +160,7 @@ export async function render(connectionStatus) {
     renderMembersButton(undefined, undefined);
     // Reopening the same chat should land at the latest message again.
     chatScrollState.lastScrolledConversationId = undefined;
-    await renderHome(openHomeTab, revision);
+    if (openHomeTab === "settings") renderSettings();
     return;
   }
   const activeChat = loadChats().find(function (chat) {
@@ -174,7 +174,7 @@ export async function render(connectionStatus) {
   // classic one (the desktop closes either when the view changes).
   const inSessionsView = chatViewOf(activeChat) === "sessions";
   if (inSessionsView && openThreadRootId()) {
-    // A thread asked for (from Activity, say) is the message it stands
+    // A thread asked for (from a notification, say) is the message it stands
     // for: its member's session opens once the rows are read.
     sessionsStateState.pendingSessionsTarget = { conversationId: activeId, messageId: openThreadRootId() };
     setOpenThreadRootId(undefined);
@@ -207,18 +207,6 @@ export async function render(connectionStatus) {
     updateMembersSheetTargets(activeId, activeChat, timelineEntries);
     renderMembersSheetIfOpen(activeChat);
   }
-  if (!document.hidden) {
-    markConversationViewed(activeId, timelineEntries.reduce(function (newest, entry) {
-      const at = entry && (entry.receivedAt || entry.createdAt);
-      return typeof at === "string" && at > newest ? at : newest;
-    }, ""));
-  }
-  // The bar is under the chat too, so its Activity number must keep up in
-  // there: while a chat is open it is the only place the User is told that
-  // something elsewhere is waiting. Only the number, never the lists — and
-  // counted after this look at the chat is recorded, so what was just read
-  // is not still counted as news.
-  void refreshDockBadge(revision);
   const messageEntries = entries.filter(isMessageOutboxEntry);
   const requestedStopRunIds = new Set(stopRunIdsOf(entries));
   // A message this phone sent and the server's copy of it are one message:
