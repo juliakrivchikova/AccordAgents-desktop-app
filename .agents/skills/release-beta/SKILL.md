@@ -22,9 +22,7 @@ Betas have no Windows build: Windows ships only with stable releases, signed on 
   `git merge-base --is-ancestor origin/main origin/beta` succeeds.
 - The approved commit has already passed the targeted tests its changes require; the workflow runs
   typecheck and the packaging checks, not the test suites.
-- Every change in the release was verified end to end and reviewed by its own author before it was
-  merged (`CLAUDE.md`, Verifying changes), small fixes included. A change whose report does not show
-  both goes back to its author and stays off `beta`; you do not do its checks for it.
+- Use the author's checks defined in `AGENTS.md` under “Verifying changes” when assessing the approved changes for release.
 - Start one run per release and never re-run a run that pushed its version bump (see Recovery).
 - Do not report success from typecheck, signing, notarization, or update-feed checks alone. They do not
   prove the packaged app can resolve runtime modules.
@@ -37,10 +35,7 @@ Merge the approved feature branches into `beta` (`--no-ff`, from a clean checkou
 `beta` to origin. The run releases exactly the commit `beta` pointed to when it was started; if `beta`
 moves before the bump, the run stops without using a version and you start a new one.
 
-Before you push `beta`, check every change the merged commit ships: its author's report names the
-end-to-end check through the real surface and the author's own CLI review, with what each showed. A
-change without either goes back to its author and stays off `beta` until it has both; a failure goes
-back to the change, not onto `beta`.
+Before pushing, check the author's reported result for the risk each change carries. A focused check is sufficient for a low-risk change. If a required check or review is missing or failed, return that change to its author.
 
 ## 2. Start the release
 
@@ -50,8 +45,7 @@ gh workflow run release.yml --repo juliakrivchikova/AccordAgents-desktop-app --r
 gh run watch <run-id> --repo juliakrivchikova/AccordAgents-desktop-app --exit-status   # run in the background
 ```
 
-Stable releases use `--ref main -f target=patch` (or `minor`/`major`) once this workflow is on `main`;
-until then `main` has the old placeholder workflow and stable releases use the local fallback. A
+Stable releases use `--ref main -f target=patch` (or `minor`/`major`). A
 stable run then starts the `Windows release` workflow, whose `Publish` job waits until the User's
 Windows PC signs the build (`SIGN.md`, Windows): report its run URL as waiting for the signature.
 `-f target=build-only` builds,
@@ -85,8 +79,7 @@ Read the run (`gh run view <run-id> --log` for details) and report:
 
 - Released version and tag, and the GitHub Release URL
 - Run URL and the final `origin/beta` commit (the bump commit)
-- The commits you reviewed or verified end to end before the run (step 1), and any that could not be
-  checked live, with the reason
+- The shipped commits and the author verification checked in step 1
 - Result of the published-download step, and the screenshots in the `release-evidence` artifact
 - Phone app: the `ASSET_VERSION` the `Phone app` job reports `mobile.accordagents.com` now serves
 - Update feed: offered, or the warning if it still lags (the release is published; re-probe the feed,

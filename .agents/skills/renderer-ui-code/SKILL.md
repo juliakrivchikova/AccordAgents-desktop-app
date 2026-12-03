@@ -37,7 +37,7 @@ The rules below come from the User's code style (`~/.agents/AGENTS.md`, "React /
 
 - Build from the kit and primitives; never raw `<select>`, hand-made dropdowns, tooltips, dialogs or spinners in a feature.
 - Colors, sizes, radii, spacing and motion come from tokens only (see the kit file). No hex or `rgb()` in features.
-- Kit components stay domain-agnostic. A kit change touches every consumer: optional props with defaults, every usage checked, a live look at them.
+- Kit components stay domain-agnostic. When a kit contract changes, inspect its callers and exercise the distinct usages affected.
 - Look and behavior the User chose are fixed until the User changes them: the brand-tint hover (no gray hovers), radius 8 for controls and 12 for overlays, the star spinner, delayed popups and no native `title`, the inset workspace panel, scrollbars hidden until hover, no brand name beside the traffic lights.
 
 ## 4. State and effects
@@ -67,11 +67,11 @@ Put each kind of state where it belongs; the lower it lives, the fewer re-render
 
 - A press shows at once through the control itself; a wait shows nothing for 400ms; a long wait shows a quiet mark. Never a card or text flashing for a tenth of a second.
 - Nothing jumps: marks go after the text they annotate, controls keep their place across states, a spinner never appears in front of a title on a quick action.
-- Check alignment by measuring (`getBoundingClientRect` over CDP), not by eye: centers of a row's parts, the title rows against the traffic lights, the same control in both states.
+- When the change affects alignment, measure it (`getBoundingClientRect` over CDP), not by eye: centers of a row's parts, the title rows against the traffic lights, the same control in both states.
 - Before a large visual change, show the User mockups built on the real tokens (several variants while the direction is open) and wait for a choice.
 
 ## 8. Closing a change
 
-Run once for the coherent batch: `make typecheck`, `make lint-colors`, `make lint-lines`, `make lint-unused`, the renderer tests that cover the change (`npm run test:renderer-components` and the focused suites), `make build`. Then a live pass in the running app with the `electron-desktop-qa` skill, light and dark, at the minimum window size (1080x720). Report what was measured, what was only looked at, and what was not checked.
+Choose the renderer tests and guardrails that cover the diff. For a changed interaction or layout, exercise it in Electron. For isolated logic and text-only changes, follow the focused checks in `AGENTS.md`. Choose inputs on which the old and intended behavior produce visibly different results. Check both themes when theme-dependent appearance changes, and the minimum window size when layout can regress. Run the full renderer suite when the affected paths justify it.
 
 For a review of renderer code, walk `references/review-checklist.md` and report findings in its format.

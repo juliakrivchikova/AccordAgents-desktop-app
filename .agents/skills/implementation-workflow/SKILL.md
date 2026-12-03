@@ -1,6 +1,6 @@
 ---
 name: implementation-workflow
-description: Coordinate a reusable multi-agent implementation workflow for feature or bug delivery. Use when the user wants a manager participant to understand a requirement, confirm scope, run a blind-draft accord for the implementation plan, delegate implementation in a separate worktree, require Electron desktop QA when relevant, run a blind-draft accord for required fixes from independent review, coordinate fixes, optionally open a user-check instance, and prepare delivery to main.
+description: Coordinate a reusable multi-agent implementation workflow for feature or bug delivery. Use when the user explicitly requests this managed workflow and wants a manager participant to understand a requirement, confirm scope, run a blind-draft accord for the implementation plan, delegate implementation in a separate worktree, require Electron desktop QA when relevant, run a blind-draft accord for required fixes from independent review, coordinate fixes, optionally open a user-check instance, and prepare delivery to main.
 ---
 
 # Implementation Workflow
@@ -12,15 +12,13 @@ step yourself.
 
 - Act as the workflow manager: own orchestration, roster setup, delegation, stage gates, and status transitions. Do not
   perform participant-owned planning, implementation, review, QA, fixes, merge, or release work yourself.
-- Use plain `@handle` assignments for long-running delegated stages, then stop and wait for auto-watch to wake you when
-  participants reply.
-- Use participant requests only for bounded asks where waiting/resume is useful.
+- In a main-session chat, dispatch assignments through the app. Use `app_chat_delegate_task` to assign a task and `app_chat_request_participants` for member follow-ups or acknowledgements. Treat the @handle examples below as the brief to send. A name in prose does not start work. In a classic workflow-manager chat, use that role's assignment and auto-watch mechanism.
+- For either Accord in a main-session chat, call `app_chat_start_accord` with Drew as facilitator, Taylor as target, and the agreed assignment as the subject. Ask the facilitator to return the approved artifact link to the manager through a member request when the Accord ends (or report its blocker). The launch result alone does not resume the manager. In a classic chat follow the facilitator steps below.
 - Treat only the user's explicit requirement text, explicit user clarifications, user-confirmed acceptance criteria, and
   final-step choice as locked constraints. Do not invent non-goals, affected surfaces, or implementation limits on the
   user's behalf.
 - Before starting the next workflow step, verify the current step actually completed with the expected output from the
-  required participant(s). If a participant replied with something other than what was requested, report it to the user
-  and ask how to proceed.
+  required participants. If a reply is incomplete, ask the member for the missing part. Involve the user when a decision belongs to them.
 - For accord steps, an in-progress accord is not a wrong reply, but the facilitator's statement alone does not prove it
   remains active. Wait only when the status check confirms an active accord request or reviewer run. If none is active,
   advance from an approved accord or re-dispatch the unfinished accord.
@@ -36,10 +34,10 @@ step yourself.
 
 ## Required Participant Preflight
 
-Before the first delegated stage, use the app-managed participant tools to ensure `@drew-codex-engineer` and
-`@taylor-claude-engineer` are current chat members.
+Use the app-managed participant tools for the two engineers named in the assignment.
 
-- Inspect the current roster and saved participant options.
+- In a main-session chat, inspect the current roster and available providers. Reuse the requested members. Create a missing member with its first real assignment via `app_chat_delegate_task` (Drew on Codex, Taylor on Claude). Use the returned handle in subsequent calls. Ask the user if the required provider is unavailable and a substitution is needed.
+- The following saved-preset steps apply only to classic chats. Inspect that chat's roster and saved participant options.
 - If either required participant is missing and an exact-handle saved preset exists, add that preset to the chat with
   `app_participants_request_change`. The user's invocation of this workflow authorizes these required, non-escalating
   roster additions; do not pause for a separate User choice.
@@ -117,7 +115,7 @@ the main timeline with the app-managed send-message tool when available.
 
 ## Main-Timeline User Choices
 
-Post any User choice that can pause or unblock the workflow on the main timeline, not only inside a nested workflow or
+Use the session's question tool for missing user decisions. The choice blocks below illustrate the question and options. Post any choice that can pause or unblock the workflow on the main timeline, not only inside a nested workflow or
 participant-request thread. Do not leave a hidden pending choice card in a thread as the only unblock path.
 
 This applies to requirement confirmation, final-step selection, release type selection, retry/continue decisions after
@@ -199,14 +197,14 @@ onward) verifies against it. If the User revises it, re-post the updated list an
 
 ### 2. Confirm Final Step
 
-After the user confirms requirements, ask what the workflow should do at the end:
+Use the final step the user already specified, including its target branch. Ask only if that decision is missing:
 
 ```text
 User choice:
 T: Final Step
 Q: What should happen after implementation is approved?
 O1: Merge to main and push | Land the approved work.
-O2: Make a release | Prepare the release with npm run release:[patch/minor/major/beta].
+O2: Make a release | Publish the selected release through its documented workflow.
 O3: Open app instance | Open a separate app instance so you can check manually.
 R: O3
 ```
@@ -253,7 +251,7 @@ Confirmed acceptance criteria (User-locked), including affected existing-workflo
 Read and reply "Done"
 ```
 
-Stop after posting. The accord runs in the next step.
+Wait for the two acknowledgements from the dispatched assignments. The Accord runs in the next step.
 
 ### 4. Ask Drew To Run The Plan Accord With Taylor
 
@@ -282,24 +280,23 @@ still in progress, wait. Ping @drew-codex-engineer and ask him to finish accord 
 To ask Drew to implement, respond as follows:
 
 ```text
-@drew-codex-engineer implement the approved plan resolution (its `#artifact:` link from the accord) you agreed with Taylor on in a separate worktree and do QA with /electron-desktop-qa.
+@drew-codex-engineer implement the approved plan resolution (its `#artifact:` link from the accord) you agreed with Taylor on in a separate worktree. Verify through the affected surface. Use /electron-desktop-qa for desktop UI.
 
 Real acceptance QA and fix loop are mandatory before reporting approval-ready:
 - Verify every acceptance criterion through the live product using the real user-visible workflow, production code path, and actual integrations involved. Mocks, simulated events, fixtures, unit tests, typecheck, builds, source inspection, or merely launching/screenshotting the product are supporting checks, not acceptance evidence.
-- Controllable failures — including network disconnect and worker/instance stop — must be forced live; they are not eligible for the simulation exception even if the state has already recovered, because it can be induced again. Deterministic simulation of a failure path is acceptance evidence only when live reproduction is technically unavailable (a genuine external outage you cannot induce, a hardware fault, or a race you cannot reliably trigger), not merely inconvenient or transiently recovered. Record why live reproduction was technically unavailable. Evidence recorded under this exception counts as acceptance evidence for that criterion at every manager gate.
+- Reproduce a relevant controllable failure live. When a failure cannot be induced, report the reason and any supporting simulation separately. Mark the live criterion unverified and ask the user if a different level of evidence is acceptable.
 - Treat any existing adjacent or unrelated user-visible workflow reasonably affected by the change as a regression acceptance criterion requiring real PASS evidence.
-- For every acceptance criterion, perform the real end-to-end workflow; capture actions, environment, observed result, screenshots/logs/timestamps; mark PASS or FAIL.
+- For each acceptance criterion, record the action and observed result. Use screenshots, logs or timings when they demonstrate that criterion. One run can cover several criteria.
 - If any criterion fails, investigate root cause, implement the smallest correct fix within the agreed scope, add regression coverage, rebuild/relaunch as needed, and repeat the real acceptance workflow until it passes.
 - Do not merely report ordinary bugs or ask whether to fix them. If the approved plan appears invalid or incomplete, report the root cause, the required plan change, whether the correction changes any user-visible behavior, including existing behavior in adjacent or unrelated flows, acceptance criteria, UX, data semantics, or external effects, and which affected existing workflows need regression acceptance evidence.
 - Do not declare readiness until every acceptance criterion has directly observed PASS evidence.
 - Include the final evidence table: Criterion | Real workflow performed | Evidence | Result.
 ```
 
-Manager gate after Drew reports implementation complete: before asking for review, verify Drew's report includes focused
-tests, `make typecheck`, relevant targeted tests, `make build`, and an acceptance-evidence table. The table must cover
+Manager gate after Drew reports implementation complete: before asking for review, verify Drew's report includes the checks required by the changed paths and an acceptance-evidence table. The table must cover
 every locked acceptance criterion and every reasonably affected existing user-visible workflow, use real user-visible
 workflows and integrations, and contain only PASS results. If evidence is missing, stale, failed, incomplete, or
-simulated outside the explicitly documented unforceable-failure exception, do not start review; send the work back to
+simulated without an explicit user decision accepting that evidence for this criterion, do not start review; send the work back to
 Drew to complete the real acceptance QA and fix loop.
 
 ### 6. Post The Review Assignment For Drew And Taylor To Get Familiar
@@ -316,7 +313,7 @@ Review the whole implementation at [worktree path] against the locked acceptance
 Read and reply "Done"
 ```
 
-Stop after posting. Resume when both reviews are in.
+Continue to the review Accord once both reviewers acknowledge the assignment.
 
 ### 7. Ask Drew To Run The Required-Fix Accord With Taylor
 
@@ -342,25 +339,24 @@ verification, and fresh PASS evidence for every real acceptance workflow and exi
 affected by the fixes. Do not skip this gate merely because UI files did not change. If evidence is missing, stale,
 failed, or incomplete, send the work back to Drew before asking Taylor for final review.
 
-### 9. Ask Taylor To Review Again And Confirm Implementation Is Ready For Main
+### 9. Ask Taylor To Review Again And Confirm Readiness
 
 To ask Taylor for final review, respond as follows:
 
 ```text
-@taylor-claude-engineer review the full implementation diff again, not only the agreed fixes: check the whole worktree diff against the locked scope, the locked acceptance criteria, and the approved plan resolution (its `#artifact:` link), audit the latest acceptance-evidence table, look for regressions introduced by the fix round, and confirm implementation is ready for main
+@taylor-claude-engineer review the full implementation diff again, not only the agreed fixes: check the whole worktree diff against the locked scope, the locked acceptance criteria, and the approved plan resolution (its `#artifact:` link), audit the latest acceptance-evidence table, look for regressions introduced by the fix round, and confirm implementation is ready for the final step the user selected
 ```
 
 Manager gate after Taylor's final review: continue only if Taylor explicitly audited the latest acceptance-evidence table,
 including affected existing user-visible workflows, and approved readiness. If Taylor reports missing, stale, failed, or
-incomplete evidence, or simulated evidence other than the allowed unforceable-failure-path fault injection, or otherwise
+incomplete evidence, or simulated evidence without that user decision, or otherwise
 does not approve, return to the required-fix accord stage.
 
 ### 10. Execute Final Step
 
 Manager gate before executing any final step: recheck the latest acceptance-evidence table yourself. Do not open the
 final app instance, merge, push, or release unless every locked acceptance criterion and every reasonably affected
-existing user-visible workflow has direct real-workflow PASS evidence, or, for a criterion whose failure cannot be forced
-live, the recorded unforceable-failure-path evidence.
+existing user-visible workflow has direct real-workflow PASS evidence, or a recorded user decision accepting different evidence for a specific unforceable criterion. Carry the limitation into the delivery report.
 
 If the selected final step is `Open app instance`, ask Drew:
 
@@ -371,17 +367,17 @@ If the selected final step is `Open app instance`, ask Drew:
 The instance should use an isolated profile and report the worktree path, branch, window title, and debug port if
 relevant. Pause until the user accepts or reports issues.
 
-If the selected final step is `Merge to main and push`, ask Drew:
+If the selected final step is to merge and push, use the branch the user named:
 
 ```text
-@drew-codex-engineer merge the approved work to main and push
+@drew-codex-engineer merge the approved work to [approved target branch] and push
 ```
 
 If the selected final step is `Make a release`, the release type must be explicit from the user. If the user has not
 chosen `patch`, `minor`, `major`, or `beta`, ask on the main timeline before assigning the release. Then ask Drew:
 
 ```text
-@drew-codex-engineer release new version with the implemented work with `npm run release:[patch/minor/major/beta chosen by User]`
+@drew-codex-engineer Check that the approved implementation commit is contained in the current remote release branch (beta for a beta, main for stable) before dispatching Release. If it is missing, land the approved change through the authorized delivery path first. Release the approved [target] using the documented workflow. Follow release-beta for beta and SIGN.md for stable releases.
 ```
 
 ### 11. Report Status
@@ -402,7 +398,6 @@ Keep this closeout concise. Do not bury it only in the final workflow thread.
 ## Failure Handling
 
 - If a participant request is pending approval or running, stop and wait for app resume.
-- If one participant fails during their assigned task, tell the user on the main timeline and ask
-  whether to retry or what to do next.
+- Recover a failed assignment through its member when the existing scope permits a retry. Ask the user when progress needs their decision or a new permission.
 - If the user sends new requirements mid-run, update the state and choose the right restart point: scope confirmation,
   plan accord, or fix-list accord.
