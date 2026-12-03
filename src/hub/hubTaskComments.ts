@@ -286,7 +286,7 @@ export class TaskComments {
    *  whoever moved it. Its move to Blocked while its member waits for an
    *  answer, and back, tells nobody (taskWaits): the card itself wakes the
    *  main session, and the wait is over soon. */
-  async moved(task: TaskRow, mover: TaskCommentActor | { kind: "app" }): Promise<void> {
+  async moved(task: TaskRow, mover: TaskCommentActor | { kind: "app"; causedBy?: { conversationId: string | null; participantId: string } }): Promise<void> {
     const started = Date.now();
     const board = await this.store.board(task.project);
     const column = board.columns.find((item) => item.id === task.columnId);
@@ -294,8 +294,11 @@ export class TaskComments {
     // The main session of the task's chat hears of a move to a blocked or
     // done column from its own chat (ChatTasks.taskReached): not told twice.
     const main = task.conversationId && (column.kind === "blocked" || column.kind === "done") ? await this.mainSessionOf(task.conversationId) : undefined;
+    // Nor is the member whose own move made the app's (its chat, or this task's).
+    const caused = mover.kind === "app" ? mover.causedBy : undefined;
     const recipients = (await this.recipients(task, { kind: "moved" })).filter((recipient) => (mover.kind === "app" || !isActor(mover, recipient)) &&
-      !(recipient.conversationId === task.conversationId && recipient.participantId === main));
+      !(recipient.conversationId === task.conversationId && recipient.participantId === main) &&
+      !(caused && recipient.participantId === caused.participantId && (recipient.conversationId === caused.conversationId || recipient.conversationId === task.conversationId)));
     if (!recipients.length) return;
     const by = mover.kind === "app" ? "AccordAgents" : mover.by;
     const moverChat = mover.kind === "member" ? mover.conversationId : undefined;

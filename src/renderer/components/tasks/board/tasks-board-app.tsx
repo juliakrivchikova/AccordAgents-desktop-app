@@ -10,7 +10,7 @@ import { useTaskList } from "../use-tasks";
 import { BoardColumns } from "./board-columns";
 import { BoardDrawer } from "./board-drawer";
 import { BoardFilters } from "./board-filters";
-import { NO_FILTERS, boardAssignees, filteredBoardTasks, hasFilters, liveFilters, useRememberedBoardFilters } from "./board-filters-state";
+import { NO_FILTERS, boardAssignees, filteredBoardTasks, hasFilters, listFilterQuery, liveFilters, useRememberedBoardFilters } from "./board-filters-state";
 import { BoardSettingsDialog } from "./board-settings";
 import { NewTaskDialog } from "./new-task-dialog";
 import { startTask } from "./start-task";
@@ -64,13 +64,15 @@ export const TasksBoardApp = (): JSX.Element => {
       // Not kept: the next opening picks a project itself.
     }
   }, [shownProject]);
-  // One chat is asked of the server; several are filtered here.
+  const [kept, setKept] = useRememberedBoardFilters(shownProject);
+  // The server filters (a value no longer on the board filters nothing
+  // there either), so that a closed column counts what they let through;
+  // the board filters what it gives as well (a server from before them).
   const list = useTaskList(shownProject === undefined ? undefined : {
-    project: shownProject, ...(chats.length === 1 ? { chat: chats[0] } : {}), ...(query.trim() ? { query: query.trim() } : {}), doneLimit
+    project: shownProject, ...listFilterQuery(kept, chats), filterChoices: true, ...(query.trim() ? { query: query.trim() } : {}), doneLimit
   });
   const listed = useHeldValue(list.value, shownProject);
   const board = listed?.board;
-  const [kept, setKept] = useRememberedBoardFilters(shownProject);
   const filters = useMemo(() => board ? liveFilters(kept, board) : NO_FILTERS, [kept, board]);
   const tasks = useMemo(() => filteredBoardTasks(listed?.tasks ?? [], filters, chats), [listed?.tasks, filters, chats]);
   // Only the columns chosen.
@@ -83,16 +85,15 @@ export const TasksBoardApp = (): JSX.Element => {
     for (const summary of summaries.values()) {
       if (summary.kind === "chat" && !summary.archived && (summary.repoPath ?? "").trim() === shownProject) titles.set(summary.id, summary.title || "Untitled chat");
     }
-    for (const task of listed?.tasks ?? []) {
-      if (task.conversationId && !titles.has(task.conversationId)) titles.set(task.conversationId, summaries.get(task.conversationId)?.title ?? task.chatTitle ?? "Untitled chat");
-    }
+    // As the server lists them, whatever the filters let through (a server from before: as its tasks name them).
+    const named = listed?.chats ?? (listed?.tasks ?? []).flatMap((task) => task.conversationId ? [{ id: task.conversationId, title: task.chatTitle }] : []);
+    for (const chat of named) if (!titles.has(chat.id)) titles.set(chat.id, summaries.get(chat.id)?.title ?? chat.title ?? "Untitled chat");
     for (const chat of chats) if (!titles.has(chat)) titles.set(chat, summaries.get(chat)?.title ?? "This chat");
     return [...titles].map(([value, label]) => ({ value, label }));
-  }, [listed?.tasks, summaries, chats, shownProject]);
+  }, [listed?.chats, listed?.tasks, summaries, chats, shownProject]);
   const chatTitle = (task: TaskSummary): string | undefined =>
     task.conversationId ? summaries.get(task.conversationId)?.title ?? task.chatTitle : undefined;
   const live = (task: TaskSummary) => boardTaskLive(task, task.conversationId ? summaries.get(task.conversationId) : undefined);
-  const openTask = listed?.tasks.find((task) => task.id === openTaskId);
   const start = async (task: TaskRecord): Promise<void> => {
     setStarting(true);
     const failed = await startTask(task);
@@ -127,7 +128,7 @@ export const TasksBoardApp = (): JSX.Element => {
       </header>
       {board && (
         <BoardFilters board={board} filters={filters} onFilters={setKept} chats={chats} chatOptions={chatOptions} onChats={setChats}
-          assignees={boardAssignees(listed?.tasks ?? [], filters.assignees)}
+          assignees={boardAssignees(listed?.tasks ?? [], filters.assignees, listed?.assignees)}
           onReset={chats.length > 0 || hasFilters(filters) ? () => { setChats([]); setKept(NO_FILTERS); } : undefined} />
       )}
       {/* A failed read shows, also over a board kept from the read before (other chats or words). */}
@@ -140,10 +141,10 @@ export const TasksBoardApp = (): JSX.Element => {
             ? <p className="tasks-board-empty">No projects yet. Tasks appear here once a chat gives one.</p>
             : null}
         {openTaskId && board && (
-          <BoardDrawer key={openTaskId} taskId={openTaskId} board={board} live={openTask ? live(openTask) : undefined}
-            memberLive={(participantId) => openTask && boardLive(openTask.members?.find((member) => member.participantId === participantId)?.live,
-              openTask.conversationId ? summaries.get(openTask.conversationId) : undefined)}
-            chatTitle={openTask ? chatTitle(openTask) : undefined} starting={starting}
+          <BoardDrawer key={openTaskId} taskId={openTaskId} board={board} live={live} chatTitle={chatTitle}
+            memberLive={(task, participantId) => boardLive(task.members?.find((member) => member.participantId === participantId)?.live,
+              task.conversationId ? summaries.get(task.conversationId) : undefined)}
+            starting={starting}
             onStart={(task) => void start(task)} onClose={() => setOpenTaskId(undefined)} />
         )}
       </div>

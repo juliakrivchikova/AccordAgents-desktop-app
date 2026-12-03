@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
+import { requestHash } from "../../hub/hubTasks";
 import type { TaskRecord } from "../../shared/tasks";
 import type { ChatParticipant } from "../../shared/types";
 import { APP_TASKS_CREATE_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
@@ -32,10 +34,19 @@ test("a member moving its task to Blocked says why: refused without, shown until
   // Its member working meanwhile (a running sync) keeps it: only its next move clears it.
   ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, live: { state: "running", since: new Date(Date.now() + 60_000).toISOString() } }] }));
   assert.equal((await read(task.id)).columnNote, "Needs the AWS key from the User");
+  // Its column named again with no reason (a change of something else): not refused, the reason stays.
+  ok(await update(taylor, { column: "Blocked", priority: "Minor", historyNote: "Lowered the priority" }));
+  assert.deepEqual([(await read(task.id)).columnNote, (await read(task.id)).labels.column], ["Needs the AWS key from the User", "Blocked"], "nor does a history note replace it");
   // Said again in Blocked: it replaces the reason.
   ok(await update(taylor, { column: "Blocked", reason: "Waits for @main: which region" }));
   blocked = await read(task.id);
   assert.deepEqual([blocked.columnNote, blocked.history.at(-1)?.text], ["Waits for @main: which region", "Blocked: Waits for @main: which region"]);
+  // A requestId used for one reason is not taken for another.
+  ok(await desktopLink.tasks({ action: "update", conversationId: CHAT_A, participantId: taylor.id, requestId: "r-1", taskId: task.id, column: "Blocked", reason: "First" }));
+  const reused = refused(await desktopLink.tasks({ action: "update", conversationId: CHAT_A, participantId: taylor.id, requestId: "r-1", taskId: task.id,
+    column: "Blocked", reason: "Second" }), "invalid_request");
+  assert.match(reused.message, /already used for another change/);
+  assert.equal((await read(task.id)).columnNote, "First");
   // A program from before reasons gives its history note: taken as the reason.
   ok(await update(taylor, { column: "In progress" }));
   assert.equal((await read(task.id)).columnNote, undefined, "the next move clears it");
@@ -70,8 +81,21 @@ test("a member of a split task moving its part to Blocked says why; its part sho
   refused(await asDrew("m-1", { column: "Blocked" }), "invalid_request");
   ok(await asDrew("m-2", { column: "Blocked", reason: "Waits for @taylor's schema" }));
   assert.deepEqual([(await drewPart())?.columnName, (await drewPart())?.columnNote], ["Blocked", "Waits for @taylor's schema"]);
+  // Its part's column named again with no reason: not refused, the reason stays.
+  ok(await asDrew("m-2b", { column: "Blocked" }));
+  assert.equal((await drewPart())?.columnNote, "Waits for @taylor's schema");
   const history = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: made.id })).history;
   assert.equal(history.at(-1)?.text, "@drew's part: Blocked (Waits for @taylor's schema)");
   ok(await asDrew("m-3", { column: "In progress" }));
   assert.deepEqual([(await drewPart())?.columnName, (await drewPart())?.columnNote], ["In progress", undefined]);
+});
+
+test("a change sent before reasons and members hashes as it did then, so its retry after the server updates is matched, not refused", () => {
+  // The fields a request hashed before reasons and members (2026-12-02).
+  const before = (request: Record<string, unknown>) => createHash("sha256").update(JSON.stringify([...["action", "taskId", "baseVersion", "title", "notes", "type",
+    "priority", "column", "fields", "links", "addLinks", "assignee", "project", "chat", "historyNote", "columns", "types", "priorities", "typeReplacements",
+    "startOpen", "id"].map((field) => [field, request[field] ?? null]), ["boardFields", null]])).digest("hex").slice(0, 32);
+  const move = { action: "update", requestId: "r-1", taskId: "task-1", column: "Done", historyNote: "Shipped" };
+  assert.equal(requestHash(move), before(move));
+  assert.notEqual(requestHash({ ...move, column: "Blocked", reason: "Needs a key" }), requestHash({ ...move, column: "Blocked", reason: "Needs a review" }));
 });

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { memberLiveKey, teamTaskLive } from "./taskLive";
+import { TASK_WAITS_NOTE, memberLiveKey, taskAtWork, teamTaskLive } from "./taskLive";
 import { chatTaskGroups, taskAge, taskDayLabel, taskFieldChipText, taskLinkPlace, taskMemberStatus, taskMembersLabel, taskStatus } from "./taskView";
-import { appMoveColumn, defaultTaskBoard, lostColumnKind, migratedColumns, workColumn, type TaskLive, type TaskSummary } from "./tasks";
+import { TASK_APP_ACTOR, appMoveColumn, boardColumn, defaultTaskBoard, lostColumnKind, migratedColumns, workColumn, type TaskLive, type TaskSummary } from "./tasks";
 
 const NOW = new Date(2026, 11, 2, 12, 0, 0).getTime();
 const at = (hoursAgo: number): string => new Date(NOW - hoursAgo * 3_600_000).toISOString();
@@ -187,4 +187,18 @@ test("a split task's own live state is its members': her answer first, then work
   assert.deepEqual(teamTaskLive([live("archived", 2), live("idle", 3)]), { state: "idle", since: at(2) });
   assert.notEqual(memberLiveKey("t", "a"), memberLiveKey("t", "b"));
   assert.notEqual(memberLiveKey("t", "a"), "t");
+});
+
+test("a task in Blocked is at work only while the app holds it there for an answer, not when a member gave the same words as its reason", () => {
+  const blocked = { labels: { column: "Blocked", columnKind: "blocked" as const }, columnNote: TASK_WAITS_NOTE };
+  assert.equal(taskAtWork({ ...blocked, movedBy: TASK_APP_ACTOR }), true);
+  assert.equal(taskAtWork({ ...blocked, movedBy: "@taylor" }), false);
+  assert.equal(taskAtWork({ labels: { column: "In progress", columnKind: "working" }, movedBy: "@taylor" }), true);
+});
+
+test("a default column renamed answers to its old name as well; a name the board never had answers to nothing", () => {
+  const columns = defaultTaskBoard("/p").columns;
+  assert.deepEqual([boardColumn(columns, "On hold")?.name, boardColumn(columns, "waiting to deploy")?.name, boardColumn(columns, "paused")?.id],
+    ["Paused", "Waiting for delivery", "on-hold"]);
+  assert.equal(boardColumn(columns, "Shipped"), undefined);
 });

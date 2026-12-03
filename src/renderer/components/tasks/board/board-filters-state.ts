@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-import type { TaskBoard, TaskSummary } from "../../../../shared/tasks";
+import { TASK_NOT_ASSIGNED, type TaskBoard, type TaskListQuery, type TaskSummary } from "../../../../shared/tasks";
 
 /**
  * The board's filters (the User, 2026-12-03): several values of each field
@@ -20,7 +20,7 @@ export interface BoardFilterValues {
 }
 
 /** The assignee filter's value for tasks nobody is assigned. */
-export const NOT_ASSIGNED = "__not-assigned__";
+export const NOT_ASSIGNED = TASK_NOT_ASSIGNED;
 
 export const NO_FILTERS: BoardFilterValues = { types: [], priorities: [], assignees: [], columns: [], fields: {} };
 
@@ -115,13 +115,31 @@ export function filteredBoardTasks(tasks: readonly TaskSummary[], filters: Board
   });
 }
 
-/** Who the assignee filter offers: everyone the project's tasks are
- *  assigned to or split among, and anyone chosen before. */
-export function boardAssignees(tasks: readonly TaskSummary[], chosen: readonly string[]): string[] {
-  const handles = new Set<string>();
-  for (const task of tasks) {
-    if (task.assignee) handles.add(task.assignee.handle);
-    for (const member of task.members ?? []) handles.add(member.handle);
+/** What the board asks the server for its filters and chats (the server
+ *  leaves out what the board no longer has); one chat goes as `chat` too,
+ *  which a server from before the others knows. */
+export function listFilterQuery(filters: BoardFilterValues, chats: readonly string[]): Partial<TaskListQuery> {
+  const fieldValues = Object.fromEntries(Object.entries(filters.fields).filter(([, values]) => values.length > 0));
+  return {
+    ...(chats.length === 1 ? { chat: chats[0] } : chats.length > 1 ? { chats: [...chats] } : {}),
+    ...(filters.columns.length ? { columns: filters.columns } : {}),
+    ...(filters.types.length ? { types: filters.types } : {}),
+    ...(filters.priorities.length ? { priorities: filters.priorities } : {}),
+    ...(filters.assignees.length ? { assignees: filters.assignees } : {}),
+    ...(Object.keys(fieldValues).length ? { fieldValues } : {})
+  };
+}
+
+/** Who the assignee filter offers: everyone the tasks of the chats shown
+ *  are assigned to or split among (as the server says, else as its tasks
+ *  say), and anyone chosen before. */
+export function boardAssignees(tasks: readonly TaskSummary[], chosen: readonly string[], known?: readonly string[]): string[] {
+  const handles = new Set<string>(known);
+  if (!known) {
+    for (const task of tasks) {
+      if (task.assignee) handles.add(task.assignee.handle);
+      for (const member of task.members ?? []) handles.add(member.handle);
+    }
   }
   for (const handle of chosen) if (handle !== NOT_ASSIGNED) handles.add(handle);
   return [...handles].sort((left, right) => left.localeCompare(right));

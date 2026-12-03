@@ -461,15 +461,40 @@ export interface TaskListQuery {
   column?: string;
   /** Only this assignee (handle or member id). */
   assignee?: string;
+  /** The board's filters, several values each, none meaning all: the tasks
+   *  of these chats (with chat, of any of them), in these columns, of these
+   *  types and priorities (ids), assigned to or split among these
+   *  handles (TASK_NOT_ASSIGNED: nobody is assigned), and whose list fields
+   *  hold one of these values (by field id). A server from before them
+   *  leaves them out: the board filters what it gives as well. */
+  chats?: string[];
+  columns?: string[];
+  types?: string[];
+  priorities?: string[];
+  assignees?: string[];
+  fieldValues?: Record<string, string[]>;
+  /** The board asks whom and which chats its filters offer (TaskListValue
+   *  assignees and chats); no other list pays for them. */
+  filterChoices?: boolean;
   /** Closed tasks given per closed column (default TASK_DONE_SHOWN). */
   doneLimit?: number;
 }
+
+/** The assignee filter's value for tasks nobody is assigned. */
+export const TASK_NOT_ASSIGNED = "__not-assigned__";
 
 export interface TaskListValue {
   board: TaskBoard;
   tasks: TaskSummary[];
   /** Closed tasks per closed column, all of them (some may not be given). */
   doneTotals: Record<string, number>;
+  /** Everyone the tasks of the chats asked for are assigned to or split
+   *  among, whatever the other filters let through: who the assignee
+   *  filter offers (a server from before it says none). */
+  assignees?: string[];
+  /** The chats of the project's tasks, whatever the filters let through:
+   *  what the chat filter offers besides the chats the computer lists. */
+  chats?: { id: string; title?: string }[];
 }
 
 /** What a create or an update sets; names or ids for column, type, priority,
@@ -744,6 +769,17 @@ export function boardEntry<T extends { id: string; name: string }>(entries: read
   const key = asked.trim().toLowerCase();
   if (!key) return undefined;
   return entries.find((entry) => entry.id === asked) ?? entries.find((entry) => entry.name.toLowerCase() === key);
+}
+
+/** A column named by its id or name; a default column renamed since
+ *  (RENAMED_DEFAULT_COLUMNS) answers to its old name too, as members and
+ *  programs from before the rename still call it. */
+export function boardColumn<T extends { id: string; name: string }>(columns: readonly T[], asked: string): T | undefined {
+  const found = boardEntry(columns, asked);
+  if (found) return found;
+  const key = asked.trim().toLowerCase();
+  const id = Object.keys(RENAMED_DEFAULT_COLUMNS).find((renamed) => RENAMED_DEFAULT_COLUMNS[renamed].from.toLowerCase() === key);
+  return id ? columns.find((column) => column.id === id) : undefined;
 }
 
 /** "2/6" and the step in progress, from a plan. */

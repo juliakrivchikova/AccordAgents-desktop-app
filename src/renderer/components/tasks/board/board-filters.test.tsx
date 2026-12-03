@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { defaultTaskBoard, type HubTasksRequest, type TaskListValue, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
 import { multiSelectLabel } from "../../primitives";
-import { NOT_ASSIGNED, boardAssignees, filteredBoardTasks, keptFilters, liveFilters, NO_FILTERS } from "./board-filters-state";
+import { NOT_ASSIGNED, boardAssignees, filteredBoardTasks, keptFilters, listFilterQuery, liveFilters, NO_FILTERS } from "./board-filters-state";
 import { TasksBoardApp } from "./tasks-board-app";
 
 /**
@@ -48,6 +48,15 @@ test("filters let through tasks with any value chosen of each field, every field
   assert.deepEqual(ids(filteredBoardTasks(tasks, { ...NO_FILTERS, fields: { size: ["M", "S"] } }, [])), ["bug-drew", "split"]);
   assert.deepEqual(ids(filteredBoardTasks(tasks, NO_FILTERS, ["chat-2"])), ["feature-nora"]);
   assert.deepEqual(boardAssignees(tasks, ["zed", NOT_ASSIGNED]), ["drew", "main", "nora", "taylor", "zed"]);
+  // The server's list of who works in the chats shown, when it gives one: not narrowed by the filters.
+  assert.deepEqual(boardAssignees([], ["zed"], ["drew", "nora"]), ["drew", "nora", "zed"]);
+});
+
+test("the board asks the server for its filters and chats; one chat goes as chat, which a server of before them knows", () => {
+  assert.deepEqual(listFilterQuery(NO_FILTERS, []), {});
+  assert.deepEqual(listFilterQuery(NO_FILTERS, ["chat-1"]), { chat: "chat-1" });
+  assert.deepEqual(listFilterQuery({ types: ["bug"], priorities: [], assignees: [NOT_ASSIGNED], columns: ["done"], fields: { size: ["S"], empty: [] } }, ["chat-1", "chat-2"]),
+    { chats: ["chat-1", "chat-2"], columns: ["done"], types: ["bug"], assignees: [NOT_ASSIGNED], fieldValues: { size: ["S"] } });
 });
 
 test("kept filters drop what is gone from the board, and whatever was stored reads as filters", () => {

@@ -1,7 +1,7 @@
 import { buildChatParticipantStatusMap } from "./chatRosterStatus";
 import { isWaitingChoice } from "./chatActiveRuns";
 import { approvalHoldsTurn, isWaitingMentionApproval, sessionsMemberActivity, sessionsTaskWaitsOn, type SessionsMemberActivity } from "./mainSessionView";
-import type { TaskColumnKind, TaskLive, TaskLiveState, TaskMember, TaskSummary } from "./tasks";
+import { TASK_APP_ACTOR, type TaskColumnKind, type TaskLive, type TaskLiveState, type TaskMember, type TaskSummary } from "./tasks";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, Conversation } from "./types";
 
 /**
@@ -235,9 +235,10 @@ export function turnOnTask(work: ChatTaskWork | undefined, participantId: string
 export const TASK_WAITS_NOTE = "Waits for answer";
 
 /** Whether a task's assignee has it at work: in the working column, or in
- *  Blocked only while it waits for the User's answer (turnOnTask). */
-export function taskAtWork(task: Pick<TaskSummary, "labels" | "columnNote">): boolean {
-  return atWorkColumn(task.labels.columnKind) || task.columnNote === TASK_WAITS_NOTE;
+ *  Blocked only while it waits for the User's answer (turnOnTask): the app
+ *  moved it there, not a member giving the same words as its reason. */
+export function taskAtWork(task: Pick<TaskSummary, "labels" | "columnNote" | "movedBy">): boolean {
+  return atWorkColumn(task.labels.columnKind) || (task.columnNote === TASK_WAITS_NOTE && task.movedBy === TASK_APP_ACTOR);
 }
 
 /** Whether a member has its part of a split task at work, the same way. */

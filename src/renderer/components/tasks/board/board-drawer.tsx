@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
-import { taskProjectName, type TaskBoard, type TaskLive, type TaskRecord } from "../../../../shared/tasks";
+import { taskProjectName, type TaskBoard, type TaskLive, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
 import type {
   ChatAppToolApprovalRequest, ChatAppToolApprovalScope, ChatClaudePlanDecision, ChatParticipant, ChatProviderKind, ChatUserQuestionAnswers, Conversation
 } from "../../../../shared/types";
@@ -66,18 +66,21 @@ const NO_KINDS: ReadonlyMap<string, ChatProviderKind> = new Map();
 export const BoardDrawer = (props: {
   taskId: string;
   board: TaskBoard;
-  live?: TaskLive;
-  /** A member's state on the task, when its work is split. */
-  memberLive?: (participantId: string) => TaskLive | undefined;
-  chatTitle?: string;
+  /** The task's state, its member's on it when its work is split, and its
+   *  chat's title, read off the task as the drawer has it (one the board's
+   *  filters leave out included). */
+  live: (task: TaskSummary) => TaskLive | undefined;
+  memberLive: (task: TaskSummary, participantId: string) => TaskLive | undefined;
+  chatTitle: (task: TaskSummary) => string | undefined;
   starting: boolean;
   onStart: (task: TaskRecord) => void;
   onClose: () => void;
 }): JSX.Element => {
   const { value: task, error, update, reload } = useTaskRecord(props.taskId);
+  const live = task ? props.live(task) : undefined;
   const conversationId = task?.conversationId;
   const assigneeId = task?.assignee?.participantId;
-  const chat = useTaskChat(assigneeId && props.live?.state === "waiting" ? conversationId : undefined);
+  const chat = useTaskChat(assigneeId && live?.state === "waiting" ? conversationId : undefined);
   // A split task waits on its members' cards.
   const members = task?.members;
   const kinds = useChatKinds(members?.length ? conversationId : undefined);
@@ -99,7 +102,7 @@ export const BoardDrawer = (props: {
             <>
               <span className="task-label">Chat</span>
               <button type="button" className="message-link tasks-board-chat-link" onClick={() => openInChat()} data-testid="tasks-board-open-in-chat">
-                {props.chatTitle || "Open in chat"}
+                {(task && props.chatTitle(task)) || "Open in chat"}
               </button>
             </>
           )
@@ -112,7 +115,7 @@ export const BoardDrawer = (props: {
           <TaskView
             task={task}
             board={props.board}
-            live={props.live}
+            live={live}
             update={update}
             reload={reload}
             cards={cards.length > 0 && conversationId
@@ -120,11 +123,11 @@ export const BoardDrawer = (props: {
               : undefined}
             {...(conversationId && assigneeId ? { onOpenSession: () => openInChat() } : {})}
             members={{
-              liveOf: (participantId) => props.memberLive?.(participantId),
+              liveOf: (participantId) => props.memberLive(task, participantId),
               kindOf: (participantId) => kinds.get(participantId),
               ...(conversationId ? { onOpenMember: (participantId: string) => openInChat({ participantId }) } : {})
             }}
-            start={!conversationId || props.live?.state === "archived"
+            start={!conversationId || live?.state === "archived"
               ? (
                 // A task without a chat, or whose chat went to the archive, starts in a new one.
                 <div className="task-start">

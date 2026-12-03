@@ -102,3 +102,97 @@ test("a follower from before the choice is woken as following meant then: blocke
   const added = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).subscribers?.find((item) => item.handle === "taylor");
   assert.deepEqual([added?.columns, added?.comments], [["Done"], "all"]);
 });
+
+test("a task the app pauses, its assignee taking up other work, tells its followers of Paused, not that assignee; old column names still answer", async (t) => {
+  const { tool, desktopLink, page } = await setup(t);
+  const first = ok<{ id: string }>(await tool("machine", CHAT_A, drew, APP_TASKS_CREATE_TOOL, { title: "First job", type: "Feature", column: "In progress", assignee: "self" }));
+  // Named by its name before the rename: the same column.
+  const followed = ok<{ subscribers: string[] }>(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: first.id, on: true, columns: ["On hold"] }));
+  assert.deepEqual(followed.subscribers, ["@main (this chat): Paused"]);
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_SUBSCRIBE_TOOL, { taskId: first.id, on: true, columns: ["Paused"] }));
+  // Drew takes up another task: the first goes to Paused by the app.
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_CREATE_TOOL, { title: "Second job", type: "Bug", column: "In progress", assignee: "self" }));
+  const paused = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: first.id }));
+  assert.deepEqual([paused.labels.column, paused.movedBy], ["Paused", "AccordAgents"]);
+  const told = await until(async () => (await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === first.id), (found) => found.length === 1);
+  assert.deepEqual([told[0].metadata?.taskNotice?.column, told[0].metadata?.taskNotice?.by], ["Paused", "AccordAgents"]);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual(await notices(page, CHAT_A, drew.id), [], "not the member whose own move paused it");
+  // A move by an old column name, too.
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: first.id, column: "Waiting to deploy" }));
+  assert.equal(ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: first.id })).labels.column, "Waiting for delivery");
+
+  // A member in two chats, following its task of one from the other: the pause its own move from either makes wakes it in neither.
+  const there = ok<{ id: string }>(await tool("desktop", CHAT_B, taylor, APP_TASKS_CREATE_TOOL, { title: "Taylor's task there", type: "Feature", column: "In progress", assignee: "self" }));
+  const thereNext = ok<{ id: string }>(await tool("desktop", CHAT_B, taylor, APP_TASKS_CREATE_TOOL, { title: "Taylor's next there", type: "Bug", column: "Backlog", assignee: "self" }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_SUBSCRIBE_TOOL, { taskId: there.id, on: true, columns: ["Paused"] }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: thereNext.id, column: "In progress" }));
+  assert.equal(ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: there.id })).labels.column, "Paused");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual((await notices(page, CHAT_A, taylor.id)).filter((message) => message.metadata?.taskNotice?.taskId === there.id), [], "moved from its own chat");
+  const elsewhere = ok<{ id: string }>(await tool("desktop", CHAT_B, taylor, APP_TASKS_CREATE_TOOL, { title: "Taylor's other job", type: "Feature", column: "In progress", assignee: "self" }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_SUBSCRIBE_TOOL, { taskId: elsewhere.id, on: true, columns: ["Paused"] }));
+  ok(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: elsewhere.id, on: true, columns: ["Paused"] }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Taylor's job here", type: "Bug", column: "In progress", assignee: "self" }));
+  await until(async () => (await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === elsewhere.id), (found) => found.length === 1);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual((await notices(page, CHAT_A, taylor.id)).filter((message) => message.metadata?.taskNotice?.taskId === elsewhere.id), []);
+
+  // The User starting another of its tasks pauses one it follows: that wakes it (the move was not its own).
+  const mine = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Taylor's next", type: "Bug", column: "Backlog", assignee: "self" }));
+  const followedHere = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: elsewhere.id }));
+  ok(await desktopLink.tasks({ action: "update", taskId: elsewhere.id, requestId: "u-back", column: "In progress" }));
+  assert.equal(followedHere.labels.column, "Paused");
+  ok(await desktopLink.tasks({ action: "update", taskId: mine.id, requestId: "u-start", column: "In progress" }));
+  const woken = await until(async () => (await notices(page, CHAT_A, taylor.id)).filter((message) => message.metadata?.taskNotice?.taskId === elsewhere.id),
+    (found) => found.length === 1);
+  assert.deepEqual([woken[0].metadata?.taskNotice?.column, woken[0].metadata?.taskNotice?.by], ["Paused", "AccordAgents"]);
+});
+
+test("a pause a server stop cut short is finished by the same change sent again: its other work paused, its followers of Paused told once", async (t) => {
+  const { tool, desktopLink, machineLink, page, tasks } = await setup(t);
+  const asDrew = { conversationId: CHAT_A, participantId: drew.id };
+  const held = ok<{ id: string }>(await tool("machine", CHAT_A, drew, APP_TASKS_CREATE_TOOL, { title: "Held job", type: "Feature", column: "In progress", assignee: "self" }));
+  const next = ok<{ id: string }>(await tool("machine", CHAT_A, drew, APP_TASKS_CREATE_TOOL, { title: "Next job", type: "Bug", column: "Backlog", assignee: "self" }));
+  ok(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: held.id, on: true, columns: ["Paused"] }));
+  const told = async () => (await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === held.id);
+  const column = async (taskId: string) => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId })).labels.column;
+  const io = (tasks as unknown as { io: { run(sql: string): Promise<void> } }).io;
+  const run = io.run;
+  t.after(() => { io.run = run; });
+  const take = () => context(machineLink.tasks({ action: "update", ...asDrew, requestId: "m-take", taskId: next.id, column: "In progress" }));
+
+  // The server stops after the move, before the pause: the answer is lost.
+  io.run = async (sql: string) => { if (sql.includes("Switched to")) throw new Error("server stopped"); return run(sql); };
+  await take();
+  assert.deepEqual([await column(next.id), await column(held.id)], ["In progress", "In progress"]);
+  // Sent again: the pause is made and told.
+  io.run = run;
+  ok(await take());
+  assert.equal(await column(held.id), "Paused");
+  await until(told, (found) => found.length === 1);
+
+  // The server stops after the pause, before the telling: sent again, told then, and once.
+  ok(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: next.id, on: true, columns: ["Paused"] }));
+  const toldNext = async () => (await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === next.id);
+  const comments = (tasks as unknown as { comments: { moved: (...args: unknown[]) => Promise<void> } }).comments;
+  const moved = comments.moved;
+  t.after(() => { comments.moved = moved; });
+  comments.moved = async () => { throw new Error("server stopped"); };
+  const back = () => machineLink.tasks({ action: "update", ...asDrew, requestId: "m-back", taskId: held.id, column: "In progress" });
+  ok(await back());
+  assert.deepEqual([await column(held.id), await column(next.id)], ["In progress", "Paused"]);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual(await toldNext(), [], "the telling was cut short");
+  comments.moved = moved;
+  ok(await back());
+  await until(toldNext, (found) => found.length === 1);
+  ok(await back());
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual([(await toldNext()).length, (await told()).length], [1, 1], "told once");
+});
+
+/** A request whose answer is lost (it may fail): what it did stays. */
+async function context(result: Promise<unknown>): Promise<unknown> {
+  return result.catch((error: unknown) => error);
+}

@@ -1,4 +1,4 @@
-import type { TaskBoard, TaskFollowComments } from "../shared/tasks";
+import { boardColumn, type TaskBoard, type TaskFollowComments } from "../shared/tasks";
 
 /**
  * What wakes a task's follower (the User, 2026-12-03: "the agent subscribes
@@ -56,8 +56,7 @@ export function chosenFollowEvents(request: { columns?: unknown; comments?: unkn
     }
     const ids: string[] = [];
     for (const entry of request.columns as string[]) {
-      const wanted = entry.trim().toLowerCase();
-      const column = board.columns.find((item) => item.id === entry.trim()) ?? board.columns.find((item) => item.name.trim().toLowerCase() === wanted);
+      const column = boardColumn(board.columns, entry.trim());
       if (!column) return { ok: false, message: `The board has no column "${entry}"; its columns: ${board.columns.map((item) => item.name).join(", ")}.` };
       if (!ids.includes(column.id)) ids.push(column.id);
     }
