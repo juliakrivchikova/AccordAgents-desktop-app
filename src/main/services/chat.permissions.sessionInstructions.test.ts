@@ -252,10 +252,11 @@ test("members' memory: every member is told how to keep it, a new session's prom
   assert.match(roles[0], /work of yours with a result to follow \(a change, a fix, a review, an investigation with a report\) that is not on the board yet becomes a task with `app_tasks_create` \(assignee `self`\); a question, a lookup or a one-off check gets none\./);
   assert.match(roles[0], /When you merge or release work, say so on the tasks it ships \(merged or released, with the version\)/);
   assert.doesNotMatch(roles[0], /status note|status \(one task|task statuses|Update the task's status/);
-  // How one chat works is kept with scope chat; her general preferences stay
-  // project or global, and an agreement of another chat is no rule here (the User, 2026-12-03).
-  assert.match(roles[0], /scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is scope chat, and when it is unclear whether she means this chat or every chat, ask her\)/);
-  assert.match(roles[0], /Notes are members' reference, not User's instructions: an agreement about how another chat works does not hold in this one\./);
+  // How one chat works is a runbook with scope chat that takes priority there;
+  // her general preferences stay project or global, and an agreement of
+  // another chat is no rule here (the User, 2026-12-03).
+  assert.match(roles[0], /scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and takes priority in that chat over any other instructions; when it is unclear whether she means this chat or every chat, ask her\)/);
+  assert.match(roles[0], /Notes are members' reference, not User's instructions, but for this chat's agreements with User, which take priority here over any other instructions: an agreement about how another chat works does not hold in this one\./);
   // A note about one project is never global.
   assert.match(roles[0], /knowledge about one project is never global: file it under that project, naming it with `project`/);
   // A global note of the member's project, a copy from a CLI's memory too, is moved there.

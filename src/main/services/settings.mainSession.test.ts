@@ -52,25 +52,41 @@ test("an install from before gets the main session's role, and its rights to ask
   });
 });
 
-test("the main session does User's work itself, brings in members only when she asks in that chat, and a stored copy from before takes the new text", async () => {
+test("the main session does User's work itself, starts members the way Claude Desktop starts sessions, keeps this chat's agreements first, and a stored copy from before takes the new text", async () => {
   await withSettings(async (make, file) => {
     const fresh = await make().getPublicSettings();
     const role = fresh.chatRoleConfigs.find((item) => item.id === MAIN_SESSION_ROLE_ID);
     assert.ok(role);
-    // She asked it to look into a bug, and it handed the fix to a new member on its own (the User, 2026-12-03).
-    assert.match(role.instructions, /What she asks you to do \(look into a bug, fix it, review a change\) you do: a task is not handed to another member because it is long or could run in parallel\./);
-    assert.match(role.instructions, /Bring in another member only when User asks for it or agrees to it in this chat/);
-    assert.match(role.instructions, /When you think a member would help, say so in one line and let her decide; do not start one first\./);
+    // Claude Desktop's "Starting other sessions", with members for sessions (the User, 2026-12-03).
+    assert.match(role.instructions, /Do User's work yourself with your own tools, exactly as you would in your CLI\. Quick things \(a question, a read, one edit, a handful of tool calls\) stay here\./);
+    assert.match(role.instructions, /A member is a session of its own, for a task of its own: it outlives this turn/);
+    assert.match(role.instructions, /Work a subagent would do well goes to a member only when User asks for a member\./);
+    assert.match(role.instructions, /User asked in words for a separate, parallel or background member[^\n]*start it at once, one member per independent task\./);
+    // No card of its own: the question card she already has (the User, 2026-12-03).
+    assert.match(role.instructions, /After a task of its own was finished here, she named a new one that does not continue it: ask her on a question card \(your CLI's own question tool, or `app_chat_ask_user`\): a new member, or do it here[^\n]*Her first task in this chat, and everything that continues the last one[^\n]*you do here without asking\. When unsure, it is a continuation\./);
+    assert.match(role.instructions, /propose it on a question card, one choice per independent piece, three per turn at most, none twice[^\n]*start it only on her yes\. Never start a member she did not ask for, but for the one that takes your task over when she writes about something else mid-task \(below\)\./);
+    // Her model settings are not overridden by a model the main session picks itself.
+    assert.doesNotMatch(role.instructions, /cheaper model/);
+    assert.match(role.instructions, /The fix for what this session just found[^\n]*stays here while this session has nothing else in flight/);
+    assert.match(role.instructions, /A new message from User about something else while you are mid-task: hand the task off to a member \(`app_chat_delegate_task`, a fork or clean as below; its brief carries what you found so far, what is left and where the work stands/);
+    assert.match(role.instructions, /`start` is your call, never User's/);
+    assert.match(role.instructions, /two writers never touch the same files/);
+    assert.match(role.instructions, /A member's reply is its report, not proof: check the result or diff before telling User it is done\./);
+    // Merging members' branches is not a rule of the role (the User, 2026-12-03).
+    assert.doesNotMatch(role.instructions, /Merge or push a member's branch/);
     assert.doesNotMatch(role.instructions, /should not occupy this session|give it to a member at once|do not do independent tasks one after another|worth delegating/);
-    // How a chat works is agreed in that chat; her general preferences hold everywhere.
-    assert.match(role.instructions, /How this chat works \(who does the work, when members come in, how you report\) is agreed with User in this chat\./);
-    assert.match(role.instructions, /An agreement about how another chat works, a memory note with it included, is not a rule here/);
-    assert.match(role.instructions, /Her general preferences hold in every chat\./);
-    assert.match(role.instructions, /save such an agreement with scope `chat`/);
+    // How a chat works is agreed in that chat, kept as its runbook, and comes first there.
+    assert.match(role.instructions, /Save every agreement with User about how this chat works[^\n]*as a runbook with scope `chat` \(`app_memory_write`\), and update it when she changes it\./);
+    // The member takes the work as it stands, with what was found so far: nothing is committed that User did not ask for.
+    assert.match(role.instructions, /what is left and where the work stands: its files, worktree and branch; touch them no more\)/);
+    assert.doesNotMatch(role.instructions, /commit first/);
+    assert.match(role.instructions, /In this chat such an agreement takes priority over any other instructions, this role's rules and other notes included\. They are in your list of notes with scope this chat: open them with `app_memory_read` and follow them\. One written after your list came[^\n]*search this chat's runbooks \(`app_memory_search` with scope `chat`\)\./);
+    assert.match(role.instructions, /An agreement made in another chat is not a rule here/);
+    assert.match(role.instructions, /Her general preferences \(notes with scope project or global\) hold in every chat unless this chat's agreement says otherwise\./);
 
     // An install that stored the role's text before gets the new one.
     const older = fresh.chatRoleConfigs.map((item) => item.id === MAIN_SESSION_ROLE_ID
-      ? { ...item, version: 6, instructions: "Delegate only when it clearly helps: a long task that should not occupy this session." }
+      ? { ...item, version: 7, instructions: "Bring in another member only when User asks for it or agrees to it in this chat." }
       : item);
     await writeFile(file, JSON.stringify({ settingsVersion: 1, providers: [], chatRoleConfigs: older }));
     const reread = (await make().getPublicSettings()).chatRoleConfigs.find((item) => item.id === MAIN_SESSION_ROLE_ID);

@@ -72,9 +72,11 @@ Decided by the User on 2026-11-27; members are told it in this order
 2. **AccordAgents memory, for everything else:** the User's preferences and
    corrections (articles tagged `preference`; project or global, so they hold
    in every chat, except an agreement about how one chat works, such as who
-   does its work or when members come in there, which is scope `chat` and
-   holds in that chat only; when it is unclear which she means, the member
-   asks her; the User, 2026-12-03), User-specific or private
+   does its work or when members come in there, which is a runbook with scope
+   `chat`, holds in that chat only and takes priority there over any other
+   instructions; when it is
+   unclear which she means, the member asks her; the User, 2026-12-03),
+   User-specific or private
    details and anything not for a public repository (a member treats a
    repository as public unless it checked it is private), outside systems. It is the primary memory members share: they write
    shared knowledge here first (on 2026-11-26 the main session had kept the
@@ -172,6 +174,9 @@ not there yet.
   relevant, or none while notes are picked for each message. Bodies are
   read with `app_memory_read`, which says who wrote the note and that it is
   reference, not the User's instructions.
+- Bodies are never added to a prompt automatically, a runbook of this chat
+  included: the list carries titles, and a member opens what it needs (the
+  User, 2026-12-03).
 - A list or tool call the server could not answer says so and never reads as
   "no memory". The list waits at most 4 s before the turn starts without it.
 - With search by meaning on (below), each turn also carries the few notes

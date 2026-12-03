@@ -11,18 +11,54 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   ordinary member on the User's CLI (Claude Code, Codex or Antigravity) with
   ordinary rights. It does ordinary work itself, as the CLI would. Every
   message without an @addressee on the main timeline goes to it.
-- **It does the User's work itself; members come in only when she asks for
-  them or agrees to it in that chat** (the User, 2026-12-03, after a main
-  session she asked to look into a bug handed the fix to a new member on its
-  own). A task is not handed over because it is long or could run in
-  parallel; when the main session thinks a member would help, it says so and
-  she decides. How a chat works (who does the work, when members come in, how
-  the main session reports) is agreed in that chat: an agreement about another
-  chat, a memory note with it included, is not a rule in this one, while her
-  general preferences hold in every chat. Such an agreement is kept as a
-  memory note with scope `chat` (docs/member-memory.md).
+- **It does the User's work itself and starts members the way Claude Desktop
+  starts other sessions** (the User, 2026-12-03: "правила как в клоде"; the
+  source is Claude Desktop's system prompt, "Starting other sessions", and its
+  `start_session` / `hand_off_to_session` tools). Quick things stay in the main
+  session. A member is a task of its own: it outlives the turn, starts from a
+  short brief, may be followed or reviewed apart, and ends in its own result (a
+  branch, a PR, a report); pieces of the task at hand (a wide search, parts of
+  one change, tests, review, a demo) run in the main session or in its CLI's own
+  subagents. Who decides:
+  - the User asked in words for a member, a provider or model, a review by
+    another member, or to start that piece now: it starts at once;
+  - after a task of its own was finished, she named a new one that does not
+    continue it: a question card asks "a new member, or do it here"
+    (Desktop's "offer"); her first task in the chat, a correction, a
+    follow-up, the next iteration and anything unclear are done here without
+    asking;
+  - work the main session noticed itself: proposed on a question card (at most
+    three per turn, none twice), started only on her yes (Desktop's
+    "own_initiative").
+  There is no card of its own for this (the User, 2026-12-03: "отдельную
+  карточку не нужно"): it is the question card she already answers (the CLI's
+  own question tool, or `app_chat_ask_user`). As in Desktop, the fix for what
+  the main session just diagnosed stays with it; a new message about something
+  else mid-task hands the task off to a member first (a fork or clean by the
+  same rule as any task; its brief carries what was found so far, and nothing
+  is committed she did not ask for) — the one member started without her
+  asking; after an accepted plan with
+  independent steps one card asks which go to members; `fork` or `clean` is the
+  main session's call; two writers never share files; follow-ups go to the
+  member with the context; a member's report is not proof. Desktop's rule that
+  a session merges other sessions' branches only on the user's word is left
+  out of the role (the User, 2026-12-03). Text:
+  `DEFAULT_MAIN_SESSION_INSTRUCTIONS`.
+- **This chat's agreements come first in it** (the User, 2026-12-03: "любые
+  договоренности с пользователем фиксируются в runbook со скоупом этого
+  конкретного чата и имеют приоритет"). How a chat works (who does its work,
+  when members come in, how the main session reports) is agreed in that chat
+  and saved at once as a runbook with scope `chat`; in that chat it takes
+  priority over any other instructions, the role's rules and other notes
+  included. An agreement about
+  another chat is not a rule in this one, while her general preferences
+  (project and global notes) hold in every chat unless this chat's agreement
+  says otherwise. Nothing new carries them: they are in the members' list of
+  notes like any note, and a member opens one with `app_memory_read`; runbook
+  bodies are never added to a prompt automatically (the User, 2026-12-03).
 - **It creates members itself, without a card** (once the User asked for a
-  member or agreed to one in that chat), and gives them a task in the
+  member or agreed to one in that chat, or for the hand-off when she changes
+  the subject mid-task), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
   task, or a **fork** of the main session's own CLI session (Claude
   `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
