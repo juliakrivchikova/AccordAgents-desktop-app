@@ -3,6 +3,7 @@ import test from "node:test";
 import { timelineEventsFromSnapshot } from "./mobileTimeline";
 import { mobileWhoLabel } from "./mobileChatCatalog";
 import type { ChatMessage, Conversation } from "../../shared/types";
+import type { MobileControlCard } from "../../shared/mobileControlCards";
 
 // What the User's server serves the phone as a chat's page (mobileChatCatalog
 // builds it with these), carried over from the relay's control tests.
@@ -398,6 +399,41 @@ test("the phone's chat list counts a turn in progress that started before the ch
   assert.equal(seen[0].activity?.[0]?.id, "long-turn");
   assert.equal(seen[0].activity?.[0]?.status, "pending");
   assert.equal(seen[0].snippet, "post 9", "the last line is still the newest message");
+});
+
+test("the phone's chat list shows a chat waiting for her while every member at work waits on a card that holds its turn", async () => {
+  const { buildMobileChatList } = await import("./mobileChatCatalog");
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 3, 13, minute)).toISOString();
+  const turn = (participantId: string) => ({ id: `turn-${participantId}`, role: "participant", participantId, participantLabel: `@${participantId}`, content: "",
+    createdAt: at(1), status: "pending", metadata: { runId: `run-${participantId}` } });
+  const conversation = (working: string[]) => ({
+    id: "chat-asks", kind: "chat", title: "Asks", createdAt: at(0), updatedAt: at(2), findings: [],
+    metadata: { participants: [{ id: "main", handle: "main", kind: "claude-code", roleConfigId: "main-session" }, { id: "grok", handle: "grok", kind: "grok-cli", roleConfigId: "engineer" }] },
+    messages: working.map(turn)
+  } as unknown as Conversation);
+  const card = (requesterParticipantId: string, holdsTurn: boolean) => ({
+    id: `card-${requesterParticipantId}`, kind: "permission", conversationId: "chat-asks", title: "Which?", summary: "Which?", options: [], allowsCustomAnswer: true,
+    allowsCancel: true, status: "pending", createdAt: at(2), requesterParticipantId, ...(holdsTurn ? { holdsTurn: true } : {})
+  }) as unknown as MobileControlCard;
+  const listFor = async (working: string[], cards: MobileControlCard[] | undefined, summary: Record<string, unknown> = {}) => {
+    const store = {
+      listConversations: async () => [{ id: "chat-asks", kind: "chat", title: "Asks", createdAt: at(0), updatedAt: at(2), ...summary }],
+      openConversation: async () => ({ conversation: conversation(working), messagePage: { hasMoreBefore: false } })
+    } as unknown as Parameters<typeof buildMobileChatList>[0];
+    const [row] = await buildMobileChatList(store, { roleLabels: new Map<string, string>(), machineNames: new Map<string, string>(), runningFromMessages: true,
+      pendingCardsFor: () => cards });
+    return [row.running, row.waitsForUser === true];
+  };
+  // The main session's question (Claude's AskUserQuestion, Grok's ask_user_question): its turn stops.
+  assert.deepEqual(await listFor(["main"], [card("main", true)]), [true, true]);
+  assert.deepEqual(await listFor(["main"], []), [true, false], "answered: at work again");
+  assert.deepEqual(await listFor(["main"], [card("main", false)]), [true, false], "a card that does not stop the turn");
+  assert.deepEqual(await listFor(["main", "grok"], [card("main", true)]), [true, false], "another member works on");
+  assert.deepEqual(await listFor(["main", "grok"], [card("main", true), card("grok", true)]), [true, true]);
+  assert.deepEqual(await listFor([], [card("main", true)]), [false, false], "nobody at work");
+  // Cards not read whole: the chat's summary says it.
+  assert.deepEqual(await listFor(["main"], undefined, { waitsForUser: true }), [true, true]);
+  assert.deepEqual(await listFor(["main"], undefined), [true, false]);
 });
 
 test("a closed Accord's line travels to the phone with its Accord, and is never the chat list's last line", async () => {

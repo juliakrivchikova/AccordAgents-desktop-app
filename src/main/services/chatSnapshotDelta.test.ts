@@ -51,7 +51,7 @@ test("the next snapshot reuses unchanged rows and describes the delta", () => {
   assert.notEqual(built.snapshot.messages[1], first.snapshot.messages[1]);
   assert.deepEqual(built.changedMessageIds, ["m2", "m4"]);
   assert.deepEqual(built.removedMessageIds, ["m3"]);
-  assert.deepEqual(built.update.messageDelta, { totalMessages: 3, tailCount: 2, removedIds: ["m3"], replyPending: false, waitingChoice: false, lastMessageAt: "2026-01-01T00:00:04.000Z" });
+  assert.deepEqual(built.update.messageDelta, { totalMessages: 3, tailCount: 2, removedIds: ["m3"], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:04.000Z" });
   assert.deepEqual(built.update.messages.map((item) => item.id), ["m2", "m4"]);
   assert.deepEqual(built.snapshot.messages.map((item) => item.id), ["m1", "m2", "m4"]);
 });
@@ -62,7 +62,7 @@ test("a changed message outside the newest window travels ahead of the window", 
   const next = conversation(messages.map((item) => item.id === "m1" ? { ...item, content: "text 1 edited" } : item));
   const built = buildConversationSnapshot(next, first.rows, 2);
   assert.deepEqual(built.update.messages.map((item) => item.id), ["m1", "m4", "m5"]);
-  assert.deepEqual(built.update.messageDelta, { totalMessages: 5, tailCount: 2, removedIds: [], replyPending: false, waitingChoice: false, lastMessageAt: "2026-01-01T00:00:05.000Z" });
+  assert.deepEqual(built.update.messageDelta, { totalMessages: 5, tailCount: 2, removedIds: [], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:05.000Z" });
   assert.deepEqual(built.changedMessageIds, ["m1"]);
 });
 
@@ -115,10 +115,10 @@ test("edge cases: an empty conversation, an empty previous row set, and every me
   assert.deepEqual(empty.update.messages, []);
   assert.equal(empty.update.messageDelta, undefined);
   const fromEmptyRows = buildConversationSnapshot(conversation([message("m1", "one", 1)]), []);
-  assert.deepEqual(fromEmptyRows.update.messageDelta, { totalMessages: 1, tailCount: 1, removedIds: [], replyPending: false, waitingChoice: false, lastMessageAt: "2026-01-01T00:00:01.000Z" });
+  assert.deepEqual(fromEmptyRows.update.messageDelta, { totalMessages: 1, tailCount: 1, removedIds: [], replyPending: false, waitingChoice: false, waitsForUser: false, lastMessageAt: "2026-01-01T00:00:01.000Z" });
   assert.deepEqual(fromEmptyRows.changedMessageIds, ["m1"]);
   const allRemoved = buildConversationSnapshot(conversation([]), fromEmptyRows.rows);
-  assert.deepEqual(allRemoved.update.messageDelta, { totalMessages: 0, tailCount: 0, removedIds: ["m1"], replyPending: false, waitingChoice: false });
+  assert.deepEqual(allRemoved.update.messageDelta, { totalMessages: 0, tailCount: 0, removedIds: ["m1"], replyPending: false, waitingChoice: false, waitsForUser: false });
   assert.deepEqual(allRemoved.update.messages, []);
   assert.equal(snapshotRowsBytes(fromEmptyRows.rows), fromEmptyRows.rows[0].json.length);
   const body = cloneConversationBody(conversation([message("m1", "one", 1)]));
@@ -173,4 +173,24 @@ test("a delta says when the whole chat's last message was, which no save of a ch
   const ended = buildConversationSnapshot(conversation([asked, { ...reply, status: "done", content: "Done.", metadata: { workedMs: 40_000 } }, post]), beat.rows, 1);
   assert.deepEqual(ended.update.messages.map((item) => item.id), ["r1", "p1"]);
   assert.equal(ended.update.messageDelta?.lastMessageAt, "2026-01-01T00:00:42.000Z", "the reply counts when it ended");
+});
+
+test("a delta says whether the chat's work is all held up by her cards, the card and the reply outside the messages it carries", () => {
+  // A machine member's turn, asked from the phone: its reply and the card
+  // mirrored from its machine are all that says it waits for her.
+  const reply: ChatMessage = { id: "r1", role: "participant", participantId: "victor", content: "", status: "pending", createdAt: "2026-01-01T00:00:01.000Z", metadata: { runId: "turn-1" } };
+  const withCard = (status: "pending" | "approved"): Conversation => {
+    const chat = conversation([reply, message("m2", "two", 2), message("m3", "three", 3)]);
+    chat.metadata = {
+      ...chat.metadata, participants: [{ id: "victor", handle: "victor" }],
+      pendingAppToolApprovals: [{ id: "q", requesterParticipantId: "victor", toolName: "app_tool_permission", status, createdAt: "2026-01-01T00:00:02.000Z" }]
+    } as unknown as Conversation["metadata"];
+    return chat;
+  };
+  const first = buildConversationSnapshot(withCard("pending"), undefined, 1);
+  const later = buildConversationSnapshot({ ...withCard("pending"), messages: [...withCard("pending").messages, message("m4", "four", 4)] }, first.rows, 1);
+  assert.deepEqual(later.update.messages.map((item) => item.id), ["m4"], "the pending reply is not carried");
+  assert.equal(later.update.messageDelta?.waitsForUser, true);
+  const answered = buildConversationSnapshot({ ...withCard("approved"), messages: [...withCard("approved").messages, message("m4", "four", 4)] }, later.rows, 1);
+  assert.equal(answered.update.messageDelta?.waitsForUser, false, "she answered: it works again");
 });

@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import type { ReviewProgress } from "../../../shared/types";
 import { markdownBlocks } from "../content/markdown-blocks";
-import { chatThinkingRows, liveMessageProgressById } from "./chat-conversation-progress";
+import { chatThinkingRows, latestNonMessageProgress, liveMessageProgressById } from "./chat-conversation-progress";
 import {
   useStableChatMessageActions,
   type StableChatMessageActionHandlers,
@@ -12,6 +12,17 @@ import {
 } from "./use-stable-chat-message-actions";
 
 const NOW = "2026-07-12T12:00:00.000Z";
+
+test("the composer's status line reads the latest step of work going on, not one of a run that waits for the User", () => {
+  const step = (runId: string, participantId: string, message: string): ReviewProgress => ({
+    runId, phase: "debate", message, createdAt: NOW, agentProgress: { participantId, participantLabel: participantId, state: "running" }
+  });
+  const progress = [step("run-a", "alice", "Reading files"), step("run-b", "bob", "Asking you")];
+  assert.equal(latestNonMessageProgress(progress, () => false)?.message, "Asking you");
+  assert.equal(latestNonMessageProgress(progress, (item) => item.agentProgress?.participantId === "bob")?.message, "Reading files",
+    "bob waits for her card: alice's step is what goes on");
+  assert.equal(latestNonMessageProgress(progress, () => true), undefined, "all of it waits: no line");
+});
 
 test("chat progress helpers clear live rows on terminal phases", () => {
   const progress: ReviewProgress[] = [

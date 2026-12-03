@@ -6,6 +6,7 @@ import { accordClosedLaunchId } from "../../shared/accordProgress";
 import { taskNoticeOfMessage, taskNoticeUserText } from "../../shared/tasks";
 import { mobileChatGroupLabel, mobileSnippet } from "../../shared/mobileChatRow";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
+import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { phoneActivityEvents, timelineEventsFromSnapshot, type MobileChatListItem, type MobileTimelinePage } from "./mobileTimeline";
 
 export { mobileChatGroupLabel, mobileSnippet };
@@ -88,6 +89,8 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
     // A chat with a main session has two views; its own (or the default)
     // travels so the phone opens it as the desktop does.
     const mainId = conversation ? mainSessionParticipantId(conversation.metadata) : undefined;
+    const running = summary.running === true ||
+      (options.runningFromMessages === true && (runState?.messages ?? []).some((message) => message.role === "participant" && message.status === "pending"));
     items.push({
       id: summary.id,
       title: summary.title || "Chat",
@@ -97,8 +100,7 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
       snippet: mobileSnippet(lastMessage && taskNoticeOfMessage(lastMessage) ? taskNoticeUserText(taskNoticeOfMessage(lastMessage)!) : lastMessage?.content),
       who: mobileWhoLabel(lastMessage),
       updatedAt: summary.updatedAt,
-      running: summary.running === true ||
-        (options.runningFromMessages === true && (runState?.messages ?? []).some((message) => message.role === "participant" && message.status === "pending")),
+      running,
       participants: (summary.chatParticipants ?? [])
         .map((participant) => participant.handle.startsWith("@") ? participant.handle : `@${participant.handle}`)
         .slice(0, 4),
@@ -108,6 +110,10 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
       // A choice card waits for the User: the server's own cards say so when
       // read whole, else the chat's messages do.
       ...((pendingCards ? pendingCards.some((card) => card.kind === "choice") : summary.waitingChoice === true) ? { waitingChoice: true } : {}),
+      // Its work is all held up by her cards, by the desktop's rule: the
+      // server's cards say whom they hold when read whole, else the chat's
+      // summary does.
+      ...(running && (pendingCards ? workHeldByCards(runState, pendingCards) : summary.waitsForUser === true) ? { waitsForUser: true } : {}),
       ...(activity.length ? { activity } : {}),
       ...(mainId && conversation
         ? { mainSessionParticipantId: mainId, chatView: chatViewFor(conversation.metadata) }
@@ -143,6 +149,20 @@ export async function buildMobileChatList(store: MobileCatalogStore, options: Mo
     });
   }
   return items;
+}
+
+/** chatWorkWaitsForUser over the chat as this side holds it, with her
+ *  server's pending cards for its approvals: what the desktop's list says. */
+function workHeldByCards(runState: Conversation | undefined, pendingCards: readonly MobileControlCard[]): boolean {
+  if (!runState) return false;
+  return chatWorkWaitsForUser(runState, pendingCards
+    .filter((card) => card.status === "pending")
+    .map((card) => ({
+      status: "pending" as const,
+      ...(card.requesterParticipantId ? { requesterParticipantId: card.requesterParticipantId } : {}),
+      ...(card.holdsTurn ? { holdsTurn: true } : {}),
+      createdAt: card.createdAt
+    })));
 }
 
 async function withPendingMessages(

@@ -45,6 +45,7 @@ import {
   chatThinkingRows,
   chatThreadSummaryMap,
   chatTopLevelMessages,
+  latestNonMessageProgress,
   liveMessageProgressById
 } from "./chat-conversation-data";
 import { ChatCompactionRightContext, useChatCompactionRightOf } from "./chat-compaction-right";
@@ -70,6 +71,7 @@ import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
 import { useChatRightPanel, useChatRightPanelWidth } from "./use-chat-right-panel";
 import { useSidePanelMotion } from "./use-side-panel-motion";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
+import { ChatMembersWaitingForUserContext, useChatWorkHeld } from "./use-chat-work-held";
 import { chatViewFor } from "../../../shared/mainSession";
 import { ChatViewHeaderContext } from "./chat-view-switch";
 import type { ChatPanelMessageContext } from "./chat-sessions-right-panel";
@@ -153,6 +155,12 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     participantStatusById: participantStatusById,
     liveRunIds: activeRunSummary.runIds
   });
+  // Work all held by her cards waits for her, not works (the User,
+  // 2026-12-03): Send keeps its arrow and the running pill says so; a held
+  // member's reply, its thinking row and its row in the pill say it waits,
+  // still (ChatMembersWaitingForUserContext).
+  const held = useChatWorkHeld(props.conversation, sessions?.waitingSince, activeRunSummary);
+  const working = props.isRunning && !held.all;
   const sessionsMainMessages = sessions?.mainMessages;
   // The branch is this computer's checkout: not shown for a main session that
   // runs on a machine, whose copy it is not.
@@ -229,7 +237,9 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     openInPanel: sidePanel.openInPanel
   });
   const latestProgress = props.progress[props.progress.length - 1];
-  const latestComposerProgress = useMemo(() => latestNonMessageProgress(props.progress), [props.progress]);
+  // The latest step of work going on: of a live run, not one that waits for her card.
+  const latestComposerProgress = useMemo(() => latestNonMessageProgress(props.progress, (item) => !held.liveRuns.has(item.runId) ||
+    held.members.has(item.agentProgress?.participantId ?? held.liveRuns.get(item.runId) ?? "")), [held.liveRuns, held.members, props.progress]);
   const hasPendingParticipantMessage = useMemo(
     () => props.conversation.messages.some((message) => message.status === "pending" && message.role === "participant"),
     [props.conversation.messages]
@@ -427,7 +437,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     conversationId: props.conversation.id,
     participants,
     participantStatusById: participantStatusById,
-    busy: props.isRunning,
+    busy: working,
     submittingChoiceIds: choiceSubmission.submittingIds,
     submittingApprovalIds: approvalSubmission.submittingIds,
     settings: props.settings,
@@ -494,6 +504,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
     <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
+    <ChatMembersWaitingForUserContext.Provider value={held.members}>
     <MentionDirectoryContext.Provider value={mentionDirectory}><ChatCompactionRightContext.Provider value={compactionRight}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={viewport.focusApproval}>
       <ArtifactsContext.Provider value={artifacts.context}>
@@ -584,7 +595,8 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               onSend={sendDraft}
               accordDisabledReason={props.accordDisabledReason}
               {...(props.accordNeedsAgent && sessions ? { accordHint: ACCORD_NEEDS_AGENT_TOOLTIP, onOpenAccord: openAgentsToAdd } : { onOpenAccord: props.onOpenAccord })}
-              isRunning={props.isRunning}
+              isRunning={working}
+              runsWaitForUser={held.all}
               activeRunCount={activeRunSummary.runIds.length}
               activeRunParticipantRows={[...activeRunParticipantRows, ...waitingTaskRows]}
               waitingTaskCount={waitingTaskRows.length}
@@ -605,7 +617,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               placeholder="Message @name, /name, or #path..."
               {...sessionsComposerProps(sessions?.mainSessionId, props.renderMemberChip,
                 { runIds: activeRunSummary.runIdsByParticipantId.get(sessions?.mainSessionId ?? "") ?? [], onStopRun: props.onStopRun })}
-              status={props.isRunning && !hasPendingParticipantMessage && latestComposerProgress ? <RunStatusLine progress={latestComposerProgress} /> : undefined}
+              status={working && !hasPendingParticipantMessage && latestComposerProgress ? <RunStatusLine progress={latestComposerProgress} /> : undefined}
               contextLead={sessions ? <ComposerRepoLead repoPath={props.conversation.repoPath} repo={repo} onRepoChange={setRepo}
                 lockedReason={props.isRunning ? FOLDER_BUSY_REASON : undefined} /> : undefined}
               testId="chat-main-composer"
@@ -631,17 +643,8 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </ArtifactsContext.Provider>
     </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
     </ChatCompactionRightContext.Provider></MentionDirectoryContext.Provider>
+    </ChatMembersWaitingForUserContext.Provider>
     </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>
   );
-}
-
-function latestNonMessageProgress(progress: ChatConversationViewProps["progress"]): ChatConversationViewProps["progress"][number] | undefined {
-  for (let i = progress.length - 1; i >= 0; i -= 1) {
-    const item = progress[i];
-    if (!item.agentProgress || !item.agentProgress.messageId) {
-      return item;
-    }
-  }
-  return undefined;
 }

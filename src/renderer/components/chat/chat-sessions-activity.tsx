@@ -2,6 +2,7 @@ import { memo, useMemo, useState, type ReactNode } from "react";
 
 import { MarkdownText } from "../content/markdown-text";
 import { chatLiveReplyPieces } from "../../../shared/liveReplyOrder";
+import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
 import {
   chatActivityEventsForSegment,
   chatInlineTranscriptBlocks,
@@ -37,8 +38,20 @@ import { formatWorkedDuration } from "./chat-worked-row";
  * with the step it is at, then how many of each; it opens to their rows.
  */
 
-/** "Working for 4s", ticking, over a hairline. */
-export function ChatSessionsWorkingHeader(props: { since: string }): JSX.Element {
+/** "Working for 4s", ticking, over a hairline; "Waiting for you" while its
+ *  member's turn is held up by her card (the User, 2026-12-03). */
+export function ChatSessionsWorkingHeader(props: { since: string; waitingForUser?: boolean }): JSX.Element {
+  if (props.waitingForUser) {
+    return (
+      <div className="chat-sessions-working" data-testid="chat-sessions-working" data-waiting="true" role="status">
+        {SESSIONS_WORK_STATUS_LABELS.waiting}
+      </div>
+    );
+  }
+  return <ChatSessionsWorkingClock since={props.since} />;
+}
+
+function ChatSessionsWorkingClock(props: { since: string }): JSX.Element {
   const seconds = useStreamingElapsedSeconds(props.since);
   return (
     <div className="chat-sessions-working" data-testid="chat-sessions-working" role="status">
@@ -149,6 +162,8 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
   conversationId: string;
   tasks?: ReactNode;
   foldSteps?: boolean;
+  /** Its member's turn is held up by the User's card. */
+  waitingForUser?: boolean;
 }): JSX.Element {
   const content = props.content ?? "";
   const events = props.activityEvents ?? NO_EVENTS;
@@ -157,7 +172,7 @@ export const ChatSessionsRunningReply = memo(function ChatSessionsRunningReply(p
   const pieces = useMemo(() => chatLiveReplyPieces(content, events, props.posts), [content, events, props.posts]);
   return (
     <div className="chat-sessions-running" data-testid="chat-sessions-running" aria-live="polite">
-      {props.since && <ChatSessionsWorkingHeader since={props.since} />}
+      {props.since && <ChatSessionsWorkingHeader since={props.since} waitingForUser={props.waitingForUser} />}
       <div className="chat-sessions-activity">
         {showStatus && <ChatLiveSteps events={NO_EVENTS} fallback={status} />}
         <ChatLiveReplyPieces
