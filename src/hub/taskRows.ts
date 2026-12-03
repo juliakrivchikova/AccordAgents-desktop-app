@@ -5,7 +5,7 @@ import {
   TASK_LINK_LABEL_MAX_CHARS, TASK_LINK_URL_MAX_CHARS, TASK_LIVE_STEP_MAX_CHARS, TASK_PLAN_MAX_STEPS, TASK_PLAN_STEP_MAX_CHARS,
   TASK_SINGLE_COLUMN_KINDS, boardEntry, lostColumnKind, migratedColumnKinds, migratedColumns, taskProgress,
   type TaskBoard, type TaskBoardChange, type TaskColumn, type TaskField, type TaskFieldValue, type TaskHistoryEntry, type TaskLabels,
-  type TaskLink, type TaskLive, type TaskLiveState, type TaskMember, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
+  type TaskLink, type TaskLive, type TaskLiveState, type TaskMember, type TaskPlanBy, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
 } from "../shared/tasks";
 
 /** Tasks as the server's tables keep them (HubTasks). */
@@ -28,6 +28,8 @@ export const TASK_SCHEMA_SQL = `
     assignee_id text,
     assignee_handle text,
     links_json text not null default '[]',
+    -- Its assignee's plan: its CLI's own list (steps), or one it wrote with
+    -- app_tasks_plan ({ by: "agent", participantId, steps, at }; rowPlanOf).
     plan_json text,
     live_json text,
     version integer not null,
@@ -194,9 +196,34 @@ export function rowLinks(row: Pick<TaskRow, "linksJson">): TaskLink[] {
   return Array.isArray(value) ? value.filter((link): link is TaskLink => typeof link?.label === "string" && typeof link?.url === "string") : [];
 }
 
-export function rowPlan(row: Pick<TaskRow, "planJson">): TaskPlanStep[] | undefined {
-  const value = parsed<unknown>(row.planJson, undefined);
-  return Array.isArray(value) ? value as TaskPlanStep[] : undefined;
+/** A plan a member wrote with app_tasks_plan, as plan_json keeps it: whose
+ *  it is goes with it (the server drops it when the task is given to another
+ *  member, assigneesPlan), and it shows only while that member is the
+ *  assignee. */
+export interface StoredAgentPlan {
+  by: TaskPlanBy;
+  participantId: string;
+  /** Empty once its member cleared it: when it did still counts (at). */
+  steps: TaskPlanStep[];
+  /** When its member wrote it, by its device's clock (TaskSummary planAt). */
+  at?: string;
+}
+
+/** plan_json as kept: the CLI's list, a member's own plan, or nothing. */
+export function storedPlan(json: string | null | undefined): TaskPlanStep[] | StoredAgentPlan | undefined {
+  const value = parsed<unknown>(json, undefined);
+  if (Array.isArray(value)) return value as TaskPlanStep[];
+  const own = value as Partial<StoredAgentPlan> | undefined;
+  return own && own.by === "agent" && typeof own.participantId === "string" && Array.isArray(own.steps) ? own as StoredAgentPlan : undefined;
+}
+
+/** The task's plan as shown: its CLI's list, or the one its assignee wrote
+ *  itself (one written by an earlier assignee is not the new one's). */
+export function rowPlanOf(row: Pick<TaskRow, "planJson" | "assigneeId">): { steps: TaskPlanStep[]; by?: TaskPlanBy; at?: string } | undefined {
+  const plan = storedPlan(row.planJson);
+  if (!plan) return undefined;
+  if (Array.isArray(plan)) return { steps: plan };
+  return plan.participantId === row.assigneeId ? { steps: plan.steps, by: plan.by, ...(plan.at ? { at: plan.at } : {}) } : undefined;
 }
 
 export function rowLive(row: Pick<TaskRow, "liveJson">): TaskLive | undefined {
@@ -210,6 +237,10 @@ export interface StoredMember {
   handle: string;
   column: string;
   plan?: TaskPlanStep[];
+  /** Its member wrote that plan with app_tasks_plan (TaskPlanBy), or
+   *  cleared it so (no plan), at planAt (StoredAgentPlan at). */
+  planBy?: TaskPlanBy;
+  planAt?: string;
   live?: TaskLive;
   /** Its part is in Blocked because the app put it there while its member
    *  waits for the User's answer (taskWaits); kept on the server only. */
@@ -241,6 +272,8 @@ function membersOf(row: Pick<TaskRow, "membersJson">, board: TaskBoard, closed: 
       column: member.column,
       ...(column ? { columnName: column.name, columnKind: column.kind } : {}),
       ...(withPlans && member.plan?.length ? { plan: member.plan } : {}),
+      ...(member.plan?.length && member.planBy ? { planBy: member.planBy } : {}),
+      ...(member.planBy && member.planAt ? { planAt: member.planAt } : {}),
       ...(progress ? { progress } : {}),
       ...(member.note && column?.kind === "blocked" ? { columnNote: member.note } : {}),
       ...(member.waits && column?.kind === "blocked" ? { heldForAnswer: true } : {}),
@@ -277,7 +310,8 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
   // state it had when it was closed (QA 2026-12-02: "running" for good).
   const closed = board.columns.find((column) => column.id === row.columnId)?.kind === "done";
   const live = closed ? undefined : rowLive(row);
-  const progress = taskProgress(rowPlan(row));
+  const plan = rowPlanOf(row);
+  const progress = taskProgress(plan?.steps);
   const members = membersOf(row, board, closed, false);
   return {
     id: row.id,
@@ -293,6 +327,8 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
     ...(members.length ? { members } : {}),
     links: rowLinks(row),
     ...(progress ? { progress } : {}),
+    ...(progress && plan?.by ? { planBy: plan.by } : {}),
+    ...(plan?.by && plan.at ? { planAt: plan.at } : {}),
     ...(live ? { live } : {}),
     version: Number(row.version),
     createdAt: row.createdAt,
@@ -309,11 +345,11 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
 }
 
 export function recordOfTask(row: TaskRow, board: TaskBoard): TaskRecord {
-  const plan = rowPlan(row);
+  const plan = rowPlanOf(row);
   const summary = summaryOfTask(row, board);
   const closed = summary.labels.columnKind === "done";
   const members = membersOf(row, board, closed, true);
-  return { ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", ...(plan ? { plan } : {}), history: rowHistory(row) };
+  return { ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", ...(plan?.steps.length ? { plan: plan.steps } : {}), history: rowHistory(row) };
 }
 
 /** Lower case by the language's own rules (sqlite's lower() knows only ASCII). */
@@ -357,7 +393,7 @@ export function checkedLinks(value: unknown): Checked<TaskLink[]> {
   return links;
 }
 
-/** A plan as a CLI reported it, cut to the limits. */
+/** A plan as a CLI reported it (or a member wrote it), cut to the limits. */
 export function checkedPlan(value: unknown): TaskPlanStep[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const steps: TaskPlanStep[] = [];

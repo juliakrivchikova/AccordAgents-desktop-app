@@ -6,9 +6,10 @@ import {
 import type { TaskCommentActor } from "./hubTaskComments";
 import { quote } from "./memoryRows";
 import type { TaskTurnEnd } from "./taskTurnEnds";
+import { madeAfter } from "./taskPlans";
 import { memberReason } from "./taskReasons";
 import { blockedForWait, partBlockedForWait } from "./taskWaits";
-import { TASK_BUMP_SQL, TASK_SEQ_SQL, checkedLive, checkedPlan, membersJson, rowHistory, rowMembers, rowPlan, withHistory, type StoredMember, type TaskRow } from "./taskRows";
+import { TASK_BUMP_SQL, TASK_SEQ_SQL, checkedLive, checkedPlan, membersJson, rowHistory, rowMembers, rowPlanOf, withHistory, type StoredMember, type TaskRow } from "./taskRows";
 
 /**
  * A task split among members (the User, 2026-12-03): the chat's main
@@ -56,7 +57,9 @@ export function memberAdded(row: TaskRow, members: StoredMember[], raw: unknown,
     row.assigneeId = member.participantId;
     row.assigneeHandle = member.handle;
     notes.push(`Assigned to @${member.handle}`);
-    return { members: members.filter((item) => item.participantId !== member.participantId), notes };
+    // No earlier plan is its (assigneesPlan); its part, if it had one, goes with its plan (partsWithoutAssignee).
+    row.planJson = null;
+    return { members, notes };
   }
   if (row.assigneeId === member.participantId || members.some((item) => item.participantId === member.participantId)) return { members, notes };
   if (!lead) return bad("A task is split among members under its chat's main session; this chat has none.");
@@ -70,10 +73,11 @@ export function memberAdded(row: TaskRow, members: StoredMember[], raw: unknown,
       row.columnNote = null;
       notes.push(`Moved to ${work.name}`);
     }
-    // Its own blocked reason and its plan go with its part (taskReasons); the lead's plan is its own.
-    const plan = rowPlan(row);
+    // Its own blocked reason and its plan (its CLI's or its own) go with its part (taskReasons); the lead's plan is its own.
+    const plan = rowPlanOf(row);
     next.push({ participantId: row.assigneeId, handle: normalizeHandle(row.assigneeHandle ?? "?"), column: row.columnId,
-      ...(row.columnNote && memberReason(row, board) ? { note: row.columnNote } : {}), ...(plan?.length ? { plan } : {}) });
+      ...(row.columnNote && memberReason(row, board) ? { note: row.columnNote } : {}),
+      ...(plan?.steps.length ? { plan: plan.steps } : {}), ...(plan?.by ? { planBy: plan.by, ...(plan.at ? { planAt: plan.at } : {}) } : {}) });
     row.planJson = null;
     notes.push(`@${row.assigneeHandle ?? "?"} works on a part`);
     row.assigneeId = lead.participantId;
@@ -86,6 +90,8 @@ export function memberAdded(row: TaskRow, members: StoredMember[], raw: unknown,
     notes.push(`@${member.handle} works on a part`);
   }
   if (next.length > TASK_MEMBERS_MAX) return bad(`A task has at most ${TASK_MEMBERS_MAX} members besides its assignee.`);
+  // Split, it has no plan of its own: its parts have theirs (one the lead wrote for it alone included).
+  if (next.length) row.planJson = null;
   return { members: next, notes };
 }
 
@@ -158,12 +164,17 @@ export function syncedMembers(stored: string | null, synced: unknown): string | 
   const members = rowMembers({ membersJson: stored });
   let changed = false;
   const next = members.map((member) => {
-    const entry = (synced as Array<{ participantId?: unknown; plan?: unknown; live?: unknown } | null>)
+    const entry = (synced as Array<{ participantId?: unknown; plan?: unknown; planAt?: unknown; live?: unknown } | null>)
       .find((item) => item?.participantId === member.participantId);
     if (!entry) return member;
     const updated: StoredMember = { ...member };
-    if (entry.plan !== undefined) {
+    // Its CLI's list takes the place of any plan but the one the member wrote
+    // itself after the list was made; its clearing takes only its own (taskPlans).
+    const keepsOwn = Boolean(member.planBy) && (entry.plan === null || !madeAfter(entry.planAt, member.planAt));
+    if (entry.plan !== undefined && !keepsOwn) {
       const plan = entry.plan === null ? undefined : checkedPlan(entry.plan) ?? [];
+      delete updated.planBy;
+      delete updated.planAt;
       if (plan) updated.plan = plan;
       else delete updated.plan;
     }
@@ -176,6 +187,13 @@ export function syncedMembers(stored: string | null, synced: unknown): string | 
     return updated;
   });
   return changed ? membersJson(next) : stored;
+}
+
+/** The ids of a chat's members, as its metadata lists them. */
+export function memberIds(metadata: unknown): Set<string> {
+  const listed = (metadata as { participants?: unknown } | undefined)?.participants;
+  return new Set((Array.isArray(listed) ? listed as Array<{ id?: unknown }> : [])
+    .map((member) => member?.id).filter((id): id is string => typeof id === "string"));
 }
 
 /** SQL: the task has this member (by id or handle) among its members. */

@@ -201,10 +201,28 @@ export interface TaskLink {
 
 export type TaskPlanStepStatus = "pending" | "in_progress" | "completed";
 
-/** One step of the assignee CLI's own plan (its todo list). */
+/** One step of a plan: the assignee CLI's own (its todo list), or the one
+ *  its member writes with app_tasks_plan when its CLI keeps none. */
 export interface TaskPlanStep {
   text: string;
   status: TaskPlanStepStatus;
+}
+
+/** Who keeps a plan shown on a task or a part: absent, its member's CLI
+ *  (its own list, synced by the computer); "agent", its member with
+ *  app_tasks_plan (the User, 2026-12-03: a CLI without a list of its own). */
+export type TaskPlanBy = "agent";
+
+/** What a member's app_tasks_plan wrote: the plan of the task, or of its own
+ *  part of a split one, and what the plan was before. */
+export interface TaskPlanWritten {
+  taskId: string;
+  plan: TaskPlanStep[];
+  progress?: TaskSummary["progress"];
+  /** Written to the member's part of a split task. */
+  part: boolean;
+  /** The plan it replaced was its CLI's own list. */
+  replacedCli?: boolean;
 }
 
 /** How the assignee is doing, as the app sees it in the chat: its turn
@@ -252,8 +270,12 @@ export interface TaskMember extends TaskAssignee {
   /** That column's name and kind on the board now. */
   columnName?: string;
   columnKind?: TaskColumnKind;
-  /** Its CLI's plan, as tasks read in full give it (lists give progress). */
+  /** Its plan, as tasks read in full give it (lists give progress). */
   plan?: TaskPlanStep[];
+  /** Who keeps that plan (TaskPlanBy). */
+  planBy?: TaskPlanBy;
+  /** When its member last wrote its own plan (TaskSummary planAt). */
+  planAt?: string;
   progress?: TaskSummary["progress"];
   live?: TaskLive;
   /** Why its part is blocked, as its member said moving it there. */
@@ -292,6 +314,13 @@ export interface TaskSummary {
   links: TaskLink[];
   /** Steps done and in all, and the step in progress, from the plan. */
   progress?: { done: number; total: number; current?: string };
+  /** Who keeps that plan (TaskPlanBy): the computer's sync sends its CLI's
+   *  next list over a member's own one. */
+  planBy?: TaskPlanBy;
+  /** When its assignee last wrote its own plan (app_tasks_plan, [] too), by
+   *  the clock of the device it runs on: a list its CLI made before then
+   *  never takes that plan's place (TaskSyncEntry planAt). */
+  planAt?: string;
   live?: TaskLive;
   version: number;
   createdAt: string;
@@ -328,6 +357,7 @@ export interface TaskLabels {
 
 export interface TaskRecord extends TaskSummary {
   notes: string;
+  /** Its assignee's plan: its CLI's own list, or the one it wrote (planBy). */
   plan?: TaskPlanStep[];
   history: TaskHistoryEntry[];
   /** Who is told of its comments and of its moves to a blocked or done column. */
@@ -570,9 +600,12 @@ export interface TaskBoardChange {
 export interface TaskSyncEntry {
   taskId: string;
   plan?: TaskPlanStep[] | null;
+  /** When its CLI made that list, by the clock of the device its member runs
+   *  on (its progress's createdAt): a member's own plan written later stays. */
+  planAt?: string;
   live?: TaskLive | null;
   /** Its members' plan and live state, each by id (members it has only). */
-  members?: Array<{ participantId: string; plan?: TaskPlanStep[] | null; live?: TaskLive | null }>;
+  members?: Array<{ participantId: string; plan?: TaskPlanStep[] | null; planAt?: string; live?: TaskLive | null }>;
 }
 
 export interface TaskHeadValue {
@@ -669,6 +702,11 @@ export type HubTasksRequest =
   | ({ action: "comment"; taskId: string; body: string; replyTo?: string; requestId: string } & TaskMemberRef)
   /** A task's comments before `before` (its seq), newest last. */
   | ({ action: "comments"; taskId: string; before?: number; limit?: number } & TaskMemberRef)
+  /** A member writes its plan of steps (app_tasks_plan): its task's as its
+   *  assignee, its own part's on a split one; [] clears it. `at`: when, by
+   *  the clock of the device the member runs on (TaskSummary planAt). Never
+   *  a new version, as a sync's plan is not. */
+  | ({ action: "plan"; taskId: string; steps: TaskPlanStep[]; at?: string } & TaskMemberRef)
   /** Follow a task or stop. A member does it for itself; the owner names
    *  the member (`member`), any member of a chat of the task's project.
    *  `columns` (names or ids) and `comments` say what wakes it; sent again,
@@ -689,7 +727,7 @@ export type HubTasksRequest =
   | { action: "delete"; taskId: string };
 
 /** The task actions that change something (sent as POST); the rest only read. */
-export const TASK_CHANGE_ACTIONS = ["create", "update", "board-update", "sync", "delete", "comment", "subscribe"] as const;
+export const TASK_CHANGE_ACTIONS = ["create", "update", "board-update", "sync", "delete", "comment", "subscribe", "plan"] as const;
 
 export function isTaskChangeAction(action: string): boolean {
   return (TASK_CHANGE_ACTIONS as readonly string[]).includes(action);

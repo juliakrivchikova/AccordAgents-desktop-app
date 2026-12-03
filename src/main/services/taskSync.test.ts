@@ -578,3 +578,103 @@ test("a turn of no task (the User's message) and the plan it makes are the membe
   assert.equal(entries("task-0002").filter((entry) => entry.live).at(-1)?.live?.state, "running");
   assert.notEqual(entries("task-0001").filter((entry) => entry.live).at(-1)?.live?.state, "running");
 });
+
+/** A CLI's list noted at a time (its progress's createdAt), and the lists sent as "steps@hh:mm" (each with its time). */
+function timedPlans(sync: TaskSync, entries: (taskId: string) => Array<{ plan?: Array<{ text: string }> | null; planAt?: string }>) {
+  const plan = (steps: string[], minute: string) => sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: `2026-12-03T10:${minute}:00.000Z`, agentProgress: {
+    participantId: "nora-id", participantLabel: "@nora", state: "running", plan: steps.map((text) => ({ text, status: "pending" as const })) } });
+  const sentPlans = () => entries("task-0001").filter((entry) => entry.plan).map((entry) => `${entry.plan?.map((step) => step.text).join(",")}@${entry.planAt?.slice(11, 16)}`);
+  return { plan, sentPlans };
+}
+
+const ownAt = (minute: string): Partial<TaskSummary> => ({ planBy: "agent", planAt: `2026-12-03T10:${minute}:00.000Z`, progress: { done: 0, total: 1 } });
+
+test("a member's own plan on the server (app_tasks_plan): a list its CLI makes after the write goes over it, the same steps included; nothing older goes again (the User, 2026-12-03)", async () => {
+  let own: Partial<TaskSummary> = {};
+  const { sync, entries } = recorder(() => [task(own)]);
+  const { plan, sentPlans } = timedPlans(sync, entries);
+  await sync.refresh();
+  plan(["A"], "00");
+  sync.noteChat(chat());
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A@10:00"], "a list goes with the time its CLI made it");
+  // The member writes its own plan at 10:01; the server says so on the next read. Nothing of the CLI's goes by itself.
+  own = ownAt("01");
+  await sync.refresh();
+  sync.noteChat(chat());
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A@10:00"], "a CLI that made no new list leaves the member's own plan");
+  // Its CLI states the same list again after the write: it goes, the list made last.
+  plan(["A"], "02");
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A@10:00", "A@10:02"]);
+  // Once sent, the same steps again are not sent while the server shows the CLI's.
+  own = {};
+  await sync.refresh();
+  plan(["A"], "03");
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A@10:00", "A@10:02"]);
+});
+
+test("a list goes by when its CLI made it, not by when this computer read the member's write: made after the write it goes, made before it never does, a cleared plan included (review 2026-12-03)", async () => {
+  let own: Partial<TaskSummary> = {};
+  const { sync, entries } = recorder(() => [task(own)]);
+  const { plan, sentPlans } = timedPlans(sync, entries);
+  await sync.refresh();
+  plan(["A"], "00");
+  sync.noteChat(chat());
+  await sync.settle();
+  // The member writes at 10:01; its CLI states the same list at 10:02, before this computer reads the write: nothing new to send yet,
+  // and once the write is read, the list made after it goes.
+  plan(["A"], "02");
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A@10:00"]);
+  own = ownAt("01");
+  await sync.refresh();
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A@10:00", "A@10:02"], "a list made after the member's write goes over it");
+  // A list made at 10:03, still gathering when the member's write of 10:04 is read: it stays under it (the server would keep the
+  // write all the same, by the list's time: see tasks.server.plans.test.ts).
+  own = {};
+  await sync.refresh();
+  plan(["B"], "03");
+  own = ownAt("04");
+  await sync.refresh();
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A@10:00", "A@10:02"], "a list older than the member's write does not replace it");
+  // The member clears its plan at 10:05: no plan shows, its time stays; the CLI's older list does not come back.
+  own = { planAt: "2026-12-03T10:05:00.000Z" };
+  await sync.refresh();
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A@10:00", "A@10:02"], "a cleared plan keeps an older list out");
+  // The CLI's next list goes.
+  plan(["C"], "06");
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A@10:00", "A@10:02", "C@10:06"]);
+});
+
+test("a split task's member with its own plan on the server gets its CLI's next list over it, by member, timed", async () => {
+  let own: Partial<TaskSummary> = {};
+  const split = () => task({ assignee: { participantId: "main-id", handle: "main" },
+    members: [{ participantId: "nora-id", handle: "nora", column: "in-progress", ...own }] });
+  const { sync, entries } = recorder(() => [split()]);
+  const participants = [{ id: "main-id", handle: "main" }, { id: "nora-id", handle: "nora" }];
+  const request = { id: "q", role: "participant", participantId: "main-id", content: "", createdAt: "", metadata: { participantRequest: {
+    id: "b", items: [{ targetParticipantId: "nora-id", targetHandle: "nora", prompt: "Your part", taskId: "task-0001", taskPart: true, status: "running" }] } } };
+  const running = runningChat([request]);
+  const plan = (minute: string) => sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: `2026-12-03T10:${minute}:00.000Z`, agentProgress: {
+    participantId: "nora-id", participantLabel: "@nora", state: "running", plan: [{ text: "Store", status: "in_progress" }] } });
+  await sync.refresh();
+  sync.noteChat({ ...running, metadata: { ...running.metadata, participants } } as Conversation);
+  plan("00");
+  await sync.settle();
+  const partPlans = () => entries("task-0001").flatMap((entry) => entry.members ?? []).filter((member) => member.plan).map((member) => member.planAt?.slice(11, 16));
+  assert.deepEqual(partPlans(), ["10:00"]);
+  own = ownAt("01");
+  await sync.refresh();
+  await sync.settle();
+  assert.deepEqual(partPlans(), ["10:00"], "nothing of the CLI's goes by itself");
+  plan("02");
+  await sync.settle();
+  assert.deepEqual(partPlans(), ["10:00", "10:02"]);
+});
