@@ -154,7 +154,7 @@ export class Delegation {
     const task: Record<string, unknown> = input.onBoard === false ? { onBoard: false } : await this.chat.tasks.delegated({
       conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title: input.title ?? firstLine(input.task),
       description: input.description ?? "", ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
-      assignee: { participantId: joined.child.id, handle: joined.child.handle }, requestId: `delegate-${batchId}`
+      ...(input.checklist ? { checklist: input.checklist } : {}), assignee: { participantId: joined.child.id, handle: joined.child.handle }, requestId: `delegate-${batchId}`
     });
     // Its member is told the task when the board has it (one given again
     // whose change the server did not confirm is there all the same).
@@ -296,7 +296,7 @@ export class Delegation {
     // it so; it is told the task's id only when the board has it.
     const task: Record<string, unknown> = input.onBoard === false ? { onBoard: false } : await this.chat.tasks.delegated({
       conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title, description: input.description ?? "",
-      ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
+      ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}), ...(input.checklist ? { checklist: input.checklist } : {}),
       assignee: { participantId: target.id, handle: target.handle }, requestId: `delegate-${randomUUID()}`
     });
     const { taskOnBoard, taskPart, ...taskAnswer } = task;

@@ -3,6 +3,7 @@ import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
 import { delegationGroupResumeText } from "./chat/requests/delegationGroups";
 import { taskResume } from "./chat/tasks/chatTasks";
+import { CHECKLIST_NOT_KEPT_NOTE } from "../../shared/taskChecklist";
 import { defaultTaskBoard, type HubTasksRequest, type TaskResult, type TaskSummary } from "../../shared/tasks";
 import type { ChatMessage } from "../../shared/types";
 import {
@@ -16,7 +17,7 @@ import {
  */
 
 /** The User's server as the chat service reaches it: what was asked, and a task back. */
-function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined, options: { ignoresAddMember?: boolean } = {}) {
+function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined, options: { ignoresAddMember?: boolean; keepsChecklists?: boolean } = {}) {
   const asked: HubTasksRequest[] = [];
   /** Where each task stands on the board (In progress unless set). */
   const columns = new Map<string, string>();
@@ -43,7 +44,11 @@ function fakeServer(refuse?: (request: HubTasksRequest) => string | undefined, o
         ...(given.assignee ? { assignee: given.assignee } : {}),
         ...(given.addMember && !options.ignoresAddMember ? { members: [given.addMember] } : {})
       };
-      const record = { id, version: 1, ...takes, labels: { column: "In progress", columnKind: "working", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
+      // A server with checklists gives a task's items back (an older one none).
+      const added = (request as { checklist?: { add?: string[] } }).checklist?.add ?? [];
+      const checklist = options.keepsChecklists
+        ? { checklist: added.map((text, index) => ({ id: `c${index}`, text, done: false })), ...(added.length ? { checklistProgress: { done: 0, total: added.length } } : {}) } : {};
+      const record = { id, version: 1, ...takes, ...checklist, labels: { column: "In progress", columnKind: "working", ...((request as { type?: string }).type ? { type: "Bug" } : {}) } };
       return { ok: true, value: record as unknown as T };
     }
   };
@@ -539,4 +544,59 @@ test("a split task whose member's part waits for an answer is still at work: its
   const conversation = { id: "conversation-1", metadata: {}, messages: [{ id: "request-1", metadata: { participantRequest: { items: ids.map((taskId) => ({ taskId, targetParticipantId: main.id })) } } }] };
   const note = await service.tasks.leftInWork(conversation as never, main.id, "trigger-1");
   assert.match(note ?? "", /Your tasks task-blocked "task-blocked", task-reviewed "task-reviewed" are still in In progress/);
+});
+
+test("a delegation's checklist goes on its task: a new task's items, a rework's to add; one that does not read is refused before anything, one the task cannot take is left out with a note", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service, storage } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
+  const full = (request: HubTasksRequest) => request.action === "update" && (request as { checklist?: unknown }).checklist ? "A task's checklist keeps at most 50 items." : undefined;
+  let refuse: ((request: HubTasksRequest) => string | undefined) | undefined;
+  const server = fakeServer((request) => refuse?.(request), { keepsChecklists: true });
+  service.tasks.setAccess(() => server.access);
+  const items = ["Close the Jira ticket", "Remove the worktree"];
+  const given = await service.delegateTaskFromTool(mainActor(), { title: "Fix the stop path", description: "What and why.", task: "Fix it.", assignee: "other", type: "Bug", checklist: items });
+  assert.equal(given.ok, true, JSON.stringify(given));
+  const create = server.asked[0] as Extract<HubTasksRequest, { action: "create" }>;
+  assert.deepEqual([create.action, create.checklist], ["create", { add: items }]);
+  assert.deepEqual([(given.task as { checklist?: string }).checklist, given.taskNote], ["0/2 done", undefined], "the answer shows the items went on");
+
+  // Rework: the items go as ones to add; the server adds those the task lacks.
+  const rework = await service.delegateTaskFromTool(mainActor(), { title: "Rework", task: "Fix the findings.", assignee: "other", taskId: "task-0001", checklist: ["Remove the worktree", "Stop the services"] });
+  assert.equal(rework.ok, true, JSON.stringify(rework));
+  assert.deepEqual((server.asked[1] as { checklist?: unknown }).checklist, { add: ["Remove the worktree", "Stop the services"] });
+
+  // A checklist that does not read is refused in the server's words, before a task is made or a member asked.
+  const before = { asked: server.asked.length, members: participantsOf(storage.current).length, batches: delegationBatches(storage.current).length };
+  for (const [checklist, message, onBoard] of [
+    [["  "], /A checklist item has text\./],
+    [["x".repeat(201)], /at most 200 characters/],
+    [Array.from({ length: 51 }, (_, index) => `Item ${index}`), /at most 50 items/],
+    ["Close it", /checklist is a list of texts/],
+    [["Close it"], /off the board \(onBoard false\) there is none/, false]
+  ] as Array<[unknown, RegExp, boolean?]>) {
+    const refused = await service.delegateTaskFromTool(mainActor(), { title: "Bad", description: "What and why.", task: "Do it.", type: "Bug", checklist, ...(onBoard === false ? { onBoard } : {}) });
+    assert.equal(refused.code, "invalid_request", JSON.stringify(checklist).slice(0, 40));
+    assert.match(String(refused.reason), message);
+  }
+  assert.deepEqual({ asked: server.asked.length, members: participantsOf(storage.current).length, batches: delegationBatches(storage.current).length }, before, "nothing made, nobody asked");
+
+  // A rework whose items the task cannot take (past its limit): given again without them, and the answer says so.
+  refuse = full;
+  const past = await service.delegateTaskFromTool(mainActor(), { title: "Rework", task: "Again.", assignee: "other", taskId: "task-0001", checklist: ["One more"] });
+  assert.equal(past.ok, true, JSON.stringify(past));
+  assert.deepEqual(server.asked.slice(-2).map((request) => (request as { checklist?: unknown }).checklist), [{ add: ["One more"] }, undefined]);
+  assert.match(String(past.taskNote), /^A task's checklist keeps at most 50 items\. The task was given again without these checklist items: it keeps the ones it has\.$/);
+  refuse = undefined;
+
+  // A server from before checklists makes the task and drops the items: the answer says they were not kept.
+  const old = fakeServer();
+  service.tasks.setAccess(() => old.access);
+  const unkept = await service.delegateTaskFromTool(mainActor(), { title: "Old server", description: "What and why.", task: "Do it.", assignee: "other", type: "Bug", checklist: items });
+  assert.equal(unkept.ok, true, JSON.stringify(unkept));
+  assert.equal(unkept.taskNote, CHECKLIST_NOT_KEPT_NOTE);
+  // No checklist asked: no note about one.
+  const plain = await service.delegateTaskFromTool(mainActor(), { title: "Plain", description: "What and why.", task: "Do it.", assignee: "other", type: "Bug" });
+  assert.equal(plain.taskNote, undefined);
 });

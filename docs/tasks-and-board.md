@@ -404,6 +404,35 @@ machines and members reach them through it; nothing keeps a copy.
   version and no history line; it moves the change feed so windows read it
   again. A server from before plans refuses the action; the tool then says
   the server keeps plans once it updates.
+- **A checklist is what must be done before Done; it is not the plan** (the
+  User, 2026-12-03, mockup v7, 10 and 11). Items (text and done) come from
+  whoever names them: an agent passes them in `app_tasks_create`
+  (`checklist`) as its skill or the User says, the main session in
+  `app_chat_delegate_task` (`checklist`, the same list and limits: a new
+  task's items; a rework or a part given with `taskId` adds those the task
+  lacks, the server's add; a list that does not read is refused before a
+  member is added or asked, none with `onBoard: false`; items a task cannot
+  take, past its limit, leave it given without them and the answer says so),
+  and agents and the User add (items she puts on a task before Start go in
+  its main session's first message, `taskStartMessage`),
+  reword, tick, untick and remove them (`checklist` of `app_tasks_update`,
+  items named by id or text, applied to the list as it stands, so no
+  `baseVersion`). Nothing adds items by itself. One checklist per task, a
+  split task included; any member of it ticks. The server refuses any move
+  into a done column from a column that is not one while an item is open,
+  whoever asks (`src/hub/taskChecklist.ts`, in `HubTasks.applied`), and
+  names the open items; a part of a split task going to Done is not the
+  task and is not held. The app's own moves never go to Done, and a removed
+  column's tasks go to one of its kind or the Backlog. A column given the
+  done kind in the board's settings is not a move: its tasks stay in it as
+  they are. The column
+  list shows Done held with "N checklist items are open"; the plan never
+  holds anything. Limits: `TASK_CHECKLIST_MAX` items of
+  `TASK_CHECKLIST_ITEM_MAX_CHARS`; lists and the `changes` feed carry only
+  the count (`checklistProgress`, counted in SQL), a read the items. A server
+  from before checklists gives no `checklist`: the task view shows none and
+  holds nothing, and a member's tool answer says the items were not kept.
+  The phone has no task view, so no checklist there.
 - **TaskSync** reads only chats with a task here or one just given; a task
   given to another member clears the last assignee's state and plan on the
   server until its chat says the new one's. A split task sends no plan of

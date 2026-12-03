@@ -252,6 +252,7 @@
   font-size: 12px;
 }
 
+/* The chat's name on the left, the counts together on the right. */
 .tasks-board-card-chat {
   flex: 1 1 auto;
   min-width: 0;

@@ -1,3 +1,5 @@
+import { CheckIcon } from "@phosphor-icons/react";
+
 import { taskDayLabel, taskFieldChipText, taskMembersLabel, taskStatus } from "../../../../shared/taskView";
 import type { TaskBoard, TaskColumn, TaskLive, TaskSummary } from "../../../../shared/tasks";
 
@@ -83,13 +85,19 @@ const BoardCard = (props: {
           {status.detail && <span className="chat-task-detail">{status.detail}</span>}
         </span>
       )}
-      {(props.chatTitle || task.progress || task.members?.length) && (
+      {(props.chatTitle || task.progress || task.members?.length || task.checklistProgress) && (
         <span className="tasks-board-card-foot">
           <span className="tasks-board-card-chat">{props.chatTitle ?? ""}</span>
           {/* Split among members: how many, their plans are in the task; no comment count on a card (mockup v7, 13; the User, 2026-12-03). */}
           {task.members?.length
             ? <span className="tabular-nums" data-testid="tasks-board-card-members">{taskMembersLabel(task.members.length)}</span>
             : task.progress && <span className="tabular-nums">{task.progress.done}/{task.progress.total}</span>}
+          {/* Its checklist after the plan's count (mockup v7, 10). */}
+          {task.checklistProgress && (
+            <span className="tasks-board-card-checklist" data-testid="tasks-board-card-checklist">
+              <CheckIcon size={10} weight="bold" aria-hidden="true" />{task.checklistProgress.done}/{task.checklistProgress.total}
+            </span>
+          )}
         </span>
       )}
     </button>

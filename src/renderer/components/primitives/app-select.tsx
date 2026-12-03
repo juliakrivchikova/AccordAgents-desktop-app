@@ -14,6 +14,9 @@ export interface AppSelectOption {
   /** Shown before the label, in the list and in the closed select. */
   icon?: React.ReactNode;
   disabled?: boolean;
+  /** A second line under the label, in the list only: why a disabled option
+   *  cannot be picked now. */
+  hint?: string;
 }
 
 /** Radix takes no empty value for an item: an option whose value is "" (a
@@ -58,10 +61,17 @@ export function AppSelect(props: {
       <SelectContent>
         <SelectGroup>
           {props.options.map((option) => (
-            <SelectItem value={option.value || EMPTY_VALUE} textValue={option.label} disabled={props.disabled || option.disabled} key={option.value || EMPTY_VALUE}>
+            <SelectItem value={option.value || EMPTY_VALUE} textValue={option.label} disabled={props.disabled || option.disabled} key={option.value || EMPTY_VALUE}
+              // Its hint is read at full strength; only the label is dimmed.
+              className={option.hint ? "data-disabled:opacity-100" : undefined}>
               {/* Typing a name finds the option, and it is read out once. */}
               {option.icon && <span aria-hidden="true" className="inline-flex shrink-0 text-ui-text-3">{option.icon}</span>}
-              <span className="min-w-0 truncate">{option.label}</span>
+              {option.hint ? (
+                <span className="grid min-w-0 gap-0.5">
+                  <span className={`truncate${props.disabled || option.disabled ? " text-ui-text-3" : ""}`}>{option.label}</span>
+                  <span className="text-ui-12 text-ui-warning">{option.hint}</span>
+                </span>
+              ) : <span className="min-w-0 truncate">{option.label}</span>}
             </SelectItem>
           ))}
         </SelectGroup>

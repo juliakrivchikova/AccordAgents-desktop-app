@@ -7,6 +7,7 @@ import {
   type TaskBoard, type TaskBoardChange, type TaskColumn, type TaskField, type TaskFieldValue, type TaskHistoryEntry, type TaskLabels,
   type TaskLink, type TaskLive, type TaskLiveState, type TaskMember, type TaskPlanBy, type TaskPlanStep, type TaskPriority, type TaskRecord, type TaskSummary, type TaskType
 } from "../shared/tasks";
+import { checklistProgress, parsedChecklist } from "../shared/taskChecklist";
 
 /** Tasks as the server's tables keep them (HubTasks). */
 
@@ -113,6 +114,8 @@ export const TASK_ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; 
   // Members doing parts of it (StoredMember[] as JSON), when its work is
   // split; null for a task one member does.
   { table: "hub_tasks", column: "members_json", definition: "text" },
+  // Its checklist (TaskChecklistItem[] as JSON, taskChecklist); null for none.
+  { table: "hub_tasks", column: "checklist_json", definition: "text" },
   // What wakes a follower (taskFollows); null for one from before the choice.
   { table: "hub_task_subscriptions", column: "events_json", definition: "text" }
 ];
@@ -152,6 +155,10 @@ export interface TaskRow {
   planJson: string | null;
   liveJson: string | null;
   membersJson?: string | null;
+  /** The checklist: in full on a task read whole, its counts on a list's. */
+  checklistJson?: string | null;
+  checklistTotal?: number;
+  checklistDone?: number;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -165,13 +172,19 @@ export interface TaskRow {
   createRequestHash?: string | null;
 }
 
-/** A task's columns without its notes and history (lists). */
+/** Its checklist's items for the counts, the ones `parsedChecklist` reads
+ *  (stored JSON that does not read never stops a list). */
+const CHECKLIST_ITEMS_SQL = `json_each(case when json_valid(t.checklist_json) then case when json_type(t.checklist_json) = 'array' then t.checklist_json end end) i
+  where i.type = 'object' and json_type(i.value, '$.id') = 'text' and json_type(i.value, '$.text') = 'text'`;
+/** A task's columns without its notes, history and checklist's items (lists). */
 export const TASK_SUMMARY_COLUMNS = `t.id, t.project, t.title, t.type, t.priority, t.column_id as columnId, t.column_at as columnAt,
   t.column_seq as columnSeq, t.moved_by as movedBy, t.column_note as columnNote, t.fields_json as fieldsJson, t.conversation_id as conversationId, c.title as chatTitle, t.assignee_id as assigneeId,
   t.assignee_handle as assigneeHandle, t.links_json as linksJson, t.plan_json as planJson, t.live_json as liveJson, t.members_json as membersJson, t.version,
   t.created_at as createdAt, t.updated_at as updatedAt, t.created_by as createdBy, t.updated_by as updatedBy, t.change_seq as changeSeq,
-  (select count(*) from hub_task_comments k where k.task_id = t.id) as commentCount`;
-export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, t.history_json as historyJson, t.notes, t.last_request as lastRequest`;
+  (select count(*) from hub_task_comments k where k.task_id = t.id) as commentCount,
+  (select count(*) from ${CHECKLIST_ITEMS_SQL}) as checklistTotal,
+  (select count(*) from ${CHECKLIST_ITEMS_SQL} and json_extract(i.value, '$.done') = 1) as checklistDone`;
+export const TASK_FULL_COLUMNS = `${TASK_SUMMARY_COLUMNS}, t.history_json as historyJson, t.notes, t.last_request as lastRequest, t.checklist_json as checklistJson`;
 /** The chat's title, as the server's copy of it has it. */
 export const TASK_FROM = "hub_tasks t left join conversations c on c.id = t.conversation_id";
 
@@ -312,6 +325,9 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
   const live = closed ? undefined : rowLive(row);
   const plan = rowPlanOf(row);
   const progress = taskProgress(plan?.steps);
+  // A list reads the checklist's counts only, a task read whole its items.
+  const checklist = row.checklistJson !== undefined ? checklistProgress(parsedChecklist(row.checklistJson))
+    : Number(row.checklistTotal) > 0 ? { done: Number(row.checklistDone ?? 0), total: Number(row.checklistTotal) } : undefined;
   const members = membersOf(row, board, closed, false);
   return {
     id: row.id,
@@ -329,6 +345,7 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
     ...(progress ? { progress } : {}),
     ...(progress && plan?.by ? { planBy: plan.by } : {}),
     ...(plan?.by && plan.at ? { planAt: plan.at } : {}),
+    ...(checklist ? { checklistProgress: checklist } : {}),
     ...(live ? { live } : {}),
     version: Number(row.version),
     createdAt: row.createdAt,
@@ -349,7 +366,10 @@ export function recordOfTask(row: TaskRow, board: TaskBoard): TaskRecord {
   const summary = summaryOfTask(row, board);
   const closed = summary.labels.columnKind === "done";
   const members = membersOf(row, board, closed, true);
-  return { ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", ...(plan?.steps.length ? { plan: plan.steps } : {}), history: rowHistory(row) };
+  return {
+    ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", checklist: parsedChecklist(row.checklistJson),
+    ...(plan?.steps.length ? { plan: plan.steps } : {}), history: rowHistory(row)
+  };
 }
 
 /** Lower case by the language's own rules (sqlite's lower() knows only ASCII). */

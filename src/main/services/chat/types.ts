@@ -141,6 +141,9 @@ export interface ChatTaskDelegationInput {
   /** A new task's description on the board: what and why in 2 to 3 lines,
    *  written by the main session (the brief stays in the member's chat). */
   description?: string;
+  /** Its checklist's items (shared/taskChecklist.ts): a new task's, or, on
+   *  a rework, those to add (one already on it is not added twice). */
+  checklist?: string[];
 }
 
 export interface PreparedRosterChange {

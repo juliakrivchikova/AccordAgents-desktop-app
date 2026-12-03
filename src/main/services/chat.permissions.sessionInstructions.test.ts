@@ -249,7 +249,9 @@ test("members' memory: every member is told how to keep it, a new session's prom
   // Where work stands goes on its task on the board, never into a status
   // note (the User, 2026-12-03); own work with a result to follow not on the board becomes a task, a question none.
   assert.match(roles[0], /Where your work stands goes on the board, not into memory: keep your task \(`app_tasks_list`\) current/);
-  assert.match(roles[0], /work of yours with a result to follow \(a change, a fix, a review, an investigation with a report\) that is not on the board yet becomes a task with `app_tasks_create` \(assignee `self`\); a question, a lookup or a one-off check gets none\./);
+  assert.match(roles[0], /work of yours with a result to follow \(a change, a fix, a review, an investigation with a report\) that is not on the board yet becomes a task with `app_tasks_create` \(assignee `self`; with `checklist` when User or a skill names what must be done before it is done\); a question, a lookup or a one-off check gets none\./);
+  // Its checklist's items are ticked as they are done: a task with one open never goes to Done (the User, 2026-12-03).
+  assert.match(roles[0], /Tick each item of its checklist with `app_tasks_update` as you do it: a task with an item open never goes to a done column\./);
   assert.match(roles[0], /When you merge or release work, say so on the tasks it ships \(merged or released, with the version\)/);
   assert.doesNotMatch(roles[0], /status note|status \(one task|task statuses|Update the task's status/);
   // How one chat works is a runbook with scope chat that takes priority there;

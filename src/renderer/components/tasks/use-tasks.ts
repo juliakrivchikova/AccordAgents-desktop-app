@@ -53,14 +53,25 @@ export interface Loaded<T> {
   reload: () => void;
 }
 
+function olderThanShown<T>(shown: { key?: string; value?: T }, asked: string, next: T, newer: ((next: T, shown: T) => boolean) | undefined): boolean {
+  return newer !== undefined && shown.key === asked && shown.value !== undefined && !newer(next, shown.value);
+}
+
 /** One read kept current: answers to an older read (another chat, another
  *  task) are dropped, and the last value stays on screen while the next is
- *  read (no flicker). `key` undefined reads nothing. */
-export function useTasksRead<T>(key: string | undefined, read: () => Promise<TaskResult<T>>): Loaded<T> & { set: (value: T) => void } {
+ *  read (no flicker). `key` undefined reads nothing. With `newer`, a value
+ *  older than the one shown (an answer that came late) is dropped too. */
+export function useTasksRead<T>(
+  key: string | undefined,
+  read: () => Promise<TaskResult<T>>,
+  newer?: (next: T, shown: T) => boolean
+): Loaded<T> & { set: (value: T) => void } {
   const [state, setState] = useState<{ key?: string; value?: T; error?: string }>({});
   const readRef = useRef(read);
   readRef.current = read;
   const current = useRef<{ key?: string; seq: number }>({ seq: 0 });
+  const newerRef = useRef(newer);
+  newerRef.current = newer;
   const reload = useCallback(() => {
     const asked = current.current.key;
     if (asked === undefined) return;
@@ -68,7 +79,7 @@ export function useTasksRead<T>(key: string | undefined, read: () => Promise<Tas
     void readRef.current().then((result) => {
       if (current.current.seq !== seq || current.current.key !== asked) return;
       setState((before) => result.ok
-        ? { key: asked, value: result.value }
+        ? (olderThanShown(before, asked, result.value, newerRef.current) ? before : { key: asked, value: result.value })
         : { key: asked, ...(before.key === asked && before.value !== undefined ? { value: before.value } : {}), error: result.error.message });
     });
   }, []);
@@ -78,7 +89,8 @@ export function useTasksRead<T>(key: string | undefined, read: () => Promise<Tas
   }, [key, reload]);
   useTasksUpdates(key !== undefined, reload);
   const set = useCallback((value: T) => {
-    if (current.current.key !== undefined) setState({ key: current.current.key, value });
+    const asked = current.current.key;
+    if (asked !== undefined) setState((before) => (olderThanShown(before, asked, value, newerRef.current) ? before : { key: asked, value }));
   }, []);
   // A value read for another key is never shown for this one.
   const mine = state.key === key;
@@ -103,7 +115,10 @@ export interface TaskRecordState extends Loaded<TaskRecord> {
 
 /** One task in full (notes, plan, history), as the User reads and changes it. */
 export function useTaskRecord(taskId: string | undefined): TaskRecordState {
-  const loaded = useTasksRead<TaskRecord>(taskId, () => tasksRequest<TaskRecord>({ action: "read", taskId: taskId! }));
+  // Answers to quick changes can come in any order: one older than the task
+  // shown is not shown over it (live state changes keep its version).
+  const loaded = useTasksRead<TaskRecord>(taskId, () => tasksRequest<TaskRecord>({ action: "read", taskId: taskId! }),
+    (next, shown) => next.id !== shown.id || next.version >= shown.version);
   const { set } = loaded;
   const update = useCallback(async (change: TaskChange): Promise<string | undefined> => {
     if (!taskId) return "No task is open.";
