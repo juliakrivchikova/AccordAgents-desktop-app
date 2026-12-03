@@ -509,3 +509,34 @@ test("a task given to a second member is split on the server: that member is ask
   await waitFor(() => runs.some((run) => run.participant.id === third.id));
   assert.match(runs.find((run) => run.participant.id === third.id)!.prompt, /your part of task task-0001/);
 });
+
+test("a split task whose member's part waits for an answer is still at work: its lead is neither asked to move it nor told it was left there", async () => {
+  const main = mainSession();
+  const other = member("other-id", "other");
+  const { service } = testService({ conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }) });
+  const board = defaultTaskBoard("");
+  const split = (id: string, part: Record<string, unknown>) => ({
+    id, title: id, column: "in-progress", assignee: { participantId: main.id, handle: "main" },
+    labels: { column: "In progress", columnKind: "working" }, members: [{ participantId: other.id, handle: "other", ...part }]
+  });
+  const tasks = [
+    split("task-working", { column: "in-progress" }),
+    // Its member asked a question: its part stands in Blocked, held there by the app for the answer.
+    split("task-held", { column: "blocked", heldForAnswer: true }),
+    // Blocked by its member, with its reason: nobody works on it.
+    split("task-blocked", { column: "blocked", note: "Waits for the keys" }),
+    split("task-reviewed", { column: "in-review" })
+  ];
+  service.tasks.setAccess(() => ({
+    async tasks<T>(request: HubTasksRequest): Promise<TaskResult<T>> {
+      if (request.action === "list") return { ok: true, value: { board, tasks, doneTotals: {} } as unknown as T };
+      return { ok: true, value: board as unknown as T };
+    }
+  }));
+  const ids = tasks.map((task) => task.id);
+  assert.deepEqual([...(await service.tasks.stillInWork("conversation-1", main.id, ids)).keys()], ["task-blocked", "task-reviewed"]);
+  // The lead had these tasks in this chat; its next turn is told only of those nobody works on.
+  const conversation = { id: "conversation-1", metadata: {}, messages: [{ id: "request-1", metadata: { participantRequest: { items: ids.map((taskId) => ({ taskId, targetParticipantId: main.id })) } } }] };
+  const note = await service.tasks.leftInWork(conversation as never, main.id, "trigger-1");
+  assert.match(note ?? "", /Your tasks task-blocked "task-blocked", task-reviewed "task-reviewed" are still in In progress/);
+});

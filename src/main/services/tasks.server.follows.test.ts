@@ -84,6 +84,12 @@ test("comments wake a follower as it chose: all, or only the answers to its own;
   assert.equal(done[0].metadata?.taskNotice?.column, "Done");
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.deepEqual((await notices(page, CHAT_B, taylor.id)).filter((message) => message.metadata?.taskNotice?.kind === "moved"), [], "taylor named no column");
+  // Sent again naming nothing, a subscribe takes nothing away; naming comments, they replace its own.
+  const mains = async () => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).subscribers?.find((item) => item.handle === "main");
+  ok(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: task.id, on: true }));
+  assert.deepEqual([(await mains())?.columns, (await mains())?.comments], [["Done"], "replies"]);
+  ok(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: task.id, on: true, comments: "none" }));
+  assert.deepEqual([(await mains())?.columns, (await mains())?.comments], [["Done"], "none"]);
 });
 
 test("a follower from before the choice is woken as following meant then: blocked and done columns, every comment", async (t) => {
@@ -101,6 +107,10 @@ test("a follower from before the choice is woken as following meant then: blocke
   ok(await desktopLink.tasks({ action: "subscribe", taskId: task.id, on: true, member: { conversationId: CHAT_B, participantId: taylor.id } }));
   const added = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).subscribers?.find((item) => item.handle === "taylor");
   assert.deepEqual([added?.columns, added?.comments], [["Done"], "all"]);
+  // Following again naming nothing keeps what following meant then.
+  ok(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: task.id, on: true }));
+  const again = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).subscribers?.find((item) => item.handle === "main");
+  assert.deepEqual([again?.columns, again?.comments], [["Blocked", "Done"], "all"]);
 });
 
 test("a task the app pauses, its assignee taking up other work, tells its followers of Paused, not that assignee; old column names still answer", async (t) => {
@@ -149,7 +159,7 @@ test("a task the app pauses, its assignee taking up other work, tells its follow
   assert.deepEqual([woken[0].metadata?.taskNotice?.column, woken[0].metadata?.taskNotice?.by], ["Paused", "AccordAgents"]);
 });
 
-test("a pause a server stop cut short is finished by the same change sent again: its other work paused, its followers of Paused told once", async (t) => {
+test("a change and the pause it makes are written together, and a telling a server stop cut short is finished by the same change sent again, once", async (t) => {
   const { tool, desktopLink, machineLink, page, tasks } = await setup(t);
   const asDrew = { conversationId: CHAT_A, participantId: drew.id };
   const held = ok<{ id: string }>(await tool("machine", CHAT_A, drew, APP_TASKS_CREATE_TOOL, { title: "Held job", type: "Feature", column: "In progress", assignee: "self" }));
@@ -157,19 +167,19 @@ test("a pause a server stop cut short is finished by the same change sent again:
   ok(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: held.id, on: true, columns: ["Paused"] }));
   const told = async () => (await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === held.id);
   const column = async (taskId: string) => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId })).labels.column;
-  const io = (tasks as unknown as { io: { run(sql: string): Promise<void> } }).io;
-  const run = io.run;
-  t.after(() => { io.run = run; });
+  const store = tasks as unknown as { run(sql: string): Promise<void> };
+  const run = store.run;
+  t.after(() => { store.run = run; });
   const take = () => context(machineLink.tasks({ action: "update", ...asDrew, requestId: "m-take", taskId: next.id, column: "In progress" }));
 
-  // The server stops after the move, before the pause: the answer is lost.
-  io.run = async (sql: string) => { if (sql.includes("Switched to")) throw new Error("server stopped"); return run(sql); };
+  // Writing the change with its pause fails half way (the server stops): neither is kept.
+  store.run = (sql: string) => run.call(tasks, sql.includes("Switched to") ? sql.replace(/commit;\s*$/, "select * from no_such_table; commit;") : sql);
   await take();
-  assert.deepEqual([await column(next.id), await column(held.id)], ["In progress", "In progress"]);
-  // Sent again: the pause is made and told.
-  io.run = run;
+  assert.deepEqual([await column(next.id), await column(held.id)], ["Backlog", "In progress"]);
+  // Sent again: the move and its pause, and the telling.
+  store.run = run;
   ok(await take());
-  assert.equal(await column(held.id), "Paused");
+  assert.deepEqual([await column(next.id), await column(held.id)], ["In progress", "Paused"]);
   await until(told, (found) => found.length === 1);
 
   // The server stops after the pause, before the telling: sent again, told then, and once.

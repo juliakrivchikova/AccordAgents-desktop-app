@@ -4,8 +4,8 @@ import test from "node:test";
 import { requestHash } from "../../hub/hubTasks";
 import type { TaskRecord } from "../../shared/tasks";
 import type { ChatParticipant } from "../../shared/types";
-import { APP_TASKS_CREATE_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
-import { CHAT_A, PROJECT, chat, drew, main, ok, refused, save, setup, taylor, until } from "./test/tasksServer";
+import { APP_TASKS_CREATE_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_SUBSCRIBE_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
+import { CHAT_A, CHAT_B, PROJECT, chat, drew, main, notices, ok, refused, save, setup, taylor, until } from "./test/tasksServer";
 
 /**
  * A task in Blocked says why (the User, 2026-12-03, on a card in Blocked
@@ -98,4 +98,63 @@ test("a change sent before reasons and members hashes as it did then, so its ret
   const move = { action: "update", requestId: "r-1", taskId: "task-1", column: "Done", historyNote: "Shipped" };
   assert.equal(requestHash(move), before(move));
   assert.notEqual(requestHash({ ...move, column: "Blocked", reason: "Needs a key" }), requestHash({ ...move, column: "Blocked", reason: "Needs a review" }));
+});
+
+test("a reason given on a task, or a part, the app holds in Blocked for an answer makes it the member's: it stays when its member works again", async (t) => {
+  const context = await setup(t);
+  const { tool, desktopLink, machineLink } = context;
+  const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
+  const task = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Waits, then blocked", type: "Bug", column: "In progress", assignee: "self" }));
+  const since = "2026-12-03T09:00:00.000Z";
+  ok(await tool("desktop", CHAT_B, main, APP_TASKS_SUBSCRIBE_TOOL, { taskId: task.id, on: true, columns: ["Blocked"] }));
+  const told = async () => (await notices(context.page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === task.id);
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, live: { state: "waiting", since } }] }));
+  assert.equal((await read(task.id)).columnNote, "Waits for answer");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual(await told(), [], "the app's wait wakes nobody");
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Needs the AWS key" }));
+  // Blocked for its own reason now: told as a move there.
+  const blockedNotice = await until(told, (found) => found.length === 1);
+  assert.deepEqual([blockedNotice[0].metadata?.taskNotice?.column, blockedNotice[0].metadata?.taskNotice?.by], ["Blocked", "@taylor"]);
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, live: { state: "running", since } }] }));
+  const held = await read(task.id);
+  assert.deepEqual([held.labels.column, held.columnNote], ["Blocked", "Needs the AWS key"]);
+
+  // The same for a part of a split task.
+  const led = chat(CHAT_E, PROJECT, [{ ...main, roleConfigId: "main-session" }, taylor, drew], "Led chat");
+  led.metadata.mainSessionParticipantId = main.id;
+  await save(context.desktopChat, led);
+  await until(async () => (await context.page(CHAT_E)).conversation?.metadata?.mainSessionParticipantId, (id) => id === main.id);
+  const asMain = { conversationId: CHAT_E, participantId: main.id };
+  const made = ok<TaskRecord>(await desktopLink.tasks({ action: "create", ...asMain, requestId: "d-1", title: "Split", type: "Feature",
+    notes: "Two parts.", column: "In progress", assignee: { participantId: taylor.id, handle: taylor.handle }, addMember: { participantId: drew.id, handle: drew.handle } }));
+  ok(await machineLink.tasks({ action: "update", conversationId: CHAT_E, participantId: drew.id, requestId: "m-1", taskId: made.id, column: "In progress" }));
+  const partSync = (state: "waiting" | "running") => desktopLink.tasks({ action: "sync", entries: [{ taskId: made.id, members: [{ participantId: drew.id, live: { state, since } }] }] });
+  ok(await partSync("waiting"));
+  ok(await machineLink.tasks({ action: "update", conversationId: CHAT_E, participantId: drew.id, requestId: "m-2", taskId: made.id, column: "Blocked", reason: "Waits for @taylor's schema" }));
+  ok(await partSync("running"));
+  const part = (await read(made.id)).members?.find((member) => member.handle === "drew");
+  assert.deepEqual([part?.columnName, part?.columnNote], ["Blocked", "Waits for @taylor's schema"]);
+});
+
+test("a task its assignee blocked with a reason, split by the main session: the reason goes with that assignee's part", async (t) => {
+  const context = await setup(t);
+  const { tool, desktopLink } = context;
+  const led = chat(CHAT_E, PROJECT, [{ ...main, roleConfigId: "main-session" }, taylor, drew], "Led chat");
+  led.metadata.mainSessionParticipantId = main.id;
+  await save(context.desktopChat, led);
+  await until(async () => (await context.page(CHAT_E)).conversation?.metadata?.mainSessionParticipantId, (id) => id === main.id);
+  const asMain = { conversationId: CHAT_E, participantId: main.id };
+  const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
+  const made = ok<TaskRecord>(await desktopLink.tasks({ action: "create", ...asMain, requestId: "d-1", title: "Blocked, then split", type: "Feature",
+    notes: "Work.", column: "In progress", assignee: { participantId: taylor.id, handle: taylor.handle } }));
+  ok(await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, column: "Blocked", reason: "Needs the AWS key" }));
+  ok(await desktopLink.tasks({ action: "update", ...asMain, requestId: "d-2", taskId: made.id, addMember: { participantId: drew.id, handle: drew.handle } }));
+  const split = await read(made.id);
+  const part = split.members?.find((member) => member.handle === "taylor");
+  assert.deepEqual([split.assignee?.handle, part?.columnName, part?.columnNote], ["main", "Blocked", "Needs the AWS key"]);
+  // Back at work on its part: the task is too, its reason gone.
+  ok(await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, column: "In progress" }));
+  const resumed = await read(made.id);
+  assert.deepEqual([resumed.labels.column, resumed.columnNote, resumed.members?.find((member) => member.handle === "taylor")?.columnNote], ["In progress", undefined, undefined]);
 });

@@ -111,9 +111,10 @@ export class ChatTasks {
     const work = workColumn(read.value.board);
     if (!work) return new Map();
     // A task split among members stays at work while one of them works on
-    // its part: the main session leading it moves it once none does.
+    // its part (or waits for an answer on it): the main session leading it
+    // moves it once none does.
     return new Map(read.value.tasks.filter((task) => taskIds.includes(task.id) && task.column === work.id &&
-      !(task.members ?? []).some((member) => member.column === work.id))
+      !(task.members ?? []).some((member) => member.column === work.id || member.heldForAnswer === true))
       .map((task) => [task.id, task.labels?.column ?? work.name]));
   }
 
@@ -176,7 +177,7 @@ export class ChatTasks {
     // Its own tasks, not those whose members still work on their parts (it
     // leads them), and its parts of tasks others lead.
     const left = read.value.tasks.filter((task) => task.column === work.id && task.assignee?.participantId === participantId && idle(task, task.live) &&
-      !(task.members ?? []).some((member) => member.column === work.id));
+      !(task.members ?? []).some((member) => member.column === work.id || member.heldForAnswer === true));
     const parts = read.value.tasks.filter((task) => task.assignee?.participantId !== participantId && (task.members ?? []).some((member) =>
       member.participantId === participantId && member.column === work.id && idle(task, member.live)));
     if (!left.length && !parts.length) return undefined;

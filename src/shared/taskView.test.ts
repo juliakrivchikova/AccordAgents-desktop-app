@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TASK_WAITS_NOTE, memberLiveKey, taskAtWork, teamTaskLive } from "./taskLive";
+import { TASK_WAITS_NOTE, memberLiveKey, partAtWork, taskAtWork, teamTaskLive, waitingOnTask } from "./taskLive";
 import { chatTaskGroups, taskAge, taskDayLabel, taskFieldChipText, taskLinkPlace, taskMemberStatus, taskMembersLabel, taskStatus } from "./taskView";
 import { TASK_APP_ACTOR, appMoveColumn, boardColumn, defaultTaskBoard, lostColumnKind, migratedColumns, workColumn, type TaskLive, type TaskSummary } from "./tasks";
 
@@ -201,4 +201,20 @@ test("a default column renamed answers to its old name as well; a name the board
   assert.deepEqual([boardColumn(columns, "On hold")?.name, boardColumn(columns, "waiting to deploy")?.name, boardColumn(columns, "paused")?.id],
     ["Paused", "Waiting for delivery", "on-hold"]);
   assert.equal(boardColumn(columns, "Shipped"), undefined);
+});
+
+test("a card of no task holds up only the task its member has at work; a part is at work while the app holds it for an answer, not when its member blocked it", () => {
+  const work = { working: new Map(), waiting: new Map([["p", [{ at: "2026-12-03T09:00:00.000Z", taskIds: [] }]]]) };
+  assert.equal(waitingOnTask(work, "p", "task-1", true), "2026-12-03T09:00:00.000Z");
+  assert.equal(waitingOnTask(work, "p", "task-2", false), undefined);
+  const named = { working: new Map(), waiting: new Map([["p", [{ at: "2026-12-03T09:00:00.000Z", taskIds: ["task-2"] }]]]) };
+  assert.equal(waitingOnTask(named, "p", "task-2", false), "2026-12-03T09:00:00.000Z", "a card of the task, whatever its column");
+  assert.equal(partAtWork({ columnKind: "blocked", heldForAnswer: true }), true);
+  assert.equal(partAtWork({ columnKind: "blocked" }), false);
+  assert.equal(partAtWork({ columnKind: "working" }), true);
+});
+
+test("a default column keeps its old name when the board already has a column of the new one", () => {
+  const stored = [{ id: "on-hold", name: "On hold", kind: "paused" }, { id: "mine", name: "Paused", kind: "other" }, { id: "waiting-to-deploy", name: "Waiting to deploy", kind: "other" }];
+  assert.deepEqual(migratedColumns(stored).map((column) => column.name), ["On hold", "Paused", "Waiting for delivery"]);
 });

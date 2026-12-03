@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { defaultTaskBoard, type HubTasksRequest, type TaskListValue, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
-import { multiSelectLabel } from "../../primitives";
+import { multiSelectLabel, multiSelectToggled } from "../../primitives";
 import { NOT_ASSIGNED, boardAssignees, filteredBoardTasks, keptFilters, listFilterQuery, liveFilters, NO_FILTERS } from "./board-filters-state";
 import { TasksBoardApp } from "./tasks-board-app";
 
@@ -45,6 +45,7 @@ test("filters let through tasks with any value chosen of each field, every field
   // A split task is its members' too; "Not assigned" is a value of its own.
   assert.deepEqual(ids(filteredBoardTasks(tasks, { ...NO_FILTERS, assignees: ["taylor"] }, [])), ["split"]);
   assert.deepEqual(ids(filteredBoardTasks(tasks, { ...NO_FILTERS, assignees: ["drew", NOT_ASSIGNED] }, [])), ["bug-drew", "nobody"]);
+  assert.deepEqual(ids(filteredBoardTasks(tasks, { ...NO_FILTERS, assignees: ["Drew"] }, [])), ["bug-drew"], "whatever the case, as the server");
   assert.deepEqual(ids(filteredBoardTasks(tasks, { ...NO_FILTERS, fields: { size: ["M", "S"] } }, [])), ["bug-drew", "split"]);
   assert.deepEqual(ids(filteredBoardTasks(tasks, NO_FILTERS, ["chat-2"])), ["feature-nora"]);
   assert.deepEqual(boardAssignees(tasks, ["zed", NOT_ASSIGNED]), ["drew", "main", "nora", "taylor", "zed"]);
@@ -65,8 +66,13 @@ test("kept filters drop what is gone from the board, and whatever was stored rea
   assert.deepEqual(keptFilters({ types: ["bug", 3, "bug", ""], fields: { size: "S", other: ["M"] } }),
     { types: ["bug"], priorities: [], assignees: [], columns: [], fields: { other: ["M"] } });
   assert.deepEqual(keptFilters("junk"), NO_FILTERS);
+  assert.deepEqual(keptFilters({ assignees: ["Drew", "drew", NOT_ASSIGNED] }).assignees, ["drew", NOT_ASSIGNED]);
   assert.deepEqual([multiSelectLabel([], []), multiSelectLabel(["bug"], [{ value: "bug", label: "Bug" }]),
     multiSelectLabel(["a", "b"], [{ value: "a", label: "A" }, { value: "b", label: "B" }]), multiSelectLabel(["a", "b", "c"], [])], ["All", "Bug", "A, B", "3 selected"]);
+  // Checked in the options' order; a value chosen but no longer offered stays when another is picked.
+  const offered = [{ value: "a", label: "A" }, { value: "b", label: "B" }];
+  assert.deepEqual([multiSelectToggled(["b"], offered, "a", true), multiSelectToggled(["gone", "b"], offered, "a", true), multiSelectToggled(["gone", "b"], offered, "b", false)],
+    [["a", "b"], ["a", "b", "gone"], ["gone"]]);
 });
 
 async function openBoard(hash: string, listed: TaskSummary[], lists: Array<string | undefined>): Promise<{ host: HTMLDivElement; done: () => Promise<void> }> {

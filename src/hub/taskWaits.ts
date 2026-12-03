@@ -25,6 +25,18 @@ export function blockedForWait(row: Pick<TaskRow, "columnNote" | "movedBy">): bo
   return row.columnNote === TASK_WAITS_NOTE && row.movedBy === TASK_APP_ACTOR;
 }
 
+/** A task the app holds in Blocked for its assignee's answer, given to
+ *  another or to nobody: that wait is over and the task back at work, as
+ *  it was before it (the new assignee's own wait holds it again). The line
+ *  its history gets, if it moved. */
+export function reassignedOffWait(current: TaskRow, row: TaskRow, board: TaskBoard): string | undefined {
+  const work = workColumn(board);
+  if (!work || row.assigneeId === current.assigneeId || row.columnId !== current.columnId || !blockedForWait(current)) return undefined;
+  row.columnId = work.id;
+  row.columnNote = null;
+  return `Moved to ${work.name}`;
+}
+
 /** Whether a member's part is in Blocked for its member's wait. */
 export function partBlockedForWait(part: StoredMember, board: TaskBoard): boolean {
   return Boolean(part.waits) && board.columns.find((column) => column.id === part.column)?.kind === "blocked";

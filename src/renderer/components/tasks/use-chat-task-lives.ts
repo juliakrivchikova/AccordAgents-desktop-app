@@ -34,7 +34,7 @@ export function chatTaskLiveState(inputs: ChatTaskLiveInputs, participantId: str
   const { work } = inputs;
   // On a task, its own cards (a card of another of its tasks does not hold
   // it up; one it left here still does while the member works on another).
-  const onTask = work && taskId ? waitingOnTask(work, participantId, taskId) : inputs.waitingSince.get(participantId);
+  const onTask = work && taskId ? waitingOnTask(work, participantId, taskId, atWork) : inputs.waitingSince.get(participantId);
   if (onTask !== undefined) return { state: "waiting", ...(onTask ? { since: onTask } : {}) };
   const status = inputs.statusById.get(participantId);
   const turn = status !== undefined && TURN.has(status);

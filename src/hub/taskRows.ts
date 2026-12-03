@@ -243,6 +243,7 @@ function membersOf(row: Pick<TaskRow, "membersJson">, board: TaskBoard, closed: 
       ...(withPlans && member.plan?.length ? { plan: member.plan } : {}),
       ...(progress ? { progress } : {}),
       ...(member.note && column?.kind === "blocked" ? { columnNote: member.note } : {}),
+      ...(member.waits && column?.kind === "blocked" ? { heldForAnswer: true } : {}),
       // A closed task's members keep no live state (summaryOfTask).
       ...(member.live && !closed ? { live: member.live } : {})
     };

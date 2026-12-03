@@ -46,6 +46,14 @@ export function storedFollowEvents(json: string | null | undefined, board: TaskB
   return { columns: board.columns.filter((column) => column.kind === "blocked" || column.kind === "done").map((column) => column.id), comments: "all" };
 }
 
+/** What one following already and another's default wake it for together:
+ *  a subscribe sent again that names nothing takes nothing away (its
+ *  comment's answers, a legacy follower's Blocked). */
+export function followedTogether(had: TaskFollowEvents, fallback: TaskFollowEvents, board: TaskBoard): TaskFollowEvents {
+  const columns = board.columns.filter((column) => had.columns.includes(column.id) || fallback.columns.includes(column.id)).map((column) => column.id);
+  return { columns, comments: COMMENTS[Math.max(COMMENTS.indexOf(had.comments), COMMENTS.indexOf(fallback.comments))]! };
+}
+
 /** What a subscribe asks for, its omitted parts the given default's, or why it is refused. */
 export function chosenFollowEvents(request: { columns?: unknown; comments?: unknown }, board: TaskBoard, fallback: TaskFollowEvents):
   { ok: true; events: TaskFollowEvents } | { ok: false; message: string } {

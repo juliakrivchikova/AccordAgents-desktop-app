@@ -7,7 +7,7 @@ import {
   type TaskResult, type TaskSubscriber
 } from "../shared/tasks";
 import { quote } from "./memoryRows";
-import { COMMENTER_FOLLOW, chosenFollowEvents, commentWakes, followedColumnNames, memberFollowDefault, ownerFollowDefault, storedFollowEvents,
+import { COMMENTER_FOLLOW, chosenFollowEvents, commentWakes, followedColumnNames, followedTogether, memberFollowDefault, ownerFollowDefault, storedFollowEvents,
   type TaskFollowEvents } from "./taskFollows";
 import { TASK_BUMP_SQL, TASK_SEQ_SQL, rowMembers, type TaskRow } from "./taskRows";
 import { blockedForWait } from "./taskWaits";
@@ -345,7 +345,10 @@ export class TaskComments {
       // What wakes it: what it names, else a member's own following its done
       // columns, the User's subscribing them and every comment.
       const board = await this.store.board(task.project);
-      const chosen = chosenFollowEvents(request, board, actor.kind === "member" ? memberFollowDefault(board) : ownerFollowDefault(board));
+      const had = (await this.store.query<{ eventsJson: string | null }>(`select events_json as eventsJson from hub_task_subscriptions where task_id = ${quote(task.id)}
+        and conversation_id = ${quote(target.conversationId)} and participant_id = ${quote(target.participantId)};`))[0];
+      const fallback = actor.kind === "member" ? memberFollowDefault(board) : ownerFollowDefault(board);
+      const chosen = chosenFollowEvents(request, board, had ? followedTogether(storedFollowEvents(had.eventsJson, board), fallback, board) : fallback);
       if (!chosen.ok) return invalid(chosen.message);
       const present = await this.store.query<{ n: number }>(`select count(*) as n from hub_task_subscriptions where task_id = ${quote(task.id)}
         and not (conversation_id = ${quote(target.conversationId)} and participant_id = ${quote(target.participantId)});`);

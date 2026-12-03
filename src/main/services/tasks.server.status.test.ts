@@ -237,5 +237,15 @@ test("the app's move of a task to a blocked column, its assignee's turn on it fa
   await save(desktopChat, conversation);
   const moved = await until(async () => (await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === task.id), (found) => found.length === 1);
   assert.deepEqual([moved[0].metadata?.taskNotice?.kind, moved[0].metadata?.taskNotice?.column, moved[0].metadata?.taskNotice?.by], ["moved", "Blocked", "AccordAgents"]);
-  assert.equal(ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).columnNote, "CLI error");
+  const blocked = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id }));
+  assert.equal(blocked.columnNote, "CLI error");
+  // Its member says why it stays there: the block is its own now, not a second move its followers hear of.
+  ok(await tool("machine", CHAT_A, drew, APP_TASKS_UPDATE_TOOL, { taskId: task.id, column: "Blocked", reason: "Codex needs a new sign-in" }));
+  const said = ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id }));
+  assert.deepEqual([said.columnNote, said.columnSeq, said.movedBy], ["Codex needs a new sign-in", blocked.columnSeq, "@drew"]);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal((await notices(page, CHAT_B, main.id)).filter((message) => message.metadata?.taskNotice?.taskId === task.id).length, 1, "told once");
+  // Its member's next turn keeps its reason (the app's own note it would clear).
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, live: { state: "running", since: new Date(Date.now() + 60_000).toISOString() } }] }));
+  assert.equal(ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId: task.id })).columnNote, "Codex needs a new sign-in");
 });

@@ -335,8 +335,7 @@ test("an open task says after its assignee how it is doing: Running in purple, b
       domAct(() => {
         root.render(<TooltipProvider><TaskView task={task} board={board} live={live} update={async () => undefined} reload={noop} /></TooltipProvider>);
       });
-      const shown = host.querySelector("[data-testid=task-assignee] .task-assignee-state"); // At work: the card's purple (the User, 2026-12-03).
-      const state = shown ? `${shown.textContent}${shown.querySelector(".chat-task-status.is-run") ? " (purple)" : ""}` : undefined;
+      const shown = host.querySelector("[data-testid=task-assignee] .task-assignee-state"), state = shown ? `${shown.textContent}${shown.querySelector(".chat-task-status.is-run") ? " (purple)" : ""}` : undefined;
       domAct(() => root.unmount());
       host.remove();
       return state;
@@ -454,8 +453,7 @@ test("the User comments under a task and answers a comment, sees whom one did no
   };
   const record: TaskRecord = {
     ...summary("Release 1.12", { assignee: drew, commentCount: 1 }), notes: "", history: [],
-    subscribers: [{ conversationId: "chat-2", participantId: "p-rel", handle: "rel", chatTitle: "Release", at: "2026-12-02T10:00:00.000Z", by: "@rel",
-      columns: ["In review", "Done"], comments: "replies" }],
+    subscribers: [{ conversationId: "chat-2", participantId: "p-rel", handle: "rel", chatTitle: "Release", at: "2026-12-02T10:00:00.000Z", by: "@rel", columns: ["In review", "Done"], comments: "replies" }],
     comments: [{
       id: "c-1", taskId: "Release 1.12", seq: 1, at: "2026-12-02T10:00:00.000Z", by: "@rel", chat: { id: "chat-2", title: "Release" },
       body: "Don't release the version, I'll release it myself.", chain: 0,
@@ -495,8 +493,7 @@ test("the User comments under a task and answers a comment, sees whom one did no
     // An answer to the comment names it.
     await domAct(async () => { comment.querySelector<HTMLButtonElement>("button[aria-label=Reply]")!.click(); });
     assert.match(host.querySelector(".task-comment-replying")?.textContent ?? "", /Replying to @rel/);
-    await type("OK.");
-    await send();
+    await type("OK.").then(send);
     assert.equal(asked.filter((request) => request.action === "comment").at(-1)!.replyTo, "c-1");
     assert.equal(host.querySelector("[data-testid=task-subscriber-wakes]")?.textContent, "· In review, Done · replies to its comments");
     // A subscriber taken off from the task.

@@ -192,11 +192,12 @@ export function waitsForOnTask(work: ChatTaskWork, participantId: string, taskId
 }
 
 /** Since when a member waits for the User on one of its tasks: a card of
- *  that task, or of no task. */
-export function waitingOnTask(work: ChatTaskWork, participantId: string, taskId: string): string | undefined {
+ *  that task, or of no task while the task is the one it has at work
+ *  (atWork, as turnOnTask). */
+export function waitingOnTask(work: ChatTaskWork, participantId: string, taskId: string, atWork: boolean): string | undefined {
   let since: string | undefined;
   for (const card of work.waiting.get(participantId) ?? []) {
-    if (card.taskIds.length && !card.taskIds.includes(taskId)) continue;
+    if (card.taskIds.length ? !card.taskIds.includes(taskId) : !atWork) continue;
     if (since === undefined || (card.at && (!since || card.at < since))) since = card.at;
   }
   return since;
@@ -241,9 +242,11 @@ export function taskAtWork(task: Pick<TaskSummary, "labels" | "columnNote" | "mo
   return atWorkColumn(task.labels.columnKind) || (task.columnNote === TASK_WAITS_NOTE && task.movedBy === TASK_APP_ACTOR);
 }
 
-/** Whether a member has its part of a split task at work, the same way. */
-export function partAtWork(member: Pick<TaskMember, "columnKind" | "live">): boolean {
-  return atWorkColumn(member.columnKind) || (member.columnKind === "blocked" && member.live?.state === "waiting");
+/** Whether a member has its part of a split task at work, the same way:
+ *  in the working column, or held in Blocked by the app for its answer
+ *  (not one its member blocked itself, giving a reason). */
+export function partAtWork(member: Pick<TaskMember, "columnKind" | "heldForAnswer">): boolean {
+  return atWorkColumn(member.columnKind) || member.heldForAnswer === true;
 }
 
 /** Whether a task, or a member's part of one, stands in its board's working
@@ -293,7 +296,7 @@ export function taskLiveFor(
   if (conversation.metadata.archived === true) return { state: "archived", since: since("archived") };
   const participants = (conversation.metadata.participants ?? []) as ChatParticipant[];
   if (!participants.some((participant) => participant.id === participantId)) return { state: "removed", since: since("removed") };
-  const waitingSince = waitingOnTask(work, participantId, taskId);
+  const waitingSince = waitingOnTask(work, participantId, taskId, atWork);
   if (waitingSince !== undefined) return { state: "waiting", since: since("waiting", waitingSince || now) };
   const status = buildChatParticipantStatusMap(conversation as Conversation).get(participantId);
   const turn = status === "running" || status === "compacting" || status === "pending";

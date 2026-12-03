@@ -38,8 +38,14 @@ machines and members reach them through it; nothing keeps a copy.
   the board no longer filter. The chat is not kept: it follows where the
   board was opened (a chat's Open board shows that chat, the sidebar every
   chat; the User, 2026-12-03). A filter in force is a chip with ×, and Reset
-  takes all off. One chat is asked of the server; several are filtered on
-  the client.
+  takes all off. The server applies them (`TaskListQuery` `chats`, `columns`,
+  `types`, `priorities` by id, `assignees` with `TASK_NOT_ASSIGNED`,
+  `fieldValues`; `src/hub/taskListFilters.ts`), so a closed column gives and
+  counts (`doneTotals`) only what they let through; one chat also goes as
+  `chat`, and the board filters what it gets again, for a server from before
+  them. With `filterChoices` (the board's list only) the server also gives
+  whom the assignee filter offers and which chats the chat filter offers,
+  whatever the other filters let through.
 
 ## Rules worth knowing before changing them
 
@@ -65,14 +71,16 @@ machines and members reach them through it; nothing keeps a copy.
   assignee. Given to a second member (the same `taskId` to
   `app_chat_delegate_task`, `addMember` on the server, by the chat's main
   session or the owner only), the task splits: the main session becomes its
-  assignee and leads it, the old assignee and the new member are its members
+  assignee and leads it (given by the owner too; refused in a chat without a
+  main session), the old assignee and the new member are its members
   (`members_json`, at most `TASK_MEMBERS_MAX`), each with its own part's
-  column (the old one's part where the task stood, the new one's in the
-  backlog). A member's `column` in `app_tasks_update` moves only its part; a
+  column (the old one's part where the task stood, with its plan and its
+  own blocked reason, the new one's in the backlog). A member's `column` in `app_tasks_update` moves only its part; a
   part going to the working column puts the task there too. The member gets
   the "This request is your part of task …" note (`delegatedTaskPartNote`,
   the request item's `taskPart`). A member's turn ending stopped or failed
-  moves its part, not the task (`partTurnEnded`); the main session's own
+  moves its part, not the task (`partTurnEnded`), its row saying why ("CLI
+  error"); the main session's own
   turn ending does not pause a task whose members still work, nor does
   `stillInWork` or `leftInWork` name it. A task moved to another chat drops
   its members, and so does one put back in the backlog when its chat is
@@ -129,7 +137,10 @@ machines and members reach them through it; nothing keeps a copy.
   columns On hold and Waiting to deploy were renamed Paused and Waiting for
   delivery (the User, 2026-12-03; ids kept): a stored board that still has
   the old default name under the default id reads the new one
-  (`migratedColumns`), a column its owner renamed keeps her name. The tools
+  (`migratedColumns`), a column its owner renamed keeps her name, and so
+  does one whose new name another column of the board already has. Members
+  and programs naming a column by its old default name still reach it
+  (`boardColumn`). The tools
   and the assignee's task note give each column's kind. The project's own
   rules about its columns (its skills, CLAUDE.md or AGENTS.md, docs) come
   first in the task note and the tool descriptions: a task an agent parks
@@ -174,7 +185,9 @@ machines and members reach them through it; nothing keeps a copy.
   CLI's words, "Timed out" for the turn's time limit, "Interrupted" for a
   quit, a crash or a restart, "Did not start", "CLI error"). A board with
   no column of that kind keeps the task where it is, the reason on its card
-  and in its history. Tasks in any other column are never moved. The server does it as it takes the
+  and in its history. Tasks in any other column are never moved, nor is a
+  split task by the turns of its assignee, which leads it (its members hold
+  it; their parts move by their own turns). The server does it as it takes the
   message's change (`HubTasks.turnsEnded`), so members on the computer and on
   machines are moved alike, with a history line by AccordAgents and the
   reason on the card (`columnNote`, cleared by the next move or once a turn
@@ -193,8 +206,13 @@ machines and members reach them through it; nothing keeps a copy.
   Working column, or its part of one, to Paused, with a history line
   "Switched to “…”: moved to Paused" by AccordAgents and no note on the card
   (the line after a column shows only automatic session state). A board
-  without a Paused column keeps it where it is. A crash between the change
-  and the pause leaves the other task where it was.
+  without a Paused column keeps it where it is. A task (or part) the app
+  holds in Blocked for its member's answer counts as at work and is paused
+  the same way. The pause is written in the change's own transaction, and
+  the followers of Paused of each task it moved are told by AccordAgents
+  (not the member whose change it was); a telling a server stop cut short is
+  finished when the same change is sent again (`hub_task_move_tells` under
+  the change's request).
 - **A member waiting for an answer is blocked** (the User, 2026-12-03: "the
   member is blocked until it is answered", by the main session or by her;
   `src/hub/taskWaits.ts`). As a sync says its turn on the task waits on a
@@ -208,7 +226,12 @@ machines and members reach them through it; nothing keeps a copy.
   turn stopped or failed while it waits moves it on from Blocked as it would
   from the Working column. Neither move wakes anyone: the member's card
   wakes the chat's main session itself (`ChatTasks.tasksChanged` skips it),
-  and followers are not called for a wait that ends soon.
+  and followers are not called for a wait that ends soon. A task held so
+  that is given to another member or to nobody, moved by the User to
+  another chat, or split by the main session, is back in the Working column
+  (the old assignee's part with it, held again by its own wait); a member giving a reason on it makes the
+  block its own (`moved_by` the member, told as a move to Blocked to the main
+  session and the followers), and the app no longer brings it back.
   Such a task counts as at work (`taskAtWork`, `partAtWork`): Running and
   plans still show on it.
 - **A task in Blocked says why** (the User, 2026-12-03, of a card in
@@ -222,7 +245,12 @@ machines and members reach them through it; nothing keeps a copy.
   @main · Needs the AWS key") and in its history ("Moved to Blocked: …");
   members read it as `movedBecause` (`blockedBecause` on a part). Said again
   in Blocked it replaces the reason; the next move clears it, and its
-  member working meanwhile does not (unlike the app's notes). A program from
+  member working meanwhile does not (unlike the app's notes). A reason given
+  on a task the app moved to Blocked after a failed turn ("CLI error") makes
+  the block the member's (`moved_by` the member, no second notice: its
+  followers heard of the app's move); the split of a task its member blocked
+  gives that member's part the reason, and the task leaves Blocked once a
+  part goes back to work. A program from
   before reasons sends its `historyNote`, taken as the reason. The User
   moving a card herself needs none.
 - **Finished work nobody moved**: when a delegated request is answered and
@@ -325,7 +353,9 @@ machines and members reach them through it; nothing keeps a copy.
   columns it named (the task's move to any of them, never by whoever moved
   it) and the comments it asked for, none, the answers to its own (`replyTo`
   one of its comments) or all. `app_tasks_subscribe` with nothing named
-  follows Done only; sent again it replaces the choice; `on: false` stops,
+  follows Done only; sent again, what it names replaces its choice and what
+  it leaves out takes nothing away (`followedTogether`: its comment's
+  answers, a legacy follower's Blocked stay); `on: false` stops,
   and every follower's notice says so. A member that comments is told of the
   answers to it from then on (a follower that asked for no comments gets
   them too, its columns kept); the assignee and members need no following.

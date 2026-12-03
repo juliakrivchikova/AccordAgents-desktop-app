@@ -132,7 +132,9 @@ export function migratedColumns(columns: ReadonlyArray<StoredColumn>): TaskColum
   named.forEach((column, index) => {
     const kind = kinds[index];
     const renamed = RENAMED_DEFAULT_COLUMNS[column.id];
-    if (kind) out.push({ id: column.id, name: renamed && column.name === renamed.from ? renamed.to : column.name, kind });
+    // Its new name only while no other column has it.
+    const rename = renamed && column.name === renamed.from && !named.some((other) => other !== column && other.name.trim().toLowerCase() === renamed.to.toLowerCase());
+    if (kind) out.push({ id: column.id, name: rename ? renamed.to : column.name, kind });
   });
   return out;
 }
@@ -256,6 +258,9 @@ export interface TaskMember extends TaskAssignee {
   live?: TaskLive;
   /** Why its part is blocked, as its member said moving it there. */
   columnNote?: string;
+  /** The app holds its part in Blocked while its member waits for an
+   *  answer (it is at work all the same: partAtWork). */
+  heldForAnswer?: boolean;
 }
 
 export interface TaskHistoryEntry {

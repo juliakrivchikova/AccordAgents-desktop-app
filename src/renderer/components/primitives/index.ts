@@ -25,7 +25,7 @@ export type { FormRowProps } from "./form-row";
 export { AppSelect } from "./app-select";
 export type { AppSelectOption } from "./app-select";
 
-export { AppMultiSelect, multiSelectLabel } from "./app-multi-select";
+export { AppMultiSelect, multiSelectLabel, multiSelectToggled } from "./app-multi-select";
 
 export { ResizableTextarea } from "./resizable-textarea";
 export type { ResizableTextareaProps } from "./resizable-textarea";

@@ -6,8 +6,9 @@ import {
 import type { TaskCommentActor } from "./hubTaskComments";
 import { quote } from "./memoryRows";
 import type { TaskTurnEnd } from "./taskTurnEnds";
-import { partBlockedForWait } from "./taskWaits";
-import { TASK_BUMP_SQL, TASK_SEQ_SQL, checkedLive, checkedPlan, membersJson, rowHistory, rowMembers, withHistory, type StoredMember, type TaskRow } from "./taskRows";
+import { memberReason } from "./taskReasons";
+import { blockedForWait, partBlockedForWait } from "./taskWaits";
+import { TASK_BUMP_SQL, TASK_SEQ_SQL, checkedLive, checkedPlan, membersJson, rowHistory, rowMembers, rowPlan, withHistory, type StoredMember, type TaskRow } from "./taskRows";
 
 /**
  * A task split among members (the User, 2026-12-03): the chat's main
@@ -42,9 +43,12 @@ export function memberAdded(row: TaskRow, members: StoredMember[], raw: unknown,
     return bad("A member has an id and a handle.");
   }
   if (!row.conversationId) return bad("A task gets members once it has a chat (Start it from the board).");
-  const lead = actor.kind === "member" && actor.conversationId === row.conversationId && access?.mainSessionParticipantId === actor.participantId ? actor : undefined;
-  if (actor.kind !== "owner" && !lead) return bad("Only the chat's main session gives a part of a task to a member.");
   const participants = (Array.isArray(access?.participants) ? access.participants : []) as ChatParticipant[];
+  // The chat's main session leads a split task, given by itself or by the User.
+  const main = participants.find((item) => item?.id === access?.mainSessionParticipantId);
+  const lead = actor.kind === "member" ? (actor.conversationId === row.conversationId && main?.id === actor.participantId ? actor : undefined)
+    : main && { participantId: main.id, handle: normalizeHandle(main.handle) };
+  if (actor.kind !== "owner" && !lead) return bad("Only the chat's main session gives a part of a task to a member.");
   const found = participants.find((item) => item?.id === named.participantId);
   const member = { participantId: named.participantId, handle: normalizeHandle(found?.handle ?? named.handle) };
   const notes: string[] = [];
@@ -55,10 +59,22 @@ export function memberAdded(row: TaskRow, members: StoredMember[], raw: unknown,
     return { members: members.filter((item) => item.participantId !== member.participantId), notes };
   }
   if (row.assigneeId === member.participantId || members.some((item) => item.participantId === member.participantId)) return { members, notes };
+  if (!lead) return bad("A task is split among members under its chat's main session; this chat has none.");
   let next = [...members];
-  // Split: the main session leads it, its assignee until now does its part.
-  if (lead && row.assigneeId !== lead.participantId) {
-    next.push({ participantId: row.assigneeId, handle: row.assigneeHandle ?? "?", column: row.columnId });
+  // Split: the main session leads it, its assignee until now does its part. One the app held in Blocked for
+  // its answer is back at work, its part in the working column (taskWaits holds the part from now on).
+  if (row.assigneeId !== lead.participantId) {
+    const work = workColumn(board);
+    if (work && blockedForWait(row)) {
+      row.columnId = work.id;
+      row.columnNote = null;
+      notes.push(`Moved to ${work.name}`);
+    }
+    // Its own blocked reason and its plan go with its part (taskReasons); the lead's plan is its own.
+    const plan = rowPlan(row);
+    next.push({ participantId: row.assigneeId, handle: normalizeHandle(row.assigneeHandle ?? "?"), column: row.columnId,
+      ...(row.columnNote && memberReason(row, board) ? { note: row.columnNote } : {}), ...(plan?.length ? { plan } : {}) });
+    row.planJson = null;
     notes.push(`@${row.assigneeHandle ?? "?"} works on a part`);
     row.assigneeId = lead.participantId;
     row.assigneeHandle = lead.handle;
@@ -83,7 +99,8 @@ export function partMoved(row: TaskRow, members: StoredMember[], part: StoredMem
   // Moved, or its blocked reason said again otherwise (taskReasons): the
   // reason goes with a blocked part, and any move clears the old one.
   if (column.id !== part.column || (reason && reason !== part.note)) {
-    const { note: _note, ...rest } = part;
+    // The app's wait on it (taskWaits) ends too: the member said where it stands.
+    const { note: _note, waits: _waits, ...rest } = part;
     next = members.map((member) => member === part ? { ...rest, column: column.id, ...(reason ? { note: reason } : {}) } : member);
     notes.push(column.id !== part.column ? `@${part.handle}'s part: ${column.name}${reason ? ` (${reason})` : ""}` : `@${part.handle}'s part blocked: ${reason}`);
   }
@@ -107,7 +124,8 @@ export function partTurnEndSql(found: TaskRow, end: TaskTurnEnd, board: TaskBoar
   const moveTo = appMoveColumn(board, end.to);
   if (!moveTo) return undefined;
   const { waits: _waits, ...moved } = part;
-  const members = rowMembers(found).map((member) => member.participantId === part.participantId ? { ...moved, column: moveTo.id } : member);
+  // Why, on its row as on a task's card (a blocked part says why, taskReasons).
+  const members = rowMembers(found).map((member) => member.participantId === part.participantId ? { ...moved, column: moveTo.id, note: end.note } : member);
   const history = withHistory(rowHistory(found), [{ at, by: TASK_APP_ACTOR, text: `${end.note}: @${part.handle}'s part moved to ${moveTo.name}` }]);
   const stored = membersJson(members);
   return {
@@ -162,6 +180,7 @@ export function syncedMembers(stored: string | null, synced: unknown): string | 
 
 /** SQL: the task has this member (by id or handle) among its members. */
 export function memberMatch(id: string, handle: string): string {
+  // Handles whatever their case (a member split off an old task kept its assignee's).
   return `(instr(coalesce(t.members_json, ''), ${quote(`"participantId":${JSON.stringify(id)}`)}) > 0
-    or instr(coalesce(t.members_json, ''), ${quote(`"handle":${JSON.stringify(handle)}`)}) > 0)`;
+    or instr(lower(coalesce(t.members_json, '')), ${quote(`"handle":${JSON.stringify(handle.toLowerCase())}`)}) > 0)`;
 }

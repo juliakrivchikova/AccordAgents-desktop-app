@@ -14,6 +14,15 @@ export function multiSelectLabel(values: readonly string[], options: readonly Ap
   return names.length <= 2 ? names.join(", ") : `${names.length} selected`;
 }
 
+/** The values chosen once one is checked or unchecked: in the options'
+ *  order, whatever order they were picked in; a value chosen but not
+ *  offered (one the list no longer has) stays. */
+export function multiSelectToggled(values: readonly string[], options: readonly AppSelectOption[], value: string, on: boolean): string[] {
+  const chosen = new Set(values);
+  const offered = options.filter((option) => option.value === value ? on : chosen.has(option.value)).map((option) => option.value);
+  return [...offered, ...values.filter((kept) => kept !== value && !options.some((option) => option.value === kept))];
+}
+
 /** A choice of several values at once (AppSelect takes one): the ghost
  *  select's control, a list with a check on each value chosen that stays
  *  open while values are picked, and "All" on top for none, which is every
@@ -35,10 +44,7 @@ export function AppMultiSelect(props: {
 }): JSX.Element {
   const chosen = new Set(props.values);
   const active = props.values.length > 0;
-  const toggle = (value: string, on: boolean): void => {
-    // In the options' order, whatever order they were picked in.
-    props.onValuesChange(props.options.filter((option) => option.value === value ? on : chosen.has(option.value)).map((option) => option.value));
-  };
+  const toggle = (value: string, on: boolean): void => props.onValuesChange(multiSelectToggled(props.values, props.options, value, on));
   // Keeps the list open while values are picked.
   const stayOpen = (event: Event): void => event.preventDefault();
   return (

@@ -40,7 +40,9 @@ export function keptFilters(raw: unknown): BoardFilterValues {
       if (list.length) fields[id] = list;
     }
   }
-  return { types: strings(entry.types), priorities: strings(entry.priorities), assignees: strings(entry.assignees), columns: strings(entry.columns), fields };
+  // Handles lowercase, as the server lists them (one kept before in another case is the same).
+  const assignees = [...new Set(strings(entry.assignees).map((handle) => handle === NOT_ASSIGNED ? handle : handle.toLowerCase()))];
+  return { types: strings(entry.types), priorities: strings(entry.priorities), assignees, columns: strings(entry.columns), fields };
 }
 
 export function hasFilters(filters: BoardFilterValues): boolean {
@@ -98,14 +100,15 @@ export function liveFilters(filters: BoardFilterValues, board: Pick<TaskBoard, "
 /** The tasks the filters let through (their columns aside: the board shows
  *  only the columns chosen) and those of the chats chosen. */
 export function filteredBoardTasks(tasks: readonly TaskSummary[], filters: BoardFilterValues, chats: readonly string[]): TaskSummary[] {
-  const assignees = new Set(filters.assignees);
+  // Handles as the server compares them: whatever their case.
+  const assignees = new Set(filters.assignees.map((handle) => handle === NOT_ASSIGNED ? handle : handle.toLowerCase()));
   return tasks.filter((task) => {
     if (chats.length && !(task.conversationId && chats.includes(task.conversationId))) return false;
     if (filters.types.length && !(task.type && filters.types.includes(task.type))) return false;
     if (filters.priorities.length && !(task.priority && filters.priorities.includes(task.priority))) return false;
     if (assignees.size) {
       const handles = [task.assignee?.handle, ...(task.members ?? []).map((member) => member.handle)].filter(Boolean);
-      if (!handles.some((handle) => assignees.has(handle!)) && !(assignees.has(NOT_ASSIGNED) && !task.assignee)) return false;
+      if (!handles.some((handle) => assignees.has(handle!.toLowerCase())) && !(assignees.has(NOT_ASSIGNED) && !task.assignee)) return false;
     }
     for (const [id, values] of Object.entries(filters.fields)) {
       const value = task.fields[id];
@@ -137,8 +140,8 @@ export function boardAssignees(tasks: readonly TaskSummary[], chosen: readonly s
   const handles = new Set<string>(known);
   if (!known) {
     for (const task of tasks) {
-      if (task.assignee) handles.add(task.assignee.handle);
-      for (const member of task.members ?? []) handles.add(member.handle);
+      if (task.assignee) handles.add(task.assignee.handle.toLowerCase());
+      for (const member of task.members ?? []) handles.add(member.handle.toLowerCase());
     }
   }
   for (const handle of chosen) if (handle !== NOT_ASSIGNED) handles.add(handle);

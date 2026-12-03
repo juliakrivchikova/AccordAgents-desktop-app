@@ -54,8 +54,9 @@ export function listFilters(project: string, request: TaskListQuery, board: Task
 /** SQL: the handles the assignee filter offers, of the chats chosen: every
  *  assignee and member of their tasks, whatever the other filters let through. */
 export function listHandlesSql(chatWhere: string): string {
-  return `select distinct handle from (select t.assignee_handle as handle from hub_tasks t where ${chatWhere}
-    union select json_extract(m.value, '$.handle') as handle from hub_tasks t, json_each(t.members_json) m where ${chatWhere} and t.members_json is not null)
+  return `select distinct handle from (select lower(t.assignee_handle) as handle from hub_tasks t where ${chatWhere}
+    union select lower(json_extract(m.value, '$.handle')) as handle from hub_tasks t,
+      json_each(case when json_valid(t.members_json) then t.members_json else '[]' end) m where ${chatWhere})
     where handle is not null and handle <> '' order by handle limit 500;`;
 }
 
@@ -63,7 +64,7 @@ export function listHandlesSql(chatWhere: string): string {
  *  (the chat filter offers them, a chat this computer does not list too). */
 export function listChatsSql(project: string): string {
   return `select t.conversation_id as id, max(c.title) as title from hub_tasks t left join conversations c on c.id = t.conversation_id
-    where t.project = ${quote(project)} and t.conversation_id is not null group by t.conversation_id limit 500;`;
+    where t.project = ${quote(project)} and t.conversation_id is not null group by t.conversation_id order by max(t.updated_at) desc limit 500;`;
 }
 
 /** The distinct non-empty strings of a list sent (at most 500, as many as the filters offer). */

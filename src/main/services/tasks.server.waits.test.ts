@@ -108,3 +108,63 @@ test("a member of a split task waiting for an answer moves only its part to Bloc
   task = await read(made.id);
   assert.equal(part(task, "drew")?.columnName, "In review");
 });
+
+test("a task the app holds in Blocked for an answer is paused when its member takes up other work, and stays paused once answered; given to another, its wait is over", async (t) => {
+  const { tool, desktopLink } = await setup(t);
+  const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
+  const sync = async (taskId: string, live: TaskLive) => ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId, live }] }));
+  const since = "2026-12-03T09:00:00.000Z";
+  const held = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Held for an answer", type: "Bug", column: "In progress", assignee: "self" }));
+  await sync(held.id, { state: "waiting", since });
+  assert.equal((await read(held.id)).columnNote, "Waits for answer");
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Other work", type: "Bug", column: "In progress", assignee: "self" }));
+  const paused = await read(held.id);
+  assert.deepEqual([paused.labels.column, paused.columnNote], ["Paused", undefined]);
+  await sync(held.id, { state: "running", since });
+  assert.equal((await read(held.id)).labels.column, "Paused", "answered: it stays where the switch put it");
+
+  // Held for Taylor's answer, then given to Drew: Taylor's wait is over, the task back at work, Drew's now.
+  const given = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Given away", type: "Bug", column: "In progress", assignee: "self" }));
+  await sync(given.id, { state: "waiting", since });
+  ok(await desktopLink.tasks({ action: "update", taskId: given.id, requestId: "u-give", assignee: "drew" }));
+  const reassigned = await read(given.id);
+  assert.deepEqual([reassigned.labels.column, reassigned.columnNote, reassigned.assignee?.handle], ["In progress", undefined, "drew"]);
+  assert.deepEqual(reassigned.history.slice(-2).map((entry) => entry.text).sort(), ["Assigned to @drew", "Moved to In progress"]);
+  await sync(given.id, { state: "idle", since });
+  assert.equal((await read(given.id)).labels.column, "In progress");
+
+  // Held for Taylor's answer, then moved by the User to another chat: nobody there waits, it is back at work.
+  const carried = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Carried away", type: "Bug", column: "In progress", assignee: "self" }));
+  await sync(carried.id, { state: "waiting", since });
+  ok(await desktopLink.tasks({ action: "update", taskId: carried.id, requestId: "u-carry", chat: CHAT_B }));
+  const moved = await read(carried.id);
+  assert.deepEqual([moved.conversationId, moved.labels.column, moved.columnNote, moved.assignee], [CHAT_B, "In progress", undefined, undefined]);
+  assert.equal(moved.history.at(-1)?.text, "Moved to another chat; moved to In progress");
+});
+
+test("a task the app holds in Blocked for its assignee's answer, split by the main session, is back at work with that assignee's part, which its wait holds from then on", async (t) => {
+  const context = await setup(t);
+  const { desktopLink } = context;
+  const led = chat(CHAT_E, PROJECT, [{ ...main, roleConfigId: "main-session" }, taylor, drew], "Led chat");
+  led.metadata.mainSessionParticipantId = main.id;
+  await save(context.desktopChat, led);
+  await until(async () => (await context.page(CHAT_E)).conversation?.metadata?.mainSessionParticipantId, (id) => id === main.id);
+  const asMain = { conversationId: CHAT_E, participantId: main.id };
+  const read = async (taskId: string): Promise<TaskRecord> => ok<TaskRecord>(await desktopLink.tasks({ action: "read", taskId }));
+  const since = "2026-12-03T09:00:00.000Z";
+  const made = ok<TaskRecord>(await desktopLink.tasks({ action: "create", ...asMain, requestId: "d-1", title: "Held, then split", type: "Feature",
+    notes: "Work.", column: "In progress", assignee: { participantId: taylor.id, handle: taylor.handle } }));
+  ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: made.id, live: { state: "waiting", since } }] }));
+  assert.equal((await read(made.id)).columnNote, "Waits for answer");
+  ok(await desktopLink.tasks({ action: "update", ...asMain, requestId: "d-2", taskId: made.id, addMember: { participantId: drew.id, handle: drew.handle } }));
+  const split = await read(made.id);
+  const part = (task: TaskRecord, handle: string) => task.members?.find((member) => member.handle === handle);
+  assert.deepEqual([split.labels.column, split.columnNote, split.assignee?.handle, part(split, "taylor")?.columnName], ["In progress", undefined, "main", "In progress"]);
+  // Taylor still waits: its part is held; answered, back at work.
+  const partSync = async (state: TaskLive["state"]) => ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: made.id, members: [
+    { participantId: taylor.id, live: { state, since: "2026-12-03T09:05:00.000Z" } }] }] }));
+  await partSync("waiting");
+  assert.deepEqual([part(await read(made.id), "taylor")?.columnName, part(await read(made.id), "taylor")?.heldForAnswer], ["Blocked", true]);
+  await partSync("running");
+  assert.equal(part(await read(made.id), "taylor")?.columnName, "In progress");
+});
