@@ -4,12 +4,22 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
-import type { ChatParticipant, ChatProviderKind, EffectiveSubagentProvider } from "../../../shared/types";
+import type { AccordProviderChoice, ChatParticipant, ChatProviderKind, EffectiveSubagentProvider } from "../../../shared/types";
+import {
+  type AccordLauncherChoices,
+  accordAgentOrder,
+  accordLauncherSelection,
+  newAccordLauncherChoices,
+  withAccordAgentRuntime,
+  withAccordAgentToggled,
+  withAccordFacilitator,
+  withAccordMemberToggled
+} from "../../../shared/accordLauncherSelection";
+import { subagentMemberRuntime } from "../../../shared/subagentProviders";
 import {
   type AccordLauncherPreferences,
   nextAccordSubjectHistory,
-  preferredAccordFacilitator,
-  reconcileAccordTargetIds
+  preferredAccordFacilitator
 } from "../../../shared/accordLauncherPreferences";
 import {
   persistAccordLauncherPreferences,
@@ -20,6 +30,7 @@ import { chatParticipantDisplayName, isChatAssistantParticipant } from "../conve
 import { avatarForChatParticipant } from "./chat-avatars";
 import { ChatMemberMark, ChatProviderMark, ChatSessionsPresentationContext } from "./chat-member-mark";
 import { AccordMergeIcon } from "./accord-merge-icon";
+import { ChatAccordAgentPickers } from "./chat-accord-agent-pickers";
 import { providerLabel } from "./chat-conversation-data";
 import { sessionsViewLabel, type SessionsViewNames } from "../../../shared/sessionsViewText";
 import { Spinner } from "@/components/ui/spinner";
@@ -29,15 +40,24 @@ export interface ChatAccordLauncherPayload {
   facilitatorParticipantId: string;
   targetParticipantIds: string[];
   targetProviderKinds: ChatProviderKind[];
+  /** The model and effort chosen for some of those CLIs. */
+  targetProviderChoices: AccordProviderChoice[];
   subject: string;
 }
 
-export function ChatAccordLauncherDialog(props: {
+/** The chat's main session as the window needs it: its CLI's new agent is
+ *  listed last, unchecked, and new agents start on its model as delegation
+ *  gives them (subagentMemberRuntime), where it runs. */
+export type ChatAccordMainSession = Pick<ChatParticipant,
+  "kind" | "model" | "reasoningEffort" | "hostId" | "hostLabel" | "hostVendor" | "homeMachineId" | "cloudRun">;
+
+interface ChatAccordLauncherProps {
   open: boolean;
   participants: ChatParticipant[];
   /** A chat with a main session: its Agents-list CLIs with no member yet,
    *  each made a member when the Accord starts (accordCandidates). */
   providers?: readonly EffectiveSubagentProvider[];
+  mainSession?: ChatAccordMainSession;
   disabled?: boolean;
   participantRoleLabel: (participant: ChatParticipant) => string;
   onOpenChange: (open: boolean) => void;
@@ -47,108 +67,10 @@ export function ChatAccordLauncherDialog(props: {
   /** The sessions view's names (no handles there): a member by its task, the
    *  main session by its CLI alone. */
   sessionsNames?: SessionsViewNames;
-}): JSX.Element {
-  const participants = React.useMemo(
-    () => props.participants.filter((participant) => !isChatAssistantParticipant(participant)),
-    [props.participants]
-  );
-  const names = props.sessionsNames;
-  const nameOf = (participant: ChatParticipant): string =>
-    names ? sessionsViewLabel(participant.handle, names) : chatParticipantDisplayName(participant);
-  const [facilitatorId, setFacilitatorId] = React.useState("");
-  const [targetIds, setTargetIds] = React.useState<string[]>([]);
-  const providers = props.providers ?? NO_PROVIDERS;
-  const [providerKinds, setProviderKinds] = React.useState<ChatProviderKind[]>([]);
-  // The CLIs offered, as a key: the list is worked out again on every update
-  // of the chat, and only a change in it starts the selection over.
-  const providersKey = providers.map((provider) => provider.kind).join(" ");
-  const [subject, setSubject] = React.useState("");
+}
+
+export function ChatAccordLauncherDialog(props: ChatAccordLauncherProps): JSX.Element {
   const [saving, setSaving] = React.useState(false);
-  const [preferences, setPreferences] = React.useState<AccordLauncherPreferences>(() => readAccordLauncherPreferences());
-
-  const updatePreferences = React.useCallback((updater: (current: AccordLauncherPreferences) => AccordLauncherPreferences): void => {
-    setPreferences((current) => {
-      const next = updater(current);
-      persistAccordLauncherPreferences(next);
-      return next;
-    });
-  }, []);
-
-  React.useEffect(() => {
-    if (!props.open) {
-      return;
-    }
-    const stored = readAccordLauncherPreferences();
-    const facilitator = preferredAccordFacilitator(participants, stored);
-    const facilitatorParticipantId = facilitator?.id ?? "";
-    setPreferences(stored);
-    setFacilitatorId(facilitatorParticipantId);
-    setTargetIds(participants.filter((participant) => participant.id !== facilitatorParticipantId).map((participant) => participant.id));
-    setProviderKinds(providersKey ? providersKey.split(" ") as ChatProviderKind[] : []);
-    setSubject("");
-  }, [participants, providersKey, props.open]);
-
-  const resolvedFacilitatorId = facilitatorId || preferredAccordFacilitator(participants, preferences)?.id || "";
-  const targetOptions = participants.filter((participant) => participant.id !== resolvedFacilitatorId);
-  const selectedTargetIds = targetOptions.filter((participant) => targetIds.includes(participant.id)).map((participant) => participant.id);
-  const facilitator = participants.find((participant) => participant.id === resolvedFacilitatorId);
-  const selectedProviderKinds = providers.filter((provider) => providerKinds.includes(provider.kind)).map((provider) => provider.kind);
-  const validation = validationMessage(resolvedFacilitatorId, selectedTargetIds.length + selectedProviderKinds.length, subject);
-  const canSubmit = !saving && !props.disabled && !validation;
-
-  const setFacilitator = (value: string): void => {
-    setFacilitatorId(value);
-    setTargetIds((current) => reconcileAccordTargetIds(current, value, participants));
-    const selected = participants.find((participant) => participant.id === value);
-    if (selected) {
-      updatePreferences((current) => ({
-        ...current,
-        lastFacilitatorParticipantId: selected.id,
-        lastFacilitatorHandle: selected.handle
-      }));
-    }
-  };
-
-  const toggleTarget = (participantId: string): void => {
-    setTargetIds((current) =>
-      current.includes(participantId)
-        ? current.filter((id) => id !== participantId)
-        : [...current, participantId]
-    );
-  };
-
-  const toggleProvider = (kind: ChatProviderKind): void => {
-    setProviderKinds((current) => current.includes(kind) ? current.filter((item) => item !== kind) : [...current, kind]);
-  };
-
-  const submit = async (): Promise<void> => {
-    if (!canSubmit) {
-      return;
-    }
-    setSaving(true);
-    try {
-      const started = await props.onStart({
-        facilitatorParticipantId: resolvedFacilitatorId,
-        targetParticipantIds: selectedTargetIds,
-        targetProviderKinds: selectedProviderKinds,
-        subject: subject.trim()
-      });
-      if (started) {
-        updatePreferences((current) => ({
-          ...current,
-          ...(facilitator ? {
-            lastFacilitatorParticipantId: facilitator.id,
-            lastFacilitatorHandle: facilitator.handle
-          } : {}),
-          subjects: nextAccordSubjectHistory(current.subjects, subject)
-        }));
-        props.onOpenChange(false);
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <ChatSessionsPresentationContext.Provider value={props.sessions === true}>
     <Dialog open={props.open} onOpenChange={(open) => {
@@ -169,7 +91,93 @@ export function ChatAccordLauncherDialog(props: {
             Write the subject, choose who leads, and pick the members who will reach one decision together.
           </DialogDescription>
         </DialogHeader>
+        {/* Mounted while the window is open (its content is not kept when
+            closed): what she types and chooses lives there, so the chat's
+            updates never start it over; only opening it again does. */}
+        <ChatAccordLauncherForm {...props} saving={saving} setSaving={setSaving} />
+      </DialogContent>
+    </Dialog>
+    </ChatSessionsPresentationContext.Provider>
+  );
+}
 
+function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boolean; setSaving: (saving: boolean) => void }): JSX.Element {
+  const { saving, setSaving } = props;
+  const participants = React.useMemo(
+    () => props.participants.filter((participant) => !isChatAssistantParticipant(participant)),
+    [props.participants]
+  );
+  const names = props.sessionsNames;
+  const nameOf = (participant: ChatParticipant): string =>
+    names ? sessionsViewLabel(participant.handle, names) : chatParticipantDisplayName(participant);
+  const main = props.mainSession;
+  const mainKind = main?.kind;
+  // Seeded once, as the window opens: the lead she chose last time.
+  const [preferences, setPreferences] = React.useState<AccordLauncherPreferences>(() => readAccordLauncherPreferences());
+  const [choices, setChoices] = React.useState<AccordLauncherChoices>(
+    () => newAccordLauncherChoices(preferredAccordFacilitator(participants, preferences)?.id ?? "")
+  );
+  const agents = accordAgentOrder(props.providers ?? NO_PROVIDERS, mainKind);
+  const selection = accordLauncherSelection(choices, participants, agents, mainKind, preferredAccordFacilitator(participants, preferences)?.id);
+  const resolvedFacilitatorId = selection.facilitatorId;
+  const targetOptions = participants.filter((participant) => participant.id !== resolvedFacilitatorId);
+  const facilitator = participants.find((participant) => participant.id === resolvedFacilitatorId);
+  const subject = choices.subject;
+  const validation = validationMessage(resolvedFacilitatorId, selection.targetIds.length + selection.agentKinds.length, subject);
+  const canSubmit = !saving && !props.disabled && !validation;
+  const locked = saving || props.disabled;
+
+  const updatePreferences = (updater: (current: AccordLauncherPreferences) => AccordLauncherPreferences): void => {
+    setPreferences((current) => {
+      const next = updater(current);
+      persistAccordLauncherPreferences(next);
+      return next;
+    });
+  };
+
+  const setFacilitator = (value: string): void => {
+    setChoices((current) => withAccordFacilitator({ ...current, facilitatorId: resolvedFacilitatorId }, value, participants));
+    const selected = participants.find((participant) => participant.id === value);
+    if (selected) {
+      updatePreferences((current) => ({
+        ...current,
+        lastFacilitatorParticipantId: selected.id,
+        lastFacilitatorHandle: selected.handle
+      }));
+    }
+  };
+
+  const submit = async (): Promise<void> => {
+    if (!canSubmit) {
+      return;
+    }
+    setSaving(true);
+    try {
+      const started = await props.onStart({
+        facilitatorParticipantId: resolvedFacilitatorId,
+        targetParticipantIds: selection.targetIds,
+        targetProviderKinds: selection.agentKinds,
+        targetProviderChoices: selection.agentChoices,
+        subject: subject.trim()
+      });
+      if (started) {
+        updatePreferences((current) => ({
+          ...current,
+          ...(facilitator ? {
+            lastFacilitatorParticipantId: facilitator.id,
+            lastFacilitatorHandle: facilitator.handle
+          } : {}),
+          subjects: nextAccordSubjectHistory(current.subjects, subject)
+        }));
+        props.onOpenChange(false);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
         <div className="chat-accord-form">
           <FormRow className="chat-accord-field" label="Subject" htmlFor="chat-accord-subject">
             <p className="chat-accord-hint" id="chat-accord-subject-hint">
@@ -182,9 +190,12 @@ export function ChatAccordLauncherDialog(props: {
               rows={3}
               placeholder="Decision or topic to resolve"
               aria-describedby="chat-accord-subject-hint"
-              disabled={saving || props.disabled}
+              disabled={locked}
               data-testid="chat-accord-subject"
-              onChange={(event) => setSubject(event.currentTarget.value)}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                setChoices((current) => ({ ...current, subject: value }));
+              }}
             />
             {preferences.subjects.length > 0 && (
               <div className="chat-accord-subject-history" data-testid="chat-accord-subject-history">
@@ -192,10 +203,10 @@ export function ChatAccordLauncherDialog(props: {
                   <button
                     type="button"
                     className="chat-accord-subject-chip"
-                    disabled={saving || props.disabled}
+                    disabled={locked}
                     title={recentSubject}
                     key={recentSubject}
-                    onClick={() => setSubject(recentSubject)}
+                    onClick={() => setChoices((current) => ({ ...current, subject: recentSubject }))}
                   >
                     {recentSubject}
                   </button>
@@ -221,7 +232,7 @@ export function ChatAccordLauncherDialog(props: {
               placeholder="Choose who leads"
               ariaLabel="Accord lead"
               testId="chat-accord-facilitator"
-              disabled={saving || props.disabled}
+              disabled={locked}
               onValueChange={setFacilitator}
             />
           </FormRow>
@@ -229,7 +240,7 @@ export function ChatAccordLauncherDialog(props: {
           <FormRow className="chat-accord-field" label={props.sessions === true ? "Sessions" : "Members"}>
             <div className="chat-accord-target-list" data-testid="chat-accord-targets">
               {targetOptions.map((participant) => {
-                const checked = targetIds.includes(participant.id);
+                const checked = selection.targetIds.includes(participant.id);
                 const named = nameOf(participant);
                 const displayName = named || providerLabel(participant.kind);
                 return (
@@ -238,9 +249,9 @@ export function ChatAccordLauncherDialog(props: {
                       className="chat-accord-target-checkbox"
                       type="checkbox"
                       checked={checked}
-                      disabled={saving || props.disabled}
+                      disabled={locked}
                       aria-label={`Select ${displayName}`}
-                      onChange={() => toggleTarget(participant.id)}
+                      onChange={() => setChoices((current) => withAccordMemberToggled(current, participant.id))}
                     />
                     <span className="chat-accord-target-check" aria-hidden="true">
                       <CheckIcon size={12} />
@@ -253,31 +264,52 @@ export function ChatAccordLauncherDialog(props: {
                   </label>
                 );
               })}
-              {providers.map((provider) => {
-                const checked = providerKinds.includes(provider.kind);
+              {agents.map((provider) => {
+                const checked = selection.agentKinds.includes(provider.kind);
                 const label = CLI_PROVIDER_SETUP[provider.kind].label;
+                // What it will run on: chosen here, else what the main session's member for a task gets.
+                const runtime = subagentMemberRuntime(provider, main, choices.agents[provider.kind]?.runtime);
+                const viaMainHost = Boolean(runtime.hostId);
                 return (
-                  <label className={`chat-accord-target${checked ? " is-selected" : ""}`} key={provider.kind} data-testid="chat-accord-new-agent">
-                    <input
-                      className="chat-accord-target-checkbox"
-                      type="checkbox"
-                      checked={checked}
-                      disabled={saving || props.disabled}
-                      aria-label={`Select ${label}`}
-                      onChange={() => toggleProvider(provider.kind)}
+                  <div className={`chat-accord-target is-new-agent${checked ? " is-selected" : ""}`} key={provider.kind}
+                    data-testid="chat-accord-new-agent" data-provider-kind={provider.kind}>
+                    <label className="chat-accord-target-pick">
+                      <input
+                        className="chat-accord-target-checkbox"
+                        type="checkbox"
+                        checked={checked}
+                        disabled={locked}
+                        aria-label={`Select ${label}`}
+                        onChange={() => setChoices((current) => withAccordAgentToggled(current, provider.kind, mainKind))}
+                      />
+                      <span className="chat-accord-target-check" aria-hidden="true">
+                        <CheckIcon size={12} />
+                      </span>
+                      <ChatProviderMark member={{ kind: provider.kind }} className="is-mini" tile={props.sessions !== true} />
+                      <span className="chat-accord-target-title" title="From the side panel's Agents list: joins the chat when the Accord starts.">
+                        <strong>{label}</strong>
+                        <span>- New agent</span>
+                      </span>
+                    </label>
+                    <ChatAccordAgentPickers
+                      testId="chat-accord-new-agent-pickers"
+                      disabled={locked}
+                      value={{
+                        kind: provider.kind,
+                        model: runtime.model,
+                        reasoningEffort: runtime.reasoningEffort,
+                        hostId: runtime.hostId,
+                        hostLabel: viaMainHost ? main?.hostLabel : undefined,
+                        hostVendor: viaMainHost ? main?.hostVendor : undefined,
+                        homeMachineId: main?.homeMachineId,
+                        cloudRun: main?.cloudRun
+                      }}
+                      onChange={(chosen) => setChoices((current) => withAccordAgentRuntime(current, provider.kind, chosen))}
                     />
-                    <span className="chat-accord-target-check" aria-hidden="true">
-                      <CheckIcon size={12} />
-                    </span>
-                    <ChatProviderMark member={{ kind: provider.kind }} className="is-mini" tile={props.sessions !== true} />
-                    <span className="chat-accord-target-title" title="From the side panel's Agents list: joins the chat when the Accord starts.">
-                      <strong>{label}</strong>
-                      <span>- New agent</span>
-                    </span>
-                  </label>
+                  </div>
                 );
               })}
-              {targetOptions.length === 0 && providers.length === 0 && (
+              {targetOptions.length === 0 && agents.length === 0 && (
                 <div className="chat-accord-empty">Add another member to start Accord.</div>
               )}
             </div>
@@ -295,9 +327,7 @@ export function ChatAccordLauncherDialog(props: {
             Start Accord
           </Button>
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    </ChatSessionsPresentationContext.Provider>
+    </>
   );
 }
 

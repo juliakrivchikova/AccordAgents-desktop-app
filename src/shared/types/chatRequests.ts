@@ -119,7 +119,19 @@ export interface StartChatAccordRequest {
    *  (src/shared/accordCandidates.ts), each made a member when the Accord
    *  starts and asked with the other members. */
   targetProviderKinds?: ChatProviderKind[];
+  /** The model and effort the User chose in the Accord window for some of
+   *  those CLIs; the others run on what the main session's member for a
+   *  task would (subagentMemberRuntime). */
+  targetProviderChoices?: AccordProviderChoice[];
   subject: string;
+}
+
+/** A CLI's new member's model and effort, both as shown when chosen; ""
+ *  is the CLI's own default. */
+export interface AccordProviderChoice {
+  kind: ChatProviderKind;
+  model: string;
+  reasoningEffort: ChatReasoningEffort | "";
 }
 
 export interface StartChatAccordResult {

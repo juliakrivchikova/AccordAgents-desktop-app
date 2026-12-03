@@ -6,7 +6,6 @@ import type {
   ChatAppToolApprovalScope,
   ChatImageInput,
   ChatParticipantConfig,
-  ChatProviderKind,
   ChatSkillMention,
   Conversation,
   RepoFileMention
@@ -19,21 +18,11 @@ import {
   chatParticipantConfigToDraft,
   defaultChatParticipantDraft,
   normalizedChatDrafts,
-  selectedOrMentionedChatParticipantDrafts,
   validateChatCliAgents,
-  validateChatParticipantDrafts,
-  validateChatStartupDrafts
+  validateChatParticipantDrafts
 } from "../components/chat/chat-participant-drafts";
-import { NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID, newChatDesktopStartFor, newChatMainSessionParticipantDraft, newChatMainSessionPlace } from "../components/chat/chat-main-session-draft";
-import { cliStartDefaultsFor, startAccessKey } from "../components/chat/use-cli-start-defaults";
-import { newChatViewFor } from "../../shared/mainSession";
 import { sessionsViewNamesOf, sessionsViewText } from "../../shared/sessionsViewText";
-import {
-  type MainSessionProviderOption,
-  mainSessionProviderKey,
-  mainSessionProviderOptions,
-  resolveMainSessionProvider
-} from "../../shared/mainSessionProviders";
+import { newChatStartParticipants, startAccordInNewChat, startChatAccordRequest, type StartChatAccordOptions } from "./new-chat-start";
 import {
   hasMultipleMentionedParticipants,
   initialChatTitle,
@@ -62,16 +51,11 @@ import {
 } from "./optimistic-messages";
 import { requestComposerFocus, takeComposerFocusRequest } from "./composer-focus-request";
 import { laterLoadingNotice } from "./later-loading-notice";
-import { clearNewChatChoices, newChatMachineGoneRefusal } from "./new-chat-draft";
+import { clearNewChatChoices } from "./new-chat-draft";
 import { toast } from "sonner";
 import { cleanIpcError } from "../lib/ipc-error";
 import { serializeComposerDraft } from "../components/chat/chat-composer-draft-utils";
 import { revokePendingImageUrls } from "../components/chat/use-chat-composer-images";
-import {
-  isAgentSnapshotStale,
-  NO_READY_CLI_MESSAGE,
-  resolveAssistantProviderKind
-} from "../../shared/cliReadiness";
 
 export interface ForkToNewChatOptions {
   /** Opens a chat as the sidebar does, from the notice of a fork made after
@@ -128,6 +112,9 @@ export interface StartChatOptions {
   skillMentions?: ChatSkillMention[];
   repoFileMentions?: RepoFileMention[];
   imageAttachments?: ChatImageInput[];
+  /** New chat's Accord window: the chat starts with this Accord, led by its
+   *  main session, instead of the draft (which stays). */
+  accord?: Omit<StartChatAccordOptions, "facilitatorParticipantId" | "targetParticipantIds">;
 }
 
 export interface ChatRunScopeOptions {
@@ -136,13 +123,7 @@ export interface ChatRunScopeOptions {
   chatThreadRootId?: string;
 }
 
-export interface StartChatAccordOptions {
-  facilitatorParticipantId: string;
-  targetParticipantIds: string[];
-  /** Agents-list CLIs with no member yet, made members as the Accord starts. */
-  targetProviderKinds?: ChatProviderKind[];
-  subject: string;
-}
+export type { StartChatAccordOptions };
 
 type ChatChoiceResponse = { cancel?: boolean; selectedOptionId?: string; customAnswer?: string; note?: string };
 
@@ -155,7 +136,8 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     const imageAttachments = options.imageAttachments ?? [];
     const repoFileMentions = options.repoFileMentions ?? [];
     const skillMentions = options.skillMentions ?? [];
-    if (!initialMessage && imageAttachments.length === 0 && skillMentions.length === 0) {
+    const accord = options.accord;
+    if (!accord && !initialMessage && imageAttachments.length === 0 && skillMentions.length === 0) {
       state.setError("Enter a message or attach an image to start a chat.");
       return false;
     }
@@ -189,117 +171,14 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       });
     };
     try {
-      // The main session runs on what the New chat chip chose for this chat
-      // (else Settings → General → New chats' CLI), and the chat is made with
-      // it alone (every new chat opens in the sessions view).
-      const sessionsView = newChatViewFor() === "sessions";
-      const resolveProvider = (agents: typeof state.agents): MainSessionProviderOption | undefined => {
-        const kind = resolveAssistantProviderKind({
-          agents,
-          providers: state.settings.providers,
-          explicitKind: state.settings.assistantProviderKind
-        });
-        if (!sessionsView) return kind ? { kind, label: "" } : undefined;
-        const options = mainSessionProviderOptions(agents, state.settings.providers, state.settings.cliProviderHosts);
-        return resolveMainSessionProvider(state.newChatMainSessionProvider, options, kind);
-      };
-      // The main session's provider the screen showed: settings made for it
-      // there do not carry over to another one.
-      const shownProvider = resolveProvider(state.agents);
-      let agents = state.agents;
-      if (isAgentSnapshotStale(agents)) {
-        try {
-          agents = await conversationActions.refreshAgents({
-            trigger: "submit",
-            ...(shownProvider ? { kinds: [shownProvider.kind] } : {})
-          });
-        } catch {
-          creation.signal.throwIfAborted();
-          state.setError("Could not verify CLI readiness. Check again and retry.");
-          return false;
-        }
-      }
-      const mainProvider = resolveProvider(agents);
-      if (!mainProvider) {
-        // The saved CLI gives way to any ready one: none is ready.
-        state.setError(NO_READY_CLI_MESSAGE);
-        return false;
-      }
-      // The provider the chip showed (or chose) stopped being ready before the
-      // send: the chat is not silently made on another one; the screen now
-      // shows the one it would take, and the next send takes it.
-      const refusal = sessionsView
-        ? newChatProviderChangedRefusal(state.newChatMainSessionProvider, shownProvider, mainProvider, mainSessionProviderOptions(agents, state.settings.providers, state.settings.cliProviderHosts))
-        : undefined;
-      if (refusal) {
-        state.setError(refusal);
-        if (state.newChatMainSessionProvider) state.setNewChatMainSessionProvider?.(undefined);
-        return false;
-      }
-      const overrideMadeFor = state.newChatMainSessionOverrideFor;
-      const mainSessionRuntimeOverride = shownProvider && mainSessionProviderKey(mainProvider) === mainSessionProviderKey(shownProvider) &&
-        !(overrideMadeFor && overrideMadeFor !== mainSessionProviderKey(mainProvider))
-        ? state.selectedChatParticipantRuntimeOverrides[NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID]
-        : undefined;
-      // Every new chat has its main session first, instead of the Chat
-      // Assistant (docs/main-session.md). In the sessions view nobody else:
-      // the main session makes members itself, and an @handle in the first
-      // message picks none.
-      // The mode the User's own config starts its CLI in where it will run
-      // (this computer, or the machine chosen for it on New chat): the one the
-      // screen showed for this provider and place, else read now.
-      // How Settings → General → New chats starts it on this provider (a
-      // machine no longer set up: this computer), under what was chosen on
-      // the screen.
-      // The machines read now, as the screen reads them (none known: this computer).
-      const machines = sessionsView
-        ? await Promise.resolve(window.consensus.listMachines?.()).then((list) => list, () => undefined)
-        : undefined;
-      creation.signal.throwIfAborted();
-      const machineGone = newChatMachineGoneRefusal(mainSessionRuntimeOverride, machines);
-      if (machineGone) { state.setError(machineGone); return false; }
-      const newChatStart = sessionsView
-        ? newChatDesktopStartFor(
-            state.settings.newChatDefaults,
-            mainProvider,
-            { machines: machines?.machines ?? [], status: machines?.status ?? [] },
-            state.settings.subagentDefaults
-          )
-        : undefined;
-      const place = { kind: mainProvider.kind, ...newChatMainSessionPlace(mainSessionRuntimeOverride, newChatStart) };
-      const shownStart = state.newChatMainSessionStartAccess;
-      const startAccess = !sessionsView
-        ? undefined
-        : shownStart && shownStart.key === startAccessKey(mainSessionProviderKey(mainProvider), place)
-          ? shownStart.access
-          : (await cliStartDefaultsFor(place))?.access;
-      const participants = [
-        newChatMainSessionParticipantDraft(mainProvider.kind, mainSessionRuntimeOverride, Boolean(state.repoPath.trim()), mainProvider.hostId, sessionsView, startAccess, newChatStart),
-        ...(sessionsView ? [] : selectedOrMentionedChatParticipantDrafts(
-          state.settings.chatParticipantConfigs,
-          state.selectedChatParticipantConfigIds,
-          initialMessage,
-          state.selectedChatParticipantRuntimeOverrides
-        ))
-      ];
-      const validation = validateChatStartupDrafts(
-        participants,
-        state.settings.chatRoleConfigs,
-        agents,
-        state.settings.chatBehaviorRules,
-        state.settings.providers,
-        state.settings.cliProviderHosts
-      );
-      if (validation) {
-        state.setError(validation);
-        return false;
-      }
+      const participants = await newChatStartParticipants(state, conversationActions, creation, accord ? "" : initialMessage);
+      if (!participants) return false;
       // Stopped while the CLIs were being checked: no chat is made.
       creation.signal.throwIfAborted();
       state.setCurrentRunId(runId);
       const result = await window.consensus.createChatConversation({
         runId,
-        title: initialChatTitle(initialMessage, imageAttachments),
+        title: accord ? initialChatTitle(accord.subject, []) : initialChatTitle(initialMessage, imageAttachments),
         repoPath: state.repoPath.trim() || undefined,
         skipDefaultParticipants: participants.length === 0,
         participants
@@ -308,6 +187,16 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       markOwnChatSeen(result.conversation);
       creation.signal.throwIfAborted();
       state.chatCreationRef.current = undefined;
+      if (accord) {
+        showCreated(result.conversation);
+        state.setWarnings(result.warnings);
+        // A failure here leaves the chat empty: archived below, as for a send.
+        await startAccordInNewChat(state, result.conversation, accord, (saved) => { markOwnChatSeen(saved); showCreated(saved); });
+        await refreshPersistedProviderPreference();
+        clearNewChatChoices(state);
+        await conversationActions.refreshConversations().catch(() => undefined);
+        return true;
+      }
       const optimisticFirst = isOptimisticSendContent(
         initialMessage,
         imageAttachments.length > 0,
@@ -885,13 +774,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     state.setError(undefined);
     state.setWarnings([]);
     try {
-      const result = await window.consensus.startChatAccord({
-        conversationId: state.conversation.id,
-        facilitatorParticipantId: options.facilitatorParticipantId,
-        targetParticipantIds: options.targetParticipantIds,
-        ...(options.targetProviderKinds?.length ? { targetProviderKinds: options.targetProviderKinds } : {}),
-        subject: options.subject
-      });
+      const result = await window.consensus.startChatAccord(startChatAccordRequest(state.conversation.id, options));
       const saved = await window.consensus.getConversation(state.conversation.id);
       if (saved) {
         state.setConversation((current) =>

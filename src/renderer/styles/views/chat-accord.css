@@ -148,6 +148,35 @@
   box-shadow: var(--focus-ring);
 }
 
+/* A new agent's row: the box and name check it, its model and effort
+   controls sit on the right, as under the composer. */
+.chat-accord-target.is-new-agent {
+  padding-right: 6px;
+  cursor: default;
+}
+
+.chat-accord-target-pick {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  align-self: stretch;
+  gap: 11px;
+  cursor: pointer;
+}
+
+.chat-accord-target:has(input:disabled) .chat-accord-target-pick {
+  cursor: default;
+}
+
+.chat-accord-agent-pickers {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+}
+
 .chat-accord-target-avatar {
   box-sizing: border-box;
   width: 24px !important;
