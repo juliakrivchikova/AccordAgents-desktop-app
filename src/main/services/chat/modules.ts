@@ -63,6 +63,7 @@ import { RunCancel } from "./runs/runCancel";
 import { RunOwners } from "./runs/runOwners";
 import { ScheduledTasks } from "./tools/scheduledTasks";
 import { EnvironmentSaves } from "./tools/environmentSaves";
+import { CompactionRight } from "./compaction/compactionRight";
 import { SelfCompaction } from "./compaction/selfCompaction";
 import { SelfCompactionResumes } from "./compaction/selfCompactionResumes";
 import { SelfResumedTurns } from "./turns/selfResumedTurns";
@@ -123,6 +124,7 @@ export interface ChatModules {
   readonly memberCompaction: MemberCompaction;
   readonly selfCompaction: SelfCompaction;
   readonly selfCompactionResumes: SelfCompactionResumes;
+  readonly compactionRight: CompactionRight;
   readonly scheduledTasks: ScheduledTasks;
   readonly environmentSaves: EnvironmentSaves;
   readonly chatReadTools: ChatReadTools;
@@ -205,6 +207,7 @@ export function createChatModules(deps: ChatDependencies): ChatModules {
   modules.memberCompaction = new MemberCompaction(modules, deps);
   modules.selfCompaction = new SelfCompaction(modules, deps);
   modules.selfCompactionResumes = new SelfCompactionResumes(modules, deps);
+  modules.compactionRight = new CompactionRight(deps);
   modules.scheduledTasks = new ScheduledTasks(modules, deps);
   modules.environmentSaves = new EnvironmentSaves(modules, deps);
   modules.chatReadTools = new ChatReadTools(modules, deps);

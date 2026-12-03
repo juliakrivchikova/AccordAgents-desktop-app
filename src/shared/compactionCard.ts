@@ -5,7 +5,11 @@ import type { ChatAppToolApproval, ChatAppToolApprovalScope, ChatSelfCompactionR
  * The card a member raises when it asks to compact its own conversation
  * (`app_chat_request_compaction`), in the words of the mockup the User
  * approved on 2026-11-22. The desktop card and the phone's card say exactly
- * these words.
+ * these words. The main session asking to compact another member
+ * (`app_chat_compact_participant`) while it compacts on a card raises the
+ * same card naming that member (compactionCardTitle; the User, 2026-12-03);
+ * its box means what it means on the main session's own card: its
+ * compaction requests in this chat, its own and other members'.
  *
  * Compact is "allow once"; Compact with the box ticked is "always allow" this
  * member to compact in this chat (scope "chat"); Not now declines once; Not
@@ -26,6 +30,34 @@ export const COMPACTION_CARD_COMPACT = "Compact";
 export const COMPACTION_CARD_NOT_NOW = "Not now";
 /** What the folded card is about, beside how it ended. */
 export const COMPACTION_CARD_USED_PREVIEW = "Compact the conversation";
+
+/** The member another member's card names: the main session asks to compact
+ *  that member (app_chat_compact_participant) while it compacts on a card;
+ *  undefined on a member's card for its own conversation. */
+export function compactionCardTarget(request: Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">): { participantId: string; handle: string } | undefined {
+  return request.targetParticipantId && request.targetHandle ? { participantId: request.targetParticipantId, handle: request.targetHandle } : undefined;
+}
+
+/** The card's title: whose conversation it compacts. */
+export function compactionCardTitle(request: Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">): string {
+  const target = compactionCardTarget(request);
+  return target ? `Compact @${target.handle}'s conversation?` : COMPACTION_CARD_TITLE;
+}
+
+/** The card's sentence: another member's card says the summary replaces that
+ *  member's older conversation, with no reply of its asker to wait for. */
+export function compactionCardSentence(request: Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">): string {
+  const target = compactionCardTarget(request);
+  return target
+    ? `The older part of @${target.handle}'s conversation is replaced by a short summary, and its work continues from it.`
+    : COMPACTION_CARD_SENTENCE;
+}
+
+/** The folded card's preview. */
+export function compactionCardPreview(request: Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">): string {
+  const target = compactionCardTarget(request);
+  return target ? `Compact @${target.handle}'s conversation` : COMPACTION_CARD_USED_PREVIEW;
+}
 
 /** An answer given with the box ticked, as the folded card says it on the
  *  desktop and the phone: "Not now, don't ask again in this chat" (no
@@ -59,10 +91,13 @@ export function selfCompactionRequestOf(approval: Pick<ChatAppToolApproval, "too
   }
   const instructions = request.instructions?.trim() || undefined;
   const contextPercentage = compactionCardPercentage(request.contextPercentage);
+  const target = typeof request.targetParticipantId === "string" && typeof request.targetHandle === "string"
+    ? compactionCardTarget(request as Pick<ChatSelfCompactionRequest, "targetParticipantId" | "targetHandle">) : undefined;
   return {
     type: "self_compaction",
     ...(instructions ? { instructions } : {}),
-    ...(contextPercentage !== undefined ? { contextPercentage } : {})
+    ...(contextPercentage !== undefined ? { contextPercentage } : {}),
+    ...(target ? { targetParticipantId: target.participantId, targetHandle: target.handle } : {})
   };
 }
 

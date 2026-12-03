@@ -21,15 +21,16 @@ Use the Electron renderer over CDP. A browser pointed at Vite has no Electron pr
 
    ```bash
    qa_profile=$(mktemp -d)
-   ACCORDAGENTS_USER_DATA_DIR="$qa_profile" node_modules/.bin/electron . \
+   ACCORDAGENTS_QA_BACKGROUND=1 ACCORDAGENTS_USER_DATA_DIR="$qa_profile" node_modules/.bin/electron . \
      --user-data-dir="$qa_profile" --remote-debugging-port=9223 --use-mock-keychain \
      --disable-backgrounding-occluded-windows --disable-renderer-backgrounding \
      --disable-background-timer-throttling
    ```
 
+   `ACCORDAGENTS_QA_BACKGROUND=1` keeps the copy from taking the user's focus: on macOS it runs without a Dock icon, never becomes the active app and opens its windows behind theirs, while CDP clicks, typing and screenshots work as usual. Leave it out only for an instance the user asked to use themselves. When a check depends on the window having focus, enable CDP `Emulation.setFocusEmulationEnabled`.
    The macOS mock keychain avoids credential prompts for disposable UI checks. For a keychain integration test use a dedicated QA environment with a real keychain. On a headless Linux worker run Electron under `xvfb-run -a` with `--no-sandbox`. On a fresh macOS worktree, use the guide's “Validate Electron in a worktree” checks. If the binary or its signature fails, follow that section's repair or same-version fallback.
 3. Attach with `scripts/cdp.cjs` on that port. Drive the changed interaction through its visible controls and check the observable result. For a behavioral change, assert the result in the live DOM. Capture and inspect a screenshot for an appearance change or when the user requests one. The guide covers background-window captures.
-4. Close the CDP connection and stop only the temporary instance you started. For an instance the user asks to keep, use the guide's “Detached macOS instance for the user” recipe, which stays closed when the user quits. It also covers cleanup of the QA profile and sessions created by the run.
+4. Close the CDP connection and stop what you started for the check: the temporary instance and any Vite server, local hub or headless browser, each by its exact PID, port or profile path. For an instance the user asks to keep, use the guide's “Detached macOS instance for the user” recipe, which stays closed when the user quits. It also covers cleanup of the QA profile and sessions created by the run.
 
 ## When the renderer is unreachable
 

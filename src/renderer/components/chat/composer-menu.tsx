@@ -14,6 +14,9 @@ import { CheckIcon, CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react"
  * control when there is more room there (below otherwise), is never taller
  * than that room nor wider than the window less a margin, and is pushed
  * inside the window's edges horizontally; a long list scrolls inside it.
+ * Inside a modal window (the Accord window) it is laid over that window
+ * instead, within its edges: a modal window takes no clicks, focus or keys
+ * outside itself, and Escape closes the menu, not the window.
  */
 const MENU_GAP = 6;
 const VIEWPORT_MARGIN = 8;
@@ -30,6 +33,20 @@ interface MenuPlace {
 
 function samePlace(a: MenuPlace, b: MenuPlace): boolean {
   return a.left === b.left && a.top === b.top && a.bottom === b.bottom && a.maxHeight === b.maxHeight && a.maxWidth === b.maxWidth;
+}
+
+/** The modal window (the kit's Dialog) the control is in, if any: the menu
+ *  is laid over it. A popover is no frame: the menu goes over the page. */
+function modalOf(trigger: HTMLElement | null): HTMLElement | undefined {
+  return typeof trigger?.closest === "function" ? trigger.closest<HTMLElement>("[data-slot='dialog-content']") ?? undefined : undefined;
+}
+
+/** The area the menu is placed in, in the window's coordinates: the modal
+ *  window's inside (where the menu is positioned from), else the window. */
+function frameOf(modal: HTMLElement | undefined): { left: number; top: number; width: number; height: number } {
+  if (!modal) return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  const rect = modal.getBoundingClientRect();
+  return { left: rect.left + modal.clientLeft, top: rect.top + modal.clientTop, width: modal.clientWidth, height: modal.clientHeight };
 }
 
 export function ComposerMenu(props: {
@@ -68,10 +85,13 @@ export function ComposerMenu(props: {
       return;
     }
     const update = (): void => {
-      const trigger = triggerRef.current?.getBoundingClientRect();
-      if (!trigger || typeof window === "undefined") return;
-      const viewportWidth = window.innerWidth;
-      const viewportHeight = window.innerHeight;
+      const box = triggerRef.current?.getBoundingClientRect();
+      if (!box || typeof window === "undefined") return;
+      // In the frame's coordinates (the window's, or a modal window's inside).
+      const frame = frameOf(modalOf(triggerRef.current));
+      const trigger = { left: box.left - frame.left, right: box.right - frame.left, top: box.top - frame.top, bottom: box.bottom - frame.top };
+      const viewportWidth = frame.width;
+      const viewportHeight = frame.height;
       const maxWidth = Math.max(160, Math.min(width, viewportWidth - VIEWPORT_MARGIN * 2));
       const above = trigger.top - MENU_GAP - VIEWPORT_MARGIN;
       const below = viewportHeight - trigger.bottom - MENU_GAP - VIEWPORT_MARGIN;
@@ -128,6 +148,23 @@ export function ComposerMenu(props: {
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [open]);
 
+  // In a modal window Escape is the window's before anything under it hears
+  // it (it listens on the document as it is captured): taken first here, it
+  // closes only the menu.
+  useEffect(() => {
+    if (!open || typeof window === "undefined" || !modalOf(triggerRef.current)) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      const target = event.target as Node | null;
+      if (event.key !== "Escape" || !target || !(triggerRef.current?.contains(target) || menuRef.current?.contains(target))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [open]);
+
   // The keyboard lands on the chosen item (else the first, else the menu's
   // first field: where it runs) once it opens, and it is scrolled into view.
   useEffect(() => {
@@ -162,6 +199,8 @@ export function ComposerMenu(props: {
     next?.focus();
   };
 
+  // Over a modal window: placed from its inside, whatever its own transform.
+  const modal = open ? modalOf(triggerRef.current) : undefined;
   const menu = open ? (
     <div
       ref={menuRef}
@@ -169,9 +208,12 @@ export function ComposerMenu(props: {
       role="menu"
       aria-label={props.title}
       data-testid={`${props.testId}-menu`}
-      style={place
-        ? { left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight, maxWidth: place.maxWidth, width: "max-content" }
-        : { visibility: "hidden", left: 0, top: 0, maxWidth: width, width: "max-content" }}
+      style={{
+        ...(modal ? { position: "absolute" as const } : {}),
+        ...place
+          ? { left: place.left, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight, maxWidth: place.maxWidth, width: "max-content" }
+          : { visibility: "hidden" as const, left: 0, top: 0, maxWidth: width, width: "max-content" }
+      }}
       onKeyDown={onMenuKeyDown}
     >
       {props.children(() => {
@@ -180,9 +222,9 @@ export function ComposerMenu(props: {
       })}
     </div>
   ) : null;
-  // Laid over the window in the control's own document; where the control is
-  // no DOM node (a test renderer), in place.
-  const ownerBody = (triggerRef.current as { ownerDocument?: Document } | null)?.ownerDocument?.body;
+  // Laid over the window in the control's own document (over the modal
+  // window it is in); where the control is no DOM node (a test renderer), in place.
+  const ownerBody = modal ?? (triggerRef.current as { ownerDocument?: Document } | null)?.ownerDocument?.body;
   const portalTarget = ownerBody && typeof ownerBody.appendChild === "function" ? ownerBody : undefined;
 
   return (

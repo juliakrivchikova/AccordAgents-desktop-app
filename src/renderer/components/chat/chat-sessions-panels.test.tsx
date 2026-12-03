@@ -639,7 +639,7 @@ test("Claude Code's permission modes by their names, Antigravity's with what it 
     const menu = view.root.find(byTestId("chat-access-menu"));
     assert.equal(textOf(menu.find((node) => node.props.className === "composer-menu-label")), "Permission mode");
     assert.deepEqual(menu.findAll(byTestId("chat-access-option")).map((row) => textOf(row.find((node) => node.props.className === "composer-menu-item-label"))),
-      ["Manual", "Accept edits", "Plan", "Auto"]);
+      ["Manual", "Accept edits", "Plan", "Auto", "Bypass permissions"]);
     assert.match(textOf(menu), /Always ask before making changes/);
     assert.equal(view.root.findAll(byTestId("chat-model-plan")).length, 0, "Claude Code's Plan is one of its modes");
   } finally {
@@ -652,7 +652,7 @@ test("Claude Code's permission modes by their names, Antigravity's with what it 
     await openMenu(held.root, "chat-model-mode");
     const rows = held.root.findAll(byTestId("chat-access-option"));
     const state = rows.map((row) => [row.props["data-value"], row.props.disabled]);
-    assert.deepEqual(state, [["manual", false], ["acceptEdits", true], ["plan", false], ["auto", true]], "never above the main session's Manual");
+    assert.deepEqual(state, [["manual", false], ["acceptEdits", true], ["plan", false], ["auto", true], ["bypassPermissions", true]], "never above the main session's Manual");
     assert.match(textOf(rows[3]!), /Not above the chat's mode \(Manual\)/, "the reason in its place, naming no main session");
   } finally {
     held.done();

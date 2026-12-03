@@ -125,7 +125,9 @@ export class ClaudeProcess {
       autoModeSeen: false,
       onCliPermissionMode: options.warm?.onCliPermissionMode
     };
-    const ownSignIn = runsOnOwnSignIn(participant, options.agentEnv);
+    const epoch = this.cli.planUsage.epoch("claude-code");
+    const ownProfile = runsOnOwnSignIn(participant, options.agentEnv);
+    const ownSignIn = () => ownProfile && epoch === this.cli.planUsage.epoch("claude-code");
     const capturedBackgroundProcesses = new Map<string, CapturedPosixProcess>();
     /** Each waiter settles once its condition holds (or the process is gone). */
     const idleWaiters = new Map<() => void, () => boolean>();
@@ -332,7 +334,7 @@ export class ClaudeProcess {
         const line = stdoutBuffer.slice(0, newline).trim();
         stdoutBuffer = stdoutBuffer.slice(newline + 1);
         if (line) {
-          this.handleClaudeWarmLine(line, participant, newSessionId, state, hooks, ownSignIn);
+          this.handleClaudeWarmLine(line, participant, newSessionId, state, hooks, ownSignIn());
           refreshCapturedBackgroundProcesses();
           this.cli.claudeReplyFlow.reportClaudeBackgroundTasks(state, participant);
           notifyIfIdle();
@@ -453,7 +455,7 @@ export class ClaudeProcess {
         }
       },
       cliCapabilities: () => state.capabilities,
-      ownSignIn,
+      get ownSignIn() { return ownSignIn(); },
       permissionMode: () => state.permissionMode,
       autoModeSeen: () => state.autoModeSeen,
       lastCompactBoundary: () => state.lastCompactBoundary,

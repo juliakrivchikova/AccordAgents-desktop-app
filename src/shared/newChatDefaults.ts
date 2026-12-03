@@ -125,6 +125,34 @@ export function newChatCompactionPermission(defaults: Pick<NewChatDefaults, "com
   return defaults?.compactWithoutAsking === false ? "ask" : "allow";
 }
 
+/** Settings → General → New chats → "Compact without asking", as it is now:
+ *  on unless turned off. */
+export function compactWithoutAskingOn(defaults: unknown): boolean {
+  return normalizeNewChatDefaults(defaults).compactWithoutAsking;
+}
+
+/**
+ * A member's compaction right as it runs now: the User's switch decides it
+ * in every chat at once (the User, 2026-12-03), as a CLI's permission mode
+ * does, and two answers of hers about one member in one chat stand over it,
+ * as a CLI's own allow and deny rules stand over its mode. Deny (Not now
+ * with "Don't ask again in this chat", or Deny in its settings) always
+ * refuses. Compact with "Don't ask again in this chat" on its own card
+ * (`allowedOnHerCard`, compactsByHerAnswer) lets it compact without a card
+ * with the switch off too. Otherwise: on, without asking; off, on a card.
+ * `asItRuns` is the member's stored right as it runs (participantForRun:
+ * a member the main session made, never above it).
+ */
+export function compactionRightNow(
+  asItRuns: ChatParticipantRequestPermission,
+  switchOn: boolean,
+  allowedOnHerCard: boolean
+): ChatParticipantRequestPermission {
+  if (asItRuns === "deny") return "deny";
+  if (switchOn) return "allow";
+  return allowedOnHerCard && asItRuns === "allow" ? "allow" : "ask";
+}
+
 /** What a new chat's main session starts with on this provider: the model,
  *  effort and mode chosen for its CLI (never for an added provider, nor for
  *  another CLI: those start from their own), where it runs (a machine that

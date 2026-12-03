@@ -243,13 +243,15 @@ test("members' memory: every member is told how to keep it, a new session's prom
   assert.match(roles[0], /Where knowledge goes, in this order\. 1\) The repository: everything about the code, its architecture and how the project is worked on \(parity rules included\) goes into its docs, CLAUDE\.md or AGENTS\.md with your current task's changes/);
   assert.match(roles[0], /write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note/);
   assert.match(roles[0], /2\) This memory, for everything else: User's preferences and corrections \(an article tagged `preference`/);
-  assert.match(roles[0], /anything unfit for a public repository \(assume public unless you checked\), task statuses, outside systems\. It is the primary memory members share: write shared knowledge here first\./);
+  assert.match(roles[0], /anything unfit for a public repository \(assume public unless you checked\), outside systems\. It is the primary memory members share: write shared knowledge here first\./);
   assert.match(roles[0], /3\) Whatever your CLI keeps in its own memory \(Claude Code's memory files, Codex memories\) stays as the CLI keeps it; the app copies it into this memory, read-only\./);
   assert.doesNotMatch(roles[0], /in addition to what your CLI keeps itself|Never your CLI's own memory/);
-  // Whoever merges or releases work updates the status notes it ships.
-  assert.match(roles[0], /When you merge or release work, update the status notes of all it ships, whoever wrote them: merged or released with the version, or archived once nothing is open/);
-  // A status of repository work is kept where whoever releases it sees it.
-  assert.match(roles[0], /scope project for repository work, so whoever releases it sees it/);
+  // Where work stands goes on its task on the board, never into a status
+  // note (the User, 2026-12-03); own work with a result to follow not on the board becomes a task, a question none.
+  assert.match(roles[0], /Where your work stands goes on the board, not into memory: keep your task \(`app_tasks_list`\) current/);
+  assert.match(roles[0], /work of yours with a result to follow \(a change, a fix, a review, an investigation with a report\) that is not on the board yet becomes a task with `app_tasks_create` \(assignee `self`\); a question, a lookup or a one-off check gets none\./);
+  assert.match(roles[0], /When you merge or release work, say so on the tasks it ships \(merged or released, with the version\)/);
+  assert.doesNotMatch(roles[0], /status note|status \(one task|task statuses|Update the task's status/);
   // A note about one project is never global.
   assert.match(roles[0], /knowledge about one project is never global: file it under that project, naming it with `project`/);
   // A global note of the member's project, a copy from a CLI's memory too, is moved there.
@@ -268,6 +270,44 @@ test("members' memory: every member is told how to keep it, a new session's prom
   assert.equal(asked.length, 2);
   // A server that picks nothing (no key) is not asked again for a while.
   assert.equal(picksAsked, 1);
+});
+
+test("members' memory leaves out what the member's own CLI loads by itself: where it keeps it goes with the list and the picks", async () => {
+  for (const kind of ["claude-code", "codex-cli", "gemini-cli"] as const) {
+    const member = chatParticipant(kind);
+    const conversation = chatConversation([member]);
+    const asked: any[] = [];
+    const placesAsked: string[] = [];
+    let prompts = 0;
+    const { service, storage, tempRoot } = testService({
+      conversation,
+      run: async (runParticipant) => {
+        prompts += 1;
+        return { participant: runParticipant, ok: true, content: `Answer ${kind}.`, durationMs: 1, sessionId: `${kind}-session` };
+      }
+    });
+    chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+    service.setMemoryAccess(() => ({
+      async memory(request: any) {
+        asked.push(request);
+        return request.action === "pick"
+          ? { ok: true, value: { enabled: true, notes: [], shortIds: true } } as any
+          : { ok: true, value: { more: 0, notes: [], shortIds: true } } as any;
+      }
+    }), async (provider, cwd) => {
+      placesAsked.push(`${provider}:${cwd}`);
+      return [`${provider === "codex" ? "~/.codex/memories/memory_summary.md" : `~/.claude/projects/${cwd.replace(/[^a-zA-Z0-9]/g, "-")}/memory/`}`];
+    });
+    await service.sendMessage({ conversationId: conversation.id, runId: `own-${kind}`, content: `@${member.handle} Go.` });
+    await waitFor(() => prompts === 1);
+    await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === `Answer ${kind}.`));
+    const provider = kind === "claude-code" ? "claude-code" : kind === "codex-cli" ? "codex" : undefined;
+    // Asked once for the turn, for the folder the member runs in.
+    assert.deepEqual(placesAsked, provider ? [`${provider}:${tempRoot}`] : [], kind);
+    const places = provider === "codex" ? ["~/.codex/memories/memory_summary.md"]
+      : provider ? [`~/.claude/projects/${tempRoot.replace(/[^a-zA-Z0-9]/g, "-")}/memory/`] : undefined;
+    assert.deepEqual(asked.map((request) => [request.action, request.ownCliMemory]).sort(), [["index", places], ["pick", places]], kind);
+  }
 });
 
 test("members' memory with search by meaning on an older server: the notes that fit come with each message, once per session, instead of the list", async () => {

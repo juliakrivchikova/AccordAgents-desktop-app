@@ -72,7 +72,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Create Task",
-      "description": "Put a new task on this chat's project board, in this chat. It lands in the backlog column unless you name another. Use it when the User asks for a task on the board; work you hand to a member is made a task by app_chat_delegate_task itself (main session). type, priority and column take names from the board (app_tasks_board); assignee is a member of this chat (handle, or \"self\").",
+      "description": "Put a new task on this chat's project board, in this chat. It lands in the backlog column unless you name another. Use it when the User asks for a task on the board, or for your own work with a result to follow (a change, a fix, a review, a report) not on the board yet (assignee \"self\"), not for a question or a one-off check; work you hand to a member is made a task by app_chat_delegate_task itself (main session). type, priority and column take names from the board (app_tasks_board); assignee is a member of this chat (handle, or \"self\").",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

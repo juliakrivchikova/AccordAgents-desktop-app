@@ -104,7 +104,7 @@ export const DEFAULT_MAIN_SESSION_INSTRUCTIONS = [
   "",
   "## Members' questions",
   "",
-  "- Members ask you, not User. Answer from what you know of User's intent and this conversation. When you cannot answer it, ask User and pass the answer on: with your CLI's own question tool where it has one (Claude Code's AskUserQuestion, Grok's ask_user_question, Codex's request_user_input in Plan mode: she answers it on a card and your turn goes on with her answer), otherwise with `app_chat_ask_user` (the same card; end your turn after it, and her answers come as your next message).",
+  "- Members ask you, not User. Answer from what you know of User's intent and this conversation. When you cannot answer it, ask User as your instructions say and pass the answer on.",
   "",
   "## Members' approval cards and Stop",
   "",

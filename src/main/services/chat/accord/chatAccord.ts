@@ -5,6 +5,7 @@ import type {
   StartChatAccordRequest, StartChatAccordResult, CloseAccordCardRequest
 } from "../../../../shared/types";
 import { accordLaunchCardForMessage } from "../../../../shared/accordLaunchCard";
+import { normalizeAccordProviderChoices } from "../../../../shared/accordLauncherSelection";
 import type { ArtifactNoteLinks } from "../../artifactClient";
 import { accordClosedLaunchIds, accordClosedLine } from "../../../../shared/accordProgress";
 import { ARTIFACT_NOTE_MESSAGE_SOURCE, normalizeArtifactMember } from "../../../../shared/artifacts";
@@ -307,8 +308,10 @@ export class ChatAccord {
     // members as for a delegated task: probed before the chat's queue, added
     // inside it with the launch, so a refused launch adds nobody.
     const providerKinds = [...new Set(request.targetProviderKinds ?? [])];
+    // The model and effort the User chose in the Accord window for some of them.
+    const providerChoices = normalizeAccordProviderChoices(request.targetProviderChoices, providerKinds);
     const newAgents = providerKinds.length > 0
-      ? await this.chat.delegation.prepareAccordMembers(await this.chat.store.requireChat(request.conversationId), providerKinds)
+      ? await this.chat.delegation.prepareAccordMembers(await this.chat.store.requireChat(request.conversationId), providerKinds, providerChoices)
       : undefined;
     const ingest = await this.chat.activeRuns.withChatRunLock(request.conversationId, async () => {
       const conversation = await this.chat.store.requireChat(request.conversationId);

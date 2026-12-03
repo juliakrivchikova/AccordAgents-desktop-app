@@ -113,7 +113,11 @@ test("static chat instructions include structured participant request and reply 
     roleAppToolCapabilities: ["participants.request", "permissions.request"]
   }, { kind: "codex-cli" });
 
-  assert.match(instructions, /use `app_chat_request_participants` rather than plain `@mentions`/);
+  assert.match(instructions, /use `app_chat_request_participants` to ask participants/);
+  // Said once each: what an @handle does is the access's (handleWritingLines);
+  // the legacy request blocks are not mentioned at all.
+  assert.doesNotMatch(instructions, /rather than plain `@mentions`/);
+  assert.doesNotMatch(instructions, /Participant requests:/);
   assert.match(instructions, /Reaction MCP tool: `app_chat_react` adds or toggles an emoji reaction on a specific message/);
   assert.match(instructions, /When replying to a participant request addressed to you, answer in the active thread/);
   assert.match(instructions, /if request matching is ambiguous, ask for clarification rather than guessing/);

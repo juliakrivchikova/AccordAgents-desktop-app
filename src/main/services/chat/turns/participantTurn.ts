@@ -13,7 +13,6 @@ import { parseNativeGoalCommand } from "../../../../shared/nativeGoalCommand";
 import { chatParticipantHome, chatParticipantHomeUnassignedMessage } from "../../../../shared/chatParticipantHome";
 import { claudeCodePermissionMode, isForkSourceMissingError, type ClaudePermissionMode, type CliAgentReplyStart } from "../../cliAgents";
 import type { ParticipantRunResult } from "../../providers";
-import { MEMORY_PICKS_OFF_MS, memoryAccessNow, memoryIndex, memoryPicks } from "../../memoryTools";
 import { NativeProcessUnavailableError } from "../../nativeProcess";
 import { consumeOneTimePermissionApprovals, oneTimePermissionApprovalsForParticipant } from "../approvals/permissionGrants";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
@@ -46,6 +45,7 @@ import {
   mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart
 } from "./replyMessages";
 import { takenBackMark } from "./takenBackMessages";
+import { startTurnMemoryNotes } from "./turnMemoryNotes";
 import type { MessageWriteGate } from "./types";
 import type { ChatAppMcpTokenGrant, ChatMemberAccess, ChatPromptContextScope, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
@@ -60,7 +60,7 @@ export class ParticipantTurn {
     private readonly chat: Pick<
       ChatModules,
       | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "appQuit" | "approvalDecisions" | "attachments" | "backgroundTasks"
-      | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "environmentSaves" | "executorLeases" | "forks" | "host"
+      | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "compactionRight" | "environmentSaves" | "executorLeases" | "forks" | "host"
       | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "questionMessages" | "requestSettling" | "scheduledTasks"
       | "selfCompactionResumes" | "selfResumedTurns" | "store" | "tasks" | "turnPrompt"
     >,
@@ -135,30 +135,16 @@ export class ParticipantTurn {
     // An imported thread's session, not yet told it is this chat's main
     // session: told now, in full, as a new session would be at its start.
     const importNotTold = session.importIntroPending === true;
-    // Members' memory: the list of notes goes with a session's first turn,
-    // with instructions sent again, and after the context was compacted. It
-    // is asked now, while the rest of the turn is prepared (it never fails).
-    const memoryKey = memoryIndexKey(conversation.id, participant.id);
-    // Picks off for a while (no key, the server not picking now): a session
-    // told that notes come with each message gets the list instead.
-    const memoryPicksOff = Date.now() < this.chat.memberSessions.memoryPicksOffUntil;
-    const memoryIndexIsDue = !isResumingSession || importNotTold || sessionState.instructionsRefreshed || this.chat.memberSessions.memoryIndexDue.has(memoryKey) ||
-      (memoryPicksOff && Boolean(session.memoryNotesPicked));
-    const memoryActor = { conversationId: conversation.id, participantId: participant.id };
     const taskReminder = this.chat.tasks.leftInWork(conversation, participant.id, triggerMessage.id, options); // its tasks left In progress, asked meanwhile
-    const memoryIndexPending = memoryIndexIsDue
-      ? memoryIndex(memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, undefined, !memoryPicksOff)
-      : undefined;
-    // The notes that fit this message, by meaning (only with the User's
-    // OpenAI key; none for replies coming back). A note given earlier in the
-    // session is not given again until it changes; a session told its list
-    // anew starts over.
-    if (memoryIndexIsDue) this.chat.memberSessions.memoryPicksShown.delete(memoryKey);
-    const shownPicks = this.chat.memberSessions.memoryPicksShown.get(memoryKey);
-    const memoryPicksPending = options.continuation || memoryPicksOff ? undefined : memoryPicks(
-      memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, promptTriggerMessage.content,
-      [...(shownPicks ?? new Map<string, number>())].map(([id, version]) => ({ id, version }))
-    );
+    // Its folder as this turn runs it (its rights with what the User granted
+    // once; a read with no side effect, before the turn claims a grant).
+    let ownCliMemoryLookup: Promise<string[]> | undefined; // looked up only when the list or picks are asked
+    const ownCliMemory = () => ownCliMemoryLookup ??= this.chat.memberSessions.ownCliMemoryPlaces(participant.kind, runPathForParticipant(conversation, participant,
+      workspacePath, agentModeForSession(session, participant), this.chat.permissionRequests.participantPermissionsForRun(conversation, participant)));
+    // Members' memory, asked now while the rest of the turn is prepared.
+    const memoryNotes = startTurnMemoryNotes(this.chat.memberSessions, {
+      conversation, participant, session, isResumingSession, importNotTold, continuation: options.continuation, triggerContent: promptTriggerMessage.content, ownCliMemory
+    });
     // A Claude Code member may take this message while an earlier one is
     // still waiting in its CLI; context counts as delivered only once the CLI
     // has handed that message to a step (onReplyStarted below).
@@ -190,8 +176,8 @@ export class ParticipantTurn {
       oneTimePermissionApprovals,
       appliedOneTimePermissionApprovalIds
     );
-    // Told only while the User's switch is on (managesScheduledTasksWithoutCard).
-    const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(conversation, participant, granted);
+    // As the User's switches are now (managesScheduledTasksWithoutCard; compaction: CompactionRight).
+    const permissions = await this.chat.compactionRight.withRightNow(conversation, participant, await this.chat.scheduledTasks.withSchedulingWhileOn(conversation, participant, granted));
     for (const approvalId of appliedOneTimePermissionApprovalIds) {
       this.chat.permissionRequests.oneTimeApprovalClaims.set(approvalId, runId);
     }
@@ -215,29 +201,7 @@ export class ParticipantTurn {
     const usePromptRole = session.roleRuntime === "prompt-fallback";
     const includeRefreshedRoleInstructions = isResumingSession && sessionState.instructionsRefreshed;
     const primaryIncludeRoleInstructions = (usePromptRole && !isResumingSession) || includeRefreshedRoleInstructions || importNotTold;
-    let memoryIndexResult = await memoryIndexPending;
-    const memoryPicksResult = await memoryPicksPending;
-    // Told (now or before) that notes come with each message, and the server
-    // said it picks none now: the list, in this turn.
-    if (memoryPicksResult?.off && memoryPicksResult.answered && (memoryIndexResult ? memoryIndexResult.picks : session.memoryNotesPicked)) {
-      memoryIndexResult = await memoryIndex(memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, undefined, false);
-    }
-    if (memoryPicksResult?.off) this.chat.memberSessions.memoryPicksOffUntil = Date.now() + MEMORY_PICKS_OFF_MS;
-    if (memoryPicksResult?.notes.length) {
-      const shown = this.chat.memberSessions.memoryPicksShown.get(memoryKey) ?? new Map<string, number>();
-      for (const note of memoryPicksResult.notes) shown.set(note.id, note.version);
-      this.chat.memberSessions.memoryPicksShown.set(memoryKey, shown);
-    }
-    const memoryIndexBlock = [memoryIndexResult?.text, memoryPicksResult?.text].filter(Boolean).join("\n\n") || undefined;
-    // Shown again after a compaction until the server's list was given.
-    if (memoryIndexResult?.delivered) {
-      this.chat.memberSessions.memoryIndexDue.delete(memoryKey);
-      if (memoryIndexResult.picks) session.memoryNotesPicked = true;
-      else delete session.memoryNotesPicked;
-    }
-    // Told that notes come with each message, and the server did not answer
-    // for picks: the list goes with the next turn (it waits for nobody now).
-    if (memoryPicksResult?.off && session.memoryNotesPicked) this.chat.memberSessions.memoryIndexDue.add(memoryKey);
+    const memoryIndexBlock = await memoryNotes.block();
     // It moved here with its session: told once where it is now (until a
     // turn of it succeeded, below).
     const moveNoteKey = session.movedHere ? `${conversation.id}:${participant.id}:${session.movedHere.at}` : undefined;

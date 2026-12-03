@@ -20,7 +20,7 @@ test("usage: a member's note is told only when a write succeeds, and a failing o
   const ok = wired({ ok: true }, () => { written += 1; });
   await ok(actor, "app_memory_archive", { noteId: "n1" });
   assert.equal(written, 0, "archiving a note is not writing one");
-  assert.deepEqual(await ok(actor, "app_memory_write", { title: "t", body: "b", kind: "status", scope: "chat" }), { ok: true });
+  assert.deepEqual(await ok(actor, "app_memory_write", { title: "t", body: "b", kind: "article", scope: "chat" }), { ok: true });
   assert.equal(written, 1);
 
   const refused = wired({ ok: false }, () => { written += 1; });

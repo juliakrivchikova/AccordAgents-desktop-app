@@ -11,6 +11,7 @@ import type { ParticipantProfile } from "../content/participant-hover-card";
 import { chatParticipantDisplayName } from "../conversation/conversation-display";
 import { avatarForChatParticipant } from "./chat-avatars";
 import { chatParticipantPermissionSummary } from "./chat-participant-drafts";
+import type { ChatCompactionRight } from "./chat-compaction-right";
 import { displayChatRoleLabel } from "./chat-role-labels";
 
 export function chatRoleLabel(roles: ChatRoleConfig[], participant: Pick<ChatParticipant, "roleConfigId">): string {
@@ -24,7 +25,10 @@ export function chatMentionDirectory(
   participants: ChatParticipant[],
   roles: ChatRoleConfig[],
   sessions: Map<string, ChatParticipantSession>,
-  contextUsage: Map<string, AgentContextUsage>
+  contextUsage: Map<string, AgentContextUsage>,
+  /** The chat's switch and her card answers: a member's Mode says when her
+   *  answer on its own card stands over the switch (the User, 2026-12-03). */
+  compaction?: ChatCompactionRight
 ): Map<string, ParticipantProfile> {
   const directory = new Map<string, ParticipantProfile>();
   for (const participant of participants) {
@@ -36,7 +40,7 @@ export function chatMentionDirectory(
     const rows: ParticipantProfile["rows"] = [
       { label: "Role", value: chatRoleLabel(roles, participant) },
       { label: "Provider", value: providerValue },
-      { label: "Mode", value: chatParticipantPermissionSummary(participant) }
+      { label: "Mode", value: chatParticipantPermissionSummary(participant, compaction) }
     ];
     const usage = contextUsage.get(participant.id);
     if (usage) {

@@ -648,5 +648,7 @@ export function isSelfCompactionRequest(value: unknown): value is ChatSelfCompac
   const request = value as Partial<ChatSelfCompactionRequest>;
   return request.type === "self_compaction" &&
     (request.instructions === undefined || typeof request.instructions === "string") &&
-    (request.contextPercentage === undefined || typeof request.contextPercentage === "number");
+    (request.contextPercentage === undefined || typeof request.contextPercentage === "number") &&
+    (request.targetParticipantId === undefined || typeof request.targetParticipantId === "string") &&
+    (request.targetHandle === undefined || typeof request.targetHandle === "string");
 }

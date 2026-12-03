@@ -1,6 +1,6 @@
 import { isDeviceEventBlobReference, type DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import {
-  HUB_PLAN_USAGE_MAX_SNAPSHOT_BYTES, HUB_PLAN_USAGE_MAX_SNAPSHOTS, HUB_ROSTER_ROLES, isHubPhoneInviteId, isHubPhoneScope, type HubDevice,
+  HUB_PLAN_USAGE_MAX_SNAPSHOT_BYTES, HUB_PLAN_USAGE_MAX_SNAPSHOTS, HUB_ROSTER_ROLES, isHubPhoneInviteId, isHubPhoneScope, planUsageCheckFields, type HubDevice,
   type HubMemberRules, type HubPlanUsagePut, type HubRosterRequest
 } from "../../shared/hubProtocol";
 import { normalizePlanUsageSnapshot } from "../../shared/planUsage";
@@ -28,12 +28,16 @@ export function planUsageKey(deviceId: string): string {
 /** A device's plan usage: a few small snapshots, one per CLI, in the shape
  *  the app writes, or nothing is kept. */
 export function validPlanUsage(value: unknown): PlanUsageSnapshot[] {
-  const snapshots = (value as Partial<HubPlanUsagePut> | undefined)?.snapshots;
+  const put = value as Partial<HubPlanUsagePut> | undefined;
+  const snapshots = put?.snapshots;
   if (!Array.isArray(snapshots) || snapshots.length > HUB_PLAN_USAGE_MAX_SNAPSHOTS) throw new HubRequestError(400, "Invalid plan usage.");
   return snapshots.map((item) => {
     const snapshot = normalizePlanUsageSnapshot(item);
     if (!snapshot || Buffer.byteLength(JSON.stringify(snapshot)) > HUB_PLAN_USAGE_MAX_SNAPSHOT_BYTES) throw new HubRequestError(400, "Invalid plan usage.");
-    return snapshot;
+    const check = put?.checks?.[snapshot.provider];
+    if (!check || typeof check !== "object") return snapshot;
+    // Only the check fields can come from the envelope. Normalize them exactly as inline fields.
+    return normalizePlanUsageSnapshot({ ...snapshot, ...planUsageCheckFields(check) }) ?? snapshot;
   });
 }
 
@@ -122,7 +126,10 @@ export function validMemberRules(value: unknown): HubMemberRules {
     version: 1, roles, presets,
     ...(Object.keys(machineCliModes).length > 0 ? { machineCliModes } : {}),
     ...(Object.keys(machineNeverAsking).length > 0 ? { machineNeverAsking } : {}),
-    ...((value as { accordFromAnySession?: unknown } | undefined)?.accordFromAnySession === true ? { accordFromAnySession: true as const } : {})
+    ...((value as { accordFromAnySession?: unknown } | undefined)?.accordFromAnySession === true ? { accordFromAnySession: true as const } : {}),
+    ...(typeof (value as { compactWithoutAsking?: unknown } | undefined)?.compactWithoutAsking === "boolean"
+      ? { compactWithoutAsking: (value as { compactWithoutAsking: boolean }).compactWithoutAsking }
+      : {})
   };
 }
 

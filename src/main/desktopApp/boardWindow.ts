@@ -1,9 +1,10 @@
 import path from "node:path";
-import { app, BrowserWindow } from "electron";
+import { BrowserWindow } from "electron";
 
 import type { TaskChatTarget, TasksBoardTarget } from "../../shared/tasks";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
+import { bringWindowForward, showNewWindow, showOnCreate } from "../services/backgroundTestCopy";
 import type { DesktopApp } from "./desktopApp";
 import { openExternalUrl, createWindow } from "./windows";
 import { sendToMainWindow } from "./windowState";
@@ -38,8 +39,7 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
   const existing = desktopApp.boardWindow;
   if (existing && !existing.isDestroyed()) {
     if (existing.isMinimized()) existing.restore();
-    existing.show();
-    existing.focus();
+    bringWindowForward(existing);
     existing.webContents.send("tasks:board-target", target);
     return;
   }
@@ -49,6 +49,7 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
     minWidth: 900,
     minHeight: 560,
     title: "Tasks",
+    show: showOnCreate(),
     backgroundColor: "#f5f2ec",
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 16 } } : {}),
     webPreferences: {
@@ -59,6 +60,7 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
       sandbox: true
     }
   });
+  showNewWindow(window);
   desktopApp.boardWindow = window;
   void desktopApp.debugLogService.write("tasks.board-window.opened", { windowId: window.id });
   // Its own page only: a link out goes to the browser.
@@ -98,9 +100,7 @@ export function openTaskChat(desktopApp: DesktopApp, raw: unknown): void {
   }
   if (!window || window.isDestroyed()) return;
   if (window.isMinimized()) window.restore();
-  window.show();
-  if (process.platform === "darwin") app.focus({ steal: true });
-  window.focus();
+  bringWindowForward(window, { stealFocus: true });
   desktopApp.pendingTaskChat = target;
   sendToMainWindow(desktopApp, "tasks:open-chat");
 }

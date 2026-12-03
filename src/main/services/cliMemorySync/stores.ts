@@ -1,4 +1,4 @@
-import type { MemoryNoteKind } from "../../../shared/memory";
+import type { MemoryWrittenKind } from "../../../shared/memory";
 import { noteTitle, splitFrontMatter } from "./entryText";
 
 /**
@@ -23,7 +23,7 @@ import { noteTitle, splitFrontMatter } from "./entryText";
  */
 
 export interface ReadEntry {
-  kind: MemoryNoteKind;
+  kind: MemoryWrittenKind;
   title: string;
   /** As written (secrets are taken out after). */
   body: string;
@@ -35,6 +35,17 @@ export interface ReadEntry {
 export interface ClaudeIndexLine {
   link: string;
   hook?: string;
+}
+
+const CLAUDE_INDEX_LOADED_LINES = 200;
+const CLAUDE_INDEX_LOADED_CHARS = 25_000;
+
+/** The part of MEMORY.md Claude Code puts into a session by itself: its
+ *  first 200 lines, at most 25,000 characters (Claude Code 2.1.335 drops
+ *  the rest each time it loads the index); the topic files it reads only
+ *  when it looks. */
+export function claudeLoadedIndex(index: string): string {
+  return index.trim().split(/\r?\n/).slice(0, CLAUDE_INDEX_LOADED_LINES).join("\n").slice(0, CLAUDE_INDEX_LOADED_CHARS);
 }
 
 /** The lines a Claude Code memory folder's `MEMORY.md` gives its files. */
@@ -62,10 +73,9 @@ export function claudeMemoryEntry(fileName: string, text: string, indexLine: Cla
   const title = entryTitle(fileName, indexLine, name, description);
   // feedback / user: how the User wants members to work, and who she is.
   const preference = type === "feedback" || type === "user";
-  // Told from what it was told from before titles came from the index's hook.
-  const kindTitle = indexLine?.link.trim() || (looksLikeTitle(name) ? name : "") || description || name;
-  const kind: MemoryNoteKind = type === "project" && looksLikeStatus(`${kindTitle}\n${description || content.slice(0, 400)}`) ? "status" : "article";
-  return { kind, title: noteTitle(title), body, tags: preference ? ["preference"] : [] };
+  // An article, also a memory of where one piece of work stands: no task
+  // status is kept as a note any more (the User, 2026-12-03).
+  return { kind: "article", title: noteTitle(title), body, tags: preference ? ["preference"] : [] };
 }
 
 /**
@@ -101,12 +111,6 @@ function plainText(text: string): string {
 /** A name written for people ("Reply in Russian"), not a slug ("reply-in-russian"). */
 function looksLikeTitle(name: string): boolean {
   return Boolean(name) && !/^[a-z0-9_.-]+$/.test(name);
-}
-
-/** A project memory about where one piece of work stands (a branch, what is
- *  merged or released), rather than a decision or a fact. */
-function looksLikeStatus(text: string): boolean {
-  return /\b(?:branch|released|merged|unreleased|pushed|committed|in progress|status)\b/i.test(text);
 }
 
 export interface CodexTaskGroup extends ReadEntry {

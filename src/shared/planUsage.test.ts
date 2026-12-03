@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { memberPlanUsage, planUsageGroupForModel, planUsageResetText } from "./planUsage";
+import { memberPlanUsage, planUsagePollMs, planUsageGroupForModel, planUsageResetText } from "./planUsage";
 import type { PlanUsageSnapshot } from "./types";
 
 const groups = [
@@ -72,7 +72,7 @@ test("A member's ring: none without plan limits, unread before a read, the refus
   assert.deepEqual([toneOf("opus"), toneOf("claude-opus-5-5"), toneOf("fable")], ["seven_day:normal:0", "seven_day:normal:0", "model:Fable:reached:1"]);
 });
 
-test("A window whose reset has passed has reset: nothing refused, no reset ahead", () => {
+test("Expired windows retain the last reading and await confirmation independently", () => {
   const now = Date.parse("2026-11-27T12:00:00.000Z");
   const usage = memberPlanUsage({ kind: "codex-cli" }, [snapshot({ windows: [
     { id: "primary", label: "5h limit", usedPercent: 100, resetsAt: "2026-11-27T11:00:00.000Z", tone: "reached" },
@@ -80,6 +80,8 @@ test("A window whose reset has passed has reset: nothing refused, no reset ahead
   ] })], now);
   assert.ok(usage.state === "read");
   assert.deepEqual([usage.headline?.id, usage.tone, usage.snapshot.windows[0].resetsAt], ["secondary", "normal", undefined]);
+  assert.equal(usage.snapshot.windows[0].usedPercent, 100);
+  assert.equal(usage.snapshot.windows[0].resetPending, true);
   // The CLI's own pick, once it has reset, gives way to a live window.
   const picked = memberPlanUsage({ kind: "codex-cli" }, [snapshot({ headlineId: "primary", windows: [
     { id: "primary", label: "5h limit", usedPercent: 40, resetsAt: "2026-11-27T11:00:00.000Z", tone: "normal" },
@@ -95,6 +97,47 @@ test("A window whose reset has passed has reset: nothing refused, no reset ahead
   assert.ok(warned.state === "read");
   assert.deepEqual([warned.headline?.id, warned.tone], ["seven_day", "warning"]);
   assert.equal(planUsageResetText("2026-11-27T11:00:00.000Z", now), undefined);
+});
+
+test("Codex poll interval includes ordinary usage and only the visible models' buckets", () => {
+  for (const [percent, expected] of [[74, 60], [75, 30], [90, 15], [99, 5]]) {
+    const data = snapshot({ groups: [{ name: "Spark", models: ["spark"] }], windows: [
+      { id: "own", label: "Weekly", usedPercent: percent, tone: "normal" },
+      { id: "spark", label: "Weekly", group: "Spark", usedPercent: 98, tone: "warning" }
+    ] });
+    assert.equal(planUsagePollMs("codex-cli", data, ["ordinary"]), expected * 1000);
+    assert.equal(planUsagePollMs("codex-cli", data, ["ordinary", "spark"]), Math.min(expected, 15) * 1000);
+    data.windows[1].resetsAt = new Date(10_000).toISOString();
+    assert.equal(planUsagePollMs("codex-cli", data, ["ordinary", "spark"], 10_000), expected * 1000);
+  }
+});
+
+test("Codex polls fast only while a window climbs: a reached limit waits for its reset", () => {
+  const now = Date.parse("2026-12-03T12:00:00.000Z");
+  // The User's account on 2026-12-03 (codex 0.171 `account/rateLimits/read`): a
+  // free plan's 30-day window used up until Dec 18, ordinary usage refused.
+  const usedUp = snapshot({ ordinaryUsageAllowed: false, refused: true, windows: [
+    { id: "primary", label: "30-day limit", usedPercent: 100, resetsAt: "2026-12-18T19:35:48.000Z", tone: "reached" }
+  ] });
+  assert.equal(planUsagePollMs("codex-cli", usedUp, [undefined], now), 300_000);
+  // The same window at its limit without the account-wide flag still waits.
+  assert.equal(planUsagePollMs("codex-cli", { ...usedUp, ordinaryUsageAllowed: undefined }, [undefined], now), 300_000);
+  // A weekly limit reached stops the bucket's 5-hour window from climbing too.
+  const weekly = snapshot({ windows: [
+    { id: "primary", label: "5h limit", usedPercent: 99, tone: "warning" },
+    { id: "secondary", label: "Weekly limit", usedPercent: 100, tone: "reached" }
+  ] });
+  assert.equal(planUsagePollMs("codex-cli", weekly, [undefined], now), 300_000);
+  // A named bucket used up leaves the account's own one climbing at 99%.
+  const spark = snapshot({ groups: [{ name: "Spark", models: ["spark"] }], windows: [
+    { id: "own", label: "Weekly", usedPercent: 99, tone: "warning" },
+    { id: "spark", label: "Weekly", group: "Spark", usedPercent: 100, tone: "reached" }
+  ] });
+  assert.equal(planUsagePollMs("codex-cli", spark, ["spark"], now), 5_000);
+  assert.equal(planUsagePollMs("codex-cli", { ...spark, spendControlReached: true }, ["spark"], now), 300_000);
+  // Once its reset time passes, the old figures no longer hold the poll back.
+  assert.equal(planUsagePollMs("codex-cli", usedUp, [undefined], Date.parse("2026-12-18T19:36:00.000Z")), 300_000);
+  assert.equal(planUsagePollMs("codex-cli", { ...usedUp, ordinaryUsageAllowed: undefined }, [undefined], Date.parse("2026-12-18T19:36:00.000Z")), 60_000);
 });
 
 test("Resets: the time today, the weekday within the week, the date later", () => {

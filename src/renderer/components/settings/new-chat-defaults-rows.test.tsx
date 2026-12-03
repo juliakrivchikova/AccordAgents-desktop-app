@@ -160,14 +160,14 @@ test("New chats owns default provider, runs on and toggles while Agents owns mod
   assert.equal(find("subagent-default-model", claudeRow).textContent?.trim(), "Opus 5.5");
   assert.equal(find("subagent-default-effort", claudeRow).textContent?.trim(), "Default");
   assert.equal(find("subagent-default-mode", claudeRow).textContent?.trim(), "Default (Manual)");
-  assert.deepEqual(await optionsOf(find("subagent-default-mode", claudeRow)), ["Default (Manual)", "Manual", "Accept edits", "Plan", "Auto"]);
+  assert.deepEqual(await optionsOf(find("subagent-default-mode", claudeRow)), ["Default (Manual)", "Manual", "Accept edits", "Plan", "Auto", "Bypass permissions"]);
   assert.deepEqual(await optionsOf(find("subagent-default-model", claudeRow)), ["Opus 5.5", "Haiku 5.5"]);
 
   const agyRow = rowOf("gemini-cli");
   assert.equal(find("subagent-default-model", agyRow).textContent?.trim(), "Gemini 3.5 Pro");
   assert.equal(agyRow.querySelector("[data-testid=subagent-default-effort]"), null, "Antigravity has no effort select");
   assert.equal(find("subagent-default-mode", agyRow).textContent?.trim(), "CLI default");
-  assert.deepEqual(await optionsOf(find("subagent-default-mode", agyRow)), ["CLI default", "Default", "Accept-edits mode", "Auto mode", "Plan mode"]);
+  assert.deepEqual(await optionsOf(find("subagent-default-mode", agyRow)), ["CLI default", "Default", "Accept-edits mode", "Auto mode", "Plan mode", "Skip permissions"]);
   await view.unmount();
 });
 

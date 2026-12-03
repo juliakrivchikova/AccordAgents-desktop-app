@@ -11,12 +11,13 @@ import {
   chatConversation, chatParticipant, chatSession, NOW, selfCompactionActor, testService, waitFor
 } from "./chat/test/compactionFixtures";
 
-test("requestSelfCompactionFromTool asks for approval by default", async () => {
+test("requestSelfCompactionFromTool asks for approval while Compact without asking is off", async () => {
   const participant = chatParticipant();
   const conversation = chatConversation([participant], [chatSession(participant, "session-1")]);
   let compactCalls = 0;
   const { service, storage } = testService({
     conversation,
+    compactWithoutAsking: false,
     compactSession: async (runParticipant) => {
       compactCalls += 1;
       return { participant: runParticipant, ok: true, sessionId: "session-1" };
@@ -45,7 +46,7 @@ test("requestSelfCompactionFromTool puts the member's context indicator on the c
     [participant.id]: { usedTokens: 820_000, contextWindowTokens: 1_000_000, percentage: 82, source: "claude-code", updatedAt: NOW }
   };
   const neverCompacts = async (runParticipant: ParticipantConfig) => ({ participant: runParticipant, ok: true, sessionId: "session-1" });
-  const { service, storage } = testService({ conversation, compactSession: neverCompacts });
+  const { service, storage } = testService({ conversation, compactSession: neverCompacts, compactWithoutAsking: false });
 
   const result = await service.requestSelfCompactionFromTool(selfCompactionActor(participant), {
     instructions: "beta.3 status, your rules, open defects",
@@ -59,7 +60,7 @@ test("requestSelfCompactionFromTool puts the member's context indicator on the c
   // No figure yet (a member that never finished a turn): no meter.
   const fresh = chatParticipant({ id: "participant-fresh", handle: "fresh" });
   const second = chatConversation([fresh], [chatSession(fresh, "session-2")]);
-  const other = testService({ conversation: second, compactSession: neverCompacts });
+  const other = testService({ conversation: second, compactSession: neverCompacts, compactWithoutAsking: false });
   await other.service.requestSelfCompactionFromTool(selfCompactionActor(fresh), { contextPercentage: 50 });
   const freshApprovals = other.storage.current.metadata.pendingAppToolApprovals as Array<Record<string, unknown>>;
   assert.deepEqual(freshApprovals[0].request, { type: "self_compaction" });
@@ -74,6 +75,7 @@ test("requestSelfCompactionFromTool puts the member's context indicator on the c
   const liveService = testService({
     conversation: third,
     compactSession: neverCompacts,
+    compactWithoutAsking: false,
     contextUsageForSession: async (_participant, sessionId) => {
       assert.equal(sessionId, "session-3");
       return { usedTokens: 910_000, contextWindowTokens: 1_000_000, percentage: 91, source: "claude-code", updatedAt: new Date().toISOString() };
@@ -190,6 +192,7 @@ test("approving self-compaction for chat updates the roster override and queues 
     let compactCalls = 0;
     const { service, storage } = testService({
       conversation,
+      compactWithoutAsking: false,
       compactSession: async (runParticipant) => {
         compactCalls += 1;
         return { participant: runParticipant, ok: true, sessionId: "session-1" };
@@ -229,6 +232,7 @@ test("requestSelfCompactionFromTool guards missing sessions, duplicate approvals
   const conversation = chatConversation([participant], [chatSession(participant, "session-1")]);
   const pending = testService({
     conversation,
+    compactWithoutAsking: false,
     compactSession: async (runParticipant) => ({ participant: runParticipant, ok: true, sessionId: "session-1" })
   });
   await pending.service.requestSelfCompactionFromTool(selfCompactionActor(participant), {});

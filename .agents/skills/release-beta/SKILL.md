@@ -85,11 +85,11 @@ Read the run (`gh run view <run-id> --log` for details) and report:
 - Update feed: offered, or the warning if it still lags (the release is published; re-probe the feed,
   never re-run the release)
 
-Then update members' memory: find the status notes of everything the release ships with
-`app_memory_search` (branch names, features), whoever wrote them, and mark each released with the
-version, or archive it once nothing is open (lasting knowledge kept as an article first). Report which
-notes you updated. A status kept in another chat (chat scope) is not visible from yours: name the
-shipped work you could not find a status for, so its chat can update it.
+Then update the board: find the tasks of everything the release ships with `app_tasks_list`
+(branch names, features), whoever is their assignee, and say on each that it is released with the
+version (`app_tasks_update`: notes, links, and its done column once nothing is open; lasting knowledge
+kept as an article in members' memory first). Report which tasks you updated, and name the shipped work
+you could not find a task for. Where work stands is never kept as a memory note.
 
 ## Recovery
 

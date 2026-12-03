@@ -28,6 +28,7 @@ const MARKDOWN_EXTERNAL_LINK_RE = /^\[([^\]\n]+)\]\((https?:\/\/[^\s<>)]+)\)/i;
 const MARKDOWN_FILE_LINK_RE = /^\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s]+)\)/;
 const BARE_EXTERNAL_URL_RE = /^https?:\/\/[^\s<>]+/i;
 const FILE_LINE_SUFFIX_RE = /:(\d+)(?::(\d+))?$/;
+const FILE_HASH_LINE_RE = /^#L?(\d+)(?:(?:C|:)(\d+))?(?:-L?\d+(?:(?:C|:)\d+)?)?$/i;
 const INLINE_CODE_GLOB_RE = /[*?]/;
 const INLINE_CODE_FILE_EXTENSIONS = new Set([
   "c",
@@ -233,22 +234,31 @@ export function parseFileLinkTarget(rawTarget: string): FileLinkTarget | undefin
     ? rawTarget.slice(1, -1)
     : rawTarget;
   const target = unwrapped.trim();
-  if (
-    !target ||
-    /[\0\r\n\t]/.test(target) ||
-    target.startsWith("#") ||
-    /^https?:\/\//i.test(target) ||
-    /^mailto:/i.test(target)
-  ) {
+  if (!target || /[\0\r\n\t]/.test(target) || target.startsWith("#") || /^https?:\/\//i.test(target) || /^mailto:/i.test(target)) {
     return undefined;
   }
-
+  if (/^file:\/\//i.test(target)) {
+    const parsedUri = parseFileUriTarget(target);
+    return parsedUri && isPathLikeFileTarget(parsedUri.path) ? parsedUri : undefined;
+  }
   const parsed = parseTargetWithLineSuffix(target);
-  if (!parsed || !isPathLikeFileTarget(parsed.path)) {
-    return undefined;
-  }
+  return parsed && isPathLikeFileTarget(parsed.path) ? parsed : undefined;
+}
 
-  return parsed;
+function parseFileUriTarget(target: string): FileLinkTarget | undefined {
+  let url: URL;
+  try { url = new URL(target); } catch { return undefined; }
+  if (url.protocol !== "file:" || (url.hostname && url.hostname.toLowerCase() !== "localhost")) return undefined;
+  let decoded: string;
+  try { decoded = decodeURIComponent(url.pathname); } catch { return undefined; }
+  if (/^\/[A-Za-z]:\//.test(decoded)) decoded = decoded.slice(1);
+  if (!decoded || /[\0\r\n\t]/.test(decoded)) return undefined;
+  const hashMatch = url.hash ? url.hash.match(FILE_HASH_LINE_RE) : null;
+  if (!hashMatch) return parseTargetWithLineSuffix(decoded);
+  const line = Number.parseInt(hashMatch[1], 10);
+  const column = hashMatch[2] ? Number.parseInt(hashMatch[2], 10) : undefined;
+  if (line < 1 || (column !== undefined && column < 1)) return undefined;
+  return column !== undefined ? { path: decoded, line, column } : { path: decoded, line };
 }
 
 export function parseInlineCodeFileLinkTarget(rawTarget: string): FileLinkTarget | undefined {
@@ -260,6 +270,7 @@ export function parseInlineCodeFileLinkTarget(rawTarget: string): FileLinkTarget
     INLINE_CODE_GLOB_RE.test(target) ||
     target.startsWith("#") ||
     /^https?:\/\//i.test(target) ||
+    /^file:/i.test(target) ||
     /^mailto:/i.test(target)
   ) {
     return undefined;
