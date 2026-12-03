@@ -142,7 +142,6 @@ export function NewChatScreen(props: {
   onOpenProviderSettings: () => void;
   onRefreshAgents: () => Promise<AgentHealth[]>;
   onStart: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[]) => boolean | void | Promise<boolean | void>;
-  /** Makes the chat with an Accord as its first action (its Accord window). */
   onStartAccord?: (accord: NewChatAccordStart) => Promise<boolean>;
 }): JSX.Element {
   const promptRef = useRef<HTMLTextAreaElement>(null);

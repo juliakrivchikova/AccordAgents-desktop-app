@@ -72,7 +72,7 @@ test("a start request's models are taken only as chosen: for a CLI it adds, an e
     ["gemini-cli", { model: "", reasoningEffort: "" }]
   ]);
   assert.throws(() => normalizeAccordProviderChoices([{ kind: "grok-cli", model: "", reasoningEffort: "" }], ["codex-cli"]), /does not add/);
-  assert.throws(() => normalizeAccordProviderChoices([{ kind: "codex-cli", model: "a", reasoningEffort: "" }, { kind: "codex-cli", model: "b", reasoningEffort: "" }], ["codex-cli"]), /does not add/);
+  assert.throws(() => normalizeAccordProviderChoices([{ kind: "codex-cli", model: "a", reasoningEffort: "" }, { kind: "codex-cli", model: "b", reasoningEffort: "" }], ["codex-cli"]), /twice/);
   assert.throws(() => normalizeAccordProviderChoices([{ kind: "gemini-cli", model: "", reasoningEffort: "high" }], ["gemini-cli"]), /effort/);
   assert.throws(() => normalizeAccordProviderChoices([{ kind: "codex-cli", model: 5, reasoningEffort: "" }], ["codex-cli"]), /model/);
   assert.throws(() => normalizeAccordProviderChoices({}, ["codex-cli"]), /not understood/);

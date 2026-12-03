@@ -1,6 +1,6 @@
 import { reconcileAccordTargetIds } from "./accordLauncherPreferences";
 import { normalizeChatReasoningEffort } from "./reasoningEffort";
-import type { AccordProviderChoice, ChatProviderKind, ChatReasoningEffort } from "./types";
+import type { AccordAgentRuntime, AccordProviderChoice, ChatProviderKind } from "./types";
 
 // What the User chose in the open Accord window (the User, 2026-12-03):
 // nothing she typed or chose there is reset by the chat's updates; only
@@ -21,12 +21,6 @@ export interface AccordAgentChoice {
   checked?: boolean;
   /** Its model and effort once she chose one of them: both as shown then. */
   runtime?: AccordAgentRuntime;
-}
-
-/** "" is the CLI's own default. */
-export interface AccordAgentRuntime {
-  model: string;
-  reasoningEffort: ChatReasoningEffort | "";
 }
 
 export interface AccordLauncherSelection {
@@ -125,8 +119,11 @@ export function normalizeAccordProviderChoices(raw: unknown, kinds: readonly Cha
   for (const item of raw) {
     const record = item && typeof item === "object" ? item as Record<string, unknown> : {};
     const kind = record.kind as ChatProviderKind;
-    if (!kinds.includes(kind) || choices.has(kind)) {
+    if (!kinds.includes(kind)) {
       throw new Error("A model was chosen for an agent this Accord does not add.");
+    }
+    if (choices.has(kind)) {
+      throw new Error("A model was chosen twice for one new agent.");
     }
     if (typeof record.model !== "string" || record.model.trim().length > MODEL_ID_MAX_LENGTH) {
       throw new Error("A new agent's model was not understood.");

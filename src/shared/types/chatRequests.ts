@@ -134,6 +134,9 @@ export interface AccordProviderChoice {
   reasoningEffort: ChatReasoningEffort | "";
 }
 
+/** A new agent's model and effort without its CLI; "" is the CLI's own default. */
+export type AccordAgentRuntime = Omit<AccordProviderChoice, "kind">;
+
 export interface StartChatAccordResult {
   runId: string;
   sourceMessageId: string;

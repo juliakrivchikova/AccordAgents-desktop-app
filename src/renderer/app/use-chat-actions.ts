@@ -188,10 +188,12 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       creation.signal.throwIfAborted();
       state.chatCreationRef.current = undefined;
       if (accord) {
-        showCreated(result.conversation);
+        // New chat and its Accord window stay until the Accord has started:
+        // a refusal (a CLI no longer ready, an effort it lacks) leaves the
+        // window with what she typed and chose, and the empty chat archived
+        // below, as for a send.
         state.setWarnings(result.warnings);
-        // A failure here leaves the chat empty: archived below, as for a send.
-        await startAccordInNewChat(state, result.conversation, accord, (saved) => { markOwnChatSeen(saved); showCreated(saved); });
+        await startAccordInNewChat(state, result.conversation, accord, (shown) => { markOwnChatSeen(shown); showCreated(shown); });
         await refreshPersistedProviderPreference();
         clearNewChatChoices(state);
         await conversationActions.refreshConversations().catch(() => undefined);

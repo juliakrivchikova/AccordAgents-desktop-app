@@ -13,6 +13,7 @@ import { defaultChatAgentPermissions } from "../../../shared/agentPermissions";
 import type { ChatParticipant, ChatProviderKind, EffectiveSubagentProvider, ProviderModelCatalog } from "../../../shared/types";
 import { ChatAccordLauncherDialog, type ChatAccordLauncherPayload } from "./chat-accord-launcher-dialog";
 import { resetMemberModelCatalogs } from "./chat-member-model-name";
+import { readAccordLauncherPreferences } from "../../app/storage";
 
 const MAIN: ChatParticipant = {
   id: "main-id", handle: "main", roleConfigId: "main-session", kind: "claude-code", model: "claude-opus-5-5", reasoningEffort: "xhigh",
@@ -121,6 +122,46 @@ test("the Accord window keeps what she typed and chose over the chat's updates; 
       targetProviderChoices: [{ kind: "claude-code", model: "claude-fable-5-2", reasoningEffort: "xhigh" }],
       subject: "Как хранить вложения на сервере"
     }]);
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+    page.consensus = previous;
+  }
+});
+
+test("a start that leaves the screen (New chat opens the chat it made) still keeps the subject among the recent ones", async () => {
+  const page = window as unknown as { consensus?: unknown };
+  const previous = page.consensus;
+  resetMemberModelCatalogs();
+  window.localStorage.clear();
+  page.consensus = {
+    listProviderModels: async (kind: ChatProviderKind) => CATALOGS[kind],
+    listMachines: async () => ({ machines: [], status: [] }),
+    getCliStartDefaults: async () => ({})
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(
+        <TooltipProvider>
+          <ChatAccordLauncherDialog open participants={[MAIN]} providers={[agent("gemini-cli")]} mainSession={MAIN} participantRoleLabel={() => "Member"}
+            onOpenChange={() => undefined}
+            onStart={async () => { root.render(<TooltipProvider><div /></TooltipProvider>); return true; }} />
+        </TooltipProvider>
+      );
+    });
+    await settle();
+    const subject = q<HTMLTextAreaElement>("[data-testid=chat-accord-subject]")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(subject, "Pick the database");
+      subject.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { q<HTMLButtonElement>("[data-testid=chat-accord-start]")!.click(); });
+    await settle();
+    assert.equal(q("[data-testid=chat-accord-dialog]"), null, "the window left with the screen");
+    assert.deepEqual(readAccordLauncherPreferences().subjects, ["Pick the database"]);
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();

@@ -1,4 +1,4 @@
-import type { AccordAgentRuntime } from "../../../shared/accordLauncherSelection";
+import type { AccordAgentRuntime } from "../../../shared/types";
 import { ChatEffortMenu, ChatModelMenu } from "./chat-model-access-picker";
 import { ComposerMenu } from "./composer-menu";
 import { useMachineList } from "./use-cli-start-defaults";

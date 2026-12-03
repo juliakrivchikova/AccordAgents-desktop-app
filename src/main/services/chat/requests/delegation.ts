@@ -9,7 +9,7 @@ import { accordCandidates } from "../../../../shared/accordCandidates";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { agentReadinessReason, CLI_PROVIDER_SETUP, readinessForProvider } from "../../../../shared/cliReadiness";
 import { chatSubagentProvidersOf, subagentMemberRuntime, subagentRemovedInChat } from "../../../../shared/subagentProviders";
-import type { AccordAgentRuntime } from "../../../../shared/accordLauncherSelection";
+import type { AccordAgentRuntime } from "../../../../shared/types";
 import {
   clampChatAgentAccess, effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions
 } from "../../../../shared/agentPermissions";

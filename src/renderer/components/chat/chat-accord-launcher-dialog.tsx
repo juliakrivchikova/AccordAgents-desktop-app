@@ -127,12 +127,12 @@ function ChatAccordLauncherForm(props: ChatAccordLauncherProps & { saving: boole
   const canSubmit = !saving && !props.disabled && !validation;
   const locked = saving || props.disabled;
 
+  // Saved at once, not in a state update: a start from New chat leaves its
+  // screen (this window with it) before the subject is added.
   const updatePreferences = (updater: (current: AccordLauncherPreferences) => AccordLauncherPreferences): void => {
-    setPreferences((current) => {
-      const next = updater(current);
-      persistAccordLauncherPreferences(next);
-      return next;
-    });
+    const next = updater(readAccordLauncherPreferences());
+    persistAccordLauncherPreferences(next);
+    setPreferences(next);
   };
 
   const setFacilitator = (value: string): void => {

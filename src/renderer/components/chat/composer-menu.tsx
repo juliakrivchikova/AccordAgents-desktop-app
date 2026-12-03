@@ -35,9 +35,10 @@ function samePlace(a: MenuPlace, b: MenuPlace): boolean {
   return a.left === b.left && a.top === b.top && a.bottom === b.bottom && a.maxHeight === b.maxHeight && a.maxWidth === b.maxWidth;
 }
 
-/** The modal window the control is in, if any: the menu is laid over it. */
+/** The modal window (the kit's Dialog) the control is in, if any: the menu
+ *  is laid over it. A popover is no frame: the menu goes over the page. */
 function modalOf(trigger: HTMLElement | null): HTMLElement | undefined {
-  return typeof trigger?.closest === "function" ? trigger.closest<HTMLElement>("[role='dialog']") ?? undefined : undefined;
+  return typeof trigger?.closest === "function" ? trigger.closest<HTMLElement>("[data-slot='dialog-content']") ?? undefined : undefined;
 }
 
 /** The area the menu is placed in, in the window's coordinates: the modal

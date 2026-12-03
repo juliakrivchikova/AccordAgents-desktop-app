@@ -157,8 +157,8 @@ export function startChatAccordRequest(conversationId: string, options: StartCha
 }
 
 /** A chat just made from New chat's Accord window starts with that Accord,
- *  led by its main session (the only member it has); the chat as saved then
- *  is shown. Throws when it does not start. */
+ *  led by its main session (the only member it has); then the chat is shown,
+ *  as saved. Throws when it does not start (nothing shown). */
 export async function startAccordInNewChat(
   state: AppState,
   created: Conversation,
@@ -171,7 +171,5 @@ export async function startAccordInNewChat(
   }
   const result = await window.consensus.startChatAccord(startChatAccordRequest(created.id, { ...accord, facilitatorParticipantId, targetParticipantIds: [] }));
   const saved = await window.consensus.getConversation(created.id).catch(() => undefined);
-  if (saved) {
-    show(mergeProgressIntoConversation(saved, state.progressLogRef.current.filter((item) => item.runId === result.runId)));
-  }
+  show(mergeProgressIntoConversation(saved ?? created, state.progressLogRef.current.filter((item) => item.runId === result.runId)));
 }
