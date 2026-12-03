@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ChatMessage, Conversation, ConversationUpdate } from "../../shared/types";
 import { isPendingReply, isWaitingChoice } from "../../shared/chatActiveRuns";
+import { chatLastMessageAtOf } from "../../shared/chatLastMessage";
 import { CONVERSATION_UPDATE_TAIL_SIZE } from "../../shared/conversationUpdates";
 import type { SavedMessageRow } from "./storage";
 
@@ -96,10 +97,15 @@ export function buildConversationSnapshot(
       tailCount: tail.length,
       removedIds: removedMessageIds,
       replyPending: rows.some((row) => isPendingReply(row.message)),
-      waitingChoice: rows.some((row) => isWaitingChoice(row.message))
+      waitingChoice: rows.some((row) => isWaitingChoice(row.message)),
+      ...withLastMessageAt(chatLastMessageAtOf(rows, (row) => row.message))
     }
   };
   return { snapshot, rows, update, changedMessageIds, removedMessageIds };
+}
+
+function withLastMessageAt(lastMessageAt: string | undefined): { lastMessageAt?: string } {
+  return lastMessageAt ? { lastMessageAt } : {};
 }
 
 /** Bytes of serialized message JSON a row set retains. */

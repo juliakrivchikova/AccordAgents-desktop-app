@@ -88,8 +88,8 @@ export class StorageService {
     return this.modules.conversationReads.conversationTitles(ids);
   }
 
-  listConversations(): Promise<ConversationSummary[]> {
-    return this.modules.conversationLists.listConversations();
+  listConversations(options: { lastMessageAt?: boolean } = {}): Promise<ConversationSummary[]> {
+    return this.modules.conversationLists.listConversations(options);
   }
 
   /** Each chat's members, as the runtime fields that say which provider they

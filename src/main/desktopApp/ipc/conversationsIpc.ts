@@ -3,7 +3,8 @@ import type { ChatSearchRequest, ConversationMessagePageRequest } from "../../..
 import type { DesktopApp } from "../desktopApp";
 
 export function registerConversationsIpc(desktopApp: DesktopApp): void {
-  ipcMain.handle("conversations:list", () => desktopApp.storageService.listConversations());
+  // The chat list ranks chats by their last message (Recents).
+  ipcMain.handle("conversations:list", () => desktopApp.storageService.listConversations({ lastMessageAt: true }));
   ipcMain.handle("chat-search:query", (_event, request: ChatSearchRequest) => desktopApp.chatSearchService.search(request));
 
   ipcMain.handle("conversations:get", async (_event, id: string) => {
