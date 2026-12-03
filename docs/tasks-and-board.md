@@ -407,7 +407,13 @@ machines and members reach them through it; nothing keeps a copy.
 - **A checklist is what must be done before Done; it is not the plan** (the
   User, 2026-12-03, mockup v7, 10 and 11). Items (text and done) come from
   whoever names them: an agent passes them in `app_tasks_create`
-  (`checklist`) as its skill or the User says, and agents and the User add,
+  (`checklist`) as its skill or the User says, the main session in
+  `app_chat_delegate_task` (`checklist`, the same list and limits: a new
+  task's items; a rework or a part given with `taskId` adds those the task
+  lacks, the server's add; a list that does not read is refused before a
+  member is added or asked, none with `onBoard: false`; items a task cannot
+  take, past its limit, leave it given without them and the answer says so),
+  and agents and the User add,
   reword, tick, untick and remove them (`checklist` of `app_tasks_update`,
   items named by id or text, applied to the list as it stands, so no
   `baseVersion`). Nothing adds items by itself. One checklist per task, a

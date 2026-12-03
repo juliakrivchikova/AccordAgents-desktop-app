@@ -267,6 +267,11 @@ test("a server from before checklists shows no checklist; the board's card shows
     const foot = host.querySelector("[data-testid=tasks-board-card] .tasks-board-card-foot")!;
     assert.equal(foot.lastElementChild?.getAttribute("data-testid"), "tasks-board-card-checklist");
     assert.equal(foot.textContent, "Задачи и доска1/41/3");
+    // Split among members: how many in place of the plan's count, then the checklist's (mockup v7, 13).
+    const parts = [{ participantId: "p-1", handle: "taylor", column: "in-progress" }, { participantId: "p-2", handle: "drew", column: "backlog" }];
+    await act(async () => root.render(<BoardColumns board={board} tasks={[{ ...summary, members: parts }]} doneTotals={{}} live={() => undefined}
+      chatTitle={() => "Задачи и доска"} onOpenTask={() => undefined} onShowMore={() => undefined} />));
+    assert.equal(host.querySelector("[data-testid=tasks-board-card] .tasks-board-card-foot")?.textContent, "Задачи и доска2 members1/3");
   } finally {
     await act(async () => root.unmount());
     host.remove();

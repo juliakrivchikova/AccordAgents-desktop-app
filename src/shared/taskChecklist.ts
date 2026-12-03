@@ -92,3 +92,19 @@ export function checklistItemWithText<T extends TaskChecklistItem>(items: readon
   const key = checklistText(text).toLocaleLowerCase();
   return key ? items.find((item) => checklistText(item.text).toLocaleLowerCase() === key) : undefined;
 }
+
+/** A list of items as a tool gives it (`checklist` of app_tasks_create and
+ *  app_chat_delegate_task), one line each, or why it is refused (the
+ *  server's own words, so a refusal reads the same before and after). */
+export function askedChecklist(value: unknown): string[] | string {
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) return "checklist is a list of texts.";
+  if (value.length > TASK_CHECKLIST_MAX) return `A task's checklist keeps at most ${TASK_CHECKLIST_MAX} items.`;
+  const items = (value as string[]).map(checklistText);
+  if (items.some((item) => !item)) return "A checklist item has text.";
+  if (items.some((item) => item.length > TASK_CHECKLIST_ITEM_MAX_CHARS)) return `A checklist item is at most ${TASK_CHECKLIST_ITEM_MAX_CHARS} characters.`;
+  return items;
+}
+
+/** A member's answer when the User's server took a change but not its
+ *  checklist (a server from before checklists gives a task none). */
+export const CHECKLIST_NOT_KEPT_NOTE = "The User's server is older than task checklists: the checklist was not kept (the rest of the change was). It keeps them once it is updated.";

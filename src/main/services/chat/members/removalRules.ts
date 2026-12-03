@@ -1,6 +1,7 @@
 import { inCliOwnMode } from "../../../../shared/chatAccessModes";
 import { isMainSessionChat, isMainSessionParticipant } from "../../../../shared/mainSession";
 import { SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS, shortenAtWord } from "../../../../shared/mainSessionView";
+import { askedChecklist } from "../../../../shared/taskChecklist";
 import { randomUUID } from "node:crypto";
 import { choiceClosedForGoneMember } from "../../chatChoiceExpiry";
 import type {
@@ -87,6 +88,12 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
   if (description && description.length > DELEGATION_DESCRIPTION_MAX_CHARS) {
     throw new Error(`description is what and why in 2 to 3 lines, at most ${DELEGATION_DESCRIPTION_MAX_CHARS} characters; the full brief goes in task.`);
   }
+  // Checked before a member is added or asked, in the server's own words.
+  const checklist = record.checklist === undefined || record.checklist === null ? [] : askedChecklist(record.checklist);
+  if (typeof checklist === "string") throw new Error(checklist);
+  if (!onBoard && checklist.length) {
+    throw new Error("A checklist is a task's: off the board (onBoard false) there is none. Leave onBoard out, or the checklist.");
+  }
   return {
     task,
     ...(title ? { title: shortenAtWord(title, SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS) } : {}),
@@ -103,7 +110,8 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
     ...(text(record.priority) ? { priority: text(record.priority)!.slice(0, 60) } : {}),
     ...(taskId ? { taskId } : {}),
     ...(onBoard ? {} : { onBoard: false }),
-    ...(onBoard && description ? { description } : {})
+    ...(onBoard && description ? { description } : {}),
+    ...(checklist.length ? { checklist } : {})
   };
 }
 

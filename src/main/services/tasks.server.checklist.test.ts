@@ -145,7 +145,10 @@ test("a task split among members keeps one checklist: members tick it, a member'
   const asMain = { conversationId: CHAT_E, participantId: main.id };
   const made = ok<TaskRecord>(await desktopLink.tasks({ action: "create", ...asMain, requestId: "d-1", title: "Split work", type: "Feature", column: "In progress",
     assignee: { participantId: taylor.id, handle: taylor.handle }, checklist: { add: ["Merge both parts"] } }));
-  ok(await desktopLink.tasks({ action: "update", ...asMain, requestId: "d-2", taskId: made.id, addMember: { participantId: drew.id, handle: drew.handle } }));
+  // Given to Drew as a delegation gives a part (app_chat_delegate_task with a checklist): only the items it lacks are added.
+  const split = ok<TaskRecord>(await desktopLink.tasks({ action: "update", ...asMain, requestId: "d-2", taskId: made.id, addMember: { participantId: drew.id, handle: drew.handle },
+    checklist: { add: ["merge  both parts", "Ship the server part"] } }));
+  assert.deepEqual([split.checklist?.map((item) => item.text), split.history.at(-1)?.text], [["Merge both parts", "Ship the server part"], "Checklist: added “Ship the server part”"]);
   // Drew's part to Done: its part only, the task is not moved, so nothing holds it.
   ok(await machineLink.tasks({ action: "update", conversationId: CHAT_E, participantId: drew.id, requestId: "m-1", taskId: made.id, column: "Done" }));
   let task = await read(made.id);
@@ -153,10 +156,10 @@ test("a task split among members keeps one checklist: members tick it, a member'
   // The main session, which leads it, moving the task: refused while the item is open.
   assert.match(refused(await tool("desktop", CHAT_E, main, APP_TASKS_UPDATE_TOOL, { taskId: made.id, column: "Done" }), "invalid_request").message, /“Merge both parts”/);
   // A member ticks it (one checklist on the task, not per part); then the lead closes it.
-  ok(await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, checklist: { check: ["Merge both parts"] } }));
+  ok(await tool("desktop", CHAT_E, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, checklist: { check: ["Merge both parts", "Ship the server part"] } }));
   ok(await tool("desktop", CHAT_E, main, APP_TASKS_UPDATE_TOOL, { taskId: made.id, column: "Done" }));
   task = await read(made.id);
-  assert.deepEqual([task.labels.column, task.checklistProgress], ["Done", { done: 1, total: 1 }]);
+  assert.deepEqual([task.labels.column, task.checklistProgress], ["Done", { done: 2, total: 2 }]);
 });
 
 test("the app's own moves out of the working column are never held by the checklist, and never go to a done column", async (t) => {

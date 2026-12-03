@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
+import { CHECKLIST_NOT_KEPT_NOTE } from "../../../../shared/taskChecklist";
 import { TASK_WAITS_NOTE, backgroundOnTask, chatTaskWork, turnTaskIds } from "../../../../shared/taskLive";
 import {
   TASK_APP_ACTOR, taskTypeRefusal, workColumn, type TaskAssignee, type TaskBoard, type TaskChangesValue, type TaskListValue, type TaskRecord, type TaskResult, type TaskSummary
@@ -38,6 +39,8 @@ export interface DelegatedTask {
   description: string;
   type?: string;
   priority?: string;
+  /** Its checklist's items: a new task's, or those a rework adds. */
+  checklist?: string[];
   assignee: TaskAssignee;
   requestId: string;
 }
@@ -200,30 +203,47 @@ export class ChatTasks {
     if (!server) return { taskError: "This device is not linked to your server, so no task was put on the board." };
     const member = { conversationId: task.conversationId, participantId: task.mainId };
     // The type was checked before (typeRefusal); a priority the board does
-    // not have is left out on a second try.
-    const send = (withPriority: boolean): Promise<TaskResult<TaskRecord>> => task.rework
-      ? server.tasks<TaskRecord>({
-        action: "update", ...member, requestId: task.requestId, taskId: task.taskId, addMember: task.assignee,
-        historyNote: `Given to @${task.assignee.handle}: ${task.title}`,
-        ...(task.type ? { type: task.type } : {}), ...(withPriority && task.priority ? { priority: task.priority } : {})
-      })
-      : server.tasks<TaskRecord>({
-        action: "create", ...member, requestId: task.requestId, id: task.taskId, title: task.title, notes: task.description,
-        assignee: task.assignee, ...(task.type ? { type: task.type } : {}), ...(withPriority && task.priority ? { priority: task.priority } : {})
-      });
-    let result = await send(true);
+    // not have, or items the task's checklist cannot take (a rework's past
+    // its limit), are left out on a next try. A rework adds only the items
+    // the task does not have yet (the server's add).
+    const send = (withPriority: boolean, withChecklist: boolean): Promise<TaskResult<TaskRecord>> => {
+      const asked = {
+        ...(task.type ? { type: task.type } : {}), ...(withPriority && task.priority ? { priority: task.priority } : {}),
+        ...(withChecklist && task.checklist?.length ? { checklist: { add: task.checklist } } : {})
+      };
+      return task.rework
+        ? server.tasks<TaskRecord>({
+          action: "update", ...member, requestId: task.requestId, taskId: task.taskId, addMember: task.assignee,
+          historyNote: `Given to @${task.assignee.handle}: ${task.title}`, ...asked
+        })
+        : server.tasks<TaskRecord>({
+          action: "create", ...member, requestId: task.requestId, id: task.taskId, title: task.title, notes: task.description, assignee: task.assignee, ...asked
+        });
+    };
+    let withPriority = true;
+    let withChecklist = Boolean(task.checklist?.length);
+    let result = await send(withPriority, withChecklist);
     // A new task the server did not confirm may be there all the same: read
     // before it is taken for one that was not made.
     if (!result.ok && result.error.code === "server_unavailable" && !task.rework) {
       const read = await server.tasks<TaskRecord>({ action: "read", ...member, taskId: task.taskId });
       if (read.ok) result = read;
     }
-    let note: string | undefined;
-    // A priority the board does not have: the task is made without it.
-    if (!result.ok && result.error.code === "invalid_request" && task.priority && /no priority/.test(result.error.message)) {
-      note = `${result.error.message} The task was put on the board without it; set it with app_tasks_update.`;
-      result = await send(false);
+    const notes: string[] = [];
+    while (!result.ok && result.error.code === "invalid_request") {
+      if (withPriority && task.priority && /no priority/.test(result.error.message)) {
+        // A priority the board does not have: the task is made without it.
+        notes.push(`${result.error.message} The task was put on the board without it; set it with app_tasks_update.`);
+        withPriority = false;
+      } else if (withChecklist && /checklist/i.test(result.error.message)) {
+        notes.push(`${result.error.message} The task was put on the board without these checklist items; add them with app_tasks_update.`);
+        withChecklist = false;
+      } else break;
+      result = await send(withPriority, withChecklist);
     }
+    // A server from before checklists takes the task and leaves its items out.
+    if (result.ok && withChecklist && result.value.checklist === undefined) notes.push(CHECKLIST_NOT_KEPT_NOTE);
+    const note = notes.join(" ") || undefined;
     if (!result.ok) {
       void this.deps.debugLogs.write("chat.tasks.delegated-failed", { conversationId: task.conversationId, code: result.error.code });
       // A task given again is on the board all the same, unless the server
@@ -253,7 +273,11 @@ export class ChatTasks {
       && Boolean(result.value.members?.some((member) => member.participantId === task.assignee.participantId));
     return {
       taskId: result.value.id,
-      task: { column: result.value.labels.column, ...(result.value.labels.type ? { type: result.value.labels.type } : {}), version: result.value.version, ...(part ? { members: result.value.members?.length } : {}) },
+      task: {
+        column: result.value.labels.column, ...(result.value.labels.type ? { type: result.value.labels.type } : {}), version: result.value.version,
+        ...(part ? { members: result.value.members?.length } : {}),
+        ...(result.value.checklistProgress ? { checklist: `${result.value.checklistProgress.done}/${result.value.checklistProgress.total} done` } : {})
+      },
       ...(part ? { taskPart: true } : {}),
       ...(note ? { taskNote: note } : {})
     };

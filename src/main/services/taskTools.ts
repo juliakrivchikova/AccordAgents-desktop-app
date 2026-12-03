@@ -7,7 +7,7 @@ import {
   TASK_SUBSCRIBERS_MAX, taskFollowLabel, type HubTasksRequest, type TaskBoard, type TaskBoardChange, type TaskComment, type TaskFieldsChange, type TaskLink,
   type TaskListValue, type TaskPlanStep, type TaskPlanWritten, type TaskRecord, type TaskResult, type TaskSubscriber, type TaskSummary
 } from "../../shared/tasks";
-import type { TaskChecklistChange } from "../../shared/taskChecklist";
+import { CHECKLIST_NOT_KEPT_NOTE, type TaskChecklistChange } from "../../shared/taskChecklist";
 
 /** The one way to tasks: the User's server (ServerChatLink.tasks). */
 export interface TaskServerAccess {
@@ -174,7 +174,7 @@ function changeAnswer(result: TaskResult<TaskRecord>, requestId: string, convers
     // A server from before checklists takes the rest of the change and leaves the checklist out.
     const unkept = change.checklist && result.value.checklist === undefined;
     return { ok: true, value: taskForMember(result.value, conversationId),
-      ...(unkept ? { note: "The User's server is older than task checklists: the checklist was not kept (the rest of the change was). It keeps them once it is updated." } : {}) };
+      ...(unkept ? { note: CHECKLIST_NOT_KEPT_NOTE } : {}) };
   }
   if (result.error.code === "server_unavailable") return lostAnswer(result, requestId);
   if (result.error.code === "conflict" && result.error.current && "title" in result.error.current) {
