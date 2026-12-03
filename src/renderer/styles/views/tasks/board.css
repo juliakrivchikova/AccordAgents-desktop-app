@@ -252,7 +252,9 @@
   font-size: 12px;
 }
 
+/* The chat's name on the left, the counts together on the right. */
 .tasks-board-card-chat {
+  margin-right: auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

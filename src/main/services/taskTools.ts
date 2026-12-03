@@ -7,6 +7,7 @@ import {
   TASK_SUBSCRIBERS_MAX, taskFollowLabel, type HubTasksRequest, type TaskBoard, type TaskBoardChange, type TaskComment, type TaskFieldsChange, type TaskLink,
   type TaskListValue, type TaskRecord, type TaskResult, type TaskSubscriber, type TaskSummary
 } from "../../shared/tasks";
+import type { TaskChecklistChange } from "../../shared/taskChecklist";
 
 /** The one way to tasks: the User's server (ServerChatLink.tasks). */
 export interface TaskServerAccess {
@@ -84,19 +85,21 @@ export async function callTaskTool(access: TaskServerAccess | undefined, actor: 
     }
     case APP_TASKS_CREATE_TOOL: {
       const requestId = text(args.requestId) || randomUUID();
-      const result = await access.tasks<TaskRecord>({ action: "create", ...member, requestId, ...fieldsChange(args) });
-      return changeAnswer(result, requestId, actor.conversationId);
+      const change = fieldsChange(args);
+      const result = await access.tasks<TaskRecord>({ action: "create", ...member, requestId, ...change });
+      return changeAnswer(result, requestId, actor.conversationId, change);
     }
     case APP_TASKS_UPDATE_TOOL: {
       const requestId = text(args.requestId) || randomUUID();
+      const change = fieldsChange(args);
       const result = await access.tasks<TaskRecord>({
         action: "update", ...member, requestId,
         taskId: text(args.taskId) ?? "",
         ...(typeof args.baseVersion === "number" ? { baseVersion: args.baseVersion } : {}),
         ...(typeof args.historyNote === "string" ? { historyNote: args.historyNote } : {}),
-        ...fieldsChange(args)
+        ...change
       });
-      return changeAnswer(result, requestId, actor.conversationId);
+      return changeAnswer(result, requestId, actor.conversationId, change);
     }
     case APP_TASKS_BOARD_TOOL: {
       const change = args.change && typeof args.change === "object" && !Array.isArray(args.change) ? args.change as TaskBoardChange : undefined;
@@ -148,12 +151,25 @@ function fieldsChange(args: Record<string, unknown>): TaskFieldsChange {
     ...(links(args.links) ? { links: links(args.links) } : {}),
     ...(links(args.addLinks) ? { addLinks: links(args.addLinks) } : {}),
     ...(typeof args.assignee === "string" ? { assignee: args.assignee } : {}),
-    ...(typeof args.reason === "string" ? { reason: args.reason } : {})
+    ...(typeof args.reason === "string" ? { reason: args.reason } : {}),
+    ...(checklistChange(args.checklist) ? { checklist: checklistChange(args.checklist) } : {})
   };
 }
 
-function changeAnswer(result: TaskResult<TaskRecord>, requestId: string, conversationId: string): unknown {
-  if (result.ok) return { ok: true, value: taskForMember(result.value, conversationId) };
+/** The checklist as a tool gives it: a create's list of texts (items to
+ *  add), an update's change; anything else is the server's to refuse. */
+function checklistChange(value: unknown): TaskChecklistChange | undefined {
+  if (value === undefined || value === null) return undefined;
+  return Array.isArray(value) ? { add: value as string[] } : value as TaskChecklistChange;
+}
+
+function changeAnswer(result: TaskResult<TaskRecord>, requestId: string, conversationId: string, change: TaskFieldsChange): unknown {
+  if (result.ok) {
+    // A server from before checklists takes the rest of the change and leaves the checklist out.
+    const unkept = change.checklist && result.value.checklist === undefined;
+    return { ok: true, value: taskForMember(result.value, conversationId),
+      ...(unkept ? { note: "The User's server is older than task checklists: the checklist was not kept (the rest of the change was). It keeps them once it is updated." } : {}) };
+  }
   if (result.error.code === "server_unavailable") return lostAnswer(result, requestId);
   if (result.error.code === "conflict" && result.error.current && "title" in result.error.current) {
     return { ok: false, error: { ...result.error, current: taskForMember(result.error.current, conversationId) } };
@@ -168,6 +184,7 @@ function taskForMember(task: TaskRecord, conversationId: string): Record<string,
   return {
     ...summaryForMember(task, conversationId),
     notes: task.notes,
+    ...(task.checklist?.length ? { checklist: task.checklist } : {}),
     ...(task.plan?.length ? { plan: task.plan } : {}),
     ...(task.members?.some((member) => member.plan?.length)
       ? { memberPlans: Object.fromEntries(task.members.filter((member) => member.plan?.length).map((member) => [`@${member.handle}`, member.plan])) } : {}),
@@ -238,6 +255,7 @@ function summaryForMember(task: TaskSummary, conversationId: string): Record<str
     })) } : {}),
     ...(task.links.length ? { links: task.links } : {}),
     ...(task.progress ? { progress: `${task.progress.done}/${task.progress.total}${task.progress.current ? ` · ${task.progress.current}` : ""}` } : {}),
+    ...(task.checklistProgress ? { checklist: `${task.checklistProgress.done}/${task.checklistProgress.total} done` } : {}),
     ...(task.live ? { live: task.live.state } : {}),
     version: task.version,
     updatedAt: task.updatedAt,

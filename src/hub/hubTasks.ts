@@ -12,6 +12,7 @@ import { homeDeviceId } from "./hubOps";
 import type { HubOpApplied } from "./hubOps/types";
 import { TaskComments, type TaskCommentActor, type TaskNoticeWriter } from "./hubTaskComments";
 import { quote } from "./memoryRows";
+import { checklistApplied } from "./taskChecklist";
 import { pauseSql, tellPaused, type PauseTold } from "./taskFocus";
 import { listChatsSql, listFilters, listHandlesSql } from "./taskListFilters";
 import { blockedReason, memberReason } from "./taskReasons";
@@ -313,7 +314,7 @@ export class HubTasks {
     const empty: TaskRow = {
       id: request.id ?? randomUUID(), project, title: "", type: null, priority: null, columnId: backlogColumn(board).id, columnAt: at, columnSeq: 0, movedBy: actor.by,
       fieldsJson: "{}", conversationId: chat ?? null, assigneeId: null, assigneeHandle: null, linksJson: "[]", planJson: null, liveJson: null,
-      version: 0, createdAt: at, updatedAt: at, createdBy: actor.by, updatedBy: actor.by, historyJson: "[]", notes: ""
+      version: 0, createdAt: at, updatedAt: at, createdBy: actor.by, updatedBy: actor.by, historyJson: "[]", notes: "", checklistJson: null
     };
     // Every task has a type of its board, named by whoever makes it; its
     // priority is Major unless named (the User, 2026-12-02).
@@ -328,12 +329,12 @@ export class HubTasks {
     const pause = await pauseSql(this.io, undefined, row, board, at, `${key}:${hash}`);
     await this.run(`begin immediate; ${TASK_BUMP_SQL} insert into hub_tasks(id, project, title, type, priority, column_id, column_at, column_seq, moved_by, fields_json,
       conversation_id, assignee_id, assignee_handle, links_json, version, created_at, updated_at, created_by, updated_by, change_seq,
-      create_request_key, create_request_hash, last_request, history_json, notes, search_text, column_note, column_note_at, members_json) values (
+      create_request_key, create_request_hash, last_request, history_json, notes, search_text, column_note, column_note_at, members_json, checklist_json) values (
       ${quote(row.id)}, ${quote(project)}, ${quote(row.title)}, ${nullable(row.type)}, ${nullable(row.priority)}, ${quote(row.columnId)}, ${quote(at)},
       ${TASK_SEQ_SQL}, ${quote(actor.by)}, ${quote(row.fieldsJson)}, ${nullable(row.conversationId)}, ${nullable(row.assigneeId)}, ${nullable(row.assigneeHandle)},
       ${quote(row.linksJson)}, 1, ${quote(at)}, ${quote(at)}, ${quote(actor.by)}, ${quote(actor.by)}, ${TASK_SEQ_SQL},
       ${quote(key)}, ${quote(hash)}, ${quote(`${key}:${hash}`)}, ${quote(JSON.stringify(entries))}, ${quote(row.notes ?? "")},
-      ${quote(taskSearchText(row.title, row.notes ?? ""))}, ${nullable(row.columnNote ?? null)}, ${row.columnNote ? quote(at) : "null"}, ${nullable(row.membersJson)});
+      ${quote(taskSearchText(row.title, row.notes ?? ""))}, ${nullable(row.columnNote ?? null)}, ${row.columnNote ? quote(at) : "null"}, ${nullable(row.membersJson)}, ${nullable(row.checklistJson)});
       ${pause.sql} commit;`);
     this.log("hub.tasks.created", { taskId: row.id, deviceId: actor.deviceId, by: actor.kind, paused: pause.count });
     await tellPaused(this.io, row.id, actor, `${key}:${hash}`, this.toldMoved);
@@ -393,7 +394,7 @@ export class HubTasks {
     await this.run(`begin immediate; ${TASK_BUMP_SQL} update hub_tasks set title = ${quote(row.title)}, type = ${nullable(row.type)}, priority = ${nullable(row.priority)},
       conversation_id = ${nullable(row.conversationId)}, column_id = ${quote(row.columnId)}${moveSql},
       fields_json = ${quote(row.fieldsJson)}, assignee_id = ${nullable(row.assigneeId)}, assignee_handle = ${nullable(row.assigneeHandle)},
-      members_json = ${nullable(row.membersJson)},${row.planJson === found.planJson ? "" : ` plan_json = ${nullable(row.planJson ?? null)},`}
+      members_json = ${nullable(row.membersJson)},${row.planJson === found.planJson ? "" : ` plan_json = ${nullable(row.planJson ?? null)},`}${row.checklistJson === found.checklistJson ? "" : ` checklist_json = ${nullable(row.checklistJson)},`}
       links_json = ${quote(row.linksJson)}, notes = ${quote(row.notes ?? "")}, search_text = ${quote(taskSearchText(row.title, row.notes ?? ""))},
       history_json = ${quote(JSON.stringify(withHistory(rowHistory(found), history)))}, version = version + 1, updated_at = ${quote(at)},
       updated_by = ${quote(actor.by)}, last_request = ${quote(done)}, change_seq = ${TASK_SEQ_SQL}
@@ -729,7 +730,8 @@ export class HubTasks {
     // The assignee is not one of its own members.
     members = members.filter((member) => member.participantId !== row.assigneeId);
     row.membersJson = membersJson(members);
-    return { row, history };
+    // Its checklist as changed, and no move to Done with an item open (taskChecklist).
+    return checklistApplied(row, current, change, board, actor, note) ?? { row, history };
   }
 
   private async updateBoard(actor: Actor, request: BoardUpdate): Promise<TaskResult<TaskBoard>> {
@@ -970,7 +972,7 @@ export function requestHash(request: object): string {
     .map((field) => [field, fields[field] ?? null]);
   asked.push(["boardFields", fields.action === "board-update" ? fields.fields ?? null : null]);
   // Fields added since, only when sent: a retry of a change a server before them recorded still matches it.
-  for (const field of ["addMember", "reason"]) if (fields[field] !== undefined) asked.push([field, fields[field]]);
+  for (const field of ["addMember", "reason", "checklist"]) if (fields[field] !== undefined) asked.push([field, fields[field]]);
   return createHash("sha256").update(JSON.stringify(asked)).digest("hex").slice(0, 32);
 }
 

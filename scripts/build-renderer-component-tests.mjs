@@ -45,6 +45,7 @@ await build({
     "renderer/components/chat/chat-sessions-panels.test.tsx",
     "renderer/components/tasks/chat-tasks.test.tsx",
     "renderer/components/tasks/task-members.test.tsx",
+    "renderer/components/tasks/task-checklist.test.tsx",
     "renderer/components/tasks/board/board.test.tsx",
     "renderer/components/tasks/board/board-settings.test.tsx",
     "renderer/components/tasks/board/board-filters.test.tsx",

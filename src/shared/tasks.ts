@@ -7,6 +7,7 @@
  * member, as with memory.
  */
 
+import type { TaskChecklistChange, TaskChecklistItem, TaskChecklistProgress } from "./taskChecklist";
 import { URGENT_ALERT_SERVER_WRITER } from "./urgentAlerts";
 
 /** Where the server keeps tasks (protocol v3, signed requests). */
@@ -292,6 +293,8 @@ export interface TaskSummary {
   links: TaskLink[];
   /** Steps done and in all, and the step in progress, from the plan. */
   progress?: { done: number; total: number; current?: string };
+  /** Its checklist's items done and in all (taskChecklist), when it has any. */
+  checklistProgress?: TaskChecklistProgress;
   live?: TaskLive;
   version: number;
   createdAt: string;
@@ -328,6 +331,8 @@ export interface TaskLabels {
 
 export interface TaskRecord extends TaskSummary {
   notes: string;
+  /** Its checklist (taskChecklist); a server from before checklists gives none. */
+  checklist?: TaskChecklistItem[];
   plan?: TaskPlanStep[];
   history: TaskHistoryEntry[];
   /** Who is told of its comments and of its moves to a blocked or done column. */
@@ -531,6 +536,8 @@ export interface TaskFieldsChange {
    *  the main session becoming its assignee and the earlier assignee one of
    *  its members (the User, 2026-12-03). */
   addMember?: TaskAssignee;
+  /** Its checklist's items added, reworded, ticked or removed (taskChecklist). */
+  checklist?: TaskChecklistChange;
 }
 
 export interface TaskCreateRequest extends TaskFieldsChange {

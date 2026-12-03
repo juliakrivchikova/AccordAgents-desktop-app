@@ -1,0 +1,86 @@
+/* A task's checklist (components/tasks/task-checklist.tsx, mockup v7, 10):
+   square boxes in a box like the plan's, the plan's circles below it. */
+
+.task-checklist {
+  display: grid;
+  gap: 4px;
+  padding: 6px 12px 8px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-panel);
+}
+
+.task-checklist-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: var(--ui-radius-8);
+  color: var(--ui-text);
+  font-size: 13px;
+  line-height: 20px;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.task-checklist-item:hover,
+.task-checklist-item:focus-within {
+  background: var(--ui-row-hover);
+}
+
+.task-checklist-item.is-done {
+  color: var(--ui-text-3);
+}
+
+.task-checklist-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Rename and remove show on hover, as a link's remove does. */
+.task-checklist-tools {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  opacity: 0;
+}
+
+.task-checklist-item:hover .task-checklist-tools,
+.task-checklist-item:focus-within .task-checklist-tools {
+  opacity: 1;
+}
+
+.task-checklist-input {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.task-checklist .task-checklist-add {
+  min-height: 24px;
+}
+
+.tasks-board-card-checklist {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: none) {
+  .task-checklist-tools {
+    opacity: 1;
+  }
+}

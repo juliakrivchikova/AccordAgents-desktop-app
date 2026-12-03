@@ -8,6 +8,7 @@ import { taskStatus } from "../../../shared/taskView";
 import { TASK_NOTES_MAX_CHARS, TASK_TITLE_MAX_CHARS, type TaskBoard, type TaskFieldValue, type TaskLive, type TaskRecord } from "../../../shared/tasks";
 import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, IconButton } from "../primitives";
+import { TaskChecklist } from "./task-checklist";
 import { TaskFieldGrid, TaskPickers, type TaskUpdate } from "./task-fields";
 import { TaskComments, TaskSubscribers } from "./task-comments";
 import { TaskMembers, type TaskMembersProps } from "./task-members";
@@ -59,6 +60,9 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
     setError(refused);
     return refused;
   };
+  // Under its assignee, wherever that is, and above the plan (mockup v7, 10;
+  // the User, 2026-12-03); a server from before checklists gives none.
+  const checklist = task.checklist && <TaskChecklist items={task.checklist} update={update} />;
   const assignee = (
     <TaskAssignee task={task} assignees={props.assignees} update={update} onOpenSession={props.onOpenSession}
       state={split ? undefined : assigneeState(status.tone, props.live?.state)} />
@@ -96,6 +100,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
         </section>
       )}
       {!notStarted && assignee}
+      {!notStarted && checklist}
       {split && <TaskMembers members={task.members!} liveOf={props.members?.liveOf ?? noLive} kindOf={props.members?.kindOf ?? noKind} onOpenMember={props.members?.onOpenMember} />}
       {!split && task.plan && task.plan.length > 0 && <TaskPlan plan={task.plan} />}
       {/* A task not started yet: its description says what it is, under no
@@ -112,6 +117,7 @@ export const TaskView = (props: TaskViewProps): JSX.Element => {
       {props.start}
       {/* Nobody on it yet: who will be, under its Start (mockup v5, 06). */}
       {notStarted && assignee}
+      {notStarted && checklist}
       <TaskLinks
         links={task.links}
         onAdd={(link) => props.update({ addLinks: [link] })}

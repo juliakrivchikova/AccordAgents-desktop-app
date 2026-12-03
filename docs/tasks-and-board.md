@@ -337,6 +337,28 @@ machines and members reach them through it; nothing keeps a copy.
 - **Plans** are the CLI's own: Claude Code `TaskCreate`/`TaskUpdate` (and its
   list on disk after a restart), Codex `turn/plan/updated`, Grok's ACP `plan`.
   Antigravity sends none; its task shows only its live step.
+- **A checklist is what must be done before Done; it is not the plan** (the
+  User, 2026-12-03, mockup v7, 10 and 11). Items (text and done) come from
+  whoever names them: an agent passes them in `app_tasks_create`
+  (`checklist`) as its skill or the User says, and agents and the User add,
+  reword, tick, untick and remove them (`checklist` of `app_tasks_update`,
+  items named by id or text, applied to the list as it stands, so no
+  `baseVersion`). Nothing adds items by itself. One checklist per task, a
+  split task included; any member of it ticks. The server refuses any move
+  into a done column from a column that is not one while an item is open,
+  whoever asks (`src/hub/taskChecklist.ts`, in `HubTasks.applied`), and
+  names the open items; a part of a split task going to Done is not the
+  task and is not held. The app's own moves never go to Done, and a removed
+  column's tasks go to one of its kind or the Backlog. A column given the
+  done kind in the board's settings is not a move: its tasks stay in it as
+  they are. The column
+  list shows Done held with "N checklist items are open"; the plan never
+  holds anything. Limits: `TASK_CHECKLIST_MAX` items of
+  `TASK_CHECKLIST_ITEM_MAX_CHARS`; lists and the `changes` feed carry only
+  the count (`checklistProgress`, counted in SQL), a read the items. A server
+  from before checklists gives no `checklist`: the task view shows none and
+  holds nothing, and a member's tool answer says the items were not kept.
+  The phone has no task view, so no checklist there.
 - **TaskSync** reads only chats with a task here or one just given; a task
   given to another member clears the last assignee's state and plan on the
   server until its chat says the new one's. A split task sends no plan of

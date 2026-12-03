@@ -76,6 +76,7 @@
 @import "./views/tasks/task-panel.css" layer(components);
 @import "./views/tasks/task-comments.css" layer(components);
 @import "./views/tasks/task-members.css" layer(components);
+@import "./views/tasks/task-checklist.css" layer(components);
 @import "./views/tasks/board.css" layer(components);
 @import "./views/chat-sessions/member-tasks.css" layer(components);
 @import "./views/chat-sessions/accord.css" layer(components);

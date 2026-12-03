@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Input } from "@/components/ui/input";
+import { movesIntoDone, openChecklistCount, openChecklistLabel } from "../../../shared/taskChecklist";
 import type { TaskBoard, TaskField, TaskFieldValue, TaskRecord } from "../../../shared/tasks";
 import { AppSelect, type AppSelectOption } from "../primitives";
 import type { TaskChange } from "./use-tasks";
@@ -40,28 +41,35 @@ const TaskSelect = (props: {
   );
 };
 
-/** The task's type and column, as pickers under its title. */
-export const TaskPickers = (props: { task: TaskRecord; board: TaskBoard; update: TaskUpdate }): JSX.Element => (
-  <div className="task-pickers">
-    <TaskSelect
-      value={props.task.type ?? ""}
-      // Every task has a type; one made before that shows the picker empty.
-      options={props.board.types.map((type) => ({ value: type.id, label: type.name }))}
-      placeholder="Type"
-      ariaLabel="Type"
-      testId="task-type"
-      onChange={(value) => props.update({ type: value })}
-    />
-    <TaskSelect
-      value={props.task.column}
-      options={props.board.columns.map((column) => ({ value: column.id, label: column.name }))}
-      placeholder="Column"
-      ariaLabel="Column"
-      testId="task-column"
-      onChange={(value) => props.update({ column: value })}
-    />
-  </div>
-);
+/** The task's type and column, as pickers under its title. A done column
+ *  cannot be picked while its checklist has items open (the User,
+ *  2026-12-03; the server refuses it too): it says how many. */
+export const TaskPickers = (props: { task: TaskRecord; board: TaskBoard; update: TaskUpdate }): JSX.Element => {
+  const open = openChecklistCount(props.task.checklistProgress);
+  const from = props.board.columns.find((column) => column.id === props.task.column)?.kind;
+  const held = (kind: string): Partial<AppSelectOption> => open && movesIntoDone(from, kind) ? { disabled: true, hint: openChecklistLabel(open) } : {};
+  return (
+    <div className="task-pickers">
+      <TaskSelect
+        value={props.task.type ?? ""}
+        // Every task has a type; one made before that shows the picker empty.
+        options={props.board.types.map((type) => ({ value: type.id, label: type.name }))}
+        placeholder="Type"
+        ariaLabel="Type"
+        testId="task-type"
+        onChange={(value) => props.update({ type: value })}
+      />
+      <TaskSelect
+        value={props.task.column}
+        options={props.board.columns.map((column) => ({ value: column.id, label: column.name, ...held(column.kind) }))}
+        placeholder="Column"
+        ariaLabel="Column"
+        testId="task-column"
+        onChange={(value) => props.update({ column: value })}
+      />
+    </div>
+  );
+};
 
 /** Priority, then the board's own fields, one row each. */
 export const TaskFieldGrid = (props: { task: TaskRecord; board: TaskBoard; update: TaskUpdate }): JSX.Element => {
