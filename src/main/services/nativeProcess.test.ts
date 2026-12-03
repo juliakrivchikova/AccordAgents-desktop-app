@@ -329,6 +329,48 @@ test("synchronous and asynchronous spawn rejections close the acquired lease bef
   } finally { await f.close(); }
 });
 
+test("an unreadable process sample right after the provider spawns does not refuse its start; a lasting one refuses it before any input", { skip: process.platform !== "darwin", timeout: 30_000 }, async () => {
+  // While many processes are being created, `ps` can block in the kernel past
+  // the reader's silence deadline; the guardian then sees no table. The hook
+  // replaces the guardian's next `ps` runs after it spawns a provider gate
+  // (macOS: Linux reads /proc, not `ps`).
+  const f = await fixture();
+  const faults = path.join(f.directory, "ps-faults.json");
+  const hook = path.join(f.directory, "ps-fault-hook.js");
+  await writeFile(hook, `const cp=require("node:child_process"),fs=require("node:fs");const spawn=cp.spawn;let left=0,mode="silent";
+    cp.spawn=function(command,args,options){
+      if(command==="/bin/sh"&&Array.isArray(args)&&args.includes("accord-native-gate")){const c=JSON.parse(fs.readFileSync(${JSON.stringify(faults)},"utf8"));left=c.count;mode=c.mode;}
+      else if(command==="/bin/ps"&&left>0){left-=1;return mode==="silent"?spawn.call(this,"/bin/sleep",["30"],options):spawn.call(this,"/usr/bin/false",[],options);}
+      return spawn.apply(this,arguments);};`);
+  const previous = process.env.NODE_OPTIONS;
+  try {
+    await writeFile(faults, JSON.stringify({ mode: "silent", count: 1 }));
+    process.env.NODE_OPTIONS = `--require ${JSON.stringify(hook)}`;
+    const starting = spawnNativeProcess(f.options);
+    if (previous === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = previous;
+    const child = await starting;
+    let output = "";
+    child.stdout.on("data", (data) => { output += data.toString(); });
+    assert.equal((await f.registry.get("chat:member"))?.provider?.pid, child.pid);
+    child.stdin.write("AFTER_UNREADABLE_SAMPLE\n");
+    await eventually(() => output.includes("AFTER_UNREADABLE_SAMPLE"));
+    await confirmNativeProcessClosed(child);
+
+    const marker = path.join(f.directory, "provider-started");
+    await writeFile(faults, JSON.stringify({ mode: "fail", count: 10 }));
+    await assert.rejects(spawnNativeProcess({ ...f.options, args: ["-e", `require('node:fs').writeFileSync(${JSON.stringify(marker)},'started')`] }),
+      /provider process identity could not be recorded; no native input was sent/);
+    await eventually(async () => (await f.registry.get("chat:member"))?.phase === "closed", 15_000);
+    await assert.rejects(readFile(marker), { code: "ENOENT" });
+    await writeFile(faults, JSON.stringify({ mode: "fail", count: 0 }));
+    const next = await spawnNativeProcess(f.options);
+    await confirmNativeProcessClosed(next);
+  } finally {
+    if (previous === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = previous;
+    await f.close();
+  }
+});
+
 async function fixture() {
   const directory = await mkdtemp(path.join(tmpdir(), "accord-native-process-"));
   const dbPath = path.join(directory, "native-processes.sqlite3");
