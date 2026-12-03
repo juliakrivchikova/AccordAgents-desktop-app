@@ -47,6 +47,7 @@ import {
   chatTopLevelMessages,
   liveMessageProgressById
 } from "./chat-conversation-data";
+import { ChatCompactionRightContext, chatCompactionRight } from "./chat-compaction-right";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ArtifactNoteProgressContext } from "./chat-artifact-note-card";
 import { artifactNoteProgressById } from "../../../shared/artifactNoteProgress";
@@ -170,9 +171,13 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   const continuedMentionRequestIds = useMemo(() => chatContinuedMentionRequestIds(props.conversation), [props.conversation.messages]);
   const contextUsageByParticipant = useMemo(() => chatContextUsageByParticipant(props.conversation), [props.conversation.metadata]);
   const sessionsByParticipant = useMemo(() => chatSessionsByParticipant(props.conversation), [props.conversation.metadata]);
+  const compactionRight = useMemo(
+    () => chatCompactionRight(props.settings.newChatDefaults, props.conversation.metadata.pendingAppToolApprovals, participants),
+    [props.settings.newChatDefaults, props.conversation.metadata.pendingAppToolApprovals, participants]
+  );
   const mentionDirectory = useMemo(
-    () => chatMentionDirectory(participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant),
-    [participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant]
+    () => chatMentionDirectory(participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant, compactionRight),
+    [participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant, compactionRight]
   );
   const artifacts = props.artifacts;
   // Each artifact note's drafts and signatures as they stood when it was
@@ -492,7 +497,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
     <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
-    <MentionDirectoryContext.Provider value={mentionDirectory}>
+    <MentionDirectoryContext.Provider value={mentionDirectory}><ChatCompactionRightContext.Provider value={compactionRight}>
     <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={viewport.focusApproval}>
       <ArtifactsContext.Provider value={artifacts.context}>
       <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
@@ -628,7 +633,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </ArtifactNoteProgressContext.Provider>
       </ArtifactsContext.Provider>
     </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
-    </MentionDirectoryContext.Provider>
+    </ChatCompactionRightContext.Provider></MentionDirectoryContext.Provider>
     </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>
   );

@@ -1238,7 +1238,13 @@ name no main session.
   denied, it does not get the tool. That card's "Don't ask again in this
   chat" means what it means on the main session's own card: its compaction
   requests in this chat, its own and other members' (Compact: without a
-  card; Not now: turned down). With the right, before it gives
+  card; Not now: turned down). A member's own "Request compaction" row
+  (adding a member, a role's defaults) offers As in Settings and Deny; a
+  stored Allow or Ask reads as As in Settings, and its value says what the
+  member does now. A member's Mode in its hover card names her answer on
+  its own card when it stands over the switch, so the right it runs with is
+  never hidden (`chat-compaction-right.ts`; the User, 2026-12-03). With the
+  right, before it gives
   more work to a member whose last turn ended over an hour ago and whose
   context is over 100,000 tokens, it compacts that member first with
   instructions naming what the work needs, because the member's prompt cache

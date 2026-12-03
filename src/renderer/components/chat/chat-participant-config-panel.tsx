@@ -31,6 +31,7 @@ import { useCustomAvatarLibrary } from "../avatar/custom-avatars";
 import { customAvatarId } from "../../../shared/avatarStudio";
 import { avatarForChatAvatarOption, avatarForChatParticipant, chatAvatarOptionsForKind, normalizedChatAvatarId } from "./chat-avatars";
 import { chatAgentModeLabel, chatModelDefaultLabel } from "./chat-participant-drafts";
+import { COMPACTION_RIGHT_OPTIONS, compactionRightLabel, compactionRightOption, compactionRightSummary, useChatCompactionRight } from "./chat-compaction-right";
 
 const PARTICIPANT_REQUEST_PERMISSION_OPTIONS: Array<{ value: ChatParticipantRequestPermission; label: string }> = [
   { value: "ask", label: "Always ask approval" },
@@ -406,18 +407,23 @@ export function ChatParticipantInlineRequestParticipantsRow(props: {
   );
 }
 
+/** As in Settings (the switch decides, the User, 2026-12-03) or Deny; its
+ *  value says what the member does now (chat-compaction-right.ts). */
 export function ChatParticipantInlineRequestCompactionRow(props: {
   participant: Pick<ChatRosterChangeParticipantInput, "permissions">;
+  /** A member already in the chat: her answer on its own card shows. */
+  participantId?: string;
   onChange: (permissions: ChatAgentPermissions) => void;
 }): JSX.Element {
   const permissions = normalizeChatAgentPermissions(props.participant.permissions);
-  const current = normalizeChatParticipantRequestPermission(permissions.requestCompaction);
+  const stored = normalizeChatParticipantRequestPermission(permissions.requestCompaction);
+  const right = useChatCompactionRight();
   return (
     <ChatParticipantInlineSelectRow
       label="Request compaction"
-      value={participantRequestPermissionLabel(current)}
-      current={current}
-      options={PARTICIPANT_REQUEST_PERMISSION_OPTIONS}
+      value={compactionRightLabel(stored, props.participantId, right)}
+      current={compactionRightOption(stored)}
+      options={[...COMPACTION_RIGHT_OPTIONS]}
       onSelect={(requestCompaction) => props.onChange({
         ...permissions,
         requestCompaction: requestCompaction as ChatParticipantRequestPermission
@@ -503,11 +509,9 @@ export function rosterPermissionGrantLabels(participant: ChatRosterChangePartici
   } else if (permissions.requestParticipants === "deny") {
     labels.push("member requests denied");
   }
-  if (permissions.requestCompaction === "allow") {
-    labels.push("compact without approval");
-  } else if (permissions.requestCompaction === "deny") {
-    labels.push("compaction requests denied");
-  }
+  // A stored allow follows the switch like ask (the User, 2026-12-03).
+  const compaction = compactionRightSummary(normalizeChatParticipantRequestPermission(permissions.requestCompaction), undefined, undefined);
+  if (compaction) labels.push(compaction);
   if (permissions.manageRolesParticipants === "allow") {
     labels.push("manage members");
   } else if (permissions.manageRolesParticipants === "ask") {
