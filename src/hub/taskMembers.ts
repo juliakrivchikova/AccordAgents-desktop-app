@@ -87,6 +87,8 @@ export function memberAdded(row: TaskRow, members: StoredMember[], raw: unknown,
     notes.push(`@${member.handle} works on a part`);
   }
   if (next.length > TASK_MEMBERS_MAX) return bad(`A task has at most ${TASK_MEMBERS_MAX} members besides its assignee.`);
+  // Split, it has no plan of its own: its parts have theirs (one the lead wrote for it alone included).
+  if (next.length) row.planJson = null;
   return { members: next, notes };
 }
 

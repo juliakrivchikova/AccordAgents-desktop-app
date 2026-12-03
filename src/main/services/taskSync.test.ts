@@ -578,3 +578,58 @@ test("a turn of no task (the User's message) and the plan it makes are the membe
   assert.equal(entries("task-0002").filter((entry) => entry.live).at(-1)?.live?.state, "running");
   assert.notEqual(entries("task-0001").filter((entry) => entry.live).at(-1)?.live?.state, "running");
 });
+
+test("a member's own plan on the server (app_tasks_plan): its CLI's next list goes over it, the same steps included; the list sent before it never goes again (the User, 2026-12-03)", async () => {
+  let own = false;
+  const { sync, entries } = recorder(() => [task({ ...(own ? { planBy: "agent" as const, progress: { done: 0, total: 1 } } : {}) })]);
+  const plan = (steps: string[]) => sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: {
+    participantId: "nora-id", participantLabel: "@nora", state: "running", plan: steps.map((text) => ({ text, status: "pending" as const })) } });
+  await sync.refresh();
+  plan(["A"]);
+  sync.noteChat(chat());
+  await sync.settle();
+  const sentPlans = () => entries("task-0001").filter((entry) => entry.plan).map((entry) => entry.plan?.map((step) => step.text).join(","));
+  assert.deepEqual(sentPlans(), ["A"]);
+  // The member writes its own plan; the server says so on the next read. Nothing of the CLI's goes by itself.
+  own = true;
+  await sync.refresh();
+  sync.noteChat(chat());
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A"], "a CLI that made no new list leaves the member's own plan");
+  // Its CLI states the same list again: it goes, the CLI's list written last.
+  plan(["A"]);
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A", "A"]);
+  // Once sent, the same steps again are not sent while the server shows the CLI's.
+  own = false;
+  await sync.refresh();
+  plan(["A"]);
+  await sync.settle();
+  assert.deepEqual(sentPlans(), ["A", "A"]);
+});
+
+test("a split task's member with its own plan on the server gets its CLI's next list over it, by member", async () => {
+  let own = false;
+  const split = () => task({ assignee: { participantId: "main-id", handle: "main" },
+    members: [{ participantId: "nora-id", handle: "nora", column: "in-progress", ...(own ? { planBy: "agent" as const, progress: { done: 0, total: 1 } } : {}) }] });
+  const { sync, entries } = recorder(() => [split()]);
+  const participants = [{ id: "main-id", handle: "main" }, { id: "nora-id", handle: "nora" }];
+  const request = { id: "q", role: "participant", participantId: "main-id", content: "", createdAt: "", metadata: { participantRequest: {
+    id: "b", items: [{ targetParticipantId: "nora-id", targetHandle: "nora", prompt: "Your part", taskId: "task-0001", taskPart: true, status: "running" }] } } };
+  const running = runningChat([request]);
+  const plan = () => sync.noteProgress({ runId: "r", phase: "debate", message: "", createdAt: "", agentProgress: {
+    participantId: "nora-id", participantLabel: "@nora", state: "running", plan: [{ text: "Store", status: "in_progress" }] } });
+  await sync.refresh();
+  sync.noteChat({ ...running, metadata: { ...running.metadata, participants } } as Conversation);
+  plan();
+  await sync.settle();
+  const partPlans = () => entries("task-0001").flatMap((entry) => entry.members ?? []).filter((member) => member.plan).length;
+  assert.equal(partPlans(), 1);
+  own = true;
+  await sync.refresh();
+  await sync.settle();
+  assert.equal(partPlans(), 1, "nothing of the CLI's goes by itself");
+  plan();
+  await sync.settle();
+  assert.equal(partPlans(), 2);
+});

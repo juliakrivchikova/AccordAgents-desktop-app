@@ -17,7 +17,7 @@ import { listChatsSql, listFilters, listHandlesSql } from "./taskListFilters";
 import { blockedReason, memberReason } from "./taskReasons";
 import { blockedForWait, reassignedOffWait, waitMoves } from "./taskWaits";
 import { memberAdded, memberIds, memberMatch, normalizeHandle, partMoved, partTurnEndSql, removedMembersSql, syncedMembers } from "./taskMembers";
-import { planWritten, syncedPlan } from "./taskPlans";
+import { assigneesPlan, planWritten, syncedPlan } from "./taskPlans";
 import { taskTurnEnds, type TaskTurnEnd } from "./taskTurnEnds";
 import {
   addTaskColumns, TASK_BUMP_SQL, TASK_FROM, TASK_FULL_COLUMNS, TASK_SCHEMA_SQL, TASK_SEQ_SQL, TASK_SUMMARY_COLUMNS,
@@ -716,6 +716,7 @@ export class HubTasks {
     }
     const offWait = reassignedOffWait(current, row, board);
     if (offWait) note(offWait);
+    row.planJson = assigneesPlan(row);
     if (change.addMember !== undefined) {
       const added = memberAdded(row, members, change.addMember, board, actor, row.conversationId ? await this.storage.conversationAccess(row.conversationId) : undefined);
       if ("code" in added) return added;

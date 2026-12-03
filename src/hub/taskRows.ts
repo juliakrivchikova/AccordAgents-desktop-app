@@ -197,7 +197,9 @@ export function rowLinks(row: Pick<TaskRow, "linksJson">): TaskLink[] {
 }
 
 /** A plan a member wrote with app_tasks_plan, as plan_json keeps it: whose
- *  it is goes with it, so it shows only while that member is the assignee. */
+ *  it is goes with it (the server drops it when the task is given to another
+ *  member, assigneesPlan), and it shows only while that member is the
+ *  assignee. */
 export interface StoredAgentPlan {
   by: TaskPlanBy;
   participantId: string;
@@ -219,10 +221,6 @@ export function rowPlanOf(row: Pick<TaskRow, "planJson" | "assigneeId">): { step
   if (!plan) return undefined;
   if (Array.isArray(plan)) return { steps: plan };
   return plan.participantId === row.assigneeId ? { steps: plan.steps, by: plan.by } : undefined;
-}
-
-export function rowPlan(row: Pick<TaskRow, "planJson" | "assigneeId">): TaskPlanStep[] | undefined {
-  return rowPlanOf(row)?.steps;
 }
 
 export function rowLive(row: Pick<TaskRow, "liveJson">): TaskLive | undefined {
@@ -268,7 +266,8 @@ function membersOf(row: Pick<TaskRow, "membersJson">, board: TaskBoard, closed: 
       handle: member.handle,
       column: member.column,
       ...(column ? { columnName: column.name, columnKind: column.kind } : {}),
-      ...(withPlans && member.plan?.length ? { plan: member.plan, ...(member.planBy ? { planBy: member.planBy } : {}) } : {}),
+      ...(withPlans && member.plan?.length ? { plan: member.plan } : {}),
+      ...(member.plan?.length && member.planBy ? { planBy: member.planBy } : {}),
       ...(progress ? { progress } : {}),
       ...(member.note && column?.kind === "blocked" ? { columnNote: member.note } : {}),
       ...(member.waits && column?.kind === "blocked" ? { heldForAnswer: true } : {}),
@@ -305,7 +304,8 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
   // state it had when it was closed (QA 2026-12-02: "running" for good).
   const closed = board.columns.find((column) => column.id === row.columnId)?.kind === "done";
   const live = closed ? undefined : rowLive(row);
-  const progress = taskProgress(rowPlan(row));
+  const plan = rowPlanOf(row);
+  const progress = taskProgress(plan?.steps);
   const members = membersOf(row, board, closed, false);
   return {
     id: row.id,
@@ -321,6 +321,7 @@ export function summaryOfTask(row: TaskRow, board: TaskBoard): TaskSummary {
     ...(members.length ? { members } : {}),
     links: rowLinks(row),
     ...(progress ? { progress } : {}),
+    ...(progress && plan?.by ? { planBy: plan.by } : {}),
     ...(live ? { live } : {}),
     version: Number(row.version),
     createdAt: row.createdAt,
@@ -341,10 +342,7 @@ export function recordOfTask(row: TaskRow, board: TaskBoard): TaskRecord {
   const summary = summaryOfTask(row, board);
   const closed = summary.labels.columnKind === "done";
   const members = membersOf(row, board, closed, true);
-  return {
-    ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", ...(plan ? { plan: plan.steps, ...(plan.by ? { planBy: plan.by } : {}) } : {}),
-    history: rowHistory(row)
-  };
+  return { ...summary, ...(members.length ? { members } : {}), notes: row.notes ?? "", ...(plan ? { plan: plan.steps } : {}), history: rowHistory(row) };
 }
 
 /** Lower case by the language's own rules (sqlite's lower() knows only ASCII). */

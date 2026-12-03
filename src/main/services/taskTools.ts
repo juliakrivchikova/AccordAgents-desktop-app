@@ -175,7 +175,7 @@ function planForMember(written: TaskPlanWritten): Record<string, unknown> {
     taskId: written.taskId,
     ...(progress ? { plan: progress } : { plan: "cleared" }),
     ...(written.part ? { of: "your part of the task" } : {}),
-    ...(written.replacedCli ? { note: "This took the place of the plan your CLI kept on it. If your CLI has a plan or todo tool of its own (TodoWrite, TaskCreate, update_plan), keep your plan there instead of app_tasks_plan: the board shows its list by itself." } : {})
+    ...(written.replacedCli ? { note: "This took the place of the plan your CLI kept on it. If you have a plan or todo tool of your own (such as TodoWrite, TaskCreate or update_plan), keep your plan there instead of app_tasks_plan: the board shows its list by itself." } : {})
   };
 }
 
@@ -192,8 +192,8 @@ function taskForMember(task: TaskRecord, conversationId: string): Record<string,
     notes: task.notes,
     // Whose plan shows: the assignee CLI's own list, or the one written with app_tasks_plan.
     ...(task.plan?.length ? { plan: task.plan, planFrom: task.planBy === "agent" ? "app_tasks_plan" : "its CLI" } : {}),
-    ...(task.members?.some((member) => member.plan?.length)
-      ? { memberPlans: Object.fromEntries(task.members.filter((member) => member.plan?.length).map((member) => [`@${member.handle}`, member.plan])) } : {}),
+    ...(task.members?.some((member) => member.plan?.length) ? { memberPlans: Object.fromEntries(task.members.filter((member) => member.plan?.length)
+      .map((member) => [`@${member.handle}`, { plan: member.plan, planFrom: member.planBy === "agent" ? "app_tasks_plan" : "its CLI" }])) } : {}),
     history: task.history,
     ...(task.subscribers?.length ? { subscribers: task.subscribers.map((item) => subscriberForMember(item, conversationId)) } : {}),
     ...(task.comments?.length ? { comments: task.comments.map((comment) => commentForMember(comment, conversationId)) } : {}),

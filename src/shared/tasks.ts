@@ -272,7 +272,7 @@ export interface TaskMember extends TaskAssignee {
   columnKind?: TaskColumnKind;
   /** Its plan, as tasks read in full give it (lists give progress). */
   plan?: TaskPlanStep[];
-  /** Who keeps that plan (TaskPlanBy), on a read in full. */
+  /** Who keeps that plan (TaskPlanBy). */
   planBy?: TaskPlanBy;
   progress?: TaskSummary["progress"];
   live?: TaskLive;
@@ -312,6 +312,9 @@ export interface TaskSummary {
   links: TaskLink[];
   /** Steps done and in all, and the step in progress, from the plan. */
   progress?: { done: number; total: number; current?: string };
+  /** Who keeps that plan (TaskPlanBy): the computer's sync sends its CLI's
+   *  next list over a member's own one. */
+  planBy?: TaskPlanBy;
   live?: TaskLive;
   version: number;
   createdAt: string;
@@ -350,7 +353,6 @@ export interface TaskRecord extends TaskSummary {
   notes: string;
   /** Its assignee's plan: its CLI's own list, or the one it wrote (planBy). */
   plan?: TaskPlanStep[];
-  planBy?: TaskPlanBy;
   history: TaskHistoryEntry[];
   /** Who is told of its comments and of its moves to a blocked or done column. */
   subscribers?: TaskSubscriber[];

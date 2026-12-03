@@ -92,14 +92,22 @@ test("a CLI's own list and a member's plan: the last written shows, a sync's cle
   ok(await desktopLink.tasks({ action: "sync", entries: [{ taskId: task.id, plan: null }] }));
   assert.equal((await read(task.id)).plan, undefined);
 
-  // A plan is its writer's: given to another member, the task shows none of it; the new assignee writes its own.
+  // A plan is its writer's: given to another member, the task keeps none of it, not even once given back; the new assignee writes its own.
   ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_PLAN_TOOL, { taskId: task.id, steps }));
+  const listed = ok<TaskListValue>(await desktopLink.tasks({ action: "list", project: PROJECT })).tasks.find((item) => item.id === task.id);
+  assert.equal(listed?.planBy, "agent", "lists say whose plan it is (the computer's sync reads it)");
   ok(await desktopLink.tasks({ action: "update", requestId: "give-1", taskId: task.id, assignee: main.id }));
   now = await read(task.id);
-  assert.deepEqual([now.plan, now.progress], [undefined, undefined]);
+  assert.deepEqual([now.plan, now.progress, now.planBy], [undefined, undefined, undefined]);
   refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_PLAN_TOOL, { taskId: task.id, steps }), "invalid_request");
   ok(await tool("desktop", CHAT_A, main, APP_TASKS_PLAN_TOOL, { taskId: task.id, steps: cli }));
   assert.deepEqual((await read(task.id)).plan, cli);
+  ok(await desktopLink.tasks({ action: "update", requestId: "give-2", taskId: task.id, assignee: taylor.id }));
+  assert.equal((await read(task.id)).plan, undefined);
+  // An edit that keeps the assignee keeps its plan.
+  ok(await tool("desktop", CHAT_A, taylor, APP_TASKS_PLAN_TOOL, { taskId: task.id, steps }));
+  ok(await desktopLink.tasks({ action: "update", requestId: "move-1", taskId: task.id, column: "In review" }));
+  assert.deepEqual((await read(task.id)).plan, steps);
 });
 
 test("a split task: each member writes its own part's plan, the lead has none of its own, and the old assignee's plan goes with its part", async (t) => {
@@ -140,4 +148,12 @@ test("a split task: each member writes its own part's plan, the lead has none of
   // Drew clears its part's plan.
   ok(await tool("machine", CHAT_E, drew, APP_TASKS_PLAN_TOOL, { taskId: made.id, steps: [] }));
   assert.equal((await read(made.id)).members?.find((member) => member.handle === "drew")?.plan, undefined);
+
+  // The main session's own task, planned, then split: the task keeps no plan of its own (the lead cannot write one now).
+  const own = ok<TaskRecord>(await desktopLink.tasks({ action: "create", ...asMain, requestId: "d-3", title: "Lead's own", type: "Feature", assignee: "self" }));
+  ok(await tool("desktop", CHAT_E, main, APP_TASKS_PLAN_TOOL, { taskId: own.id, steps }));
+  assert.deepEqual((await read(own.id)).plan, steps);
+  ok(await desktopLink.tasks({ action: "update", ...asMain, requestId: "d-4", taskId: own.id, addMember: { participantId: taylor.id, handle: taylor.handle } }));
+  const ownSplit = await read(own.id);
+  assert.deepEqual([ownSplit.assignee?.handle, ownSplit.members?.map((member) => member.handle), ownSplit.plan, ownSplit.progress], ["main", ["taylor"], undefined, undefined]);
 });

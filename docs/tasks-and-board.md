@@ -365,19 +365,23 @@ machines and members reach them through it; nothing keeps a copy.
   is the member's working steps and never holds the task back from Done.
   How the two sources share a task or a part: one plan shows, the one written
   last. A member's write takes the place of its CLI's list (its answer then
-  asks it to keep the CLI's list if its CLI has one), and its CLI's next list
-  takes the place of the member's: a member that follows its instructions
-  never makes both, and a CLI that lost its list (the User switched the
-  member to a 5.x model) never leaves a stale one standing. Stored in
-  `plan_json` as `{ by: "agent", participantId, steps }` (a CLI's list stays a
-  bare array) and in a part as `planBy: "agent"`; reads give `planBy`. A
-  sync's clearing (`plan: null`, sent when a task was given to another member
-  or split) takes only a CLI's list; the member's own plan names its writer
-  and shows only while that member is the assignee, so a task given to
-  another member shows none of it, and a split moves it to the old
-  assignee's part. Like a sync's plan, a write makes no new version and no
-  history line; it moves the change feed so windows read it again. A server
-  from before plans refuses the action; the tool then says the server keeps
+  asks it to keep the CLI's list if it has a plan tool), and its CLI's next
+  list takes the place of the member's: a member that follows its
+  instructions never makes both, and a CLI that lost its list (the User
+  switched the member to a 5.x model) never leaves a stale one standing.
+  TaskSync sends a CLI's list again when it changed, or when the CLI made
+  one after the server came to show the member's own (`planBy` in the open
+  tasks it reads), even with the same steps; never the list it sent before.
+  Stored in `plan_json` as `{ by: "agent", participantId, steps }` (a CLI's
+  list stays a bare array) and in a part as `planBy: "agent"`; reads and
+  lists give `planBy`. A sync's clearing (`plan: null`) takes only a CLI's
+  list. The member's own plan goes with its writer: the server drops it when
+  the task is given to another member (`assigneesPlan`; given back later,
+  it has none), a split moves it to the old assignee's part, and a task
+  split under its main session keeps no plan of its own, the lead's
+  included. Like a sync's plan, a write makes no new version and no history
+  line; it moves the change feed so windows read it again. A server from
+  before plans refuses the action; the tool then says the server keeps
   plans once it updates.
 - **TaskSync** reads only chats with a task here or one just given; a task
   given to another member clears the last assignee's state and plan on the

@@ -123,7 +123,7 @@ function oneLineText(value: string): string {
 
 /** Keep a plan of steps on the task (the User, 2026-12-03): with the app's
  *  tool when the member's CLI keeps no list of its own. */
-const PLAN_HINT = " For work of more than a few steps, keep your plan of steps on it with app_tasks_plan, unless your CLI keeps its own list (TodoWrite, TaskCreate, update_plan): the board shows that one.";
+const PLAN_HINT = " For work of more than a few steps, keep your plan of steps on it with app_tasks_plan, unless you have a plan or todo tool of your own (such as TodoWrite, TaskCreate or update_plan; Codex and Grok Build always do): the board shows that one.";
 
 /** The app's note with a request that is a task on the board: its assignee
  *  keeps the task's column true itself (the User, 2026-12-02: "the member

@@ -17,10 +17,11 @@ import {
  * write takes the place of its CLI's list, its CLI's next list (synced by
  * the computer) takes the place of the member's. Members whose CLI keeps a
  * list are told to keep that one, so normally only one source writes. A
- * sync's clearing (a task given to another member, split) takes only a
- * CLI's list: the member's own plan names its writer and shows only while
- * that member is the assignee (rowPlanOf). Like a sync, never a new version
- * or a history line, and it never gates Done (the checklist does).
+ * sync's clearing takes only a CLI's list: the member's own plan names its
+ * writer and goes when the task is given to another member (assigneesPlan)
+ * or split (memberAdded moves it to its writer's part). Like a sync, never
+ * a new version or a history line, and it never holds the task back from
+ * Done.
  */
 
 const STATUSES: readonly TaskPlanStepStatus[] = ["pending", "in_progress", "completed"];
@@ -45,6 +46,14 @@ export function syncedPlan(stored: string | null, synced: unknown): string | nul
   if (synced === undefined) return stored;
   if (synced === null) return storedPlan(stored) && !Array.isArray(storedPlan(stored)) ? stored : null;
   return JSON.stringify(checkedPlan(synced) ?? []);
+}
+
+/** plan_json once the task's assignee may have changed: a member's own plan
+ *  goes with its writer, so a task given to another member keeps none of it
+ *  (a CLI's list is cleared by the computer's sync, as before). */
+export function assigneesPlan(row: Pick<TaskRow, "planJson" | "assigneeId">): string | null {
+  const plan = storedPlan(row.planJson);
+  return plan && !Array.isArray(plan) && plan.participantId !== row.assigneeId ? null : row.planJson;
 }
 
 /** A member's app_tasks_plan on a task it may see (HubTasks.handle,
