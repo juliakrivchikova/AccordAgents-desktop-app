@@ -188,7 +188,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
     capability: "compaction.request",
     desktop: {
       "title": "Request Context Compaction",
-      "description": "Compact your own context: your current reply ends with this call, the compaction runs right after it, before anything waiting for you, and then the app calls you again to go on with your work, so nobody has to call you. Good moments: before a new task, before the next stage of a big task, whenever most of your context is no longer needed. After a queued or pending_user_approval result, end your reply at once: no more tool calls. The app validates permission, active-session status, duplicate requests, and cooldown. instructions name what the summary must keep.",
+      "description": "Compact your own context: your current reply ends with this call, the compaction runs right after it, before anything waiting for you (or once User approves its card, when she is asked), and then the app calls you again to go on with your work, so nobody has to call you. After a queued or pending_user_approval result, end your reply at once: no more tool calls. The app validates permission, active-session status, duplicate requests, and cooldown. instructions name what the summary must keep.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

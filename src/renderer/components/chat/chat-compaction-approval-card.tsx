@@ -9,10 +9,10 @@ import {
   COMPACTION_CARD_KEEPS,
   COMPACTION_CARD_METER_NAME,
   COMPACTION_CARD_NOT_NOW,
-  COMPACTION_CARD_SENTENCE,
-  COMPACTION_CARD_TITLE,
-  COMPACTION_CARD_USED_PREVIEW,
   compactionCardEnding,
+  compactionCardPreview,
+  compactionCardSentence,
+  compactionCardTitle,
   compactionMeterLabel
 } from "../../../shared/compactionCard";
 import { avatarForParticipant } from "../avatar/avatar";
@@ -61,6 +61,7 @@ export function ChatCompactionApprovalCard(props: {
     ? avatarForChatParticipant(requester, requesterLabel)
     : avatarForParticipant(requesterLabel, approval.requesterParticipantId);
   const queuedDecision = approval.machineDecisionPending;
+  const title = compactionCardTitle(request);
   // Focused by a click on its text (a pointer press on it since it last had
   // focus): Enter is not Compact then. Chromium shows :focus-visible as soon
   // as a key is pressed, so the ring alone cannot tell.
@@ -69,7 +70,7 @@ export function ChatCompactionApprovalCard(props: {
   if (queuedDecision) {
     // As every card says it while a machine confirms (chat-app-tool-approval-card).
     return (
-      <section className="chat-app-tool-approval-card is-compact-result" aria-label={COMPACTION_CARD_TITLE}
+      <section className="chat-app-tool-approval-card is-compact-result" aria-label={title}
         data-app-tool-approval-id={approval.id} tabIndex={-1}>
         <ChatMemberMark className="message-avatar chat-app-tool-approval-avatar" markClassName="is-large" avatar={requesterAvatar} member={requester} />
         <div className="chat-app-tool-approval-body">
@@ -86,7 +87,7 @@ export function ChatCompactionApprovalCard(props: {
         approval={approval}
         kind="Compaction"
         icon={ArrowsInSimpleIcon}
-        preview={COMPACTION_CARD_USED_PREVIEW}
+        preview={compactionCardPreview(request)}
         {...compactionCardEnding(approval)}
       />
     );
@@ -118,7 +119,7 @@ export function ChatCompactionApprovalCard(props: {
   return (
     <section
       className={`chat-compaction-card ${props.embedded ? "is-embedded" : ""} ${sessions ? "is-sessions" : ""}`}
-      aria-label={COMPACTION_CARD_TITLE}
+      aria-label={title}
       data-app-tool-approval-id={approval.id}
       tabIndex={-1}
       onKeyDown={onKeyDown}
@@ -136,8 +137,8 @@ export function ChatCompactionApprovalCard(props: {
         <div className="chat-compaction-card-top">
           <span className="chat-compaction-card-icon" aria-hidden="true"><ArrowsInSimpleIcon size={16} /></span>
           <div className="chat-compaction-card-text">
-            <h3 className="chat-compaction-card-title">{COMPACTION_CARD_TITLE}</h3>
-            <p className="chat-compaction-card-desc">{COMPACTION_CARD_SENTENCE}</p>
+            <h3 className="chat-compaction-card-title">{title}</h3>
+            <p className="chat-compaction-card-desc">{compactionCardSentence(request)}</p>
             {lastRefusal && <p className="chat-compaction-card-refusal">Your earlier answer was not applied: {appText(lastRefusal.reason)}</p>}
             {percentage !== undefined && (
               <div className="chat-compaction-card-meter">

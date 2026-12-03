@@ -177,6 +177,8 @@ test("a combined resume cuts oversized replies from their start: each to 12,000 
   const letters = "abcdef";
   const { service, storage, runs } = testService({
     conversation,
+    // What it is told about compacting is not what this measures.
+    settings: { newChatDefaults: { compactWithoutAsking: false } },
     run: async (participant) => {
       if (participant.id === main.id) return { participant, ok: true, content: "Noted.", durationMs: 1 };
       const index = runs.filter((run) => run.participant.id !== main.id).length - 1;

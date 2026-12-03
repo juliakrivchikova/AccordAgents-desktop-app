@@ -19,7 +19,8 @@ import { chatMessageForTool, historyFilePaths } from "../store/historyText";
 import { CHAT_CONTEXT_READ_MAX_LIMIT } from "./constants";
 import { normalizeChatMessageReadRequest } from "./toolInputs";
 import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy } from "../turns/promptSections";
-import { accordFromAnySessionOn } from "../../../../shared/newChatDefaults";
+import { accordFromAnySessionOn, compactWithoutAskingOn } from "../../../../shared/newChatDefaults";
+import { memberCompactionRightNow } from "../compaction/compactionRight";
 import type { ChatAppMcpActor } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -99,6 +100,7 @@ export class ChatReadTools {
     }
 
     const settings = await this.deps.settings.getPublicSettings();
+    const compactSwitchOn = compactWithoutAskingOn(settings.newChatDefaults);
     const agents = await this.deps.cliRunner.detectAgents().catch((): AgentHealth[] => []);
     const providers = (["codex-cli", "claude-code", "gemini-cli", "grok-cli"] as ChatProviderKind[]).map((kind) => {
       const provider = settings.providers.find((item) => item.kind === kind);
@@ -137,7 +139,8 @@ export class ChatReadTools {
           appToolCapabilities: appToolCapabilitiesForRolePolicy(
             role?.appToolCapabilities,
             role?.participantDefaults,
-            normalizeChatAgentPermissions(participant.permissions),
+            // Its tools as its turns get them: compaction by the User's switch now.
+            { ...normalizeChatAgentPermissions(participant.permissions), requestCompaction: memberCompactionRightNow(conversation, participant, compactSwitchOn) },
             isMainSessionParticipant(conversation.metadata, participant.id),
             accordFromAnySessionOn(settings.newChatDefaults) && participant.roleConfigId !== CHAT_ADMINISTRATOR_ROLE_ID
           ),

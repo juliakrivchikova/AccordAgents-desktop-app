@@ -26,9 +26,9 @@ import {
   COMPACTION_CARD_KEEPS,
   COMPACTION_CARD_METER_NAME,
   COMPACTION_CARD_NOT_NOW,
-  COMPACTION_CARD_SENTENCE,
-  COMPACTION_CARD_TITLE,
   compactionCardEnding,
+  compactionCardSentence,
+  compactionCardTitle,
   compactionMeterLabel,
   selfCompactionRequestOf
 } from "./compactionCard";
@@ -297,8 +297,8 @@ function approvalCardBody(conversationId: string, approval: ChatAppToolApproval)
       id: approval.id,
       kind: "permission",
       conversationId,
-      title: COMPACTION_CARD_TITLE,
-      summary: COMPACTION_CARD_SENTENCE,
+      title: compactionCardTitle(compaction),
+      summary: compactionCardSentence(compaction),
       requesterLabel: approval.requesterHandle ? `@${approval.requesterHandle}` : undefined,
       machineName: (approval as { machineName?: string }).machineName,
       options: [{ id: "deny", label: COMPACTION_CARD_NOT_NOW }, { id: "allow", label: COMPACTION_CARD_COMPACT }],

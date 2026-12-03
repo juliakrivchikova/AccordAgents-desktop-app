@@ -385,10 +385,10 @@ export function appToolCapabilitiesForRolePolicy(
     "permissions.request",
     ...(requestParticipantsPermission === "deny" ? [] : ["participants.request" as const]),
     ...(requestCompactionPermission === "deny" ? [] : ["compaction.request" as const]),
-    // Only the main session, and only while it compacts without asking
-    // (Settings → General → New chats → Compact without asking; the User,
-    // 2026-11-26): it compacts other members too.
-    ...(isMainSession && requestCompactionPermission === "allow" ? ["participants.compact" as const] : []),
+    // Only the main session: it compacts other members too (the User,
+    // 2026-11-26), without asking while it compacts without asking, on her
+    // card otherwise (2026-12-03); never with its compaction denied.
+    ...(isMainSession && requestCompactionPermission !== "deny" ? ["participants.compact" as const] : []),
     // Only the main session: it answers members' approval cards and stops
     // members (the User, 2026-11-30: she does not work in members' sessions).
     ...(isMainSession ? ["participants.control" as const] : []),
@@ -409,10 +409,10 @@ export function preauthorizedAppMcpToolNamesFor(toolNames: string[]): string[] {
   return classifiedAutoPreauthorizedAppMcpToolNames(toolNames);
 }
 
-/** When a member compacts its own context, part of its access: its right
- *  to do it without a card (Settings → General → New chats, or "Don't ask
- *  again" on its card) decides whether it does it on its own (the User,
- *  2026-11-25). */
+/** When a member compacts its own context, part of its access, only while
+ *  it compacts without a card (CompactionRight: the User's switch, or her
+ *  "Don't ask again" on its card; the User, 2026-11-25). Asked on a card,
+ *  nothing pushes it to compact (the User, 2026-12-03). */
 export function compactionAccessLines(permissions: ChatAgentPermissions, isMainSession = false, kind?: ChatParticipant["kind"]): string[] {
   // Claude Code defers MCP tools: the call is one ToolSearch away.
   const load = kind === "claude-code" ? " (load it with ToolSearch if it is deferred)" : "";
@@ -425,10 +425,6 @@ export function compactionAccessLines(permissions: ChatAgentPermissions, isMainS
         "- Say in the reply what is done and what comes next. Give `instructions` naming what the summary must keep: the goal and User's decisions (a task that has just arrived, in full), branch and changed files, what is done and checked, open findings, the next step. Then end the reply: no more tool calls.",
         "- `workDone: true` only when nothing is left of your task: you are not called again; what waits for you runs next.",
         ...(isMainSession ? memberCompactionAccessLines() : [])
-      ];
-    case "ask":
-      return [
-        "Compaction: `app_chat_request_compaction` asks User on a card to compact your context after your reply. Ask between big finished stages (task done, implementation done and QA next, review done, investigation over), never mid-stage or for size alone; `instructions` name what the summary keeps; then end the reply. Once she answers the app calls you again to go on; `workDone: true` only if nothing of your task is left."
       ];
     default:
       return [];
@@ -446,8 +442,6 @@ export function stagedWorkCompactionNote(triggerMessage: ChatMessage, participan
   switch (normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(permissions).requestCompaction)) {
     case "allow":
       return "Compaction: when a big stage of this work is finished, compact your context before the next one, as your Compaction instructions say.";
-    case "ask":
-      return "Compaction: when a big stage of this work is finished, ask to compact your context before the next one, as your Compaction instructions say.";
     default:
       return "";
   }

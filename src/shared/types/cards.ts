@@ -269,6 +269,12 @@ export interface ChatSelfCompactionRequest {
    *  the app, never taken from the member's arguments; absent when the
    *  indicator had no figure (the card then shows no meter). */
   contextPercentage?: number;
+  /** Another member the chat's main session asks to compact
+   *  (app_chat_compact_participant) while it compacts on a card: the same
+   *  card, naming that member (the User, 2026-12-03). Set by the app; absent
+   *  on a member's card for its own conversation. */
+  targetParticipantId?: string;
+  targetHandle?: string;
 }
 
 export interface ChatAppToolApproval {

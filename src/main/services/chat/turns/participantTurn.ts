@@ -60,7 +60,7 @@ export class ParticipantTurn {
     private readonly chat: Pick<
       ChatModules,
       | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "appQuit" | "approvalDecisions" | "attachments" | "backgroundTasks"
-      | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "environmentSaves" | "executorLeases" | "forks" | "host"
+      | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "compactionRight" | "environmentSaves" | "executorLeases" | "forks" | "host"
       | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "questionMessages" | "requestSettling" | "scheduledTasks"
       | "selfCompactionResumes" | "selfResumedTurns" | "store" | "tasks" | "turnPrompt"
     >,
@@ -198,8 +198,8 @@ export class ParticipantTurn {
       oneTimePermissionApprovals,
       appliedOneTimePermissionApprovalIds
     );
-    // Told only while the User's switch is on (managesScheduledTasksWithoutCard).
-    const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(conversation, participant, granted);
+    // As the User's switches are now (managesScheduledTasksWithoutCard; compaction: CompactionRight).
+    const permissions = await this.chat.compactionRight.withRightNow(conversation, participant, await this.chat.scheduledTasks.withSchedulingWhileOn(conversation, participant, granted));
     for (const approvalId of appliedOneTimePermissionApprovalIds) {
       this.chat.permissionRequests.oneTimeApprovalClaims.set(approvalId, runId);
     }

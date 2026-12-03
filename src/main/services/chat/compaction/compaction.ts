@@ -40,7 +40,7 @@ export class Compaction {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "backgroundTasks" | "chatHistory" | "environmentSaves" | "host" | "memberMoves"
+      | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "backgroundTasks" | "chatHistory" | "compactionRight" | "environmentSaves" | "host" | "memberMoves"
       | "memberSessions" | "promptSuggestions" | "remoteTurns" | "scheduledTasks" | "selfCompaction" | "selfResumedTurns"
       | "serverLink" | "serverTurns" | "store" | "turnPrompt" | "turnQueue"
     >,
@@ -190,9 +190,9 @@ export class Compaction {
       }
       const workspacePath = await this.chat.chatHistory.ensureHistoryFiles(conversation);
       const agentMode = agentModeForSession(session, participant);
-      const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(
+      const permissions = await this.chat.compactionRight.withRightNow(conversation, participant, await this.chat.scheduledTasks.withSchedulingWhileOn(
         conversation, participant, normalizeChatAgentPermissions(participantForRun(conversation, participant).permissions)
-      );
+      ));
       session.participantPermissions = permissions;
       // The member's tools as its turns have them (the User's Accord switch too).
       const accordFromAnySession = await this.chat.accord.accordFromAnySession();

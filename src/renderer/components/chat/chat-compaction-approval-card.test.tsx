@@ -12,6 +12,9 @@ import { ChatAppToolApprovalCard } from "./chat-app-tool-approval-card";
 import { ChatSessionsPresentationContext } from "./chat-member-mark";
 import { ChatSessionsLinksContext, ChatSessionsNamesContext, sessionsViewNamesFromLinks, type ChatSessionsLinks } from "./chat-sessions-links";
 import { DREW, MAIN, PARTICIPANTS } from "./chat-sessions-fixtures.test";
+import { ChatCompactionRightContext, chatCompactionRight, compactionRightLabel, compactionRightSummary } from "./chat-compaction-right";
+import { ChatParticipantInlineRequestCompactionRow } from "./chat-participant-config-panel";
+import { chatParticipantPermissionSummary } from "./chat-participant-drafts";
 
 const AT = "2026-11-22T08:59:00.000Z";
 const SENTENCE = "After this reply the older part of the conversation is replaced by a short summary, and work continues from it.";
@@ -184,4 +187,46 @@ test("answered, the card folds to one line that says how it ended", () => {
     assert.match(text(root), expected);
     act(() => renderer.unmount());
   }
+});
+
+test("the main session's card for another member names it, live and folded (the User, 2026-12-03)", () => {
+  const target = { targetParticipantId: "worker-id", targetHandle: "worker" };
+  const live = render(approval({}, target));
+  assert.equal(text(byClass(live.root, "chat-compaction-card-title")[0]), "Compact @worker's conversation?");
+  assert.equal(text(byClass(live.root, "chat-compaction-card-desc")[0]),
+    "The older part of @worker's conversation is replaced by a short summary, and its work continues from it.");
+  button(live.root, "Compact");
+  act(() => live.renderer.unmount());
+  const folded = render(approval({ status: "approved", approvalScope: "once" }, target));
+  assert.match(text(folded.root), /Compact @worker's conversation/);
+  act(() => folded.renderer.unmount());
+});
+
+test("a member's compaction right: As in Settings or Deny, and her answer on its own card shows when it stands over the switch (the User, 2026-12-03)", () => {
+  const herAnswer = { ...approval({ status: "approved", approvalScope: "chat" }), requesterParticipantId: DREW.id };
+  const drew = { ...DREW, permissions: { ...DREW.permissions, requestCompaction: "allow" as const } };
+  const off = chatCompactionRight({ compactWithoutAsking: false }, [herAnswer], [drew]);
+  const on = chatCompactionRight({}, [herAnswer], [drew]);
+  assert.equal(compactionRightLabel("allow", DREW.id, off), "Compacts without asking: your answer on its card");
+  assert.equal(compactionRightLabel("ask", "other", off), "As in Settings: asks you on a card");
+  assert.equal(compactionRightLabel("ask", DREW.id, on), "As in Settings: compacts without asking");
+  assert.equal(compactionRightLabel("deny", DREW.id, on), "Deny");
+  assert.equal(compactionRightLabel("allow", undefined, undefined), "As in Settings", "a stored allow follows the switch");
+  assert.equal(compactionRightSummary("allow", "other", off), "", "nothing over the switch, nothing said");
+  assert.match(chatParticipantPermissionSummary(drew, off), /compacts without asking \(your answer on its card\)/);
+  assert.doesNotMatch(chatParticipantPermissionSummary(drew, on), /compact/);
+
+  let renderer: ReactTestRenderer | undefined;
+  const changes: unknown[] = [];
+  act(() => {
+    renderer = create(
+      <TooltipProvider>
+        <ChatCompactionRightContext.Provider value={off}>
+          <ChatParticipantInlineRequestCompactionRow participant={{ permissions: drew.permissions }} onChange={(next) => changes.push(next.requestCompaction)} />
+        </ChatCompactionRightContext.Provider>
+      </TooltipProvider>
+    );
+  });
+  assert.match(text(renderer!.root), /Request compaction.*As in Settings: asks you on a card/);
+  act(() => renderer!.unmount());
 });

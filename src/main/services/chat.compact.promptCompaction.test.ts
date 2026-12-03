@@ -112,6 +112,7 @@ test("a request answered by a member that compacts with its work done is answere
 test("on a card: a member that says its work is done is not called again once User approves, and its tool result says so", async () => {
   let asked: any;
   const chat = selfCompactingChat({
+    compactWithoutAsking: false,
     turn: async ({ actor, service, call }) => {
       if (call === 1) asked = await service.requestSelfCompactionFromTool(actor, { workDone: true });
       return call === 1 ? "All done." : "Went on.";

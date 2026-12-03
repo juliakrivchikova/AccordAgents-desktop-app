@@ -12,6 +12,7 @@ const CURRENT_RUNTIME = runtimeConfigVersionFor({} as never);
 import { mergeStoredChatMetadata } from "./chat/store/mergeStoredMetadata";
 import { commitPromptContextPointerAdvance, forgetPromptContextPointers, mergePromptContextPointers, promptContextBlock } from "./chat/turns/promptContextRecords";
 import { messageDeliveryInstructions, triggerPromptText } from "./chat/turns/promptSections";
+import { memberCompactionRightNow } from "./chat/compaction/compactionRight";
 import { CliAgentRunner } from "./cliAgents";
 import { claudeWarmUserMessage } from "./cliAgents/claude/launch";
 import { codexAppServerTurnInput } from "./cliAgents/codex/appServerParams";
@@ -206,12 +207,15 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void
 
 /** Its sessions were told their access already (a turn of each succeeded
  *  under this app version), as the CLI's record of their instructions has it. */
-function markTold(service: ChatService, storage: { current: Conversation }): void {
+function markTold(service: ChatService, storage: { current: Conversation }, compactWithoutAsking = true): void {
   const internals = service as any;
   const participants = storage.current.metadata.participants as ChatParticipant[];
   const sessions = (storage.current.metadata.participantSessions as ChatParticipantSession[]).map((session) => {
     const participant = participants.find((item) => item.id === session.participantId)!;
-    const access = { agentMode: agentModeForSession(session, participant), permissions: chatParts(internals).permissionRequests.participantPermissionsForRun(storage.current, participant, [], []) };
+    // Its compaction right as its turns have it (the User's switch, on unless set).
+    const granted = chatParts(internals).permissionRequests.participantPermissionsForRun(storage.current, participant, [], []);
+    const permissions = { ...granted, requestCompaction: memberCompactionRightNow(storage.current, participant, compactWithoutAsking) };
+    const access = { agentMode: agentModeForSession(session, participant), permissions };
     return { ...session, instructionsAccessHash: chatParts(internals).memberSessions.accessHash(storage.current, participant, session, access) };
   });
   storage.current = { ...storage.current, metadata: { ...storage.current.metadata, participantSessions: sessions } };
