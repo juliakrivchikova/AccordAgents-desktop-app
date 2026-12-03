@@ -166,19 +166,6 @@ test("parseMarkdownInline supports angle-bracket file targets with spaces", () =
   }]);
 });
 
-test("parseMarkdownInline decodes percent escapes in file link targets and keeps a bare %", () => {
-  assert.deepEqual(
-    fileLinks(parseMarkdownInline("[notes](/Users/dev/My%20App/notes%20v2.md:4) [pct](docs/100%.md) [home](~/My%20Docs/a.md)")),
-    [
-      { path: "/Users/dev/My App/notes v2.md", label: "notes", line: 4 },
-      { path: "docs/100%.md", label: "pct" },
-      { path: "~/My Docs/a.md", label: "home" }
-    ]
-  );
-  assert.deepEqual(fileLinks(parseMarkdownInline("[bad](/tmp/a%0Ab.md)")), [], "an escape that makes a line break is not a file");
-  assert.equal(parseInlineCodeFileLinkTarget("src/a%20b.ts")?.path, "src/a%20b.ts", "inline code is literal text");
-});
-
 test("parseMarkdownInline does not treat anchors, URLs, mailto, or plain words as file links", () => {
   const nodes = parseMarkdownInline("[anchor](#section) [site](https://example.com) [mail](mailto:a@example.com) [plain](word)");
   assert.equal(fileLinks(nodes).length, 0);

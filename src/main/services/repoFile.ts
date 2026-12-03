@@ -108,8 +108,27 @@ export async function resolveLocalFile(basePath: string | undefined, rawPath: un
     return { ok: false, reason: "invalid-path" };
   }
   // `~/x` and `$HOME/x` name a file under the home folder, not under the chat's folder.
-  const trimmed = expandHomeFolder(rawPath.trim(), os.homedir());
+  const filePath = expandHomeFolder(rawPath.trim(), os.homedir());
+  const resolution = await resolveLocalPath(basePath, filePath);
+  // A Markdown link target is a URL, so `My%20File.md` may stand for "My File.md".
+  // The path as written is tried first: a file really named with the escape wins.
+  const decoded = resolution.ok || resolution.reason !== "not-found" ? undefined : decodePercentEscapes(filePath);
+  return decoded ? resolveLocalPath(basePath, decoded) : resolution;
+}
 
+/** The path with its `%XX` escapes decoded; undefined when it has none. A `%` that starts no escape stays. */
+function decodePercentEscapes(filePath: string): string | undefined {
+  const decoded = filePath.replace(/(?:%[0-9A-Fa-f]{2})+/g, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return escapes;
+    }
+  });
+  return decoded !== filePath && !decoded.includes("\0") ? decoded : undefined;
+}
+
+async function resolveLocalPath(basePath: string | undefined, trimmed: string): Promise<LocalFileResolution> {
   let absolutePath: string;
   let baseRealPath: string | undefined;
   if (path.isAbsolute(trimmed)) {

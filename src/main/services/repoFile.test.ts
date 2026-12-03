@@ -162,9 +162,10 @@ test("resolveLocalFile resolves parent-relative paths outside the selected works
 
 test("resolveLocalFile reads ~, $HOME and ${HOME} as the home folder, with or without a workspace", async () => {
   const { repo, outside, cleanup } = await makeRepo();
-  const savedHome = process.env.HOME;
-  // os.homedir() follows $HOME on POSIX; the fake home holds outside/secret.txt.
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  // os.homedir() follows $HOME (USERPROFILE on Windows); the fake home holds outside/secret.txt.
   process.env.HOME = path.dirname(outside);
+  process.env.USERPROFILE = path.dirname(outside);
   try {
     for (const link of ["~/outside/secret.txt", "$HOME/outside/secret.txt", "${HOME}/outside/secret.txt"]) {
       for (const base of [repo, undefined]) {
@@ -177,8 +178,29 @@ test("resolveLocalFile reads ~, $HOME and ${HOME} as the home folder, with or wi
     const tildeFile = await resolveLocalFile(repo, "~user/outside/secret.txt");
     assert.equal(tildeFile.ok === false && tildeFile.reason, "not-found", "another user's ~ is not guessed");
   } finally {
-    if (savedHome === undefined) delete process.env.HOME;
-    else process.env.HOME = savedHome;
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await cleanup();
+  }
+});
+
+test("resolveLocalFile reads a link's %20 as a space, after the path as written", async () => {
+  const { repo, outside, cleanup } = await makeRepo();
+  try {
+    await writeFile(path.join(outside, "My File.md"), "spaced\n", "utf8");
+    await writeFile(path.join(outside, "Report%20Q3.md"), "literal\n", "utf8");
+    await writeFile(path.join(outside, "100% done.md"), "percent\n", "utf8");
+    const spaced = await resolveLocalFile(repo, "../outside/My%20File.md");
+    assert.equal(spaced.ok && spaced.absolutePath, path.join(outside, "My File.md"));
+    const literal = await resolveLocalFile(repo, "../outside/Report%20Q3.md");
+    assert.equal(literal.ok && literal.absolutePath, path.join(outside, "Report%20Q3.md"), "a file really named with %20 is found as written");
+    const percent = await resolveLocalFile(repo, "../outside/100%%20done.md");
+    assert.equal(percent.ok && percent.absolutePath, path.join(outside, "100% done.md"), "a % that starts no escape stays");
+    const missing = await resolveLocalFile(repo, "../outside/No%20Such.md");
+    assert.equal(missing.ok === false && missing.reason, "not-found");
+  } finally {
     await cleanup();
   }
 });

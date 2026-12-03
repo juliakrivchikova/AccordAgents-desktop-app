@@ -4,9 +4,9 @@
 // variables are not read: their value on the member's side is not known here.
 const HOME_PREFIX_RE = /^(?:~|\$HOME|\$\{HOME\})(?=$|\/)/;
 
-/** A path that names its own place (absolute, or under the home folder), so it is never taken relative to a folder. */
+/** A path that names its own place (absolute, a Windows drive, or under the home folder), so it is never taken relative to a folder. */
 export function isAnchoredFilePath(filePath: string): boolean {
-  return filePath.startsWith("/") || HOME_PREFIX_RE.test(filePath);
+  return filePath.startsWith("/") || /^[A-Za-z]:[\\/]/.test(filePath) || HOME_PREFIX_RE.test(filePath);
 }
 
 /** The path with its leading home folder replaced by `homeDir`; any other path as it is. */
