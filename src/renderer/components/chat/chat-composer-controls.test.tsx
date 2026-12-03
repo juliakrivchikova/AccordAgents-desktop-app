@@ -413,8 +413,8 @@ test("a new main session in the sessions view starts in the mode her config star
 
 test("in a narrow composer a mode turns into its own icon whose name stays for screen readers", () => {
   const icons: Record<string, unknown> = { Manual: LockSimpleIcon, "Accept edits": PencilLineIcon, Plan: ClipboardTextIcon, Auto: ShieldCheckIcon,
-    "Ask for approval": PencilLineIcon, "Approve for me": ShieldCheckIcon, "Full Access": ShieldSlashIcon,
-    Default: LockSimpleIcon, "Accept-edits mode": PencilLineIcon, "Auto mode": ShieldCheckIcon, "Plan mode": ClipboardTextIcon };
+    "Bypass permissions": ShieldSlashIcon, "Ask for approval": PencilLineIcon, "Approve for me": ShieldCheckIcon, "Full Access": ShieldSlashIcon,
+    Default: LockSimpleIcon, "Accept-edits mode": PencilLineIcon, "Auto mode": ShieldCheckIcon, "Plan mode": ClipboardTextIcon, "Skip permissions": ShieldSlashIcon };
   for (const option of [...chatAccessOptions("claude-code"), ...chatAccessOptions("codex-cli"), ...chatAccessOptions("gemini-cli")]) {
     assert.equal(accessIcon(option), icons[option.label], `${option.label}'s icon`);
   }
