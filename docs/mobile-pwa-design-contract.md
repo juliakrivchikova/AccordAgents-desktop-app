@@ -64,9 +64,10 @@ Decided by the User on 2026-11-01, after Claude's app:
   it was touched, the offer on screen stays as it was. A phone taken off the
   server is not held on New chat: the chats screen says it was removed and how
   to pair again.
-- The installed app's home screen icon is the Mac app's icon (iOS reads
-  `apple-touch-icon`, not the manifest, and drew a grey letter without it). iOS
-  keeps the icon an app was added with: only an app added again shows it.
+- The home screen and the Mac Dock use the same mark. The Dock has a dark tile.
+  The phone UI and the 180 px iOS `apple-touch-icon` use the transparent
+  mark. The home screen supplies its own backing. iOS keeps the icon
+  from installation until the app is added again.
 
 ## Members button in the chat header (2026-11-01)
 

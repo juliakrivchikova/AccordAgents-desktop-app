@@ -1,4 +1,4 @@
-const ASSET_VERSION = "2026-12-02-compaction-deny";
+const ASSET_VERSION = "2026-12-03-app-icon";
 // Tied to the marker the documented deploy step bumps, so a new shell really
 // replaces the cached one rather than living beside it.
 const CACHE_NAME = `accordagents-mobile-shell-v73-${ASSET_VERSION}`;
@@ -18,6 +18,7 @@ const APP_SHELL = [
   "./mobile-hub-client.js",
   `./mobile-activity.js?v=${ASSET_VERSION}`,
   "./manifest.webmanifest",
+  "./apple-touch-icon.png",
   "./assets/accordagents-mark.png"
 ];
 const NOTIFICATION_TITLE = "AccordAgents";

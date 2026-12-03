@@ -1,6 +1,6 @@
 import path from "node:path";
 import { URGENT_ALERT_USER_ACTIONS, type UrgentAlertSettingsView, type UrgentAlertUserRequest } from "../../../shared/urgentAlerts";
-import { app, dialog, ipcMain, nativeImage } from "electron";
+import { app, dialog, ipcMain } from "electron";
 import { hostPlatform } from "../../platform";
 import { openAlertCallContact, saveAlertCallLogo } from "../alertCallContact";
 import { publishHubRoster } from "../hubRoster";
@@ -59,7 +59,6 @@ export function registerHubIpc(desktopApp: DesktopApp): void {
       const result = desktopApp.mainWindow ? await dialog.showSaveDialog(desktopApp.mainWindow, options) : await dialog.showSaveDialog(options);
       return result.canceled ? undefined : result.filePath;
     },
-    toPng: (jpeg) => nativeImage.createFromBuffer(jpeg).toPNG(),
     downloadsDirectory: app.getPath("downloads")
   }));
 
