@@ -3,11 +3,12 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isCliTerminalPlatform } from "../../shared/cliReadiness";
-import { app, BrowserWindow, dialog, shell, type WebContents } from "electron";
+import { BrowserWindow, dialog, shell, type WebContents } from "electron";
 import { createQuitQuestion, quitConfirmationDetail } from "../terminal/quitConfirmation";
 import { normalizeExternalUrlForOpen } from "../../shared/externalLinks";
 import { CRASH_REPORTS_ACTIVE_ARG, crashReportingActive } from "../services/crashReporting";
 import { windowCrashWatch } from "../services/windowCrashWatch";
+import { bringWindowForward, showNewWindow, showOnCreate } from "../services/backgroundTestCopy";
 import { isServerUpdateLoaderWindow } from "../services/serverUpdateLoader";
 import { commandEnvironment, refreshLoginShellEnv, windowsPowerShellPath } from "../services/command";
 import { filePreviewNavigationDecision, shouldFlushBeforeClose } from "../services/filePanelWindow";
@@ -136,9 +137,7 @@ async function showTerminalQuitQuestion(desktopApp: DesktopApp, commands: Array<
   // With no window to ask on, the question cannot be asked: quit.
   if (!window || window.isDestroyed()) return true;
   if (window.isMinimized()) window.restore();
-  window.show();
-  if (process.platform === "darwin") app.focus({ steal: true });
-  window.focus();
+  bringWindowForward(window, { stealFocus: true });
   if (window.webContents.isLoading()) {
     await new Promise<void>((resolve) => {
       const loaded = (): void => { clearTimeout(timer); resolve(); };
@@ -181,6 +180,7 @@ export function createWindow(desktopApp: DesktopApp): void {
     minWidth: 1080,
     minHeight: 720,
     title: windowTitle,
+    show: showOnCreate(),
     backgroundColor: "#f5f2ec",
     ...(process.platform === "darwin" ? {
       titleBarStyle: "hiddenInset" as const,
@@ -199,6 +199,7 @@ export function createWindow(desktopApp: DesktopApp): void {
       sandbox: true
     }
   });
+  showNewWindow(window);
   desktopApp.mainWindow = window;
   windowCrashWatch.watch(window);
   // A restart for an update waits for every window to close; these say which

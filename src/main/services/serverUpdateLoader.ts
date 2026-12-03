@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { BrowserWindow } from "electron";
+import { showNewWindow, showOnCreate } from "./backgroundTestCopy";
 
 /**
  * The first start after the desktop updated, when the User's server still
@@ -142,10 +143,12 @@ export function openServerUpdateLoader(rendererAssetsDir: string): ServerUpdateL
     maximizable: false,
     fullscreenable: false,
     title: "AccordAgents",
+    show: showOnCreate(),
     backgroundColor: "#f5f2ec",
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const } : {}),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
+  showNewWindow(window);
   const windowId = window.id;
   loaderWindowIds.add(windowId);
   window.on("closed", () => { loaderWindowIds.delete(windowId); });
