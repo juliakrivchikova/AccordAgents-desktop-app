@@ -13,6 +13,9 @@ import type { MachineLinkDependencies } from "./dependencies";
 export class MachineConnections {
   readonly emitter = new EventEmitter();
   readonly connections = new Map<string, MachineConnection>();
+  /** Machines whose connection is being set up (its pairing read): with
+   *  which pairing, and when it is done (failed or not). */
+  private readonly connecting = new Map<string, { pairingKey: string; override: boolean; done: Promise<void> }>();
   /** Every enrolled machine, read from settings before any connects. */
   readonly enrolled = new Map<string, MachineRecord>();
   closed = false;
@@ -53,9 +56,39 @@ export class MachineConnections {
       existing.record = record;
       return;
     }
+    // One room client per machine: a second one, made while the first waited
+    // for its pairing, would sit in the same seat and push this one out.
+    const pending = this.connecting.get(record.id);
+    if (pending) {
+      await pending.done;
+      const made = this.connections.get(record.id);
+      // The same room: the connection made meanwhile serves this record too.
+      if (made && !pairingOverride && !pending.override && pending.pairingKey === record.pairingKey) {
+        made.record = record;
+        return;
+      }
+      // Another pairing (an enrollment restored meanwhile), or none was
+      // made: this record connects by itself.
+      if (made) await this.disconnectMachine(record.id);
+      return await this.connectMachine(record, pairingOverride);
+    }
+    let finished!: () => void;
+    const entry = { pairingKey: record.pairingKey, override: Boolean(pairingOverride), done: new Promise<void>((resolve) => { finished = resolve; }) };
+    this.connecting.set(record.id, entry);
+    try {
+      await this.connectMachineNow(record, pairingOverride);
+    } finally {
+      if (this.connecting.get(record.id) === entry) this.connecting.delete(record.id);
+      finished();
+    }
+  }
+
+  private async connectMachineNow(record: MachineRecord, pairingOverride?: MobilePairingPackage): Promise<void> {
     this.enrolled.set(record.id, record);
     const pairing = pairingOverride ?? await this.deps.settings.getMachinePairing(record.pairingKey);
     if (!pairing) throw new Error(`Machine ${record.name} has no pairing package.`);
+    // Closed while the pairing was read: nothing is opened after the link stopped.
+    if (this.closed) return;
     // A machine is reached in its room on the User's server, nowhere else.
     const client = pairing.hubUrl ? this.deps.options.createClient?.(pairing) : undefined;
     if (!client) throw new Error(`${record.name} is not set up with your server; choose Cloud run in a member's settings to set it up again.`);
@@ -118,6 +151,8 @@ export class MachineConnections {
 
   /** Closes a machine's connection. It stays enrolled until `forgetMachine`. */
   async disconnectMachine(machineId: string): Promise<void> {
+    // A connection still being set up is closed once it is there.
+    await this.connecting.get(machineId)?.done;
     const connection = this.connections.get(machineId);
     if (!connection) return;
     this.enrolled.set(machineId, connection.record);
@@ -237,6 +272,16 @@ export class MachineConnections {
    *  this side. */
   reachesRoom(machineId: string): boolean {
     return this.connections.get(machineId)?.client.currentState() === "connected";
+  }
+
+  /** This desktop has its own way into the machine's room on the User's
+   *  server and it is down (reconnecting, or still being opened): the
+   *  machine missing there may only be hidden by that. A machine with no
+   *  such way at all (not set up with the server) has no link to wait for. */
+  roomLinkDown(machineId: string): boolean {
+    if (this.connecting.has(machineId)) return true;
+    const connection = this.connections.get(machineId);
+    return connection !== undefined && connection.client.currentState() !== "connected";
   }
 
   /** Whether the machine's program is in touch, as its room says. */

@@ -718,3 +718,65 @@ test("setting the program up from Settings → AWS shows each of its steps, and 
   await throwing.service.prepareRuntime({ progress: () => { throw new Error("window closed"); } });
   assert.ok(throwing.calls.includes("install:machine-1:undefined"));
 });
+
+function installedMachine(h: ReturnType<typeof harness>): void {
+  h.machines.push({ id: "machine-1", name: "Cloud run", awsInstanceId: "i-abc", deviceId: "cloud", pairingKey: "p", createdAt: "now",
+    lastHello: { appVersion: "test" } as MachineRecord["lastHello"] });
+  h.installs.push({ machineId: "machine-1", target: { host: "198.51.100.8", hostKeyAlias: "accordagents-i-abc" }, installRoot: "/home/ubuntu/accordagents-home",
+    userDataDir: "/home/ubuntu/accordagents-home/data", serviceName: "accordagents-home", serviceScope: "user" });
+}
+
+test("this computer out of its machine's room: the turn waits for the link, and the machine is not set up again for it", async () => {
+  const h = harness();
+  installedMachine(h);
+  // Her desktop's own room link was down, the machine fine (2026-12-03).
+  let linkUp = false, machineSeen = false;
+  h.options.roomLinkDown = () => !linkUp;
+  h.options.isConnected = () => machineSeen;
+  h.options.waitForConnected = async () => { linkUp = true; machineSeen = true; return true; };
+  const messages: string[] = [];
+  const result = await new CloudRunPreparationService(h.options).prepare(request, (snapshot) => messages.push(snapshot.message));
+  assert.equal(result.machine.id, "machine-1");
+  assert.ok(!h.calls.some((call) => call.startsWith("install")), "not set up again");
+  assert.ok(h.calls.includes("provider:codex-cli"));
+  assert.ok(messages.includes("Waiting for your cloud machine to connect…"), "the existing waiting text");
+});
+
+test("a room link that stays down ends the turn's setup without touching the machine", async () => {
+  const h = harness();
+  installedMachine(h);
+  h.options.roomLinkDown = () => true;
+  h.options.roomLinkWaitMs = 60;
+  h.options.waitForConnected = async (_id, timeoutMs) => { await new Promise((resolve) => setTimeout(resolve, Math.min(timeoutMs, 10))); return false; };
+  await assert.rejects(new CloudRunPreparationService(h.options).prepare(request, () => {}), /cannot reach your cloud machine through your server/);
+  assert.ok(!h.calls.some((call) => call.startsWith("install")), "nothing installed or restarted");
+});
+
+test("back in the room without the machine there: its program is set up again, as before", async () => {
+  const h = harness();
+  installedMachine(h);
+  let linkUp = false;
+  h.options.roomLinkDown = () => !linkUp;
+  h.options.waitForConnected = async () => { linkUp = true; return false; };
+  await new CloudRunPreparationService(h.options).prepare(request, () => {});
+  assert.ok(h.calls.some((call) => call.startsWith("install:machine-1")), "a machine really absent is set up again");
+});
+
+test("an instance this turn started, with this computer's room link down, is waited for once, not twice", async () => {
+  const { h, waits, service } = await stoppedSetUpMachine({ greets: false });
+  h.options.roomLinkDown = () => true;
+  await assert.rejects(service.prepare(request, () => {}, { startStopped: true }), /cannot reach your cloud machine through your server/);
+  assert.deepEqual(waits, [STARTED_MACHINE_GREETING_WAIT_MS], "only the boot greeting wait");
+  assert.ok(!h.calls.some((call) => call.startsWith("install")));
+});
+
+test("a machine this computer has no way into its room for (not set up with the server) is set up again at once, not waited for", async () => {
+  const h = harness();
+  installedMachine(h);
+  let waits = 0;
+  h.options.roomLinkDown = () => false;
+  h.options.waitForConnected = async () => { waits += 1; return false; };
+  await new CloudRunPreparationService(h.options).prepare(request, () => {});
+  assert.equal(waits, 0, "no wait for a link that does not exist");
+  assert.ok(h.calls.some((call) => call.startsWith("install:machine-1")));
+});

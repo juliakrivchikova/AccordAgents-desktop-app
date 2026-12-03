@@ -197,7 +197,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
             const client = desktopApp.hubClient;
             if (!client || client.hubUrl !== (pairing.hubUrl ?? "").replace(/\/+$/, "")) throw new Error("This room is not on the server this computer is linked to.");
             await client.health();
-          }
+          },
+          log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
         }) : undefined,
         appVersion: app.getVersion(),
         desktopDeviceId: desktopIdentity.originId,

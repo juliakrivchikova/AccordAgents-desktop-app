@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
-import { HUB_ROOM_MAX_MESSAGE_BYTES, HUB_ROOM_REPLACED_CLOSE_CODE, hubRoomRole } from "../../shared/hubProtocol";
+import { HUB_ROOM_MAX_MESSAGE_BYTES, HUB_ROOM_ONLY_IF_FREE_PARAM, HUB_ROOM_REPLACED_CLOSE_CODE, HUB_ROOM_SEAT_TAKEN_STATUS, hubRoomRole } from "../../shared/hubProtocol";
 import { ROOM_ID, ROOM_MAX_BUFFERED_BYTES } from "./constants";
 import { HubRequestError, sendJson } from "./httpAnswers";
 import type { LiveSocketServer, RoomMember } from "./types";
@@ -27,6 +27,11 @@ export class Rooms {
     const device = await this.server.deviceAuth.authenticate("GET", Buffer.alloc(0), url.searchParams.get("auth") ?? undefined, `/v1/room?rid=${encodeURIComponent(rid)}&role=${role}`);
     // A device sits in a room as what the roster says it is.
     if (role !== hubRoomRole(device.role)) throw new HubRequestError(403, "A device joins a room only as what it is.");
+    // A connection that was replaced asks back only for a free seat: the
+    // newer one of the same device keeps it while it is there.
+    if (url.searchParams.get(HUB_ROOM_ONLY_IF_FREE_PARAM) === "1" && this.members.get(rid)?.has(device.deviceId)) {
+      throw new HubRequestError(HUB_ROOM_SEAT_TAKEN_STATUS, "This device already sits in the room.");
+    }
     this.roomSockets.handleUpgrade(request, socket, head, (ws) => {
       this.server.liveSockets.watch(ws);
       const members = this.members.get(rid) ?? new Map<string, RoomMember>();

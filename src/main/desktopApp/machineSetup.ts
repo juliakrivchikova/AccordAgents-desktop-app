@@ -17,6 +17,7 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
     restoreEnrollment: (machineId, requested, installed, installedMachineId) => requireMachineLink(desktopApp).restoreEnrollment(machineId, requested, installed, installedMachineId),
     waitForConnected: (machineId, timeoutMs, expectAppVersion) =>
       requireMachineLink(desktopApp).waitForConnected(machineId, timeoutMs, expectAppVersion),
+    roomLinkDown: (machineId) => desktopApp.machineLinkService?.roomLinkDown(machineId) ?? false,
     payload: machineRuntimePayload,
     machineName: async (machineId) => (await desktopApp.settingsService.listMachines()).find((machine) => machine.id === machineId)?.name,
     prepareProfile: desktopApp.prepareMachineProfile,
@@ -75,6 +76,7 @@ export function createMachineSetup(desktopApp: DesktopApp): void {
     signedInByKey: async () => providersSignedInByKey(await desktopApp.settingsService.listAgentEnvironmentVariables()),
     awaitActiveInstall: async (machineId) => { await desktopApp.machineInstallerService.activeOperation(machineId)?.catch(() => undefined); },
     isConnected: (machineId) => Boolean(desktopApp.machineLinkService?.isMachineConnected(machineId)),
+    roomLinkDown: (machineId) => desktopApp.machineLinkService?.roomLinkDown(machineId) ?? false,
     waitForConnected: async (machineId, timeoutMs) => Boolean(await desktopApp.machineLinkService?.waitForConnected(machineId, timeoutMs)),
     instanceRunningSince: () => desktopApp.cloudRunAwsService.instanceRunningSince(),
     bootstrapProject: (machineId, localPath, signal, progress) => desktopApp.machineInstallerService.bootstrapProjectMirror({ machineId, localPath }, signal, progress),

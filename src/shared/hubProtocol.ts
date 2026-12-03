@@ -546,6 +546,13 @@ export const HUB_ROOM_MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 /** The room closes a device's older connection with this code when a newer
  *  one takes its seat. */
 export const HUB_ROOM_REPLACED_CLOSE_CODE = 4001;
+/** A join with this query parameter set to "1" takes the device's seat only
+ *  when it is free: a seat held by another connection of the device answers
+ *  HUB_ROOM_SEAT_TAKEN_STATUS instead of replacing it. A connection that was
+ *  replaced comes back this way, so two copies of one desktop do not take
+ *  the seat from each other in turn. */
+export const HUB_ROOM_ONLY_IF_FREE_PARAM = "onlyIfFree";
+export const HUB_ROOM_SEAT_TAKEN_STATUS = 409;
 
 /** A hub address a device may use: HTTPS, or plain HTTP only on this
  *  computer (a local test hub). Everything a device sends travels to it. */

@@ -493,17 +493,35 @@ export class InstallRun {
       //    when systemd says the unit started. A connection alone is not
       //    proof either: a unit that failed to restart can leave an older
       //    process connected, so read back which release actually runs.
-      const startAndVerify = async (): Promise<boolean> => {
+      //    "unseen": this computer's own link to the machine's room was down
+      //    the whole time, so a hello may have gone where it cannot see it;
+      //    the machine itself, asked over SSH, says the new release runs.
+      const ownLinkDown = (): boolean => this.deps.options.roomLinkDown?.(record.machineId) === true;
+      const startAndVerify = async (): Promise<boolean | "unseen"> => {
         await exec({ target: request.target, script: machineStartServiceScript(layout), timeoutMs: SHORT_TIMEOUT_MS });
         await emit("verify", "Waiting for the machine to connect…");
-        if (!await this.deps.options.waitForConnected(record.machineId, CONNECT_TIMEOUT_MS, bundle.version)) return false;
+        let greeted = await this.deps.options.waitForConnected(record.machineId, CONNECT_TIMEOUT_MS, bundle.version);
+        // The machine greets this computer again as soon as its link is back.
+        if (!greeted && ownLinkDown()) greeted = await this.deps.options.waitForConnected(record.machineId, CONNECT_TIMEOUT_MS, bundle.version);
         const after = await this.installer.machineProbe.probe(request.target, layout).catch(() => undefined);
-        return after === undefined || (after.activeRelease === release && after.serviceState === "active");
+        const runsRelease = after !== undefined && after.activeRelease === release && after.serviceState === "active";
+        if (!greeted) return ownLinkDown() && runsRelease ? "unseen" : false;
+        return after === undefined || runsRelease;
       };
       await emit("starting", "Starting the machine runtime…");
       // With a new key sealed, a start that errors is a runtime that did not
       // come back: the key's previous setting is put back below.
       const started = powerConfigured ? await startAndVerify().catch(() => false) : await startAndVerify();
+      if (started === "unseen") {
+        // Nothing is known of the runtime, only of this side: it is not
+        // restarted, rolled back or given its previous stop key for that.
+        // The key is handed over again later, which is harmless.
+        return await fail("needs-attention", "The machine runtime was started, but this computer could not see it connect: its own link to your server was down.", {
+          kind: "new-runtime-installed-not-started",
+          detail: "Nothing on the machine was undone. Retry once this computer is back online; the setup does not copy the runtime again.",
+          activeVersion: bundle.version
+        });
+      }
       if (!started) {
         const serviceLog = await this.installer.machineProbe.readServiceLog(request.target, layout);
         const rollsBack = kind === "upgrade" && Boolean(previousRelease) && previousRelease !== release;
@@ -536,7 +554,7 @@ export class InstallRun {
               blockingPids: [...drain.runtimePids, ...drain.supervisorPids, ...drain.providerPids]
             });
           }
-          if (drained && !rollsBack && await startAndVerify().catch(() => false)) {
+          if (drained && !rollsBack && await startAndVerify().catch(() => false) === true) {
             // A revert that did not confirm may still have run, so nothing is
             // claimed about the key: it is handed over again, which is harmless.
             record = { ...record, installedVersion: bundle.version, installedDigest: bundle.digest, installedAt };
