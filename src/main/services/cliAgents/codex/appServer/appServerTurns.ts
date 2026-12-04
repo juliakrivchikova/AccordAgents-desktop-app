@@ -40,7 +40,7 @@ export class AppServerTurns {
   pendingCompact?: CodexAppServerPendingCompact;
 
   constructor(
-    private readonly server: Pick<AppServerModules, "approvals" | "connection" | "guardian" | "thread">,
+    private readonly server: Pick<AppServerModules, "approvals" | "connection" | "guardian" | "thread" | "tools">,
     private readonly launch: Pick<
       AppServerLaunch,
       | "child" | "cli" | "debugLogs" | "diffMode" | "key" | "kind" | "options" | "participant" | "repoPath" | "scopeKey"
@@ -177,8 +177,10 @@ export class AppServerTurns {
       queue: Promise.resolve(),
       closed: false,
       compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId),
-      run: (...args) => this.run(...args),
-      steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken) => this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken),
+      run: (...args) => this.run(...args).then((result) => this.server.tools.withSurface(result)),
+      steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken) =>
+        this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken)
+          .then((taken) => typeof taken === "object" ? { reply: taken.reply.then((result) => this.server.tools.withSurface(result)) } : taken),
       servesJoinedReply: () => this.pendingTurn?.steered === true
     };
   }

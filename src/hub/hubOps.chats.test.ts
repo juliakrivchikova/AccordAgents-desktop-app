@@ -231,8 +231,11 @@ test("a turn is taken once, only where its member runs; a Stop before that keeps
   assert.ok((stopBox.body.results[0] as { turn?: { stopRequestedAt?: string } }).turn?.stopRequestedAt);
   const notYours = await h.write(h.owner, { opId: id("op"), kind: "turn.finish", conversationId: chat, runId: boxRun, outcome: "done" });
   assert.equal(notYours.body.results[0].status, "rejected");
-  const finished = await h.write(h.machine, { opId: id("op"), kind: "turn.finish", conversationId: chat, runId: boxRun, outcome: "stopped" });
+  // What the member's CLI said it can use goes with the end, as its context use does.
+  const toolSurface = { source: "codex-cli", updatedAt: "2026-12-04T09:10:00.000Z", mcpServers: [{ name: "node_repl", status: "connected", tools: ["js"] }] };
+  const finished = await h.write(h.machine, { opId: id("op"), kind: "turn.finish", conversationId: chat, runId: boxRun, outcome: "stopped", toolSurface });
   assert.equal(finished.body.results[0].status, "accepted");
+  assert.deepEqual((finished.body.results[0] as { turn?: { toolSurface?: unknown } }).turn?.toolSurface, toolSurface);
 
   const page = await h.call<HubChatPage>(h.owner, "GET", `/v3/chat?conversationId=${chat}`);
   const turns = new Map(page.body.turns.map((turn) => [turn.runId, turn]));

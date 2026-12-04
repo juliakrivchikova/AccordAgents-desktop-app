@@ -55,8 +55,11 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  task of its own; User asked, a card asks her, or it proposes; a fork for
  *  a task handed off mid-turn), and an agreement about how a chat works is a
  *  runbook with scope chat that takes priority there
- *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS, MEMBER_MEMORY_INSTRUCTIONS). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 35;
+ *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS, MEMBER_MEMORY_INSTRUCTIONS). 36: what
+ *  a member can use is what its CLI reported (activity `tools`) or what it
+ *  says; the main session never states or briefs a limit it has not checked
+ *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 36;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;

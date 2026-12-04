@@ -5,7 +5,9 @@ import type { HubFeedEntry, HubOp, HubTurn } from "../../../../shared/hubOps";
 import type { ChatMessage, ChatMessageMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
 import { accordClosedLaunchId } from "../../../../shared/accordProgress";
 import { normalizeAgentContextUsage } from "../../../../shared/agentContext";
+import { normalizeAgentToolSurface } from "../../../../shared/agentToolSurface";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
+import { updateParticipantToolSurface } from "../members/toolSurfaces";
 import { chatParticipants, membersDroppedFrom } from "../members/identity";
 import { REPLIES_REPAIRED_KEY } from "../runs/interruptions";
 import { markServerTurn } from "../runs/runOwnerRecords";
@@ -321,9 +323,14 @@ export class ServerChat {
         markServerTurn(conversation, effect.turn);
         // A member elsewhere: its context use, as its device said after the
         // turn, is shown here as a local member's is.
+        // What its CLI said it can use, likewise.
         const usage = effect.kind === "turn.finish" && effect.turn.contextUsage ? normalizeAgentContextUsage(effect.turn.contextUsage) : undefined;
-        const member = usage ? chatParticipants(conversation).find((item) => item.id === effect.turn.participantId) : undefined;
-        if (usage && member && !this.chat.host.runsHere(member)) updateParticipantContextUsage(conversation, member.id, usage);
+        const surface = effect.kind === "turn.finish" && effect.turn.toolSurface ? normalizeAgentToolSurface(effect.turn.toolSurface) : undefined;
+        const member = usage || surface ? chatParticipants(conversation).find((item) => item.id === effect.turn.participantId) : undefined;
+        if (member && !this.chat.host.runsHere(member)) {
+          updateParticipantContextUsage(conversation, member.id, usage);
+          updateParticipantToolSurface(conversation, member.id, surface);
+        }
         return;
       }
       case "card.raise":

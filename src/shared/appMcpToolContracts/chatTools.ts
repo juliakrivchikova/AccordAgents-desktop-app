@@ -80,7 +80,7 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Get Chat Member Activity",
-      "description": "Return one authoritative snapshot of every current chat member's roster status, active app-managed work, latest finished message, when it last worked (lastTurnEndedAt, minutesSinceLastTurn) and how full its context is (context). Name members in participants to get only theirs. This is read-only.",
+      "description": "Return one authoritative snapshot of every current chat member's roster status, active app-managed work, latest finished message, when it last worked (lastTurnEndedAt, minutesSinceLastTurn), how full its context is (context) and what its CLI said its session can use (tools: its own tools and its MCP servers with their state and tools; null until it reported). Name members in participants to get only theirs. This is read-only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

@@ -380,6 +380,7 @@ export class ClaudeReplyFlow {
       sessionId,
       roleRuntime: reply.roleRuntime,
       contextUsage,
+      ...(state.toolContext.toolSurface ? { toolSurface: state.toolContext.toolSurface } : {}),
       ...(reply.lastAssistantUuid ? { sessionCut: reply.lastAssistantUuid } : {}),
       ...(options.turnContinues ? { turnContinues: true } : {})
     };

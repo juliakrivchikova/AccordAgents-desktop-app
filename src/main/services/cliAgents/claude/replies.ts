@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { normalizeAgentToolSurface, type AgentToolSurface } from "../../../../shared/agentToolSurface";
 import { claudeContextWindowFromResult, claudeMainThreadContext } from "../../cliContextUsage";
 import {
   CLAUDE_TOOLS_WITHOUT_ROW, claudeToolActivity, mcpServerToolPrefix, type ClaudeToolActivityContext, type CliToolActivity
@@ -293,7 +294,8 @@ function claudeToolCalls(event: unknown, toolContext: ClaudeToolActivityContext)
   return calls;
 }
 
-/** The session's folder and MCP servers from the CLI's `system/init`. */
+/** The session's folder, MCP servers and what it can use, from the CLI's
+ *  `system/init`. */
 export function noteClaudeToolContext(record: Record<string, unknown>, toolContext: ClaudeToolActivityContext): void {
   const cwd = stringField(record, "cwd");
   if (cwd) {
@@ -309,4 +311,35 @@ export function noteClaudeToolContext(record: Record<string, unknown>, toolConte
     }
     toolContext.mcpServerNames = names;
   }
+  toolContext.toolSurface = claudeToolSurface(record) ?? toolContext.toolSurface;
+}
+
+/** `system/init` as a tool report: its own tools by name, and each MCP
+ *  server with the state the CLI gave it and how many tools it lists for it
+ *  (`mcp__<server>__<tool>`). A server still pending at init has its tools
+ *  later; the report says pending, which proves nothing about them. */
+export function claudeToolSurface(record: Record<string, unknown>, updatedAt = new Date().toISOString()): AgentToolSurface | undefined {
+  if (!Array.isArray(record.tools) && !Array.isArray(record.mcp_servers)) {
+    return undefined;
+  }
+  const servers = new Map<string, { name: string; status?: string; toolCount: number }>();
+  for (const server of Array.isArray(record.mcp_servers) ? record.mcp_servers : []) {
+    const item = asRecord(server) ?? {};
+    const name = stringField(item, "name");
+    if (name) {
+      servers.set(mcpServerToolPrefix(name), { name, ...(stringField(item, "status") ? { status: stringField(item, "status") } : {}), toolCount: 0 });
+    }
+  }
+  // Longest prefix first: a server's name may hold another's.
+  const prefixes = [...servers.keys()].sort((left, right) => right.length - left.length);
+  const tools: string[] = [];
+  for (const tool of Array.isArray(record.tools) ? record.tools : []) {
+    if (typeof tool !== "string") continue;
+    const prefix = prefixes.find((item) => tool.startsWith(`mcp__${item}__`));
+    const server = prefix ? servers.get(prefix) : undefined;
+    if (server) server.toolCount += 1;
+    else tools.push(tool);
+  }
+  return normalizeAgentToolSurface({ source: "claude-code", updatedAt, tools,
+    mcpServers: [...servers.values()].map(({ toolCount, ...rest }) => ({ ...rest, ...(toolCount ? { toolCount } : {}) })) });
 }

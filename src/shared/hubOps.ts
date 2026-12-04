@@ -14,6 +14,7 @@
  */
 
 import type { ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor } from "./types";
+import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
 
 /** Protocol version of operations and the feed. A device that speaks an older
  *  one is told to update; it never writes in the old way. */
@@ -174,8 +175,10 @@ export type HubOpBody =
    *  now goes there; nothing is cut (RunCancel.sendNow). */
   | { kind: "turn.sendNow"; runId: string; messageId: string; participantId: string; waitingRunId?: string }
   /** `contextUsage`: the member's context use as its CLI reported it after
-   *  the turn, which every device shows as it shows a local member's. */
-  | { kind: "turn.finish"; runId: string; outcome: HubTurnOutcome; contextUsage?: Record<string, unknown> }
+   *  the turn, which every device shows as it shows a local member's;
+   *  `toolSurface`: what its CLI said its session can use (AgentToolSurface),
+   *  which the main session reads as it reads a local member's. */
+  | { kind: "turn.finish"; runId: string; outcome: HubTurnOutcome; contextUsage?: Record<string, unknown>; toolSurface?: Record<string, unknown> }
   /** The User's Stop of a member that waits, its turn over, on requests it
    *  made answering a task (no turn to stop): the device that wrote the task
    *  ends it. */
@@ -277,6 +280,9 @@ export interface HubTurn {
   /** The member's context use after the turn, as its device said when it
    *  finished it (carried in the feed; not kept with the turn). */
   contextUsage?: Record<string, unknown>;
+  /** What its CLI said its session can use (AgentToolSurface), likewise in
+   *  the feed only: a device that reads the chat's page later has none. */
+  toolSurface?: Record<string, unknown>;
 }
 
 /** What an accepted operation did, as every device applies it to its copy. */
@@ -705,6 +711,7 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
     }
     case "turn.finish":
       if (value.contextUsage !== undefined && (!isRecord(value.contextUsage) || JSON.stringify(value.contextUsage).length > 4_096)) return "Invalid context use.";
+      if (value.toolSurface !== undefined && (!isRecord(value.toolSurface) || JSON.stringify(value.toolSurface).length > MAX_AGENT_TOOL_SURFACE_JSON)) return "Invalid tool report.";
       return isHubTurnRunId(value.runId) && (value.outcome === "done" || value.outcome === "error" || value.outcome === "stopped" || value.outcome === "interrupted" ||
         value.outcome === "withdrawn")
         ? undefined : "Invalid turn outcome.";

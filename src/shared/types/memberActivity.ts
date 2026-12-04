@@ -1,3 +1,4 @@
+import type { AgentToolSurface } from "../agentToolSurface";
 import type { ChatParticipantRosterStatus } from "../chatParticipantStatus";
 import type { ChatUserQuestion } from "./cards";
 import type { CloudRunStatus } from "./cloudRuns";
@@ -99,6 +100,10 @@ export interface ChatParticipantActivityEntry {
   minutesSinceLastTurn: number | null;
   /** Null when unknown, or read before the member's last compaction. */
   context: ChatParticipantActivityContext | null;
+  /** What the member's CLI said its session can use (its tools and MCP
+   *  servers), as it last reported it. Null when it has not reported yet
+   *  (it never ran since this was added, or its device or server is older). */
+  tools: AgentToolSurface | null;
 }
 
 export interface ChatParticipantActivitySnapshot {

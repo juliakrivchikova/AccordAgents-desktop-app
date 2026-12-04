@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
 import { CHAT_PROMPT_SUGGESTION_LOCAL_SOURCE } from "../../chatPromptSuggestions";
 import { agentContextUsageByParticipant } from "../compaction/contextUsage";
+import { agentToolSurfaceByParticipant } from "../members/toolSurfaces";
 import { chatParticipants } from "../members/identity";
 import { deliversNow, memberDeliveryWay, participantTurnMode, takesTaskNoticeMidTurn } from "../members/roleRuntime";
 import { mainSessionParticipantId } from "../../../../shared/mainSession";
@@ -413,8 +414,10 @@ export class TurnQueue {
           outcome = turnController.signal.aborted ? (this.chat.activeRuns.sentNowRunIds.has(runId) ? "done" : "stopped") : "error";
           throw error;
         } finally {
-          // Its context use goes with the turn's end, for every other device.
-          if (opened.kind === "local") this.chat.serverTurns.finishServerTurn(runId, outcome, agentContextUsageByParticipant(conversation)[participant.id]);
+          // Its context use and what its CLI can use go with the turn's end,
+          // for every other device.
+          if (opened.kind === "local") this.chat.serverTurns.finishServerTurn(runId, outcome, agentContextUsageByParticipant(conversation)[participant.id],
+            agentToolSurfaceByParticipant(conversation)[participant.id]);
           serverTurnEnded = true;
         }
       }

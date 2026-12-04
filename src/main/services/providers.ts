@@ -1,3 +1,4 @@
+import type { AgentToolSurface } from "../../shared/agentToolSurface";
 import type { AgentContextUsage, ChatRoleRuntime, ChatUserQuestionSet, ParticipantConfig, ProviderKind, ProviderModelCatalog } from "../../shared/types";
 
 export interface ParticipantRunResult {
@@ -14,6 +15,8 @@ export interface ParticipantRunResult {
   sessionRestarted?: boolean;
   roleRuntime?: ChatRoleRuntime;
   contextUsage?: AgentContextUsage;
+  /** What the CLI said its session can use, when it said it. */
+  toolSurface?: AgentToolSurface;
   warnings?: string[];
   appMcpClientFailed?: boolean;
   /** Where the CLI session stood when this turn ended (Claude Code: its last

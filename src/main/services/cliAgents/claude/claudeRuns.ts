@@ -341,6 +341,7 @@ export class ClaudeRuns {
         durationMs: Date.now() - startedAt,
         sessionId,
         ...(streamState?.lastAssistantUuid ? { sessionCut: streamState.lastAssistantUuid } : {}),
+        ...(streamState?.toolContext.toolSurface ? { toolSurface: streamState.toolContext.toolSurface } : {}),
         roleRuntime: options.role && !options.sessionId && !options.forkFromSessionId ? "claude-agent" : undefined,
         contextUsage:
           (streamState

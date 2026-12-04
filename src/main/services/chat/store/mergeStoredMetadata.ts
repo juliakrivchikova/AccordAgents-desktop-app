@@ -5,6 +5,7 @@ import { PARTICIPANT_COMPACTIONS_KEY, readActiveRunIds, readParticipantCompactio
 import { sanitizeWarningList } from "../../../../shared/warnings";
 import { isTerminalAppToolApprovalStatus } from "../approvals/approvalRecords";
 import { isMetadataRecord, mergeAgentContextUsageRecords } from "../compaction/contextUsage";
+import { mergeAgentToolSurfaceRecords } from "../members/toolSurfaces";
 import { mergeRemovedChatMessageIds, storedChatTitleWins } from "./mergeStoredChat";
 import { mergePromptContextPointers } from "../turns/promptContextRecords";
 
@@ -85,6 +86,10 @@ export function mergeStoredChatMetadata(
   );
   if (contextUsage) {
     merged.agentContextUsageByParticipant = contextUsage;
+  }
+  const toolSurfaces = mergeAgentToolSurfaceRecords(storedMetadata.agentToolSurfaceByParticipant, currentMetadata.agentToolSurfaceByParticipant);
+  if (toolSurfaces) {
+    merged.agentToolSurfaceByParticipant = toolSurfaces;
   }
   const warnings = sanitizeWarningList([
     ...sanitizeWarningList(storedMetadata.warnings),

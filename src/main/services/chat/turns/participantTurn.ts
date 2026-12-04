@@ -17,6 +17,7 @@ import { NativeProcessUnavailableError } from "../../nativeProcess";
 import { consumeOneTimePermissionApprovals, oneTimePermissionApprovalsForParticipant } from "../approvals/permissionGrants";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
+import { updateParticipantToolSurface } from "../members/toolSurfaces";
 import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS, INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { missingRunFolderText, startFailedOnMissingPath } from "../host/runFolders";
 import {
@@ -762,6 +763,7 @@ export class ParticipantTurn {
       const now = new Date().toISOString();
       session.updatedAt = now;
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
+      updateParticipantToolSurface(conversation, participant.id, result.toolSurface);
       const writtenBeforeEnd = pendingMessage.content;
       pendingMessage.content = result.content;
       if (sentNow) {

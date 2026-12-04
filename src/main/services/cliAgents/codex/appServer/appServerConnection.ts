@@ -22,7 +22,7 @@ export class AppServerConnection {
   private readonly pendingRequests = new Map<number, CodexAppServerPendingRequest>();
 
   constructor(
-    private readonly server: Pick<AppServerModules, "approvals" | "guardian" | "turns">,
+    private readonly server: Pick<AppServerModules, "approvals" | "guardian" | "tools" | "turns">,
     private readonly launch: Pick<AppServerLaunch, "child" | "cli" | "options" | "participant">
   ) {
     this.accountEpoch = launch.cli.planUsage.codexEpoch;
@@ -158,6 +158,7 @@ export class AppServerConnection {
         this.launch.cli.planUsage.noteCodexRateLimitsUpdated(record.params);
       }
     }
+    this.server.tools.handleNotification(record);
     this.server.approvals.handleFileChangePatchUpdated(record);
     this.server.approvals.handleItemCompletedApprovalRetirement(record);
     if (handleCodexAppServerCompactNotification(record, this.launch.participant, this.server.turns.pendingCompact, () => this.server.turns.cleanupPendingCompact(), (error) => this.server.turns.rejectPendingCompact(error))) {

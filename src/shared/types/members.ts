@@ -24,6 +24,34 @@ export interface AgentContextUsage {
   windowFromCli?: true;
 }
 
+/** What a member's CLI said its session can use, as the CLI itself reported
+ *  it (Claude Code's `system/init`, Codex app-server's MCP server status).
+ *  The app passes it on and adds nothing: whether a member can use a
+ *  browser, a tool or a service is read here or asked of the member, never
+ *  guessed; what it does not list proves nothing (the User, 2026-12-04: a
+ *  main session told her a Codex member could not open a browser it had). */
+export interface AgentToolSurface {
+  source: AgentContextUsageSource;
+  /** When this device last heard it. */
+  updatedAt: string;
+  /** The CLI's own tools by name, when it lists them (MCP tools are counted
+   *  under their server); `toolCount` alone when the names did not fit. */
+  tools?: string[];
+  toolCount?: number;
+  mcpServers: AgentMcpServerReport[];
+  /** How many servers did not fit. */
+  moreServers?: number;
+}
+
+export interface AgentMcpServerReport {
+  name: string;
+  /** Its state as the CLI said it (for example connected, failed,
+   *  needs-auth, pending). */
+  status?: string;
+  /** How many tools the CLI listed for it, when it listed them. */
+  toolCount?: number;
+}
+
 /** A member's mode. "full-access" never asks: Codex's Full Access preset
  *  (its danger-full-access sandbox), Claude Code's Bypass permissions,
  *  Grok's Always-approve, Antigravity's Skip permissions. */

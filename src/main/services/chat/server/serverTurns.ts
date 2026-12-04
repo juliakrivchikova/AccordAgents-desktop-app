@@ -3,6 +3,7 @@ import { ARCHIVE_STOP, isRequestWithdrawal, REQUEST_WITHDRAWN } from "../request
 import { hubTurnRunId, isHubTurnRunId, type HubOp, type HubTurn } from "../../../../shared/hubOps";
 import { isMemberSessionExportTurnRequest } from "../../../../shared/memberSessionMove";
 import { participantRequestVisibleRootId } from "../../../../shared/chatParticipantRequestThreads";
+import type { AgentToolSurface } from "../../../../shared/agentToolSurface";
 import type { AgentContextUsage, ChatMessage, ChatParticipant, Conversation } from "../../../../shared/types";
 import { isMemberRestartTurnRequest } from "../../../../shared/memberRestart";
 import { markStopUnconfirmed, memberStoppedText } from "../../machineTurnOutcome";
@@ -558,7 +559,8 @@ export class ServerTurns {
   }
 
   /** The end of a turn this device ran, said on the server. */
-  finishServerTurn(localRunId: string, outcome: "done" | "error" | "stopped" | "interrupted" | "withdrawn", contextUsage?: AgentContextUsage): void {
+  finishServerTurn(localRunId: string, outcome: "done" | "error" | "stopped" | "interrupted" | "withdrawn", contextUsage?: AgentContextUsage,
+    toolSurface?: AgentToolSurface): void {
     const queue = this.chat.serverLink.serverQueue();
     const server = this.serverRunOfLocal.get(localRunId);
     this.serverTurnOpens.delete(localRunId);
@@ -566,7 +568,8 @@ export class ServerTurns {
     this.serverRunOfLocal.delete(localRunId);
     this.localRunOfServer.delete(server.runId);
     const op: HubOp = { opId: newOpId(), kind: "turn.finish", conversationId: server.conversationId, runId: server.runId, outcome,
-      ...(contextUsage ? { contextUsage: contextUsage as unknown as Record<string, unknown> } : {}) };
+      ...(contextUsage ? { contextUsage: contextUsage as unknown as Record<string, unknown> } : {}),
+      ...(toolSurface ? { toolSurface: toolSurface as unknown as Record<string, unknown> } : {}) };
     // The member's last bubble of the run is saved by the caller right after
     // this: the end goes with that save (persistConversationSnapshotNow), or
     // at once when nothing of the run is still pending here.

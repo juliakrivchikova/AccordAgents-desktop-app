@@ -42,7 +42,15 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   main session's call; two writers never share files; follow-ups go to the
   member with the context; a member's report is not proof. Desktop's rule that
   a session merges other sessions' branches only on the user's word is left
-  out of the role (the User, 2026-12-03). Text:
+  out of the role (the User, 2026-12-03). What a member can use (a browser,
+  a tool, an MCP server): `tools` in `app_chat_get_participant_activity`
+  lists what its CLI reported, and what it lists the member has; what it does
+  not list proves nothing (Codex drives a browser through its `node_repl`
+  server, whose tools are named `js`; Antigravity and Grok report nothing).
+  The main session never tells her or writes in a brief that a member cannot
+  do something unless the member itself said so when asked, and says "not
+  checked" instead (the User, 2026-12-04: a main session briefed a Codex
+  member that it could not open her browser, which its CLI could). Text:
   `DEFAULT_MAIN_SESSION_INSTRUCTIONS`.
 - **This chat's agreements come first in it** (the User, 2026-12-03: "любые
   договоренности с пользователем фиксируются в runbook со скоупом этого

@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { chatDependencies, chatParts } from "./chat/test/chatParts";
 import type { HubOp } from "../../shared/hubOps";
+import { buildChatParticipantActivitySnapshot } from "../../shared/chatParticipantActivity";
 import { hubTurnRunId } from "../../shared/hubOps";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import type { AgentHealth, AppSettings, ChatMessage, ChatParticipant, ChatParticipantConfig, ParticipantConfig } from "../../shared/types";
@@ -322,6 +323,46 @@ test("a machine member's context use after its turn is shown here as a local mem
   await memberDeviceAnswers(h.service, request, { participant: member, content: "MACHINE_REPLY", contextUsage: usage });
   await waitFor(() => h.storage.current.messages.some((item: ChatMessage) => item.content === "MACHINE_REPLY"));
   await waitFor(() => h.storage.current.metadata.agentContextUsageByParticipant?.[member.id]?.usedTokens === 4200);
+});
+
+// What Codex 0.170.0 reported for a thread here (mcpServer/startupStatus/updated,
+// then mcpServerStatus/list by server): its browser is the node_repl server.
+const CODEX_TOOL_SURFACE = {
+  source: "codex-cli", updatedAt: "2026-12-04T09:10:00.000Z",
+  mcpServers: [{ name: "node_repl", status: "connected", toolCount: 4 }, { name: "webstorm", status: "failed" }]
+};
+
+test("what a machine member's CLI said it can use goes with every turn's end, and the main session reads it as a local member's", async () => {
+  const member = { ...chatParticipant("codex-cli"), homeMachineId: "machine-1" };
+  const conversation = chatConversation([member]);
+  conversation.messages.push({ ...conversation.messages[0], id: "user-message-2", content: "again" });
+  const machine = testService({ conversation, run: async (runParticipant) =>
+    ({ participant: runParticipant, ok: true, content: "Answer", durationMs: 1, toolSurface: CODEX_TOOL_SURFACE as any }) });
+  machine.service.setHostMachineId("machine-1");
+  const link = fakeServerLink("machine-device");
+  machine.service.setServerLink(link);
+  chatParts(machine.service).chatHistory.ensureHistoryFiles = async () => machine.tempRoot;
+  const finishes = () => link.ops.filter((op): op is Extract<HubOp, { kind: "turn.finish" }> => op.kind === "turn.finish");
+  await machine.service.startServerTurn({ runId: hubTurnRunId("user-message", member.id), conversationId: conversation.id, messageId: "user-message", participantId: member.id, state: "requested" });
+  await waitFor(() => finishes().length === 1, 3000);
+  await machine.service.startServerTurn({ runId: hubTurnRunId("user-message-2", member.id), conversationId: conversation.id, messageId: "user-message-2", participantId: member.id, state: "requested" });
+  await waitFor(() => finishes().length === 2, 3000);
+  for (const finish of finishes()) assert.deepEqual((finish.toolSurface as { mcpServers?: unknown } | undefined)?.mcpServers, CODEX_TOOL_SURFACE.mcpServers);
+
+  const desktopMember = { ...chatParticipant("codex-cli"), id: "machine-member", handle: "remote", homeMachineId: "box" };
+  const desktop = testService({ conversation: chatConversation([desktopMember]) });
+  const desktopLink = fakeServerLink();
+  desktop.service.setServerLink(desktopLink);
+  await desktop.service.sendMessage({ conversationId: desktop.storage.current.id, content: "@remote hello" });
+  await waitFor(() => desktopLink.ops.some((op) => op.kind === "turn.request"));
+  const request = desktopLink.ops.find((op): op is Extract<HubOp, { kind: "turn.request" }> => op.kind === "turn.request")!;
+  await memberDeviceAnswers(desktop.service, request, { participant: desktopMember, content: "MACHINE_REPLY", toolSurface: finishes()[0].toolSurface });
+  await waitFor(() => desktop.storage.current.messages.some((item: ChatMessage) => item.content === "MACHINE_REPLY"));
+  const entry = () => buildChatParticipantActivitySnapshot(desktop.storage.current).participants.find((item) => item.participantId === desktopMember.id);
+  assert.deepEqual(entry()?.tools?.mcpServers, CODEX_TOOL_SURFACE.mcpServers);
+  // Its provider changed since: what the other CLI said is not this member's any more.
+  desktop.storage.current.metadata.participants = [{ ...desktopMember, kind: "gemini-cli" }];
+  assert.equal(entry()?.tools, null);
 });
 
 test("a member the main session made, held below Full Access, is asked of an older machine: it runs there as its controls say", async () => {

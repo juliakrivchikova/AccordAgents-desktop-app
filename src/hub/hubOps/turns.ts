@@ -49,7 +49,8 @@ export class Turns {
     if (op.kind === "turn.finish") {
       if (!current || current.executorDeviceId !== device.deviceId) return reject(opId, "Only the device that took this turn may finish it.");
       if (current.state === "finished") return unchanged("finished");
-      return place_({ ...current, state: "finished", finishedAt: acceptedAt, outcome: op.outcome, ...(op.contextUsage ? { contextUsage: op.contextUsage } : {}) });
+      return place_({ ...current, state: "finished", finishedAt: acceptedAt, outcome: op.outcome, ...(op.contextUsage ? { contextUsage: op.contextUsage } : {}),
+        ...(op.toolSurface ? { toolSurface: op.toolSurface } : {}) });
     }
 
     const conversation = await this.ops.chatCache.load(op.conversationId);

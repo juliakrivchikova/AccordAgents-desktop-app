@@ -72,6 +72,8 @@ test("the main session does User's work itself, starts members the way Claude De
     assert.match(role.instructions, /`start` is your call, never User's/);
     assert.match(role.instructions, /two writers never touch the same files/);
     assert.match(role.instructions, /A member's reply is its report, not proof: check the result or diff before telling User it is done\./);
+    // A member's limit only from the member itself; the CLI's report shows what it has (the User, 2026-12-04).
+    assert.match(role.instructions, /what it does not list is no proof the member lacks it[^\n]*Never tell User, or write in a brief, that a member cannot do something unless the member itself said so when you asked it/);
     // Merging members' branches is not a rule of the role (the User, 2026-12-03).
     assert.doesNotMatch(role.instructions, /Merge or push a member's branch/);
     assert.doesNotMatch(role.instructions, /should not occupy this session|give it to a member at once|do not do independent tasks one after another|worth delegating/);

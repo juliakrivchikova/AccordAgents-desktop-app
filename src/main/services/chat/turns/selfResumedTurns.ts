@@ -6,6 +6,7 @@ import type { CliAgentReplyOrigin, CliAgentSelfResumedTurn } from "../../cliAgen
 import { cliFailureNoticeText } from "../../../../shared/warnings";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
+import { updateParticipantToolSurface } from "../members/toolSurfaces";
 import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { chatParticipants, chatSessions } from "../members/identity";
 import { recordReplySessionCut } from "../sessions/forkNotes";
@@ -158,6 +159,7 @@ export class SelfResumedTurns {
       });
       const now = new Date().toISOString();
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
+      updateParticipantToolSurface(conversation, participant.id, result.toolSurface);
       const writtenBeforeEnd = pendingMessage.content;
       pendingMessage.content = result.content;
       const sentNow = controller.signal.aborted && this.chat.activeRuns.sentNowRunIds.has(runId);

@@ -13,6 +13,7 @@
 // to the session's folder, as the CLI shows them; newlines read as spaces.
 
 import path from "node:path";
+import type { AgentToolSurface } from "../../shared/agentToolSurface";
 import type { ChatAgentActivityKind } from "../../shared/types";
 import { claudeRunningTitle } from "./claudeRunningTitle";
 
@@ -37,6 +38,8 @@ export interface ClaudeToolActivityContext {
   /** MCP servers by the name their tools carry (`claude_ai_Context7`), as
    *  the CLI named them in `system/init` (`claude.ai Context7`). */
   mcpServerNames?: ReadonlyMap<string, string>;
+  /** What the CLI said in `system/init` its session can use. */
+  toolSurface?: AgentToolSurface;
 }
 
 /** Text on one line: newlines and runs of spaces read as one space. */

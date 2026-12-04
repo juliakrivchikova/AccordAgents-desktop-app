@@ -3,6 +3,7 @@ import { AppServerApprovals } from "./appServerApprovals";
 import { AppServerConnection } from "./appServerConnection";
 import { AppServerGuardian } from "./appServerGuardian";
 import { AppServerThread } from "./appServerThread";
+import { AppServerTools } from "./appServerTools";
 import { AppServerTurns } from "./appServerTurns";
 
 /** One app-server process, by what each part of it keeps. */
@@ -12,6 +13,7 @@ export interface AppServerModules {
   readonly turns: AppServerTurns;
   readonly approvals: AppServerApprovals;
   readonly guardian: AppServerGuardian;
+  readonly tools: AppServerTools;
 }
 
 /** Builds the parts of one process: they call each other only once all of them exist. */
@@ -22,5 +24,6 @@ export function createAppServerModules(deps: AppServerLaunch): AppServerModules 
   modules.turns = new AppServerTurns(modules, deps);
   modules.approvals = new AppServerApprovals(modules);
   modules.guardian = new AppServerGuardian(modules, deps);
+  modules.tools = new AppServerTools(modules);
   return modules;
 }
