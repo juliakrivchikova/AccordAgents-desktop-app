@@ -365,7 +365,7 @@ function renderInlineWithBreaks(text: string, keyPrefix: string, inline: InlineO
   });
 }
 
-function renderInline(text: string, keyPrefix: string, inline: InlineOptions): ReactNode[] {
+export function renderInline(text: string, keyPrefix: string, inline: InlineOptions): ReactNode[] {
   const nodes = parseMarkdownInline(text, { recognizedCommand: inline.recognizedCommand });
   return (inline.sessionsLinks ? withSessionsMentions(nodes, inline.sessionsLinks) : nodes)
     .map((node, index) => renderInlineNode(node, `${keyPrefix}-${index}`));

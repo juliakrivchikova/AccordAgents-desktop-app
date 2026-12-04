@@ -3,7 +3,10 @@ import { PencilSimpleIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { TASK_CHECKLIST_ITEM_MAX_CHARS, TASK_CHECKLIST_MAX, checklistItemWithText, checklistText, type TaskChecklistItem } from "../../../shared/taskChecklist";
+import {
+  TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS, TASK_CHECKLIST_MAX, checklistItemWithText, checklistShownText, checklistText, checklistTextRefusal, type TaskChecklistItem
+} from "../../../shared/taskChecklist";
+import { MarkdownInline } from "../content/markdown-inline";
 import { IconButton } from "../primitives";
 import type { TaskUpdate } from "./task-fields";
 import { TaskSectionHead } from "./task-sections";
@@ -88,7 +91,7 @@ const TaskChecklistRow = (props: {
   const { item } = props;
   return (
     <li className={`task-checklist-item${item.done ? " is-done" : ""}`} data-testid="task-checklist-item" data-done={item.done}>
-      <Checkbox tone="neutral" checked={item.done} aria-label={item.text} onChange={(event) => props.onTick(event.target.checked)} />
+      <Checkbox tone="neutral" checked={item.done} aria-label={checklistShownText(item.text)} onChange={(event) => props.onTick(event.target.checked)} />
       {editing ? (
         <TaskChecklistInput
           initial={item.text}
@@ -102,7 +105,8 @@ const TaskChecklistRow = (props: {
         />
       ) : (
         <>
-          <span className="task-checklist-text">{item.text}</span>
+          {/* Written as markdown: a link [text](url) shows its text (the User, 2026-12-04). */}
+          <span className="task-checklist-text"><MarkdownInline text={item.text} /></span>
           <span className="task-checklist-tools">
             <IconButton icon={PencilSimpleIcon} size="xs" label="Rename item" tooltip="Rename" onClick={() => setEditing(true)} />
             <IconButton icon={XIcon} size="xs" label="Remove item" tooltip="Remove" onClick={props.onRemove} />
@@ -180,6 +184,12 @@ const TaskChecklistInput = (props: {
       else setError("This item is on the list already.");
       return;
     }
+    // Too long: stays open with why, left or not, so what she wrote is not lost.
+    const refusal = checklistTextRefusal(text);
+    if (refusal) {
+      setError(refusal);
+      return;
+    }
     busy.current = true;
     setSending(true);
     const refused = await props.onCommit(text);
@@ -199,7 +209,7 @@ const TaskChecklistInput = (props: {
         aria-label={props.label}
         className="h-6.5 px-1.5"
         value={draft}
-        maxLength={TASK_CHECKLIST_ITEM_MAX_CHARS}
+        maxLength={TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS}
         readOnly={sending}
         placeholder={props.keepOpen ? "What must be done" : undefined}
         onChange={(event) => {

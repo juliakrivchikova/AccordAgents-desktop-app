@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { requestHash } from "../../hub/hubTasks";
-import { TASK_CHECKLIST_ITEM_MAX_CHARS, TASK_CHECKLIST_MAX } from "../../shared/taskChecklist";
+import { TASK_CHECKLIST_ITEM_MAX_CHARS, TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS, TASK_CHECKLIST_MAX } from "../../shared/taskChecklist";
 import type { TaskBoard, TaskListValue, TaskRecord } from "../../shared/tasks";
 import { APP_TASKS_CREATE_TOOL, APP_TASKS_LIST_TOOL, APP_TASKS_READ_TOOL, APP_TASKS_UPDATE_TOOL } from "./appMcp";
 import { callTaskTool } from "./taskTools";
@@ -109,6 +109,41 @@ test("the User edits the checklist in the task: adds, rewords, ticks, unticks an
   assert.equal((await read(made.id)).checklist?.length, 2, "nothing of a refused change is kept");
   // Removing what is gone already (two hands at once) is no refusal.
   ok(await change("u-13", { remove: ["Deploy the PWA"] }));
+});
+
+test("an item's link counts by its text: an item with links longer than it shows is kept, its history names it as it shows; one that shows too much, or is too long with its addresses, is refused", async (t) => {
+  const context = await setup(t);
+  const { tool } = context;
+  const read = reader(context);
+  const link = "[Cobra #1963](https://github.com/example/cobra/pull/1963)";
+  // Shows exactly the most it may (the link by its 11 characters), longer than that as written.
+  const item = `${link} ${"x".repeat(TASK_CHECKLIST_ITEM_MAX_CHARS - 12)}`;
+  assert.ok(item.length > TASK_CHECKLIST_ITEM_MAX_CHARS);
+  const made = ok<{ id: string }>(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Linked", type: "Bug", checklist: [item] }));
+  assert.deepEqual((await read(made.id)).checklist!.map((entry) => entry.text), [item]);
+  const change = (checklist: Record<string, unknown>) => tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, checklist });
+  ok(await change({ add: [`Merge ${link}`] }));
+  assert.equal((await read(made.id)).history.at(-1)?.text, "Checklist: added “Merge Cobra #1963”");
+  const refusals = [
+    `${link} ${"x".repeat(TASK_CHECKLIST_ITEM_MAX_CHARS - 11)}`,
+    `[a](https://example.com/${"x".repeat(TASK_CHECKLIST_ITEM_MAX_SOURCE_CHARS)})`
+  ];
+  for (const text of refusals) {
+    assert.match(refused(await change({ add: [text] }), "invalid_request").message, /shows at most 200 characters/);
+    refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_CREATE_TOOL, { title: "Too long", type: "Bug", checklist: [text] }), "invalid_request");
+  }
+  refused(await change({ add: ["[ ](https://example.com)"] }), "invalid_request");
+  assert.equal((await read(made.id)).checklist!.length, 2, "nothing refused is kept");
+  // An item is named as it shows too; one that shows the same is the same item.
+  ok(await change({ check: ["merge cobra #1963"] }));
+  ok(await change({ add: ["Merge [Cobra #1963](https://github.com/example/cobra/pull/1)"] }));
+  assert.deepEqual((await read(made.id)).checklist!.map((entry) => entry.done), [false, true]);
+  // A new address alone: the history says so, not "renamed “x” to “x”".
+  ok(await change({ rename: [{ item: "Merge Cobra #1963", text: "Merge [Cobra #1963](https://github.com/example/cobra/pull/1964)" }] }));
+  assert.equal((await read(made.id)).history.at(-1)?.text, "Checklist: new link in “Merge Cobra #1963”");
+  // Done names the open item as it shows, without its address.
+  const done = refused(await tool("desktop", CHAT_A, taylor, APP_TASKS_UPDATE_TOOL, { taskId: made.id, column: "Done" }), "invalid_request");
+  assert.ok(done.message.startsWith(`1 checklist item is open: “Cobra #1963 ${"x".repeat(TASK_CHECKLIST_ITEM_MAX_CHARS - 12)}”.`), done.message);
 });
 
 test("a retried checklist change is made once, a reused requestId is refused, and item changes need no version while a stale one is still refused", async (t) => {
