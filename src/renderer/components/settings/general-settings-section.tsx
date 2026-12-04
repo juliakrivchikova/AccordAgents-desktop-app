@@ -179,7 +179,7 @@ export function GeneralSettingsSection(props: {
             <div className="gen-row-text">
               <div className="gen-row-title">Default file open destination</div>
               <div className="gen-row-desc">
-                What happens when you click an inside-workspace file reference in chat.
+                What happens when you click a file reference in chat. With the side panel, files outside the workspace open there too, read-only; any other choice, and a kind the panel cannot show, asks first for them.
               </div>
             </div>
             <FileOpenDropdown options={FILE_OPEN_OPTIONS} action={props.repoFileOpenAction ?? null} ariaLabel="Default file open destination" onChange={props.setRepoFileOpenPreference} />

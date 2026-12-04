@@ -93,14 +93,17 @@ export function useChatLocalFileOpen(props: {
       };
       const preference = props.repoFileOpenAction;
       const panelCannotShow = filePreviewKindForPath(inspection.absolutePath) === "unsupported";
-      if (inspection.insideWorkspace && preference === "panel") {
+      if (preference === "panel") {
+        // The panel only shows a file (outside the workspace read-only), so a
+        // file anywhere opens there without asking (the User, 2026-12-04).
         if (!panelCannotShow) {
           props.openInPanel(nextRef);
           return;
         }
         // A kind the panel does not show (Excel, an archive, an installer) opens
-        // the way the User chose for outside opens, and asks until they chose.
-        if (externalAction) {
+        // the way the User chose for outside opens, and asks until they chose;
+        // outside the workspace an app launch always asks.
+        if (inspection.insideWorkspace && externalAction) {
           void openLocalFileReference(nextRef, externalAction);
           return;
         }
@@ -109,7 +112,11 @@ export function useChatLocalFileOpen(props: {
         void openLocalFileReference(nextRef, preference);
         return;
       }
-      setChooserFileRef({ ...nextRef, panelCannotShow });
+      setChooserFileRef({
+        ...nextRef,
+        panelCannotShow,
+        panelChoiceKept: inspection.insideWorkspace || !preference
+      });
       setChooserOpen(true);
     }).catch((error) => {
       if (!mountedRef.current || conversationIdRef.current !== startedConversationId) {
@@ -127,7 +134,8 @@ export function useChatLocalFileOpen(props: {
     }
     if (action === "panel") {
       props.openInPanel(ref);
-      if (ref.insideWorkspace) {
+      // Read the default now: it may have been set while the chooser was open.
+      if (ref.insideWorkspace || !props.repoFileOpenAction) {
         await props.setRepoFileOpenPreference("panel");
       }
       return;
