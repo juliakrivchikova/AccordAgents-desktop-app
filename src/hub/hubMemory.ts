@@ -43,7 +43,7 @@ import {
   type MemoryTagsValue
 } from "../shared/memory";
 import { homeDeviceId } from "./hubOps";
-import { HubCliMemory, claudeFolderFromText, codexCwdFromBody } from "./hubCliMemory";
+import { HubCliMemory, claudeFolderFromText, codexCwdFromBody, legacyUnmatchedFolder } from "./hubCliMemory";
 import { nearFirst, pickedNearFirst, placedScore } from "./memoryRanking";
 import { BUMP_SQL, SEQ_SQL, SUMMARY_COLUMNS, noteOf, parseTags, quote, searchText, summaryOf, type Row } from "./memoryRows";
 import { NOTE_ID, noteIdMissing, noteNamed } from "./memoryNoteIds";
@@ -610,12 +610,18 @@ export class HubMemory {
   private async create(member: MemberContext, request: Extract<HubMemoryRequest, { action: "write" }>, device: HubDevice): Promise<MemoryResult<MemoryNote>> {
     const key = requestKey(member, request.requestId);
     const hash = requestHash(request);
-    // A retry of this member's own create: the note it made (ownerSetScope
-    // clears create_request_key so a revoked note is never leaked via retry).
+    // A retry of this member's own create: the note it made. If the owner
+    // later moved the note out of this member's visibility, refuse instead of
+    // leaking edits or re-publishing a duplicate copy.
     const again = await this.query<Row>(`select ${SUMMARY_COLUMNS}, body, create_request_hash as createRequestHash from member_memory_notes
       where create_request_key = ${quote(key)};`);
     if (again[0]) {
-      return again[0].createRequestHash === hash ? { ok: true, value: noteOf(again[0]) } : invalid("This requestId was already used for another note; send a new one or none.");
+      if (again[0].createRequestHash !== hash) return invalid("This requestId was already used for another note; send a new one or none.");
+      if (request.project === undefined) {
+        const visible = await this.query<{ id: string }>(`select id from member_memory_notes where id = ${quote(again[0].id)} and ${this.scopeSql(member)};`);
+        if (!visible[0]) return { ok: false, error: { code: "not_found", message: "There is no such note, or it is not one this member sees." } };
+      }
+      return { ok: true, value: noteOf(again[0]) };
     }
     if (request.kind === undefined || request.scope === undefined || request.title === undefined || request.body === undefined) {
       return invalid("A new note has a kind, a scope, a title and a body.");
@@ -821,9 +827,12 @@ export class HubMemory {
     }
     const now = this.now().toISOString();
     const awaitingRepo = request.scope === "project" ? Number(row.awaitingRepository) : 0;
+    // Keep create_request_key so replaying the original create never creates a
+    // duplicate copy in the old scope (create() checks current visibility);
+    // clear last_request so an update replay cannot bypass visibility.
     await this.run(`${BUMP_SQL} update member_memory_notes set scope = ${quote(request.scope)}, scope_key = ${quote(scopeKey)},
       awaiting_repository = ${awaitingRepo}, updated_by = 'owner', version = version + 1, updated_at = ${quote(now)},
-      create_request_key = null, create_request_hash = null, last_request = null,
+      last_request = null,
       change_seq = ${SEQ_SQL} where id = ${quote(row.id)} and version = ${row.version};`);
     const after = (await this.query<Row>(`select ${SUMMARY_COLUMNS}, body from member_memory_notes where id = ${quote(row.id)};`))[0];
     if (!after) return { ok: false, error: { code: "not_found", message: "The note was deleted meanwhile." } };
@@ -881,19 +890,22 @@ export class HubMemory {
         skipped += 1;
         continue;
       }
+      // Classify untouched legacy global CLI imports before inserting so they
+      // never briefly exist as global or get queued for semantic embeddings.
+      const legacyUnmatched = legacyUnmatchedFolder(note);
+      const effectiveScope = legacyUnmatched ? "unmatched" : note.scope;
+      const effectiveScopeKey = legacyUnmatched ?? note.scopeKey;
       await this.run(`${BUMP_SQL} insert into member_memory_notes(id, kind, title, title_key, tags_json, scope, scope_key, source, author, updated_by,
         version, created_at, updated_at, verified_at, last_read_at, awaiting_repository, archived_at, change_seq, body, search_text) values (
         ${quote(note.id)}, ${quote(note.kind)}, ${quote(note.title)}, ${quote(memoryTitleKey(note.title))}, ${quote(JSON.stringify(note.tags))},
-        ${quote(note.scope)}, ${quote(note.scopeKey)}, ${note.source ? quote(note.source) : "null"}, ${quote(note.author)}, ${quote(note.updatedBy)},
+        ${quote(effectiveScope)}, ${quote(effectiveScopeKey)}, ${note.source ? quote(note.source) : "null"}, ${quote(note.author)}, ${quote(note.updatedBy)},
         ${note.version}, ${quote(note.createdAt)}, ${quote(note.updatedAt)}, ${note.verifiedAt ? quote(note.verifiedAt) : "null"},
         ${note.lastReadAt ? quote(note.lastReadAt) : "null"},
-        ${note.awaitingRepository ? 1 : 0}, ${note.archivedAt ? quote(note.archivedAt) : "null"}, ${SEQ_SQL},
+        ${note.awaitingRepository && effectiveScope === "project" ? 1 : 0}, ${note.archivedAt ? quote(note.archivedAt) : "null"}, ${SEQ_SQL},
         ${quote(note.body)}, ${quote(searchText(note))});`);
-      if (!note.archivedAt && note.scope !== "unmatched") this.semantic?.noteChanged({ id: note.id, title: note.title, tags: note.tags, body: note.body });
+      if (!note.archivedAt && effectiveScope !== "unmatched") this.semantic?.noteChanged({ id: note.id, title: note.title, tags: note.tags, body: note.body });
       imported += 1;
     }
-    // Re-classify any legacy global CLI imports that just arrived from an older mirror.
-    if (imported > 0) await this.cliMemory.migrateUnmatchedGlobalImports();
     this.log("hub.memory.imported", { deviceId: device.deviceId, imported, skipped });
     return { ok: true, value: { imported, skipped, unmatchedSupported: true } };
   }

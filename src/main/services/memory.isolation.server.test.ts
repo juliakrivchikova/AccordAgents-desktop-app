@@ -107,8 +107,12 @@ test("older server: CliMemorySync holds back unmatched entries and MemoryMirror 
   assert.deepEqual(sentToOld, ["Matched"], "unmatched entry must never be sent to an older server");
   assert.deepEqual(pass.outcomes, { created: 1 });
 
-  // MemoryMirror: put an unmatched note in mirror, try moving to older server -> deferred ("failed"), not marked moved.
-  const now = "2026-12-04T09:00:00.000Z";
+  // MemoryMirror: put a visible note and an unmatched note in mirror, move to older server:
+  // moveTo returns "ok" (never blocks normal memory!) while deferring unmatched until sync() sees upgraded server.
+  await hub.handle(ownerDevice, {
+    action: "write", conversationId: CHAT_A, participantId: taylor.id,
+    requestId: "visible-1", kind: "article", scope: "project", title: "Visible note", body: "ok", tags: []
+  });
   await hub.handle(ownerDevice, {
     action: "cli-sync",
     entries: [{ provider: "claude-code", file: "~/.claude/projects/-Users-x-other/memory/a.md", name: "-Users-x-other/a.md", kind: "article", title: "Hidden", body: "secret", tags: [], unmatchedFolder: "-Users-x-other" }]
@@ -116,23 +120,78 @@ test("older server: CliMemorySync holds back unmatched entries and MemoryMirror 
   const mirror = new MemoryMirror(() => localStorage.sqlExecutor(), () => localStorage.hub());
   const newAccess: MemoryServerAccess = { memory: <T>(request: HubMemoryRequest) => hub.handle(ownerDevice, request) as Promise<MemoryResult<T>> };
   assert.equal(await mirror.sync(newAccess, "new-hub"), "ok");
-  assert.equal(await mirror.moveTo(oldServerAccess, "old-hub"), "failed");
-  assert.equal(await mirror.needsMove("old-hub"), true, "must retry once the target server updates");
-  // Once the target server supports unmatched, moveTo succeeds and marks moved.
-  const upgradedAccess: MemoryServerAccess = {
-    memory: async <T>(request: HubMemoryRequest) => request.action === "import"
-      ? { ok: true, value: { imported: request.notes.length, skipped: 0, unmatchedSupported: true } satisfies MemoryImportValue as T }
-      : hub.handle(ownerDevice, request) as Promise<MemoryResult<T>>
-  };
-  assert.equal(await mirror.moveTo(upgradedAccess, "old-hub"), "ok");
+  assert.equal(await mirror.moveTo(oldServerAccess, "old-hub"), "ok", "must not block visible memory on an older server");
   assert.equal(await mirror.needsMove("old-hub"), false);
-  void now;
+  // Once the target server updates, sync() retries and delivers only the deferred unmatched notes.
+  const retriedUnmatched: string[] = [];
+  const upgradedAccess: MemoryServerAccess = {
+    memory: async <T>(request: HubMemoryRequest) => {
+      if (request.action === "import") {
+        for (const n of request.notes) retriedUnmatched.push(`${n.scope}:${n.title}`);
+        return { ok: true, value: { imported: request.notes.length, skipped: 0, unmatchedSupported: true } satisfies MemoryImportValue as T };
+      }
+      if (request.action === "export") {
+        return { ok: true, value: { notes: [], deleted: [], head: 0 } as T };
+      }
+      return hub.handle(ownerDevice, request) as Promise<MemoryResult<T>>;
+    }
+  };
+  assert.equal(await mirror.sync(upgradedAccess, "old-hub"), "ok");
+  assert.deepEqual(retriedUnmatched, ["unmatched:Hidden"], "sync retries deferred unmatched notes once server upgrades");
+  // Next sync does not re-import them again.
+  retriedUnmatched.length = 0;
+  assert.equal(await mirror.sync(upgradedAccess, "old-hub"), "ok");
+  assert.deepEqual(retriedUnmatched, []);
+
+  // Server rollback under the same hubId: unmatched entries must still be held back after downgrade.
+  let supportsUnmatched = true;
+  const sentOnRollback: string[] = [];
+  const rollbackAccess: MemoryServerAccess = {
+    memory: async <T>(request: HubMemoryRequest) => {
+      if (request.action === "cli-sync") {
+        for (const entry of request.entries) sentOnRollback.push(entry.title);
+        return {
+          ok: true,
+          value: {
+            results: request.entries.map((entry) => ({ provider: entry.provider, file: entry.file, outcome: "created", noteId: "rb-1" })),
+            ...(supportsUnmatched ? { unmatchedSupported: true } : {})
+          } as T
+        };
+      }
+      return hub.handle(ownerDevice, request) as Promise<MemoryResult<T>>;
+    }
+  };
+  const rbSync = new CliMemorySync({
+    access: () => rollbackAccess,
+    serverId: async () => "rollback-hub",
+    database: () => localStorage.sqlExecutor(),
+    env: async () => ({ HOME: home }),
+    projects: async () => projectsOfChats(["/work/project-a"]),
+    log: () => undefined,
+    homeOverride: home
+  });
+  assert.deepEqual((await rbSync.syncNow()).outcomes, { created: 2 });
+  // Server rolls back to an older version with the same hubId; a new unmatched file must NOT be sent.
+  supportsUnmatched = false;
+  sentOnRollback.length = 0;
+  await put(path.join(home, ".claude", "projects", "-Users-x-secret-proj", "memory", "after-rollback.md"), "---\nname: After rollback\ntype: reference\n---\nStill hidden.\n");
+  await rbSync.syncNow();
+  assert.deepEqual(sentOnRollback, [], "must re-probe before sending unmatched after server rollback");
 });
 
-test("importNotes re-classifies legacy global CLI imports immediately, and migrated identity_key prevents cross-device duplicates", async (t) => {
-  const { hubStorage, hub } = await setupHub(t);
+test("importNotes classifies legacy global CLI imports before semantic indexing, and migration handles filenames with spaces", async (t) => {
+  const { hubStorage } = await setupHub(t);
+  const embedded: string[] = [];
+  const semanticStub = {
+    setNoteSource: () => undefined,
+    noteChanged: (note: { id: string; title: string }) => { embedded.push(note.title); },
+    noteRemoved: () => undefined,
+    enabled: () => true,
+    ready: () => true
+  };
+  const hub = new HubMemory(hubStorage, () => undefined, () => new Date("2026-12-04T09:00:00.000Z"), { semantic: semanticStub as never });
   const now = "2026-11-27T10:00:00.000Z";
-  // Import a legacy global Claude Code note from an old mirror directly into a running HubMemory.
+  // Import a legacy global Claude Code note with a space in its filename directly into a running HubMemory.
   const legacyNote: MemoryNote = {
     id: "aaaaaaaa-1111-4111-8111-000000000001",
     kind: "article",
@@ -140,7 +199,7 @@ test("importNotes re-classifies legacy global CLI imports immediately, and migra
     body: "From Caudena.",
     tags: ["cli-memory", "claude-code"],
     scope: "global",
-    source: "Claude Code memory: ~/.claude/projects/-Users-x-probe-sandbox/memory/caudena.md on Mac",
+    source: "Claude Code memory: ~/.claude/projects/-Users-x-probe-sandbox/memory/build steps.md on Mac",
     author: "claude-code-memory",
     updatedBy: "claude-code-memory",
     version: 1,
@@ -151,11 +210,12 @@ test("importNotes re-classifies legacy global CLI imports immediately, and migra
   const imported = ok<MemoryImportValue>(await hub.handle(ownerDevice, { action: "import", notes: [legacyNote] }));
   assert.equal(imported.imported, 1);
   assert.equal(imported.unmatchedSupported, true);
-  // Immediately migrated to unmatched without requiring a restart.
+  assert.deepEqual(embedded, [], "unmatched legacy import must never be queued for semantic embeddings");
+  // Immediately classified as unmatched without requiring a restart.
   const read = ok<MemoryNote>(await hub.handle(ownerDevice, { action: "owner-read", noteId: legacyNote.id }));
   assert.deepEqual([read.scope, read.unmatchedFolder], ["unmatched", "-Users-x-probe-sandbox"]);
 
-  // Seed legacy tracked identity_key as global, migrate, then sync same file from second device -> no duplicate.
+  // Seed legacy tracked identity_key as global (with space in filename), migrate, then sync identical file from second device -> no duplicate.
   await hubStorage.sqlExecutor().runSql(`
     update member_memory_notes set scope = 'global', scope_key = '' where id = '${legacyNote.id}';
     insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values ('${legacyNote.id}', 'old-global-identity', 1);
@@ -165,8 +225,8 @@ test("importNotes re-classifies legacy global CLI imports immediately, and migra
     action: "cli-sync",
     entries: [{
       provider: "claude-code",
-      file: "~/.claude/projects/-Users-x-probe-sandbox/memory/caudena.md",
-      name: "-Users-x-probe-sandbox/caudena.md",
+      file: "~/.claude/projects/-Users-x-probe-sandbox/memory/build steps.md",
+      name: "-Users-x-probe-sandbox/build steps.md",
       kind: "article",
       title: "Legacy mirror note",
       body: "From Caudena.",
@@ -177,7 +237,7 @@ test("importNotes re-classifies legacy global CLI imports immediately, and migra
   assert.equal(boxSync.results[0].outcome, "unchanged");
   assert.equal(boxSync.results[0].noteId, legacyNote.id);
   const all = ok<MemoryOwnerListValue>(await restarted.handle(ownerDevice, { action: "list" }));
-  assert.equal(all.notes.length, 1, "no duplicate created by second device after migration");
+  assert.equal(all.notes.length, 1, "no duplicate created by second device after migration of filename with spaces");
 });
 
 test("owner-set-scope clears retry keys, preserves Codex cwd on unmatched, shows sourceFolder for global CLI notes, and blocks lost-project machine writes", async (t) => {
@@ -192,13 +252,15 @@ test("owner-set-scope clears retry keys, preserves Codex cwd on unmatched, shows
     action: "write", conversationId: CHAT_B, participantId: taylor.id,
     requestId: "req-update-b", noteId: created.id, baseVersion: 2, body: "Project B confidential."
   }));
-  // Replaying req-create-1 from project A must not return Project B's confidential body.
-  const replay = ok<MemoryNote>(await hub.handle(ownerDevice, {
+  // Replaying req-create-1 from project A must neither leak Project B's text nor re-publish a global copy.
+  const replay = await hub.handle(ownerDevice, {
     action: "write", conversationId: CHAT_A, participantId: taylor.id,
     requestId: "req-create-1", kind: "article", scope: "global", title: "Shared secret", body: "v1", tags: []
-  }));
-  assert.notEqual(replay.id, created.id);
-  assert.equal(replay.body, "v1");
+  }) as MemoryResult<MemoryNote>;
+  assert.equal(replay.ok, false);
+  assert.equal(!replay.ok && replay.error.code, "not_found");
+  const globalAfterReplay = ok<MemoryOwnerListValue>(await hub.handle(ownerDevice, { action: "list", scope: "global" }));
+  assert.equal(globalAfterReplay.notes.some((n) => n.title === "Shared secret"), false, "no global copy re-published");
 
   // 2. Two Codex runbooks with same title and distinct cwds: returning both to unmatched preserves each cwd (no duplicate collision).
   const codexA = ok<CliMemorySyncValue>(await hub.handle(ownerDevice, {
@@ -247,7 +309,7 @@ test("owner-set-scope clears retry keys, preserves Codex cwd on unmatched, shows
   assert.deepEqual(shortAfter.notes.map((n) => n.id), shortBefore.notes.map((n) => n.id), "shortIndex must not reorder on read");
   void secondNote;
 
-  // 4. Cloud machine loses its member in project A (still has member in project B) -> cannot update project A's note via unmatched sync.
+  // 4. Cloud machine loses its member in project A (still has member in project B) -> cannot update OR move project A's note to project B.
   const boxProjA = ok<CliMemorySyncValue>(await hub.handle(boxDevice, {
     action: "cli-sync",
     entries: [{ provider: "claude-code", file: "~/.claude/projects/-srv-a/memory/a.md", name: "a.md", kind: "article", title: "Box A note", body: "v1", tags: [], projectPath: "/work/project-a" }]
@@ -259,8 +321,28 @@ test("owner-set-scope clears retry keys, preserves Codex cwd on unmatched, shows
     entries: [{ provider: "claude-code", file: "~/.claude/projects/-srv-a/memory/a.md", name: "-srv-a/a.md", kind: "article", title: "Box A note", body: "tampered", tags: [], unmatchedFolder: "-srv-a" }]
   }));
   assert.equal(refusedUpdate.results[0].outcome, "refused");
+  const refusedMove = ok<CliMemorySyncValue>(await hub.handle(boxDevice, {
+    action: "cli-sync",
+    entries: [{ provider: "claude-code", file: "~/.claude/projects/-srv-a/memory/a.md", name: "a.md", kind: "article", title: "Box A note", body: "moved to B", tags: [], projectPath: "/work/project-b" }]
+  }));
+  assert.equal(refusedMove.results[0].outcome, "refused");
   const intact = ok<MemoryNote>(await hub.handle(ownerDevice, { action: "owner-read", noteId: boxProjA.results[0].noteId! }));
-  assert.equal(intact.body, "v1");
+  assert.deepEqual([intact.scope, intact.projectPath, intact.body], ["project", "/work/project-a", "v1"]);
+
+  // 5. Two distinct Claude files with the same filename mapped to one project must NOT overwrite each other via ownSameIdentity.
+  const twoClaude = ok<CliMemorySyncValue>(await hub.handle(ownerDevice, {
+    action: "cli-sync",
+    entries: [
+      { provider: "claude-code", file: "~/.claude/projects/-work-project-a/memory/steps.md", name: "steps.md", kind: "article", title: "Steps", body: "Main checkout steps.", tags: [], projectPath: "/work/project-a" },
+      { provider: "claude-code", file: "~/.claude/projects/-work-project-a-wt/memory/steps.md", name: "steps.md", kind: "article", title: "Steps", body: "Worktree steps.", tags: [], projectPath: "/work/project-a" }
+    ]
+  }));
+  assert.deepEqual(twoClaude.results.map((r) => r.outcome), ["created", "created"]);
+  assert.notEqual(twoClaude.results[0].noteId, twoClaude.results[1].noteId);
+  const firstSteps = ok<MemoryNote>(await hub.handle(ownerDevice, { action: "owner-read", noteId: twoClaude.results[0].noteId! }));
+  const secondSteps = ok<MemoryNote>(await hub.handle(ownerDevice, { action: "owner-read", noteId: twoClaude.results[1].noteId! }));
+  assert.equal(firstSteps.body, "Main checkout steps.");
+  assert.equal(secondSteps.body, "Worktree steps.");
 });
 
 test("Codex migration memories/ -> memories_v2/ updates summary in place and symlink-only memories_v2/ falls back cleanly to memories/", async (t) => {
@@ -298,4 +380,13 @@ test("Codex migration memories/ -> memories_v2/ updates summary in place and sym
   assert.equal(list.notes.length, 1, "must keep a single summary note across memories -> memories_v2 upgrade");
   const full = ok<MemoryNote>(await hub.handle(ownerDevice, { action: "owner-read", noteId: list.notes[0].id }));
   assert.match(full.body, /New v2 summary/);
+
+  // Rollback from memories_v2/ back to unchanged memories/ -> must immediately re-sync v1 text!
+  await rm(path.join(home, ".codex", "memories_v2", "memory_summary.md"));
+  const sync3 = makeSync();
+  const rolledBack = await sync3.syncNow();
+  assert.deepEqual(rolledBack.outcomes, { updated: 1 });
+  assert.deepEqual(await sync3.ownMemoryPlaces("codex", "/work/project-a"), ["~/.codex/memories/memory_summary.md"]);
+  const restored = ok<MemoryNote>(await hub.handle(ownerDevice, { action: "owner-read", noteId: list.notes[0].id }));
+  assert.match(restored.body, /Old summary/);
 });
