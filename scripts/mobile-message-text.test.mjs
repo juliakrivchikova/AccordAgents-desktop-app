@@ -1,0 +1,46 @@
+// The phone's reading of a message's markdown: the same module the phone app
+// loads, run under node with a jsdom document.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { JSDOM } from "jsdom";
+
+globalThis.document = new JSDOM("<!doctype html><html><body></body></html>").window.document;
+const { renderMessageContent } = await import("../src/mobile/app/text/messageText.js");
+
+function rendered(markdown) {
+  const container = document.createElement("div");
+  renderMessageContent(container, markdown);
+  return container.innerHTML;
+}
+
+// Each of these lines once made the phone add empty paragraphs forever, so its
+// page hung and ran out of memory, as the desktop did (Sentry
+// ACCORDAGENTS-DESKTOP-J, 2026-12-04): a list marker with nothing after it,
+// which a streaming reply shows between its chunks, and an item cut by a lone
+// carriage return or a line separator.
+const ONCE_ENDLESS_LINES = ["- ", "* ", "-\t", "1. ", "2) ", "  - ", "- a\rb", "1. a\rb", "- a b", "-\r"];
+
+test("every line once rendered without end is rendered, keeping its text", () => {
+  for (const line of ONCE_ENDLESS_LINES) {
+    for (const markdown of [line, `Plan:\n${line}`, `${line}\nnext`, `- one\n${line}`]) {
+      assert.doesNotMatch(rendered(markdown), /<p><\/p>/, JSON.stringify(markdown));
+    }
+  }
+});
+
+test("a marker still waiting for its text stays in the paragraph as written", () => {
+  assert.equal(rendered("Plan:\n- "), "<p>Plan:<br>- </p>");
+  assert.equal(rendered("1. "), "<p>1. </p>");
+});
+
+test("a lone carriage return ends a line, and an item keeps a line separator", () => {
+  assert.equal(rendered("- one\r- two\r\rBody"), "<ul><li>one</li><li>two</li></ul><p>Body</p>");
+  assert.equal(rendered("- one more"), "<ul><li>one more</li></ul>");
+});
+
+test("a paragraph still ends where a list or code block starts", () => {
+  assert.equal(
+    rendered(["Intro", "- a", "Text", "1. b", "More", "```js", "code", "```"].join("\n")),
+    "<p>Intro</p><ul><li>a</li></ul><p>Text</p><ol><li>b</li></ol><p>More</p><pre><code data-language=\"js\">code</code></pre>"
+  );
+});
