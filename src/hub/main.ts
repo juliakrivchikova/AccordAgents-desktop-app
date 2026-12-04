@@ -321,6 +321,8 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
     return finish({ ok: true, hubId: hubId(), hubKey: loadOrCreateHubKey(userDataPath(), { replaceUnreadable: true }).publicKeyDerBase64, alreadyOwner: Boolean(before) });
   }
 
+  // The service, not a one-off setup command, compacts its database.
+  await storage.keepFileCompact();
   const keys = loadOrCreateVapidKeys(path.join(userDataPath(), "vapid.json"));
   const hub = composeHub({
     storage, hubId: hubId(), version: HUB_VERSION, keys, hubKey: startupHubKey(log), log, acmeWebroot: args.acmeWebroot,

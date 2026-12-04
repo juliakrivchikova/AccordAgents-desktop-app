@@ -345,6 +345,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
 
   await appMcpService.start();
   await storageService.init();
+  await storageService.keepFileCompact();
   const identity = await deviceIdentity();
 
   let idlePower: MachineIdlePower | undefined;
