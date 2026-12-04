@@ -1,21 +1,12 @@
 import * as React from "react";
-import { WarningCircleIcon, PlusIcon, TerminalWindowIcon, XIcon } from "@phosphor-icons/react";
+import { PlusIcon, TerminalWindowIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { terminalWorkspaceMatches } from "../../../shared/terminal";
 import { IconButton } from "../primitives";
 import { TERMINAL_PANEL_MIN_HEIGHT, type TerminalPanelState } from "./use-terminal-panel";
 
-export interface TerminalPanelChat {
-  id: string;
-  repoPath?: string;
-}
-
 export interface TerminalPanelProps {
   state: TerminalPanelState;
-  /** The chat open beside the panel, if any: its project is compared with
-   *  the terminal's folder. No chat (Settings, Activity list): no warning. */
-  chat?: TerminalPanelChat;
 }
 
 // xterm.js and its renderer load only once a terminal is opened, not with
@@ -26,27 +17,18 @@ const TerminalView = React.lazy(() => import("./terminal-view").then((module) =>
 const MAX_HEIGHT_SHARE = 0.75;
 
 /**
- * The terminal panel under the chat, like the Codex desktop app's: tabs of
- * shells on this computer, a warning when a tab's folder is not the open
- * chat's project, and a way back when the terminal process stopped.
+ * The terminal panel under the chat: tabs of shells scoped to the open
+ * project's folder, with a way back when the terminal host stopped.
  */
-export function TerminalPanel({ state, chat }: TerminalPanelProps): JSX.Element | null {
+export const TerminalPanel = ({ state }: TerminalPanelProps): JSX.Element | null => {
   const panelRef = React.useRef<HTMLElement>(null);
   const [resizing, setResizing] = React.useState(false);
   // While dragging, only the panel follows the pointer; the height is saved
   // once, when the drag ends.
   const [dragHeight, setDragHeight] = React.useState<number>();
-  const chatRoot = useChatWorkspaceRoot(chat?.repoPath);
-  const [dismissed, setDismissed] = React.useState<ReadonlySet<string>>(() => new Set());
   const active = state.terminals.find((terminal) => terminal.terminalId === state.activeTerminalId);
 
-  if (!state.terminals.length) return null;
-
-  const dismissKey = active && chat ? `${active.terminalId}\u0000${chat.id}` : undefined;
-  const showMismatch = Boolean(
-    active && !active.lost && chat && chatRoot.resolved && dismissKey && !dismissed.has(dismissKey)
-    && !terminalWorkspaceMatches(active.workspaceRoot, chatRoot.root)
-  );
+  if (!state.allTerminals.length) return null;
 
   const startResize = (event: React.PointerEvent<HTMLDivElement>): void => {
     const panel = panelRef.current;
@@ -149,24 +131,9 @@ export function TerminalPanel({ state, chat }: TerminalPanelProps): JSX.Element 
         </div>
         <IconButton label="Hide terminal" icon={XIcon} data-testid="terminal-hide" onClick={state.close} />
       </div>
-      {showMismatch && dismissKey && (
-        <div className="terminal-panel-notice" role="status" data-testid="terminal-mismatch">
-          <WarningCircleIcon className="terminal-panel-notice-icon" aria-hidden />
-          <span className="terminal-panel-notice-text">This terminal's folder does not match this chat's project</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="terminal-panel-notice-dismiss"
-            onClick={() => setDismissed((current) => new Set(current).add(dismissKey))}
-          >
-            Dismiss
-          </Button>
-          <Button size="sm" onClick={state.newTerminal} disabled={state.creating}>Open new terminal</Button>
-        </div>
-      )}
       <div className="terminal-panel-body">
         <React.Suspense fallback={null}>
-          {state.terminals.map((terminal) => (
+          {state.allTerminals.map((terminal) => (
             <TerminalView
               key={terminal.terminalId}
               terminalId={terminal.terminalId}
@@ -185,28 +152,9 @@ export function TerminalPanel({ state, chat }: TerminalPanelProps): JSX.Element 
       </div>
     </section>
   );
-}
+};
 
 /** A path as one shell word. */
 function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, "'\\''")}'`;
-}
-
-/** The open chat's project folder as main normalizes it, so it compares
- *  with a terminal's folder. */
-function useChatWorkspaceRoot(repoPath: string | undefined): { resolved: boolean; root: string | null } {
-  const [value, setValue] = React.useState<{ key: string | undefined; root: string | null }>({ key: undefined, root: null });
-  const key = repoPath?.trim() || "";
-  React.useEffect(() => {
-    let cancelled = false;
-    if (!key) {
-      setValue({ key, root: null });
-      return undefined;
-    }
-    void window.consensus.terminalWorkspaceRoot(key)
-      .then((root) => { if (!cancelled) setValue({ key, root }); })
-      .catch(() => { if (!cancelled) setValue({ key, root: key }); });
-    return () => { cancelled = true; };
-  }, [key]);
-  return { resolved: value.key === key, root: value.root };
 }

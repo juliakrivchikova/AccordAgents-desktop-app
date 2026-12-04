@@ -1,20 +1,39 @@
 import * as React from "react";
 import { toast } from "sonner";
-import type { TerminalSummary } from "../../../shared/terminal";
+import { terminalWorkspaceKey, type TerminalSummary } from "../../../shared/terminal";
 import { terminalPort } from "./terminal-port";
+import {
+  pruneTerminalScopeState,
+  removeTerminalFromScopes,
+  resolveActiveTerminalId,
+  terminalsForWorkspace
+} from "./terminal-scope";
 
 const HEIGHT_STORAGE_KEY = "accordagents.terminalPanel.height";
-const OPEN_STORAGE_KEY = "accordagents.terminalPanel.open";
-const ACTIVE_STORAGE_KEY = "accordagents.terminalPanel.active";
+const OPEN_BY_SCOPE_STORAGE_KEY = "accordagents.terminalPanel.openByScope";
+const ACTIVE_BY_SCOPE_STORAGE_KEY = "accordagents.terminalPanel.activeByScope";
 export const TERMINAL_PANEL_DEFAULT_HEIGHT = 260;
 export const TERMINAL_PANEL_MIN_HEIGHT = 120;
 
+/** Last resolved realpath per requested repoPath, used only as an immediate
+ *  non-flickering hint while `terminalWorkspaceRoot` re-checks the current target. */
+const resolvedWorkspaceRoots = new Map<string, string | null>();
+
+export interface TerminalFocusRequest {
+  terminalId: string;
+  seq: number;
+}
+
 export interface TerminalPanelState {
   open: boolean;
+  /** Tabs belonging to the current project folder. */
   terminals: TerminalSummary[];
+  /** Every live shell across all projects (kept mounted while hidden so
+   *  background processes and xterm state survive project switches). */
+  allTerminals: TerminalSummary[];
   activeTerminalId?: string;
   height: number;
-  focusRequest: number;
+  focusRequest?: TerminalFocusRequest;
   creating: boolean;
   restarting: boolean;
   /** The window is on screen: a minimized, covered or other-Space window
@@ -32,37 +51,72 @@ export interface TerminalPanelState {
 }
 
 /**
- * The terminal panel's state: one set of tabs for the whole window (as in
- * Codex), a new tab opening in the project of the chat it is opened from.
- * Hiding the panel leaves the shells running.
+ * The terminal panel's state: tabs and open state are scoped per project
+ * folder (the User, 2026-12-04). Switching to another project shows only its
+ * tabs (or hides the panel when that project has none yet, without spawning a
+ * shell until asked), while shells in other projects keep running in the
+ * background.
  */
-export function useTerminalPanel(repoPath: string | undefined): TerminalPanelState {
-  const [open, setOpen] = React.useState(false);
-  const [terminals, setTerminals] = React.useState<TerminalSummary[]>([]);
-  const [activeTerminalId, setActiveTerminalId] = React.useState<string>();
+export function useTerminalPanel(repoPath: string | undefined, ready = true): TerminalPanelState {
+  const workspaceRoot = useWorkspaceRoot(repoPath);
+  const scopeKey = terminalWorkspaceKey(workspaceRoot);
+  const [allTerminals, setAllTerminals] = React.useState<TerminalSummary[]>([]);
+  const [openByScope, setOpenByScope] = React.useState<Record<string, boolean>>({});
+  const [activeByScope, setActiveByScope] = React.useState<Record<string, string>>({});
   const [height, setHeightState] = React.useState(readStoredHeight);
-  const [focusRequest, setFocusRequest] = React.useState(0);
-  const [creating, setCreating] = React.useState(false);
+  const [focusRequest, setFocusRequest] = React.useState<TerminalFocusRequest>();
+  const focusSeqRef = React.useRef(0);
+  const [creatingScopes, setCreatingScopes] = React.useState<ReadonlySet<string>>(() => new Set());
   const [restarting, setRestarting] = React.useState(false);
   const [pageVisible, setPageVisible] = React.useState(() => document.visibilityState === "visible");
+
+  const scopedTerminals = React.useMemo(
+    () => terminalsForWorkspace(allTerminals, workspaceRoot),
+    [allTerminals, workspaceRoot]
+  );
+  const activeTerminalId = resolveActiveTerminalId(scopedTerminals, activeByScope[scopeKey]);
+  const open = ready && Boolean(openByScope[scopeKey]) && scopedTerminals.length > 0;
+  const creating = creatingScopes.has(scopeKey);
+
   const repoPathRef = React.useRef(repoPath);
   repoPathRef.current = repoPath;
-  const stateRef = React.useRef({ open, terminals, creating });
-  stateRef.current = { open, terminals, creating };
+  const stateRef = React.useRef({
+    ready,
+    open,
+    scopeKey,
+    scopedTerminals,
+    activeTerminalId,
+    allTerminals,
+    openByScope,
+    activeByScope,
+    creatingScopes
+  });
+  stateRef.current = { ready, open, scopeKey, scopedTerminals, activeTerminalId, allTerminals, openByScope, activeByScope, creatingScopes };
+
+  const requestFocus = React.useCallback((terminalId: string | undefined) => {
+    if (!terminalId) return;
+    focusSeqRef.current += 1;
+    setFocusRequest({ terminalId, seq: focusSeqRef.current });
+  }, []);
+
   // What the window showed before a reload, read once before anything here
   // writes it again.
   const [restore] = React.useState(() => ({
-    open: window.sessionStorage.getItem(OPEN_STORAGE_KEY) === "true",
-    active: window.sessionStorage.getItem(ACTIVE_STORAGE_KEY) ?? undefined
+    openByScope: readStoredRecord<boolean>(OPEN_BY_SCOPE_STORAGE_KEY, (value): value is boolean => value === true),
+    activeByScope: readStoredRecord<string>(ACTIVE_BY_SCOPE_STORAGE_KEY, (value): value is string => typeof value === "string" && value.length > 0)
   }));
   const [restored, setRestored] = React.useState(false);
 
-  const applyList = React.useCallback((next: TerminalSummary[]) => {
-    setTerminals(next);
-    setActiveTerminalId((current) => (current && next.some((terminal) => terminal.terminalId === current)
-      ? current
-      : next[next.length - 1]?.terminalId));
-    if (!next.length) setOpen(false);
+  const applyList = React.useCallback((next: TerminalSummary[], seedOpen?: Record<string, boolean>, seedActive?: Record<string, string>) => {
+    const pruned = pruneTerminalScopeState(
+      next,
+      seedOpen ?? stateRef.current.openByScope,
+      seedActive ?? stateRef.current.activeByScope
+    );
+    stateRef.current = { ...stateRef.current, allTerminals: next, ...pruned };
+    setAllTerminals(next);
+    setOpenByScope(pruned.openByScope);
+    setActiveByScope(pruned.activeByScope);
   }, []);
 
   // After a window reload the shells are still running: take them back.
@@ -70,11 +124,7 @@ export function useTerminalPanel(repoPath: string | undefined): TerminalPanelSta
     let cancelled = false;
     void window.consensus.listTerminals().then((result) => {
       if (cancelled) return;
-      applyList(result.terminals);
-      if (restore.active && result.terminals.some((terminal) => terminal.terminalId === restore.active)) {
-        setActiveTerminalId(restore.active);
-      }
-      if (result.terminals.length && restore.open) setOpen(true);
+      applyList(result.terminals, restore.openByScope, restore.activeByScope);
     }).catch(() => undefined).finally(() => {
       if (!cancelled) setRestored(true);
     });
@@ -97,40 +147,56 @@ export function useTerminalPanel(repoPath: string | undefined): TerminalPanelSta
 
   React.useEffect(() => {
     if (!restored) return;
-    window.sessionStorage.setItem(OPEN_STORAGE_KEY, open ? "true" : "false");
-    if (activeTerminalId) window.sessionStorage.setItem(ACTIVE_STORAGE_KEY, activeTerminalId);
-    else window.sessionStorage.removeItem(ACTIVE_STORAGE_KEY);
-  }, [open, activeTerminalId, restored]);
+    window.sessionStorage.setItem(OPEN_BY_SCOPE_STORAGE_KEY, JSON.stringify(openByScope));
+    window.sessionStorage.setItem(ACTIVE_BY_SCOPE_STORAGE_KEY, JSON.stringify(activeByScope));
+  }, [openByScope, activeByScope, restored]);
 
   const createTerminal = React.useCallback(async (): Promise<void> => {
-    if (stateRef.current.creating) return;
-    setCreating(true);
+    if (!stateRef.current.ready) return;
+    const requestedScope = stateRef.current.scopeKey;
+    if (stateRef.current.creatingScopes.has(requestedScope)) return;
+    const nextPending = new Set(stateRef.current.creatingScopes);
+    nextPending.add(requestedScope);
+    stateRef.current = { ...stateRef.current, creatingScopes: nextPending };
+    setCreatingScopes(nextPending);
+    const requestedRepoPath = repoPathRef.current?.trim() || undefined;
     try {
-      const terminal = await window.consensus.createTerminal({ repoPath: repoPathRef.current || undefined });
-      setTerminals((current) => [...current, terminal]);
-      setActiveTerminalId(terminal.terminalId);
-      setOpen(true);
-      setFocusRequest((value) => value + 1);
+      const terminal = await window.consensus.createTerminal({ repoPath: requestedRepoPath });
+      if (requestedRepoPath) resolvedWorkspaceRoots.set(requestedRepoPath, terminal.workspaceRoot);
+      const createdScope = terminalWorkspaceKey(terminal.workspaceRoot);
+      setAllTerminals((current) => (current.some((item) => item.terminalId === terminal.terminalId) ? current : [...current, terminal]));
+      setActiveByScope((current) => ({ ...current, [createdScope]: terminal.terminalId }));
+      setOpenByScope((current) => ({ ...current, [createdScope]: true }));
+      // Focus the new shell only if the user is still viewing its project.
+      if (stateRef.current.scopeKey === createdScope || stateRef.current.scopeKey === requestedScope) {
+        requestFocus(terminal.terminalId);
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "The terminal could not start.");
     } finally {
-      setCreating(false);
+      setCreatingScopes((current) => {
+        if (!current.has(requestedScope)) return current;
+        const next = new Set(current);
+        next.delete(requestedScope);
+        return next;
+      });
     }
-  }, []);
+  }, [requestFocus]);
 
   const toggle = React.useCallback(() => {
-    const { open: isOpen, terminals: current } = stateRef.current;
+    const { ready: isReady, open: isOpen, scopeKey: currentScope, scopedTerminals: current, activeTerminalId: activeId } = stateRef.current;
+    if (!isReady) return;
     if (isOpen) {
-      setOpen(false);
+      setOpenByScope((prev) => ({ ...prev, [currentScope]: false }));
       return;
     }
     if (!current.length) {
       void createTerminal();
       return;
     }
-    setOpen(true);
-    setFocusRequest((value) => value + 1);
-  }, [createTerminal]);
+    setOpenByScope((prev) => ({ ...prev, [currentScope]: true }));
+    requestFocus(activeId ?? current[current.length - 1]?.terminalId);
+  }, [createTerminal, requestFocus]);
 
   // Ctrl+` opens and hides the panel, as in Codex. By the physical key: in a
   // Russian layout the same key types "ё". Captured before xterm sees it.
@@ -146,16 +212,15 @@ export function useTerminalPanel(repoPath: string | undefined): TerminalPanelSta
   }, [toggle]);
 
   // A tab closes when its shell ends (exit, Ctrl+D) or the User closes it;
-  // the last one closing hides the panel.
+  // the last one in a project closing hides only that project's panel.
   const removeTerminal = React.useCallback((terminalId: string) => {
-    const current = stateRef.current.terminals;
-    const index = current.findIndex((terminal) => terminal.terminalId === terminalId);
-    if (index < 0) return;
-    const next = current.filter((terminal) => terminal.terminalId !== terminalId);
-    stateRef.current = { ...stateRef.current, terminals: next };
-    setTerminals(next);
-    setActiveTerminalId((active) => (active === terminalId ? (next[index] ?? next[index - 1])?.terminalId : active));
-    if (!next.length) setOpen(false);
+    const { allTerminals: current, openByScope: currentOpen, activeByScope: currentActive } = stateRef.current;
+    if (!current.some((terminal) => terminal.terminalId === terminalId)) return;
+    const next = removeTerminalFromScopes(current, terminalId, currentOpen, currentActive);
+    stateRef.current = { ...stateRef.current, allTerminals: next.terminals, openByScope: next.openByScope, activeByScope: next.activeByScope };
+    setAllTerminals(next.terminals);
+    setOpenByScope(next.openByScope);
+    setActiveByScope(next.activeByScope);
   }, []);
 
   // A shell that ends (exit, Ctrl+D), shown or not, closes its tab.
@@ -187,7 +252,8 @@ export function useTerminalPanel(repoPath: string | undefined): TerminalPanelSta
 
   return {
     open,
-    terminals,
+    terminals: scopedTerminals,
+    allTerminals,
     activeTerminalId,
     height,
     focusRequest,
@@ -195,24 +261,77 @@ export function useTerminalPanel(repoPath: string | undefined): TerminalPanelSta
     restarting,
     pageVisible,
     toggle,
-    close: () => setOpen(false),
+    close: () => setOpenByScope((prev) => ({ ...prev, [stateRef.current.scopeKey]: false })),
     newTerminal: () => void createTerminal(),
     selectTerminal: (terminalId) => {
-      setActiveTerminalId(terminalId);
-      setFocusRequest((value) => value + 1);
+      setActiveByScope((prev) => ({ ...prev, [stateRef.current.scopeKey]: terminalId }));
+      requestFocus(terminalId);
     },
     closeTerminal,
     typeIntoActive: (text) => {
       if (!activeTerminalId || !text) return;
       terminalPort.send({ type: "input", terminalId: activeTerminalId, data: text });
-      setFocusRequest((value) => value + 1);
+      requestFocus(activeTerminalId);
     },
     restart,
     setHeight
   };
 }
 
+/** Normalizes the active chat's project folder the same way main normalizes
+ *  each terminal's `workspaceRoot`. Uses the last resolved target immediately
+ *  to avoid flicker, while always re-checking in the background in case a
+ *  project symlink was retargeted. */
+function useWorkspaceRoot(repoPath: string | undefined): string | null {
+  const key = repoPath?.trim() || "";
+  const [resolved, setResolved] = React.useState<{ key: string; root: string | null }>(() => ({
+    key,
+    root: !key ? null : (resolvedWorkspaceRoots.has(key) ? resolvedWorkspaceRoots.get(key)! : key)
+  }));
+
+  React.useEffect(() => {
+    if (!key) {
+      setResolved({ key: "", root: null });
+      return undefined;
+    }
+    let cancelled = false;
+    void window.consensus.terminalWorkspaceRoot(key)
+      .then((root) => {
+        resolvedWorkspaceRoots.set(key, root);
+        if (!cancelled) {
+          setResolved((current) => (current.key === key && current.root === root ? current : { key, root }));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResolved((current) => (current.key === key && current.root === key ? current : { key, root: key }));
+        }
+      });
+    return () => { cancelled = true; };
+  }, [key]);
+
+  if (!key) return null;
+  if (resolvedWorkspaceRoots.has(key)) return resolvedWorkspaceRoots.get(key)!;
+  return resolved.key === key ? resolved.root : key;
+}
+
 function readStoredHeight(): number {
   const stored = Number(window.localStorage.getItem(HEIGHT_STORAGE_KEY));
   return Number.isFinite(stored) && stored >= TERMINAL_PANEL_MIN_HEIGHT ? stored : TERMINAL_PANEL_DEFAULT_HEIGHT;
+}
+
+function readStoredRecord<T>(key: string, valid: (value: unknown) => value is T): Record<string, T> {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const result: Record<string, T> = {};
+    for (const [entryKey, entryValue] of Object.entries(parsed)) {
+      if (valid(entryValue)) result[entryKey] = entryValue;
+    }
+    return result;
+  } catch {
+    return {};
+  }
 }

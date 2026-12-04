@@ -94,7 +94,8 @@ function App(): JSX.Element {
   // A new terminal opens in the project of the chat in view, or of the new
   // chat being set up; with neither, in the home folder.
   const terminal = useTerminalPanel(
-    view.activeChatConversation?.repoPath ?? (!state.initializing && !view.hasResultContext ? state.repoPath : undefined)
+    view.activeChatConversation?.repoPath ?? (!state.initializing && !view.hasResultContext ? state.repoPath : undefined),
+    !state.initializing
   );
   const [accordDialogOpen, setAccordDialogOpen] = React.useState(false);
   // The Accord dialog's names in the sessions view, read while it is open.
@@ -388,14 +389,7 @@ function App(): JSX.Element {
         )
       }
       topBar={shellTopBar}
-      bottomPanel={(
-        <TerminalPanel
-          state={terminal}
-          chat={state.railView === "chats" && view.activeChatConversation
-            ? { id: view.activeChatConversation.id, repoPath: view.activeChatConversation.repoPath }
-            : undefined}
-        />
-      )}
+      bottomPanel={<TerminalPanel state={terminal} />}
     >
       <DictationHoldKey />
 

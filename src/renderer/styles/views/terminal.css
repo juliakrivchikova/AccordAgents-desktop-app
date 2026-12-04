@@ -94,36 +94,6 @@
   flex: none;
 }
 
-.terminal-panel-notice {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  margin: 2px 10px 6px;
-  padding: 8px 8px 8px 12px;
-  border: 1px solid var(--app-warning-border);
-  border-radius: var(--radius-lg);
-  background: var(--app-warning-soft);
-  color: var(--app-text);
-  font-size: 13px;
-}
-
-.terminal-panel-notice-icon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--app-warning);
-}
-
-.terminal-panel-notice-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.terminal-panel-notice-dismiss {
-  border-color: transparent;
-}
-
 .terminal-panel-body {
   position: relative;
   flex: 1;
