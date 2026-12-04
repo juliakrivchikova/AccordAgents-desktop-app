@@ -53,3 +53,72 @@ test("a refused file link shows only the reason, for the click and for an explic
     (globalThis as any).window = originalWindow;
   }
 });
+
+// A file outside the workspace (the User's ~/.gemini config) asked "how to
+// open" on every click although the side panel was her default (2026-12-04).
+test("with the side panel as default, a file outside the workspace opens there without asking", async () => {
+  const originalWindow = (globalThis as any).window;
+  const outside = (absolutePath: string) => async () => ({ path: absolutePath, absolutePath, insideWorkspace: false });
+  const launched: string[] = [];
+  const panel: string[] = [];
+  const saved: Array<string | null> = [];
+  (globalThis as any).window = {
+    consensus: {
+      inspectLocalFile: outside("/Users/u/.gemini/config/mcp_config.json"),
+      openLocalFile: async (request: { path: string; action: string }) => { launched.push(`${request.action} ${request.path}`); return { action: request.action }; }
+    }
+  };
+  let hook!: Hook;
+  let preference: "panel" | "open" | null = "panel";
+  let renderer: ReturnType<typeof create> | undefined;
+  const Probe = (): null => {
+    hook = useChatLocalFileOpen({
+      conversationId: "chat-1",
+      repoFileOpenAction: preference,
+      repoFileExternalOpenAction: "open",
+      setRepoFileOpenPreference: async (action) => { saved.push(action); },
+      setRepoFileExternalOpenPreference: async () => undefined,
+      openInPanel: (ref) => { panel.push(ref.absolutePath ?? ref.path); }
+    });
+    return null;
+  };
+  const click = async (path: string) => {
+    await act(async () => {
+      hook.localFileLinkContext.requestOpenFile({ path });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    });
+  };
+  try {
+    await act(async () => { renderer = create(<Probe />); });
+
+    await click("~/.gemini/config/mcp_config.json");
+    assert.deepEqual(panel, ["/Users/u/.gemini/config/mcp_config.json"]);
+    assert.equal(hook.chooserOpen, false);
+
+    // A kind the panel cannot show still asks before an app opens a file outside.
+    (globalThis as any).window.consensus.inspectLocalFile = outside("/Users/u/report.xlsx");
+    await click("~/report.xlsx");
+    assert.equal(hook.chooserOpen, true);
+    assert.deepEqual(launched, []);
+
+    // No default yet: viewing it in the panel becomes the default.
+    preference = null;
+    (globalThis as any).window.consensus.inspectLocalFile = outside("/Users/u/notes.md");
+    await act(async () => { renderer?.update(<Probe />); });
+    await click("~/notes.md");
+    assert.equal(hook.chooserFileRef?.panelChoiceKept, true);
+    await act(async () => { await hook.chooseLocalFileOpenAction("panel"); });
+    assert.deepEqual(saved, ["panel"]);
+
+    // Another default the User chose is not replaced by a one-off panel view.
+    preference = "open";
+    await act(async () => { renderer?.update(<Probe />); });
+    await click("~/notes.md");
+    await act(async () => { await hook.chooseLocalFileOpenAction("panel"); });
+    assert.deepEqual(saved, ["panel"]);
+    assert.deepEqual(panel, ["/Users/u/.gemini/config/mcp_config.json", "/Users/u/notes.md", "/Users/u/notes.md"]);
+  } finally {
+    act(() => renderer?.unmount());
+    (globalThis as any).window = originalWindow;
+  }
+});

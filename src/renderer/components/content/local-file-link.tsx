@@ -23,6 +23,8 @@ export interface FileLinkRef {
   returnThreadRootId?: string;
   /** A kind the side panel does not show (the chooser then offers only outside opens). */
   panelCannotShow?: boolean;
+  /** Choosing the side panel in the chooser becomes the default for file links. */
+  panelChoiceKept?: boolean;
 }
 
 // Provided by the chat view so file links inside rendered markdown can request an open action.
@@ -138,7 +140,9 @@ export function LocalFileOpenChooser(props: {
           <DialogDescription>
             How should AccordAgents open <code>{displayPath}</code>?
             {isOutsideWorkspace
-              ? " This file is outside the selected workspace."
+              ? props.fileRef?.panelChoiceKept && !props.fileRef.panelCannotShow
+                ? " This file is outside the selected workspace. If you view it in the side panel, file links open there from now on; you can change this in Settings."
+                : " This file is outside the selected workspace."
               : props.fileRef?.panelCannotShow
                 ? " The side panel does not show this kind of file; your choice is kept for such files and can be changed in Settings."
                 : " You can change this later in Settings."}
