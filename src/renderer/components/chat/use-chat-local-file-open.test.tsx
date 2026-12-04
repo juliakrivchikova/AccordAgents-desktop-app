@@ -118,7 +118,7 @@ test("with the side panel as default, a file outside the workspace opens there w
     assert.deepEqual(saved, ["panel"]);
     assert.deepEqual(panel, ["/Users/u/.gemini/config/mcp_config.json", "/Users/u/notes.md", "/Users/u/notes.md"]);
   } finally {
-    act(() => renderer?.unmount());
+    await act(async () => { renderer?.unmount(); });
     (globalThis as any).window = originalWindow;
   }
 });

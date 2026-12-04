@@ -134,7 +134,8 @@ export function useChatLocalFileOpen(props: {
     }
     if (action === "panel") {
       props.openInPanel(ref);
-      if (ref.panelChoiceKept) {
+      // Read the default now: it may have been set while the chooser was open.
+      if (ref.insideWorkspace || !props.repoFileOpenAction) {
         await props.setRepoFileOpenPreference("panel");
       }
       return;
