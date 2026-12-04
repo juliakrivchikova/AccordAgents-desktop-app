@@ -24,10 +24,12 @@ export function agentToolSurfaceByParticipant(conversation: Conversation): Recor
  *  its CLI's clock said: it is stamped with when this device heard it, so a
  *  device whose clock runs late never loses to an older report. */
 export function updateParticipantToolSurface(conversation: Conversation, participantId: string, surface: AgentToolSurface | undefined): void {
-  const report = normalizeAgentToolSurface(surface);
+  const valid = normalizeAgentToolSurface(surface);
+  if (!valid) return;
+  const report = normalizeAgentToolSurface({ ...valid, updatedAt: new Date().toISOString() });
   if (!report) return;
   const current = agentToolSurfaceByParticipant(conversation);
-  conversation.metadata = { ...conversation.metadata, [KEY]: { ...current, [participantId]: { ...report, updatedAt: new Date().toISOString() } } };
+  conversation.metadata = { ...conversation.metadata, [KEY]: { ...current, [participantId]: report } };
 }
 
 /** A stored copy and the current one: each member's newer report. */

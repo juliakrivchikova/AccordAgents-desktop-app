@@ -51,7 +51,9 @@ export function normalizeAgentToolSurface(value: unknown): AgentToolSurface | un
   const record = value as Record<string, unknown>;
   const source: AgentContextUsageSource | undefined = record.source === "codex-cli" || record.source === "claude-code" || record.source === "gemini-cli" || record.source === "grok-cli"
     ? record.source : undefined;
-  if (!source || typeof record.updatedAt !== "string" || !record.updatedAt || !Array.isArray(record.mcpServers)) return undefined;
+  const updatedAt = typeof record.updatedAt === "string" && record.updatedAt.trim() && record.updatedAt.length <= MAX_NAME
+    ? record.updatedAt : undefined;
+  if (!source || !updatedAt || !Array.isArray(record.mcpServers)) return undefined;
   const seen = new Set<string>();
   const mcpServers: AgentMcpServerReport[] = [];
   for (const item of record.mcpServers) {
@@ -61,16 +63,27 @@ export function normalizeAgentToolSurface(value: unknown): AgentToolSurface | un
     mcpServers.push(report);
   }
   const tools = names(record.tools);
-  const toolCount = Math.max(count(record.toolCount) ?? 0, tools?.length ?? 0);
+  const incomingToolCount = count(record.toolCount);
+  const toolCount = tools || incomingToolCount !== undefined ? Math.max(incomingToolCount ?? 0, tools?.length ?? 0) : undefined;
   const moreServers = (count(record.moreServers) ?? 0) + Math.max(0, mcpServers.length - MAX_SERVERS);
-  const base = { source, updatedAt: record.updatedAt };
+  const base = { source, updatedAt };
   const kept = mcpServers.slice(0, MAX_SERVERS);
-  const full: AgentToolSurface = { ...base, ...(tools ? { tools } : {}), mcpServers: kept, ...(moreServers ? { moreServers } : {}) };
+  const full: AgentToolSurface = {
+    ...base,
+    ...(tools ? { tools } : toolCount !== undefined ? { toolCount } : {}),
+    mcpServers: kept,
+    ...(moreServers ? { moreServers } : {})
+  };
   if (fits(full)) return full;
-  const counted: AgentToolSurface = { ...base, ...(tools ? { toolCount } : {}), mcpServers: kept, ...(moreServers ? { moreServers } : {}) };
+  const counted: AgentToolSurface = {
+    ...base,
+    ...(toolCount !== undefined ? { toolCount } : {}),
+    mcpServers: kept,
+    ...(moreServers ? { moreServers } : {})
+  };
   for (let size = kept.length; size >= 0; size -= 1) {
     const shortened: AgentToolSurface = { ...counted, mcpServers: kept.slice(0, size), ...(moreServers + kept.length - size ? { moreServers: moreServers + kept.length - size } : {}) };
     if (fits(shortened)) return shortened;
   }
-  return { ...base, mcpServers: [], moreServers: moreServers + kept.length };
+  return { ...base, ...(toolCount !== undefined ? { toolCount } : {}), mcpServers: [], moreServers: moreServers + kept.length };
 }

@@ -9,22 +9,41 @@ const SERVER_STATUS_TIMEOUT_MS = 3_000;
 /** How long a turn's end waits for a read already under way. */
 const READ_WAIT_MS = 1_000;
 
+interface ThreadToolsState {
+  statuses: Map<string, string>;
+  surface?: AgentToolSurface;
+  /** The status snapshot `surface` was built for. */
+  surfaceFor?: string;
+  /** The status snapshot whose detail read succeeded for every ready server. */
+  readFor?: string;
+  reading?: Promise<void>;
+}
+
+function statusKey(statuses: ReadonlyMap<string, string>): string {
+  return JSON.stringify([...statuses].sort(([left], [right]) => left.localeCompare(right)));
+}
+
+function startupSurface(statuses: ReadonlyMap<string, string>): AgentToolSurface | undefined {
+  if (statuses.size === 0) return undefined;
+  const mcpServers: AgentMcpServerReport[] = [...statuses]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, status]) => ({ name, status }));
+  return normalizeAgentToolSurface({ source: "codex-cli", updatedAt: new Date().toISOString(), mcpServers });
+}
+
 /** What this app-server's thread can use, as Codex reports it: each MCP
  *  server's startup state (`mcpServer/startupStatus/updated`), then, once
  *  none is starting, how many tools each ready server has, from
  *  `mcpServerStatus/list` asked by thread and server name (asked without a
  *  server name, Codex starts every server again for the answer). Codex lists
  *  none of its own tools, so the report has only its MCP servers. Read in the
- *  background; a turn's result carries the report there is when it ends. */
+ *  background; a turn's result carries the report there is when it ends.
+ *  State is keyed by thread so child subagent threads on the same process
+ *  never clobber the main thread's report. */
 export class AppServerTools {
-  private threadId: string | undefined;
-  private readonly statuses = new Map<string, string>();
-  private surface: AgentToolSurface | undefined;
-  /** The statuses the report was read for, and the read under way. */
-  private readFor: string | undefined;
-  private reading: Promise<void> | undefined;
+  private readonly threads = new Map<string, ThreadToolsState>();
 
-  constructor(private readonly server: Pick<AppServerModules, "connection">) {}
+  constructor(private readonly server: Pick<AppServerModules, "connection"> & Partial<Pick<AppServerModules, "thread">>) {}
 
   handleNotification(record: Record<string, unknown>): void {
     if (stringField(record, "method") !== "mcpServer/startupStatus/updated") return;
@@ -33,39 +52,60 @@ export class AppServerTools {
     const name = stringField(params, "name");
     const status = stringField(params, "status");
     if (!threadId || !name || !status) return;
-    if (threadId !== this.threadId) {
-      this.threadId = threadId;
-      this.statuses.clear();
-      this.surface = undefined;
-      this.readFor = undefined;
+    let state = this.threads.get(threadId);
+    if (!state) {
+      state = { statuses: new Map() };
+      this.threads.set(threadId, state);
     }
-    this.statuses.set(name, status);
-    this.startRead();
+    state.statuses.set(name, status);
+    const mainThread = this.server.thread?.threadId;
+    if (!mainThread || mainThread === threadId) this.startRead(threadId, state);
   }
 
   /** The turn's result with what its thread can use, when Codex said it (a
    *  member's thread always has at least the app's own server). */
   async withSurface(result: ParticipantRunResult): Promise<ParticipantRunResult> {
-    if (!result.sessionId || result.sessionId !== this.threadId) return result;
-    this.startRead();
-    if (this.reading) await Promise.race([this.reading, new Promise((resolve) => setTimeout(resolve, READ_WAIT_MS))]);
-    return this.surface && result.sessionId === this.threadId ? { ...result, toolSurface: this.surface } : result;
+    const threadId = result.sessionId;
+    const state = threadId ? this.threads.get(threadId) : undefined;
+    if (!threadId || !state) return result;
+    this.startRead(threadId, state);
+    const deadline = Date.now() + READ_WAIT_MS;
+    while (state.reading) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        state.reading,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, remaining);
+          timer.unref?.();
+        })
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+    }
+    const surface = state.surface && state.surfaceFor === statusKey(state.statuses)
+      ? state.surface
+      : startupSurface(state.statuses);
+    return surface ? { ...result, toolSurface: surface } : result;
   }
 
-  private startRead(): void {
-    const threadId = this.threadId;
-    const key = JSON.stringify([threadId, ...[...this.statuses].sort()]);
-    if (!threadId || this.readFor === key || this.reading || [...this.statuses.values()].includes("starting")) return;
-    const reading = this.read(threadId, key).finally(() => {
-      if (this.reading === reading) this.reading = undefined;
+  private startRead(threadId: string, state: ThreadToolsState): void {
+    if (state.statuses.size === 0 || state.reading) return;
+    const key = statusKey(state.statuses);
+    if (state.readFor === key || [...state.statuses.values()].includes("starting")) return;
+    const reading = this.read(threadId, state, key).finally(() => {
+      if (state.reading === reading) state.reading = undefined;
+      if (statusKey(state.statuses) !== key) this.startRead(threadId, state);
     });
-    this.reading = reading;
+    state.reading = reading;
   }
 
-  private async read(threadId: string, key: string): Promise<void> {
+  private async read(threadId: string, state: ThreadToolsState, key: string): Promise<void> {
+    const snapshot = [...state.statuses].sort(([left], [right]) => left.localeCompare(right));
     const servers: AgentMcpServerReport[] = [];
     let complete = true;
-    for (const [name, status] of [...this.statuses].sort(([left], [right]) => left.localeCompare(right))) {
+    for (const [name, status] of snapshot) {
       if (status !== "ready") {
         servers.push({ name, status });
         continue;
@@ -77,9 +117,10 @@ export class AppServerTools {
       const toolCount = entry ? Object.keys(asRecord(entry.tools) ?? {}).length : undefined;
       servers.push({ name, status: (entry && stringField(entry, "runtimeStatus")) || status, ...(toolCount ? { toolCount } : {}) });
     }
-    if (this.threadId !== threadId) return;
-    this.surface = normalizeAgentToolSurface({ source: "codex-cli", updatedAt: new Date().toISOString(), mcpServers: servers });
+    if (statusKey(state.statuses) !== key) return;
+    state.surface = normalizeAgentToolSurface({ source: "codex-cli", updatedAt: new Date().toISOString(), mcpServers: servers });
+    state.surfaceFor = key;
     // A server Codex did not answer for is asked again with the next turn's end.
-    if (complete) this.readFor = key;
+    if (complete) state.readFor = key;
   }
 }

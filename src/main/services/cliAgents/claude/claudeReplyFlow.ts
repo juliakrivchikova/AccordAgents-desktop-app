@@ -304,11 +304,14 @@ export class ClaudeReplyFlow {
       // reply was stopped with it, it did not fail.
       removeClaudeWarmReply(state, reply);
       void this.cli.cliRuns.writeDebugLog("cli-agent-claude-stop-reached-next-reply", { participantId: participant.id });
-      reply.resolve(this.cli.cliRuns.failed(
-        participant,
-        new Error("Stopped together with the previous reply: the Stop reached Claude Code after this message had started. Send it again to continue."),
-        Date.now() - reply.startedAt
-      ));
+      reply.resolve({
+        ...this.cli.cliRuns.failed(
+          participant,
+          new Error("Stopped together with the previous reply: the Stop reached Claude Code after this message had started. Send it again to continue."),
+          Date.now() - reply.startedAt
+        ),
+        ...(state.toolContext.toolSurface ? { toolSurface: state.toolContext.toolSurface } : {})
+      });
     } else if (record.is_error === true) {
       const message = claudeWarmStreamError(event) ?? "claude warm process returned an error result";
       removeClaudeWarmReply(state, reply);
@@ -317,7 +320,10 @@ export class ClaudeReplyFlow {
       // replaced before the next turn, as before.
       hooks.markUnusableIfIdle();
       reply.resolve(this.cli.claudeSettings.withClaudePermissionDenialWarning(
-        this.cli.cliRuns.failed(participant, new Error(message), Date.now() - reply.startedAt),
+        {
+          ...this.cli.cliRuns.failed(participant, new Error(message), Date.now() - reply.startedAt),
+          ...(state.toolContext.toolSurface ? { toolSurface: state.toolContext.toolSurface } : {})
+        },
         event,
         participant,
         "warm"
