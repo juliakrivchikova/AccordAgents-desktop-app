@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ArtifactSummary } from "../../../shared/types";
+import {
+  closeChatSlotPanelIf,
+  getChatSlotPanel,
+  getLastSelectedArtifactId,
+  isArtifactsSlotKind,
+  setChatSlotPanel,
+  setLastSelectedArtifactId,
+  subscribeChatSlotPanels,
+  touchChatSlotPanel
+} from "../chat/chat-right-panel-store";
 import type { ArtifactFocus, ArtifactsContextValue } from "./artifacts-context";
 
 /** A local file the panel shows (a link from a local member's message). */
@@ -36,6 +46,8 @@ export type PanelFileLikeTarget = PanelFileTarget | PanelAttachmentTarget;
 
 export interface ArtifactsState {
   artifacts: ArtifactSummary[];
+  /** True while the current chat's artifact list has not finished its first fetch. */
+  loading?: boolean;
   context: ArtifactsContextValue;
   panelOpen: boolean;
   selectedId?: string;
@@ -55,38 +67,86 @@ export interface ArtifactsState {
   refresh: () => Promise<void>;
 }
 
+const EMPTY_ARTIFACTS: ArtifactSummary[] = [];
+
 export function useArtifacts(conversationId: string | undefined): ArtifactsState {
-  const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([]);
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
-  const [fileTarget, setFileTarget] = useState<PanelFileLikeTarget | undefined>(undefined);
+  const conversationIdRef = useRef(conversationId);
+  conversationIdRef.current = conversationId;
+  const [artifactsState, setArtifactsState] = useState<{
+    conversationId: string | undefined;
+    items: ArtifactSummary[];
+    loaded: boolean;
+  }>({
+    conversationId,
+    items: EMPTY_ARTIFACTS,
+    loaded: !conversationId
+  });
+  const artifacts = artifactsState.conversationId === conversationId ? artifactsState.items : EMPTY_ARTIFACTS;
+  const loading = Boolean(conversationId) && !(artifactsState.conversationId === conversationId && artifactsState.loaded);
+  const slot = useSyncExternalStore(
+    subscribeChatSlotPanels,
+    () => getChatSlotPanel(conversationId)
+  );
+  useEffect(() => {
+    touchChatSlotPanel(conversationId);
+  }, [conversationId]);
+  const panelOpen = Boolean(slot && isArtifactsSlotKind(slot));
+  const selectedId = slot?.kind === "artifacts" ? slot.selectedId : undefined;
+  const fileTarget = useMemo<PanelFileLikeTarget | undefined>(() => {
+    if (slot?.kind === "file") {
+      return {
+        kind: "file",
+        path: slot.path,
+        ...(slot.line !== undefined ? { line: slot.line } : {}),
+        ...(slot.column !== undefined ? { column: slot.column } : {}),
+        ...(slot.returnThreadRootId ? { returnThreadRootId: slot.returnThreadRootId } : {})
+      };
+    }
+    if (slot?.kind === "attachment") {
+      return slot.target;
+    }
+    return undefined;
+  }, [slot]);
+
   // Only the open that asked for it carries a place: any other way to the
   // panel (Open, the Artifacts button, the list) shows the document as it is.
-  const [focus, setFocus] = useState<ArtifactFocusRequest | undefined>(undefined);
+  const [focusState, setFocusState] = useState<{ conversationId: string | undefined; request?: ArtifactFocusRequest }>({
+    conversationId
+  });
+  const focus = focusState.conversationId === conversationId ? focusState.request : undefined;
   const focusSeq = useRef(0);
   const focusTaken = useRef(0);
+  const refreshGeneration = useRef(0);
 
   const refresh = useCallback(async () => {
-    if (!conversationId) {
-      setArtifacts([]);
+    const targetConversationId = conversationId;
+    const generation = ++refreshGeneration.current;
+    if (!targetConversationId) {
+      setArtifactsState({ conversationId: undefined, items: EMPTY_ARTIFACTS, loaded: true });
       return;
     }
     try {
-      const result = await window.consensus.listArtifacts({ conversationId });
-      if (result.ok) {
-        setArtifacts(result.value);
+      const result = await window.consensus.listArtifacts({ conversationId: targetConversationId });
+      if (generation === refreshGeneration.current && conversationIdRef.current === targetConversationId) {
+        setArtifactsState((current) => ({
+          conversationId: targetConversationId,
+          items: result.ok ? result.value : current.conversationId === targetConversationId ? current.items : EMPTY_ARTIFACTS,
+          loaded: true
+        }));
       }
     } catch (error) {
       console.error("Failed to list artifacts.", error);
+      if (generation === refreshGeneration.current && conversationIdRef.current === targetConversationId) {
+        setArtifactsState((current) => ({
+          conversationId: targetConversationId,
+          items: current.conversationId === targetConversationId ? current.items : EMPTY_ARTIFACTS,
+          loaded: true
+        }));
+      }
     }
   }, [conversationId]);
 
   useEffect(() => {
-    setArtifacts([]);
-    setPanelOpen(false);
-    setSelectedId(undefined);
-    setFileTarget(undefined);
-    setFocus(undefined);
     void refresh();
   }, [conversationId, refresh]);
 
@@ -99,33 +159,71 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
   }, [conversationId, refresh]);
 
   const openArtifact = useCallback((artifactId: string, target?: ArtifactFocus) => {
-    setFileTarget(undefined);
-    setSelectedId(artifactId);
-    setFocus({ artifactId, seq: ++focusSeq.current, ...(target ? { place: target } : {}) });
-    setPanelOpen(true);
+    const id = conversationIdRef.current;
+    if (!id) return;
+    setLastSelectedArtifactId(id, artifactId);
+    setFocusState({
+      conversationId: id,
+      request: { artifactId, seq: ++focusSeq.current, ...(target ? { place: target } : {}) }
+    });
+    setChatSlotPanel(id, { kind: "artifacts", selectedId: artifactId });
+  }, []);
+
+  const rememberCurrentArtifact = useCallback((id: string | undefined) => {
+    const current = getChatSlotPanel(id);
+    if (current?.kind === "artifacts" && current.selectedId) {
+      setLastSelectedArtifactId(id, current.selectedId);
+    }
   }, []);
 
   const openFile = useCallback((target: Omit<PanelFileTarget, "kind">) => {
-    setFileTarget({ kind: "file", ...target });
-    setPanelOpen(true);
-  }, []);
+    const id = conversationIdRef.current;
+    if (!id) return;
+    rememberCurrentArtifact(id);
+    setFocusState({ conversationId: id });
+    setChatSlotPanel(id, {
+      kind: "file",
+      path: target.path,
+      ...(target.line !== undefined ? { line: target.line } : {}),
+      ...(target.column !== undefined ? { column: target.column } : {}),
+      ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {})
+    });
+  }, [rememberCurrentArtifact]);
 
   const openAttachment = useCallback((target: Omit<PanelAttachmentTarget, "kind">) => {
-    setFileTarget({ kind: "attachment", ...target });
-    setPanelOpen(true);
-  }, []);
+    const id = conversationIdRef.current;
+    if (!id) return;
+    rememberCurrentArtifact(id);
+    setFocusState({ conversationId: id });
+    setChatSlotPanel(id, { kind: "attachment", target: { kind: "attachment", ...target } });
+  }, [rememberCurrentArtifact]);
 
   const openPanel = useCallback(() => {
-    // The top bar's Artifacts button shows artifacts, whatever was open before.
-    setFileTarget(undefined);
-    setFocus(undefined);
-    setPanelOpen(true);
+    const id = conversationIdRef.current;
+    if (!id) return;
+    // The top bar's Artifacts button shows artifacts, returning to the last
+    // document viewed in this chat during this session if one is still selected.
+    const lastSelected = getLastSelectedArtifactId(id);
+    setFocusState({ conversationId: id });
+    setChatSlotPanel(id, lastSelected ? { kind: "artifacts", selectedId: lastSelected } : { kind: "artifacts" });
   }, []);
 
   const closePanel = useCallback(() => {
-    setPanelOpen(false);
-    setFileTarget(undefined);
-    setFocus(undefined);
+    const id = conversationIdRef.current;
+    rememberCurrentArtifact(id);
+    setFocusState({ conversationId: id });
+    closeChatSlotPanelIf(id, isArtifactsSlotKind);
+  }, [rememberCurrentArtifact]);
+
+  const selectArtifact = useCallback((artifactId: string | undefined) => {
+    const id = conversationIdRef.current;
+    if (!id) return;
+    setLastSelectedArtifactId(id, artifactId);
+    setFocusState({ conversationId: id });
+    const current = getChatSlotPanel(id);
+    if (current?.kind === "artifacts") {
+      setChatSlotPanel(id, artifactId ? { kind: "artifacts", selectedId: artifactId } : { kind: "artifacts" });
+    }
   }, []);
 
   const byId = useMemo(() => new Map(artifacts.map((artifact) => [artifact.id, artifact])), [artifacts]);
@@ -133,6 +231,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
 
   return {
     artifacts,
+    loading,
     context,
     panelOpen,
     selectedId,
@@ -148,10 +247,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     openArtifact,
     openFile,
     openAttachment,
-    selectArtifact: useCallback((artifactId: string | undefined) => {
-      setFocus(undefined);
-      setSelectedId(artifactId);
-    }, []),
+    selectArtifact,
     refresh
   };
 }

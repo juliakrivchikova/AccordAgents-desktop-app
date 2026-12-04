@@ -30,6 +30,7 @@ export function ArtifactsPanel(props: {
   conversationId: string;
   members: string[];
   artifacts: ArtifactSummary[];
+  loading?: boolean;
   selectedId?: string;
   /** The last open of the selected document, and taking it once. */
   focus?: ArtifactFocusRequest;
@@ -63,6 +64,9 @@ export function ArtifactsPanel(props: {
   const accessButtonRef = useRef<HTMLButtonElement>(null);
   const loadGeneration = useRef(0);
   const compareGeneration = useRef(0);
+  const mountedRef = useRef(true);
+  const conversationIdRef = useRef(props.conversationId);
+  conversationIdRef.current = props.conversationId;
   const resizeLimits = panelResize.limits;
   const clearTransient = useCallback(() => {
     setError(undefined);
@@ -96,7 +100,13 @@ export function ArtifactsPanel(props: {
       }
     });
   }, [props.conversationId]);
-  useEffect(() => () => { loadGeneration.current += 1; }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadGeneration.current += 1;
+    };
+  }, []);
   useEffect(() => {
     if (!accessOpen) {
       return undefined;
@@ -620,9 +630,10 @@ export function ArtifactsPanel(props: {
           busy={busy}
           onCancel={() => { setMode("view"); clearTransient(); }}
           onSubmit={(values) => {
-            void run(() => window.consensus.createArtifact({ conversationId: props.conversationId, ...values }))
+            const startedConversationId = props.conversationId;
+            void run(() => window.consensus.createArtifact({ conversationId: startedConversationId, ...values }))
               .then((value) => {
-                if (value) {
+                if (value && mountedRef.current && conversationIdRef.current === startedConversationId) {
                   setMode("view");
                   props.onSelect(value.summary.id);
                 }
@@ -630,13 +641,17 @@ export function ArtifactsPanel(props: {
           }}
         />
       ) : !props.selectedId ? (
-        <div className="artifacts-panel-body">
-          <ArtifactsList
-            artifacts={visibleArtifacts}
-            onSelect={props.onSelect}
-            emptyMessage={listStatus === "archived" ? "No archived artifacts." : undefined}
-          />
-        </div>
+        props.loading && props.artifacts.length === 0 ? (
+          <div className="artifacts-panel-body artifacts-empty"><Delayed>Loading artifacts…</Delayed></div>
+        ) : (
+          <div className="artifacts-panel-body">
+            <ArtifactsList
+              artifacts={visibleArtifacts}
+              onSelect={props.onSelect}
+              emptyMessage={listStatus === "archived" ? "No archived artifacts." : undefined}
+            />
+          </div>
+        )
       ) : !detail ? (
         <div className="artifacts-panel-body artifacts-empty"><Delayed>Loading artifact…</Delayed></div>
       ) : detail.lifecycle === "collecting_drafts" ? (

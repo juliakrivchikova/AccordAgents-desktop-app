@@ -48,6 +48,7 @@ await build({
     "renderer/components/chat/chat-timeline-topup.test.tsx",
     "renderer/components/chat/chat-sessions-view.test.tsx",
     "renderer/components/chat/chat-sessions-panels.test.tsx",
+    "renderer/components/chat/chat-right-panel-store.test.tsx",
     "renderer/components/tasks/chat-tasks.test.tsx",
     "renderer/components/tasks/task-members.test.tsx",
     "renderer/components/tasks/task-checklist.test.tsx",

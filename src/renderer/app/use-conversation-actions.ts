@@ -31,7 +31,7 @@ export interface ConversationActions {
   markConversationViewed: (conversation: Conversation) => void;
   clearChatMessageFocus: () => void;
   loadOlderConversationMessages: () => Promise<void>;
-  loadConversationMessagePageForMessage: (messageId: string) => Promise<boolean>;
+  loadConversationMessagePageForMessage: (messageId: string, options?: { onNotFound?: () => void }) => Promise<boolean>;
   jumpToParticipantLastMessage: (participantId: string) => void;
   selectRepo: () => Promise<void>;
   /** The folder chosen on New chat (its menu): it stays with the draft. */
@@ -151,6 +151,7 @@ export function useConversationActions(state: AppState): ConversationActions {
       const nextPendingItem = firstPendingPlanItemReview(next);
       state.setConversation(next);
       state.setMessagePage(result?.messagePage);
+      state.setOlderMessagesLoading(false);
       if (next) {
         state.setKind(next.kind);
         markConversationViewed(next);
@@ -262,6 +263,9 @@ export function useConversationActions(state: AppState): ConversationActions {
       return;
     }
     const conversationId = state.conversation.id;
+    const openRequestId = state.openConversationRequestRef.current;
+    const isStillCurrent = (): boolean =>
+      openRequestId === state.openConversationRequestRef.current || state.openConversationTargetRef.current === conversationId;
     state.setOlderMessagesLoading(true);
     state.setError(undefined);
     try {
@@ -270,18 +274,26 @@ export function useConversationActions(state: AppState): ConversationActions {
         beforeSequence: state.messagePage.oldestSequence,
         limit: CONVERSATION_MESSAGE_PAGE_SIZE
       });
+      if (!isStillCurrent()) return;
       state.setConversation((current) => current?.id === conversationId
         ? { ...current, messages: prependMissingMessages(current.messages, page.messages) }
         : current);
       state.setMessagePage((current) => mergeLoadedMessagePage(current, page));
     } catch (caught) {
-      state.setError(errorText(caught));
+      if (isStillCurrent()) {
+        state.setError(errorText(caught));
+      }
     } finally {
-      state.setOlderMessagesLoading(false);
+      if (isStillCurrent()) {
+        state.setOlderMessagesLoading(false);
+      }
     }
   }
 
-  async function loadConversationMessagePageForMessage(messageId: string): Promise<boolean> {
+  async function loadConversationMessagePageForMessage(
+    messageId: string,
+    options?: { onNotFound?: () => void }
+  ): Promise<boolean> {
     if (!state.conversation || !state.messagePage?.hasMoreBefore || state.messagePage.oldestSequence === undefined || state.olderMessagesLoading) {
       return false;
     }
@@ -289,13 +301,18 @@ export function useConversationActions(state: AppState): ConversationActions {
       return true;
     }
     const conversationId = state.conversation.id;
+    const openRequestId = state.openConversationRequestRef.current;
+    const isStillCurrent = (): boolean =>
+      openRequestId === state.openConversationRequestRef.current || state.openConversationTargetRef.current === conversationId;
     const loadedMessages: Conversation["messages"] = [];
     state.setOlderMessagesLoading(true);
     state.setError(undefined);
     try {
       const targetPage = await window.consensus.listConversationMessages({ conversationId, aroundMessageId: messageId, limit: 1 });
+      if (!isStillCurrent()) return false;
       const targetSequence = targetPage.newestSequence;
       if (targetSequence === undefined || targetSequence >= state.messagePage.oldestSequence) {
+        options?.onNotFound?.();
         return false;
       }
       let beforeSequence: number | undefined = state.messagePage.oldestSequence;
@@ -303,6 +320,7 @@ export function useConversationActions(state: AppState): ConversationActions {
       let found = false;
       while (beforeSequence !== undefined && beforeSequence > targetSequence) {
         const page = await window.consensus.listConversationMessages({ conversationId, beforeSequence, limit: CONVERSATION_MESSAGE_PAGE_SIZE });
+        if (!isStillCurrent()) return false;
         if (page.messages.length === 0) break;
         loadedMessages.unshift(...page.messages);
         lastPage = page;
@@ -313,17 +331,25 @@ export function useConversationActions(state: AppState): ConversationActions {
         if (!page.hasMoreBefore || page.oldestSequence === undefined) break;
         beforeSequence = page.oldestSequence;
       }
-      if (!found) return false;
+      if (!isStillCurrent()) return false;
+      if (!found) {
+        options?.onNotFound?.();
+        return false;
+      }
       state.setConversation((current) => current?.id === conversationId
         ? { ...current, messages: prependMissingMessages(current.messages, loadedMessages) }
         : current);
       state.setMessagePage((current) => mergeLoadedMessagePage(current, lastPage));
       return true;
     } catch (caught) {
-      state.setError(errorText(caught));
+      if (isStillCurrent()) {
+        state.setError(errorText(caught));
+      }
       return false;
     } finally {
-      state.setOlderMessagesLoading(false);
+      if (isStillCurrent()) {
+        state.setOlderMessagesLoading(false);
+      }
     }
   }
 

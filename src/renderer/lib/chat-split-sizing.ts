@@ -15,6 +15,29 @@ export const CHAT_SPLIT_RESIZER_WIDTH = 1;
 export const CHAT_SPLIT_WORKSPACE_MIN_WIDTH = CHAT_MAIN_MIN_WIDTH + CHAT_SIDE_PANEL_MIN_WIDTH + CHAT_SPLIT_RESIZER_WIDTH;
 export const CHAT_THREAD_DEFAULT_WIDTH = 430;
 export const ARTIFACT_PANEL_DEFAULT_WIDTH = 460;
+export const CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY = "accordagents.chatRightPanelWidth.v1";
+export const ARTIFACTS_PANEL_WIDTH_STORAGE_KEY = "accordagents.artifactsPanelWidth.v1";
+
+export function readStoredSidePanelWidth(storageKey: string | undefined, defaultWidth: number): number {
+  if (!storageKey) return defaultWidth;
+  try {
+    const raw = globalThis.localStorage?.getItem(storageKey);
+    if (raw === null || raw === undefined) return defaultWidth;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed >= CHAT_SIDE_PANEL_FLOOR_WIDTH ? Math.round(parsed) : defaultWidth;
+  } catch {
+    return defaultWidth;
+  }
+}
+
+export function writeStoredSidePanelWidth(storageKey: string | undefined, width: number): void {
+  if (!storageKey || !Number.isFinite(width) || width < CHAT_SIDE_PANEL_FLOOR_WIDTH) return;
+  try {
+    globalThis.localStorage?.setItem(storageKey, String(Math.round(width)));
+  } catch {
+    // Full or blocked storage only forgets the width after a restart.
+  }
+}
 
 export interface ChatSidePanelWidthLimits {
   min: number;

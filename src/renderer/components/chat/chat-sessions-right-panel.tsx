@@ -198,7 +198,7 @@ export function ChatSessionsRightPanel(props: {
       />
     );
   }
-  if (!memberId || (!participant && !former)) {
+  if (!memberId || (!participant && !former && !props.hasOlderMessages)) {
     return null;
   }
   const task = sessions.tasksByMember.get(memberId)?.item;

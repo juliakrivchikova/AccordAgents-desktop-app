@@ -1,4 +1,13 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+
+import {
+  closeChatSlotPanelIf,
+  getChatSlotPanel,
+  isChatRightPanelKind,
+  setChatSlotPanel,
+  subscribeChatSlotPanels,
+  touchChatSlotPanel
+} from "./chat-right-panel-store";
 
 /**
  * What the chat's right panel shows besides artifacts and files: a thread
@@ -28,30 +37,105 @@ export interface ChatRightPanelState {
   openAccord: (launchId: string) => void;
   openTask: (taskId: string) => void;
   close: () => void;
+  /** Clears transient one-shot open triggers without wiping the chat's saved panel. */
   reset: () => void;
 }
 
-export function useChatRightPanel(): ChatRightPanelState {
-  const [panel, setPanel] = useState<ChatRightPanel | undefined>();
-  const selectThread = useCallback((rootId: string | undefined) => {
-    setPanel(rootId ? { kind: "thread", rootId } : undefined);
-  }, []);
-  const openMembers = useCallback(() => setPanel({ kind: "members" }), []);
+interface TransientRightPanel {
+  conversationId: string | undefined;
+  addAgent?: number;
+  memberFocus?: { participantId: string; messageId: string; nonce: number };
+}
+
+export function useChatRightPanel(conversationId: string | undefined): ChatRightPanelState {
+  const conversationIdRef = useRef(conversationId);
+  conversationIdRef.current = conversationId;
+  const slot = useSyncExternalStore(
+    subscribeChatSlotPanels,
+    () => getChatSlotPanel(conversationId)
+  );
+  useEffect(() => {
+    touchChatSlotPanel(conversationId);
+  }, [conversationId]);
+  const storedPanel = slot && isChatRightPanelKind(slot) ? slot : undefined;
+  const [transient, setTransient] = useState<TransientRightPanel>({ conversationId });
   const focusNonce = useRef(0);
+
+  const activeTransient = transient.conversationId === conversationId ? transient : undefined;
+  const panel = useMemo<ChatRightPanel | undefined>(() => {
+    if (!storedPanel) return undefined;
+    if (storedPanel.kind === "members" && activeTransient?.addAgent !== undefined) {
+      return { kind: "members", addAgent: activeTransient.addAgent };
+    }
+    if (storedPanel.kind === "member" && activeTransient?.memberFocus?.participantId === storedPanel.participantId) {
+      return {
+        kind: "member",
+        participantId: storedPanel.participantId,
+        focus: { messageId: activeTransient.memberFocus.messageId, nonce: activeTransient.memberFocus.nonce }
+      };
+    }
+    return storedPanel;
+  }, [storedPanel, activeTransient]);
+
+  const selectThread = useCallback((rootId: string | undefined) => {
+    const id = conversationIdRef.current;
+    setTransient({ conversationId: id });
+    if (rootId) {
+      setChatSlotPanel(id, { kind: "thread", rootId });
+      return;
+    }
+    closeChatSlotPanelIf(id, isChatRightPanelKind);
+  }, []);
+
+  const openMembers = useCallback(() => {
+    const id = conversationIdRef.current;
+    setTransient({ conversationId: id });
+    setChatSlotPanel(id, { kind: "members" });
+  }, []);
+
   const openAgentsToAdd = useCallback(() => {
+    const id = conversationIdRef.current;
     focusNonce.current += 1;
-    setPanel({ kind: "members", addAgent: focusNonce.current });
+    setTransient({ conversationId: id, addAgent: focusNonce.current });
+    setChatSlotPanel(id, { kind: "members" });
   }, []);
+
   const openMember = useCallback((participantId: string, focusMessageId?: string) => {
-    focusNonce.current += 1;
-    setPanel({ kind: "member", participantId, ...(focusMessageId ? { focus: { messageId: focusMessageId, nonce: focusNonce.current } } : {}) });
+    const id = conversationIdRef.current;
+    if (focusMessageId) {
+      focusNonce.current += 1;
+      setTransient({
+        conversationId: id,
+        memberFocus: { participantId, messageId: focusMessageId, nonce: focusNonce.current }
+      });
+    } else {
+      setTransient({ conversationId: id });
+    }
+    setChatSlotPanel(id, { kind: "member", participantId });
   }, []);
-  const openAccord = useCallback((launchId: string) => setPanel({ kind: "accord", launchId }), []);
-  const openTask = useCallback((taskId: string) => setPanel({ kind: "task", taskId }), []);
-  const close = useCallback(() => setPanel(undefined), []);
+
+  const openAccord = useCallback((launchId: string) => {
+    const id = conversationIdRef.current;
+    setTransient({ conversationId: id });
+    setChatSlotPanel(id, { kind: "accord", launchId });
+  }, []);
+
+  const openTask = useCallback((taskId: string) => {
+    const id = conversationIdRef.current;
+    setTransient({ conversationId: id });
+    setChatSlotPanel(id, { kind: "task", taskId });
+  }, []);
+
+  const close = useCallback(() => {
+    const id = conversationIdRef.current;
+    setTransient({ conversationId: id });
+    closeChatSlotPanelIf(id, isChatRightPanelKind);
+  }, []);
+
   const reset = useCallback(() => {
-    setPanel(undefined);
+    setTransient({ conversationId: conversationIdRef.current });
   }, []);
+
   return {
     panel,
     selectedThreadRootId: panel?.kind === "thread" ? panel.rootId : undefined,

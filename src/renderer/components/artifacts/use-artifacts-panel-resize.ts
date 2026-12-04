@@ -10,10 +10,13 @@ import {
 
 import {
   ARTIFACT_PANEL_DEFAULT_WIDTH,
+  ARTIFACTS_PANEL_WIDTH_STORAGE_KEY,
   CHAT_SIDE_PANEL_MIN_WIDTH,
   chatMainMinWidth,
   chatSidePanelWidthLimits,
-  clampChatSidePanelWidth
+  clampChatSidePanelWidth,
+  readStoredSidePanelWidth,
+  writeStoredSidePanelWidth
 } from "../../lib/chat-split-sizing";
 
 interface ResizeLimits {
@@ -31,13 +34,13 @@ interface ArtifactsPanelResize {
   resetWidth: () => void;
 }
 
-export function useArtifactsPanelResize(): ArtifactsPanelResize {
+export function useArtifactsPanelResize(storageKey: string | undefined = ARTIFACTS_PANEL_WIDTH_STORAGE_KEY): ArtifactsPanelResize {
   const panelRef = useRef<HTMLDivElement>(null);
   const cleanupResizeRef = useRef<(() => void) | null>(null);
+  const [panelWidth, setPanelWidth] = useState(() => readStoredSidePanelWidth(storageKey, ARTIFACT_PANEL_DEFAULT_WIDTH));
   // The width the User chose. The panel shows it clamped to the room there is
   // now, so a wide panel comes back once the room does (sidebar closed again).
-  const requestedWidthRef = useRef(ARTIFACT_PANEL_DEFAULT_WIDTH);
-  const [panelWidth, setPanelWidth] = useState(ARTIFACT_PANEL_DEFAULT_WIDTH);
+  const requestedWidthRef = useRef(panelWidth);
   const [limits, setLimits] = useState<ResizeLimits>(() => chatSidePanelWidthLimits(window.innerWidth));
   const [resizing, setResizing] = useState(false);
 
@@ -57,10 +60,13 @@ export function useArtifactsPanelResize(): ArtifactsPanelResize {
     setPanelWidth(clampChatSidePanelWidth(requestedWidthRef.current, next));
   };
 
-  const updatePanelWidth = (width: number): void => {
+  const updatePanelWidth = (width: number, persist: boolean): void => {
     const next = getLimits();
     requestedWidthRef.current = clampChatSidePanelWidth(width, next);
     applyLimits(next);
+    if (persist) {
+      writeStoredSidePanelWidth(storageKey, requestedWidthRef.current);
+    }
   };
 
   useLayoutEffect(() => {
@@ -81,38 +87,47 @@ export function useArtifactsPanelResize(): ArtifactsPanelResize {
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const panel = panelRef.current;
-    if (!panel) return;
+    if (!panel || cleanupResizeRef.current) return;
+    const activePointerId = event.pointerId;
     event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.setPointerCapture(activePointerId);
     setResizing(true);
     const right = panel.getBoundingClientRect().right;
-    const move = (moveEvent: PointerEvent): void => updatePanelWidth(right - moveEvent.clientX);
+    const move = (moveEvent: PointerEvent): void => {
+      if (moveEvent.pointerId !== activePointerId) return;
+      updatePanelWidth(right - moveEvent.clientX, false);
+    };
     const stop = (): void => {
       setResizing(false);
       window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
       cleanupResizeRef.current = null;
+      writeStoredSidePanelWidth(storageKey, requestedWidthRef.current);
+    };
+    const onPointerEnd = (endEvent: PointerEvent): void => {
+      if (endEvent.pointerId !== activePointerId) return;
+      stop();
     };
     cleanupResizeRef.current = stop;
     window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop, { once: true });
-    window.addEventListener("pointercancel", stop, { once: true });
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
   };
 
   const resizeWithKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      updatePanelWidth(panelWidth + 16);
+      updatePanelWidth(panelWidth + 16, true);
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
-      updatePanelWidth(panelWidth - 16);
+      updatePanelWidth(panelWidth - 16, true);
     } else if (event.key === "Home") {
       event.preventDefault();
-      updatePanelWidth(getLimits().min);
+      updatePanelWidth(getLimits().min, true);
     } else if (event.key === "End") {
       event.preventDefault();
-      updatePanelWidth(getLimits().max);
+      updatePanelWidth(getLimits().max, true);
     }
   };
 
@@ -127,6 +142,7 @@ export function useArtifactsPanelResize(): ArtifactsPanelResize {
       // The default is the request; a squeezed panel shows less until room returns.
       requestedWidthRef.current = ARTIFACT_PANEL_DEFAULT_WIDTH;
       applyLimits(getLimits());
+      writeStoredSidePanelWidth(storageKey, ARTIFACT_PANEL_DEFAULT_WIDTH);
     }
   };
 }

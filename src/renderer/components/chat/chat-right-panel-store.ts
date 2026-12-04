@@ -1,0 +1,314 @@
+import type { PanelAttachmentTarget } from "../artifacts/use-artifacts";
+
+/**
+ * What each chat keeps open in its right-hand slot on this device: either the
+ * chat right panel (members, one member's session, an Accord, a task, or a
+ * classic thread) or the side panel (artifacts list/document, a local file, or
+ * an attached image). Storing both in one per-chat slot keeps them mutually
+ * exclusive across chat switches, reloads and app restarts without a 1-frame
+ * flash or false slide animation.
+ */
+
+export const CHAT_RIGHT_PANEL_STORAGE_KEY = "accordagents.chatRightPanel.v1";
+/** Chats remembered in localStorage; the oldest accessed go first. */
+export const CHAT_RIGHT_PANEL_MAX = 200;
+
+export type PersistedChatSlotPanel =
+  | { kind: "members" }
+  | { kind: "member"; participantId: string }
+  | { kind: "accord"; launchId: string }
+  | { kind: "task"; taskId: string }
+  | { kind: "thread"; rootId: string }
+  | { kind: "artifacts"; selectedId?: string }
+  | { kind: "file"; path: string; line?: number; column?: number; returnThreadRootId?: string };
+
+export type StoredChatSlotPanel =
+  | PersistedChatSlotPanel
+  | { kind: "attachment"; target: PanelAttachmentTarget };
+
+export type PersistedChatRightPanel = Extract<
+  PersistedChatSlotPanel,
+  { kind: "members" | "member" | "accord" | "task" | "thread" }
+>;
+
+export function isChatRightPanelKind(panel: StoredChatSlotPanel): panel is PersistedChatRightPanel {
+  return (
+    panel.kind === "members" ||
+    panel.kind === "member" ||
+    panel.kind === "accord" ||
+    panel.kind === "task" ||
+    panel.kind === "thread"
+  );
+}
+
+export function isArtifactsSlotKind(
+  panel: StoredChatSlotPanel
+): panel is Extract<StoredChatSlotPanel, { kind: "artifacts" | "file" | "attachment" }> {
+  return panel.kind === "artifacts" || panel.kind === "file" || panel.kind === "attachment";
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+function parsePersistedPanel(value: unknown): PersistedChatSlotPanel | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const record = value as Record<string, unknown>;
+  switch (record.kind) {
+    case "members":
+      return { kind: "members" };
+    case "member": {
+      const participantId = nonEmptyString(record.participantId);
+      return participantId ? { kind: "member", participantId } : undefined;
+    }
+    case "accord": {
+      const launchId = nonEmptyString(record.launchId);
+      return launchId ? { kind: "accord", launchId } : undefined;
+    }
+    case "task": {
+      const taskId = nonEmptyString(record.taskId);
+      return taskId ? { kind: "task", taskId } : undefined;
+    }
+    case "thread": {
+      const rootId = nonEmptyString(record.rootId);
+      return rootId ? { kind: "thread", rootId } : undefined;
+    }
+    case "artifacts": {
+      const selectedId = nonEmptyString(record.selectedId);
+      return selectedId ? { kind: "artifacts", selectedId } : { kind: "artifacts" };
+    }
+    case "file": {
+      const path = nonEmptyString(record.path);
+      if (!path) return undefined;
+      const line = positiveInt(record.line);
+      const column = positiveInt(record.column);
+      const returnThreadRootId = nonEmptyString(record.returnThreadRootId);
+      return {
+        kind: "file",
+        path,
+        ...(line !== undefined ? { line } : {}),
+        ...(column !== undefined ? { column } : {}),
+        ...(returnThreadRootId ? { returnThreadRootId } : {})
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
+export function parseStoredChatPanels(raw: string | null): Map<string, PersistedChatSlotPanel> {
+  const result = new Map<string, PersistedChatSlotPanel>();
+  if (!raw) return result;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    const entries: Array<[unknown, unknown]> = Array.isArray(parsed)
+      ? parsed.filter((item): item is [unknown, unknown] => Array.isArray(item) && item.length === 2)
+      : parsed && typeof parsed === "object"
+        ? Object.entries(parsed as Record<string, unknown>)
+        : [];
+    for (const [key, value] of entries) {
+      const conversationId = nonEmptyString(key);
+      if (!conversationId) continue;
+      const panel = parsePersistedPanel(value);
+      if (!panel) continue;
+      result.delete(conversationId);
+      result.set(conversationId, panel);
+    }
+    trimMapToMax(result, CHAT_RIGHT_PANEL_MAX);
+  } catch {
+    return new Map();
+  }
+  return result;
+}
+
+export function serializeStoredChatPanels(entries: ReadonlyMap<string, PersistedChatSlotPanel>): string {
+  return JSON.stringify(Array.from(entries.entries()).slice(-CHAT_RIGHT_PANEL_MAX));
+}
+
+function trimMapToMax<K, V>(map: Map<K, V>, max: number): void {
+  while (map.size > max) {
+    const oldest = map.keys().next();
+    if (oldest.done) break;
+    map.delete(oldest.value);
+  }
+}
+
+function samePersistedPanel(left: PersistedChatSlotPanel | undefined, right: PersistedChatSlotPanel | undefined): boolean {
+  if (left === right) return true;
+  if (!left || !right || left.kind !== right.kind) return false;
+  switch (left.kind) {
+    case "members":
+      return true;
+    case "member":
+      return right.kind === "member" && left.participantId === right.participantId;
+    case "accord":
+      return right.kind === "accord" && left.launchId === right.launchId;
+    case "task":
+      return right.kind === "task" && left.taskId === right.taskId;
+    case "thread":
+      return right.kind === "thread" && left.rootId === right.rootId;
+    case "artifacts":
+      return right.kind === "artifacts" && left.selectedId === right.selectedId;
+    case "file":
+      return (
+        right.kind === "file" &&
+        left.path === right.path &&
+        left.line === right.line &&
+        left.column === right.column &&
+        left.returnThreadRootId === right.returnThreadRootId
+      );
+  }
+}
+
+function readRawStorage(): string | null {
+  try {
+    return globalThis.localStorage?.getItem(CHAT_RIGHT_PANEL_STORAGE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRawStorage(serialized: string): boolean {
+  try {
+    if (!globalThis.localStorage) return false;
+    globalThis.localStorage.setItem(CHAT_RIGHT_PANEL_STORAGE_KEY, serialized);
+    return true;
+  } catch {
+    // Full or blocked storage only forgets the choice after a restart.
+    return false;
+  }
+}
+
+let cachedRaw: string | null | undefined;
+let cachedPersisted: Map<string, PersistedChatSlotPanel> | undefined;
+/** Attached images hold large data URLs: kept in memory for this window only. */
+const memoryAttachments = new Map<string, Extract<StoredChatSlotPanel, { kind: "attachment" }>>();
+/** Last selected artifact per chat in this window so closing and reopening the
+ *  Artifacts button returns to the same document (cleared by Back to list). */
+const lastArtifactIdByConversation = new Map<string, string>();
+const listeners = new Set<() => void>();
+
+function loadPersisted(): Map<string, PersistedChatSlotPanel> {
+  const raw = readRawStorage();
+  if (cachedPersisted && raw === cachedRaw) {
+    return cachedPersisted;
+  }
+  cachedRaw = raw;
+  cachedPersisted = parseStoredChatPanels(raw);
+  return cachedPersisted;
+}
+
+function persistMap(map: Map<string, PersistedChatSlotPanel>): void {
+  trimMapToMax(map, CHAT_RIGHT_PANEL_MAX);
+  const serialized = serializeStoredChatPanels(map);
+  cachedPersisted = map;
+  cachedRaw = writeRawStorage(serialized) ? serialized : readRawStorage();
+}
+
+function notify(): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+export function getChatSlotPanel(conversationId: string | undefined): StoredChatSlotPanel | undefined {
+  if (!conversationId) return undefined;
+  const attachment = memoryAttachments.get(conversationId);
+  if (attachment) return attachment;
+  return loadPersisted().get(conversationId);
+}
+
+export function setChatSlotPanel(conversationId: string | undefined, panel: StoredChatSlotPanel | undefined): void {
+  if (!conversationId) return;
+  const persisted = loadPersisted();
+  if (!panel) {
+    const hadAttachment = memoryAttachments.delete(conversationId);
+    const hadPersisted = persisted.delete(conversationId);
+    if (!hadAttachment && !hadPersisted) return;
+    if (hadPersisted) persistMap(persisted);
+    notify();
+    return;
+  }
+  if (panel.kind === "attachment") {
+    // Drop any persisted panel this image replaces, so a restart opens closed
+    // instead of reviving an older panel the User moved away from.
+    const hadPersisted = persisted.delete(conversationId);
+    if (hadPersisted) persistMap(persisted);
+    memoryAttachments.set(conversationId, panel);
+    notify();
+    return;
+  }
+  const hadAttachment = memoryAttachments.delete(conversationId);
+  const previous = persisted.get(conversationId);
+  if (!hadAttachment && samePersistedPanel(previous, panel)) {
+    return;
+  }
+  // Move to the end so recently touched chats stay within the LRU cap.
+  persisted.delete(conversationId);
+  persisted.set(conversationId, panel);
+  persistMap(persisted);
+  notify();
+}
+
+export function closeChatSlotPanelIf(
+  conversationId: string | undefined,
+  predicate: (panel: StoredChatSlotPanel) => boolean
+): void {
+  if (!conversationId) return;
+  const current = getChatSlotPanel(conversationId);
+  if (current && predicate(current)) {
+    setChatSlotPanel(conversationId, undefined);
+  }
+}
+
+export function clearChatSlotPanel(conversationId: string | undefined): void {
+  if (conversationId) {
+    lastArtifactIdByConversation.delete(conversationId);
+  }
+  setChatSlotPanel(conversationId, undefined);
+}
+
+/** Refreshes LRU recency when a chat with a saved panel is visited. */
+export function touchChatSlotPanel(conversationId: string | undefined): void {
+  if (!conversationId) return;
+  const persisted = loadPersisted();
+  const existing = persisted.get(conversationId);
+  if (!existing) return;
+  let lastKey: string | undefined;
+  for (const key of persisted.keys()) lastKey = key;
+  if (lastKey === conversationId) return;
+  persisted.delete(conversationId);
+  persisted.set(conversationId, existing);
+  persistMap(persisted);
+}
+
+export function getLastSelectedArtifactId(conversationId: string | undefined): string | undefined {
+  return conversationId ? lastArtifactIdByConversation.get(conversationId) : undefined;
+}
+
+export function setLastSelectedArtifactId(conversationId: string | undefined, artifactId: string | undefined): void {
+  if (!conversationId) return;
+  if (artifactId) {
+    lastArtifactIdByConversation.set(conversationId, artifactId);
+  } else {
+    lastArtifactIdByConversation.delete(conversationId);
+  }
+}
+
+export function subscribeChatSlotPanels(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Tests: forget cached storage and in-memory attachments to simulate a restart. */
+export function resetChatSlotPanelStoreForTests(): void {
+  cachedRaw = undefined;
+  cachedPersisted = undefined;
+  memoryAttachments.clear();
+  lastArtifactIdByConversation.clear();
+  notify();
+}

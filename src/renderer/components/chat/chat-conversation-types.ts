@@ -43,7 +43,7 @@ export interface ChatConversationViewProps {
   composerPicks?: ChatComposerPicks;
   onDraftChange: (value: string) => void;
   onLoadOlderMessages: () => void;
-  onLoadMessagePageForMessage: (messageId: string) => Promise<boolean>;
+  onLoadMessagePageForMessage: (messageId: string, options?: { onNotFound?: () => void }) => Promise<boolean>;
   messageFocusRequest?: ChatMessageFocusRequest;
   artifacts: ArtifactsState;
   onSend: (

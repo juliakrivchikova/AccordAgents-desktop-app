@@ -68,6 +68,7 @@ import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-
 import { useStableChatMessageActions } from "./use-stable-chat-message-actions";
 import { useChatPromptSuggestions } from "./use-chat-prompt-suggestions";
 import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
+import { CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY } from "../../lib/chat-split-sizing";
 import { useChatRightPanel } from "./use-chat-right-panel";
 import { useSidePanelMotion } from "./use-side-panel-motion";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
@@ -203,7 +204,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   }, [artifactNotesKey, artifacts.context.byId]);
   const { docked: dockedAccord, latest: latestAccord, accordLines } = useDockedAccord(props.conversation.messages, artifactNotesKey, participants,
     props.conversation.metadata.accordClosedLaunchIds ?? NO_CLOSED_ACCORDS);
-  const rightPanel = useChatRightPanel();
+  const rightPanel = useChatRightPanel(props.conversation.id);
   const { selectedThreadRootId, selectThread: setSelectedThreadRootId } = rightPanel;
   // A thread's unsent draft, kept across chat switches and app restarts.
   const threadTextKey = (rootId: string): string => draftKey("text", threadDraftKey(props.conversation.id, rootId));
@@ -258,13 +259,14 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   const selectedThreadRoot = selectedThreadRootId
     ? topLevelMessages.find((message) => message.id === selectedThreadRootId)
     : undefined;
+  const loadingRestoredThread = Boolean(!sessions && selectedThreadRootId && !selectedThreadRoot && props.hasOlderMessages);
   const selectedThreadSummary = selectedThreadRoot ? threadSummaries.get(selectedThreadRoot.id) : undefined;
   const panel = rightPanel.panel;
   const sessionsPanelOpen = Boolean(sessions) && (
     panel?.kind === "members" || panel?.kind === "accord" || panel?.kind === "task" ||
-    (panel?.kind === "member" && (participantsById.has(panel.participantId) || sessions?.isFormerMember(panel.participantId) === true))
+    (panel?.kind === "member" && (participantsById.has(panel.participantId) || sessions?.isFormerMember(panel.participantId) === true || props.hasOlderMessages))
   );
-  const hasThread = Boolean(selectedThreadRoot) || sessionsPanelOpen;
+  const hasThread = Boolean(selectedThreadRoot) || loadingRestoredThread || sessionsPanelOpen;
   const visibleApprovalMessages = useMemo(
     () => [...topLevelMessages, ...(selectedThreadSummary?.replies ?? [])],
     [selectedThreadSummary?.replies, topLevelMessages]
@@ -283,7 +285,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     thinkingRows
   }), [props.conversation.messages, props.hasOlderMessages, props.isRunning, props.olderMessagesLoading, resolvedTimelineApprovals, sessions, thinkingRows, topLevelMessages]);
   const sessionsChrome = useChatSessionsChrome({
-    sessions, view, rightPanel, participantsById, closeArtifacts: artifacts.closePanel, accordOpen: Boolean(dockedAccord)
+    sessions, view, rightPanel, participantsById, closeArtifacts: artifacts.closePanel, accordOpen: Boolean(dockedAccord), hasOlderMessages: props.hasOlderMessages
   });
   // Accord needs one more agent (accordLaunch): the side panel opens on its
   // Agents list with Add open, in the place of any file or artifact there.
@@ -377,7 +379,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     );
   }
 
-  const panelWidth = useSidePanelWidth(chatRoot, hasThread);
+  const panelWidth = useSidePanelWidth(chatRoot, hasThread, undefined, CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY);
 
   useLayoutEffect(() => {
     // Reset before descendant focus effects consume a target for the newly mounted conversation.
@@ -393,11 +395,46 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     localFileOpen.resetLocalFileChooser
   ]);
 
+  const mountedRef = useRef(true);
   useEffect(() => {
-    if (selectedThreadRootId && !topLevelMessages.some((message) => message.id === selectedThreadRootId)) {
-      setSelectedThreadRootId(undefined);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const selectedThreadRootIdRef = useRef(selectedThreadRootId);
+  selectedThreadRootIdRef.current = selectedThreadRootId;
+  const loadMessagePageForMessageRef = useRef(props.onLoadMessagePageForMessage);
+  loadMessagePageForMessageRef.current = props.onLoadMessagePageForMessage;
+  const missingThreadCheckedRef = useRef<string | undefined>();
+  useEffect(() => {
+    if (!selectedThreadRootId) {
+      missingThreadCheckedRef.current = undefined;
+      return;
     }
-  }, [selectedThreadRootId, topLevelMessages]);
+    if (selectedThreadRoot) {
+      missingThreadCheckedRef.current = undefined;
+      return;
+    }
+    if (!props.hasOlderMessages) {
+      setSelectedThreadRootId(undefined);
+      return;
+    }
+    if (missingThreadCheckedRef.current === selectedThreadRootId || props.olderMessagesLoading) {
+      return;
+    }
+    // Restored thread (or Back to thread from a file) whose root lives on an
+    // older page: load its page once before concluding it is gone.
+    const targetId = selectedThreadRootId;
+    missingThreadCheckedRef.current = targetId;
+    void loadMessagePageForMessageRef.current(targetId, {
+      onNotFound: () => {
+        if (mountedRef.current && selectedThreadRootIdRef.current === targetId) {
+          setSelectedThreadRootId(undefined);
+        }
+      }
+    }).catch(() => undefined);
+  }, [selectedThreadRootId, selectedThreadRoot, props.hasOlderMessages, props.olderMessagesLoading, setSelectedThreadRootId]);
 
   useEffect(() => {
     if (artifacts.panelOpen && panel) {
@@ -471,6 +508,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             sendThreadDraft(selectedThreadRoot, repoFileMentions, imageAttachments, skillMentions, content),
           onClose: rightPanel.close
         } : undefined}
+        loadingThread={loadingRestoredThread ? { onClose: rightPanel.close } : undefined}
         sessions={sessions && sessionsPanelOpen ? {
           view: sessions,
           rightPanel,

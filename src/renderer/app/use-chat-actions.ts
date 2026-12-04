@@ -11,6 +11,7 @@ import type {
   RepoFileMention
 } from "../../shared/types";
 import { chatParticipants } from "../components/chat/chat-conversation-data";
+import { clearChatSlotPanel } from "../components/chat/chat-right-panel-store";
 import { applyConversationUpdate, messagePageAfterUpdate } from "../../shared/conversationUpdates";
 import type { ChatParticipantDraft } from "../components/chat/chat-participant-drafts";
 import {
@@ -372,6 +373,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       }
       const wasActive = state.conversation?.id === conversationId;
       state.clearChatMessageDraft(conversationId);
+      clearChatSlotPanel(conversationId);
       state.setUnreadConversationIds((current) => {
         const next = new Set(current);
         next.delete(conversationId);

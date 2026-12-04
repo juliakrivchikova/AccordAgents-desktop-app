@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { filePreviewKindForPath } from "../../../shared/filePreview";
@@ -34,6 +34,15 @@ export function useChatLocalFileOpen(props: {
   const [chooserOpen, setChooserOpen] = useState(false);
   const [chooserFileRef, setChooserFileRef] = useState<FileLinkRef | null>(null);
   const externalAction = props.repoFileExternalOpenAction ?? undefined;
+  const mountedRef = useRef(true);
+  const conversationIdRef = useRef(props.conversationId);
+  conversationIdRef.current = props.conversationId;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const openLocalFileReference = useCallback(async (
     ref: FileLinkRef,
@@ -67,12 +76,16 @@ export function useChatLocalFileOpen(props: {
   );
 
   const requestOpenFile = useCallback((ref: FileLinkRef) => {
+    const startedConversationId = props.conversationId;
     void window.consensus.inspectLocalFile({
-      conversationId: props.conversationId,
+      conversationId: startedConversationId,
       path: ref.path,
       line: ref.line,
       column: ref.column
     }).then((inspection) => {
+      if (!mountedRef.current || conversationIdRef.current !== startedConversationId) {
+        return;
+      }
       const nextRef: FileLinkRef = {
         ...ref,
         absolutePath: inspection.absolutePath,
@@ -99,6 +112,9 @@ export function useChatLocalFileOpen(props: {
       setChooserFileRef({ ...nextRef, panelCannotShow });
       setChooserOpen(true);
     }).catch((error) => {
+      if (!mountedRef.current || conversationIdRef.current !== startedConversationId) {
+        return;
+      }
       toast.error((error instanceof Error && cleanIpcError(error)) || "Could not inspect the file.");
     });
   }, [externalAction, openLocalFileReference, props.conversationId, props.openInPanel, props.repoFileOpenAction]);
