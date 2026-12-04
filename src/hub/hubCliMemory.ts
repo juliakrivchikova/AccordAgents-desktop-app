@@ -359,6 +359,13 @@ export class HubCliMemory {
     return migrated;
   }
 
+  /** Removes a stale "deleted before move" mark (`synced_version = 0`) when a
+   *  deferred mirror import subsequently restores the note. */
+  async clearDeletedMark(noteId: string): Promise<void> {
+    await this.init();
+    await this.deps.run(`delete from member_memory_cli_notes where note_id = ${quote(noteId)} and synced_version = 0;`);
+  }
+
   /** Whether a cloud machine's members could write a note where this one is
    *  (only global, project and unmatched notes come from the CLIs' memory). */
   private async hostsPlaceOf(device: HubDevice, row: Pick<Row, "scope" | "scopeKey">): Promise<boolean> {
@@ -509,7 +516,7 @@ export class HubCliMemory {
       awaiting_repository = 0, archived_at = null, updated_by = ${quote(placed.author)}, version = version + 1, updated_at = ${quote(now)},
       verified_at = ${quote(now)}, change_seq = ${SEQ_SQL} where id = ${quote(noteId)} and version = ${version};
       update member_memory_cli_notes set synced_version = ${version + 1}, identity_key = ${quote(identity)} where note_id = ${quote(noteId)};
-      update member_memory_cli_sources set content_hash = '' where note_id = ${quote(noteId)};`);
+      update member_memory_cli_sources set content_hash = '' where note_id = ${quote(noteId)} and device_id = ${quote(device.deviceId)};`);
     this.deps.log("hub.memory.updated", { noteId, version: version + 1, deviceId: device.deviceId, cliMemory: placed.provider });
     if (placed.scope === "unmatched") this.deps.noteRemoved(noteId);
     else this.deps.noteChanged({ id: noteId, title: placed.title, tags: placed.tags, body: placed.body });

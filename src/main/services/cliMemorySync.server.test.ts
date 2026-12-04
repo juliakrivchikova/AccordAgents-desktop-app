@@ -146,7 +146,7 @@ async function setup(t: test.TestContext) {
   const requests = { desktop: 0, machine: 0 };
   const counted = (link: ServerChatLink, device: "desktop" | "machine"): MemoryServerAccess => ({
     memory: (request: HubMemoryRequest, cancel?: AbortSignal) => {
-      if (request.action === "cli-sync") requests[device] += 1;
+      if (request.action === "cli-sync" || request.action === "cli-sync-unmatched") requests[device] += 1;
       return link.memory(request, cancel);
     }
   });

@@ -80,6 +80,10 @@ test("older server: CliMemorySync holds back unmatched entries and MemoryMirror 
   const sentToOld: string[] = [];
   const oldServerAccess: MemoryServerAccess = {
     memory: async <T>(request: HubMemoryRequest) => {
+      if (request.action === "cli-sync-unmatched") {
+        // Older server does not know cli-sync-unmatched -> atomically refuses.
+        return { ok: false, error: { code: "invalid_request", message: "Unknown memory action: cli-sync-unmatched." } };
+      }
       if (request.action === "cli-sync") {
         for (const entry of request.entries) sentToOld.push(entry.title);
         // Simulate an older server that omits unmatchedSupported.
@@ -143,13 +147,16 @@ test("older server: CliMemorySync holds back unmatched entries and MemoryMirror 
   assert.equal(await mirror.sync(upgradedAccess, "old-hub"), "ok");
   assert.deepEqual(retriedUnmatched, []);
 
-  // Server rollback under the same hubId: unmatched entries must still be held back after downgrade.
+  // Server rollback (even mid-pass) under the same hubId: older server atomically rejects cli-sync-unmatched.
   let supportsUnmatched = true;
-  const sentOnRollback: string[] = [];
+  const acceptedOnRollback: string[] = [];
   const rollbackAccess: MemoryServerAccess = {
     memory: async <T>(request: HubMemoryRequest) => {
-      if (request.action === "cli-sync") {
-        for (const entry of request.entries) sentOnRollback.push(entry.title);
+      if (request.action === "cli-sync-unmatched" && !supportsUnmatched) {
+        return { ok: false, error: { code: "invalid_request", message: "Unknown memory action: cli-sync-unmatched." } };
+      }
+      if (request.action === "cli-sync" || request.action === "cli-sync-unmatched") {
+        for (const entry of request.entries) acceptedOnRollback.push(entry.title);
         return {
           ok: true,
           value: {
@@ -171,12 +178,12 @@ test("older server: CliMemorySync holds back unmatched entries and MemoryMirror 
     homeOverride: home
   });
   assert.deepEqual((await rbSync.syncNow()).outcomes, { created: 2 });
-  // Server rolls back to an older version with the same hubId; a new unmatched file must NOT be sent.
+  // Server rolls back to an older version with the same hubId; a new unmatched file is rejected atomically.
   supportsUnmatched = false;
-  sentOnRollback.length = 0;
+  acceptedOnRollback.length = 0;
   await put(path.join(home, ".claude", "projects", "-Users-x-secret-proj", "memory", "after-rollback.md"), "---\nname: After rollback\ntype: reference\n---\nStill hidden.\n");
   await rbSync.syncNow();
-  assert.deepEqual(sentOnRollback, [], "must re-probe before sending unmatched after server rollback");
+  assert.deepEqual(acceptedOnRollback, [], "older rolled-back server must never accept unmatched entries as global");
 });
 
 test("importNotes classifies legacy global CLI imports before semantic indexing, and migration handles filenames with spaces", async (t) => {
@@ -261,6 +268,23 @@ test("owner-set-scope clears retry keys, preserves Codex cwd on unmatched, shows
   assert.equal(!replay.ok && replay.error.code, "not_found");
   const globalAfterReplay = ok<MemoryOwnerListValue>(await hub.handle(ownerDevice, { action: "list", scope: "global" }));
   assert.equal(globalAfterReplay.notes.some((n) => n.title === "Shared secret"), false, "no global copy re-published");
+
+  // Explicit `project` create retry after owner moved the note to Project B and Project B edited it: must ALSO refuse (no leak!).
+  const createdExplicit = ok<MemoryNote>(await hub.handle(ownerDevice, {
+    action: "write", conversationId: CHAT_A, participantId: taylor.id,
+    requestId: "req-explicit-proj", kind: "article", scope: "project", project: "/work/project-a", title: "Explicit proj note", body: "a-v1", tags: []
+  }));
+  ok(await hub.handle(ownerDevice, { action: "owner-set-scope", noteId: createdExplicit.id, scope: "project", projectPath: "/work/project-b" }));
+  ok(await hub.handle(ownerDevice, {
+    action: "write", conversationId: CHAT_B, participantId: taylor.id,
+    requestId: "req-explicit-b-edit", noteId: createdExplicit.id, baseVersion: 2, body: "b-secret"
+  }));
+  const explicitReplay = await hub.handle(ownerDevice, {
+    action: "write", conversationId: CHAT_A, participantId: taylor.id,
+    requestId: "req-explicit-proj", kind: "article", scope: "project", project: "/work/project-a", title: "Explicit proj note", body: "a-v1", tags: []
+  }) as MemoryResult<MemoryNote>;
+  assert.equal(explicitReplay.ok, false);
+  assert.equal(!explicitReplay.ok && explicitReplay.error.code, "not_found");
 
   // 2. Two Codex runbooks with same title and distinct cwds: returning both to unmatched preserves each cwd (no duplicate collision).
   const codexA = ok<CliMemorySyncValue>(await hub.handle(ownerDevice, {

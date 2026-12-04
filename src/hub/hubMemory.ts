@@ -268,6 +268,7 @@ export class HubMemory {
         if (request.action === "import") return this.serialize(() => this.importNotes(request.notes, device));
         return this.serialize(() => this.deleteNote(request.noteId, device));
       case "cli-sync":
+      case "cli-sync-unmatched":
         // In the same order as members' changes: a version read is never
         // moved on by a change in between.
         return this.serialize(() => this.cliMemory.sync(device, request.entries));
@@ -617,9 +618,12 @@ export class HubMemory {
       where create_request_key = ${quote(key)};`);
     if (again[0]) {
       if (again[0].createRequestHash !== hash) return invalid("This requestId was already used for another note; send a new one or none.");
-      if (request.project === undefined) {
-        const visible = await this.query<{ id: string }>(`select id from member_memory_notes where id = ${quote(again[0].id)} and ${this.scopeSql(member)};`);
-        if (!visible[0]) return { ok: false, error: { code: "not_found", message: "There is no such note, or it is not one this member sees." } };
+      const visible = await this.query<{ id: string }>(`select id from member_memory_notes where id = ${quote(again[0].id)} and ${this.scopeSql(member)};`);
+      // If the member no longer sees this note, allow idempotent retry only for
+      // an untouched cross-project create (version 1); once moved or edited
+      // elsewhere, never leak its body or re-create a duplicate.
+      if (!visible[0] && !(request.project !== undefined && Number(again[0].version) === 1)) {
+        return { ok: false, error: { code: "not_found", message: "There is no such note, or it is not one this member sees." } };
       }
       return { ok: true, value: noteOf(again[0]) };
     }
@@ -903,6 +907,9 @@ export class HubMemory {
         ${note.lastReadAt ? quote(note.lastReadAt) : "null"},
         ${note.awaitingRepository && effectiveScope === "project" ? 1 : 0}, ${note.archivedAt ? quote(note.archivedAt) : "null"}, ${SEQ_SQL},
         ${quote(note.body)}, ${quote(searchText(note))});`);
+      // Clear any stale "deleted before move" tombstone if a deferred unmatched
+      // import arrives after a cli-sync probe already checked for this note id.
+      await this.cliMemory.clearDeletedMark(note.id);
       if (!note.archivedAt && effectiveScope !== "unmatched") this.semantic?.noteChanged({ id: note.id, title: note.title, tags: note.tags, body: note.body });
       imported += 1;
     }

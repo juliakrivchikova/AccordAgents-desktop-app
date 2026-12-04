@@ -217,7 +217,10 @@ export type HubMemoryRequest =
   | { action: "import"; notes: MemoryNote[] }
   // A device where members' CLIs run (the computer, a cloud machine): what
   // its CLIs remember on their own, new or changed (shared/cliMemory.ts).
-  | { action: "cli-sync"; entries: CliMemoryEntry[] };
+  // `cli-sync-unmatched` carries unmatched-folder entries so an older server
+  // atomically refuses them instead of filing them as global.
+  | { action: "cli-sync"; entries: CliMemoryEntry[] }
+  | { action: "cli-sync-unmatched"; entries: CliMemoryEntry[] };
 
 /** A place in the order of changes on one server. */
 export interface MemoryExportPlace {
@@ -482,7 +485,7 @@ export function memoryProjectsNamed(asked: string, projects: readonly string[]):
 }
 
 /** The memory actions that change notes (sent as POST); the rest only read. */
-export const MEMORY_CHANGE_ACTIONS = ["write", "archive", "delete", "owner-set-scope", "import", "cli-sync"] as const;
+export const MEMORY_CHANGE_ACTIONS = ["write", "archive", "delete", "owner-set-scope", "import", "cli-sync", "cli-sync-unmatched"] as const;
 
 export function isMemoryChangeAction(action: string): boolean {
   return (MEMORY_CHANGE_ACTIONS as readonly string[]).includes(action);

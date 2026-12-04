@@ -126,10 +126,10 @@ export class CliMemorySync {
   private storesCache?: { at: number; home: string; claudeDir: string; codexDirs: readonly string[] };
   /** After a failure, the server not asked again until then (that server only). */
   private paused?: { hubId: string; until: number };
-  /** Servers that did not confirm `unmatchedSupported: true` (older servers
-   *  would store unmatched CLI imports as global): unmatched entries wait until
-   *  this pause expires, while positive support is always verified in the
-   *  current pass so a server rollback with the same hubId never leaks. */
+  /** Servers that rejected `cli-sync-unmatched` (older servers that would
+   *  store unmatched CLI imports as global): unmatched entries wait until this
+   *  pause expires. Sending unmatched entries via a distinct action prevents
+   *  leaks even if a server rolls back mid-pass under the same hubId. */
   private readonly unmatchedUnsupportedUntil = new Map<string, number>();
 
   constructor(private readonly options: CliMemorySyncOptions) {
@@ -244,8 +244,7 @@ export class CliMemorySync {
     const outcomes: Record<string, number> = {};
     let count = 0;
     let failed = false;
-    let unmatchedConfirmedThisPass: boolean | undefined;
-    const sendBatch = async (batch: LocalEntry[]): Promise<boolean> => {
+    const sendBatch = async (batch: LocalEntry[], action: "cli-sync" | "cli-sync-unmatched"): Promise<boolean> => {
       for (const page of pages(batch)) {
         // Stopped (the app quits): nothing more is sent or written.
         if (this.stopped && this.started) return false;
@@ -254,17 +253,23 @@ export class CliMemorySync {
           const knownNoteId = sent.has(item.key) ? undefined : this.sent?.earlier.get(item.key);
           return knownNoteId ? { ...item.entry, knownNoteId } : item.entry;
         });
-        const result = await access.memory<CliMemorySyncValue>({ action: "cli-sync", entries: entriesSent });
+        const result = await access.memory<CliMemorySyncValue>({ action, entries: entriesSent });
         if (this.stopped && this.started) return false;
         if (!result.ok) {
           const old = isUnknownMemoryAction(result);
+          if (action === "cli-sync-unmatched" && old) {
+            if (!this.unmatchedUnsupportedUntil.has(hubId)) {
+              this.options.log("cli-memory.unmatched-held-back", { hubId, reason: "server does not support cli-sync-unmatched yet" });
+            }
+            this.unmatchedUnsupportedUntil.set(hubId, Date.now() + OLD_SERVER_PAUSE_MS);
+            return false;
+          }
           this.paused = { hubId, until: Date.now() + (old || result.error.code === "access_denied" ? OLD_SERVER_PAUSE_MS : FAILED_PAUSE_MS) };
           this.options.log("cli-memory.send-failed", { code: result.error.code, message: result.error.message.slice(0, 300), olderServer: old });
           failed = true;
           return false;
         }
-        unmatchedConfirmedThisPass = result.value.unmatchedSupported === true;
-        this.recordUnmatchedCapability(hubId, unmatchedConfirmedThisPass);
+        if (action === "cli-sync-unmatched") this.unmatchedUnsupportedUntil.delete(hubId);
         const rows: string[] = [];
         const now = new Date().toISOString();
         page.forEach((item, index) => {
@@ -289,42 +294,18 @@ export class CliMemorySync {
       }
       return true;
     };
-    if (safeDue.length) await sendBatch(safeDue);
-    // Always verify live `unmatchedSupported` in this pass before sending
-    // unmatched entries, so an older server or a server rolled back under the
-    // same hubId never leaks unmatched folders into global.
+    if (safeDue.length) await sendBatch(safeDue, "cli-sync");
+    // Unmatched entries travel under `cli-sync-unmatched` so an older server
+    // (or one rolled back mid-pass) atomically rejects them instead of filing
+    // them into global.
     if (!failed && unmatchedDue.length && !(this.stopped && this.started)) {
       const pauseUntil = this.unmatchedUnsupportedUntil.get(hubId);
-      const pausedUnsupported = pauseUntil !== undefined && Date.now() < pauseUntil;
-      if (unmatchedConfirmedThisPass === undefined && !pausedUnsupported) {
-        const probe = await access.memory<CliMemorySyncValue>({ action: "cli-sync", entries: [] });
-        if (!probe.ok) {
-          const old = isUnknownMemoryAction(probe);
-          this.paused = { hubId, until: Date.now() + (old || probe.error.code === "access_denied" ? OLD_SERVER_PAUSE_MS : FAILED_PAUSE_MS) };
-          this.options.log("cli-memory.send-failed", { code: probe.error.code, message: probe.error.message.slice(0, 300), olderServer: old });
-          failed = true;
-        } else {
-          unmatchedConfirmedThisPass = probe.value.unmatchedSupported === true;
-          this.recordUnmatchedCapability(hubId, unmatchedConfirmedThisPass);
-        }
-      }
-      if (!failed && unmatchedConfirmedThisPass === true) {
-        await sendBatch(unmatchedDue);
+      if (pauseUntil === undefined || Date.now() >= pauseUntil) {
+        await sendBatch(unmatchedDue, "cli-sync-unmatched");
       }
     }
     if (count) this.options.log("cli-memory.synced", { entries: entries.length, sent: count, ...outcomes });
     return { entries: entries.length, sent: count, outcomes };
-  }
-
-  private recordUnmatchedCapability(hubId: string, supported: boolean): void {
-    if (supported) {
-      this.unmatchedUnsupportedUntil.delete(hubId);
-      return;
-    }
-    if (!this.unmatchedUnsupportedUntil.has(hubId)) {
-      this.options.log("cli-memory.unmatched-held-back", { hubId, reason: "server does not support unmatched scope yet" });
-    }
-    this.unmatchedUnsupportedUntil.set(hubId, Date.now() + OLD_SERVER_PAUSE_MS);
   }
 
   /** What this device sent to this server before (read once per server). */
@@ -335,9 +316,17 @@ export class CliMemorySync {
     const rows = await this.options.database().queryJson<{ key: string; hash: string }>(`select entry_key as key, entry_hash as hash
       from cli_memory_sync_state where hub_id = ${quote(hubId)};`);
     // The notes the entries filled on other servers, the latest last.
-    const earlier = await this.options.database().queryJson<{ key: string; noteId: string }>(`select entry_key as key, note_id as noteId
+    // Also map legacy `codex:<path>/memory_summary.md` / `codex:<path>/MEMORY.md#...`
+    // keys onto the new `codex:<name>` key so upgrading preserves knownNoteId.
+    const earlierRows = await this.options.database().queryJson<{ key: string; noteId: string }>(`select entry_key as key, note_id as noteId
       from cli_memory_sync_state where hub_id <> ${quote(hubId)} and note_id is not null order by synced_at;`);
-    this.sent = { hubId, hashes: new Map(rows.map((row) => [row.key, row.hash])), earlier: new Map(earlier.map((row) => [row.key, row.noteId])) };
+    const earlier = new Map<string, string>();
+    for (const row of earlierRows) {
+      earlier.set(row.key, row.noteId);
+      const legacyCodex = legacyCodexEntryKey(row.key);
+      if (legacyCodex && !earlier.has(legacyCodex)) earlier.set(legacyCodex, row.noteId);
+    }
+    this.sent = { hubId, hashes: new Map(rows.map((row) => [row.key, row.hash])), earlier };
     return this.sent.hashes;
   }
 
@@ -575,6 +564,16 @@ export class CliMemorySync {
     const key = provider === "codex" ? `${provider}:${name}` : `${provider}:${file}`;
     return { key, hash: createHash("sha256").update(JSON.stringify(entry)).digest("hex"), entry };
   }
+}
+
+/** Maps a legacy `codex:<path>/memory_summary.md` or `codex:<path>/MEMORY.md#<group>`
+ *  state key to its logical `codex:<name>` key so upgrading preserves knownNoteId. */
+function legacyCodexEntryKey(key: string): string | undefined {
+  if (!key.startsWith("codex:")) return undefined;
+  const rest = key.slice("codex:".length);
+  if (/[\\/]memory_summary\.md$/i.test(rest)) return "codex:memory_summary.md";
+  const group = /[\\/](MEMORY\.md#.+)$/i.exec(rest);
+  return group ? `codex:${group[1]}` : undefined;
 }
 
 /** Files left out for their size, said once per run. */
