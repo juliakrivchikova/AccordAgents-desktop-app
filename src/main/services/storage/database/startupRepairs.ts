@@ -14,7 +14,7 @@ import type { StorageModules } from "../modules";
 
 /** What is put right in an existing database when the app starts. */
 export class StartupRepairs {
-  constructor(private readonly storage: Pick<StorageModules, "conversationLists" | "conversationReads" | "conversationSaves" | "schema" | "sqlite">) {}
+  constructor(private readonly storage: Pick<StorageModules, "conversationLists" | "conversationReads" | "conversationSaves" | "relatedStores" | "schema" | "sqlite">) {}
 
   /**
    * Drops, once, what devices and the server kept for the order of signed
@@ -61,11 +61,11 @@ export class StartupRepairs {
       await this.storage.sqlite.runSql(`drop table if exists ${table};`);
       dropped.push(table);
     }
-    // What this device kept about where it stood in the old order.
-    await this.storage.sqlite.runSql(`
-      delete from schema_meta where key in ${sqlStringList(LEGACY_META_KEYS)};
-      delete from hub_client_state where key in ${sqlStringList(LEGACY_CLIENT_STATE_KEYS)};
-    `).catch(() => undefined);
+    // What this device kept about where it stood in the old order. The
+    // device's place with the server is HubStorage's table: asked through it,
+    // so it exists first (a new profile has none until HubStorage sets it up).
+    await this.storage.sqlite.runSql(`delete from schema_meta where key in ${sqlStringList(LEGACY_META_KEYS)};`);
+    await this.storage.relatedStores.hub().deleteClientState(LEGACY_CLIENT_STATE_KEYS);
     if (dropped.length > 0) {
       options.log?.("storage.legacy-tables.dropped", { tables: dropped, rows, ms: Date.now() - started });
     }

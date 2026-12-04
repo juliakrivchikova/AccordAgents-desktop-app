@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { CommandError, commandEnvironment, spawnCommand } from "./command";
+import { DatabaseFileGuard } from "./databaseFileGuard";
 
 const OUTPUT_KEPT_FOR_ERRORS = 8192;
 /** A longer response is refused: holding more could take the whole process down. */
@@ -21,13 +22,16 @@ export class SqliteSession {
   private child?: ChildProcessWithoutNullStreams;
   private queue: Promise<void> = Promise.resolve();
   private idle?: ReturnType<typeof setTimeout>;
+  private readonly fileGuard: DatabaseFileGuard;
 
   constructor(
     private readonly executable: string,
     private readonly dbPath: string,
     private readonly busyTimeoutMs: number,
     private readonly longestResponse = LONGEST_RESPONSE
-  ) {}
+  ) {
+    this.fileGuard = new DatabaseFileGuard(dbPath);
+  }
 
   /** The operation's output as text. */
   run(sql: string, timeoutMs: number): Promise<string> {
@@ -43,7 +47,8 @@ export class SqliteSession {
   }
 
   private enqueue<T>(sql: string, mode: "json" | "list", timeoutMs: number, reader: ResponseReader<T>): Promise<T> {
-    const result = this.queue.then(() => this.perform(sql, mode, timeoutMs, reader));
+    // `.open` makes an empty database where the file was: never once it existed.
+    const result = this.queue.then(() => this.fileGuard.run(() => this.perform(sql, mode, timeoutMs, reader)));
     this.queue = result.then(() => undefined, () => undefined);
     return result;
   }
