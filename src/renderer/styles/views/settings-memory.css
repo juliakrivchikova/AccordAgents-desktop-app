@@ -27,6 +27,13 @@
   line-height: 1.5;
 }
 
+.memory-note-scope-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
 .roles-preview-box.memory-note-body {
   min-height: 120px;
   margin-top: 6px;

@@ -142,6 +142,7 @@ export class MemoryMirror {
       let after = "";
       let imported = 0;
       let skipped = 0;
+      let unmatchedSkippedByOlderServer = false;
       for (;;) {
         const rows = await this.database().queryJson<{ id: string; noteJson: string }>(`select id, note_json as noteJson from member_memory_mirror
           where id > ${quote(after)} and id not in (select id from member_memory_mirror_deleted) order by id limit ${READ_PAGE};`);
@@ -153,9 +154,18 @@ export class MemoryMirror {
             this.log("memory.mirror.move-failed", { code: result.error.code, message: result.error.message.slice(0, 200), imported });
             return result.error.code === "access_denied" ? "denied" : "failed";
           }
+          if (!result.value.unmatchedSupported && batch.some((note) => note.scope === "unmatched")) {
+            unmatchedSkippedByOlderServer = true;
+          }
           imported += result.value.imported;
           skipped += result.value.skipped;
         }
+      }
+      // Do not mark the move complete if an older server skipped unmatched notes:
+      // retrying after the server updates imports them without duplicating earlier ones.
+      if (unmatchedSkippedByOlderServer) {
+        this.log("memory.mirror.move-deferred", { reason: "server does not support unmatched scope yet", imported, skipped });
+        return "failed";
       }
       await state.setClientState(MOVED_KEY(hubId), new Date().toISOString());
       this.log("memory.mirror.moved", { imported, skipped });

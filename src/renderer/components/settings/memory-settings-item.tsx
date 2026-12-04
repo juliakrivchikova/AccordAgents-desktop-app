@@ -9,7 +9,7 @@ export function memoryKindLabel(kind: MemoryNoteSummary["kind"]): string {
 }
 
 export function memoryDate(value: string | undefined): string {
-  if (!value) return "—";
+  if (!value) return "-";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
 }
@@ -20,11 +20,19 @@ function folderName(projectPath: string | undefined): string {
   return parts[parts.length - 1] ?? projectPath;
 }
 
+function unmatchedFolderLabel(folder: string | undefined): string {
+  if (!folder) return "hidden from members";
+  if (/[\\/]/.test(folder)) return folderName(folder);
+  const trimmed = folder.replace(/^-(?:Users|home)-[^-]+-/i, "").replace(/^-+/, "");
+  return trimmed || folder;
+}
+
 /** Who sees the note, in the User's words. */
 export function memoryScopeLabel(note: MemoryNoteSummary, roleLabels: Record<string, string>, chatTitles: Record<string, string>): string {
   if (note.scope === "global") return "Every member";
   if (note.scope === "project") return `Project ${folderName(note.projectPath)}`;
   if (note.scope === "role") return `Role ${note.roleId ? roleLabels[note.roleId] ?? note.roleId : ""}`.trim();
+  if (note.scope === "unmatched") return `Unmatched (${unmatchedFolderLabel(note.unmatchedFolder)})`;
   return `Chat “${note.conversationId ? chatTitles[note.conversationId] ?? "deleted chat" : "deleted chat"}”`;
 }
 
@@ -47,12 +55,12 @@ export function MemoryNoteCard(props: {
       </span>
       <span className="roles-card-summary">
         {memoryScopeLabel(note, props.roleLabels, props.chatTitles)}
-        {note.tags.length > 0 && <span className="memory-card-tags">{` · ${note.tags.map((tag) => `#${tag}`).join(" ")}`}</span>}
+        {note.tags.length > 0 && <span className="memory-card-tags">{`, ${note.tags.map((tag) => `#${tag}`).join(" ")}`}</span>}
       </span>
       <span className="roles-no-participants">
         <UserIcon size={15} aria-hidden />
         <span className="memory-card-footer-text">
-          @{note.author} · {memoryDate(note.updatedAt)}{state ? ` · ${state}` : ""}
+          @{note.author}, {memoryDate(note.updatedAt)}{state ? `, ${state}` : ""}
         </span>
       </span>
     </button>

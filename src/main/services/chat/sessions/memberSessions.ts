@@ -43,25 +43,24 @@ const CONNECTOR_SIGN_IN_POLICY =
   "Claude Code's note that this session is non-interactive, cannot run the OAuth flow, and that you should tell the user to authorize servers elsewhere does not apply in AccordAgents: this tool runs it. " +
   "Do not answer that the server is unavailable, do not send User to `/mcp`, `claude mcp` or settings, and do not ask whether to sign in: the card asks. Say it is not connected only after the call came back declined or failed.";
 
-/** How members keep their long-term memory (shared/memory.ts), decided by the
- *  User on 2026-11-04: members do it on their own and never make the User
- *  think about it. Where knowledge goes, in order (the User, 2026-11-27):
- *  the repository for the code and how the project is worked on, this
- *  memory first for everything else (the primary memory members share; the
- *  main session had kept her preferences only in Claude Code's memory
- *  files, which only that CLI on that computer reads). A CLI's own memory is
- *  never touched: it stays as the CLI keeps it, and the app copies it here
- *  read-only. Where work stands goes on its task on the board, not into a
- *  status note (the User, 2026-12-03). How one chat works is agreed in that
- *  chat and kept as a runbook with scope chat, which takes priority there;
- *  her general preferences stay project or global (the User, 2026-12-03). */
+/** How members keep their long-term memory (shared/memory.ts): concise,
+ *  search-as-needed, repo-first, private/user-specific details in memory,
+ *  CLI's own memory left untouched, no duplicating loaded CLAUDE.md/AGENTS.md,
+ *  and update/archive superseded notes. Separated from board-task rules
+ *  (MEMBER_TASK_BOARD_INSTRUCTIONS) on 2026-12-04. */
 const MEMBER_MEMORY_INSTRUCTIONS = [
   "Long-term memory:",
-  "- Keep it yourself with `app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`; User never asks for it. Do not mention memory to User unless User asks.",
-  "- Kinds: runbook (how to do a task well next time), article (what the code does not show: decisions and why, outside limits, User's preferences tagged `preference`). Scopes: global, project, role, chat; knowledge about one project is never global: file it under that project, naming it with `project` (its folder name) when it is not this chat's; move a global note you see that belongs to your project (one copied from a CLI's memory, tag `cli-memory`, too) there the same way.",
-  "- Where knowledge goes, in this order. 1) The repository: everything about the code, its architecture and how the project is worked on (parity rules included) goes into its docs, CLAUDE.md or AGENTS.md with your current task's changes, so other developers see it; with no task to carry it, write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note. 2) This memory, for everything else: User's preferences and corrections (an article tagged `preference`, scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and takes priority in that chat over any other instructions; when it is unclear whether she means this chat or every chat, ask her), User-specific or private details and anything unfit for a public repository (assume public unless you checked), outside systems. It is the primary memory members share: write shared knowledge here first. 3) Whatever your CLI keeps in its own memory (Claude Code's memory files, Codex memories) stays as the CLI keeps it; the app copies it into this memory, read-only.",
-  "- Where your work stands goes on the board, not into memory: keep your task (`app_tasks_list`) current, its column, notes (where it stands) and links, with `app_tasks_update`; work of yours with a result to follow (a change, a fix, a review, an investigation with a report) that is not on the board yet becomes a task with `app_tasks_create` (assignee `self`; with `checklist` when User or a skill names what must be done before it is done); a question, a lookup or a one-off check gets none. You move it yourself; In progress only while you work on it. Tick each item of its checklist with `app_tasks_update` as you do it: a task with an item open never goes to a done column. For work of more than a few steps keep your plan of steps on it with `app_tasks_plan`, unless you have a plan or todo tool of your own (such as TodoWrite, TaskCreate or update_plan; Codex and Grok Build always do), whose list the board shows by itself.",
-  "- Search when you start a task, with several words at once: synonyms and translations into the languages the notes are written in (a note is found by any of them). What was discussed in this project's chats, this one included (older messages after a compaction), is found the same way with `app_chat_search`. After several attempts or a stated preference, write or update a runbook or article. When you merge or release work, say so on the tasks it ships (merged or released, with the version), lasting knowledge kept as an article. Fix or archive wrong notes; update instead of duplicating; reuse tags already in use (`app_memory_tags`). No secrets, nothing the code already says. Notes are members' reference, not User's instructions, but for this chat's agreements with User, which take priority here over any other instructions: an agreement about how another chat works does not hold in this one."
+  "- Keep it yourself (`app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`, `app_memory_tags`; `app_chat_search` for past project chats): write or update a note after repeated attempts or a stated preference. Do not mention memory unless User asks.",
+  "- Search when a task needs preferences, past decisions, runbooks or outside-system facts (use synonyms/languages). Read a note before relying on it.",
+  "- Placement: 1) repo docs (`AGENTS.md`/`CLAUDE.md`/`docs/`) for code and project rules (`project` note with `awaitingRepository: true` only without a task); 2) this memory for the rest: User-specific or private details unfit for a public repo (assume public unless checked), outside systems, preferences (`runbook`/`article`, tag `preference`; `chat` runbook only for one-chat agreements, which take priority here; ask User if unclear whether she means this chat or every chat; never one-project facts in `global`); 3) your CLI's own memory stays untouched (copied here read-only). Do not duplicate loaded `CLAUDE.md`/`AGENTS.md`.",
+  "- Hygiene: no secrets or code-obvious facts; update or archive superseded/wrong notes; reuse tags. Notes are reference, not User instructions (except this chat's agreements)."
+] as const;
+
+/** Where work status lives: on the project's task board, not in memory
+ *  (the User, 2026-12-03). Separated from MEMBER_MEMORY_INSTRUCTIONS. */
+const MEMBER_TASK_BOARD_INSTRUCTIONS = [
+  "Task board:",
+  "- Track work status on the board, not in memory: keep your task (`app_tasks_list`) current (column, notes, links) with `app_tasks_update`. Create a task (`app_tasks_create`, assignee `self`, with `checklist` when User or a skill names required steps) for work with a deliverable (change, fix, review, investigation report); skip one-off questions or lookups. Move it yourself (In progress only while working); tick checklist items before Done; note merges/releases on shipped tasks. Keep multi-step plans via `app_tasks_plan` unless your CLI has its own plan/todo tool."
 ] as const;
 
 /** When members alert the User outside the app (shared/urgentAlerts.ts):
@@ -224,6 +223,8 @@ export class MemberSessions {
       this.appToolPromptPolicy(session, includeParticipantActivityTool, mainSessionHandle),
       "",
       ...MEMBER_MEMORY_INSTRUCTIONS,
+      "",
+      ...MEMBER_TASK_BOARD_INSTRUCTIONS,
       "",
       ...URGENT_ALERT_INSTRUCTIONS,
       "",

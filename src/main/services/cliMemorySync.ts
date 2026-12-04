@@ -123,9 +123,12 @@ export class CliMemorySync {
   /** Folders whose last look at the disk failed (said once). */
   private readonly lookFailed = new Set<string>();
   /** Where the CLIs keep their memory, read with the projects. */
-  private storesCache?: { at: number; home: string; claudeDir: string; codexDir: string };
+  private storesCache?: { at: number; home: string; claudeDir: string; codexDirs: readonly string[] };
   /** After a failure, the server not asked again until then (that server only). */
   private paused?: { hubId: string; until: number };
+  /** Whether a server confirmed `unmatchedSupported: true` (older servers would
+   *  store unmatched CLI imports as global, so unmatched entries wait). */
+  private readonly unmatchedCapable = new Map<string, { supported: boolean; until?: number }>();
 
   constructor(private readonly options: CliMemorySyncOptions) {
     this.folders = options.folders ?? new ProjectFolders();
@@ -166,8 +169,11 @@ export class CliMemorySync {
    * picked for its messages leave those out (MemberSessions.ownCliMemoryPlaces).
    */
   async ownMemoryPlaces(provider: CliMemoryProvider, cwd: string): Promise<string[]> {
-    const { home, claudeDir, codexDir } = await this.storesNow();
-    if (provider === "codex") return [displayPath(path.join(codexDir, "memory_summary.md"), home)];
+    const { home, claudeDir, codexDirs } = await this.storesNow();
+    if (provider === "codex") {
+      const chosen = await this.activeCodexDir(codexDirs);
+      return [displayPath(path.join(chosen ?? codexDirs[codexDirs.length - 1], "memory_summary.md"), home)];
+    }
     const dir = cwd.trim();
     if (!dir) return [];
     const cached = this.repositoryRoots.get(dir);
@@ -231,48 +237,93 @@ export class CliMemorySync {
     const sent = await this.sentTo(hubId);
     const entries = await this.readStores();
     const due = entries.filter((item) => sent.get(item.key) !== item.hash && this.refused.get(item.key) !== item.hash);
+    const safeDue = due.filter((item) => !item.entry.unmatchedFolder);
+    const unmatchedDue = due.filter((item) => Boolean(item.entry.unmatchedFolder));
     const outcomes: Record<string, number> = {};
     let count = 0;
-    for (const page of pages(due)) {
-      // Stopped (the app quits): nothing more is sent or written.
-      if (this.stopped && this.started) break;
-      // The first time to this server: the note the entry filled on the one before.
-      const entriesSent = page.map((item) => {
-        const knownNoteId = sent.has(item.key) ? undefined : this.sent?.earlier.get(item.key);
-        return knownNoteId ? { ...item.entry, knownNoteId } : item.entry;
-      });
-      const result = await access.memory<CliMemorySyncValue>({ action: "cli-sync", entries: entriesSent });
-      if (this.stopped && this.started) break;
-      if (!result.ok) {
-        const old = isUnknownMemoryAction(result);
-        this.paused = { hubId, until: Date.now() + (old || result.error.code === "access_denied" ? OLD_SERVER_PAUSE_MS : FAILED_PAUSE_MS) };
-        this.options.log("cli-memory.send-failed", { code: result.error.code, message: result.error.message.slice(0, 300), olderServer: old });
-        break;
-      }
-      const rows: string[] = [];
-      const now = new Date().toISOString();
-      page.forEach((item, index) => {
-        const answer = result.value.results[index];
-        // An answer that is not this entry's is taken as a refusal: the
-        // entry is not sent again until it changes (never every look).
-        const matched = Boolean(answer && answer.file === item.entry.file && answer.provider === item.entry.provider);
-        const outcome = matched ? answer!.outcome : "refused";
-        outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
-        if (outcome === "refused") {
-          this.refused.set(item.key, item.hash);
-          this.options.log("cli-memory.entry-refused", { file: item.entry.file, reason: matched ? answer!.reason?.slice(0, 200) : "the server's answer did not name this entry" });
-          return;
+    let failed = false;
+    const sendBatch = async (batch: LocalEntry[]): Promise<boolean> => {
+      for (const page of pages(batch)) {
+        // Stopped (the app quits): nothing more is sent or written.
+        if (this.stopped && this.started) return false;
+        // The first time to this server: the note the entry filled on the one before.
+        const entriesSent = page.map((item) => {
+          const knownNoteId = sent.has(item.key) ? undefined : this.sent?.earlier.get(item.key);
+          return knownNoteId ? { ...item.entry, knownNoteId } : item.entry;
+        });
+        const result = await access.memory<CliMemorySyncValue>({ action: "cli-sync", entries: entriesSent });
+        if (this.stopped && this.started) return false;
+        if (!result.ok) {
+          const old = isUnknownMemoryAction(result);
+          this.paused = { hubId, until: Date.now() + (old || result.error.code === "access_denied" ? OLD_SERVER_PAUSE_MS : FAILED_PAUSE_MS) };
+          this.options.log("cli-memory.send-failed", { code: result.error.code, message: result.error.message.slice(0, 300), olderServer: old });
+          failed = true;
+          return false;
         }
-        sent.set(item.key, item.hash);
-        rows.push(`(${quote(hubId)}, ${quote(item.key)}, ${quote(item.hash)}, ${answer!.noteId ? quote(answer!.noteId) : "null"}, ${quote(outcome)}, ${quote(now)})`);
-      });
-      count += page.length;
-      if (rows.length) {
-        await this.options.database().runSql(`insert or replace into cli_memory_sync_state(hub_id, entry_key, entry_hash, note_id, outcome, synced_at) values ${rows.join(", ")};`);
+        this.recordUnmatchedCapability(hubId, result.value.unmatchedSupported === true);
+        const rows: string[] = [];
+        const now = new Date().toISOString();
+        page.forEach((item, index) => {
+          const answer = result.value.results[index];
+          // An answer that is not this entry's is taken as a refusal: the
+          // entry is not sent again until it changes (never every look).
+          const matched = Boolean(answer && answer.file === item.entry.file && answer.provider === item.entry.provider);
+          const outcome = matched ? answer!.outcome : "refused";
+          outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+          if (outcome === "refused") {
+            this.refused.set(item.key, item.hash);
+            this.options.log("cli-memory.entry-refused", { file: item.entry.file, reason: matched ? answer!.reason?.slice(0, 200) : "the server's answer did not name this entry" });
+            return;
+          }
+          sent.set(item.key, item.hash);
+          rows.push(`(${quote(hubId)}, ${quote(item.key)}, ${quote(item.hash)}, ${answer!.noteId ? quote(answer!.noteId) : "null"}, ${quote(outcome)}, ${quote(now)})`);
+        });
+        count += page.length;
+        if (rows.length) {
+          await this.options.database().runSql(`insert or replace into cli_memory_sync_state(hub_id, entry_key, entry_hash, note_id, outcome, synced_at) values ${rows.join(", ")};`);
+        }
+      }
+      return true;
+    };
+    if (this.unmatchedCapable.get(hubId)?.supported) {
+      if (due.length) await sendBatch(due);
+    } else {
+      if (safeDue.length) await sendBatch(safeDue);
+      // Only send unmatched entries once this server confirms unmatched isolation,
+      // so an older server never leaks unmatched folders into global.
+      if (!failed && unmatchedDue.length && !(this.stopped && this.started)) {
+        const cap = this.unmatchedCapable.get(hubId);
+        const needsProbe = !cap || (!cap.supported && (cap.until === undefined || Date.now() >= cap.until));
+        if (needsProbe) {
+          const probe = await access.memory<CliMemorySyncValue>({ action: "cli-sync", entries: [] });
+          if (!probe.ok) {
+            const old = isUnknownMemoryAction(probe);
+            this.paused = { hubId, until: Date.now() + (old || probe.error.code === "access_denied" ? OLD_SERVER_PAUSE_MS : FAILED_PAUSE_MS) };
+            this.options.log("cli-memory.send-failed", { code: probe.error.code, message: probe.error.message.slice(0, 300), olderServer: old });
+            failed = true;
+          } else {
+            this.recordUnmatchedCapability(hubId, probe.value.unmatchedSupported === true);
+          }
+        }
+        if (!failed && this.unmatchedCapable.get(hubId)?.supported) {
+          await sendBatch(unmatchedDue);
+        }
       }
     }
     if (count) this.options.log("cli-memory.synced", { entries: entries.length, sent: count, ...outcomes });
     return { entries: entries.length, sent: count, outcomes };
+  }
+
+  private recordUnmatchedCapability(hubId: string, supported: boolean): void {
+    const previous = this.unmatchedCapable.get(hubId);
+    if (supported) {
+      this.unmatchedCapable.set(hubId, { supported: true });
+      return;
+    }
+    if (!previous || previous.supported) {
+      this.options.log("cli-memory.unmatched-held-back", { hubId, reason: "server does not support unmatched scope yet" });
+    }
+    this.unmatchedCapable.set(hubId, { supported: false, until: Date.now() + OLD_SERVER_PAUSE_MS });
   }
 
   /** What this device sent to this server before (read once per server). */
@@ -301,21 +352,23 @@ export class CliMemorySync {
   }
 
   private async readStores(): Promise<LocalEntry[]> {
-    const { home, claudeDir, codexDir } = await this.storesNow();
+    const { home, claudeDir, codexDirs } = await this.storesNow();
     const projects = await this.projectsNow();
-    return [...await this.claudeEntries(claudeDir, home, projects), ...await this.codexEntries(codexDir, home, projects)];
+    return [...await this.claudeEntries(claudeDir, home, projects), ...await this.codexEntries(codexDirs, home, projects)];
   }
 
   /** Where members' CLIs keep their memory (members' environment, read
    *  again with the projects: it decrypts Settings → Environment). */
-  private async storesNow(): Promise<{ home: string; claudeDir: string; codexDir: string }> {
+  private async storesNow(): Promise<{ home: string; claudeDir: string; codexDirs: readonly string[] }> {
     if (this.storesCache && Date.now() - this.storesCache.at < PROJECTS_REFRESH_MS) return this.storesCache;
     const override = this.options.homeOverride?.trim();
     const env = override ? {} : await this.options.env();
     const home = override || env.HOME?.trim() || homedir();
     const claudeDir = claudeProjectsDir(override ? { CLAUDE_CONFIG_DIR: path.join(override, ".claude") } : env);
-    const codexDir = path.join(override ? path.join(override, ".codex") : (env.CODEX_HOME?.trim() || path.join(home, ".codex")), "memories");
-    this.storesCache = { at: Date.now(), home, claudeDir, codexDir };
+    const codexHome = override ? path.join(override, ".codex") : (env.CODEX_HOME?.trim() || path.join(home, ".codex"));
+    // Codex 0.165+ profiles may keep memories in memories_v2/ instead of memories/.
+    const codexDirs = [path.join(codexHome, "memories_v2"), path.join(codexHome, "memories")] as const;
+    this.storesCache = { at: Date.now(), home, claudeDir, codexDirs };
     return this.storesCache;
   }
 
@@ -323,10 +376,15 @@ export class CliMemorySync {
     const folders = await readdir(projectsDir).catch(() => [] as string[]);
     const entries: LocalEntry[] = [];
     for (const folder of folders) {
-      const dir = path.join(projectsDir, folder, "memory");
+      const folderDir = path.join(projectsDir, folder);
+      const dir = path.join(folderDir, "memory");
       // A link out of the store is never followed (an agent could point one
-      // at files it may not read itself).
-      if (!await realDirectory(path.join(projectsDir, folder)) || !await realDirectory(dir)) {
+      // at files it may not read itself), but skipping it is logged once.
+      const folderStatus = await directoryKind(folderDir);
+      const memoryStatus = folderStatus === "dir" ? await directoryKind(dir) : "other";
+      if (folderStatus === "symlink") this.logSkippedSymlink(folderDir);
+      if (memoryStatus === "symlink") this.logSkippedSymlink(dir);
+      if (folderStatus !== "dir" || memoryStatus !== "dir") {
         this.read.delete(dir);
         continue;
       }
@@ -335,7 +393,8 @@ export class CliMemorySync {
       // (never as of no project because a disk did not answer).
       if (place === "unknown") continue;
       const projectPath = place?.projectPath;
-      entries.push(...await this.readFolder(dir, `claude:${projectPath ?? ""}:${place?.within ?? ""}`, async (files) => {
+      const unmatchedFolder = projectPath ? undefined : folder;
+      entries.push(...await this.readFolder(dir, `claude:${projectPath ?? ""}:${place?.within ?? ""}:${unmatchedFolder ?? ""}`, async (files) => {
         const index = files.has("MEMORY.md") ? claudeIndex(await readRegularFile(path.join(dir, "MEMORY.md")) ?? "") : new Map<string, ClaudeIndexLine>();
         const read: LocalEntry[] = [];
         for (const name of [...files.keys()].sort()) {
@@ -348,7 +407,7 @@ export class CliMemorySync {
           // are two folders inside one project: the folder is part of what
           // the entry is.
           const entryName = !place ? `${folder}/${name}` : place.within ? `${place.within}/${name}` : name;
-          const local = this.localEntry("claude-code", file, entryName, entry, projectPath);
+          const local = this.localEntry("claude-code", file, entryName, entry, projectPath, unmatchedFolder);
           if (local) read.push(local);
         }
         return read;
@@ -392,25 +451,59 @@ export class CliMemorySync {
     return found;
   }
 
-  private async codexEntries(dir: string, home: string, projects: Projects): Promise<LocalEntry[]> {
-    return this.readFolder(dir, `codex:${projects.signature}`, async (files) => {
+  /** Picks the active Codex memories directory (`memories_v2/` when it holds
+   *  at least one regular `MEMORY.md` or `memory_summary.md` file, else `memories/`).
+   *  Shared by `codexEntries` and `ownMemoryPlaces` so both always agree. */
+  private async activeCodexDir(dirs: readonly string[]): Promise<string | undefined> {
+    for (const dir of dirs) {
+      const kind = await directoryKind(dir);
+      if (kind === "symlink") {
+        this.logSkippedSymlink(dir);
+        continue;
+      }
+      if (kind !== "dir") continue;
+      for (const name of ["MEMORY.md", "memory_summary.md"] as const) {
+        const fullPath = path.join(dir, name);
+        const info = await lstat(fullPath).catch(() => undefined);
+        if (info?.isSymbolicLink()) {
+          this.logSkippedSymlink(fullPath);
+          continue;
+        }
+        if (info?.isFile()) return dir;
+      }
+    }
+    return undefined;
+  }
+
+  private async codexEntries(dirs: readonly string[], home: string, projects: Projects): Promise<LocalEntry[]> {
+    const chosen = await this.activeCodexDir(dirs);
+    for (const dir of dirs) if (dir !== chosen) this.read.delete(dir);
+    if (!chosen) return [];
+    return this.readFolder(chosen, `codex:${projects.signature}`, async (files) => {
       const read: LocalEntry[] = [];
       if (files.has("MEMORY.md")) {
-        const text = await readRegularFile(path.join(dir, "MEMORY.md"), HANDBOOK_MAX_BYTES) ?? "";
-        const file = displayPath(path.join(dir, "MEMORY.md"), home);
+        const text = await readRegularFile(path.join(chosen, "MEMORY.md"), HANDBOOK_MAX_BYTES) ?? "";
+        const file = displayPath(path.join(chosen, "MEMORY.md"), home);
         for (const group of codexTaskGroups(text)) {
           const projectPath = group.cwd ? this.folders.projectFor(projects.list, group.cwd) : undefined;
-          const local = this.localEntry("codex", `${file}#${group.name.slice("MEMORY.md#".length)}`, group.name, group, projectPath);
+          const unmatchedFolder = !projectPath && group.cwd ? group.cwd : undefined;
+          const local = this.localEntry("codex", `${file}#${group.name.slice("MEMORY.md#".length)}`, group.name, group, projectPath, unmatchedFolder);
           if (local) read.push(local);
         }
       }
       if (files.has("memory_summary.md")) {
-        const entry = codexSummaryEntry(await readRegularFile(path.join(dir, "memory_summary.md")) ?? "");
-        const local = entry ? this.localEntry("codex", displayPath(path.join(dir, "memory_summary.md"), home), "memory_summary.md", entry, undefined) : undefined;
+        const entry = codexSummaryEntry(await readRegularFile(path.join(chosen, "memory_summary.md")) ?? "");
+        const local = entry ? this.localEntry("codex", displayPath(path.join(chosen, "memory_summary.md"), home), "memory_summary.md", entry, undefined, undefined) : undefined;
         if (local) read.push(local);
       }
       return read;
     }, (name) => name === "MEMORY.md" || name === "memory_summary.md", (name) => name === "MEMORY.md" ? HANDBOOK_MAX_BYTES : ENTRY_FILE_MAX_BYTES);
+  }
+
+  private logSkippedSymlink(target: string): void {
+    if (skippedSymlinks.has(target)) return;
+    skippedSymlinks.add(target);
+    this.options.log("cli-memory.symlink-skipped", { path: target });
   }
 
   /** A store folder's entries: read again only when its files (or what
@@ -429,12 +522,17 @@ export class CliMemorySync {
     }
     const files = new Map<string, string>();
     for (const name of names) {
-      // Regular files only: a link is not followed.
-      const info = await lstat(path.join(dir, name)).catch(() => undefined);
+      // Regular files only: a link is not followed (logged once).
+      const fullPath = path.join(dir, name);
+      const info = await lstat(fullPath).catch(() => undefined);
+      if (info?.isSymbolicLink()) {
+        this.logSkippedSymlink(fullPath);
+        continue;
+      }
       if (!info?.isFile()) continue;
       if (info.size > maxBytes(name)) {
-        if (!skippedLarge.has(path.join(dir, name))) this.options.log("cli-memory.entry-skipped", { file: path.join(dir, name), reason: "too large", bytes: info.size });
-        skippedLarge.add(path.join(dir, name));
+        if (!skippedLarge.has(fullPath)) this.options.log("cli-memory.entry-skipped", { file: fullPath, reason: "too large", bytes: info.size });
+        skippedLarge.add(fullPath);
         continue;
       }
       files.set(name, `${info.mtimeMs}:${info.size}`);
@@ -447,7 +545,14 @@ export class CliMemorySync {
     return entries;
   }
 
-  private localEntry(provider: CliMemoryProvider, file: string, name: string, read: ReadEntry, projectPath: string | undefined): LocalEntry | undefined {
+  private localEntry(
+    provider: CliMemoryProvider,
+    file: string,
+    name: string,
+    read: ReadEntry,
+    projectPath: string | undefined,
+    unmatchedFolder: string | undefined
+  ): LocalEntry | undefined {
     // Beyond what the server keeps for a file's name: not sent (said once).
     if ([...file].length > CLI_MEMORY_FILE_MAX_CHARS || [...name].length > CLI_MEMORY_NAME_MAX_CHARS) {
       this.options.log("cli-memory.entry-skipped", { file: [...file].slice(0, 200).join(""), reason: "its file name is too long" });
@@ -460,7 +565,8 @@ export class CliMemorySync {
     if (!body || !title) return undefined;
     const entry: CliMemoryEntry = {
       provider, file, name, kind: read.kind, title, body, tags: read.tags,
-      ...(projectPath ? { projectPath } : {})
+      ...(projectPath ? { projectPath } : {}),
+      ...(!projectPath && unmatchedFolder ? { unmatchedFolder } : {})
     };
     return { key: `${provider}:${file}`, hash: createHash("sha256").update(JSON.stringify(entry)).digest("hex"), entry };
   }
@@ -468,9 +574,13 @@ export class CliMemorySync {
 
 /** Files left out for their size, said once per run. */
 const skippedLarge = new Set<string>();
+/** Symlinks left out without following, said once per run. */
+const skippedSymlinks = new Set<string>();
 
-async function realDirectory(dir: string): Promise<boolean> {
-  return (await lstat(dir).catch(() => undefined))?.isDirectory() === true;
+async function directoryKind(dir: string): Promise<"dir" | "symlink" | "other"> {
+  const info = await lstat(dir).catch(() => undefined);
+  if (info?.isSymbolicLink()) return "symlink";
+  return info?.isDirectory() ? "dir" : "other";
 }
 
 /** A regular file's text, never through a link (also not one put there
