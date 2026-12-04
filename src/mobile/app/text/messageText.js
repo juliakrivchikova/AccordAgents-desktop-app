@@ -1,10 +1,18 @@
 import { appendSessionsMentions, sessionsMemberChip, sessionsMentionPiecesOf } from "../sessions/sessionsCards.js";
 import { sessionsStateState } from "../sessions/sessionsState.js";
 
+// One test per kind of list item, used both to start a list and to end a
+// paragraph: a line that ends a paragraph always starts another block, so the
+// parse always moves on (as the desktop's markdown-blocks.ts). `s` lets an
+// item hold a line separator.
+const UNORDERED_ITEM_RE = /^\s*[-*]\s+(.+)$/s;
+const ORDERED_ITEM_RE = /^\s*\d+[.)]\s+(.+)$/s;
+
 export function renderMessageContent(container, markdown) {
   container.textContent = "";
   container.classList.add("markdown-text");
-  const lines = String(markdown || "").replace(/\r\n/g, "\n").split("\n");
+  // A lone carriage return ends a line too, as in CommonMark.
+  const lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
   let index = 0;
   while (index < lines.length) {
     const line = lines[index];
@@ -33,11 +41,11 @@ export function renderMessageContent(container, markdown) {
       container.append(pre);
       continue;
     }
-    const unordered = line.match(/^\s*[-*]\s+(.+)$/);
+    const unordered = line.match(UNORDERED_ITEM_RE);
     if (unordered) {
       const list = document.createElement("ul");
       while (index < lines.length) {
-        const item = lines[index].match(/^\s*[-*]\s+(.+)$/);
+        const item = lines[index].match(UNORDERED_ITEM_RE);
         if (!item) {
           break;
         }
@@ -49,11 +57,11 @@ export function renderMessageContent(container, markdown) {
       container.append(list);
       continue;
     }
-    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    const ordered = line.match(ORDERED_ITEM_RE);
     if (ordered) {
       const list = document.createElement("ol");
       while (index < lines.length) {
-        const item = lines[index].match(/^\s*\d+[.)]\s+(.+)$/);
+        const item = lines[index].match(ORDERED_ITEM_RE);
         if (!item) {
           break;
         }
@@ -65,13 +73,14 @@ export function renderMessageContent(container, markdown) {
       container.append(list);
       continue;
     }
-    const paragraphLines = [];
-    while (index < lines.length && lines[index].trim()) {
-      if (lines[index].trim().startsWith("```") ||
-        /^\s*[-*]\s+/.test(lines[index]) ||
-        /^\s*\d+[.)]\s+/.test(lines[index])) {
-        break;
-      }
+    // No other block starts here, so this line opens a paragraph that runs
+    // until a blank line or the start of a code block or list.
+    const paragraphLines = [line];
+    index += 1;
+    while (index < lines.length && lines[index].trim() &&
+      !lines[index].trim().startsWith("```") &&
+      !UNORDERED_ITEM_RE.test(lines[index]) &&
+      !ORDERED_ITEM_RE.test(lines[index])) {
       paragraphLines.push(lines[index]);
       index += 1;
     }
