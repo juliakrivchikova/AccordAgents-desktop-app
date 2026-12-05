@@ -173,6 +173,8 @@ export interface DesktopApp {
   quitCancelTimer: NodeJS.Timeout | undefined;
   quitCleanupRun: Promise<void> | undefined;
   mainWindowLetGoByQuit: BrowserWindow | undefined;
+  /** The app's data was deleted while it ran: it quits (vanishedDatabase.ts). */
+  dataVanished: boolean | undefined;
 }
 
 export function createDesktopApp(): DesktopApp {

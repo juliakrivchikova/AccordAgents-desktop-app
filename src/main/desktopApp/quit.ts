@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from "electron";
 import { flushRendererFileEdits } from "./coreServices";
 import type { DesktopApp } from "./desktopApp";
+import { exitWithDataGone } from "./vanishedDatabase";
 
 /** How long a quit may clean up before the app goes anyway. */
 const QUIT_CLEANUP_MS = 5_000;
@@ -147,7 +148,13 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
   desktopApp.quitCancelTimer = undefined;
   // Only a quit that ran its steps and closes the windows can be cancelled.
   if (!desktopApp.quitCleanupStarted || !desktopApp.quitCleanupFinished) return;
-  desktopApp.debugLogService.writeNow("app-quit.cancelled", { reason });
+  desktopApp.debugLogService.writeNow("app-quit.cancelled", { reason, dataVanished: desktopApp.dataVanished ?? false });
+  // With the app's data gone nothing it would start again has anything to
+  // work with: the app ends (vanishedDatabase.ts).
+  if (desktopApp.dataVanished) {
+    exitWithDataGone(desktopApp, reason);
+    return;
+  }
   desktopApp.quitCleanupStarted = false;
   desktopApp.quitCleanupFinished = false;
   // The window's close ran before its page kept itself open, and let go of

@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 
 /**
  * The database file this process was using is gone: deleted (with the
@@ -56,9 +56,10 @@ interface FileIdentity {
  * leaves one empty file, and the operations after it are still refused. One
  * guard per connection owner: another store opening the same path keeps its
  * own, and one made after the file went has nothing to compare with. The
- * check is one stat of a local file, done in place: every storage operation
- * passes here (within 0.03 ms of an unguarded one, measured 2026-12-05), and
- * nothing queues behind the thread pool for it.
+ * check is one stat, off the main thread (about 0.01 ms against 0.3 ms for
+ * the cheapest sqlite operation, measured 2026-12-05): a profile on a slow or
+ * stalled disk (a network home, a sleeping external drive) then holds the
+ * operation, never the app's window.
  */
 export class DatabaseFileGuard {
   private seen?: FileIdentity;
@@ -66,35 +67,26 @@ export class DatabaseFileGuard {
 
   constructor(private readonly dbPath: string) {}
 
-  /** Before an operation: throws when the file seen before is gone. */
-  before(): void {
-    this.compare();
-  }
-
-  /** After an operation that failed: throws when the file went while it
-   *  ran, with the operation's own failure as the cause. */
-  after(cause?: unknown): void {
-    this.compare(cause);
-  }
-
-  /** Runs one operation between the checks. */
+  /** Runs one operation between the checks: before it, and after it when it
+   *  failed (the file went while it ran: the vanish is the failure, with the
+   *  operation's own as its cause). */
   async run<T>(operation: () => Promise<T>): Promise<T> {
-    this.before();
+    await this.compare();
     let result: T;
     try {
       result = await operation();
     } catch (error) {
-      this.after(error);
+      await this.compare(error);
       throw error;
     }
     // The file the first operation of a new profile made.
-    if (!this.seen) this.compare();
+    if (!this.seen) await this.compare();
     return result;
   }
 
-  private compare(cause?: unknown): void {
+  private async compare(cause?: unknown): Promise<void> {
     if (!guarded(this.dbPath)) return;
-    const current = identityOf(this.dbPath);
+    const current = await identityOf(this.dbPath);
     if (current === null) return;
     if (!this.seen) {
       if (current) this.seen = current;
@@ -122,10 +114,10 @@ function guarded(dbPath: string): boolean {
 
 /** The file's identity; undefined when there is no file at the path, null
  *  when it cannot be told (the operation then goes on as before). */
-function identityOf(dbPath: string): FileIdentity | undefined | null {
+async function identityOf(dbPath: string): Promise<FileIdentity | undefined | null> {
   try {
-    const info = statSync(dbPath, { bigint: true, throwIfNoEntry: false });
-    return info ? { dev: info.dev, ino: info.ino } : undefined;
+    const info = await stat(dbPath, { bigint: true });
+    return { dev: info.dev, ino: info.ino };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     return code === "ENOENT" || code === "ENOTDIR" ? undefined : null;

@@ -67,6 +67,19 @@ test("a file moved away while an operation runs is caught after it, with the ope
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("a new profile's first operation records the file it made: deleted right after, the next operation is refused before it runs", async () => {
+  const root = await tempDir("first");
+  const dbPath = path.join(root, "accordagents.sqlite3");
+  const guard = new DatabaseFileGuard(dbPath);
+  try {
+    assert.equal(await guard.run(async () => { await writeFile(dbPath, ""); return "made"; }), "made");
+    await rm(dbPath);
+    let ran = false;
+    await assert.rejects(guard.run(async () => { ran = true; }), DatabaseVanishedError);
+    assert.equal(ran, false, "nothing runs against a path whose file went");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("the listener hears of a vanished file once, however many operations fail after it", async () => {
   const root = await tempDir("listener");
   const dbPath = path.join(root, "accordagents.sqlite3");
