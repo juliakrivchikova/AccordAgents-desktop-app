@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { DatabaseFileGuard } from "./databaseFileGuard";
 import path from "node:path";
 import { hasLiveCapturedPosixProcesses, type CapturedPosixProcess, type PosixProcessRow } from "./processTermination";
 import type { NativeHostIdentity } from "./nativeHostIdentity";
@@ -65,8 +66,14 @@ export function leaseProcessesGone(lease: NativeProcessLease, host: NativeHostId
 export class NativeProcessRegistry {
   /** `readOnly` with a `timeoutMs` reads another deployment's registry:
    *  nothing is written to it, and a stalled file cannot hold the reader. */
+  /** Once the registry existed, a deleted one is never made again empty
+   *  (databaseFileGuard.ts); another deployment's, read only, is not guarded. */
+  private readonly fileGuard?: DatabaseFileGuard;
+
   constructor(readonly dbPath: string, readonly sqliteExecutable = "sqlite3",
-    private readonly access: { readOnly?: boolean; timeoutMs?: number } = {}) {}
+    private readonly access: { readOnly?: boolean; timeoutMs?: number } = {}) {
+    if (!access.readOnly) this.fileGuard = new DatabaseFileGuard(dbPath);
+  }
 
   init(): Promise<void> {
     const key = JSON.stringify([path.resolve(this.dbPath), this.sqliteExecutable]);
@@ -130,6 +137,10 @@ export class NativeProcessRegistry {
   }
 
   private query<T>(sql: string, operation = "query"): Promise<T[]> {
+    return this.fileGuard ? this.fileGuard.run(() => this.run<T>(sql, operation)) : this.run<T>(sql, operation);
+  }
+
+  private run<T>(sql: string, operation: string): Promise<T[]> {
     return new Promise((resolve, reject) => {
       const child = execFile(this.sqliteExecutable, ["-batch", "-bail", "-json", ...(this.access.readOnly ? ["-readonly"] : []), "-cmd", ".timeout 5000", this.dbPath],
         { encoding: "utf8", maxBuffer: 2 * 1024 * 1024, ...(this.access.timeoutMs ? { timeout: this.access.timeoutMs } : {}) }, (error, stdout, stderr) => {

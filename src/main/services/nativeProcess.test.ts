@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { DatabaseVanishedError } from "./databaseFileGuard";
 import { nativeHostIdentity, verifiedNativeHostReboot } from "./nativeHostIdentity";
 import { confirmNativeProcessClosed, spawnNativeProcess } from "./nativeProcess";
 import { leaseProcessesGone, NativeProcessRegistry } from "./nativeProcessRegistry";
@@ -108,6 +110,28 @@ test("failed ownership writes admit no provider input and a later recovery canno
     assert.equal((await f.registry.get("chat:member"))?.phase, "running");
     await confirmNativeProcessClosed(next);
   } finally { await f.close(); }
+});
+
+test("a registry deleted with the app's data is never made again, and the guardian still closes its provider and its session", { skip: process.platform === "win32", timeout: 20_000 }, async () => {
+  const f = await fixture();
+  let supervisorPid = 0;
+  try {
+    const child = await spawnNativeProcess(f.options);
+    child.on("error", () => undefined);
+    const receipt = (await f.registry.get("chat:member"))!;
+    supervisorPid = receipt.supervisor.pid;
+    const providerPid = receipt.provider!.pid;
+    await rm(f.directory, { recursive: true });
+    // Before: the closing receipt could never be stored, and the session
+    // retried for ever (a guardian left running after an uninstall).
+    await confirmNativeProcessClosed(child);
+    assert.equal(processExists(providerPid), false, "the provider is stopped");
+    assert.equal(existsSync(f.options.dbPath), false, "no empty registry is made where it was");
+    await assert.rejects(f.registry.get("chat:member"), DatabaseVanishedError);
+  } finally {
+    if (supervisorPid && processExists(supervisorPid)) process.kill(supervisorPid, "SIGKILL");
+    await rm(f.directory, { recursive: true, force: true });
+  }
 });
 
 test("a lost guardian cannot be mistaken for confirmed termination or silently replaced", { skip: process.platform === "win32" }, async () => {
