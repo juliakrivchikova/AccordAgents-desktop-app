@@ -6,7 +6,7 @@ import { quitStep } from "../terminal/quitConfirmation";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
 import { DesktopTasks } from "../services/desktopTasks";
 import { TaskSync } from "../services/taskSync";
-import type { MemoryOwnerListValue, MemorySettingsListRequest, MemorySettingsListResult } from "../../shared/memory";
+import { memoryProjectName, type MemoryOwnerListValue, type MemorySettingsListRequest, type MemorySettingsListResult } from "../../shared/memory";
 import { MachineApprovalExecutor } from "../services/machineApprovalExecutor";
 import { readOwnProcessIdentity } from "../services/processTermination";
 import { MachineChoiceExecutor, MachineMentionExecutor } from "../services/chatActionNativeClaims";
@@ -112,9 +112,18 @@ export async function listMemoryNotesForSettings(desktopApp: DesktopApp, request
   const roleLabels = Object.fromEntries(settings.chatRoleConfigs.map((role) => [role.id, role.label]));
   // One read for the titles of the notes' chats; a chat missing here was deleted.
   const chatIds = [...new Set(result.value.notes.flatMap((note) => note.conversationId ? [note.conversationId] : []))];
-  const chatTitles = await desktopApp.storageService.conversationTitles(chatIds);
+  const [chatTitles, projectRows] = await Promise.all([
+    desktopApp.storageService.conversationTitles(chatIds),
+    desktopApp.storageService.sqlExecutor().queryJson<{ path: string }>(
+      "select distinct repo_path as path from conversations where kind = 'chat' and repo_path is not null and trim(repo_path) <> '';"
+    ).catch(() => [] as Array<{ path: string }>)
+  ]);
+  const projects = [...new Map(
+    projectRows.filter((row) => typeof row.path === "string" && row.path.trim())
+      .map((row) => [row.path.trim().replace(/[\\/]+$/, ""), row.path.trim()])
+  ).values()].sort((left, right) => memoryProjectName(left).localeCompare(memoryProjectName(right)) || left.localeCompare(right));
   // No task status is shown (an older server still lists them).
-  return { status: "ok", notes: result.value.notes.filter((note) => note.kind !== "status"), truncated: result.value.truncated, roleLabels, chatTitles };
+  return { status: "ok", notes: result.value.notes.filter((note) => note.kind !== "status"), truncated: result.value.truncated, roleLabels, chatTitles, projects };
 }
 
 /** This process, named the way a durable claim names its owner: one identity

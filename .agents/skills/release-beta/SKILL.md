@@ -15,9 +15,11 @@ Betas have no Windows build: Windows ships only with stable releases, signed on 
 
 ## Non-negotiable gates
 
-- Release betas from the short-lived `beta` branch, never from `main`. `beta` is cut from
-  `main`, must still contain `main` as an ancestor, and receives only merges from `main` or
-  feature branches - never direct edits. Stable releases still come from `main`.
+- Release betas from the `beta` branch, never from `main`. `beta` is cut from
+  `main`, must still contain `main` as an ancestor, and is the active integration branch
+  (receiving local commits, merges from `main` or feature branches, and PRs targeting `beta`;
+  do not make release-only edits during the release flow itself). Stable releases still come
+  from `main`.
 - Release only the approved `beta` commit. Confirm `origin/beta` points at it and that
   `git merge-base --is-ancestor origin/main origin/beta` succeeds.
 - The approved commit has already passed the targeted tests its changes require; the workflow runs

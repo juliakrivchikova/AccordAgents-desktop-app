@@ -21,7 +21,8 @@ const SCOPE_TABS: Array<{ key: ScopeFilter; label: string }> = [
   { key: "global", label: "Global" },
   { key: "project", label: "Project" },
   { key: "role", label: "Role" },
-  { key: "chat", label: "Chat" }
+  { key: "chat", label: "Chat" },
+  { key: "unmatched", label: "Unmatched" }
 ];
 
 /** How long typing waits before the list is asked again. */
@@ -120,7 +121,12 @@ export function MemorySettingsSection(): JSX.Element {
         note={open}
         roleLabels={result?.roleLabels ?? {}}
         chatTitles={result?.chatTitles ?? {}}
+        projects={result?.projects ?? []}
         onClose={() => setOpen(undefined)}
+        onUpdated={(updated) => {
+          setOpen((current) => (current?.id === updated.id ? updated : current));
+          setReload((value) => value + 1);
+        }}
         onDeleted={() => {
           setOpen(undefined);
           setReload((value) => value + 1);

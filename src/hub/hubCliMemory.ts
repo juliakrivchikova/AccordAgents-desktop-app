@@ -64,6 +64,8 @@ export interface HubCliMemoryDependencies {
   log(event: string, payload: Record<string, unknown>): void;
   /** A note created or changed (printed again for search by meaning). */
   noteChanged(note: { id: string; title: string; tags: string[]; body: string }): void;
+  /** A note hidden from members (removed from search by meaning). */
+  noteRemoved(id: string): void;
   /** Whether a cloud machine hosts a member in a chat of this project (in
    *  any chat, without one). */
   machineHosts(device: HubDevice, projectPath: string | undefined): Promise<boolean>;
@@ -140,7 +142,7 @@ export class HubCliMemory {
     const counts: Record<string, number> = {};
     for (const result of results) counts[result.outcome] = (counts[result.outcome] ?? 0) + 1;
     this.deps.log("hub.memory.cli-synced", { deviceId: device.deviceId, entries: results.length, ...counts });
-    return { ok: true, value: { results } };
+    return { ok: true, value: { results, unmatchedSupported: true } };
   }
 
   private async syncOne(device: HubDevice, item: unknown, projects: Map<string, boolean>): Promise<CliMemorySyncResult> {
@@ -166,27 +168,43 @@ export class HubCliMemory {
     } else if (noteId) {
       outcome = await this.applyTo(noteId, placed, device);
     } else {
-      const found = await this.sameEntry(placed, identity);
-      if (found) {
-        noteId = found.id;
-        outcome = found.deleted ? { outcome: "deleted", reason: "The User deleted the note of this entry." }
-          : found.changedBy ? { outcome: "kept", reason: `@${found.changedBy} changed the note of this entry since; it is kept as it is.` } : { outcome: "unchanged" };
+      // Same device sending the same Codex logical entry from a moved store
+      // path (memories/ <-> memories_v2/): update in place instead of spawning
+      // a duplicate. Restricted to Codex so two distinct Claude folders mapped
+      // to one project with the same filename never overwrite each other.
+      const ownSameIdentity = placed.provider === "codex"
+        ? (await this.deps.query<{ noteId: string }>(`select c.note_id as noteId
+            from member_memory_cli_notes c
+            join member_memory_cli_sources s on s.note_id = c.note_id
+            where c.identity_key = ${quote(identity)} and s.device_id = ${quote(device.deviceId)} and s.provider = ${quote(placed.provider)}
+            limit 1;`))[0]
+        : undefined;
+      if (ownSameIdentity) {
+        noteId = ownSameIdentity.noteId;
+        outcome = await this.applyTo(noteId, placed, device);
       } else {
-        const titled = await this.titled(placed, undefined);
-        if (titled && !(titled.author === placed.author && titled.updatedBy === placed.author)) {
-          // A member wrote this already: theirs is kept, this entry follows it.
-          noteId = titled.id;
-          outcome = { outcome: "kept", reason: `@${titled.author} keeps a note with this title.` };
+        const found = await this.sameEntry(placed, identity);
+        if (found) {
+          noteId = found.id;
+          outcome = found.deleted ? { outcome: "deleted", reason: "The User deleted the note of this entry." }
+            : found.changedBy ? { outcome: "kept", reason: `@${found.changedBy} changed the note of this entry since; it is kept as it is.` } : { outcome: "unchanged" };
         } else {
-          // Another device's entry of this name says something else: this
-          // one is its own note, named after this device (never one
-          // device's memory written over another's).
-          const own = titled ? { ...placed, title: withDevice(placed.title, device) } : placed;
-          const created = titled && await this.titled(own, undefined) ? { reason: "Another note here has this title." } : await this.create(own, identity, device);
-          if ("reason" in created) outcome = { outcome: "refused", reason: created.reason };
-          else {
-            noteId = created.id;
-            outcome = { outcome: "created" };
+          const titled = await this.titled(placed, undefined);
+          if (titled && !(titled.author === placed.author && titled.updatedBy === placed.author)) {
+            // A member wrote this already: theirs is kept, this entry follows it.
+            noteId = titled.id;
+            outcome = { outcome: "kept", reason: `@${titled.author} keeps a note with this title.` };
+          } else {
+            // Another device's entry of this name says something else: this
+            // one is its own note, named after this device (never one
+            // device's memory written over another's).
+            const own = titled ? { ...placed, title: withDevice(placed.title, device) } : placed;
+            const created = titled && await this.titled(own, undefined) ? { reason: "Another note here has this title." } : await this.create(own, identity, device);
+            if ("reason" in created) outcome = { outcome: "refused", reason: created.reason };
+            else {
+              noteId = created.id;
+              outcome = { outcome: "created" };
+            }
           }
         }
       }
@@ -277,10 +295,81 @@ export class HubCliMemory {
     return { id, deleted: true };
   }
 
+  /**
+   * Moves untouched CLI imports that were previously stored in `global`
+   * (from unmatched Claude Code project folders or Codex task groups with a
+   * specific `cwd`) into `scope = 'unmatched'` so they stay visible to the
+   * owner in Settings but hidden from members until matched or promoted.
+   * Preserves `version` so auto-move to a project still runs when a chat
+   * for that folder appears; never touches notes edited by a member or owner.
+   */
+  async migrateUnmatchedGlobalImports(): Promise<number> {
+    await this.init();
+    const authors = Object.values(CLI_MEMORY_AUTHORS).map((author) => quote(author)).join(", ");
+    const rows = await this.deps.query<{
+      id: string;
+      kind: string;
+      author: string;
+      version: number;
+      updatedBy: string;
+      archivedAt: string | null;
+      source: string | null;
+      body: string;
+      syncedVersion: number | null;
+      file: string | null;
+    }>(`select n.id, n.kind, n.author, n.version, n.updated_by as updatedBy, n.archived_at as archivedAt, n.source, n.body,
+      c.synced_version as syncedVersion,
+      (select s.file from member_memory_cli_sources s where s.note_id = n.id order by s.updated_at desc limit 1) as file
+      from member_memory_notes n
+      left join member_memory_cli_notes c on c.note_id = n.id
+      where n.scope = 'global' and n.author in (${authors}) and n.updated_by in (n.author, 'server');`);
+    let migrated = 0;
+    for (const row of rows) {
+      const version = Number(row.version);
+      if (row.syncedVersion !== null && row.syncedVersion !== undefined) {
+        const synced = Number(row.syncedVersion);
+        const untouched = version === synced || (version === synced + 1 && row.updatedBy === "server" && Boolean(row.archivedAt));
+        if (!untouched) continue;
+      }
+      let unmatchedFolder: string | undefined;
+      let provider: CliMemoryProvider | undefined;
+      let entryName: string | undefined;
+      if (row.author === CLI_MEMORY_AUTHORS["claude-code"]) {
+        provider = "claude-code";
+        unmatchedFolder = claudeFolderFromText(row.file ?? "") ?? claudeFolderFromText(row.source ?? "") ?? "claude-code";
+        const fileName = claudeFileNameFromText(row.file ?? "") ?? claudeFileNameFromText(row.source ?? "");
+        if (fileName) entryName = `${unmatchedFolder}/${fileName}`;
+      } else if (row.author === CLI_MEMORY_AUTHORS.codex && row.kind === "runbook") {
+        provider = "codex";
+        unmatchedFolder = codexCwdFromBody(row.body);
+        entryName = codexGroupNameFromText(row.file ?? "") ?? codexGroupNameFromText(row.source ?? "");
+      }
+      if (!unmatchedFolder || !provider) continue;
+      const updatedIdentity = entryName
+        ? identityOf({ provider, scope: "unmatched", scopeKey: unmatchedFolder, name: entryName })
+        : undefined;
+      await this.deps.run(`${BUMP_SQL} update member_memory_notes set scope = 'unmatched', scope_key = ${quote(unmatchedFolder)},
+        change_seq = ${SEQ_SQL} where id = ${quote(row.id)};
+        ${updatedIdentity ? `update member_memory_cli_notes set identity_key = ${quote(updatedIdentity)} where note_id = ${quote(row.id)};` : ""}
+        update member_memory_cli_sources set content_hash = '' where note_id = ${quote(row.id)};`);
+      this.deps.noteRemoved(row.id);
+      migrated += 1;
+    }
+    if (migrated > 0) this.deps.log("hub.memory.cli-unmatched-migrated", { migrated });
+    return migrated;
+  }
+
+  /** Removes a stale "deleted before move" mark (`synced_version = 0`) when a
+   *  deferred mirror import subsequently restores the note. */
+  async clearDeletedMark(noteId: string): Promise<void> {
+    await this.init();
+    await this.deps.run(`delete from member_memory_cli_notes where note_id = ${quote(noteId)} and synced_version = 0;`);
+  }
+
   /** Whether a cloud machine's members could write a note where this one is
-   *  (only global and project notes come from the CLIs' memory). */
+   *  (only global, project and unmatched notes come from the CLIs' memory). */
   private async hostsPlaceOf(device: HubDevice, row: Pick<Row, "scope" | "scopeKey">): Promise<boolean> {
-    if (row.scope !== "global" && row.scope !== "project") return false;
+    if (row.scope !== "global" && row.scope !== "project" && row.scope !== "unmatched") return false;
     return this.deps.machineHosts(device, row.scope === "project" ? row.scopeKey : undefined);
   }
 
@@ -315,13 +404,30 @@ export class HubCliMemory {
       if (!projectPath || projectPath.includes("\u0000") || projectPath.length > 4096) return "The project is not a folder path.";
       scope = "project";
       scopeKey = projectPath;
+    } else if (item.unmatchedFolder !== undefined) {
+      const unmatchedFolder = typeof item.unmatchedFolder === "string" ? item.unmatchedFolder.trim() : "";
+      if (!unmatchedFolder || unmatchedFolder.includes("\u0000") || unmatchedFolder.length > 4096) return "The unmatched folder is not a valid folder name.";
+      scope = "unmatched";
+      scopeKey = unmatchedFolder;
+    } else if (cli === "claude-code") {
+      // Backward compatibility for devices that do not send unmatchedFolder yet:
+      // every Claude Code memory belongs to a project folder, never global.
+      scope = "unmatched";
+      scopeKey = claudeFolderFromText(file) ?? "claude-code";
+    } else if (cli === "codex" && item.kind === "runbook") {
+      const cwd = codexCwdFromBody(body);
+      if (cwd) {
+        scope = "unmatched";
+        scopeKey = cwd;
+      }
     }
     // The computer names its own projects; a cloud machine only what its
     // members could write themselves: a project it hosts a member of, and
-    // a global note only while it hosts a member at all.
+    // a global or unmatched note only while it hosts a member at all.
     if (device.role !== "owner") {
-      if (!projects.has(scopeKey)) projects.set(scopeKey, await this.deps.machineHosts(device, scope === "project" ? scopeKey : undefined));
-      if (!projects.get(scopeKey)) return scope === "project" ? "This machine hosts no member in a chat of that project." : "This machine hosts no member in any chat.";
+      const hostKey = scope === "project" ? scopeKey : "";
+      if (!projects.has(hostKey)) projects.set(hostKey, await this.deps.machineHosts(device, scope === "project" ? scopeKey : undefined));
+      if (!projects.get(hostKey)) return scope === "project" ? "This machine hosts no member in a chat of that project." : "This machine hosts no member in any chat.";
     }
     // No task status is kept any more (the User, 2026-12-03): an entry a
     // device not updated yet sends as one is an article.
@@ -347,7 +453,7 @@ export class HubCliMemory {
       1, ${quote(now)}, ${quote(now)}, ${quote(now)}, 0, ${SEQ_SQL}, ${quote(placed.body)}, ${quote(searchText(placed))});
       insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values (${quote(id)}, ${quote(identity)}, 1);`);
     this.deps.log("hub.memory.created", { noteId: id, kind: placed.kind, scope: placed.scope, deviceId: device.deviceId, cliMemory: placed.provider });
-    this.deps.noteChanged({ id, title: placed.title, tags: placed.tags, body: placed.body });
+    if (placed.scope !== "unmatched") this.deps.noteChanged({ id, title: placed.title, tags: placed.tags, body: placed.body });
     return { id };
   }
 
@@ -364,12 +470,16 @@ export class HubCliMemory {
       const changedBy = synced || (row.updatedBy && row.updatedBy !== row.author && row.updatedBy !== "server") ? row.updatedBy : undefined;
       return { outcome: "kept", reason: changedBy ? `@${changedBy} changed this note since; it is kept as it is.` : `@${row.author} keeps a note with this title.` };
     }
-    // An entry filed under a project never moves somewhere wider: its
-    // project's last chat going away is no reason to show it in every chat,
-    // nor in the chats of a folder of projects holding it (a deeper project
-    // it belongs to is still taken).
-    const wider = entry.scope === "global" || (entry.scope === "project" && projectHolds(entry.scopeKey, row.scopeKey));
+    // An entry filed under a project never moves wider (to global, unmatched,
+    // or a shallower folder of projects holding it); a deeper project it
+    // belongs to is still taken.
+    const wider = entry.scope === "global" || entry.scope === "unmatched" || (entry.scope === "project" && projectHolds(entry.scopeKey, row.scopeKey));
     let placed: Placed = row.scope === "project" && wider ? { ...entry, scope: "project", scopeKey: row.scopeKey } : entry;
+    // A cloud machine may only update or move a note when it still hosts a
+    // member in both the note's current place and its target place.
+    if (device.role !== "owner" && (!await this.hostsPlaceOf(device, row) || !await this.hostsPlaceOf(device, placed))) {
+      return { outcome: "refused", reason: "This machine hosts no member in a chat of that project." };
+    }
     // Kept where it is, it keeps what entry it is there too (another device
     // sending it from that place still finds it).
     const current = placed === entry ? undefined : (await this.deps.query<{ identity: string }>(`select identity_key as identity
@@ -405,9 +515,11 @@ export class HubCliMemory {
       search_text = ${quote(searchText(placed))}, scope = ${quote(placed.scope)}, scope_key = ${quote(placed.scopeKey)}, source = ${quote(placed.source)},
       awaiting_repository = 0, archived_at = null, updated_by = ${quote(placed.author)}, version = version + 1, updated_at = ${quote(now)},
       verified_at = ${quote(now)}, change_seq = ${SEQ_SQL} where id = ${quote(noteId)} and version = ${version};
-      update member_memory_cli_notes set synced_version = ${version + 1}, identity_key = ${quote(identity)} where note_id = ${quote(noteId)};`);
+      update member_memory_cli_notes set synced_version = ${version + 1}, identity_key = ${quote(identity)} where note_id = ${quote(noteId)};
+      update member_memory_cli_sources set content_hash = '' where note_id = ${quote(noteId)} and device_id = ${quote(device.deviceId)};`);
     this.deps.log("hub.memory.updated", { noteId, version: version + 1, deviceId: device.deviceId, cliMemory: placed.provider });
-    this.deps.noteChanged({ id: noteId, title: placed.title, tags: placed.tags, body: placed.body });
+    if (placed.scope === "unmatched") this.deps.noteRemoved(noteId);
+    else this.deps.noteChanged({ id: noteId, title: placed.title, tags: placed.tags, body: placed.body });
     return { outcome: "updated" };
   }
 }
@@ -441,6 +553,57 @@ function withDevice(title: string, device: HubDevice): string {
   const room = MEMORY_TITLE_MAX_CHARS - [...tail].length;
   const chars = [...title];
   return `${chars.length > room ? `${chars.slice(0, room - 1).join("")}…` : title}${tail}`;
+}
+
+/** Returns the unmatched folder key when a legacy `global` note is an untouched
+ *  CLI import that belongs to a specific project folder (shared by startup
+ *  migration and `importNotes` so imported notes never enter `global` or get
+ *  queued for semantic embeddings). */
+export function legacyUnmatchedFolder(note: {
+  scope: string;
+  kind: string;
+  author: string;
+  updatedBy: string;
+  source?: string | null;
+  body: string;
+}): string | undefined {
+  if (note.scope !== "global") return undefined;
+  if (note.updatedBy !== note.author && note.updatedBy !== "server") return undefined;
+  if (note.author === CLI_MEMORY_AUTHORS["claude-code"]) {
+    return claudeFolderFromText(note.source ?? "") ?? "claude-code";
+  }
+  if (note.author === CLI_MEMORY_AUTHORS.codex && note.kind === "runbook") {
+    return codexCwdFromBody(note.body);
+  }
+  return undefined;
+}
+
+/** Extracts the Claude Code project folder name from a CLI memory file path or source string. */
+export function claudeFolderFromText(text: string): string | undefined {
+  const match = /[\\/]projects[\\/]([^\\/]+)[\\/]memory[\\/]/i.exec(text);
+  const folder = match?.[1]?.trim();
+  return folder ? folder : undefined;
+}
+
+/** Extracts the Claude Code memory filename (`foo.md`, including spaces) from a file path or source string. */
+function claudeFileNameFromText(text: string): string | undefined {
+  const match = /[\\/]projects[\\/][^\\/]+[\\/]memory[\\/]([^\\/]+\.md)(?:\s+on\s+|$)/i.exec(text.trim());
+  const file = match?.[1]?.trim();
+  return file ? file : undefined;
+}
+
+/** Extracts `MEMORY.md#<group>` from a Codex task group file path or source string. */
+function codexGroupNameFromText(text: string): string | undefined {
+  const match = /(MEMORY\.md#[^\n]+?)(?:\s+on\s+.+)?$/i.exec(text.trim());
+  const group = match?.[1]?.trim();
+  return group ? group : undefined;
+}
+
+/** Extracts `applies_to: cwd=...` from a Codex task group body. */
+export function codexCwdFromBody(body: string): string | undefined {
+  const match = /^applies_to:\s*cwd=([^;\n]+)/m.exec(body);
+  const cwd = match?.[1]?.trim();
+  return cwd ? cwd : undefined;
 }
 
 function digest(parts: string[]): string {

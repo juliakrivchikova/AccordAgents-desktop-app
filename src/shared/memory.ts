@@ -25,7 +25,15 @@ export type MemoryWrittenKind = typeof MEMORY_WRITTEN_KINDS[number];
 /** What a member trying to keep a task status is told. */
 export const MEMORY_NO_STATUS_NOTES = "Status notes are no longer kept: where work stands goes on its task on the board (app_tasks_update, or app_tasks_create for work not on it yet). kind is runbook or article.";
 
-export const MEMORY_SCOPES = ["global", "project", "role", "chat"] as const;
+/** Scopes a member may read, write and filter by. */
+export const MEMORY_MEMBER_SCOPES = ["global", "project", "role", "chat"] as const;
+export type MemoryMemberScope = typeof MEMORY_MEMBER_SCOPES[number];
+
+/** Every scope a stored note may have. `unmatched` holds CLI memory imports
+ *  from folders that match no project on the server: visible to the owner in
+ *  Settings → Memory, hidden from members until matched to a project or moved
+ *  by the owner (2026-12-04). */
+export const MEMORY_SCOPES = ["global", "project", "role", "chat", "unmatched"] as const;
 export type MemoryScope = typeof MEMORY_SCOPES[number];
 
 export const MEMORY_TITLE_MAX_CHARS = 160;
@@ -86,6 +94,10 @@ export interface MemoryNoteSummary {
   roleId?: string;
   /** The chat for a chat note. */
   conversationId?: string;
+  /** The CLI folder or working directory for an unmatched CLI import. */
+  unmatchedFolder?: string;
+  /** Source folder label shown in the index if a CLI import remains global. */
+  sourceFolder?: string;
   /** Handle of the member that created the note. */
   author: string;
   /** Handle of the member that changed it last. */
@@ -95,6 +107,8 @@ export interface MemoryNoteSummary {
   updatedAt: string;
   /** When a member last confirmed the note still holds. */
   verifiedAt?: string;
+  /** When a member last opened the note with app_memory_read. */
+  lastReadAt?: string;
   /** Project knowledge that belongs in the repository and waits for the
    *  next task in this project to be moved there. */
   awaitingRepository: boolean;
@@ -118,7 +132,7 @@ export interface MemorySearchQuery {
   query?: string;
   tags?: string[];
   kind?: MemoryWrittenKind;
-  scope?: MemoryScope;
+  scope?: MemoryMemberScope;
   limit?: number;
   /** Archived notes instead (old task statuses among them): only when the
    *  User asks to look in the archive; by words, tags, kind or scope. */
@@ -134,7 +148,7 @@ export interface MemoryWriteRequest {
   title?: string;
   body?: string;
   tags?: string[];
-  scope?: MemoryScope;
+  scope?: MemoryMemberScope;
   /** With scope project: the project the note concerns when it is not the
    *  chat's own (its folder's name or path); one of the User's projects,
    *  those of her chats on the server. The note is then seen in that
@@ -195,6 +209,7 @@ export type HubMemoryRequest =
   // The owner only (Settings → Memory).
   | ({ action: "list" } & MemoryOwnerListQuery)
   | { action: "owner-read"; noteId: string }
+  | ({ action: "owner-set-scope" } & MemorySetScopeRequest)
   | { action: "delete"; noteId: string }
   // The owner's copy of every note (so they move with the chats to another
   // server): what changed after a place, and putting a copy on a new server.
@@ -202,7 +217,10 @@ export type HubMemoryRequest =
   | { action: "import"; notes: MemoryNote[] }
   // A device where members' CLIs run (the computer, a cloud machine): what
   // its CLIs remember on their own, new or changed (shared/cliMemory.ts).
-  | { action: "cli-sync"; entries: CliMemoryEntry[] };
+  // `cli-sync-unmatched` carries unmatched-folder entries so an older server
+  // atomically refuses them instead of filing them as global.
+  | { action: "cli-sync"; entries: CliMemoryEntry[] }
+  | { action: "cli-sync-unmatched"; entries: CliMemoryEntry[] };
 
 /** A place in the order of changes on one server. */
 export interface MemoryExportPlace {
@@ -229,6 +247,8 @@ export interface MemoryImportValue {
   imported: number;
   /** Already on the server (by id), or not a valid note. */
   skipped: number;
+  /** Present on servers that understand the `unmatched` scope (2026-12-04). */
+  unmatchedSupported?: boolean;
 }
 
 /** Notes in one page of the owner's copy read from the server. */
@@ -385,10 +405,20 @@ export interface MemorySettingsListResult {
   /** Names to show for the roles and chats the notes are kept for. */
   roleLabels: Record<string, string>;
   chatTitles: Record<string, string>;
+  /** Known project folders (from chats), so Settings → Memory can assign an
+   *  unmatched or global note to a project. */
+  projects?: string[];
 }
 
 export interface MemoryNoteIdRequest {
   noteId: string;
+}
+
+export interface MemorySetScopeRequest {
+  noteId: string;
+  scope: "global" | "project" | "unmatched";
+  /** Required when scope is "project". */
+  projectPath?: string;
 }
 
 export function isMemoryNoteKind(value: unknown): value is MemoryNoteKind {
@@ -397,6 +427,10 @@ export function isMemoryNoteKind(value: unknown): value is MemoryNoteKind {
 
 export function isMemoryWrittenKind(value: unknown): value is MemoryWrittenKind {
   return typeof value === "string" && (MEMORY_WRITTEN_KINDS as readonly string[]).includes(value);
+}
+
+export function isMemoryMemberScope(value: unknown): value is MemoryMemberScope {
+  return typeof value === "string" && (MEMORY_MEMBER_SCOPES as readonly string[]).includes(value);
 }
 
 export function isMemoryScope(value: unknown): value is MemoryScope {
@@ -451,7 +485,7 @@ export function memoryProjectsNamed(asked: string, projects: readonly string[]):
 }
 
 /** The memory actions that change notes (sent as POST); the rest only read. */
-export const MEMORY_CHANGE_ACTIONS = ["write", "archive", "delete", "import", "cli-sync"] as const;
+export const MEMORY_CHANGE_ACTIONS = ["write", "archive", "delete", "owner-set-scope", "import", "cli-sync", "cli-sync-unmatched"] as const;
 
 export function isMemoryChangeAction(action: string): boolean {
   return (MEMORY_CHANGE_ACTIONS as readonly string[]).includes(action);
@@ -474,8 +508,11 @@ export function isMemoryPostAction(action: string): boolean {
 /** One note in the list a session starts with: kind, title, scope, id
  *  (the server and the app count and write it alike). `id`: the id it is
  *  shown with (memoryShortIds), the note's whole id without it. */
-export function memoryIndexLine(note: Pick<MemoryNoteSummary, "id" | "kind" | "title" | "scope" | "awaitingRepository">, id = note.id): string {
-  const where = note.scope === "project" ? "project" : note.scope === "role" ? "your role" : note.scope === "chat" ? "this chat" : "global";
+export function memoryIndexLine(note: Pick<MemoryNoteSummary, "id" | "kind" | "title" | "scope" | "awaitingRepository" | "sourceFolder">, id = note.id): string {
+  const where = note.scope === "project" ? "project"
+    : note.scope === "role" ? "your role"
+    : note.scope === "chat" ? "this chat"
+    : note.sourceFolder ? `global, ${oneLineText(note.sourceFolder, 60)}` : "global";
   return `- [${oneLineText(note.kind, 20)}] ${oneLineText(note.title, 160)} (${where}${note.awaitingRepository ? ", waits for the repository" : ""} · ${id})`;
 }
 

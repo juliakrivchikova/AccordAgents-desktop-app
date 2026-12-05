@@ -350,9 +350,10 @@ export interface AppBridge {
   releaseHeldScriptMessages(request: import("../scripts").ScriptIdRequest): Promise<void>;
   discardHeldScriptMessages(request: import("../scripts").ScriptIdRequest): Promise<void>;
   onScriptsUpdated(callback: (event: import("../scripts").ScriptsUpdatedEvent) => void): () => void;
-  // Members' long-term memory on the User's server (Settings → Memory: look and delete only).
+  // Members' long-term memory on the User's server (Settings → Memory: look, assign scope and delete).
   listMemoryNotes(request: import("../memory").MemorySettingsListRequest): Promise<import("../memory").MemorySettingsListResult>;
   readMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
+  setMemoryNoteScope(request: import("../memory").MemorySetScopeRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
   deleteMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<{ deleted: boolean }>>;
   // Tasks and boards on the User's server (shared/tasks.ts), as the User.
   tasksRequest<T>(request: import("../tasks").HubTasksRequest): Promise<import("../tasks").TaskResult<T>>;
