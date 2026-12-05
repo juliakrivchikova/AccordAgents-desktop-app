@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { AgentHealth, ChatMessage, Conversation } from "../../shared/types";
-import { USAGE_ASSISTANT_ROLE_ID, USAGE_BUILTIN_ROLE_IDS, USAGE_DEFAULT_MEMBER_ROLE_ID, USAGE_MAIN_SESSION_ROLE_ID, type UsageSignalAttributes, type UsageSignalName, type UsageWeeklySnapshot } from "../../shared/usageSignals";
+import { USAGE_ASSISTANT_ROLE_ID, USAGE_BUILTIN_ROLE_IDS, USAGE_DEFAULT_MEMBER_ROLE_ID, USAGE_MAIN_SESSION_ROLE_ID, type UsageDailyActivity, type UsageSignalAttributes, type UsageSignalName, type UsageWeeklySnapshot } from "../../shared/usageSignals";
 import { BUILTIN_CHAT_ROLE_IDS, DEFAULT_MEMBER_ROLE_ID } from "./settings";
 import { USAGE_MILESTONES_FILE, UsageMilestones, chatUsageFacts, usageFeatureHistoryFrom, usageHistoryFrom, usageProfileUsedBefore, type UsageFeatureHistory, type UsageHistory, type UsageMilestonesOptions } from "./usageMilestones";
 
@@ -23,6 +23,10 @@ const EMPTY_SNAPSHOT: UsageWeeklySnapshot = {
   distinct_roles_in_use: 0, custom_roles_count: 0, builtin_roles_in_use: "none",
   chats_sessions_view_active: "0", chats_classic_view_active: "0"
 };
+const EMPTY_DAILY: UsageDailyActivity = {
+  user_messages: "0", chats_active: "0", replies: "0", turns_failed: "0", turns_stopped: "0", turns_interrupted: "0",
+  failure_kinds: "none", providers_replied: "none"
+};
 const NO_HISTORY: UsageHistory = { hasChat: false, families: [], mixedFamilies: false, accordStarted: false, accordSigned: false, hasMachine: false };
 
 async function withDir(run: (dir: string) => Promise<void>): Promise<void> {
@@ -36,15 +40,18 @@ async function withDir(run: (dir: string) => Promise<void>): Promise<void> {
 
 function harness(dir: string, overrides: Partial<UsageMilestonesOptions> & { reportsOn?: () => boolean } = {}) {
   const sent: Sent[] = [];
-  // Weekly snapshots are kept apart: the step tests read `sent` alone.
+  // Weekly snapshots, daily signals and first turns' outcomes are kept
+  // apart: the step tests read `sent` alone.
   const snapshots: Sent[] = [];
+  const dailies: Sent[] = [];
+  const turns: Sent[] = [];
   const reportsOn = overrides.reportsOn ?? (() => true);
   const milestones = new UsageMilestones({
     userDataDir: dir,
     profileUsedBefore: false,
     send: (name, attributes) => {
       if (!reportsOn()) return false;
-      (name === "weekly_snapshot" ? snapshots : sent).push({ name, attributes });
+      (name === "weekly_snapshot" ? snapshots : name === "daily_active" ? dailies : name === "first_turn_outcome" ? turns : sent).push({ name, attributes });
       return true;
     },
     installFacts: () => FACTS,
@@ -52,10 +59,11 @@ function harness(dir: string, overrides: Partial<UsageMilestonesOptions> & { rep
     readDocuments: async () => ({ started: false, signed: false, plain: false }),
     readFeatureHistory: async () => NO_FEATURES,
     readWeeklySnapshot: async (week) => ({ ...EMPTY_SNAPSHOT, week }),
+    readDailyActivity: async () => EMPTY_DAILY,
     now: () => NOW,
     ...overrides
   });
-  return { milestones, sent, snapshots };
+  return { milestones, sent, snapshots, dailies, turns };
 }
 
 const NOW = new Date("2026-11-12T10:00:00.000Z");

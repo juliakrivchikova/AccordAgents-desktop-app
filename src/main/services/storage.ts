@@ -15,11 +15,11 @@ import type {
   ChatSearchConversationRead, ChatSearchConversationSnapshot, ChatSearchDocumentReplacement, ChatSearchIndexState,
   StoredChatSearchQueryResult
 } from "./storage/search/types";
-import type { ChatMemberProviderRow, DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions } from "./storage/types";
+import type { ChatActivityRow, ChatMemberProviderRow, DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions } from "./storage/types";
 import { createStorageModules, type StorageModules } from "./storage/modules";
 
 export { SUPPORTED_STORAGE_SCHEMA_VERSION, PREVIOUS_STORAGE_SCHEMA_VERSION, STORAGE_SCHEMA_VERSION_META_KEY, UnsupportedStorageSchemaVersionError } from "./storage/database/schemaVersion";
-export type { DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions, ChatMemberProviderRow } from "./storage/types";
+export type { DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions, ChatMemberProviderRow, ChatActivityRow } from "./storage/types";
 export { InvalidChatSearchSourceError, type ChatSearchConversationSnapshot, type ChatSearchConversationRead, type ChatSearchDocumentReplacement, type ChatSearchIndexState, type StoredChatSearchTitleMatch, type StoredChatSearchMessageMatch, type StoredChatSearchQueryResult } from "./storage/search/types";
 
 /** The app's database. The work is done by the parts in ./storage. */
@@ -126,6 +126,12 @@ export class StorageService {
    *  body is looked at only for rows written since then. */
   listChatViewsWithUserMessagesSince(since: string): Promise<Array<{ mainSessionParticipantId?: string; chatView?: string }>> {
     return this.modules.conversationLists.listChatViewsWithUserMessagesSince(since);
+  }
+
+  /** The User's messages and members' replies in chats since `since`, for
+   *  the daily usage signal. */
+  listChatActivitySince(since: string): Promise<ChatActivityRow[]> {
+    return this.modules.conversationLists.listChatActivitySince(since);
   }
 
   /** The messages whose choice still waits for the User, in the given chats:

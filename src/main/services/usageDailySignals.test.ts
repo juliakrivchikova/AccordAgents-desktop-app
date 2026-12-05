@@ -1,0 +1,361 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import type { ChatMessage, ChatParticipant, Conversation } from "../../shared/types";
+import { scrubUsageLog } from "../../shared/crashReportPrivacy";
+import type { UsageDailyActivity, UsageSignalAttributes, UsageSignalName } from "../../shared/usageSignals";
+import { USAGE_INTERRUPTED_REPLY_TEXT } from "../../shared/usageTurns";
+import { INTERRUPTED_REPLY_TEXT } from "./chat/runs/interruptions";
+import { StorageService } from "./storage";
+import { usageDailyActivity } from "./usageDailyActivity";
+import { USAGE_MILESTONES_FILE, UsageMilestones, type UsageMilestonesOptions } from "./usageMilestones";
+
+interface Sent {
+  name: UsageSignalName;
+  attributes: UsageSignalAttributes;
+}
+
+const FACTS = { os: "win" as const, appVersion: "1.11.19", locale: "en-IN", teamDevice: false };
+const EMPTY_DAILY: UsageDailyActivity = {
+  user_messages: "0", chats_active: "0", replies: "0", turns_failed: "0", turns_stopped: "0", turns_interrupted: "0",
+  failure_kinds: "none", providers_replied: "none"
+};
+const INSTALL = "2026-12-04T12:59:57.000Z";
+
+async function withDir(run: (dir: string) => Promise<void>): Promise<void> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "accord-usage-daily-"));
+  try {
+    await run(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function harness(dir: string, clock: { now: Date }, overrides: Partial<UsageMilestonesOptions> = {}) {
+  const dailies: Sent[] = [];
+  const turns: Sent[] = [];
+  const reads: Array<{ since: string; until: string }> = [];
+  let reportsOn = true;
+  let quitting = false;
+  const milestones = new UsageMilestones({
+    userDataDir: dir,
+    profileUsedBefore: false,
+    send: (name, attributes) => {
+      if (!reportsOn) return false;
+      // Every signal goes out only as the privacy rules let it.
+      const scrubbed = scrubUsageLog({ level: "info", message: name, attributes });
+      assert.ok(scrubbed, `${name} passes the privacy rules`);
+      assert.deepEqual(scrubbed.attributes, attributes, `${name}: nothing it carries is dropped by the privacy rules`);
+      if (name === "daily_active") dailies.push({ name, attributes });
+      if (name === "first_turn_outcome") turns.push({ name, attributes });
+      return true;
+    },
+    installFacts: () => FACTS,
+    readHistory: async () => ({ hasChat: false, families: [], mixedFamilies: false, accordStarted: false, accordSigned: false, hasMachine: false }),
+    readFeatureHistory: async () => { throw new Error("a new installation has no feature history to read"); },
+    readDocuments: async () => ({ started: false, signed: false, plain: false }),
+    readWeeklySnapshot: async (week) => ({
+      week, members_total: "0", max_members_in_chat: "0", chats_with_2plus_members: "0", distinct_roles_in_use: 0,
+      custom_roles_count: 0, builtin_roles_in_use: "none", chats_sessions_view_active: "0", chats_classic_view_active: "0"
+    }),
+    readDailyActivity: async (since, until) => {
+      reads.push({ since, until });
+      return EMPTY_DAILY;
+    },
+    quitting: () => quitting,
+    now: () => clock.now,
+    ...overrides
+  });
+  return {
+    milestones, dailies, turns, reads,
+    setReportsOn: (on: boolean) => { reportsOn = on; },
+    setQuitting: (on: boolean) => { quitting = on; }
+  };
+}
+
+const MAIN = { id: "main-1", handle: "main", roleConfigId: "main-session", kind: "claude-code" } as ChatParticipant;
+const ASSISTANT = { id: "assistant-1", handle: "assistant", roleConfigId: "administrator", kind: "claude-code" } as ChatParticipant;
+const ON_MACHINE = { id: "cloud-1", handle: "cloud", roleConfigId: "generic-participant", kind: "codex-cli", homeMachineId: "m-1" } as ChatParticipant;
+
+function chat(messages: ChatMessage[], participants: ChatParticipant[] = [MAIN]): Conversation {
+  return {
+    id: "chat-1", kind: "chat", title: "t", createdAt: "2026-12-04T13:21:44.000Z", updatedAt: "2026-12-04T13:21:44.000Z",
+    findings: [], metadata: { participants } as Conversation["metadata"], messages
+  };
+}
+
+function userMessage(id: string, createdAt: string): ChatMessage {
+  return { id, role: "user", content: "hello", createdAt, status: "done" };
+}
+
+function reply(id: string, source: string, patch: Partial<ChatMessage> = {}, metadata: Record<string, unknown> = {}): ChatMessage {
+  return {
+    id, role: "participant", participantId: "main-1", content: "", createdAt: "2026-12-04T13:21:45.000Z", status: "pending",
+    ...patch, metadata: { sourceMessageId: source, ...metadata } as ChatMessage["metadata"]
+  };
+}
+
+/** One update of a chat: its messages as the window carries them. */
+function observe(milestones: UsageMilestones, messages: ChatMessage[], participants?: ChatParticipant[]): void {
+  const conversation = chat(messages, participants);
+  milestones.observeConversation(conversation, messages);
+}
+
+test("the interrupted reply's text is the chat's own", () => {
+  assert.equal(USAGE_INTERRUPTED_REPLY_TEXT, INTERRUPTED_REPLY_TEXT);
+});
+
+test("daily: one signal per UTC day of use, counting what happened since the one before", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date(INSTALL) };
+    const { milestones, dailies, reads } = harness(dir, clock);
+    await milestones.start();
+    assert.equal(dailies.length, 1, "the launch is the day's use");
+    assert.equal(dailies[0].attributes.day, "2026-12-04");
+    assert.equal(dailies[0].attributes.days_since_last_active, "0", "none before");
+    assert.equal(dailies[0].attributes.team_device, false);
+    assert.equal(dailies[0].attributes.app_version, "1.11.19");
+
+    clock.now = new Date("2026-12-04T22:00:00.000Z");
+    await milestones.noteUse();
+    assert.equal(dailies.length, 1, "the same day: nothing more");
+
+    // The window comes to the front after midnight UTC, the app never closed.
+    clock.now = new Date("2026-12-05T08:00:00.000Z");
+    await milestones.noteUse();
+    assert.equal(dailies.length, 2);
+    assert.equal(dailies[1].attributes.day, "2026-12-05");
+    assert.equal(dailies[1].attributes.days_since_last_active, "1");
+    assert.deepEqual(reads[1], { since: INSTALL, until: "2026-12-05T08:00:00.000Z" }, "since the one before, to now");
+
+    // Back after a week, in a new launch: the record says when the last went.
+    clock.now = new Date("2026-12-12T10:00:00.000Z");
+    const again = harness(dir, clock);
+    await again.milestones.start();
+    assert.equal(again.dailies.length, 1);
+    assert.equal(again.dailies[0].attributes.days_since_last_active, "6-10");
+    assert.equal(again.reads[0].since, "2026-12-05T08:00:00.000Z");
+    const record = JSON.parse(await readFile(path.join(dir, USAGE_MILESTONES_FILE), "utf8"));
+    assert.equal(record.dailyDay, "2026-12-12");
+  });
+});
+
+test("daily: a User message on a new day counts as use, even with the window behind", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date(INSTALL) };
+    const { milestones, dailies } = harness(dir, clock);
+    await milestones.start();
+    clock.now = new Date("2026-12-05T09:00:00.000Z");
+    // An old message in the update window says nothing about today.
+    observe(milestones, [userMessage("old", "2026-12-04T20:00:00.000Z")]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(dailies.length, 1);
+    observe(milestones, [userMessage("today", "2026-12-05T08:59:00.000Z")]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(dailies.length, 2);
+    assert.equal(dailies[1].attributes.day, "2026-12-05");
+  });
+});
+
+test("daily: with reports off nothing is sent or recorded, and nothing from while they were off is counted", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date(INSTALL) };
+    const first = harness(dir, clock);
+    first.setReportsOn(false);
+    await first.milestones.start();
+    assert.equal(first.dailies.length, 0, "first_launch never went: no state, nothing at all");
+
+    first.setReportsOn(true);
+    const second = harness(dir, clock);
+    await second.milestones.start();
+    assert.equal(second.dailies.length, 1);
+    // The User turns reports off; back on two days later.
+    second.milestones.pause();
+    clock.now = new Date("2026-12-06T10:00:00.000Z");
+    await second.milestones.noteUse();
+    assert.equal(second.dailies.length, 1, "paused: nothing");
+    const third = harness(dir, clock);
+    await third.milestones.start();
+    assert.equal(third.dailies.length, 1);
+    assert.equal(third.reads[0].since, "2026-12-06T10:00:00.000Z", "counted from when reports came back on");
+  });
+});
+
+test("first turns: a failure says its class and the turn's length, up to three before the first reply", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date("2026-12-04T13:21:44.000Z") };
+    const { milestones, turns } = harness(dir, clock);
+    await milestones.start();
+    const hello = userMessage("u-1", "2026-12-04T13:21:44.000Z");
+    observe(milestones, [hello, reply("r-1", "u-1")]);
+    assert.equal(turns.length, 0, "running: nothing yet");
+    clock.now = new Date("2026-12-04T13:21:47.000Z");
+    observe(milestones, [hello, reply("r-1", "u-1", { status: "error", content: "@main stopped before it returned a response: The command line is too long." }, { workedMs: 2_500 })]);
+    assert.equal(turns.length, 1);
+    assert.deepEqual(
+      { outcome: turns[0].attributes.turn_outcome, kind: turns[0].attributes.failure_kind, duration: turns[0].attributes.turn_duration, attempt: turns[0].attributes.attempt, family: turns[0].attributes.provider_family },
+      { outcome: "failed", kind: "cli_exit", duration: "<10s", attempt: 1, family: "claude-code" }
+    );
+    // The same reply again in a later window: once.
+    observe(milestones, [hello, reply("r-1", "u-1", { status: "error", content: "x" })]);
+    assert.equal(turns.length, 1);
+
+    // Tried again: stopped, then failed for sign-in, then a fourth that is not told.
+    observe(milestones, [userMessage("u-2", "2026-12-04T13:22:00.000Z"), reply("r-2", "u-2", { status: "error", content: "@main stopped by user.", createdAt: "2026-12-04T13:22:00.000Z" }, { terminalReason: "user-stopped" })]);
+    observe(milestones, [userMessage("u-3", "2026-12-04T13:23:00.000Z"), reply("r-3", "u-3", { status: "error", content: "Invalid API key · Please run /login", createdAt: "2026-12-04T13:23:00.000Z" })]);
+    observe(milestones, [userMessage("u-4", "2026-12-04T13:24:00.000Z"), reply("r-4", "u-4", { status: "error", content: "timed out after 1000ms", createdAt: "2026-12-04T13:24:00.000Z" })]);
+    assert.deepEqual(turns.map((turn) => [turn.attributes.attempt, turn.attributes.turn_outcome, turn.attributes.failure_kind]), [
+      [1, "failed", "cli_exit"], [2, "stopped", undefined], [3, "failed", "sign_in"]
+    ]);
+  });
+});
+
+test("first turns: the first reply is told and ends them; replies to members and copied history are not turns", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date("2026-12-04T13:21:44.000Z") };
+    const { milestones, turns } = harness(dir, clock);
+    await milestones.start();
+    // A reply from before this installation (copied from the User's server).
+    observe(milestones, [userMessage("old-u", "2026-11-01T10:00:00.000Z"), reply("old-r", "old-u", { status: "error", content: "x", createdAt: "2026-11-01T10:00:01.000Z" })]);
+    // A reply to the Assistant's request, posted on its own (a watch woke it).
+    const request = { id: "req", role: "participant", participantId: "assistant-1", content: "@main look", createdAt: "2026-12-04T13:21:50.000Z", status: "done" } as ChatMessage;
+    observe(milestones, [request, reply("to-member", "req", { status: "error", content: "x", createdAt: "2026-12-04T13:21:51.000Z" })], [MAIN, ASSISTANT]);
+    assert.equal(turns.length, 0);
+
+    clock.now = new Date("2026-12-04T13:25:00.000Z");
+    observe(milestones, [userMessage("u-1", "2026-12-04T13:22:00.000Z"), reply("r-1", "u-1", { status: "done", content: "Hi!", createdAt: "2026-12-04T13:22:00.000Z" })]);
+    assert.equal(turns.length, 1);
+    assert.equal(turns[0].attributes.turn_outcome, "replied");
+    assert.equal(turns[0].attributes.turn_duration, "1-5m");
+    assert.equal(turns[0].attributes.failure_kind, undefined);
+
+    observe(milestones, [userMessage("u-2", "2026-12-04T13:26:00.000Z"), reply("r-2", "u-2", { status: "error", content: "x", createdAt: "2026-12-04T13:26:00.000Z" })]);
+    assert.equal(turns.length, 1, "after the first reply nothing more");
+  });
+});
+
+test("first turns: the app closed under a turn is told at the next start, with how long it had run", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date("2026-12-04T13:21:44.000Z") };
+    const first = harness(dir, clock);
+    await first.milestones.start();
+    const hello = userMessage("u-1", "2026-12-04T13:21:44.000Z");
+    first.milestones.observeConversation(chat([hello, reply("r-1", "u-1"), reply("m-1", "u-1", { participantId: "cloud-1" })], [MAIN, ON_MACHINE]),
+      [hello, reply("r-1", "u-1"), reply("m-1", "u-1", { participantId: "cloud-1" })]);
+    clock.now = new Date("2026-12-04T13:24:00.000Z");
+    first.milestones.noteTurnsAlive();
+    // The User quits: the quit ends the turn, saying it was interrupted,
+    // with what the member had written.
+    first.setQuitting(true);
+    clock.now = new Date("2026-12-04T13:30:00.000Z");
+    observe(first.milestones, [hello, reply("r-1", "u-1", { status: "error", content: "Half an answer" }, { terminalReason: "user-stopped" })]);
+    assert.equal(first.turns.length, 0, "nothing goes while the app quits");
+
+    clock.now = new Date("2026-12-07T09:00:00.000Z");
+    const second = harness(dir, clock);
+    await second.milestones.start();
+    assert.equal(second.turns.length, 1, "the machine member's turn goes on without the app: not told");
+    assert.deepEqual(
+      [second.turns[0].attributes.turn_outcome, second.turns[0].attributes.turn_duration, second.turns[0].attributes.attempt],
+      ["interrupted", "5-30m", 1],
+      "from its start to the quit"
+    );
+    // The chat shows the same reply again: told once.
+    observe(second.milestones, [hello, reply("r-1", "u-1", { status: "error", content: "Half an answer" }, { terminalReason: "user-stopped" })]);
+    assert.equal(second.turns.length, 1);
+    // The machine's reply comes later.
+    observe(second.milestones, [hello, reply("m-1", "u-1", { participantId: "cloud-1", status: "error", content: "rate limit" })], [MAIN, ON_MACHINE]);
+    assert.deepEqual(second.turns.map((turn) => [turn.attributes.attempt, turn.attributes.turn_outcome, turn.attributes.provider_family]), [
+      [1, "interrupted", "claude-code"], [2, "failed", "codex"]
+    ]);
+  });
+});
+
+test("first turns: a crash leaves only the last moment the app was seen running", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date("2026-12-04T13:21:44.000Z") };
+    const first = harness(dir, clock);
+    await first.milestones.start();
+    const hello = userMessage("u-1", "2026-12-04T13:21:44.000Z");
+    observe(first.milestones, [hello, reply("r-1", "u-1")]);
+    clock.now = new Date("2026-12-04T13:21:50.000Z");
+    first.milestones.noteTurnsAlive();
+    // No quit: the process went away.
+    const second = harness(dir, { now: new Date("2026-12-04T15:00:00.000Z") });
+    await second.milestones.start();
+    assert.deepEqual([second.turns[0]?.attributes.turn_outcome, second.turns[0]?.attributes.turn_duration], ["interrupted", "<10s"]);
+    // The next start's sweep marks the reply: already told.
+    observe(second.milestones, [hello, reply("r-1", "u-1", { status: "error", content: "Interrupted before completion." }, { staleRunRecovery: { at: "2026-12-04T15:00:01.000Z" } })]);
+    assert.equal(second.turns.length, 1);
+  });
+});
+
+test("first turns: an installation that had replies before sends none", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date("2026-12-04T13:21:44.000Z") };
+    const { milestones, turns } = harness(dir, clock, {
+      profileUsedBefore: true,
+      readHistory: async () => ({ hasChat: true, families: ["claude-code"], mixedFamilies: false, accordStarted: false, accordSigned: false, hasMachine: false }),
+      readFeatureHistory: async () => ({
+        customRole: false, memberRoleChanged: false, multiRoleChat: false, behaviorRule: false, document: false,
+        scheduledTask: false, memoryNote: false, phonePaired: false, urgentAlerts: false
+      })
+    });
+    await milestones.start();
+    observe(milestones, [userMessage("u-1", "2026-12-04T13:22:00.000Z"), reply("r-1", "u-1", { status: "error", content: "x", createdAt: "2026-12-04T13:22:00.000Z" })]);
+    assert.equal(turns.length, 0);
+  });
+});
+
+test("the period's activity is read from the chats, each turn counted in the period it ended", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "accordagents-usage-activity-"));
+  const storage = new StorageService({ dbPath: path.join(directory, "accordagents.sqlite3") });
+  const since = "2026-12-05T08:00:00.000Z";
+  const until = "2026-12-06T08:00:00.000Z";
+  const at = (time: string) => `2026-12-05T${time}.000Z`;
+  const codex = { id: "codex-1", handle: "codex", roleConfigId: "generic-participant", kind: "codex-cli" } as ChatParticipant;
+  try {
+    await storage.saveConversation({
+      ...chat([
+        userMessage("before", "2026-12-04T20:00:00.000Z"),
+        userMessage("u-1", at("09:00:00")),
+        userMessage("u-2", at("10:00:00")),
+        // Started the day before, ended inside the period.
+        reply("long", "before", { status: "done", content: "Done.", createdAt: "2026-12-04T20:00:01.000Z" }, { workedMs: 13 * 60 * 60_000 }),
+        reply("ok", "u-1", { status: "done", content: "Sure.", createdAt: at("09:00:01") }, { workedMs: 5_000 }),
+        reply("codex-ok", "u-1", { participantId: "codex-1", status: "done", content: "Also.", createdAt: at("09:00:02") }, { workedMs: 5_000 }),
+        reply("failed", "u-2", { status: "error", content: "@main stopped before it returned a response: The command line is too long.", createdAt: at("10:00:01") }, { workedMs: 1_000 }),
+        reply("timeout", "u-2", { participantId: "codex-1", status: "error", content: "@codex timed out after 1 hour.", createdAt: at("10:00:02") }, { workedMs: 1_000 }),
+        reply("stopped", "u-2", { status: "error", content: "@main stopped by user.", createdAt: at("10:01:00") }, { terminalReason: "user-stopped", workedMs: 1_000 }),
+        reply("swept", "u-2", { status: "error", content: "Interrupted before completion.", createdAt: at("10:02:00") }, { staleRunRecovery: { at: at("11:00:00") } }),
+        // Not counted: still running, a request, hidden, ended after the period.
+        reply("running", "u-2", { createdAt: at("10:03:00") }),
+        reply("request", "u-2", { status: "done", content: "@codex look", createdAt: at("10:04:00") }, { participantRequest: { id: "b", items: [] } }),
+        reply("hidden", "u-2", { status: "done", content: "note", createdAt: at("10:05:00") }, { hiddenFromTimeline: true }),
+        reply("late", "u-2", { status: "done", content: "Late.", createdAt: at("23:00:00") }, { workedMs: 10 * 60 * 60_000 })
+      ], [MAIN, codex]),
+      updatedAt: at("23:00:00")
+    });
+    await storage.saveConversation({
+      ...chat([userMessage("q-1", at("12:00:00"))]),
+      id: "chat-2",
+      updatedAt: at("12:00:00")
+    });
+    const rows = await storage.listChatActivitySince("2026-11-28T08:00:00.000Z");
+    assert.ok(rows.every((row) => row.role === "user" || row.status !== "done" || row.content === null || row.content === undefined), "a reply's text is read only when it failed");
+    assert.deepEqual(usageDailyActivity(rows, since, until), {
+      user_messages: "3-5",
+      chats_active: "2",
+      replies: "3-5",
+      turns_failed: "2",
+      turns_stopped: "1",
+      turns_interrupted: "1",
+      failure_kinds: "cli_exit,timeout",
+      providers_replied: "claude-code,codex"
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

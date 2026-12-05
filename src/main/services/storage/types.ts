@@ -26,6 +26,31 @@ export interface StorageServiceOptions {
 /** One chat member's fields the usage signals read: its provider, role and
  *  saved member, and how many behavior rules it has. Nothing here is sent;
  *  the signals reduce it to families, counts and the app's own role ids. */
+/** A User message or a member's reply written since a moment, as the daily
+ *  usage signal counts it (StorageService.listChatActivitySince). A reply's
+ *  text is there only when it failed or was stopped, to tell the class of the
+ *  failure; otherwise only whether it has any. */
+export interface ChatActivityRow {
+  conversationId: string;
+  createdAt: string;
+  role?: unknown;
+  status?: unknown;
+  hidden?: unknown;
+  request?: unknown;
+  turnContinues?: unknown;
+  terminalReason?: unknown;
+  recovered?: unknown;
+  recoveredAt?: unknown;
+  turnStartedAt?: unknown;
+  workedMs?: unknown;
+  content?: unknown;
+  hasContent?: unknown;
+  /** The member that wrote it: what tells its provider family. */
+  memberKind?: unknown;
+  memberHostId?: unknown;
+  memberHostVendor?: unknown;
+}
+
 export interface ChatMemberProviderRow {
   kind?: unknown;
   hostId?: unknown;
