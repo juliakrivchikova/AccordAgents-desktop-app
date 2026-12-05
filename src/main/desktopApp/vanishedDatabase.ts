@@ -3,6 +3,7 @@ import path from "node:path";
 import { app, BrowserWindow, dialog } from "electron";
 import { noteDataFolder, onDatabaseVanished, stillVanished, type DatabaseVanishedError } from "../services/databaseFileGuard";
 import { stopCrashReporting } from "../services/crashReporting";
+import { backgroundTestCopy, showWindow } from "../services/backgroundTestCopy";
 import type { DesktopApp } from "./desktopApp";
 import { exitWithDataGone } from "./quit";
 
@@ -115,12 +116,18 @@ async function tell(window: BrowserWindow, profileWasDeleted: boolean): Promise<
   try {
     // Closed meanwhile: the app quits with no message, as with no window.
     if (window.isDestroyed()) return;
-    if (process.platform === "darwin" && app.isHidden()) app.show();
-    if (window.isMinimized()) window.restore();
-    if (!window.isVisible()) window.show();
+    if (backgroundTestCopy()) {
+      // A test copy shows it behind the User's windows and never takes the
+      // focus (backgroundTestCopy.ts).
+      showWindow(window);
+    } else {
+      if (process.platform === "darwin" && app.isHidden()) app.show();
+      if (window.isMinimized()) window.restore();
+      if (!window.isVisible()) window.show();
+    }
     // Behind another app the message would go unseen: the Dock icon bounces
     // (the taskbar button flashes) as for any alert, without taking the focus.
-    if (!window.isFocused()) {
+    if (!window.isFocused() && !backgroundTestCopy()) {
       if (process.platform === "darwin") app.dock?.bounce("informational");
       else window.flashFrame(true);
     }
