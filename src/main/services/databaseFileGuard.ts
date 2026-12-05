@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 
 /**
  * The database file this process was using is gone: deleted (with the
@@ -34,31 +35,69 @@ export function isDatabaseVanished(error: unknown): boolean {
 type VanishedListener = (error: DatabaseVanishedError) => void;
 const vanishedListeners = new Set<VanishedListener>();
 
-/** Told once per database file that goes away while this process runs. */
+/** Told once per database file that goes away while this process runs, and
+ *  once more each time one that came back (stillVanished) goes again. */
 export function onDatabaseVanished(listener: VanishedListener): () => void {
   vanishedListeners.add(listener);
   return () => { vanishedListeners.delete(listener); };
 }
 
-/** What tells one file from another that took its path. Not the device
- *  number: a network home or an external drive mounted again (after sleep, a
- *  reconnect) gives the same file a new one. The creation time, when the file
- *  system keeps one (APFS, ext4 through statx; 0 when it does not), tells a
- *  new file from one whose freed inode number it was given (ext4 re-uses them
- *  at once). */
+/** Whether a database file of this process is gone right now (told, and not
+ *  seen back): what fails meanwhile is not the app's fault. */
+export function anyDatabaseVanished(): boolean {
+  for (const state of paths.values()) {
+    if (state.told) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a file told as gone is still gone, by a check begun now: missing,
+ * another file in its place, or no answer from the disk. One back as the same
+ * file (a network volume that was away a moment) is used again, and a later
+ * vanish is told again.
+ */
+export async function stillVanished(dbPath: string): Promise<boolean> {
+  const state = stateOf(dbPath);
+  if (!state.seen) return false;
+  const current = await look(dbPath, state, performance.now());
+  if (current && sameFile(current, state.seen)) {
+    state.told = false;
+    return false;
+  }
+  return true;
+}
+
+/** What tells one file from another that took its path: its inode number.
+ *  APFS and HFS+ never give a freed number to a new file, nor does NTFS (its
+ *  file id carries a sequence number), so there the number alone is enough,
+ *  and the device number, which changes when a network home or an external
+ *  drive is mounted again, is left out. ext4 and xfs give a freed number to
+ *  the next file at once: on Linux (a machine, the User's server, whose
+ *  volumes stay mounted while the process runs) the device is compared too,
+ *  and a new file made there by another program may still pass as the old
+ *  one. Not the creation time: on Linux without statx it is the change time,
+ *  which every write moves. */
 interface FileIdentity {
+  dev: bigint;
   ino: bigint;
-  birth: bigint;
 }
 
 function sameFile(a: FileIdentity, b: FileIdentity): boolean {
-  return a.ino === b.ino && (a.birth === 0n || b.birth === 0n || a.birth === b.birth);
+  return a.ino === b.ino && (process.platform !== "linux" || a.dev === b.dev);
 }
 
-/** How long a check waits for the file system before it counts as "cannot
- *  tell" and the operation goes on (bounded by its own time limit, as before
- *  the checks). */
-const LOOK_AT_MOST_MS = 2_000;
+/** How long an operation waits for a check, counted from the check's start,
+ *  before it counts as "cannot tell" and the operation goes on (bounded by
+ *  its own time limit, as before the checks). A stat takes about 0.01 ms; it
+ *  waits longer only for a stalled disk or a full thread pool (slow DNS
+ *  lookups use the same 4 threads), and then each operation must not. */
+const LOOK_AT_MOST_MS = 250;
+
+interface Look {
+  startedAt: number;
+  result: Promise<FileIdentity | undefined | null>;
+}
 
 /** One per database path in this process, whichever store or connection
  *  uses it: a file seen by any of them counts as seen by all, so a store that
@@ -69,7 +108,7 @@ interface PathState {
   told: boolean;
   /** The check under way: one at a time per path, so a stalled disk holds
    *  one thread of the pool, not one per operation waiting on it. */
-  looking?: Promise<FileIdentity | undefined | null>;
+  looking?: Look;
 }
 
 const paths = new Map<string, PathState>();
@@ -97,9 +136,8 @@ function stateOf(dbPath: string): PathState {
  * empty file, and the operations after it are still refused. What is known
  * about a path is shared by every guard of this process (PathState); another
  * process (a guardian, a machine) keeps its own. The check is one stat, off
- * the main thread (about 0.01 ms against 0.3 ms for the cheapest sqlite
- * operation, measured 2026-12-05), and waits at most LOOK_AT_MOST_MS: a
- * stalled disk holds the operation for that long, never the app's window.
+ * the main thread, waited for at most LOOK_AT_MOST_MS: a stalled disk never
+ * holds the app's window, nor each operation for long.
  */
 export class DatabaseFileGuard {
   private readonly state: PathState;
@@ -112,29 +150,40 @@ export class DatabaseFileGuard {
    *  failed (the file went while it ran: the vanish is the failure, with the
    *  operation's own as its cause). */
   async run<T>(operation: () => Promise<T>): Promise<T> {
-    await this.compare();
+    await this.check();
     let result: T;
     try {
       result = await operation();
     } catch (error) {
-      await this.compare(error);
+      // A check begun after the failure: one begun before it may not see
+      // what made it fail.
+      await this.check(performance.now(), error);
       throw error;
     }
-    // The file the first operation of a new profile made.
-    if (!this.state.seen) await this.compare();
+    // The file the first operation of a new profile made: recorded only. An
+    // operation that succeeded is never failed afterwards (a member's process
+    // it started would be left without its handle); the next one is.
+    if (!this.state.seen && guarded(this.dbPath)) {
+      const made = await look(this.dbPath, this.state);
+      if (made && !this.state.seen) this.state.seen = made;
+    }
     return result;
   }
 
-  private async compare(cause?: unknown): Promise<void> {
+  private async check(notBefore = 0, cause?: unknown): Promise<void> {
     if (!guarded(this.dbPath)) return;
     const state = this.state;
-    const current = await look(this.dbPath, state);
+    const current = await look(this.dbPath, state, notBefore);
     if (current === null) return;
     if (!state.seen) {
       if (current) state.seen = current;
       return;
     }
-    if (current && sameFile(current, state.seen)) return;
+    if (current && sameFile(current, state.seen)) {
+      // Back as the same file: a later vanish is told again.
+      state.told = false;
+      return;
+    }
     const error = new DatabaseVanishedError(this.dbPath, current ? "replaced" : "missing", cause === undefined ? undefined : { cause });
     if (!state.told) {
       state.told = true;
@@ -154,15 +203,40 @@ function guarded(dbPath: string): boolean {
   return dbPath !== "" && dbPath !== ":memory:" && !dbPath.startsWith("file:");
 }
 
-async function look(dbPath: string, state: PathState): Promise<FileIdentity | undefined | null> {
-  const looking = state.looking ?? (state.looking = identityOf(dbPath).finally(() => { state.looking = undefined; }));
+/** The file's identity as a check begun at `notBefore` or later saw it. A
+ *  check under way that began earlier is waited out first (within its time),
+ *  then one begins. */
+async function look(dbPath: string, state: PathState, notBefore = 0): Promise<FileIdentity | undefined | null> {
+  let current = state.looking;
+  if (current && current.startedAt < notBefore) {
+    if (!(await settled(current))) return null;
+    current = state.looking;
+  }
+  const seen = await settled(current ?? begin(dbPath, state));
+  return seen ? seen.identity : null;
+}
+
+function begin(dbPath: string, state: PathState): Look {
+  const look: Look = { startedAt: performance.now(), result: identityOf(dbPath) };
+  // Registered first, so a waiter resumes with the path free for a new check.
+  void look.result.finally(() => {
+    if (state.looking === look) state.looking = undefined;
+  });
+  state.looking = look;
+  return look;
+}
+
+/** What the check found, or undefined when it did not answer within
+ *  LOOK_AT_MOST_MS of its start. */
+async function settled(look: Look): Promise<{ identity: FileIdentity | undefined | null } | undefined> {
+  const remaining = Math.max(0, look.startedAt + LOOK_AT_MOST_MS - performance.now());
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), LOOK_AT_MOST_MS);
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), remaining);
     timer.unref?.();
   });
   try {
-    return await Promise.race([looking, late]);
+    return await Promise.race([look.result.then((identity) => ({ identity })), late]);
   } finally {
     clearTimeout(timer);
   }
@@ -173,7 +247,7 @@ async function look(dbPath: string, state: PathState): Promise<FileIdentity | un
 async function identityOf(dbPath: string): Promise<FileIdentity | undefined | null> {
   try {
     const info = await stat(dbPath, { bigint: true });
-    return { ino: info.ino, birth: info.birthtimeNs };
+    return { dev: info.dev, ino: info.ino };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     return code === "ENOENT" || code === "ENOTDIR" ? undefined : null;

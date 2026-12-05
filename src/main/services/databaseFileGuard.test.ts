@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { BackgroundFailureSeries } from "./backgroundFailures";
-import { DatabaseFileGuard, DatabaseVanishedError, isDatabaseVanished, onDatabaseVanished } from "./databaseFileGuard";
+import { DatabaseFileGuard, DatabaseVanishedError, isDatabaseVanished, onDatabaseVanished, stillVanished } from "./databaseFileGuard";
 import { SqliteSession } from "./sqliteSession";
 import { ArtifactStore } from "./artifactStore";
 import { NativeProcessRegistry } from "./nativeProcessRegistry";
@@ -41,11 +41,14 @@ test("the profile folder deleted and made again by something else: the empty fil
   const db = new SqliteSession("sqlite3", dbPath, 1000);
   try {
     await db.run("create table hub_client_state(key text primary key, value text not null);", 5000);
+    // Made while the old file still exists, so it cannot be given its inode.
+    const other = path.join(root, "other.sqlite3");
+    await writeFile(other, "");
     await rm(profile, { recursive: true });
     // What recreates the folder on a real computer: the error reporter's own
     // files, the debug log, another store opening the same path.
     await mkdir(path.join(profile, "sentry"), { recursive: true });
-    await writeFile(dbPath, "");
+    await rename(other, dbPath);
     const error = await db.rows("select value from hub_client_state;", 5000).then(() => undefined, (failure: unknown) => failure);
     assert.ok(error instanceof DatabaseVanishedError);
     assert.equal(error.how, "replaced");
@@ -79,6 +82,49 @@ test("a new profile's first operation records the file it made: deleted right af
     await assert.rejects(guard.run(async () => { ran = true; }), DatabaseVanishedError);
     assert.equal(ran, false, "nothing runs against a path whose file went");
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("an operation that succeeded is never failed by what happened after it; the next one is refused", async () => {
+  const root = await tempDir("after-success");
+  const dbPath = path.join(root, "native-processes.sqlite3");
+  const first = new DatabaseFileGuard(dbPath);
+  const other = new DatabaseFileGuard(dbPath);
+  try {
+    // A new profile: while this operation runs, another store records the
+    // file it made, and the file goes before this one's own look after it.
+    const result = await first.run(async () => {
+      await writeFile(dbPath, "");
+      await other.run(async () => undefined);
+      await rm(dbPath);
+      return "started";
+    });
+    assert.equal(result, "started");
+    await assert.rejects(first.run(async () => "again"), DatabaseVanishedError);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("a file away a moment and back as the same file is used again, and a later vanish is told again", async () => {
+  const root = await tempDir("back");
+  const dbPath = path.join(root, "accordagents.sqlite3");
+  const away = path.join(root, "away.sqlite3");
+  const guard = new DatabaseFileGuard(dbPath);
+  const heard: string[] = [];
+  const stop = onDatabaseVanished((error) => { if (error.dbPath === dbPath) heard.push(error.how); });
+  try {
+    await guard.run(async () => { await writeFile(dbPath, "kept"); });
+    await rename(dbPath, away);
+    await assert.rejects(guard.run(async () => undefined), DatabaseVanishedError);
+    assert.equal(await stillVanished(dbPath), true);
+    await rename(away, dbPath);
+    assert.equal(await stillVanished(dbPath), false, "back as the same file");
+    assert.equal(await guard.run(async () => "used again"), "used again");
+    await rename(dbPath, away);
+    await assert.rejects(guard.run(async () => undefined), DatabaseVanishedError);
+    assert.deepEqual(heard, ["missing", "missing"]);
+  } finally {
+    stop();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("the listener hears of a vanished file once, however many operations fail after it", async () => {

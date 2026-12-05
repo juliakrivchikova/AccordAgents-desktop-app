@@ -207,11 +207,13 @@ export async function spawnNativeProcess(options: {
   maintenancePowerDbPath?: string;
 }): Promise<ChildProcessWithoutNullStreams> {
   const key = path.resolve(options.dbPath);
+  // The guardian process starts here, in this call: it takes the app's
+  // environment as it is now.
   let guardian = guardians.get(key);
   if (!guardian) { guardian = new NativeProcessGuardian(key); guardians.set(key, guardian); }
   const start = guardian.start.bind(guardian);
   // The guardian is another process: what this one saw of the registry keeps
-  // a guardian from making it again after the app's data was deleted.
+  // a session from making it again after the app's data was deleted.
   return new DatabaseFileGuard(options.dbPath).run(() =>
     start({ ...options, sqliteExecutable: options.sqliteExecutable ?? "sqlite3", electronRunAsNode: options.env.ELECTRON_RUN_AS_NODE }));
 }

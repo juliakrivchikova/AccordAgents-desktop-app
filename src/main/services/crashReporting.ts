@@ -7,6 +7,7 @@ import { discardCrashReportData } from "./crashReportPreferences";
 import { outgoingEnvelopeIntegration } from "./crashReportEnvelope";
 import { windowCrashWatch } from "./windowCrashWatch";
 import { BackgroundFailureSeries, type BackgroundFailureArea } from "./backgroundFailures";
+import { anyDatabaseVanished } from "./databaseFileGuard";
 import {
   SDK_REPORTED_PROCESS_EXITS,
   isReportedWindowExit,
@@ -135,7 +136,10 @@ export function startCrashReporting(installId: string, options: CrashReportingOp
         // and hang time, in the app's own report.
         sdk.childProcessIntegration({ events: [...SDK_REPORTED_PROCESS_EXITS] })
       ],
-      beforeSend: (event) => isSdkWindowExitReport(event) ? null : scrubCrashReportEvent(event, homeDir),
+      // While a database of the app's is gone (databaseFileGuard.ts), what
+      // fails is not the app's fault: nothing is sent until it is back, or
+      // until the app quits for it (vanishedDatabase.ts).
+      beforeSend: (event) => isSdkWindowExitReport(event) || anyDatabaseVanished() ? null : scrubCrashReportEvent(event, homeDir),
       // Usage signals are logs, so they never show among the errors; no
       // other log leaves the computer.
       enableLogs: true,
@@ -196,8 +200,10 @@ function reportBackgroundFailure(area: BackgroundFailureArea, error: unknown, fa
 export const backgroundFailures = new BackgroundFailureSeries({ report: reportBackgroundFailure });
 
 /** Turning reports off takes effect at once: nothing more is sent from this
- *  launch, including what the window reports, and nothing kept for later. */
-export async function stopCrashReporting(userDataDir: string): Promise<void> {
+ *  launch, including what the window reports, and nothing kept for later
+ *  (unless `discard` is false: what earlier launches queued stays for the
+ *  next one to send). */
+export async function stopCrashReporting(userDataDir: string, options: { discard?: boolean } = {}): Promise<void> {
   active = false;
   windowCrashWatch.stop();
   if (rolloverTimer) clearInterval(rolloverTimer);
@@ -207,6 +213,7 @@ export async function stopCrashReporting(userDataDir: string): Promise<void> {
     if (client) client.getOptions().enabled = false;
     await Sentry.close(2000).catch(() => false);
   }
+  if (options.discard === false) return;
   try {
     discardCrashReportData(userDataDir);
   } catch {

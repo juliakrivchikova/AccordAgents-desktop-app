@@ -103,15 +103,25 @@ let endedWithTheApp = false;
 function stopWhatEndsWithTheApp(desktopApp: DesktopApp): void {
   if (endedWithTheApp) return;
   endedWithTheApp = true;
-  // Every shell in the terminal panel gets its hangup.
-  desktopApp.terminalService.shutdown();
-  // The speech model leaves memory with the app (its engine would also stop
-  // on its own once the app is gone).
-  void desktopApp.speechToTextService.shutdown();
-  desktopApp.localCliSignInService.shutdown();
-  // Its live link to the server and its timers end with the app.
-  desktopApp.planUsageLink.stop();
-  void desktopApp.cliMemorySync?.stop();
+  const stops: Array<() => unknown> = [
+    // Every shell in the terminal panel gets its hangup.
+    () => desktopApp.terminalService.shutdown(),
+    // The speech model leaves memory with the app (its engine would also
+    // stop on its own once the app is gone).
+    () => desktopApp.speechToTextService.shutdown(),
+    () => desktopApp.localCliSignInService.shutdown(),
+    // Its live link to the server and its timers end with the app.
+    () => desktopApp.planUsageLink.stop(),
+    () => desktopApp.cliMemorySync?.stop()
+  ];
+  // One that fails leaves the others to stop.
+  for (const stop of stops) {
+    try {
+      void Promise.resolve(stop()).catch(() => undefined);
+    } catch {
+      // The next one still stops.
+    }
+  }
 }
 
 /**
@@ -124,15 +134,15 @@ function stopWhatEndsWithTheApp(desktopApp: DesktopApp): void {
  */
 export function exitWithDataGone(desktopApp: DesktopApp, reason: string): void {
   desktopApp.debugLogService?.writeNow("storage.database-vanished.exit", { reason, quitStarted: desktopApp.quitCleanupStarted ?? false });
-  try {
-    stopWhatEndsWithTheApp(desktopApp);
-  } catch {
-    // The app ends either way.
-  }
-  try {
-    discardCrashReportData(app.getPath("userData"));
-  } catch {
-    // The app ends either way.
+  stopWhatEndsWithTheApp(desktopApp);
+  // Only with the profile gone: a profile still there keeps what earlier
+  // launches queued.
+  if (desktopApp.dataVanished === "profile") {
+    try {
+      discardCrashReportData(app.getPath("userData"));
+    } catch {
+      // The app ends either way.
+    }
   }
   app.exit(0);
 }
