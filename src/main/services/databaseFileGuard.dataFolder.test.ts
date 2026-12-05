@@ -40,9 +40,11 @@ test("the profile folder deleted, away a moment, and made again by something els
     await store.writeStored(settings(3));
     assert.equal(JSON.parse(readFileSync(settingsPath, "utf8")).roundLimitDefault, 3);
 
-    // Deleted, then made again by another writer: not written into.
+    // Deleted, then made again by another writer: not written into. Made
+    // while the old folder still exists, so it cannot be given its inode.
+    await mkdir(`${profile}.new`);
     await rm(profile, { recursive: true });
-    await mkdir(profile);
+    await rename(`${profile}.new`, profile);
     await assert.rejects(store.writeStored(settings(4)), (error: unknown) => error instanceof DatabaseVanishedError && error.how === "replaced");
     assert.equal(existsSync(settingsPath), false, "the made-again folder gets no settings");
     assert.deepEqual(told, ["missing profile", "replaced profile"]);
@@ -78,6 +80,32 @@ test("a database of the profile gone: its writes wait for it, and files outside 
     await guard.run(async () => undefined);
     await inside.writeStored(settings(2));
     refuseWhenDataGoneSync(path.join(profile, "usage-milestones.json"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the profile's contents deleted with the folder kept: a database not yet read again still stops the writes", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "accord-data-folder-contents-"));
+  const profile = path.join(root, "profile");
+  const dbPath = path.join(profile, "accordagents.sqlite3");
+  const settingsPath = path.join(profile, "settings.json");
+  await mkdir(profile, { recursive: true });
+  await writeFile(dbPath, "");
+  try {
+    noteDataFolder(profile);
+    await new DatabaseFileGuard(dbPath).run(async () => undefined);
+    const store = new SettingsStore({ settingsPath });
+    await store.writeStored(settings(1));
+
+    // rm -rf profile/*: the folder is the same, its database is gone, and no
+    // store has read it since.
+    await rm(dbPath);
+    await rm(settingsPath);
+    await assert.rejects(store.writeStored(settings(2)), (error: unknown) =>
+      error instanceof DatabaseVanishedError && error.dbPath === dbPath && error.how === "missing");
+    assert.throws(() => refuseWhenDataGoneSync(path.join(profile, "usage-milestones.json")), DatabaseVanishedError);
+    assert.equal(existsSync(settingsPath), false, "no settings.json comes back");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

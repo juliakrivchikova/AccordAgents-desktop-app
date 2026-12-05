@@ -223,13 +223,15 @@ let dataFolder: string | undefined;
 /**
  * The folder the app keeps its data in (the desktop's profile). Files written
  * there outside the databases (settings.json, the usage file, scheduled
- * tasks' files, chats' history files) ask refuseWhenDataGone() first, because
- * the app's own timers write them while it waits to quit (settings.json came
- * back a minute after its profile was deleted, 2026-12-05): a folder deleted
- * while the app runs is not made again by a write, nor written into once
- * something else made it again, and nothing is written while one of its
- * databases is gone — the next launch starts fresh. The folder's identity is
- * kept like a database file's, and its vanish is told the same way.
+ * tasks' files, chats' history files, pictures) ask refuseWhenDataGone()
+ * first, because the app's own timers write them while it waits to quit
+ * (settings.json came back a minute after its profile was deleted,
+ * 2026-12-05): a folder deleted while the app runs is not made again by a
+ * write, nor written into once something else made it again, nor while a
+ * database in it is gone (its contents deleted, the folder kept) — the next
+ * launch starts fresh. The folder's identity is kept like a database file's,
+ * and its vanish is told the same way. Debug logs (off in releases) still
+ * record the quit there.
  */
 export function noteDataFolder(folder: string): void {
   dataFolder = path.resolve(folder);
@@ -239,37 +241,47 @@ export function noteDataFolder(folder: string): void {
 }
 
 /** Refuses (DatabaseVanishedError) a write of `file` into the data folder
- *  while the folder or a database in it is gone. A folder not made yet (a
- *  new profile) may be made; a file elsewhere is not checked. */
+ *  while the folder or a database in it is gone, by checks begun now (one
+ *  stat each, side by side). A folder not made yet (a new profile) may be
+ *  made; a file elsewhere is not checked. */
 export async function refuseWhenDataGone(file: string): Promise<void> {
   if (!dataFolder || !inDataFolder(file)) return;
-  await new DatabaseFileGuard(dataFolder).run(async () => undefined);
-  refuseForDatabaseInDataFolder();
+  const watched = watchedInDataFolder();
+  const now = performance.now();
+  const found = await Promise.all(watched.map((watchedFile) => look(watchedFile, stateOf(watchedFile), now)));
+  refuseFor(watched, found);
 }
 
-/** The same for a writer that writes synchronously: its stat, on the thread
+/** The same for a writer that writes synchronously: its stats, on the thread
  *  its write would hold anyway. */
 export function refuseWhenDataGoneSync(file: string): void {
   if (!dataFolder || !inDataFolder(file)) return;
-  const vanished = judge(dataFolder, stateOf(dataFolder), identityOfSync(dataFolder));
-  if (vanished) throw vanished;
-  refuseForDatabaseInDataFolder();
+  const watched = watchedInDataFolder();
+  refuseFor(watched, watched.map(identityOfSync));
+}
+
+/** The folder first, then each database of this process in it. */
+function watchedInDataFolder(): string[] {
+  if (!dataFolder) return [];
+  return [dataFolder, ...[...paths.keys()].filter((file) => file !== dataFolder && inDataFolder(file))];
+}
+
+function refuseFor(watched: string[], found: Array<FileIdentity | undefined | null>): void {
+  for (const [index, file] of watched.entries()) {
+    const vanished = judge(file, stateOf(file), found[index]);
+    if (vanished) throw vanished;
+  }
+  // One that could not be looked at now counts as it was last told.
+  for (const file of watched) {
+    const state = stateOf(file);
+    if (state.told) throw new DatabaseVanishedError(file, state.how ?? "missing", { folder: file === dataFolder });
+  }
 }
 
 function inDataFolder(file: string): boolean {
   if (!dataFolder) return false;
   const resolved = path.resolve(file);
   return resolved === dataFolder || resolved.startsWith(dataFolder + path.sep);
-}
-
-/** A database in the data folder told gone and not seen back: the app quits
- *  for it (or finds it back within seconds), and writes nothing meanwhile.
- *  Databases elsewhere (another profile's, read only) are not the app's. */
-function refuseForDatabaseInDataFolder(): void {
-  if (!dataFolder) return;
-  for (const [file, state] of paths) {
-    if (state.told && file !== dataFolder && inDataFolder(file)) throw new DatabaseVanishedError(file, state.how ?? "missing");
-  }
 }
 
 function guarded(dbPath: string): boolean {
