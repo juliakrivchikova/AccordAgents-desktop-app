@@ -7,6 +7,9 @@ export interface CheckboxProps extends Omit<React.ComponentProps<"input">, "type
   /** Some of what it stands for is chosen (a group's box): drawn as a dash,
    *  read as "mixed". */
   indeterminate?: boolean
+  /** "neutral" fills a ticked box gray, for a mark that is not the screen's
+   *  primary action (a list's done items). */
+  tone?: "primary" | "neutral"
 }
 
 /**
@@ -15,7 +18,7 @@ export interface CheckboxProps extends Omit<React.ComponentProps<"input">, "type
  * on, as the switch is.
  */
 const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(function Checkbox(
-  { className, indeterminate = false, checked, ...props },
+  { className, indeterminate = false, tone = "primary", checked, ...props },
   ref
 ) {
   const inner = React.useRef<HTMLInputElement>(null)
@@ -34,13 +37,15 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(function Chec
         className={cn(
           "absolute inset-0 m-0 cursor-pointer appearance-none rounded-ui-4 border border-ui-border-strong bg-ui-bg",
           "transition-colors duration-120 ease-ui-out",
-          "checked:border-ui-primary checked:bg-ui-primary indeterminate:border-ui-primary indeterminate:bg-ui-primary",
+          tone === "neutral"
+            ? "checked:border-ui-text-3 checked:bg-ui-text-3 indeterminate:border-ui-text-3 indeterminate:bg-ui-text-3"
+            : "checked:border-ui-primary checked:bg-ui-primary indeterminate:border-ui-primary indeterminate:bg-ui-primary",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-ui-bg",
           "disabled:cursor-default disabled:opacity-40"
         )}
         {...props}
       />
-      {Mark && <Mark weight="bold" className="pointer-events-none relative size-2.5 text-ui-primary-fg" aria-hidden />}
+      {Mark && <Mark weight="bold" className={cn("pointer-events-none relative size-2.5", tone === "neutral" ? "text-ui-bg" : "text-ui-primary-fg")} aria-hidden />}
     </span>
   )
 })

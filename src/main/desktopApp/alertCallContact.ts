@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ALERT_CALL_CONTACT_FILE_NAME, ALERT_CALL_LOGO_FILE_NAME, alertCallContactCard, type OpenAlertCallContactResult, type SaveAlertCallLogoResult } from "../../shared/alertCallContact";
-import { ALERT_CALL_CONTACT_PHOTO_JPEG_BASE64 } from "../../shared/alertCallContactPhoto";
+import { ALERT_CALL_CONTACT_PHOTO_PNG_BASE64 } from "../../shared/alertCallContactPhoto";
 import type { HubAlertResult, UrgentAlertSettingsView } from "../../shared/urgentAlerts";
 
 export interface AlertCallContactDependencies {
@@ -42,8 +42,6 @@ export interface AlertCallLogoDependencies {
   /** Where she wants it: the system's save dialog, starting at this path;
    *  undefined when she closed it. */
   chooseFile(defaultPath: string): Promise<string | undefined>;
-  /** The contact photo, a JPEG, as a PNG. */
-  toPng(jpeg: Buffer): Buffer;
   downloadsDirectory: string;
 }
 
@@ -53,10 +51,7 @@ export async function saveAlertCallLogo(deps: AlertCallLogoDependencies): Promis
   const target = await deps.chooseFile(path.join(deps.downloadsDirectory, ALERT_CALL_LOGO_FILE_NAME));
   if (!target) return { ok: false, canceled: true };
   try {
-    const png = deps.toPng(Buffer.from(ALERT_CALL_CONTACT_PHOTO_JPEG_BASE64, "base64"));
-    // nativeImage gives an empty buffer for a picture it could not read.
-    if (png.length === 0) return { ok: false, message: "Couldn't save the logo: the picture could not be made." };
-    await writeFile(target, png);
+    await writeFile(target, Buffer.from(ALERT_CALL_CONTACT_PHOTO_PNG_BASE64, "base64"));
   } catch (error) {
     return { ok: false, message: `Couldn't save the logo: ${error instanceof Error ? error.message : String(error)}` };
   }

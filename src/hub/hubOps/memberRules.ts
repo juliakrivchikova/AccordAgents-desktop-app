@@ -37,7 +37,8 @@ export class MemberRules {
    */
   async cliModesRefusal(conversation: Conversation, participantIds: readonly string[], devices: HubDevice[]): Promise<string | undefined> {
     if (participantIds.length === 0) return undefined;
-    const programs = (await this.memberRules())?.machineCliModes;
+    const rules = await this.memberRules();
+    const programs = rules?.machineCliModes;
     if (!programs) return undefined;
     const members = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as ChatParticipant[] : [];
     // A member the main session made runs held to the main session's mode,
@@ -49,7 +50,9 @@ export class MemberRules {
       const machineId = member?.homeMachineId;
       if (!member || !machineId || typeof programs[machineId] !== "boolean") continue;
       const name = devices.find((item) => item.role === "machine" && item.machineId === machineId)?.name;
-      const refusal = cliModesTurnRefusal(memberAsItRunsNow(member, mainSession), { name, support: programs[machineId] ? "supported" : "outdated" });
+      const refusal = cliModesTurnRefusal(memberAsItRunsNow(member, mainSession), {
+        name, support: programs[machineId] ? "supported" : "outdated", neverAsking: rules?.machineNeverAsking?.[machineId]
+      });
       if (refusal) return refusal;
     }
     return undefined;

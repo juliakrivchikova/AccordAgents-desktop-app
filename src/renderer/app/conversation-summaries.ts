@@ -1,5 +1,7 @@
 import type { ConversationSummary, ConversationUpdate } from "../../shared/types";
 import { isPendingReply, isWaitingChoice } from "../../shared/chatActiveRuns";
+import { chatActivityTime, chatLastMessageAt } from "../../shared/chatLastMessage";
+import { chatWorkWaitsForUser } from "../../shared/chatWaitsForUser";
 import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../shared/conversationSummary";
 import type { ProjectSessionGroup } from "../components/shell";
 import { NO_PROJECT_GROUP_KEY } from "./constants";
@@ -8,7 +10,7 @@ import { normalizeProjectPath, projectLabelForPath } from "../../shared/newChat"
 export { normalizeProjectPath };
 
 /** Projects stay in order of first appearance, including archived chats.
- *  Within each project, the most recently updated chat comes first. */
+ *  Within each project, the newest created chat comes first. */
 export function buildProjectSessionGroups(summaries: ConversationSummary[]): ProjectSessionGroup[] {
   const groups = new Map<string, ProjectSessionGroup>();
   const firstCreated = new Map<string, number>();
@@ -38,7 +40,7 @@ export function buildProjectSessionGroups(summaries: ConversationSummary[]): Pro
   return [...groups.values()]
     .map((group) => ({
       ...group,
-      sessions: [...group.sessions].sort(compareConversationSummaries)
+      sessions: group.sessions.sort(compareByCreationTime)
     }))
     .sort((left, right) => {
       if (left.isNoProject !== right.isNoProject) {
@@ -52,23 +54,20 @@ export function buildProjectSessionGroups(summaries: ConversationSummary[]): Pro
 /** How many chats Recents lists, as Claude's does. */
 export const RECENT_CHAT_LIMIT = 10;
 
-/** Pinned chats, in the order they were pinned (a newly pinned chat goes to
- *  the bottom, so the list does not shift under the User; one whose time is
- *  not known goes last). The phone orders them the same way. */
-export function pinnedChatSummaries(summaries: ConversationSummary[]): ConversationSummary[] {
-  const pinnedAtValue = (summary: ConversationSummary): number => {
-    const value = Date.parse(summary.pinnedAt ?? "");
-    return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER;
-  };
-  return summaries
-    .filter((summary) => summary.pinned === true && summary.archived !== true)
-    .sort((left, right) => {
-      const timeDelta = pinnedAtValue(left) - pinnedAtValue(right);
-      return timeDelta || left.title.localeCompare(right.title) || left.id.localeCompare(right.id);
-    });
+function compareByCreationTime(left: ConversationSummary, right: ConversationSummary): number {
+  return conversationTimeValue(right.createdAt) - conversationTimeValue(left.createdAt) || left.id.localeCompare(right.id);
 }
 
-/** The most recent chats of every project, pinned ones included. */
+export function pinnedChatSummaries(summaries: ConversationSummary[]): ConversationSummary[] {
+  return summaries.filter((summary) => summary.pinned === true && !summary.archived).sort(compareByCreationTime);
+}
+
+export function archivedChatSummaries(summaries: ConversationSummary[]): ConversationSummary[] {
+  return summaries.filter((summary) => summary.archived).sort(compareByCreationTime);
+}
+
+/** The chats with the newest messages of every project, pinned ones
+ *  included. */
 export function recentChatSummaries(summaries: ConversationSummary[], limit = RECENT_CHAT_LIMIT): ConversationSummary[] {
   return summaries
     .filter((summary) => summary.archived !== true)
@@ -83,24 +82,37 @@ export function withPinnedState(summary: ConversationSummary, pinned: boolean, a
 }
 
 export function upsertConversationSummary(summaries: ConversationSummary[], conversation: ConversationUpdate): ConversationSummary[] {
-  const nextSummary = summaryFromConversation(conversation);
+  const computed = summaryFromConversation(conversation);
+  // An update that carries no message to tell it by (a chat saved without
+  // its messages) keeps the last message the list had; a delta says it for
+  // the whole chat, even that there is none.
+  const carriesNone = !conversation.messageDelta && conversation.messages.length === 0;
+  const previous = carriesNone ? summaries.find((summary) => summary.id === conversation.id)?.lastMessageAt : undefined;
+  const nextSummary = previous ? { ...computed, lastMessageAt: previous } : computed;
   return [
     nextSummary,
     ...summaries.filter((summary) => summary.id !== conversation.id)
   ].sort(compareConversationSummaries);
 }
 
-/** A folder's most recently active chats: what New chat offers to continue. */
+/** A folder's chats with the newest messages: what New chat offers to
+ *  continue. */
 export function projectChatSummaries(summaries: ConversationSummary[], repoPath: string | undefined, limit: number): ConversationSummary[] {
   const projectPath = normalizeProjectPath(repoPath);
   if (!projectPath) return [];
-  const group = buildProjectSessionGroups(summaries).find((item) => item.repoPath === projectPath);
-  return group ? group.sessions.filter((summary) => summary.kind === "chat").slice(0, limit) : [];
+  const folderChats = summaries.filter((summary) => summary.kind === "chat" && normalizeProjectPath(summary.repoPath) === projectPath);
+  return recentChatSummaries(folderChats, limit);
 }
 
+/** By last message, newest first (shared/chatLastMessage.ts): only her
+ *  message, a member's finished reply or a member's post moves a chat. Not by
+ *  updatedAt, which every save of a chat at work moves: a run's heartbeat
+ *  every 15 s gave all of them one time, and they kept trading places (the
+ *  User, 2026-12-03). Chats with the same last moment keep their places by
+ *  creation, never by title, which a member may change mid-turn. */
 export function compareConversationSummaries(left: ConversationSummary, right: ConversationSummary): number {
-  const timeDelta = conversationTimeValue(right.updatedAt) - conversationTimeValue(left.updatedAt);
-  return timeDelta || left.title.localeCompare(right.title) || left.id.localeCompare(right.id);
+  const timeDelta = chatActivityTime(right) - chatActivityTime(left);
+  return timeDelta || compareByCreationTime(left, right);
 }
 
 export function conversationTimeValue(value: string): number {
@@ -121,6 +133,12 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
   const waitingChoice = conversation.messageDelta
     ? conversation.messageDelta.waitingChoice === true
     : conversation.messages.some(isWaitingChoice);
+  // The whole chat's, which a delta says itself.
+  const lastMessageAt = conversation.messageDelta ? conversation.messageDelta.lastMessageAt : chatLastMessageAt(conversation.messages);
+  // And whether all its work waits for her answer on a card.
+  const waitsForUser = conversation.messageDelta
+    ? conversation.messageDelta.waitsForUser === true
+    : conversation.kind === "chat" && chatWorkWaitsForUser(conversation);
   const pinned = conversation.metadata?.pinned === true;
   const pinnedAt = typeof conversation.metadata?.pinnedAt === "string" ? conversation.metadata.pinnedAt : undefined;
   const chatParticipants = conversation.kind === "chat"
@@ -141,6 +159,8 @@ function summaryFromConversation(conversation: ConversationUpdate): Conversation
     archived: conversation.metadata?.archived === true,
     ...(pinned ? { pinned: true, ...(pinnedAt ? { pinnedAt } : {}) } : {}),
     ...(waitingChoice ? { waitingChoice: true } : {}),
+    ...(lastMessageAt ? { lastMessageAt } : {}),
+    ...(waitsForUser ? { waitsForUser: true } : {}),
     ...(chatParticipants ? { chatParticipants } : {}),
     ...(mainSessionKind ? { mainSessionKind } : {})
   };

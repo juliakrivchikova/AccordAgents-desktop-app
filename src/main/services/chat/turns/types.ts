@@ -1,7 +1,7 @@
 import type { ChatAgentActivityEvent } from "../../../../shared/types";
 
-/** Orders a Claude Code member's overlapping messages into its CLI. */
-export interface ClaudeWriteGate {
+/** Orders a member's overlapping messages into its CLI. */
+export interface MessageWriteGate {
   /** Settles once every earlier message of the member reached its CLI. */
   previous: Promise<void>;
   markWritten: () => void;

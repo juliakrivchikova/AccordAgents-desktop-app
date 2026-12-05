@@ -1,7 +1,10 @@
+import type { ReactNode } from "react";
+
 import type {
   ChatAppToolApproval,
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
+  ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
   ChatParticipant,
   ChatParticipantConfig,
@@ -18,13 +21,16 @@ export function ChatAppToolApprovalList(props: {
   roles: ChatRoleConfig[];
   submittingIds: ReadonlySet<string>;
   embedded?: boolean;
+  /** One more button at the end of each card's own row of buttons (the task box's Open in chat). */
+  footerAction?: ReactNode;
   onRespond: (
     approvalId: string,
     approve: boolean,
     scope?: ChatAppToolApprovalScope,
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
 }): JSX.Element {
   return (
@@ -38,6 +44,7 @@ export function ChatAppToolApprovalList(props: {
           roles={props.roles}
           submitting={props.submittingIds.has(approval.id)}
           embedded={props.embedded}
+          footerAction={props.footerAction}
           onRespond={props.onRespond}
           key={approval.id}
         />

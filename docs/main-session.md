@@ -11,12 +11,73 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   ordinary member on the User's CLI (Claude Code, Codex or Antigravity) with
   ordinary rights. It does ordinary work itself, as the CLI would. Every
   message without an @addressee on the main timeline goes to it.
-- **It creates members itself, without a card**, and gives them a task in the
+- **It does the User's work itself and starts members the way Claude Desktop
+  starts other sessions** (the User, 2026-12-03: "правила как в клоде"; the
+  source is Claude Desktop's system prompt, "Starting other sessions", and its
+  `start_session` / `hand_off_to_session` tools). Quick things stay in the main
+  session. A member is a task of its own: it outlives the turn, starts from a
+  short brief, may be followed or reviewed apart, and ends in its own result (a
+  branch, a PR, a report); pieces of the task at hand (a wide search, parts of
+  one change, tests, review, a demo) run in the main session or in its CLI's own
+  subagents. Who decides:
+  - the User asked in words for a member, a provider or model, a review by
+    another member, or to start that piece now: it starts at once;
+  - after a task of its own was finished, she named a new one that does not
+    continue it: a question card asks "a new member, or do it here"
+    (Desktop's "offer"); her first task in the chat, a correction, a
+    follow-up, the next iteration and anything unclear are done here without
+    asking;
+  - work the main session noticed itself: proposed on a question card (at most
+    three per turn, none twice), started only on her yes (Desktop's
+    "own_initiative").
+  There is no card of its own for this (the User, 2026-12-03: "отдельную
+  карточку не нужно"): it is the question card she already answers (the CLI's
+  own question tool, or `app_chat_ask_user`). As in Desktop, the fix for what
+  the main session just diagnosed stays with it; a new message about something
+  else mid-task hands the task off to a member first (a fork or clean by the
+  same rule as any task; its brief carries what was found so far, and nothing
+  is committed she did not ask for) — the one member started without her
+  asking; after an accepted plan with
+  independent steps one card asks which go to members; `fork` or `clean` is the
+  main session's call; two writers never share files; follow-ups go to the
+  member with the context; a member's report is not proof. Desktop's rule that
+  a session merges other sessions' branches only on the user's word is left
+  out of the role (the User, 2026-12-03). What a member can use (a browser,
+  a tool, an MCP server): `tools` in `app_chat_get_participant_activity`
+  lists what its CLI reported, with each server's `status` (connected/ready
+  means available, failed/needs-auth is not ready); what it does
+  not list proves nothing (Codex drives a browser through its `node_repl`
+  server, whose tools are named `js`; Antigravity and Grok report nothing).
+  The main session never tells her or writes in a brief that a member cannot
+  do something unless the member itself said so when asked, and says "not
+  checked" instead (the User, 2026-12-04: a main session briefed a Codex
+  member that it could not open her browser, which its CLI could). Text:
+  `DEFAULT_MAIN_SESSION_INSTRUCTIONS`.
+- **This chat's agreements come first in it** (the User, 2026-12-03: "любые
+  договоренности с пользователем фиксируются в runbook со скоупом этого
+  конкретного чата и имеют приоритет"). How a chat works (who does its work,
+  when members come in, how the main session reports) is agreed in that chat
+  and saved at once as a runbook with scope `chat`; in that chat it takes
+  priority over any other instructions, the role's rules and other notes
+  included. An agreement about
+  another chat is not a rule in this one, while her general preferences
+  (project and global notes) hold in every chat unless this chat's agreement
+  says otherwise. Nothing new carries them: they are in the members' list of
+  notes like any note, and a member opens one with `app_memory_read`; runbook
+  bodies are never added to a prompt automatically (the User, 2026-12-03).
+- **It creates members itself, without a card** (once the User asked for a
+  member or agreed to one in that chat, or for the hand-off when she changes
+  the subject mid-task), and gives them a task in the
   same call (`app_chat_delegate_task`): a clean session that gets only the
   task, or a **fork** of the main session's own CLI session (Claude
   `--resume <id> --fork-session`, Codex app-server `thread/fork`). Antigravity
   has no fork, and a fork cannot cross providers or devices: the tool refuses
   it and the main session starts a clean member with a full brief instead.
+- Work with another provider goes through AccordAgents. The main session
+  delegates one task to each reviewer the User asked for so the User can follow each
+  review in the right panel. A review skill supplies the brief and criteria.
+  The provider runs as a chat member, including when the skill describes a
+  standalone CLI invocation. An unavailable reviewer is reported in the chat.
 - **It gives tasks only to the chat's agents** (the User, 2026-11-26;
   `src/shared/subagentProviders.ts`). The side panel's Agents list the CLIs it
   may use, each with a model and an effort: every CLI that is ready (installed,
@@ -141,17 +202,54 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
 - **A request can reach a busy member now** (the User, 2026-11-27):
   `app_chat_request_participants` with `deliver: "now"` (for every target,
   or on one request: members put it there) gives it to the member at once, the way its CLI takes a message typed mid-turn, and the
-  reply still goes back to the requester. A Claude Code member gets it in its
-  live CLI (TurnQueue `live`): once the message is in the CLI's queue the app
-  sends the CLI's own send-now for it (`RunCancel.deliverNow`), so the running
-  step takes it at its next tool result or is cut for it. A Codex member's
+  reply still goes back to the requester. It joins the member's running work
+  and nothing is cut, as the User's own Send now does (the User, 2026-12-02;
+  `docs/parity-requirements.md`, "A plain send waits for the turn; Send now
+  joins it"). A Claude Code member gets it in its live CLI (TurnQueue
+  `live`), whose queue hands it to the running step at its next tool result
+  (not the CLI's `interrupt` with `send_now`, which may end the step). A Codex member's
   running turn is steered with it (`turn/steer`, Enter mid-turn in its CLI):
   the reply so far ends as a turn that goes on and the rest of the turn is the
   request's reply, split as Claude's is (`AppServerTurns.steer`, handed over
   as Codex's answer is read); while the turn waits on an approval card it is
   not steered: the card is answered Cancel ("No, and tell Codex what to do
   differently", which ends its turn) and the request runs right after; when
-  Codex cannot take it (no turn yet, it refuses) the turn is cut as below.
+  Codex cannot take it (it refuses, or the turn runs on a process with other
+  settings) its running turn is cut and the request runs at once (the User,
+  2026-12-02: Send now always takes effect). A Codex member's messages go to
+  it in the order sent (`PromptContext.openMessageWriteGate`): one joins a
+  turn only once that turn's prompt is in Codex, and a start that hangs is
+  cut after the Send now deadline (`RunCancel.cutIfPromptStalls`); the same
+  holds for Antigravity over ACP and Grok.
+  An Antigravity member over ACP (agy's own sign-in) takes it into its running
+  turn the way agy's own send-now does (alt+m, Send Now, the Send Immediately
+  setting: "your message joins the current turn and the agent reads it after
+  its current step"): the request goes to its live `agy acp` as a second
+  `session/prompt`, agy ends the running prompt at once (`end_turn`) while a
+  running command goes on, and the new prompt reads its result and goes on
+  with the work. The reply so far ends as a turn that goes on and the rest is
+  the request's reply (`AcpAgentProcess.steer`, probed on agy 1.5.22,
+  2026-12-02). agy refuses a message while its turn waits on a card ("the
+  running prompt is waiting for a permission or question answer"): the card is
+  answered Deny for the request (agy's Deny ends that turn) and the request runs
+  right after it; so does a second message while the first is still on its way
+  into the turn, and one agy holds and refuses later. A Stop of the turn the
+  request was joining ends the request with it (a stop: the process stays); a
+  Stop of the request while agy still holds it ends it at once, and agy's work
+  on it is cancelled as it goes on to it. A process that must be replaced (its
+  turn found the app's tools missing, or it became unusable) is closed only once
+  a reply taken into its turn has ended, for Codex too
+  (`WarmAgents.retireWarmAgent`). A Grok Build member takes it into its running turn the way Send now in Grok's
+  agents window does ("delivered at the next tool call", the turn not cut):
+  `_x.ai/interject` with the request's text and pictures, which Grok answers
+  `queued` at once and reads at the turn's next tool result, or after the reply
+  it is writing, in the same turn (`GrokAcpProcess.sendIntoTurn`, probed on
+  grok 1.0.98, 2026-12-02). The reply so far ends there as a turn that goes on
+  and the rest is the request's reply, handed over as Grok's answer is read;
+  a turn that ended just as it was sent has Grok run the request as a prompt
+  of its own (`interject-fallback-…`), which ends with its
+  `_x.ai/session/prompt_complete`. While the turn waits on a card the request
+  runs right after it, as for agy.
   Whatever the CLI, a card of its running turn is answered first with the
   CLI's "No, and tell it what to do differently" for the request
   (`MainApprovals.declineCardsForDeliverNow`, by the member's device through
@@ -164,16 +262,68 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   User by design (the User, 2026-11-30, who rejected the earlier "waits for
   her answer", decided without her on 2026-11-27). The card says it was
   declined by the main session for its request. Only a request the
-  main session wrote delivers now (the server vouches for who wrote it). A member whose CLI
-  cannot take a message in the middle of a turn (Antigravity runs a process
-  per turn) has its running turn cut as Send now cuts it (it keeps what it
-  wrote, its run settles, a request it answered ends interrupted) and goes on
-  with the request at once in the same session (`next`). Either way the
+  main session wrote delivers now (the server vouches for who wrote it). A
+  member whose CLI cannot take the message into its running turn (it refuses
+  it, or the turn runs on a process with other settings; always Antigravity
+  on a Gemini API key, which runs a process per turn) has its running turn
+  cut as Send now cuts it there (it keeps what it wrote and its run settles)
+  and goes on with the request at once in the same session (`next`): Send now
+  always takes effect (the User, 2026-12-02). Either way nothing is stopped
+  for the User or for a request the earlier turn answered, as in the CLI,
+  where a message typed mid-turn stops nothing (the User, 2026-12-02): the
+  reply of a message delivered now names the runs it went on from
+  (`ChatMessageMetadata.continuesRunIds`), a request whose reply ended as a
+  turn that goes on waits for the reply that ends that turn and is answered
+  with it (`requests/joinedTurns.ts`), and the sessions view shows the
+  earlier part as done, not stopped. Only when nothing goes on from it does
+  the request end interrupted. A turn whose prompt
+  has not reached its CLI yet (still preparing, or its CLI still starting) is
+  cut as the prompt goes, never before (`RunCancel.cutForMessageTakenNow`,
+  told by each CLI's runner through `onPromptSent`): an interrupt in the
+  member's own CLI never takes back a message it was not given, and a cut
+  before it left the member without it. A start that hangs is cut after 30 s
+  all the same, so the request is not held behind it. A one-shot CLI has its
+  prompt from its first output (Claude Code) or its transcript's first step
+  (agy print mode); a retry of the turn sends it again. The same holds for
+  Send now. Either way the
   request goes before the work already waiting for the member, which runs
-  after it; a compaction, restart or move of the member runs first. A member
+  after it; a compaction, restart or move of the member runs first (its own
+  compaction asked after the request too, when the request has not begun). A
+  request delivered while the member compacts its own context runs right after
+  the compaction, before the turn the member goes on in; once that turn runs,
+  it takes a request as any running turn does. While the compaction still
+  waits for the turn that asked for it (a member that works on although it was
+  told to end), a member whose CLI takes a message mid-turn (Claude Code,
+  Codex, Antigravity over ACP, Grok) takes the request into that turn as into any running turn, and the
+  User's own message to a Claude Code member goes there too: the compaction
+  begins once nothing of the member runs, and the member shows as working,
+  not compacting, until then. A member
   on a machine gets the same there (its device orders its turns). The tool's
   result says per target which way it went (`delivery`: `started`,
   `into-running-turn`, `interrupted-and-restarted`, `after-operation`).
+- **A request still waiting can be withdrawn or delivered now instead**
+  (`app_chat_change_request`, 2026-12-02: a request queued behind a busy
+  member could not be taken back or made urgent, so the main session asked it
+  again and the member got it twice). Only its requester changes it, and only
+  while nothing took it: waiting for the User's approval (its card closes once
+  nothing of the request waits for it), waiting for the member's turn on the
+  requester's device (its run is stopped before it begins, checked and
+  stopped in one step), or asked of the member's own device through the
+  User's server (`turn.withdraw`: a turn nobody took ends at once, `outcome:
+  "withdrawn"`, and nobody ever takes it; a taken one is withdrawn by that
+  device only while it still waits for the member's turn there
+  (`ServerTurns.withdrawTakenTurn`), otherwise it goes on and its reply comes
+  back as usual). A withdrawal is never a Stop: no "stopped" line, the
+  member's going on after its own compaction is not cancelled, and its
+  waiting bubble goes. The item ends interrupted, saying it was withdrawn; a
+  requester that withdrew all of a request is not woken for it
+  (`RequesterResumes` "all-items-withdrawn"); one that serves another request
+  still goes on to that one's answer. `deliver_now` (the main session only)
+  withdraws it and asks the same prompt again with `deliver: "now"`, as a new
+  request. A server older than this refuses `turn.withdraw` (unknown kind):
+  the requester is told, and the request waits as before. A member that
+  started on it is not taken back: the tool says to deliver what changes now
+  or to stop it.
 - **It answers members' approval cards and stops members** (the User,
   2026-11-30: «я вообще с этими сессиями не собираюсь взаимодействовать», «она
   должна иметь возможность их решать, все остальное - предмет договоренности
@@ -330,7 +480,36 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
 - **A background command's result reaches the requester** (the User,
   2026-11-28, as Claude Code notifies a parent again when a background task
   ends). A member's reply its CLI writes on its own after answering a
-  request (`SelfResumedTurns`) is marked `follow-up`; the device that wrote
+  request (`SelfResumedTurns`) is marked `follow-up` (`followUpAnswerFor`).
+  The CLI names the reply that started the work as the origin, never a
+  reply it wrote on its own, so work started again in a follow-up's turn is
+  a follow-up of the same request. Work started in an `interim` reply (a
+  watch the member left running before it asked someone and ended its turn
+  to wait) is a follow-up once the member's `final` answer to that request
+  came; while that answer is still to come it is none, since the answer that
+  comes is (the User's report of 2026-12-01, Pythia #166: such a result
+  woke nobody). A scheduled task is background work too (the User,
+  2026-12-01): one a member creates while it works for a request (the turn
+  answers it, or adds to its answer) keeps that request on its record
+  (`ScriptRecord.createdForRequestMessageId`) for as long as the task exists;
+  its messages that wake that member carry it (`scriptFollowUpOf`), and
+  every reply of a turn such a message wakes is a `follow-up` of the request
+  (`addedAnswerFor`), whatever the member works on by then, once its answer
+  to that request came (before, the answer that comes is; a request that
+  ended without one, stopped or failed, gets no follow-ups, as with a
+  background command). A turn adds to an
+  answer when its start leads there (`requestAddedTo`: through resume lines
+  and the member's own requests to such a task's message, or to its reply
+  whose background work its CLI went on with). What it asks in such a turn
+  serves no request (its end closes nothing); the line it ended to wait with
+  adds nothing, and the turn those answers resume it in adds to the answer
+  instead; work it starts there follows the request up too. A task
+  made on the User's own ask, or outside any request, keeps none; a disabled
+  task posts nothing, a deleted one is gone. A cloud member's task runs on
+  its machine, as its turns do; the task's message goes through her server
+  with its metadata like any message, so the member's device marks the
+  reply wherever the member runs, and the requester's device wakes it as
+  for any follow-up. The device that wrote
   the request records it on the item (`followUpReplyMessageIds`) and wakes
   the requester once with it, whether it had waited in its tool call or not.
   The line that wakes it carries `followUpWake`, and says `ran` once that
@@ -565,7 +744,33 @@ chats made before; Settings no longer shows them.
       `--permission-prompt-tool`, deny rules stay hard stops), Accept edits
       ("Automatically accept all file edits"), Plan ("Create a plan before
       making changes"), Auto ("Claude handles permission decisions",
-      Claude's classifier). The member's process is the same in all four
+      Claude's classifier), Bypass permissions ("Accepts all permissions",
+      the Claude desktop app's words; `--permission-mode bypassPermissions`).
+      Choosing Bypass permissions first shows Claude Code's own warning
+      ("WARNING: Claude Code running in Bypass Permissions mode", its text,
+      "No" listed first, "Yes, I accept"; its "No, exit" quits the CLI, here
+      it goes back). Claude Code 2.1.329 takes `set_permission_mode
+      bypassPermissions` only in a process started in it (`error_code:
+      bypass_not_launched`), and a process started so lets Plan run without
+      asking ("plan-mode-bypass-notice"), so entering or leaving it starts the
+      member's next turn in a new process on the same session (`--resume`),
+      as the Claude desktop app starts its Code session anew. Entering it
+      while a reply runs: that reply goes on in the mode it runs, and the chat
+      says Bypass permissions starts with the next message. Leaving it
+      switches the live process at once and stops a reply it is writing (and
+      one it starts on its own later), since that process lets Plan run
+      without asking. A CLI-reported move into Bypass permissions is never
+      followed: only the User's menu sets it, or a main session in its
+      never-asking mode (any CLI) handing its mode to a member it makes: every
+      CLI's member then runs its own never-asking mode, one rule for all (the
+      User, 2026-12-02). Without the CLI's own mode
+      (classic controls) full-access still runs as Auto, as Codex's Full
+      Access does. A machine runs Bypass permissions (and agy's Skip
+      permissions) only when its program's hello lists the CLI in
+      `neverAskingModes`; elsewhere the option is withheld with "runs an
+      older program: Upgrade runtime" and a turn there is refused (on the
+      desktop and, through `machineNeverAsking`, on the User's server). The
+      member's process is the same in the other four
       (only `--permission-mode` differs), so its stored rules are Claude
       Code's own rules in every mode, as if they were in her own Claude
       settings: shell allow rules and provider-native allow rules in
@@ -603,7 +808,14 @@ chats made before; Settings no longer shows them.
       changes."). Print mode cannot ask, so what a mode would ask about is
       refused (agy 1.5.14, 2026-11-21: Default refuses edits and commands,
       Accept-edits mode refuses commands); the menu says so under the list
-      ("Antigravity cannot ask for approval here, …").
+      ("Antigravity cannot ask for approval here, …"). After them Skip
+      permissions ("Auto-approve all tool permission requests without
+      prompting.", agy 1.5.22's `--help` words): agy's launch flag
+      `--dangerously-skip-permissions`, not in its Shift+Tab cycle, so the
+      member's `agy acp` starts anew with it (same session, `session/resume`)
+      in agy's Default mode; chosen without Codex's Full Access question,
+      since agy asks nothing for the flag (the User, 2026-12-02: agy's Auto
+      still asks before each MCP tool without an "Always allow" rule).
     A new main session starts in the mode its CLI starts in with the
     User's own config on the device that runs it (the User, 2026-11-22:
     "a new session must start in the mode, model and effort its CLI would
@@ -670,10 +882,12 @@ chats made before; Settings no longer shows them.
     Stored choices keep working: a member saved
     with Claude Code's old Default is Manual (same mode), a phone sending
     the old id `default` gets Manual, and a Codex member saved in the old
-    Plan entry (Plan as a permission) is Read Only with Plan mode on. Codex's
-    Full Access is Codex's alone: a member on another CLI handed it (a Codex
-    main session's mode for a member it makes) runs Auto
-    (`chatAgentModeForKind`), and only the User chooses it: a mode a member
+    Plan entry (Plan as a permission) is Read Only with Plan mode on.
+    `full-access` is each CLI's never-asking mode (Codex's Full Access, Claude
+    Code's Bypass permissions, Antigravity's Skip permissions, Grok's
+    Always-approve): a member handed it (a main session in it, of any CLI,
+    for a member it makes) runs its own CLI's one (`chatAgentModeForKind`;
+    one rule for all, the User, 2026-12-02), and only the User chooses it: a mode a member
     or a machine names (a tool's input, a member it adds) is Auto at most
     (`chatAgentModeFromAgent`); her server adds a member in Full Access
     without a card only for a main session in it, which hands its mode to
@@ -879,17 +1093,23 @@ chats made before; Settings no longer shows them.
     Stop or copy on a running reply (the composer stops it, also with
     text typed; a member's session head stops the member). A reply that
     has not started has no row (the User, 2026-11-25: as Claude does, no
-    "Queued"); the message it answers has "Send now", the CLI's own
-    send-now, and a × that takes the message back (`waitingMessages.ts`,
-    desktop and phone). Send now is not a Stop (`RunCancel.sendNow`): a
-    Claude Code member gets `interrupt` with `send_now` and the waiting
-    message's uuid (interrupt_send_now_v1), which ends no background agent
-    and often lets the running step take the message in; a member of
-    another CLI, or a Claude Code without it, has its reply stopped for
-    the message. Either way the reply keeps what it wrote and ends as a
-    turn that goes on (`turnContinues`), never "stopped by user"; a member
-    on another device gets it as `turn.stop` with `sendNow` through the
-    server. A Stop of a Claude Code member sends `spare_background_tasks`,
+    "Queued"); the message it answers has "Send now" and a × that takes the
+    message back (`waitingMessages.ts`, desktop and phone). Send now is not a
+    Stop (`RunCancel.sendNow`): the message goes into the member's running
+    turn the same way a request the main session delivers now goes there
+    (`TurnQueue.joinRunningTurn`: Claude Code's live CLI, Codex's steer,
+    agy's second prompt, Grok's interject), read after the current step, and
+    nothing is cut (the User, 2026-12-02); a Claude Code member's plain send
+    already goes into its live CLI, so a message waits there only behind a
+    turn of its own (another member's request). A reply is cut for the
+    message only when its CLI cannot take it into the running turn (always
+    for Antigravity on a Gemini API key): it keeps what it wrote and ends as
+    a turn that goes on (`turnContinues`), never "stopped by user".
+    A member on another device gets it as `turn.sendNow` through the server
+    (a server of an older program, which does not know it, gets `turn.stop`
+    with `sendNow`, which it also never took for a Stop); the server's feed
+    carries it in the form every program reads (a `turn.stop` entry whose turn
+    says `sendNowRequestedAt`), so a machine not upgraded yet hears it too. A Stop of a Claude Code member sends `spare_background_tasks`,
     so its background agents keep running, as with Esc in the CLI (since
     2.1.329 a plain interrupt from a client ends them). In the
     composer Enter sends and waits, Cmd or Ctrl with Enter sends now, and
@@ -1048,38 +1268,78 @@ name no main session.
   as Cloud run on that instance (its first turn makes it ready and copies
   the project), another machine as its own; the phone puts the main session
   on the machine, as its Runs on does.
-- **Compact without asking**, a switch, on by default: the main session's
-  right to compact its context without a card (`requestCompaction` `allow`;
-  off: `ask`). With the right it is told when to compact on its own (before
-  a new task, before the next stage of a big one); after its compaction the
-  app calls it again (docs/chat-roles-and-participants.md). With it, and only
-  with it, the main session also compacts other members
-  (`app_chat_compact_participant`, the User, 2026-11-26): before it gives
+- **Compact without asking**, a switch, on by default: in every chat, old
+  and new, at once (the User, 2026-12-03; until then it only seeded a new
+  main session's `requestCompaction`), every member's right to compact its
+  own context without a card (`CompactionRight`, `compactionRightNow`:
+  on, `allow`; off, `ask`). Two of her answers about one member in one chat
+  stand over it, as a CLI's allow and deny rules stand over its permission
+  mode: `deny` (Not now with "Don't ask again in this chat", or Deny in its
+  settings) always refuses, and Compact with "Don't ask again in this chat"
+  on its own card (`compactsByHerAnswer`) lets it compact without a card with
+  the switch off too. Every turn reads the switch, so a flip reaches running
+  and resumed sessions as "Your access changed" with their tools; the tools
+  read it again when called; a machine reads it as the computer published
+  it, and the server gets it with her member rules (`compactWithoutAsking`).
+  With the right a member is told when to compact on its own (before a new
+  task, before the next stage of a big one); after its compaction the app
+  calls it again (docs/chat-roles-and-participants.md). Asked on a card, it
+  is told nothing about compacting: no section, no per-request line; the
+  tool stays, and a call shows her card. The main session also compacts
+  other members (`app_chat_compact_participant`, the User, 2026-11-26):
+  with the right at once; asked on a card, it is told nothing about it, and
+  a call (its own, or because she asked for it) shows her the same
+  compaction card naming that member, "Compact @x's conversation?", on the
+  desktop and the phone, and her Compact runs it (the User, 2026-12-03);
+  denied, it does not get the tool. That card's "Don't ask again in this
+  chat" means what it means on the main session's own card: its compaction
+  requests in this chat, its own and other members' (Compact: without a
+  card; Not now: turned down). A member's own "Request compaction" row
+  (adding a member, a role's defaults) offers As in Settings and Deny; a
+  stored Allow or Ask reads as As in Settings, and its value says what the
+  member does now. A member's Mode in its hover card names her answer on
+  its own card when it stands over the switch, so the right it runs with is
+  never hidden (`chat-compaction-right.ts`; the User, 2026-12-03). With the
+  right, before it gives
   more work to a member whose last turn ended over an hour ago and whose
   context is over 100,000 tokens, it compacts that member first with
   instructions naming what the work needs, because the member's prompt cache
   is gone and its next turn would re-read the whole context at full price.
-  The app names such members in its notes with each of its messages.
+  It looks the member up itself (`app_chat_get_participant_activity`) before
+  giving it work; the app does not list such members with its messages (the
+  User, 2026-12-01: she asked that the main session can check and decide).
   It is the User's `@x /compact <instructions>`, wherever the member runs;
   the line says "@main compacted @x context. Focus: …".
-- **Create scheduled tasks without asking**, a switch, off by default (the
-  User, 2026-11-25): while it is on, in every chat, old and new, the main
+- **Manage scheduled tasks without asking**, a switch, off by default (the
+  User, 2026-11-25; called "Create scheduled tasks without asking" until
+  2026-12-01): while it is on, in every chat, old and new, the main
   session and every member in a mode that runs commands without asking her
   (Auto, Claude Code's Auto, Codex's Approve for me and Full Access, Grok's
-  Auto-review and Always-approve, Antigravity's Auto mode) create scheduled
-  tasks without a card (`createsScheduledTasksItself`; the User,
-  2026-11-30, after the switch did nothing in chats made before it and for
-  members: «Только если в auto, approve for me и тп»). Its `app_scripts_request_change`
-  with op create is installed and switched on at once; the chat shows the
-  used card's line ("Created"), from a machine too (its card is raised and
-  answered by the machine itself, `taskCreatedAt`, so nobody is asked). A
-  task that needs keys still waits on its card for them; changing, deleting
-  or switching a task still asks; every mode that asks before a command
-  (Manual, Accept edits, Ask for approval, Default, Normal), Plan (Codex's
-  too), Read Only and a member with a deny rule for commands (which the task
-  would get around) ask. Turned off, every chat asks again, on every device. A member
+  Auto-review and Always-approve, Antigravity's Auto mode) create, change,
+  switch on or off and delete scheduled tasks without a card
+  (`managesScheduledTasksItself`; the User, 2026-11-30, after the switch did
+  nothing in chats made before it and for members: «Только если в auto,
+  approve for me и тп»; and 2026-12-01: one rule for every action, «Почему
+  создание и удаление должно идти без карточки, а изменение через
+  карточку?»). Its `app_scripts_request_change` is applied at once (status
+  `created` for a new task, `applied` for any other change); the chat shows
+  the used card's line ("Created", "Updated", "Switched on", "Switched off",
+  "Deleted"), from a machine too (its card is raised and answered by the
+  machine itself, `taskCreatedAt`, so nobody is asked). A change made without
+  a card cancels a card still waiting for a new version of the task, as a
+  newer card does (a switch also an older switch), and a deletion every card
+  still waiting for it.
+  When the chat cannot record such a change, it is undone as far as it can
+  be (a new task removed, a changed one switched off, a switch put back as
+  it was; a deletion stays) and the member's tool error says where the task
+  stands. A task that needs keys (a new
+  one, a change that names a key not saved yet, or switching on one whose
+  key is no longer saved) still waits on its card, where she enters them; every mode that asks before a command (Manual, Accept edits, Ask
+  for approval, Default, Normal), Plan (Codex's too), Read Only and a member
+  with a deny rule for commands (which the task would get around) ask.
+  Turned off, every chat asks again, on every device. A member
   the main session made runs with rights capped by the main session's, so it
-  creates one without a card only when it runs commands then; what the
+  changes one without a card only when it runs commands then; what the
   member is told is decided the same way (`withSchedulingWhileOn`). The stored
   right (`scheduleWithoutAsking`, given to a new chat's main session) is no
   longer what decides; no member, machine, card or saved member gives it
@@ -1114,14 +1374,23 @@ provider from its own, and a choice made there wins for that chat.
   providers first: every ready CLI and every added provider whose CLI is
   ready and which has its key (`mainSessionProviderOptions`). The default provider is Settings →
   General → New chats' Provider (`resolveMainSessionProvider`); the
-  controls' choice is for that one chat and never changes the setting, and
-  is forgotten when the User leaves New chat without sending. What was set
+  controls' choice is for that one chat and never changes the setting. It
+  stays with the unsent New chat, as its text does, when the User opens
+  another chat or Settings and comes back and when she quits the app, until
+  a chat is made from it (the User, 2026-12-02;
+  `src/renderer/app/new-chat-draft.ts`). What was set
   for one provider (model, effort, access, where it runs) is dropped when
   another is in effect, also between visits. A chosen or shown provider
   that stops being ready is said on the screen and the send is refused,
-  never made on another one silently. The
+  never made on another one silently; so is a chosen machine that is no
+  longer set up. The
   chat is made with that main session alone; an @handle in the first
-  message picks nobody. Folder and attach stay.
+  message picks nobody. Folder and attach stay. The folder stays with the
+  unsent draft too: New chat comes back in the folder chosen there (its
+  menu, Browse, a branch switched there; without a folder too), else in
+  the one it showed while it holds anything unsent; with nothing unsent it
+  opens in the open chat's folder as before, and a project's New chat in
+  that project.
 - The classic New chat with its members picker is no longer reached
   (every new chat opens in the sessions view since 2026-11-22).
 - **The phone** gets the same from the New chat offer
@@ -1590,10 +1859,18 @@ the phone alike, and that the member's mode then follows the CLI.
   without asking whatever the main session's right (`participantForRun`
   finds her answer among the chat's approvals; the User, 2026-11-30: the card
   of a member the main session made came back after every answer, its
-  "allow" held to the main session's "ask"). The box goes with Compact only:
-  while it is ticked, Not now cannot be given, on the computer and the phone,
-  because a lasting "no" would have no control to undo it in the chat.
-  Members the User added or approved herself are not marked.
+  "allow" held to the main session's "ask"). The box goes with Not now too
+  (the User, 2026-12-02): Not now with it ticked sets the member's
+  `requestCompaction` to `deny` in this chat, so its later requests are
+  turned down without a card and its prompt no longer offers the tool, on
+  the computer, the phone and a machine alike (a lower right always passes
+  the server's check). On the main session's own card that `deny` also holds
+  every member it starts, as any lowering of the main session does, but for
+  one she let compact on its own card (the exception above): fewer
+  compaction cards is what she asked for, while her "allow" there never
+  widens theirs (decided 2026-12-02). The member's editor has no row for this
+  right yet, so neither answer can be undone in the chat. Members the User
+  added or approved herself are not marked.
 - Her server (`hubMachineScope.ts`) holds a machine to the same: a
   machine's own member keeps the mode and rights the server has for it,
   raised only by a permission the User granted it for the chat on its card

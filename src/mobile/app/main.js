@@ -28,7 +28,7 @@ import { saveTimelinePage, timelinePageFor } from "./store/timelinePages.js";
 import { dedupeTimelineEntries, listTimelineEntries, timelineEntryDedupeKey, timelineRenderRowKey } from "./store/timelineRows.js";
 import { handleRelayChatListPayload, reconcilePendingControlCards } from "./sync/chatListPayload.js";
 import { connectionStatusText } from "./sync/connectionStatus.js";
-import { openActivityFromNotification, resyncAfterForeground } from "./sync/foreground.js";
+import { openChatFromNotification, resyncAfterForeground } from "./sync/foreground.js";
 import { flushOutbox, retryOutboxNow, retryPendingOutbox } from "./sync/outboxRetry.js";
 import { refreshChatList, refreshOpenTimeline } from "./sync/pullToRefresh.js";
 import { requestChatListViaRelay, requestTimelineViaRelay } from "./sync/serverChanges.js";
@@ -131,7 +131,7 @@ globalThis.AccordAgentsMobile = {
   closeImageViewer,
   openMembersSheet,
   closeMembersSheet,
-  openActivityFromNotification
+  openChatFromNotification
 };
 
 if (typeof document !== "undefined") {

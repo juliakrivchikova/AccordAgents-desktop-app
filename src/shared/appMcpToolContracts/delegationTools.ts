@@ -1,6 +1,8 @@
+import { TASK_CHECKLIST_MAX } from "../taskChecklist";
 import {
   APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL
 } from "./toolNames";
+import { CHECKLIST_ITEMS, CHECKLIST_ITEM_TEXT } from "./taskTools";
 import type { AppMcpToolContract } from "./types";
 
 /** New members, Accords, other members' compaction, their approval cards and their Stop. */
@@ -13,8 +15,8 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     capability: "participants.delegate",
     desktop: {
-      "title": "Delegate a Task to a New Member",
-      "description": "Create a new member of this chat and give it a task in the same call; the app adds it without asking User and starts it at once. Returns at once with status running; the member's reply comes back to you in a fresh turn, so end your turn or continue other work. start \"clean\" (default): a new session that sees nothing but the task, so the task must be a complete brief (goal, context, constraints, what to report back). start \"fork\": a copy of your own CLI session, so the member knows this conversation; possible only for your own provider (Claude Code or Codex) on the same machine. When a fork is not possible the call returns ok false with code fork_unavailable; then start a clean member and put what it needs from this conversation into the task. The member runs on one of this chat's agents (chatSubagents in app_participants_describe_options: every CLI ready where your members run, less those User took out of this chat): the one you name, else yours when it is among them, else the first; with that agent's model and effort unless you name others. A provider User took out of this chat returns ok false with code provider_not_in_chat; one that is not ready returns provider_unavailable. It gets your mode and machine, and never broader permissions than yours.",
+      "title": "Delegate a Task",
+      "description": "Give a task to a member and, unless you pass onBoard false, put it on this project's task board (the User follows work there): a task on the board is assigned to its member and waits in the board's backlog until its assignee takes it up and moves it to the working column (In progress) itself (the assignee keeps its task's column true, by the project's own rules first). Put on the board only work with a result to follow (a change, a fix, a review, an investigation with a report); a question, a lookup or a one-off check goes with onBoard false (no task, the member is simply asked), and so does a question to a member (app_chat_request_participants). When the User says to put it on the board or not, do as she says. A new task needs description: what and why in 2 to 3 lines, shown on the board; the full brief (task) goes only to the member. assignee: \"new\" (default) creates a new member for it, as described below; a member's handle gives it to a member already in this chat (its brief goes to it as a member request, start is ignored); \"self\" puts your own work on the board and sends nothing. type is required for a new task: pick the board's type that fits the work (app_tasks_board; default Bug, Feature, Analysis); priority takes the board's names (default Blocker, Critical, Major, Minor, Trivial) and is Major when left out. Rework of a task already on the board: pass its taskId (app_tasks_list) and the new brief; it is the same task, given again, and its assignee moves it back to the working column as it takes the rework up. Work on one task split among several members: give each its part with the same taskId (for a new task, give it to yourself first with assignee \"self\", then each part with its taskId); a task given to another member than its assignee is split the same way. You then lead it as its assignee and own its column; each member moves only its own part with app_tasks_update, and the task shows each member's state and plan. The answer carries taskId. For a new member: the app creates a new member of this chat and gives it the task in the same call; it adds it without asking User and starts it at once. Returns at once with status running; the member's reply comes back to you in a fresh turn, so end your turn or continue other work. start \"clean\" (default): a new session that sees nothing but the task, so the task must be a complete brief (goal, context, constraints, what to report back). start \"fork\": a copy of your own CLI session, so the member knows this conversation; possible only for your own provider (Claude Code or Codex) on the same machine. When a fork is not possible the call returns ok false with code fork_unavailable; then start a clean member and put what it needs from this conversation into the task. The member runs on one of this chat's agents (chatSubagents in app_participants_describe_options: every CLI ready where your members run, less those User took out of this chat): the one you name, else yours when it is among them, else the first; with that agent's model and effort unless you name others. A provider User took out of this chat returns ok false with code provider_not_in_chat; one that is not ready returns provider_unavailable. It gets your mode and machine, and never broader permissions than yours.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -98,7 +100,22 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           "reason": {
             "type": "string",
             "description": "Optional one line on why this member is needed."
-          }
+          },
+          "assignee": {
+            "type": "string",
+            "description": "\"new\" (default): a new member; a handle without @: a member already in this chat; \"self\": you work on it yourself."
+          },
+          "type": { "type": "string", "description": "Required for a new task (a rework keeps its own unless named): a type of the board, e.g. Bug, Feature, Analysis." },
+          "priority": { "type": "string", "description": "Optional; a priority of the board, e.g. Critical, Major, Minor; Major when left out." },
+          "taskId": { "type": "string", "description": "Optional; this task on the board, given again: rework for its assignee, or a part of it for another member (the task is split, you lead it)." },
+          "onBoard": { "type": "boolean", "description": "false: no task on the board, for a question, a lookup or a one-off check (the member is only asked). Default true." },
+          "description": {
+            "type": "string",
+            "description": "Required for a new task on the board: what and why in 2 to 3 lines, in User's language, as the task's description on the board (at most 1,000 characters). The full brief goes in task, only to the member."
+          },
+          "checklist": CHECKLIST_ITEMS("Optional: what must be done before the task can go to a done column, as User or a skill names it (e.g. \"Close the Jira ticket\", \"Remove the worktree\"); " +
+            `at most ${TASK_CHECKLIST_MAX} items, ${CHECKLIST_ITEM_TEXT}. A new task gets them as its checklist; a task given again (taskId) gets those it does not have yet. ` +
+            "Its members tick them with app_tasks_update as they do them: a task with an item open is never moved to a done column.")
         },
         "required": ["title", "task"]
       },
@@ -111,16 +128,17 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     },
   },
   {
-    // The main session's own, only while its compaction right is allow
-    // (Settings → General → New chats → Compact without asking): it compacts
-    // another member as User would with `@x /compact` (docs/main-session.md).
+    // The main session's own, unless its compaction is denied: it compacts
+    // another member as User would with `@x /compact`, without asking while
+    // it compacts without asking (Settings → General → New chats → Compact
+    // without asking), on her compaction card otherwise (docs/main-session.md).
     name: APP_CHAT_COMPACT_PARTICIPANT_TOOL,
     policyOrder: 50,
     effect: "app-managed",
     capability: "participants.compact",
     desktop: {
       "title": "Compact Another Member's Context",
-      "description": "Compact another member's context, as User would with `@handle /compact <instructions>`: its CLI replaces the older part of its conversation with a summary that keeps what instructions name. User is not asked; the chat shows a line when it is done. Returns once the compaction is queued (status started): a request you give that member afterwards runs after the compaction, so do not wait or poll for it. Refused for yourself (use app_chat_request_compaction), for a member that is working or waiting, and for one that has not worked in this chat yet.",
+      "description": "Compact another member's context, as User would with `@handle /compact <instructions>`: its CLI replaces the older part of its conversation with a summary that keeps what instructions name. While you compact without asking, User is not asked: it returns once the compaction is queued (status started), and a request you give that member afterwards runs after the compaction. Otherwise User approves it on a card first (status pending_user_approval): it runs once she does. Either way the chat shows a line when it is done; do not wait or poll for it. Refused for yourself (use app_chat_request_compaction), for a member that is working or waiting, and for one that has not worked in this chat yet.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -193,7 +211,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
     capability: "participants.control",
     desktop: {
       "title": "Answer a Member's Approval Card",
-      "description": "Answer an approval card a member's CLI is waiting on (it asks to run a command, edit files, use a tool or approve its plan) with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one. Only cards a member's CLI raised, not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
+      "description": "Answer an approval card a member's CLI is waiting on (it asks to run a command, edit files, use a tool, approve its plan, or asks User questions with its own question tool) with one of the choices that card offers User, in its CLI's own words. User sees the card too; whoever answers first wins, and the card shows that you answered it. When and what you approve is between User and you: follow what she has told you; when she has not said and her task does not make the answer plain, leave the card to her or ask her. A member's waiting card shows in app_chat_get_participant_activity (activeWork of kind approval, with its approvalId and choices), and you are woken when a member doing your task waits on one. Only cards a member's CLI raised, not the app's own (rights, members, scheduled tasks, sign-ins). Returns once your answer is on User's server; refused when the card was answered already or no longer waits.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -209,6 +227,20 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
           "feedback": {
             "type": "string",
             "description": "Optional: what to do instead, only for a choice that takes words (takesFeedback, such as Claude Code's \"No, keep planning\")."
+          },
+          "answers": {
+            "type": "object",
+            "description": "Only for a question card's \"answer\" choice (takesAnswers): the answer to each question you answer, by its id (the questions are listed with the card): { \"<question id>\": { \"selected\": [option labels, exactly as listed], \"other\": \"own words, where the question takes them\", \"note\": \"optional\" } }. A question that takes one answer takes one option or own words.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "selected": { "type": "array", "items": { "type": "string" } },
+                "other": { "type": "string" },
+                "note": { "type": "string" }
+              },
+              "required": ["selected"]
+            }
           }
         },
         "required": ["approvalId", "choice"]

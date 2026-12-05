@@ -21,10 +21,7 @@ export const alertCallContactState = {
    *  again for an hour. */
   refusedAt: 0,
   /** What the last press could not do. */
-  error: undefined,
-  /** The logo as a PNG, made before any tap: iOS shows the share sheet only
-   *  when it is asked for straight from the tap. */
-  logoFile: undefined
+  error: undefined
 };
 
 const ASK_AGAIN_MS = 60_000;
@@ -55,7 +52,6 @@ export async function refreshAlertCallFrom() {
     return;
   }
   const from = answer.value && typeof answer.value.from === "string" ? answer.value.from : undefined;
-  if (from) void prepareLogo();
   if (from === alertCallContactState.from) return;
   alertCallContactState.from = from;
   redraw();
@@ -64,26 +60,6 @@ export async function refreshAlertCallFrom() {
 function redraw() {
   settingsViewState.lastSettingsRenderSignature = "";
   void render();
-}
-
-async function logoPng(shared) {
-  const image = new Image();
-  image.src = "data:image/jpeg;base64," + shared.ALERT_CALL_CONTACT_PHOTO_JPEG_BASE64;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  canvas.getContext("2d").drawImage(image, 0, 0);
-  const png = await new Promise(function (resolve, reject) {
-    canvas.toBlob(function (blob) { if (blob) resolve(blob); else reject(new Error("the picture could not be made")); }, "image/png");
-  });
-  return new File([png], shared.ALERT_CALL_LOGO_FILE_NAME, { type: "image/png" });
-}
-
-async function prepareLogo() {
-  const shared = mobileSharedRules();
-  if (!shared || alertCallContactState.logoFile) return;
-  alertCallContactState.logoFile = await logoPng(shared).catch(function () { return undefined; });
 }
 
 function handOver(blob, fileName) {
@@ -121,16 +97,17 @@ export function addAlertCallContact() {
 
 /** The contact's photo as a PNG: through the share sheet where the phone has
  *  one for files (iOS offers Save Image there), else as a download. The
- *  share is asked for first thing in the tap, with the PNG made beforehand. */
+ *  share is requested during the tap so iOS retains user activation. */
 export async function saveAlertCallLogo() {
   const shared = mobileSharedRules();
   if (!shared) return failed("The logo is not available in this app version.");
   clearError();
-  const ready = alertCallContactState.logoFile;
   try {
-    if (ready && navigator.canShare && navigator.canShare({ files: [ready] })) {
+    const bytes = Uint8Array.from(atob(shared.ALERT_CALL_CONTACT_PHOTO_PNG_BASE64), (char) => char.charCodeAt(0));
+    const file = new File([bytes], shared.ALERT_CALL_LOGO_FILE_NAME, { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({ files: [ready] });
+        await navigator.share({ files: [file] });
         return;
       } catch (error) {
         // Closing the share sheet is not a failure; a sheet the phone would
@@ -139,7 +116,6 @@ export async function saveAlertCallLogo() {
         if (!error || error.name !== "NotAllowedError") throw error;
       }
     }
-    const file = ready || await logoPng(shared);
     handOver(file, shared.ALERT_CALL_LOGO_FILE_NAME);
   } catch (error) {
     failed("Couldn't save the logo: " + (error && error.message ? error.message : String(error)));

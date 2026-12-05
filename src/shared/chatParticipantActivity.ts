@@ -1,9 +1,11 @@
 import { normalizeAgentContextUsage } from "./agentContext";
+import { normalizeAgentToolSurface } from "./agentToolSurface";
 import { activeRunSummaryForConversation } from "./chatActiveRuns";
 import { buildChatParticipantStatusMap } from "./chatRosterStatus";
 import { readParticipantCompactions } from "./chatRunState";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import { memberApprovalChoices } from "./memberApprovalChoices";
+import { chatUserQuestionSet } from "./userQuestions";
 import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import type {
   ChatAppToolApproval,
@@ -249,7 +251,7 @@ export function buildChatParticipantActivitySnapshot(
       status,
       activeWork: sortActiveWork(activeWorkByParticipantId.get(participant.id) ?? []),
       lastFinishedMessage: lastFinishedMessage(conversation, participant.id),
-      ...sessionUse(conversation, participant.id, snapshotAt)
+      ...sessionUse(conversation, participant.id, participant.kind, snapshotAt)
     };
   });
 
@@ -455,8 +457,8 @@ function lastFinishedMessage(
   return null;
 }
 
-/** When the member's session last worked, how long ago, and how full its
- *  context is. Its last work is the last activity of its newest reply
+/** When the member's session last worked, how long ago, how full its
+ *  context is, and what its CLI said it can use. Its last work is the last activity of its newest reply
  *  (hidden ones included: a reply waiting for an answer is its work too), or
  *  a compaction of it that came later. No message says when a reply ended;
  *  its last step is the nearest the chat knows. A context figure read before
@@ -464,8 +466,9 @@ function lastFinishedMessage(
 function sessionUse(
   conversation: Conversation,
   participantId: string,
+  provider: ChatParticipant["kind"],
   snapshotAt: string
-): Pick<ChatParticipantActivityEntry, "lastTurnEndedAt" | "minutesSinceLastTurn" | "context"> {
+): Pick<ChatParticipantActivityEntry, "lastTurnEndedAt" | "minutesSinceLastTurn" | "context" | "tools"> {
   let latest = "";
   let compactedAt = "";
   for (let index = conversation.messages.length - 1; index >= 0; index -= 1) {
@@ -486,8 +489,15 @@ function sessionUse(
   const usage = record && typeof record === "object" && !Array.isArray(record)
     ? normalizeAgentContextUsage((record as Record<string, unknown>)[participantId])
     : undefined;
+  const surfaces = conversation.metadata.agentToolSurfaceByParticipant;
+  const tools = surfaces && typeof surfaces === "object" && !Array.isArray(surfaces)
+    ? normalizeAgentToolSurface((surfaces as Record<string, unknown>)[participantId])
+    : undefined;
   const elapsedMs = latest ? Date.parse(snapshotAt) - Date.parse(latest) : Number.NaN;
   return {
+    // A report another CLI gave (before the member's provider changed) is
+    // not this member's any more.
+    tools: tools && tools.source === provider ? tools : null,
     lastTurnEndedAt: latest || null,
     minutesSinceLastTurn: Number.isFinite(elapsedMs) ? Math.max(0, Math.floor(elapsedMs / 60_000)) : null,
     context: usage && !(compactedAt && usage.updatedAt < compactedAt)
@@ -556,5 +566,15 @@ function cleanString(value: unknown): string {
 function cliApprovalChoices(approval: ChatAppToolApproval): Pick<ChatParticipantActivityApprovalDependency, "approvalId" | "choices"> {
   const choices = memberApprovalChoices(approval);
   if (!choices) return {};
-  return { approvalId: approval.id, choices: choices.map((choice) => ({ id: choice.id, label: choice.label, ...(choice.takesFeedback ? { takesFeedback: true } : {}) })) };
+  const question = chatUserQuestionSet(approval.request);
+  return {
+    approvalId: approval.id,
+    choices: choices.map((choice) => ({
+      id: choice.id,
+      label: choice.label,
+      ...(choice.takesFeedback ? { takesFeedback: true } : {}),
+      ...(choice.takesAnswers ? { takesAnswers: true } : {})
+    })),
+    ...(question ? { questions: question.questions } : {})
+  };
 }

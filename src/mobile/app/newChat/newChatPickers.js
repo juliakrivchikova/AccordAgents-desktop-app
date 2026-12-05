@@ -1,4 +1,4 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { mobileSharedRules } from "../members/avatars.js";
 import { memberKindLabel, memberLocationLabel } from "../members/membersSheet.js";
 import {
@@ -95,9 +95,14 @@ export function renderNewChatModelOptions(offer) {
     for (const option of selection.accessOptions) {
       list.append(newChatOptionRow({ label: option.label, detail: option.detail, chosen: selection.access === option.id, data: { access: option.id },
         onClick: function () {
-          // Codex asks before it switches to Full Access, in its own words.
-          if (option.agentMode === "full-access" && selection.access !== option.id) {
-            renderNewChatFullAccessConfirm(list, function () { choose({ access: option.id }); }, function () { renderNewChatModelOptions(offer); });
+          // Codex asks before it switches to Full Access, in its own words;
+          // agy's Skip permissions asks nothing (confirmsBeforeChoosing).
+          const shared = mobileSharedRules();
+          const confirms = shared && typeof shared.confirmsBeforeChoosing === "function"
+            ? shared.confirmsBeforeChoosing(selection.provider.kind, option)
+            : option.agentMode === "full-access";
+          if (confirms && selection.access !== option.id) {
+            renderNewChatFullAccessConfirm(list, selection.provider.kind, function () { choose({ access: option.id }); }, function () { renderNewChatModelOptions(offer); });
             return;
           }
           choose({ access: option.id });
@@ -129,12 +134,12 @@ export function renderNewChatModelOptions(offer) {
   }
 }
 
-/** Codex's own question before Full Access (Codex 0.155.1's `/permissions`,
- *  shared with the computer: FULL_ACCESS_CONFIRMATION), in place of the
- *  choices until it is answered. */
-function renderNewChatFullAccessConfirm(list, confirm, back) {
+/** The CLI's own question before its never-asking mode (Codex's before Full
+ *  Access, Claude Code's before Bypass permissions; shared with the computer:
+ *  accessConfirmation), in place of the choices until it is answered. */
+function renderNewChatFullAccessConfirm(list, kind, confirm, back) {
   const shared = mobileSharedRules();
-  const words = shared && shared.FULL_ACCESS_CONFIRMATION;
+  const words = shared && (typeof shared.accessConfirmation === "function" ? shared.accessConfirmation(kind) : shared.FULL_ACCESS_CONFIRMATION);
   if (!words) {
     confirm();
     return;
@@ -160,14 +165,21 @@ function renderNewChatFullAccessConfirm(list, confirm, back) {
     button.dataset.confirm = which;
     const label = document.createElement("span");
     label.textContent = choice.label;
-    const detail = document.createElement("span");
-    detail.className = "new-chat-confirm-detail";
-    detail.textContent = choice.detail;
-    button.append(label, detail);
+    button.append(label);
+    if (choice.detail) {
+      const detail = document.createElement("span");
+      detail.className = "new-chat-confirm-detail";
+      detail.textContent = choice.detail;
+      button.append(detail);
+    }
     button.addEventListener("click", onClick);
     return button;
   };
-  actions.append(action("pairing-submit", words.confirm, "yes", confirm), action("pairing-cancel", words.cancel, "cancel", back));
+  const yes = action("pairing-submit", words.confirm, "yes", confirm);
+  const no = action("pairing-cancel", words.cancel, "cancel", back);
+  // Claude Code lists going back first; Codex its Yes.
+  if (words.cancelFirst) actions.append(no, yes);
+  else actions.append(yes, no);
   box.append(title, body, actions);
   list.append(box);
 }

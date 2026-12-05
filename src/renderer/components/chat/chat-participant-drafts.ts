@@ -24,8 +24,10 @@ import {
   isChatShellPermissionPatternSafe,
   normalizeChatAgentMode,
   normalizeChatAgentPermissions,
+  normalizeChatParticipantRequestPermission,
   normalizeChatRoleManagementPermission
 } from "../../../shared/agentPermissions";
+import { compactionRightSummary, type ChatCompactionRight } from "./chat-compaction-right";
 import { normalizeChatReasoningEffort } from "../../../shared/reasoningEffort";
 import { isCloudCliKind } from "../../../shared/cloudRunPreparation";
 import { chatProviderKind, preferredChatProviderSetting } from "../../../shared/chatProviders";
@@ -53,6 +55,7 @@ import {
   isChatAssistantHandle,
   isChatAssistantParticipant
 } from "../conversation/conversation-display";
+import { chatAccessModeSet } from "../../../shared/chatAccessModes";
 
 export interface ChatParticipantDraft {
   participantConfigId?: string;
@@ -89,15 +92,17 @@ export interface AddableSavedParticipantConfig {
   localCliReason?: string;
 }
 
-export function chatAgentModeLabel(mode: ChatAgentMode | undefined): string {
+export function chatAgentModeLabel(mode: ChatAgentMode | undefined, kind?: ChatProviderKind): string {
   switch (normalizeChatAgentMode(mode)) {
     case "plan":
       return "Plan only";
     case "auto":
       return "Auto-run";
     case "full-access":
-      // Set from the sessions view's Codex menu; the classic controls do not offer it.
-      return "Full Access";
+      // Set from the sessions view's menu (Codex's Full Access, Claude Code's
+      // Bypass permissions, Grok's Always-approve, agy's Skip permissions);
+      // the classic controls do not offer it.
+      return (kind && chatAccessModeSet(kind).options.find((option) => option.agentMode === "full-access")?.label) ?? "Full Access";
     case "default":
     default:
       return "Custom access";
@@ -355,7 +360,7 @@ export function labelForProviderKind(providers: ProviderSettings[], kind: Provid
   return providers.find((provider) => provider.kind === kind)?.label ?? kind;
 }
 
-export function chatParticipantPermissionSummary(participant: Pick<ChatParticipant, "agentMode" | "permissions"> & { kind?: ChatProviderKind }): string {
+export function chatParticipantPermissionSummary(participant: Pick<ChatParticipant, "agentMode" | "permissions"> & { kind?: ChatProviderKind; id?: string }, compaction?: ChatCompactionRight): string {
   const mode = normalizeChatAgentMode(participant.agentMode);
   const permissions = participant.kind
     ? effectiveChatAgentPermissionsForProvider(participant.kind, mode, normalizeChatAgentPermissions(participant.permissions))
@@ -367,8 +372,7 @@ export function chatParticipantPermissionSummary(participant: Pick<ChatParticipa
     permissions.webAccess ? "web" : "",
     permissions.requestParticipants === "allow" ? "request allow" : "",
     permissions.requestParticipants === "deny" ? "request deny" : "",
-    permissions.requestCompaction === "allow" ? "compaction allow" : "",
-    permissions.requestCompaction === "deny" ? "compaction deny" : "",
+    compactionRightSummary(normalizeChatParticipantRequestPermission(permissions.requestCompaction), participant.id, compaction),
     permissions.manageRolesParticipants === "allow" ? "manage allow" : "",
     permissions.manageRolesParticipants === "ask" ? "manage ask" : "",
     permissions.manageRolesParticipants === "deny" ? "manage deny" : "",

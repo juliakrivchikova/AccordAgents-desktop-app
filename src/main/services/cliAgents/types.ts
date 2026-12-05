@@ -74,6 +74,10 @@ export interface CliAgentRunOptions {
    *  Codex gets them through its own shell policy, which is what wins over
    *  the shell profile it reads again before each command. */
   settingsEnv?: NodeJS.ProcessEnv;
+  /** Claude: what the app sets for its process unless this computer or
+   *  `agentEnv` sets it (the silent-turn reminder every minute while the
+   *  User's switch is on); part of `agentEnvKey`. */
+  claudeEnvDefaults?: Readonly<Record<string, string>>;
   agentEnvKey?: string;
   /** The environment changes told before `agentEnv` was read
    *  (CliAgentRunner.environmentGeneration): a process started with it is
@@ -89,9 +93,14 @@ export interface CliAgentRunOptions {
   nativeGoal?: NativeGoalRun;
   onProviderActivity?: () => void;
   onCodexServerRequest?: CliAgentCodexServerRequestCallback;
-  /** Codex only: a request delivered now goes into the member's running turn
-   *  (WarmAgentEntry.steer); told whether it did, before the reply ends. */
+  /** Codex (`turn/steer`), Antigravity over ACP (a second `session/prompt`)
+   *  and Grok (`_x.ai/interject`): a request delivered now or the User's
+   *  Send now goes into the member's running turn (WarmAgentEntry.steer);
+   *  told whether it did. */
   steerIntoRunningTurn?: (outcome: "steered" | "not-steered" | "after-turn") => void;
+  /** This run's prompt went to the CLI (written to its process, taken as a
+   *  turn): a cut from then on keeps it in the member's session. */
+  onPromptSent?: () => void;
   /**
    * App-internal run that is not a participant turn: keep the user's MCP servers,
    * skills and subagents out of it. Used by the avatar studio.
@@ -114,6 +123,8 @@ export interface CliAgentOutputEvent {
   activityStatus?: ChatAgentActivityEvent["status"];
   activityDetail?: string;
   activityItemId?: string;
+  /** A change of the member's own plan, as its CLI reports it (shared/taskPlan.ts). */
+  planOp?: import("../../../shared/taskPlan").PlanOp;
 }
 
 export type CliAgentOutputCallback = (event: CliAgentOutputEvent) => void;
@@ -167,7 +178,9 @@ export interface CliAgentWarmOptions {
  *  `environmentPending` its process still runs with the environment variables
  *  it started with, while members get other values now: it is replaced (and
  *  resumes the same session) once these tasks have finished. */
-export type CliAgentBackgroundTasksCallback = (tasks: CliAgentBackgroundTask[], environmentPending?: boolean) => void;
+/** `lost`: the list is empty because the CLI process went away with tasks
+ *  still running (not because the CLI said they ended). */
+export type CliAgentBackgroundTasksCallback = (tasks: CliAgentBackgroundTask[], environmentPending?: boolean, lost?: boolean) => void;
 
 /** A background task the CLI reports as live, with the reply that started it. */
 export interface CliAgentBackgroundTask {
@@ -256,12 +269,6 @@ export type ClaudePermissionDenialLayer =
   | "provider-sandbox-settings-or-os"
   | "unknown-provider-runtime";
 
-/** What a Claude Code process did with Send now: the CLI's own answer;
- *  `not_at_cli` when it can but the message is still on its way to it (just
- *  sent: the caller asks again shortly); or `unsupported` (an older CLI, no
- *  reply running here), when the caller stops the reply for the message. */
-export type ClaudeSendNowOutcome = "delivering" | "stopped" | "nothing_waiting" | "not_at_cli" | "unsupported";
-
 export interface WarmAgentEntry {
   key: string;
   scopeKey: string;
@@ -298,15 +305,23 @@ export interface WarmAgentEntry {
    *  becomes idle after work it did on its own. */
   idleTimeoutMs?: number;
   compact?: (instructions?: string, signal?: AbortSignal, onSessionId?: CliAgentSessionIdCallback) => Promise<CliAgentCompactResult>;
-  /** Codex only: a message typed into the running turn, as Codex's own steer
-   *  (`turn/steer`, Enter mid-turn in its CLI). The running reply ends there
+  /** Codex and Antigravity over ACP: the process works on a message that
+   *  was taken into a turn (steer), or one waits to join the running turn. */
+  servesJoinedReply?: () => boolean;
+  /** Settles once a process retired while it served a joined reply is closed
+   *  (WarmAgents.retireWarmAgent): a new run waits for it, then starts anew. */
+  retiring?: Promise<void>;
+  /** Codex and Antigravity over ACP: a message typed into the running turn,
+   *  as Codex's own steer (`turn/steer`, Enter mid-turn in its CLI) or agy's
+   *  send-now (a second `session/prompt`, AcpAgentProcess.steer). The running reply ends there
    *  as a turn that goes on (`turnContinues`) and the rest of the turn is
    *  this message's reply, as Claude Code's transcript splits a step a
    *  message joined. `after-turn` while the turn waits on the User's
    *  approval (the CLI's prompt holds what is typed then): the message runs
    *  right after that turn. Undefined when there is no turn to steer (none
    *  runs, or Codex refused it): the caller runs the message as a turn of its
-   *  own. */
+   *  own. Once taken, its `reply` is the message's reply, failed or not: it is
+   *  never sent again. */
   steer?: (
     prompt: string,
     signal?: AbortSignal,
@@ -314,8 +329,11 @@ export interface WarmAgentEntry {
     onSessionId?: CliAgentSessionIdCallback,
     timeoutMs?: number,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-    images?: CliAgentImageInput[]
-  ) => Promise<Promise<ParticipantRunResult> | "after-turn" | undefined>;
+    images?: CliAgentImageInput[],
+    /** The CLI took the message (Codex's answer to `turn/steer`, agy's or
+     *  Grok's hand-over): told at once, not when its reply ends. */
+    onTaken?: () => void
+  ) => Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined>;
   /** Claude only: the context the live session holds now, as the CLI's own
    *  `/context` counts it (`get_context_usage`); after a `/compact`, the
    *  compacted figure. Undefined when the CLI does not answer it. */
@@ -324,12 +342,9 @@ export interface WarmAgentEntry {
    *  `mcp_authenticate`, `mcp_reconnect`), answered while a reply runs too.
    *  Its response, or an error with the CLI's words. */
   control?: (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => Promise<Record<string, unknown>>;
-  /** Claude only: Send now on a message waiting behind the running reply, as
-   *  the CLI's own send-now (`interrupt` with `send_now`, advertised as
-   *  interrupt_send_now_v1): it stops no background task, and the CLI may
-   *  take the message into the running step instead of ending it. With no
-   *  waiting run named, every message waiting at the CLI counts. */
-  sendNow?: (waitingRunId?: string, runningRunId?: string) => Promise<ClaudeSendNowOutcome>;
+  /** Codex only: asks the member's app-server for its account or its plan
+   *  usage (none until its thread is initialized). */
+  readCodexAccount?: (method: "account/read" | "account/rateLimits/read", params: object) => Promise<unknown>;
   /** Claude only: the capabilities the CLI announced on `system/init`. */
   cliCapabilities?: () => ReadonlySet<string>;
   /** Claude only: the member runs on the CLI's own sign-in (not an added
@@ -387,6 +402,8 @@ export interface ClaudeWarmRunContext {
   onSelfResumedTurn?: (turn: CliAgentSelfResumedTurn) => void;
   onBackgroundTasksChanged?: CliAgentBackgroundTasksCallback;
   onReplyStarted?: (start?: CliAgentReplyStart) => void;
+  /** This run's message went to the CLI (Claude: written to its queue;
+   *  Codex: started as its turn). */
   onMessageWritten?: () => void;
   onPromptSuggestion?: (suggestion: string) => void;
   allowEmptyContent?: boolean;
@@ -420,15 +437,13 @@ export interface ClaudeWarmReply {
   settled: boolean;
   /** Stop was requested: an interrupt (running) or a queue removal (waiting). */
   stopRequested: boolean;
-  /** Send now was pressed on a message waiting behind this running reply (the
-   *  CLI's send-now): if the CLI cuts the step for that message, this reply
-   *  ends with what it wrote and the member's turn goes on in that message's
-   *  reply. It was not stopped. */
-  sentNow?: boolean;
   startedAt: number;
   messages: string[];
   streamedText: string;
   nextTextBlockStartsBlock: boolean;
+  /** See ClaudeStreamedWords (claude/streamText.ts). */
+  lastNarration?: string;
+  paragraphBeforeNextText?: boolean;
   resultEvents: unknown[];
   /** The uuid of the reply's last assistant message in the session (not a
    *  subagent's): where its session stood when it ended (sessionCut). */

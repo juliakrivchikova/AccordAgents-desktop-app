@@ -1,4 +1,4 @@
-import { ALERT_CALL_CONTACT_PHOTO_JPEG_BASE64 } from "./alertCallContactPhoto";
+import { ALERT_CALL_CONTACT_PHOTO_PNG_BASE64 } from "./alertCallContactPhoto";
 import { normalizePhoneNumber } from "./urgentAlerts";
 
 // "Add to contacts" for urgent-alert calls (Settings → Alerts on the computer,
@@ -31,7 +31,7 @@ export function alertCallContactCard(callFrom: string): string | undefined {
     `TEL;TYPE=VOICE:${number}`,
     "URL:https://accordagents.com",
     "NOTE:Urgent alert calls from AccordAgents",
-    `PHOTO;ENCODING=b;TYPE=JPEG:${ALERT_CALL_CONTACT_PHOTO_JPEG_BASE64}`,
+    `PHOTO;ENCODING=b;TYPE=PNG:${ALERT_CALL_CONTACT_PHOTO_PNG_BASE64}`,
     "END:VCARD"
   ].map(folded).join("\r\n") + "\r\n";
 }

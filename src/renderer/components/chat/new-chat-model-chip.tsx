@@ -19,8 +19,25 @@ export function NewChatModelChip(props: {
   onProviderChange: (option: MainSessionProviderOption) => void;
   onChange: (patch: ChatModelAccessPatch) => void;
 }): JSX.Element {
-  const { draft, provider } = props;
-  const member: ChatParticipant = {
+  const member = newChatMainSessionMember(props.draft, props.provider);
+  return (
+    <div className="new-chat-model-picker">
+      <ChatMemberComposerControls
+        value={member}
+        providers={props.providers}
+        onProviderChange={props.onProviderChange}
+        onChange={props.onChange}
+        runsOn={{}}
+        testId="new-chat-controls"
+      />
+    </div>
+  );
+}
+
+/** The main session New chat will make, as a member (its controls and its
+ *  Accord window show it). */
+export function newChatMainSessionMember(draft: ChatParticipantDraft, provider: MainSessionProviderOption): ChatParticipant {
+  return {
     id: NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID,
     handle: draft.handle,
     roleConfigId: draft.roleConfigId,
@@ -35,16 +52,4 @@ export function NewChatModelChip(props: {
     homeMachineId: draft.homeMachineId,
     cloudRun: draft.cloudRun
   };
-  return (
-    <div className="new-chat-model-picker">
-      <ChatMemberComposerControls
-        value={member}
-        providers={props.providers}
-        onProviderChange={props.onProviderChange}
-        onChange={props.onChange}
-        runsOn={{}}
-        testId="new-chat-controls"
-      />
-    </div>
-  );
 }

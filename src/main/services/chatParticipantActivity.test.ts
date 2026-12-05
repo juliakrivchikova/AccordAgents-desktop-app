@@ -769,7 +769,7 @@ test("activity snapshot stays roster-consistent while request-status explicitly 
 
   const activity = await harness.service.describeChatParticipantActivityForTool(actor);
   const before = activity.participants.find((entry) => entry.participantId === target.id);
-  const explicit = await harness.service.participantRequestStatusForTool(actor, { requestId: "request-1" });
+  const explicit = await harness.service.memberRequestFromTool("status", actor, { requestId: "request-1" });
   const requests = explicit.requests as Array<{ items: Array<{ status: string }> }>;
 
   assert.equal(before?.status, "pending");

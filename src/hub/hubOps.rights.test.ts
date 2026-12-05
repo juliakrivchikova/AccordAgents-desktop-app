@@ -174,6 +174,30 @@ test("a machine compacts a member elsewhere only for the chat's main session tha
   assert.equal((await askOwn({ kind: "compaction", triggeredBy: "agent" })).body.results[0].status, "accepted", "its own member's own compaction");
 });
 
+test("a machine's main session that compacts on a card compacts a member elsewhere once she approves its card naming that member", async (t) => {
+  const h = await hub(t);
+  const chat = id("chat");
+  const main = { id: "p-main", handle: "main", label: "Main", roleConfigId: "main-session", homeMachineId: "machine-1", permissions: { requestCompaction: "ask" } };
+  const desk = { id: "p-desk", handle: "desk", label: "Desk" };
+  await h.write(h.owner, { opId: id("op"), kind: "conversation.create", conversationId: chat,
+    conversation: { title: "Plans", kind: "chat", createdAt: new Date().toISOString(), metadata: { participants: [main, desk], mainSessionParticipantId: "p-main" } } } as HubOp);
+  await h.write(h.owner, { opId: id("op"), kind: "message.create", conversationId: chat, message: userMessage("u-user", "earlier words") });
+  const compact = (request: Record<string, unknown>) => h.write(h.machine, { opId: id("op"), kind: "turn.request", conversationId: chat,
+    runId: `turn-${id("x")}`, messageId: "u-user", participantId: "p-desk", request } as HubOp);
+  const named = { kind: "compaction", triggeredBy: "agent", instructions: "Keep it.", requestedByParticipantId: "p-main", approvalId: "card-member" };
+  assert.equal((await compact(named)).body.results[0].status, "rejected", "not before she answers");
+  const now = new Date().toISOString();
+  const approval = { id: "card-member", conversationId: chat, toolName: "app_chat_request_compaction", capability: "compaction.request", requesterParticipantId: "p-main",
+    requesterHandle: "main", status: "pending", summary: "Compact @desk context", createdAt: now, updatedAt: now,
+    request: { type: "self_compaction", instructions: "Keep it.", targetParticipantId: "p-desk", targetHandle: "desk" } };
+  const cardId = id("card");
+  await h.write(h.machine, { opId: id("op"), kind: "card.raise", conversationId: chat, cardId, cardKind: "permission", participantId: "p-main", card: { approval } } as HubOp);
+  await h.write(h.phone, { opId: id("op"), kind: "card.answer", conversationId: chat, cardId, answer: { approve: true, scope: "once" } } as HubOp);
+  assert.equal((await compact({ ...named, approvalId: "another-card" })).body.results[0].status, "rejected", "only the compaction that names her card");
+  assert.equal((await compact(named)).body.results[0].status, "accepted", "her Compact on its card");
+  assert.equal((await compact(named)).body.results[0].status, "rejected", "once");
+});
+
 test("a machine stops a member elsewhere only for the chat's main session that runs on it", async (t) => {
   const h = await hub(t);
   const write = async (mainMachine = "machine-1") => {

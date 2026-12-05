@@ -8,12 +8,13 @@ import { StorageService } from "../main/services/storage";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { HubOps } from "./hubOps";
 import { HubMemory } from "./hubMemory";
+import { HubTasks } from "./hubTasks";
 import { HubSemantic } from "./semantic/hubSemantic";
 import { HubAlerts, type HubAlertsOptions } from "./hubAlerts";
 import { HubPush, loadOrCreateVapidKeys } from "./hubPush";
 import { HubRetention, hubRetentionConfig } from "./hubRetention";
 import { HubChangeFeed, HubPhoneApi } from "./hubPhone";
-import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice } from "./hubPhoneState";
+import { HubProgress, HubWaker, cardNotice, phoneMessageHomes, replyNotice, turnHomes } from "./hubPhoneState";
 import { isDeviceEventBlobReference } from "../shared/deviceEventBlobs";
 import { HubServer } from "./hubServer";
 import { loadOrCreateHubKey, type HubKey } from "./hubKey";
@@ -213,6 +214,12 @@ export function composeHub(options: {
     if (effect.kind === "message.create" && message.role === "user") {
       for (const machineId of phoneMessageHomes(conversation, message)) waker.noteWork(machineId, entry.seq);
     }
+    // A task's notice the server wrote (a comment under the task, its move)
+    // carries the turn that wakes its member: work for that member's
+    // machine as the User's message is, so a stopped machine is woken for it.
+    if (effect.kind === "message.create" && message.role === "system" && effect.turns?.length) {
+      for (const machineId of turnHomes(conversation, effect.turns)) waker.noteWork(machineId, entry.seq);
+    }
   });
   const search = new ChatSearchService(storage);
   phone = new HubPhoneApi({
@@ -228,6 +235,15 @@ export function composeHub(options: {
   const phoneApi = phone;
   // Members' long-term memory, beside the chats (shared/memory.ts).
   const memory = new HubMemory(storage, log, undefined, { semantic, chatSearch: search });
+  // Tasks and their boards, beside memory (shared/tasks.ts).
+  const tasks = new HubTasks(storage, log);
+  // A chat's members or archive changed: its tasks nobody can work on any
+  // more leave the work column (HubTasks.chatChanged).
+  tasks.followChats(ops);
+  // A comment under a task, or its move to a blocked or done column, is
+  // written into the chat of each member it concerns, with the turn that
+  // wakes it there (HubOps.writeServerNotice).
+  tasks.useNotices(ops);
   // Urgent alerts: Telegram, then calls (shared/urgentAlerts.ts). Local QA
   // gives the address a tunnel reaches this server at.
   const publicUrlOverride = options.alerts && "publicUrlOverride" in options.alerts
@@ -254,6 +270,7 @@ export function composeHub(options: {
     onProgress: (frames) => { for (const frame of frames) progress.noteFrame(frame); },
     ops,
     memory,
+    tasks,
     alerts
   });
   waker.start();
@@ -266,7 +283,7 @@ export function composeHub(options: {
   const dropped = storage.dropLegacyEventTables({ keepBodies: true, signal: dropping.signal, log })
     .catch((error: unknown) => log("hub.legacy-tables.error", { message: error instanceof Error ? error.message : String(error) }));
   return {
-    server, push, waker, feed, progress, phone: phoneApi, ops, memory, alerts, semantic,
+    server, push, waker, feed, progress, phone: phoneApi, ops, memory, tasks, alerts, semantic,
     close: async () => {
       push.close();
       waker.close();
@@ -304,6 +321,8 @@ export async function startHub(args: HubArgs): Promise<() => Promise<void>> {
     return finish({ ok: true, hubId: hubId(), hubKey: loadOrCreateHubKey(userDataPath(), { replaceUnreadable: true }).publicKeyDerBase64, alreadyOwner: Boolean(before) });
   }
 
+  // The service, not a one-off setup command, compacts its database.
+  await storage.keepFileCompact();
   const keys = loadOrCreateVapidKeys(path.join(userDataPath(), "vapid.json"));
   const hub = composeHub({
     storage, hubId: hubId(), version: HUB_VERSION, keys, hubKey: startupHubKey(log), log, acmeWebroot: args.acmeWebroot,

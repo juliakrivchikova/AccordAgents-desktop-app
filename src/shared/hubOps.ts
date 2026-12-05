@@ -14,6 +14,7 @@
  */
 
 import type { ArtifactResult, ChatMessage, ChatMessageReactions, ChatReactor } from "./types";
+import { MAX_AGENT_TOOL_SURFACE_JSON } from "./agentToolSurface";
 
 /** Protocol version of operations and the feed. A device that speaks an older
  *  one is told to update; it never writes in the old way. */
@@ -26,6 +27,10 @@ export const HUB_CHAT_PATH = "/v3/chat";
 /** Turns waiting for the asking device's members (after a restart), and
  *  the ones it took and never finished. */
 export const HUB_TURNS_PATH = "/v3/turns";
+
+/** A server's refusal of an operation its program does not know (a device
+ *  newer than its server says it the older way then: `turn.sendNow`). */
+export const HUB_UNKNOWN_OP_KIND = "Unknown operation kind.";
 
 /** Operations in one request. */
 export const HUB_OPS_MAX_PER_REQUEST = 100;
@@ -86,6 +91,8 @@ export type HubOpKind =
   | "turn.request"
   | "turn.claim"
   | "turn.stop"
+  | "turn.withdraw"
+  | "turn.sendNow"
   | "turn.finish"
   | "request.stop"
   | "chat.import"
@@ -106,6 +113,8 @@ export const HUB_OP_KINDS: readonly HubOpKind[] = [
   "turn.request",
   "turn.claim",
   "turn.stop",
+  "turn.withdraw",
+  "turn.sendNow",
   "turn.finish",
   "request.stop",
   "chat.import",
@@ -137,7 +146,9 @@ export interface HubReactionRemoved {
   actorId: string;
 }
 
-export type HubTurnOutcome = "done" | "error" | "stopped" | "interrupted";
+/** `withdrawn`: its requester withdrew the request before the member started
+ *  on it (turn.withdraw). */
+export type HubTurnOutcome = "done" | "error" | "stopped" | "interrupted" | "withdrawn";
 
 export type HubOpBody =
   | { kind: "conversation.create"; conversation: HubConversationFields }
@@ -149,13 +160,25 @@ export type HubOpBody =
   | { kind: "message.remove"; messageId: string }
   | { kind: "turn.request"; runId: string; messageId: string; participantId: string; pendingMessageId?: string; request?: Record<string, unknown> }
   | { kind: "turn.claim"; runId: string; messageId: string; participantId: string }
-  /** `sendNow`: the User's Send now on a message waiting behind this turn,
-   *  not her Stop: its device lets the member take that message now (the
-   *  CLI's send-now) and the reply is not "stopped by user". */
+  /** The User's Stop. `sendNow` (with `waitingRunId`) is how a device of an
+   *  older program asks for Send now: read as `turn.sendNow`, never a Stop. */
   | { kind: "turn.stop"; runId: string; messageId: string; participantId: string; sendNow?: boolean; waitingRunId?: string }
+  /** The requester of a member's request withdraws it before the member
+   *  started on it (app_chat_change_request): a turn nobody took ends at
+   *  once, withdrawn, and nobody ever takes it; one its member's device took
+   *  is withdrawn there only while it still waits for the member's turn
+   *  (that device ends it withdrawn), otherwise it goes on. Never a Stop. */
+  | { kind: "turn.withdraw"; runId: string; messageId: string; participantId: string }
+  /** The User's Send now on a message waiting behind this turn (never a
+   *  Stop): its device takes that message (the one waiting as `waitingRunId`,
+   *  or any of hers) into the member's running turn, as a message delivered
+   *  now goes there; nothing is cut (RunCancel.sendNow). */
+  | { kind: "turn.sendNow"; runId: string; messageId: string; participantId: string; waitingRunId?: string }
   /** `contextUsage`: the member's context use as its CLI reported it after
-   *  the turn, which every device shows as it shows a local member's. */
-  | { kind: "turn.finish"; runId: string; outcome: HubTurnOutcome; contextUsage?: Record<string, unknown> }
+   *  the turn, which every device shows as it shows a local member's;
+   *  `toolSurface`: what its CLI said its session can use (AgentToolSurface),
+   *  which the main session reads as it reads a local member's. */
+  | { kind: "turn.finish"; runId: string; outcome: HubTurnOutcome; contextUsage?: Record<string, unknown>; toolSurface?: Record<string, unknown> }
   /** The User's Stop of a member that waits, its turn over, on requests it
    *  made answering a task (no turn to stop): the device that wrote the task
    *  ends it. */
@@ -241,17 +264,25 @@ export interface HubTurn {
   claimedAt?: string;
   /** Asked to stop while it was taken: its executor stops it. */
   stopRequestedAt?: string;
-  /** The User's Send now on a message waiting behind it (turn.stop
-   *  `sendNow`): its executor lets the member take that message now (the one
-   *  waiting as `sendNowWaitingRunId`, or any). Carried in the feed only,
-   *  never kept with the turn, which a Send now leaves as it is. */
+  /** The User's Send now on a message waiting behind it (`turn.sendNow`,
+   *  in the feed as a `turn.stop` effect every program reads): its executor
+   *  takes that message into the member's running turn (the one waiting as
+   *  `sendNowWaitingRunId`, or any). Carried in the feed only, never kept
+   *  with the turn, which a Send now leaves as it is. */
   sendNowRequestedAt?: string;
   sendNowWaitingRunId?: string;
+  /** Its requester's withdrawal of the request while its device had taken
+   *  it (turn.withdraw): its executor withdraws it if it still waits for the
+   *  member's turn there. Carried in the feed only, as a Send now is. */
+  withdrawRequestedAt?: string;
   finishedAt?: string;
   outcome?: HubTurnOutcome;
   /** The member's context use after the turn, as its device said when it
    *  finished it (carried in the feed; not kept with the turn). */
   contextUsage?: Record<string, unknown>;
+  /** What its CLI said its session can use (AgentToolSurface), likewise in
+   *  the feed only: a device that reads the chat's page later has none. */
+  toolSurface?: Record<string, unknown>;
 }
 
 /** What an accepted operation did, as every device applies it to its copy. */
@@ -266,6 +297,7 @@ export type HubOpEffect =
   | { kind: "turn.request"; turn: HubTurn }
   | { kind: "turn.claim"; turn: HubTurn }
   | { kind: "turn.stop"; turn: HubTurn }
+  | { kind: "turn.withdraw"; turn: HubTurn }
   | { kind: "turn.finish"; turn: HubTurn }
   | { kind: "request.stop"; requestMessageId: string; participantId: string }
   /** The chat changed as a whole (moved to the server): read it again. */
@@ -606,7 +638,7 @@ function isReactor(value: unknown): value is ChatReactor {
 export function hubOpShapeProblem(value: unknown): string | undefined {
   if (!isRecord(value)) return "An operation must be an object.";
   if (!isHubOpId(value.opId)) return "The operation id is missing or invalid.";
-  if (!(HUB_OP_KINDS as readonly unknown[]).includes(value.kind)) return "Unknown operation kind.";
+  if (!(HUB_OP_KINDS as readonly unknown[]).includes(value.kind)) return HUB_UNKNOWN_OP_KIND;
   if (!isHubChatId(value.conversationId)) return "The chat id is missing or invalid.";
   switch (value.kind as HubOpKind) {
     case "conversation.create": {
@@ -644,9 +676,12 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
       }
       return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";
     case "turn.claim":
+    case "turn.withdraw":
     case "turn.stop":
+    case "turn.sendNow":
       if (value.kind === "turn.stop" && ((value.sendNow !== undefined && value.sendNow !== true) ||
         (value.waitingRunId !== undefined && (value.sendNow !== true || !isHubTurnRunId(value.waitingRunId))))) return "Invalid turn.";
+      if (value.kind === "turn.sendNow" && value.waitingRunId !== undefined && !isHubTurnRunId(value.waitingRunId)) return "Invalid turn.";
       return isHubTurnRunId(value.runId) && isHubOpId(value.messageId) && isName(value.participantId) ? undefined : "Invalid turn.";
     case "request.stop":
       return isHubOpId(value.requestMessageId) && isName(value.participantId) ? undefined : "Invalid request stop.";
@@ -676,7 +711,9 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
     }
     case "turn.finish":
       if (value.contextUsage !== undefined && (!isRecord(value.contextUsage) || JSON.stringify(value.contextUsage).length > 4_096)) return "Invalid context use.";
-      return isHubTurnRunId(value.runId) && (value.outcome === "done" || value.outcome === "error" || value.outcome === "stopped" || value.outcome === "interrupted")
+      if (value.toolSurface !== undefined && (!isRecord(value.toolSurface) || JSON.stringify(value.toolSurface).length > MAX_AGENT_TOOL_SURFACE_JSON)) return "Invalid tool report.";
+      return isHubTurnRunId(value.runId) && (value.outcome === "done" || value.outcome === "error" || value.outcome === "stopped" || value.outcome === "interrupted" ||
+        value.outcome === "withdrawn")
         ? undefined : "Invalid turn outcome.";
     case "artifact.import":
       return artifactImportProblem(value.rows);
@@ -685,7 +722,7 @@ export function hubOpShapeProblem(value: unknown): string | undefined {
         if (typeof value.actor !== "string" || value.actor.trim().length === 0 || value.actor.length > 256 || CONTROL.test(value.actor)) return "Invalid acting member.";
         return artifactRequestProblem(value.request, value.conversationId as string);
       }
-      return "Unknown operation kind.";
+      return HUB_UNKNOWN_OP_KIND;
   }
 }
 

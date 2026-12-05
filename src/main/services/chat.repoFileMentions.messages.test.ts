@@ -163,8 +163,14 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
     // 15,550 (measured up to 15,455 with both): members' memory says a note about one project is
     // filed under it, never global, and a global one of the member's project
     // is moved there; who merges or releases updates the status notes it
-    // ships; where knowledge goes, in order (2026-11-27).
-    assert.ok(parts.sections.staticEnvelope < 15550, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
+    // ships; where knowledge goes, in order (2026-11-27); 15,650 (measured
+    // 15,619): every member's access says how to save a token into Settings →
+    // Environment without printing it (2026-12-01); 15,750 (measured 15,657):
+    // a member keeps its task on the board current, and chat search covers
+    // this chat too (1.11.18-beta.2); 16,000 (measured up to 15,927): an
+    // assignee moves its own task, In progress only while it works on it, and
+    // the TASK COMMENT block is named with the others (2026-12-02).
+    assert.ok(parts.sections.staticEnvelope < 16000, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
   }
   assert.match(fullRepoRead.prompt, /Repository: \/repo \(repoRead allowed\)/);
   assert.match(fullNoRepoRead.prompt, /Repository: \/repo \(repoRead blocked\)/);
@@ -188,7 +194,7 @@ test("the session's instructions say once who acts on a message naming several m
   const instructions = chatParts(service).memberSessions.sessionInstructions(conversation, drew, chatSession(drew), access, "/workspace") as string;
   assert.match(instructions, /When one message mentions several members, act on it only if you are its direct addressee or it is a request addressed to you; otherwise reply only "Noted"\./);
   assert.match(instructions, /Writing another participant's handle:/);
-  assert.match(instructions, /is a request for that participant to run, not a reference to them/);
+  assert.match(instructions, /is a request for that participant to run, not a reference to them; when you need their answer back, ask with `app_chat_request_participants` instead\./);
   assert.match(instructions, /use their plain name or wrap the handle in backticks/);
   assert.match(instructions, /Your access now/);
   assert.match(instructions, /Repository: \/repo \(repoRead allowed\)/);

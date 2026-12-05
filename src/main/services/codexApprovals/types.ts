@@ -1,4 +1,4 @@
-import type { ChatCodexApprovalRequest } from "../../../shared/types";
+import type { ChatCodexApprovalRequest, ChatUserQuestionAnswers } from "../../../shared/types";
 
 /**
  * What the runner knew when Codex acknowledged a decision. A Guardian denial
@@ -28,4 +28,7 @@ export interface CodexApprovalCorrelation {
 export interface PreparedCodexApproval {
   request: ChatCodexApprovalRequest;
   responseByOptionId: ReadonlyMap<string, unknown>;
+  /** A question card: the CLI's response for her answers (already checked
+   *  against its questions). */
+  responseForAnswers?: (answers: ChatUserQuestionAnswers) => unknown;
 }

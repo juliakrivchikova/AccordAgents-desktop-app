@@ -9,6 +9,10 @@ export interface ChatParticipantRequestInput {
    *  reply's sentence that mentions the member (sessionsMentionSentenceTitle). */
   title?: string;
   reason?: string;
+  /** The task on the board it works on (app_chat_delegate_task), set by the app only. */
+  taskId?: string;
+  /** It works on a part of that task, the main session being its assignee (set by the app only). */
+  taskPart?: boolean;
 }
 
 export interface ChatParticipantRequestApprovalRequest {
@@ -44,6 +48,12 @@ export interface ChatParticipantRequestItem {
    *  Without one the task's first sentence stands in (sessionsTaskTitle). */
   title?: string;
   reason?: string;
+  /** The task on the board this request works on (app_chat_delegate_task):
+   *  the main session's resume says where that task went meanwhile. */
+  taskId?: string;
+  /** The target works on a part of that task (the task is split, the main
+   *  session its assignee): it moves its part, not the task. */
+  taskPart?: boolean;
   status: ChatParticipantRequestStatus;
   /** Asked with `deliver: "now"`: the target takes it at once even when it
    *  is busy, as a message typed into its CLI mid-turn (into its running

@@ -1,4 +1,5 @@
 import { claudeMemberSessionName } from "./promptSections";
+import { memberPlanSeed } from "./pendingReplies";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import path from "node:path";
@@ -12,11 +13,11 @@ import { parseNativeGoalCommand } from "../../../../shared/nativeGoalCommand";
 import { chatParticipantHome, chatParticipantHomeUnassignedMessage } from "../../../../shared/chatParticipantHome";
 import { claudeCodePermissionMode, isForkSourceMissingError, type ClaudePermissionMode, type CliAgentReplyStart } from "../../cliAgents";
 import type { ParticipantRunResult } from "../../providers";
-import { MEMORY_PICKS_OFF_MS, memoryAccessNow, memoryIndex, memoryPicks } from "../../memoryTools";
 import { NativeProcessUnavailableError } from "../../nativeProcess";
 import { consumeOneTimePermissionApprovals, oneTimePermissionApprovalsForParticipant } from "../approvals/permissionGrants";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
+import { updateParticipantToolSurface } from "../members/toolSurfaces";
 import { CHAT_WARM_AGENT_IDLE_TIMEOUT_MS, INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { missingRunFolderText, startFailedOnMissingPath } from "../host/runFolders";
 import {
@@ -34,7 +35,7 @@ import {
 import { recordLastMessageByParticipant } from "../store/lastMessages";
 import { createChatMessage } from "../store/messages";
 import {
-  commitPromptContextPointerAdvance, forgetPromptContextPointers, promptContextScopeForTrigger, waitForEarlierClaudeMessages
+  commitPromptContextPointerAdvance, forgetPromptContextPointers, promptContextScopeForTrigger, waitForEarlierMessages
 } from "./promptContextRecords";
 import {
   antigravityPrintMode, appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, COMBINED_ARGUMENT_PROMPT_MAX_BYTES, combinedChainRootIds,
@@ -42,21 +43,14 @@ import {
 } from "./promptSections";
 import {
   cliStartedReplyStart, emitProgress, markParticipantMessageSentNow, markParticipantMessageStoppedByUser, markParticipantMessageStopUnconfirmed,
-  processingTranscriptWithTerminalMessage, withCliStartedReplyStart
+  mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart
 } from "./replyMessages";
 import { takenBackMark } from "./takenBackMessages";
-import type { ClaudeWriteGate } from "./types";
+import { startTurnMemoryNotes } from "./turnMemoryNotes";
+import type { MessageWriteGate } from "./types";
 import type { ChatAppMcpTokenGrant, ChatMemberAccess, ChatPromptContextScope, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
-
-function mobileEventIdFromChatTrigger(triggerMessage: ChatMessage): string | undefined {
-  if (triggerMessage.metadata?.appMessageSource !== "mobile-relay") {
-    return undefined;
-  }
-  const id = triggerMessage.metadata?.mobileEventId;
-  return typeof id === "string" && id.trim() ? id.trim() : undefined;
-}
 
 /** One turn of a member that runs here, from its prompt to its saved reply. */
 export class ParticipantTurn {
@@ -67,9 +61,9 @@ export class ParticipantTurn {
     private readonly chat: Pick<
       ChatModules,
       | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "appQuit" | "approvalDecisions" | "attachments" | "backgroundTasks"
-      | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "executorLeases" | "forks" | "host"
-      | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "requestSettling" | "scheduledTasks"
-      | "selfCompactionResumes" | "selfResumedTurns" | "store" | "turnPrompt"
+      | "chatHistory" | "choiceExpiry" | "claudeModes" | "codexApprovals" | "compactionRight" | "environmentSaves" | "executorLeases" | "forks" | "host"
+      | "memberSessions" | "pendingReplies" | "permissionRequests" | "promptContext" | "promptSuggestions" | "questionMessages" | "requestSettling" | "scheduledTasks"
+      | "selfCompactionResumes" | "selfResumedTurns" | "store" | "tasks" | "turnPrompt"
     >,
     private readonly deps: Pick<ChatDependencies, "appMcp" | "cliRunner" | "debugLogs">
   ) {}
@@ -95,7 +89,7 @@ export class ParticipantTurn {
       turnSegmentId: string;
       queuedBehindHandle?: string;
       existingPendingMessage?: ChatMessage;
-      writeGate?: ClaudeWriteGate;
+      writeGate?: MessageWriteGate;
       /** Its message waits in the member's CLI behind the running step
        *  (ParticipantTurnReservation.behindMemberTurn): the reply stays
        *  queued until the CLI starts it. */
@@ -108,6 +102,7 @@ export class ParticipantTurn {
       steerIntoRunningTurn?: (outcome: "steered" | "not-steered" | "after-turn") => void;
       /** Requests that go out with the trigger (TurnQueue takeCombinableTurns). */
       combinedTriggers?: ChatMessage[];
+      /** Its message joins the member's running turns (ChatMessageMetadata.continuesRunIds). */ continuesRunIds?: string[];
     }
   ): Promise<ChatMessage[]> {
     this.chat.host.assertOwnsParticipant(participant);
@@ -141,29 +136,16 @@ export class ParticipantTurn {
     // An imported thread's session, not yet told it is this chat's main
     // session: told now, in full, as a new session would be at its start.
     const importNotTold = session.importIntroPending === true;
-    // Members' memory: the list of notes goes with a session's first turn,
-    // with instructions sent again, and after the context was compacted. It
-    // is asked now, while the rest of the turn is prepared (it never fails).
-    const memoryKey = memoryIndexKey(conversation.id, participant.id);
-    // Picks off for a while (no key, the server not picking now): a session
-    // told that notes come with each message gets the list instead.
-    const memoryPicksOff = Date.now() < this.chat.memberSessions.memoryPicksOffUntil;
-    const memoryIndexIsDue = !isResumingSession || importNotTold || sessionState.instructionsRefreshed || this.chat.memberSessions.memoryIndexDue.has(memoryKey) ||
-      (memoryPicksOff && Boolean(session.memoryNotesPicked));
-    const memoryActor = { conversationId: conversation.id, participantId: participant.id };
-    const memoryIndexPending = memoryIndexIsDue
-      ? memoryIndex(memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, undefined, !memoryPicksOff)
-      : undefined;
-    // The notes that fit this message, by meaning (only with the User's
-    // OpenAI key; none for replies coming back). A note given earlier in the
-    // session is not given again until it changes; a session told its list
-    // anew starts over.
-    if (memoryIndexIsDue) this.chat.memberSessions.memoryPicksShown.delete(memoryKey);
-    const shownPicks = this.chat.memberSessions.memoryPicksShown.get(memoryKey);
-    const memoryPicksPending = options.continuation || memoryPicksOff ? undefined : memoryPicks(
-      memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, promptTriggerMessage.content,
-      [...(shownPicks ?? new Map<string, number>())].map(([id, version]) => ({ id, version }))
-    );
+    const taskReminder = this.chat.tasks.leftInWork(conversation, participant.id, triggerMessage.id, options); // its tasks left In progress, asked meanwhile
+    // Its folder as this turn runs it (its rights with what the User granted
+    // once; a read with no side effect, before the turn claims a grant).
+    let ownCliMemoryLookup: Promise<string[]> | undefined; // looked up only when the list or picks are asked
+    const ownCliMemory = () => ownCliMemoryLookup ??= this.chat.memberSessions.ownCliMemoryPlaces(participant.kind, runPathForParticipant(conversation, participant,
+      workspacePath, agentModeForSession(session, participant), this.chat.permissionRequests.participantPermissionsForRun(conversation, participant)));
+    // Members' memory, asked now while the rest of the turn is prepared.
+    const memoryNotes = startTurnMemoryNotes(this.chat.memberSessions, {
+      conversation, participant, session, isResumingSession, importNotTold, continuation: options.continuation, triggerContent: promptTriggerMessage.content, ownCliMemory
+    });
     // A Claude Code member may take this message while an earlier one is
     // still waiting in its CLI; context counts as delivered only once the CLI
     // has handed that message to a step (onReplyStarted below).
@@ -195,8 +177,8 @@ export class ParticipantTurn {
       oneTimePermissionApprovals,
       appliedOneTimePermissionApprovalIds
     );
-    // Told only while the User's switch is on (createsScheduledTasksWithoutCard).
-    const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(conversation, participant, granted);
+    // As the User's switches are now (managesScheduledTasksWithoutCard; compaction: CompactionRight).
+    const permissions = await this.chat.compactionRight.withRightNow(conversation, participant, await this.chat.scheduledTasks.withSchedulingWhileOn(conversation, participant, granted));
     for (const approvalId of appliedOneTimePermissionApprovalIds) {
       this.chat.permissionRequests.oneTimeApprovalClaims.set(approvalId, runId);
     }
@@ -220,29 +202,7 @@ export class ParticipantTurn {
     const usePromptRole = session.roleRuntime === "prompt-fallback";
     const includeRefreshedRoleInstructions = isResumingSession && sessionState.instructionsRefreshed;
     const primaryIncludeRoleInstructions = (usePromptRole && !isResumingSession) || includeRefreshedRoleInstructions || importNotTold;
-    let memoryIndexResult = await memoryIndexPending;
-    const memoryPicksResult = await memoryPicksPending;
-    // Told (now or before) that notes come with each message, and the server
-    // said it picks none now: the list, in this turn.
-    if (memoryPicksResult?.off && memoryPicksResult.answered && (memoryIndexResult ? memoryIndexResult.picks : session.memoryNotesPicked)) {
-      memoryIndexResult = await memoryIndex(memoryAccessNow(this.chat.memberSessions.memoryAccess), memoryActor, undefined, false);
-    }
-    if (memoryPicksResult?.off) this.chat.memberSessions.memoryPicksOffUntil = Date.now() + MEMORY_PICKS_OFF_MS;
-    if (memoryPicksResult?.notes.length) {
-      const shown = this.chat.memberSessions.memoryPicksShown.get(memoryKey) ?? new Map<string, number>();
-      for (const note of memoryPicksResult.notes) shown.set(note.id, note.version);
-      this.chat.memberSessions.memoryPicksShown.set(memoryKey, shown);
-    }
-    const memoryIndexBlock = [memoryIndexResult?.text, memoryPicksResult?.text].filter(Boolean).join("\n\n") || undefined;
-    // Shown again after a compaction until the server's list was given.
-    if (memoryIndexResult?.delivered) {
-      this.chat.memberSessions.memoryIndexDue.delete(memoryKey);
-      if (memoryIndexResult.picks) session.memoryNotesPicked = true;
-      else delete session.memoryNotesPicked;
-    }
-    // Told that notes come with each message, and the server did not answer
-    // for picks: the list goes with the next turn (it waits for nobody now).
-    if (memoryPicksResult?.off && session.memoryNotesPicked) this.chat.memberSessions.memoryIndexDue.add(memoryKey);
+    const memoryIndexBlock = await memoryNotes.block();
     // It moved here with its session: told once where it is now (until a
     // turn of it succeeded, below).
     const moveNoteKey = session.movedHere ? `${conversation.id}:${participant.id}:${session.movedHere.at}` : undefined;
@@ -259,7 +219,12 @@ export class ParticipantTurn {
     const forkNotTold = Boolean(forkSource) || (Boolean(session.forkedFromParticipantId) && !session.instructionsAccessHash);
     const identityNoteBlock = forkedMemberIdentityNote(conversation, participant, session, forkNotTold)
       ?? (importNotTold ? importedMainSessionNote(participant) : undefined);
-    const access: ChatMemberAccess = { agentMode, permissions };
+    const access: ChatMemberAccess = {
+      agentMode,
+      permissions,
+      // Told only while the User's switch lets it (savesNewVariablesWithoutCard).
+      saveEnvironmentWithoutAsking: await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant)
+    };
     // Compacted since its access was last said (accessRestateDue; after a
     // restart, as its session keeps it): said again in full. A new session
     // starts from its launch's text, which holds its access now.
@@ -273,12 +238,11 @@ export class ParticipantTurn {
     // The message's pictures, as the CLI's own image input.
     const turnImages = await this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant, turnNonce);
     const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, imageCount: turnImages.images?.items.length ?? 0,
-      combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined };
+      combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder };
     const buildPrimary = () => this.chat.turnPrompt.buildPromptParts(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: primaryIncludeRoleInstructions,
       turnNonce,
-      agentMode,
-      permissions,
+      ...access,
       promptContextBlock: preparedPromptContext.block,
       memoryIndexBlock,
       moveNoteBlock,
@@ -289,8 +253,7 @@ export class ParticipantTurn {
     const buildFallback = () => this.chat.turnPrompt.buildPrompt(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: true,
       turnNonce,
-      agentMode,
-      permissions,
+      ...access,
       promptContextBlock: preparedPromptContext.block,
       memoryIndexBlock,
       moveNoteBlock,
@@ -303,8 +266,7 @@ export class ParticipantTurn {
       ? this.chat.turnPrompt.buildPrompt(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
           includeRoleInstructions: usePromptRole || includeRefreshedRoleInstructions || Boolean(forkSource),
           turnNonce,
-          agentMode,
-          permissions,
+          ...access,
           promptContextBlock: preparedPromptContext.resumeFallbackBlock,
           memoryIndexBlock,
           moveNoteBlock,
@@ -351,7 +313,7 @@ export class ParticipantTurn {
           participantRequestDepth: requestDepth,
           participantRequestBatchId: options.participantRequestBatchId,
           chainRootId: options.chainRootId,
-          combinedRequestMessageIds
+          combinedRequestMessageIds, continuesRunIds: options.continuesRunIds
         },
         { keepQueued: Boolean(options.queuedInCli) }
       );
@@ -372,7 +334,7 @@ export class ParticipantTurn {
           participantRequestDepth: requestDepth,
           participantRequestBatchId: options.participantRequestBatchId,
           participantRequestChainRootId: options.chainRootId,
-          combinedRequestMessageIds,
+          combinedRequestMessageIds, ...(options.continuesRunIds?.length ? { continuesRunIds: options.continuesRunIds } : {}),
           queuedBehind: options.queuedBehindHandle ? { handle: options.queuedBehindHandle } : undefined,
           turnQueued: options.queuedBehindHandle ? true : undefined
         },
@@ -393,7 +355,8 @@ export class ParticipantTurn {
       progress,
       participant,
       pendingMessage.id,
-      mobileEventIdFromChatTrigger(triggerMessage)
+      mobileEventIdFromChatTrigger(triggerMessage),
+      await memberPlanSeed(conversation.messages, participant, session.sessionId)
     );
     const unregisterRunProgressCallback = this.chat.activeRuns.registerRunProgressCallback(runId, progress);
     // `permissions.request` is force-added to every run's grant (independent of the
@@ -456,7 +419,7 @@ export class ParticipantTurn {
       return { ...appMcpGrant, agentMode: access.agentMode, runPermissions: effectiveChatAgentPermissionsForProvider(participant.kind, access.agentMode, access.permissions) };
     };
     const existingConnection = this.chat.appMcpGrants.appMcpTokens.has(memberKey) ? this.chat.appMcpGrants.appMcpConnections.get(memberKey) : undefined;
-    const grantAtReplyStart = participant.kind === "claude-code" && !nativeGoal && Boolean(existingConnection);
+    const grantAtReplyStart = (participant.kind === "claude-code" || (participant.kind === "codex-cli" && Boolean(options.steerIntoRunningTurn))) && !nativeGoal && Boolean(existingConnection);
     const grantThisRun = (): void => {
       const grant = grantNow();
       this.chat.appMcpGrants.issueAppMcpConnection(conversation, participant, grant);
@@ -471,7 +434,7 @@ export class ParticipantTurn {
       if (sharedClaudeTurn && preparedPromptContext.pointerAdvance) {
         this.chat.promptContext.registerInFlightPromptContext(conversation.id, participant.id, preparedPromptContext.pointerAdvance, runId);
       }
-      if (sharedClaudeTurn) {
+      if (sharedClaudeTurn || options.queuedInCli) {
         const started = cliStartedReplyStart(conversation, pendingMessage, start);
         if (started) {
           // The run's own copy too: its "Worked for …" is counted from it.
@@ -561,7 +524,7 @@ export class ParticipantTurn {
         executionLease
       };
       if (options.writeGate) {
-        await waitForEarlierClaudeMessages(options.writeGate, signal);
+        await waitForEarlierMessages(options.writeGate, signal);
       }
       // A main session made by Fork to new chat whose member's session is
       // not here starts clean: the chat says so before the turn runs, as the
@@ -593,13 +556,24 @@ export class ParticipantTurn {
             }
           : undefined,
         agentEnv: agentEnvironment.env,
-        settingsEnv: agentEnvironment.settingsEnv,
+        settingsEnv: agentEnvironment.settingsEnv, claudeEnvDefaults: agentEnvironment.claudeEnvDefaults,
         agentEnvKey: agentEnvironment.version,
         agentEnvGeneration,
         agentMode,
         permissions: cliPermissions,
         nativeGoal,
         ...(options.steerIntoRunningTurn ? { steerIntoRunningTurn: options.steerIntoRunningTurn } : {}),
+        // Its prompt went to the CLI (Claude Code: onMessageWritten): a cut asked before is made now (RunCancel).
+        // Codex, agy over ACP and Grok get the next message only now (TurnQueue's write gate).
+        onPromptSent: () => {
+          this.chat.activeRuns.promptSent(runId);
+          if (participant.kind !== "claude-code") {
+            // A steer was accepted, or its fallback prompt actually went in.
+            // Claude reports a separate reply start after its own queue.
+            onReplyStarted();
+            options.writeGate?.markWritten();
+          }
+        },
         onOutput: progressSink.emit,
         onSessionId: persistSessionId,
         onCodexServerRequest: (request) => this.chat.codexApprovals.requestCodexApprovalFromCli(
@@ -622,14 +596,9 @@ export class ParticipantTurn {
             chatThreadRootId: pendingMessage.metadata?.chatThreadRootId
           },
           onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
-          onBackgroundTasksChanged: (tasks, environmentPending) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending),
+          onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
           onReplyStarted: grantAtReplyStart || sharedClaudeTurn ? onReplyStarted : undefined,
-          onMessageWritten: options.writeGate || options.onCliMessageWritten
-            ? () => {
-                options.writeGate?.markWritten();
-                options.onCliMessageWritten?.();
-              }
-            : undefined,
+          onMessageWritten: () => { this.chat.activeRuns.promptSent(runId); options.writeGate?.markWritten(); options.onCliMessageWritten?.(); },
           onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
             conversationId: conversation.id,
             participantId: participant.id,
@@ -644,9 +613,10 @@ export class ParticipantTurn {
             : participant.kind === "grok-cli" ? () => this.chat.claudeModes.followGrokPlanExit(conversation.id, participant.id) : undefined
         }
       });
-      // Its CLI has returned until a retry runs it again (cliReturnedRunIds).
+      // Its CLI has returned until a retry runs it again (cliReturnedRunIds),
+      // whose prompt has to reach it again (promptSentRunIds).
       const runCli = async (clean = false): Promise<ParticipantRunResult> => {
-        this.chat.activeRuns.cliReturnedRunIds.delete(runId);
+        this.chat.activeRuns.cliRunsAgain(runId);
         try { return await runCliOnce(clean); } finally { this.chat.activeRuns.cliReturnedRunIds.add(runId); }
       };
       let result = await runCli();
@@ -793,14 +763,13 @@ export class ParticipantTurn {
       const now = new Date().toISOString();
       session.updatedAt = now;
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
+      updateParticipantToolSurface(conversation, participant.id, result.toolSurface);
       const writtenBeforeEnd = pendingMessage.content;
       pendingMessage.content = result.content;
-      if (sentNow || (result.ok && result.cutBySendNow)) {
+      if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
         // on the chat as saved now (the card was saved on another copy).
         await this.retireApprovalsCutBySendNow(conversation, participant, runId);
-      }
-      if (sentNow) {
         // Cut for the message waiting behind it: what it had written stays,
         // never the CLI's cancellation notice.
         if (!(result.ok && result.content.trim())) {
@@ -860,10 +829,7 @@ export class ParticipantTurn {
         }
       }
       recordReplySessionCut(pendingMessage, result);
-      const activityEvents = progressSink.activityEvents();
-      if (activityEvents.length > 0) {
-        pendingMessage.metadata = { ...pendingMessage.metadata, activityEvents };
-      }
+      pendingMessage.metadata = progressSink.withActivity(pendingMessage.metadata);
       let processingTranscript = progressSink.processingTranscript(now);
       if (processingTranscript && signal?.aborted && !sentNow) {
         processingTranscript = processingTranscriptWithTerminalMessage(
@@ -871,9 +837,7 @@ export class ParticipantTurn {
           pendingMessage.content
         );
       }
-      if (processingTranscript) {
-        pendingMessage.metadata = { ...pendingMessage.metadata, processingTranscript };
-      }
+      if (processingTranscript) pendingMessage.metadata = { ...pendingMessage.metadata, processingTranscript };
       // A reply Send now cut short read its prompt as one that finished did.
       const promptRead = (!signal?.aborted && result.ok) || sentNow;
       if (sentNow) commitPromptContextPointerAdvance(conversation, participant.id, preparedPromptContext.pointerAdvance);
@@ -894,6 +858,8 @@ export class ParticipantTurn {
         }
         session.lastSyncedMessageId = pendingMessage.id;
       }
+      // Antigravity ended its turn on its own question: asked on a card.
+      if (!signal?.aborted && result.ok) this.chat.questionMessages.afterTurn(conversation, participant.id, result, runId, triggerMessage.id);
       // Told where it is now (its CLI answered this prompt): not again.
       if (carriedMoveNote && promptRead) delete session.movedHere;
       // Its access as this turn's CLI was told it (its instructions, or a

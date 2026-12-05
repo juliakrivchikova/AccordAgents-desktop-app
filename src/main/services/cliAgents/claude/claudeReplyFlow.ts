@@ -25,20 +25,6 @@ const CLAUDE_WARM_STOP_ACK_TIMEOUT_MS = 15_000;
 // keeps them, for this request only. Older CLIs ignore it and spare them.
 const CLAUDE_USER_STOP = { subtype: "interrupt", spare_background_tasks: true } as const;
 
-/** A step the CLI ended because it was interrupted, not because it failed:
- *  Claude Code 2.1.329 says so in `terminal_reason` (`aborted_streaming`,
- *  `aborted_tools`); a CLI that does not, by an error result that names no
- *  error of its own. */
-function claudeStepCutByInterrupt(record: Record<string, unknown>): boolean {
-  if (stringField(record, "subtype") !== "error_during_execution") return false;
-  const reason = stringField(record, "terminal_reason");
-  if (reason) return reason.startsWith("aborted");
-  const errors = Array.isArray(record.errors)
-    ? record.errors.filter((item) => typeof item === "string" && item.trim() && !item.startsWith("[ede_diagnostic]"))
-    : [];
-  return !stringField(record, "result")?.trim() && !stringField(record, "error")?.trim() && errors.length === 0;
-}
-
 // After a background task finishes while the model is idle the CLI starts a
 // step of its own within milliseconds; until it does, the process is not idle.
 const CLAUDE_WARM_SELF_RESUME_EXPECTED_MS = 30_000;
@@ -311,13 +297,6 @@ export class ClaudeReplyFlow {
       // The interrupt ended the step (`error_during_execution`).
       removeClaudeWarmReply(state, reply);
       reply.reject(new Error(CLAUDE_WARM_CANCELLED_MESSAGE));
-    } else if (record.is_error === true && reply.sentNow && claudeStepCutByInterrupt(record)) {
-      // Send now cut the step for the message waiting behind it (the CLI's
-      // own send-now): the reply ends with what it wrote, and the member's
-      // turn goes on in that message's reply. It was not stopped. A result
-      // that says what failed (an API error) is a failure all the same.
-      void this.cli.cliRuns.writeDebugLog("cli-agent-claude-send-now-cut-step", { participantId: participant.id });
-      this.finishClaudeWarmReply(state, reply, claudeWarmSegmentText(reply, undefined), event, participant, { allowEmpty: true, turnContinues: true, cutBySendNow: true });
     } else if (record.is_error === true && interruptTarget && interruptTarget !== reply
       && stringField(record, "subtype") === "error_during_execution") {
       // A Stop meant for the previous reply reached the CLI after this message
@@ -325,11 +304,14 @@ export class ClaudeReplyFlow {
       // reply was stopped with it, it did not fail.
       removeClaudeWarmReply(state, reply);
       void this.cli.cliRuns.writeDebugLog("cli-agent-claude-stop-reached-next-reply", { participantId: participant.id });
-      reply.resolve(this.cli.cliRuns.failed(
-        participant,
-        new Error("Stopped together with the previous reply: the Stop reached Claude Code after this message had started. Send it again to continue."),
-        Date.now() - reply.startedAt
-      ));
+      reply.resolve({
+        ...this.cli.cliRuns.failed(
+          participant,
+          new Error("Stopped together with the previous reply: the Stop reached Claude Code after this message had started. Send it again to continue."),
+          Date.now() - reply.startedAt
+        ),
+        ...(state.toolContext.toolSurface ? { toolSurface: state.toolContext.toolSurface } : {})
+      });
     } else if (record.is_error === true) {
       const message = claudeWarmStreamError(event) ?? "claude warm process returned an error result";
       removeClaudeWarmReply(state, reply);
@@ -338,7 +320,10 @@ export class ClaudeReplyFlow {
       // replaced before the next turn, as before.
       hooks.markUnusableIfIdle();
       reply.resolve(this.cli.claudeSettings.withClaudePermissionDenialWarning(
-        this.cli.cliRuns.failed(participant, new Error(message), Date.now() - reply.startedAt),
+        {
+          ...this.cli.cliRuns.failed(participant, new Error(message), Date.now() - reply.startedAt),
+          ...(state.toolContext.toolSurface ? { toolSurface: state.toolContext.toolSurface } : {})
+        },
         event,
         participant,
         "warm"
@@ -375,7 +360,7 @@ export class ClaudeReplyFlow {
     segment: string,
     event: unknown,
     participant: ParticipantConfig,
-    options: { allowEmpty?: boolean; turnContinues?: boolean; cutBySendNow?: boolean } = {}
+    options: { allowEmpty?: boolean; turnContinues?: boolean } = {}
   ): void {
     removeClaudeWarmReply(state, reply);
     const content = segment.trim();
@@ -401,9 +386,9 @@ export class ClaudeReplyFlow {
       sessionId,
       roleRuntime: reply.roleRuntime,
       contextUsage,
+      ...(state.toolContext.toolSurface ? { toolSurface: state.toolContext.toolSurface } : {}),
       ...(reply.lastAssistantUuid ? { sessionCut: reply.lastAssistantUuid } : {}),
-      ...(options.turnContinues ? { turnContinues: true } : {}),
-      ...(options.cutBySendNow ? { cutBySendNow: true } : {})
+      ...(options.turnContinues ? { turnContinues: true } : {})
     };
     for (const raw of reply.resultEvents) {
       result = this.cli.claudeSettings.withClaudePermissionDenialWarning(result, raw, participant, "warm");
@@ -434,7 +419,9 @@ export class ClaudeReplyFlow {
     }
     state.reportedBackgroundTasks = signature;
     try {
-      state.onBackgroundTasksChanged?.(tasks, environmentPending);
+      // Ended with tasks still live (a report with some went before): they
+      // died with the process, not finished.
+      state.onBackgroundTasksChanged?.(tasks, environmentPending, ended);
     } catch (error) {
       void this.cli.cliRuns.writeDebugLog("cli-agent-claude-background-report-error", {
         participantId: participant.id,

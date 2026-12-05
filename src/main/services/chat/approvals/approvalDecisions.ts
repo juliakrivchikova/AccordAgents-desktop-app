@@ -1,4 +1,5 @@
 import { CLAUDE_PLAN_KEEP_PLANNING_ID, isClaudePlanApprovalRequest } from "../../../../shared/claudePlanApproval";
+import { APP_ASK_USER_TOOL, chatUserQuestionSet } from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type { HubApprovalCardAnswer } from "../../../../shared/hubCards";
 import type {
@@ -8,13 +9,15 @@ import { CODEX_APPROVAL_TOOL_NAME } from "../../codexApprovals";
 import {
   APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL,
-  APP_ROSTER_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL
+  APP_ROSTER_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL, APP_SCRIPTS_REQUEST_CHANGE_TOOL, APP_ENVIRONMENT_SAVE_TOOL
 } from "../../appMcp";
 import { isConnectorSignInRequest } from "../../../../shared/connectorSignIn";
+import { isChatEnvironmentSaveRequest } from "../../../../shared/environmentSave";
+import { isMainSessionParticipant } from "../../../../shared/mainSession";
 import {
   chatAppToolApprovals, isCodexApprovalRequest, isParticipantRemovalRequest, isParticipantRequestApprovalRequest,
   isRoleParticipantChangeRequest, isScriptChangeRequest, isSelfCompactionRequest, isToolPermissionRequest,
-  permissionApprovalResumeRunId, upsertAppToolApproval
+  permissionApprovalResumeRunId, questionLeftOpen, upsertAppToolApproval
 } from "./approvalRecords";
 import { applyPreparedPermissionChange, formatPermissionChangeGrantList, preparePermissionChange } from "./permissionGrants";
 import type { PreparedPermissionChange } from "./types";
@@ -51,8 +54,8 @@ export class ApprovalDecisions {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "codexApprovals" | "connectorSignIns" | "host" | "participantRequests" | "permissionRequests" | "queuedRosterChanges"
-      | "requestGrants" | "requestRecovery" | "requesterResumes" | "rosterChanges" | "scheduledTasks" | "selfCompaction"
+      | "codexApprovals" | "connectorSignIns" | "host" | "participantRequests" | "permissionRequests" | "questionMessages" | "queuedRosterChanges"
+      | "requestGrants" | "requestRecovery" | "requesterResumes" | "rosterChanges" | "scheduledTasks" | "environmentSaves" | "compactionRight" | "memberCompaction" | "selfCompaction"
       | "selfCompactionResumes" | "serverCards" | "store" | "toolPermissions"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "storage">
@@ -99,8 +102,14 @@ export class ApprovalDecisions {
     }
     const approvalOwner = chatParticipants(conversation).find(item => item.id === approval.requesterParticipantId);
     if (approvalOwner) this.chat.host.assertOwnsParticipant(approvalOwner);
+    // A question answered as a message: the app's own tool's, Antigravity's,
+    // and a CLI's no call waits on (its turn is gone: questionDetachedAt).
+    // One its call asks again is waited on again and answered into it.
+    if (chatUserQuestionSet(approval.request) && (approval.toolName === APP_ASK_USER_TOOL || approval.questionDetachedAt || !this.questionCallWaits(approval))) {
+      return this.chat.questionMessages.respond(request, progress, execution);
+    }
     if (approval.toolName === APP_TOOL_PERMISSION_TOOL && isToolPermissionRequest(approval.request)) {
-      return this.chat.toolPermissions.respondToToolPermissionApproval(request, execution);
+      return this.chat.toolPermissions.respondToToolPermissionApproval(request, execution, progress);
     }
     if (approval.toolName === APP_CONNECTOR_SIGN_IN_TOOL && isConnectorSignInRequest(approval.request)) {
       return this.chat.connectorSignIns.respondToConnectorSignInApproval(request, execution);
@@ -111,21 +120,29 @@ export class ApprovalDecisions {
     if (approval.toolName === CODEX_APPROVAL_TOOL_NAME && isCodexApprovalRequest(approval.request)) {
       return this.chat.codexApprovals.respondToCodexApproval(conversation, request, progress, execution);
     }
+
     const now = new Date().toISOString();
     if (!request.approve) {
       await execution?.beforeApply(approval);
       if (approval.toolName === APP_SCRIPTS_REQUEST_CHANGE_TOOL && isScriptChangeRequest(approval.request)) {
         await this.chat.scheduledTasks.scriptHost?.rejectPending(approval.request);
       }
+      // Not now with "Don't ask again in this chat": this member's later
+      // compaction requests here are turned down without a card, as
+      // Compact with the box lets them through (the User, 2026-12-02).
+      const neverCompact = request.scope === "chat" &&
+        approval.toolName === APP_CHAT_REQUEST_COMPACTION_TOOL && isSelfCompactionRequest(approval.request);
       const deniedApproval: ChatAppToolApproval = {
         ...approval,
         status: "denied",
+        ...(neverCompact ? { approvalScope: "chat" as const } : {}),
         updatedAt: now
       };
       await this.chat.store.saveChatChange(conversation, () => {
         if (approval.toolName === APP_CHAT_REQUEST_PARTICIPANTS_TOOL && isParticipantRequestApprovalRequest(approval.request)) {
           applyParticipantRequestApprovalDecision(conversation, approval, "denied", request.scope);
         }
+        if (neverCompact) setParticipantCompactionPermission(conversation, approval.requesterParticipantId, "deny");
         upsertAppToolApproval(conversation, deniedApproval);
         if (approval.toolName === APP_PARTICIPANTS_REQUEST_CHANGE_TOOL && isParticipantRemovalRequest(approval.request)) {
           // The asking member reads this in the chat: nothing was removed.
@@ -157,6 +174,24 @@ export class ApprovalDecisions {
           });
         });
       }
+      return conversation;
+    }
+
+    if (approval.toolName === APP_ENVIRONMENT_SAVE_TOOL && isChatEnvironmentSaveRequest(approval.request)) {
+      // Always this one value, read from its file now: nothing kept it while
+      // the card waited. A file that is gone, or a computer a machine cannot
+      // reach, keeps the card pending: nothing is claimed before both.
+      const environmentRequest = approval.request;
+      const prepared = await this.chat.environmentSaves.prepareApproved(conversation, environmentRequest);
+      await execution?.beforeApply(approval);
+      const appliedSummary = await this.chat.environmentSaves.saveApproved(conversation, approval, environmentRequest, prepared);
+      await this.chat.store.withChatMutation(conversation, async () => {
+        const current = chatAppToolApprovals(conversation).find((item) => item.id === approval.id) ?? approval;
+        upsertAppToolApproval(conversation, { ...current, status: "approved", approvalScope: "once", updatedAt: new Date().toISOString() });
+        conversation.messages.push(createChatMessage("system", appliedSummary, undefined, { threadId: "system" }));
+        conversation.updatedAt = new Date().toISOString();
+        await this.chat.store.saveConversation(conversation);
+      });
       return conversation;
     }
 
@@ -216,6 +251,34 @@ export class ApprovalDecisions {
         const runner = this.chat.participantRequests.startParticipantRequestRunner(conversation.id, requestMessageId, batch?.depth ?? 1, progress);
         this.chat.participantRequests.resumeRequesterWhenRunnerSettles(conversation.id, requestMessageId, runner, progress);
       }
+      return conversation;
+    }
+
+    // The main session's card naming another member (the User, 2026-12-03):
+    // its box, as on its own card, lets it compact without asking here.
+    const targetId = approval.toolName === APP_CHAT_REQUEST_COMPACTION_TOOL && isSelfCompactionRequest(approval.request)
+      ? approval.request.targetParticipantId : undefined;
+    if (targetId && isSelfCompactionRequest(approval.request)) {
+      const members = chatParticipants(conversation);
+      const caller = members.find((participant) => participant.id === approval.requesterParticipantId);
+      const target = members.find((participant) => participant.id === targetId);
+      // As the server holds a machine's main session to it (machineMayCompact):
+      // still the main session, its compaction not denied since.
+      const error = !caller ? "The main session that asked is no longer in this chat." : !target ? `@${approval.request.targetHandle ?? "that member"} is no longer in this chat.`
+        : !isMainSessionParticipant(conversation.metadata, caller.id) ? `@${caller.handle} is no longer the chat's main session.`
+          : await this.chat.compactionRight.rightNow(conversation, caller) === "deny" ? `Compaction requests are disabled for @${caller.handle}.` : undefined;
+      if (!caller || !target || error) {
+        await this.chat.store.saveChatChange(conversation, () => {
+          upsertAppToolApproval(conversation, { ...approval, status: "denied", updatedAt: now, error });
+        });
+        return conversation;
+      }
+      await execution?.beforeApply(approval);
+      await this.chat.store.saveChatChange(conversation, () => {
+        if (scope === "chat") setParticipantCompactionPermission(conversation, caller.id, "allow");
+        upsertAppToolApproval(conversation, { ...approval, status: "approved", approvalScope: scope, appliedParticipantIds: [target.id], updatedAt: now });
+      });
+      void this.chat.memberCompaction.compactForCard(conversation.id, caller, target, approval.request.instructions ?? "", approval.id);
       return conversation;
     }
 
@@ -516,6 +579,13 @@ export class ApprovalDecisions {
     return changed;
   }
 
+  /** Whether a member's CLI still waits on this question card's call. */
+  private questionCallWaits(approval: ChatAppToolApproval): boolean {
+    if (approval.toolName === APP_TOOL_PERMISSION_TOOL) return this.chat.toolPermissions.callWaitsOn(approval.id);
+    if (approval.toolName === CODEX_APPROVAL_TOOL_NAME) return this.chat.codexApprovals.callWaitsOn(approval);
+    return false;
+  }
+
   markPendingAppToolApprovalsForRunTerminal(
     conversation: Conversation,
     runId: string,
@@ -554,6 +624,17 @@ export class ApprovalDecisions {
           source: "abort",
           reason
         });
+      }
+      // A question stays open when its turn is gone (the User, 2026-12-01):
+      // its CLI no longer waits, and her answer goes to the member as a
+      // message. Only an archived chat closes it here.
+      if (chatUserQuestionSet(approval.request)) {
+        if (approval.toolName === CODEX_APPROVAL_TOOL_NAME) {
+          const resolver = this.chat.codexApprovals.codexApprovalResolvers.get(approval.id);
+          resolver?.cleanup();
+          resolver?.reject(new Error(reason));
+        }
+        return questionLeftOpen(conversation, approval, now);
       }
       if (approval.toolName === APP_CONNECTOR_SIGN_IN_TOOL) {
         // Closed with the member's turn, not declined by the User.
@@ -614,6 +695,8 @@ export class ApprovalDecisions {
       ...(request.codexDecisionId ? { codexDecisionId: request.codexDecisionId } : {}),
       ...(request.draftOverride ? { draftOverride: request.draftOverride } : {}),
       ...(planDecision ? { planDecision: { optionId: planDecision.optionId, ...(planDecision.feedback ? { feedback: planDecision.feedback } : {}) } } : {}),
+      ...(request.questionAnswers ? { questionAnswers: request.questionAnswers } : {}),
+      ...(request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
       ...(request.answeredBy ? { answeredBy: request.answeredBy } : {})
     };
     await this.chat.serverCards.answerServerCard({ conversationId: conversation.id, cardId: approval.id, answer: answer as unknown as Record<string, unknown>,

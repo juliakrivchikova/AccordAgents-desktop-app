@@ -116,6 +116,9 @@ export interface ClaudeOneShotStreamState {
   messages: string[];
   lastAssistantUuid?: string;
   nextTextBlockStartsBlock: boolean;
+  /** See ClaudeStreamedWords (streamText.ts). */
+  lastNarration?: string;
+  paragraphBeforeNextText?: boolean;
   resultEvent?: unknown;
   error?: string;
   sessionId?: string;

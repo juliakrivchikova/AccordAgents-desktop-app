@@ -111,7 +111,7 @@ function rightPanel(panel: ChatRightPanel, calls: string[]): ChatRightPanelState
   return {
     panel, selectThread: noop, reset: noop,
     openMembers: () => calls.push("members"), openAgentsToAdd: () => calls.push("add-agent"), openMember: (id) => calls.push(`member:${id}`),
-    openAccord: (id) => calls.push(`accord:${id}`), close: () => calls.push("close")
+    openAccord: (id) => calls.push(`accord:${id}`), openTask: (id) => calls.push(`task:${id}`), close: () => calls.push("close")
   };
 }
 

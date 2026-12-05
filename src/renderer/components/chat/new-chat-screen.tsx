@@ -62,13 +62,12 @@ import { useChatComposerImages } from "./use-chat-composer-images";
 import { useChatComposerMentions } from "./use-chat-composer-mentions";
 import { sortSavedParticipantOptionsByUsage } from "./new-chat-participant-usage";
 import { useCloseOnOutside, useNewChatMenuMaxHeight } from "./new-chat-menu-hooks";
-import { NewChatModelChip } from "./new-chat-model-chip";
+import { NewChatModelChip, newChatMainSessionMember } from "./new-chat-model-chip";
 import { NewChatRecent } from "./new-chat-recent";
 import { NewChatFromClis } from "../cli-import/new-chat-from-clis";
 import { ComposerBranchMenu, ComposerContextStrip, ComposerFooterSlot } from "./composer-context";
 import { FOLDER_BUSY_REASON, folderBusy, normalizeProjectPath, projectLabelForPath } from "../../../shared/newChat";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { AccordMergeIcon } from "./accord-merge-icon";
+import { NewChatAccordButton, type NewChatAccordStart } from "./new-chat-accord";
 import type { ChatModelAccessPatch } from "./chat-model-access-picker";
 import { useComposerNoticeClearance } from "./use-composer-notice-clearance";
 import { newChatViewFor } from "../../../shared/mainSession";
@@ -134,6 +133,8 @@ export function NewChatScreen(props: {
   onSelectedParticipantRuntimeOverridesChange: Dispatch<SetStateAction<Record<string, ChatParticipantRuntimeOverride>>>;
   /** What a branch switch returns: the folder as it is now. */
   onRepoInfoChange?: (info: GitRepoInfo) => void;
+  /** A branch the User switched here: the folder stays with the draft. */
+  onBranchSwitch?: () => void;
   /** Stops a chat being made (its CLI check or its creation). */
   onStopStart?: () => void;
   /** Opens one of the folder's recent chats listed under the heading. */
@@ -141,6 +142,7 @@ export function NewChatScreen(props: {
   onOpenProviderSettings: () => void;
   onRefreshAgents: () => Promise<AgentHealth[]>;
   onStart: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[]) => boolean | void | Promise<boolean | void>;
+  onStartAccord?: (accord: NewChatAccordStart) => Promise<boolean>;
 }): JSX.Element {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
@@ -151,8 +153,9 @@ export function NewChatScreen(props: {
   // that folder is still the one on screen.
   const repoPathRef = useRef(props.repoPath);
   repoPathRef.current = props.repoPath;
+  const onScreen = (info: GitRepoInfo): boolean => normalizeProjectPath(info.repoPath) === normalizeProjectPath(repoPathRef.current);
   const keepRepoInfo = (info: GitRepoInfo): void => {
-    if (normalizeProjectPath(info.repoPath) === normalizeProjectPath(repoPathRef.current)) props.onRepoInfoChange?.(info);
+    if (onScreen(info)) props.onRepoInfoChange?.(info);
   };
   const shownRepoInfo = props.repoInfo && normalizeProjectPath(props.repoInfo.repoPath) === normalizeProjectPath(props.repoPath) ? props.repoInfo : undefined;
   const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
@@ -231,20 +234,9 @@ export function NewChatScreen(props: {
     }
     onMainSessionOverrideForChange?.(mainProviderKey);
   }, [mainProviderKey, mainSessionOverrideFor, onMainSessionOverrideForChange, onSelectedParticipantRuntimeOverridesChange]);
-  // Leaving New chat without sending: the chip choice was for the chat about
-  // to be made, so the next New chat starts from Settings again.
-  const leaveRef = useRef({ sessionsView, onSelectedParticipantRuntimeOverridesChange, onMainSessionProviderChange: props.onMainSessionProviderChange });
-  leaveRef.current = { sessionsView, onSelectedParticipantRuntimeOverridesChange, onMainSessionProviderChange: props.onMainSessionProviderChange };
-  useEffect(() => () => {
-    const leaving = leaveRef.current;
-    if (!leaving.sessionsView) return;
-    leaving.onMainSessionProviderChange?.(undefined);
-    leaving.onSelectedParticipantRuntimeOverridesChange((current) => {
-      if (!(NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID in current)) return current;
-      const { [NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID]: _chosenForThatChat, ...rest } = current;
-      return rest;
-    });
-  }, []);
+  // Leaving New chat without sending keeps the chip's choices with the
+  // unsent draft until a chat is made from it (the User, 2026-12-02;
+  // app/new-chat-draft.ts).
   const mainSessionOverride = overrideForOtherProvider ? undefined : props.selectedParticipantRuntimeOverrides[NEW_CHAT_MAIN_SESSION_PARTICIPANT_ID];
   const machineList = useMachineList();
   // How Settings → General → New chats starts it on this provider: the
@@ -524,7 +516,7 @@ export function NewChatScreen(props: {
                 must not be switched), and only for a main session on this
                 computer: a machine's copy is not this checkout. */}
             {!mainSessionRemote && (
-              <ComposerBranchMenu repo={shownRepoInfo} onRepoChange={keepRepoInfo}
+              <ComposerBranchMenu repo={shownRepoInfo} onRepoChange={keepRepoInfo} onSwitched={(info) => { if (onScreen(info)) props.onBranchSwitch?.(); }}
                 lockedReason={folderBusy(props.summaries, props.repoPath) ? FOLDER_BUSY_REASON : undefined} />
             )}
           </>
@@ -685,15 +677,15 @@ export function NewChatScreen(props: {
             }}
           />
           <IconButton label="Attach image" icon={ImageIcon} disabled={props.busy} onClick={() => fileInputRef.current?.click()} />
-          {/* Where the chat has Start Accord: offered once the chat exists. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="composer-accord-tooltip-trigger">
-                <IconButton label="Start Accord" icon={AccordMergeIcon} disabled data-testid="new-chat-accord-button" onClick={() => undefined} />
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="top">Start a chat first: Accord runs in a chat.</TooltipContent>
-          </Tooltip>
+          {/* Where the chat has Start Accord: a new chat can start with one. */}
+          <NewChatAccordButton
+            main={mainSessionDraft && mainProvider ? newChatMainSessionMember(mainSessionDraft, mainProvider) : undefined}
+            agents={props.agents}
+            settings={props.settings}
+            busy={props.busy || !props.onStartAccord}
+            participantRoleLabel={props.participantRoleLabel}
+            onStart={(accord) => props.onStartAccord?.(accord) ?? Promise.resolve(false)}
+          />
           </div>
           <div className="chat-composer-actions">
           <span ref={setFooterSlot} className="chat-composer-footer-slot" />

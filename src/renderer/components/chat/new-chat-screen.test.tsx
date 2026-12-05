@@ -16,6 +16,7 @@ import { defaultChatAgentPermissions } from "../../../shared/agentPermissions";
 import { resetMemberModelCatalogs } from "./chat-member-model-name";
 import type { ChatParticipantRuntimeOverride } from "./chat-participant-drafts";
 import { NewChatScreen } from "./new-chat-screen";
+import { NewChatModelChip } from "./new-chat-model-chip";
 import { ChatParticipantSelectableRosterRow } from "./chat-participant-roster-row";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { DraftPluginMention } from "./chat-composer-draft-utils";
@@ -421,7 +422,7 @@ test("the chip's picker chooses this chat's provider, model and effort, with acc
   await click(control(renderer.root, "effort"));
   await click(rowsOf(renderer.root, "chat-effort-option").find((row) => textOf(row) === "Low")!);
   await click(control(renderer.root, "mode"));
-  assert.deepEqual(rowsOf(renderer.root, "chat-access-option").map(rowLabel), ["Manual", "Accept edits", "Plan", "Auto"], "Claude Code's own permission modes");
+  assert.deepEqual(rowsOf(renderer.root, "chat-access-option").map(rowLabel), ["Manual", "Accept edits", "Plan", "Auto", "Bypass permissions"], "Claude Code's own permission modes");
   await click(rowsOf(renderer.root, "chat-access-option").find((row) => rowLabel(row) === "Accept edits")!);
   await settle();
   const main = seen.overrides["__new-chat-main-session__"] as ChatParticipantRuntimeOverride;
@@ -575,12 +576,23 @@ test("a new chat's main session in the sessions view starts in its CLI's own def
   await settle();
   assert.equal(state.overrides["__new-chat-main-session__"]?.agentMode, "full-access", "Codex's Full Access");
   assert.equal(state.overrides["__new-chat-main-session__"]?.permissions?.codexPlanMode, true, "with Plan mode on");
+  await click(control(renderer.root, "effort"));
+  await click(rowsOf(renderer.root, "chat-effort-option").find((row) => textOf(row) === "Low")!);
+
+  // She opens another chat (or Settings) and comes back: New chat shows what
+  // she chose, not Settings' start (the User, 2026-12-02).
   act(() => renderer.unmount());
-  assert.equal(state.provider, undefined, "leaving New chat without sending forgets the chip's provider");
-  assert.equal(state.overrides["__new-chat-main-session__"], undefined, "and what was chosen for that chat");
+  renderer = create(<Harness />);
+  await settle();
+  const chip = renderer.root.findByType(NewChatModelChip).props;
+  assert.equal(chip.provider.kind, "codex-cli", "the chip's provider");
+  assert.deepEqual([chip.draft.reasoningEffort, chip.draft.agentMode, chip.draft.permissions?.codexPlanMode], ["low", "full-access", true],
+    "its effort, mode and Plan mode");
+  act(() => renderer.unmount());
 
   // A visit made while Settings named another CLI: settings made for the old
   // one (kept from before this rule, say) are not used.
+  state.provider = undefined;
   state.overrides = { "__new-chat-main-session__": { model: "haiku" } };
   state.madeFor = "claude-code\u0000";
   settings = { ...SETTINGS, assistantProviderKind: "codex-cli" };

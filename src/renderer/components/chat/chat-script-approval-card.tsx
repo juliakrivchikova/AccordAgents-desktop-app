@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CalendarDotsIcon, CheckIcon, CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
 
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,8 @@ function scriptApprovalTitle(handle: string, request: ChatScriptChangeRequest): 
 }
 
 function scriptApprovedEnding(request: ChatScriptChangeRequest, schedule: string | undefined, withoutCard: boolean): string {
-  const done = withoutCard ? "Created" : request.op === "delete" ? "Deleted" : request.op === "disable" ? "Switched off" : request.op === "enable" ? "Switched on" : "Approved";
+  const done = request.op === "delete" ? "Deleted" : request.op === "disable" ? "Switched off" : request.op === "enable" ? "Switched on"
+    : !withoutCard ? "Approved" : request.op === "create" ? "Created" : "Updated";
   return schedule ? `${done} · ${schedule}` : done;
 }
 
@@ -64,6 +65,8 @@ export function ChatScriptApprovalCard(props: {
   participants: ChatParticipant[];
   submitting: boolean;
   embedded?: boolean;
+  /** One more button at the end of the card's row of buttons (the task box's Open in chat). */
+  footerAction?: ReactNode;
   onRespond: (approvalId: string, approve: boolean, scope?: ChatAppToolApprovalScope) => Promise<void>;
 }): JSX.Element {
   const { approval, request } = props;
@@ -81,8 +84,13 @@ export function ChatScriptApprovalCard(props: {
   // A member on a machine proposed it: the script, its code and its keys
   // live on that machine.
   const hostId = approval.homeMachineId;
-  const needsKeys = request.op === "create" || request.op === "update";
-  const keys = useScriptApprovalKeys(request, hostId, pending && needsKeys);
+  // Added or changed, its code and keys are installed: it asks for its keys.
+  // Switched on, it runs with the keys it has: it asks for those not saved
+  // now (until the computer that runs it says, those missing when proposed).
+  const installs = request.op === "create" || request.op === "update";
+  const switchesOn = request.op === "enable";
+  const keys = useScriptApprovalKeys(request, hostId, pending && (installs || switchesOn) ? request.secretNames : [],
+    switchesOn ? request.keysToEnter ?? [] : undefined);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   async function approve(): Promise<void> {
@@ -96,7 +104,7 @@ export function ChatScriptApprovalCard(props: {
   });
   const title = appText(scriptApprovalTitle(approval.requesterHandle, request));
 
-  // A task created without a card has nothing to wait for.
+  // A change made without a card has nothing to wait for.
   const queuedDecision = approval.status === "auto-applied" ? undefined : approval.machineDecisionPending;
   if (queuedDecision) {
     return (
@@ -113,8 +121,8 @@ export function ChatScriptApprovalCard(props: {
 
   // Used: one line, like a folded urgent alert (the User, 2026-11-18).
   if (!pending) {
-    // Approved, it ends as the button she pressed says (created without a
-    // card: that it was); a task that will run ends with its schedule, not a
+    // Approved, it ends as the button she pressed says (made without a card:
+    // what was done); a task that will run ends with its schedule, not a
     // second time.
     const withoutCard = approval.status === "auto-applied";
     const applied = approval.status === "approved" || withoutCard;
@@ -158,13 +166,14 @@ export function ChatScriptApprovalCard(props: {
               {detailsOpen ? <CaretDownIcon size={14} aria-hidden /> : <CaretRightIcon size={14} aria-hidden />}
               Details
             </button>
-            {detailsOpen && <ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={needsKeys} />}
+            {detailsOpen && <ChatScriptApprovalDetails request={request} hostId={hostId} chats={chats} members={members} installs={installs} asksKeys={keys.names.length > 0} />}
           </div>
           <ChatAppToolReviewFooter
             primaryLabel={scriptApprovalPrimaryLabel(request)}
             submitting={props.submitting || keys.saving}
             approveDisabled={!keys.complete}
             cancelLabel="Decline"
+            extra={props.footerAction}
             onCancel={() => void props.onRespond(approval.id, false)}
             onApprove={() => void approve()}
           />

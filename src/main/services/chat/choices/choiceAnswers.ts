@@ -286,7 +286,9 @@ export class ChoiceAnswers {
     }
   }
 
-  private async runChoiceResponseFlow(
+  /** Runs the member's turn on an answer to its question (a choice's, or a
+   *  question card's answered as its next message, QuestionMessages). */
+  async runChoiceResponseFlow(
     conversation: Conversation,
     requester: ChatParticipant,
     userMessage: ChatMessage,

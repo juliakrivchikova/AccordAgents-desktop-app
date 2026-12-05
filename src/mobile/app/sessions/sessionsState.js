@@ -20,7 +20,7 @@ export const sessionsStateState = {
   membersPreviousOpen: false,
   // The members that left the chat, listed under Removed when opened.
   membersRemovedOpen: false,
-  // A message the chat was opened on (from Activity, a note, a link): in the
+  // A message the chat was opened on (a notification, a note, a link): in the
   // sessions view, the member's session it is in opens, as on the desktop.
   pendingSessionsTarget: undefined,
   // The Accord shown on its own screen in the sessions view (its launch id).
@@ -190,6 +190,9 @@ function sessionsMessageOf(row) {
       // A finished compaction's line: in the compacted member's session
       // (shared sessionsViewLane), worded by its CLI.
       ...(role === "system" && row.compaction ? { compaction: { ...row.compaction, outcome: "completed" } } : {}),
+      // A task's notice: in the session of the member it woke, waiting there
+      // while that member's turn runs (shared sessionsViewLane, waitingMessages).
+      ...(role === "system" && row.taskNotice ? { taskNotice: { participantId: row.taskNotice.participantId } } : {}),
       ...(row.accordLaunchByMainSession ? { accordLaunchByMainSession: true } : {}),
       // An urgent alert's card (the phone gets one only as the server wrote
       // it): on the main timeline whichever member raised it (shared
@@ -333,7 +336,7 @@ export function sessionsStateFor(conversationId, chat, rows) {
   state.viewNames = typeof shared.sessionsViewNames === "function"
     ? shared.sessionsViewNames(state.mainHandle, [...state.mentions.byHandle].map(function (pair) { return [pair[0], pair[1].title]; }))
     : undefined;
-  // Remembered for Activity and the chat list once the chat is closed.
+  // Remembered for the chat list and the cards once the chat is closed.
   if (state.viewNames) sessionsTitledNames.set(conversationId, state.viewNames);
   return state;
 }

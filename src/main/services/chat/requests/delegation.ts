@@ -8,7 +8,8 @@ import type {
 import { accordCandidates } from "../../../../shared/accordCandidates";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
 import { agentReadinessReason, CLI_PROVIDER_SETUP, readinessForProvider } from "../../../../shared/cliReadiness";
-import { chatSubagentProvidersOf, subagentRemovedInChat } from "../../../../shared/subagentProviders";
+import { chatSubagentProvidersOf, subagentMemberRuntime, subagentRemovedInChat } from "../../../../shared/subagentProviders";
+import type { AccordAgentRuntime } from "../../../../shared/types";
 import {
   clampChatAgentAccess, effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions
 } from "../../../../shared/agentPermissions";
@@ -43,7 +44,7 @@ export class Delegation {
     private readonly chat: Pick<
       ChatModules,
       | "activeRuns" | "agentEnvironment" | "creation" | "forks" | "host" | "memberSessions" | "participantRequests"
-      | "permissionRequests" | "rosterChanges" | "store"
+      | "permissionRequests" | "rosterChanges" | "store" | "tasks"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "settings">
   ) {}
@@ -75,6 +76,15 @@ export class Delegation {
     } catch (error) {
       return delegationRefusal("invalid_request", error instanceof Error ? error.message : String(error));
     }
+    // Every task has a type of its board (the User, 2026-12-02): checked
+    // before a member is added or asked.
+    // Off the board (onBoard false) the work has no task, so no type.
+    const typeRefused = input.onBoard === false ? undefined
+      : await this.chat.tasks.typeRefusal({ conversationId: conversation.id, mainId: caller.id, type: input.type, rework: Boolean(input.taskId), description: input.description });
+    if (typeRefused) return delegationRefusal("invalid_request", typeRefused);
+    // A member already in the chat, or the main session itself: no member is added.
+    if (input.assignee) return this.delegateToMember(actor, conversation, caller, input);
+    const taskId = input.taskId ?? randomUUID();
     const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(caller);
     if (manage !== "allow") {
       return delegationRefusal("not_allowed", manage === "ask"
@@ -102,6 +112,7 @@ export class Delegation {
     const liveTurnKey = actor.turnSegmentId ? turnSegmentKey(conversation.id, actor.turnSegmentId) : undefined;
     const delegationTurnId = liveTurnKey && this.liveTurnSegments.has(liveTurnKey) ? actor.turnSegmentId : undefined;
     let added!: { child: ChatParticipant; requestMessage: ChatMessage; batch: ChatParticipantRequestBatch };
+    let joined!: { child: ChatParticipant; chainRootId: string };
     let refusal: Record<string, unknown> | undefined;
     await this.chat.store.saveChatChange(conversation, async () => {
       // The chat as saved now: a member added meanwhile keeps its name, and
@@ -130,9 +141,35 @@ export class Delegation {
         this.chat.forks.copyPromptContextPointersForFork(conversation, callerNow.id, child.id);
       }
       upsertSession(conversation, session);
-
+      joined = { child, chainRootId };
+    });
+    if (refusal) {
+      return refusal;
+    }
+    // The task is on the board before its member is asked: the member is
+    // told its id only when there is one (no server, or one that refused it,
+    // leaves the member a plain request). Settled before the request is
+    // written, so every device running the member reads the same.
+    const batchId = randomUUID();
+    const task: Record<string, unknown> = input.onBoard === false ? { onBoard: false } : await this.chat.tasks.delegated({
+      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title: input.title ?? firstLine(input.task),
+      description: input.description ?? "", ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}),
+      ...(input.checklist ? { checklist: input.checklist } : {}), assignee: { participantId: joined.child.id, handle: joined.child.handle }, requestId: `delegate-${batchId}`
+    });
+    // Its member is told the task when the board has it (one given again
+    // whose change the server did not confirm is there all the same).
+    const { taskOnBoard, taskPart, ...taskAnswer } = task;
+    const given = typeof task.taskId === "string";
+    const made = given || taskOnBoard === true;
+    await this.chat.store.saveChatChange(conversation, async () => {
+      const callerNow = chatParticipants(conversation).find((participant) => participant.id === caller.id);
+      const child = chatParticipants(conversation).find((participant) => participant.id === joined.child.id);
+      if (!callerNow || !child) {
+        refusal = delegationRefusal("member_removed", `@${joined.child.handle} or you left the chat before the task was given.`);
+        return;
+      }
+      const { chainRootId } = joined;
       const now = new Date().toISOString();
-      const batchId = randomUUID();
       const items: ChatParticipantRequestItem[] = [{
         targetParticipantId: child.id,
         targetHandle: child.handle,
@@ -140,6 +177,7 @@ export class Delegation {
         prompt: input.task,
         ...(input.title ? { title: input.title } : {}),
         reason: input.reason,
+        ...(made ? { taskId, ...(taskPart === true ? { taskPart: true } : {}) } : {}),
         status: "running",
         createdAt: now,
         updatedAt: now
@@ -188,8 +226,10 @@ export class Delegation {
       }, actor);
       added = { child, requestMessage, batch };
     });
-    if (refusal) {
-      return refusal;
+    // Set inside the change above (narrowed away by the check before it).
+    const refused = refusal as Record<string, unknown> | undefined;
+    if (refused) {
+      return given ? { ...refused, taskError: notAskedNote(taskId, joined.child.handle) } : refused;
     }
     void this.deps.debugLogs.write("chat.main-session.delegated", {
       conversationId: conversation.id,
@@ -218,8 +258,63 @@ export class Delegation {
       requestMessageId: added.requestMessage.id,
       status: "running",
       start,
-      forked: start === "fork"
+      forked: start === "fork",
+      ...taskAnswer
     };
+  }
+
+  /**
+   * A delegated task for a member already in the chat (its brief goes as a
+   * member request, as app_chat_request_participants sends one) or for the
+   * main session itself (nothing is sent: it works on it now). Either way
+   * the task is on the board, in the backlog until its assignee takes it up
+   * and moves it to In progress itself (the User, 2026-12-02).
+   */
+  private async delegateToMember(actor: ChatAppMcpActor, conversation: Conversation, caller: ChatParticipant, input: ChatTaskDelegationInput): Promise<Record<string, unknown>> {
+    const handle = (input.assignee ?? "").toLowerCase();
+    const self = handle === "self" || handle === caller.handle.toLowerCase();
+    const target = self ? caller : chatParticipants(conversation).find((participant) => participant.handle.toLowerCase() === handle);
+    if (!target) {
+      return delegationRefusal("unknown_member", `@${input.assignee} is not a member of this chat. Give the task to a member of it, to "self", or to "new".`);
+    }
+    if (input.start === "fork") {
+      return delegationRefusal("invalid_request", "start \"fork\" makes a new member; a member already in the chat keeps its own session.");
+    }
+    const taskId = input.taskId ?? randomUUID();
+    const title = input.title ?? firstLine(input.task);
+    // What would refuse its request is checked before its task goes on the
+    // board (a refusal after it leaves the task there, and says so).
+    if (!self) {
+      if (!hasChatAppToolCapability(actor.capabilities, "participants.request")) {
+        return delegationRefusal("not_allowed", "This member is not allowed to request other members.");
+      }
+      if (conversation.metadata.archived === true) return delegationRefusal("archived", "The chat was archived: nothing new starts in it.");
+      const maxDepth = await this.chat.participantRequests.chatParticipantRequestMaxDepth();
+      if ((actor.participantRequestDepth ?? 0) + 1 > maxDepth) return delegationRefusal("limit", `max depth (${maxDepth}) reached`);
+    }
+    // The task is the member's on the board before it is asked, so it finds
+    // it so; it is told the task's id only when the board has it.
+    const task: Record<string, unknown> = input.onBoard === false ? { onBoard: false } : await this.chat.tasks.delegated({
+      conversationId: conversation.id, mainId: caller.id, taskId, rework: Boolean(input.taskId), title, description: input.description ?? "",
+      ...(input.type ? { type: input.type } : {}), ...(input.priority ? { priority: input.priority } : {}), ...(input.checklist ? { checklist: input.checklist } : {}),
+      assignee: { participantId: target.id, handle: target.handle }, requestId: `delegate-${randomUUID()}`
+    });
+    const { taskOnBoard, taskPart, ...taskAnswer } = task;
+    const given = typeof task.taskId === "string";
+    const made = given || taskOnBoard === true;
+    let request: Record<string, unknown> = {};
+    if (!self) {
+      request = await this.chat.participantRequests.requestParticipantsFromTool(actor, {
+        requests: [{ target: target.handle, prompt: input.task, ...(input.reason ? { reason: input.reason } : {}) }]
+      }, { title, ...(made ? { taskId, ...(taskPart === true ? { taskPart: true } : {}) } : {}) });
+      // Nobody was asked: the board says otherwise until the main session
+      // sets it right (it is told so, nothing is undone by itself).
+      if (request.ok === false) return given ? { ...request, taskError: notAskedNote(taskId, target.handle) } : request;
+    }
+    void this.deps.debugLogs.write("chat.main-session.delegated-to-member", { conversationId: conversation.id, participantId: target.id, self, taskId });
+    return self
+      ? { ok: true, assignee: "self", status: "yours", note: "Nothing was sent: you work on it. Move it to In progress with app_tasks_update as you start on it, and keep its column, notes and links current.", ...taskAnswer }
+      : { ...request, assignee: `@${target.handle}`, ...taskAnswer };
   }
 
   /**
@@ -227,10 +322,15 @@ export class Delegation {
    * names (src/shared/accordCandidates.ts). Each is made as the main
    * session's member for a task that names only its CLI: on the CLI's model
    * and effort from the list, with the main session's mode and rights at
-   * most, where the main session runs. Read before the chat's queue (probing
-   * the CLIs takes seconds); addAccordMembers adds them inside it.
+   * most, where the main session runs; a CLI the User chose a model and
+   * effort for in the Accord window runs on those. Read before the chat's
+   * queue (probing the CLIs takes seconds); addAccordMembers adds them inside it.
    */
-  async prepareAccordMembers(conversation: Conversation, kinds: readonly ChatProviderKind[]): Promise<PreparedAccordMembers> {
+  async prepareAccordMembers(
+    conversation: Conversation,
+    kinds: readonly ChatProviderKind[],
+    chosen: ReadonlyMap<ChatProviderKind, AccordAgentRuntime> = new Map()
+  ): Promise<PreparedAccordMembers> {
     const main = accordMainSession(conversation);
     const settings = await this.deps.settings.getPublicSettings();
     const agents = await this.readiness();
@@ -244,7 +344,7 @@ export class Delegation {
     const manage = await this.chat.permissionRequests.manageRolesParticipantsPermissionForParticipant(main);
     const members: PreparedMember[] = [];
     for (const kind of unique) {
-      const prepared = await this.newMemberInput(conversation, main, manage, settings, { kind, start: "clean" }, { agents, ready });
+      const prepared = await this.newMemberInput(conversation, main, manage, settings, { kind, start: "clean", ...chosen.get(kind) }, { agents, ready });
       if ("refusal" in prepared) {
         throw new Error(String(prepared.refusal.reason));
       }
@@ -279,7 +379,8 @@ export class Delegation {
     caller: ChatParticipant,
     manage: ChatParticipantRequestPermission,
     settings: AppSettings,
-    input: Omit<ChatTaskDelegationInput, "task" | "title" | "reason">,
+    /** A model or effort of "" is the CLI's own default (the Accord window's choice). */
+    input: Omit<ChatTaskDelegationInput, "task" | "title" | "reason" | "reasoningEffort"> & { reasoningEffort?: AccordAgentRuntime["reasoningEffort"] },
     known?: { agents: AgentHealth[]; ready: readonly ChatProviderKind[] }
   ): Promise<PreparedMember | { refusal: Record<string, unknown> }> {
     const refuse = (code: string, reason: string): { refusal: Record<string, unknown> } => ({ refusal: delegationRefusal(code, reason) });
@@ -317,13 +418,22 @@ export class Delegation {
     }
     const kind = subagent.kind;
     const sameProvider = kind === caller.kind;
-    // An agent with a model of its own runs on its CLI's own backend, not on
+    // The chat's model and effort for the CLI (its own, else Settings'). With
+    // nothing set for the main session's own CLI, the main session's model;
+    // an effort set without a model was chosen for the CLI's own model. An
+    // agent with a model of its own runs on its CLI's own backend, not on
     // another vendor the main session's CLI may be bound to; a fork goes there too.
-    const childHostId = sameProvider && !subagent.model ? caller.hostId : undefined;
+    const runtime = subagentMemberRuntime(subagent, caller, { model: input.model, reasoningEffort: input.reasoningEffort });
+    const childHostId = runtime.hostId;
     // A model named without a provider is one of the main session's own CLI's.
     if (!input.kind && input.model && !sameProvider) {
       return refuse("invalid_request", `Name the provider (kind) for model ${input.model}: this chat's agents send the task to ${CLI_PROVIDER_SETUP[kind].label}, not your own CLI.`);
     }
+    // A member gets the main session's mode unless the task names another,
+    // never above it: under a main session in its never-asking mode (Codex's
+    // Full Access, Claude Code's Bypass permissions, Antigravity's Skip
+    // permissions, Grok's Always-approve) every CLI's member runs its own
+    // never-asking mode, one rule for all (the User, 2026-12-02).
     const access = clampChatAgentAccess(kind,
       { agentMode: input.agentMode ?? callerMode, permissions: delegationRequestedPermissions(input.permissions, ceiling) },
       { agentMode: callerMode, permissions: ceiling });
@@ -344,22 +454,14 @@ export class Delegation {
       permissions.repoRead = ceiling.repoRead;
     }
 
-    // The chat's model and effort for the CLI (its own, else Settings'). With
-    // nothing set for the main session's own CLI, the main session's model;
-    // an effort set without a model was chosen for the CLI's own model.
-    const inheritsCaller = sameProvider && !subagent.model && !subagent.reasoningEffort;
-    const childModel = input.model ?? subagent.model ?? (inheritsCaller ? caller.model : undefined);
-    // The main session's effort goes with its own model: another model may lack it.
-    const inheritsCallerEffort = sameProvider && childModel === caller.model;
     const baseHandle = input.handle ?? delegatedMemberHandleBase(role, kind);
     const item: PreparedMember["item"] = {
       handle: uniqueHandle(baseHandle, new Set(chatParticipants(conversation).map((participant) => participant.handle.toLowerCase()))),
       roleConfigId: role.id,
       kind,
       // The provider's model and effort for this chat, then the main session's own.
-      model: childModel,
-      reasoningEffort: normalizeChatReasoningEffort(input.reasoningEffort ?? subagent.reasoningEffort ??
-        (inheritsCallerEffort ? caller.reasoningEffort : undefined), kind),
+      model: runtime.model,
+      reasoningEffort: normalizeChatReasoningEffort(runtime.reasoningEffort, kind),
       hostId: childHostId,
       agentMode,
       permissions,
@@ -498,4 +600,16 @@ function subagentRefusal(
   }
   const reason = agentReadinessReason(readinessForProvider(kind, agents, settings.providers ?? []), label) ?? `${label} is not ready here.`;
   return refuse("provider_unavailable", `${reason}${listed}`);
+}
+
+/** A brief's first line, as the task's title when none was given. */
+function firstLine(text: string): string {
+  const line = text.split("\n").map((part) => part.trim()).find(Boolean) ?? "Task";
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
+}
+
+/** What the main session is told when a task went on the board for a
+ *  member that was then not asked. */
+function notAskedNote(taskId: string, handle: string): string {
+  return `Task ${taskId} is on the board as @${handle}'s, but @${handle} was not asked. Give it to someone, move it or close it with app_tasks_update.`;
 }

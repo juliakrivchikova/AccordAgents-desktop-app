@@ -19,10 +19,13 @@ import type {
 import { selfCompactionRequestOf } from "../../../shared/compactionCard";
 import { isChatScriptChangeRequest, type ChatScriptChangeRequest } from "../../../shared/scripts";
 import { isConnectorSignInRequest } from "../../../shared/connectorSignIn";
+import { isChatEnvironmentSaveRequest, type ChatEnvironmentSaveRequest } from "../../../shared/environmentSave";
 import { isClaudePlanApprovalRequest } from "../../../shared/claudePlanApproval";
 import { chatToolPermissionIsScoped, normalizeChatToolPermissionScope } from "../../../shared/toolPermissionScope";
 import { chatParticipantReference } from "../conversation/conversation-display";
 import { CODEX_APPROVAL_TOOL_NAME, chatCodexApprovalRequest } from "./chat-codex-approval-presentation";
+import { chatUserQuestionSet } from "../../../shared/userQuestions";
+import { APP_CHAT_ASK_USER_TOOL } from "../../../shared/appMcpToolContracts";
 
 export { CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID } from "../../../shared/codexApproval";
 
@@ -46,6 +49,14 @@ export const APP_CHAT_REQUEST_COMPACTION_TOOL = "app_chat_request_compaction";
 export const CHAT_CUSTOM_CHOICE_OPTION_ID = "__custom__";
 export const APP_SCRIPTS_REQUEST_CHANGE_TOOL = "app_scripts_request_change";
 export const APP_CONNECTOR_SIGN_IN_TOOL = "app_connector_sign_in";
+export const APP_ENVIRONMENT_SAVE_TOOL = "app_environment_save";
+
+/** A member saving a value into Settings → Environment, when this approval is one. */
+export function chatEnvironmentSaveRequest(approval: ChatAppToolApproval): ChatEnvironmentSaveRequest | undefined {
+  return approval.toolName === APP_ENVIRONMENT_SAVE_TOOL && isChatEnvironmentSaveRequest(approval.request)
+    ? approval.request
+    : undefined;
+}
 
 /** A member asking the User to sign in to an MCP server, when this approval is one. */
 export function chatConnectorSignInRequest(approval: ChatAppToolApproval): ChatConnectorSignInRequest | undefined {
@@ -105,14 +116,20 @@ export function chatAppToolApprovals(conversation: Conversation | undefined): Ch
     const isCodexApprovalRequest =
       approval.toolName === CODEX_APPROVAL_TOOL_NAME &&
       Boolean(chatCodexApprovalRequest(approval as ChatAppToolApproval));
+    // A CLI's own questions (Codex's, Grok's) and the app's question tool,
+    // answered as the member's next message (src/shared/userQuestions.ts).
+    const isQuestionCard = (approval.toolName === CODEX_APPROVAL_TOOL_NAME || approval.toolName === APP_CHAT_ASK_USER_TOOL) &&
+      chatUserQuestionSet(request) !== undefined;
     const isScriptRequest = Boolean(chatScriptChangeRequest(approval as ChatAppToolApproval));
     const isConnectorSignIn = Boolean(chatConnectorSignInRequest(approval as ChatAppToolApproval));
+    const isEnvironmentSave = Boolean(chatEnvironmentSaveRequest(approval as ChatAppToolApproval));
     return (
       typeof approval.id === "string" &&
       typeof approval.requesterHandle === "string" &&
       typeof approval.summary === "string" &&
       (approval.status === "pending" || approval.status === "approved" || approval.status === "denied" || approval.status === "cancelled" || approval.status === "expired" || approval.status === "auto-applied") &&
-      (isRosterRequest || isRoleRequest || isParticipantChangeRequest || isPermissionRequest || isToolPermissionRequest || isParticipantRequest || isSelfCompactionRequest || isCodexApprovalRequest || isScriptRequest || isConnectorSignIn)
+      (isRosterRequest || isRoleRequest || isParticipantChangeRequest || isPermissionRequest || isToolPermissionRequest || isParticipantRequest || isSelfCompactionRequest ||
+        isCodexApprovalRequest || isQuestionCard || isScriptRequest || isConnectorSignIn || isEnvironmentSave)
     );
   });
 }

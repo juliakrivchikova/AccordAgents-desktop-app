@@ -1,4 +1,6 @@
+import type { AgentToolSurface } from "../agentToolSurface";
 import type { ChatParticipantRosterStatus } from "../chatParticipantStatus";
+import type { ChatUserQuestion } from "./cards";
 import type { CloudRunStatus } from "./cloudRuns";
 import type { ChatParticipantRequestStatus } from "./memberRequests";
 import type { ChatRemoteRunPhase } from "./messages";
@@ -12,7 +14,9 @@ export interface ChatParticipantActivityApprovalDependency {
   /** A card the member's CLI raised: its id and the choices it offers, which
    *  the chat's main session may answer with (app_chat_answer_approval). */
   approvalId?: string;
-  choices?: Array<{ id: string; label: string; takesFeedback?: boolean }>;
+  choices?: Array<{ id: string; label: string; takesFeedback?: boolean; takesAnswers?: boolean }>;
+  /** A question card: what it asks, answered with the "answer" choice. */
+  questions?: ChatUserQuestion[];
 }
 
 interface ChatParticipantActivityWorkBase {
@@ -96,6 +100,10 @@ export interface ChatParticipantActivityEntry {
   minutesSinceLastTurn: number | null;
   /** Null when unknown, or read before the member's last compaction. */
   context: ChatParticipantActivityContext | null;
+  /** What the member's CLI said its session can use (its tools and MCP
+   *  servers), as it last reported it. Null when it has not reported yet
+   *  (it never ran since this was added, or its device or server is older). */
+  tools: AgentToolSurface | null;
 }
 
 export interface ChatParticipantActivitySnapshot {

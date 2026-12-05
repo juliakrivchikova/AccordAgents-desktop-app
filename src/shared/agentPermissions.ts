@@ -69,14 +69,23 @@ export function normalizeChatAgentMode(value: unknown): ChatAgentMode {
   return value === "plan" || value === "auto" || value === "default" || value === "full-access" ? value : DEFAULT_CHAT_AGENT_MODE;
 }
 
-/** The mode a member really runs in on its CLI: Codex's Full Access (and
- *  Grok's Always-approve, the same never-asking mode) is theirs alone (no
- *  other CLI offers it without extra flags), so a member
- *  on another CLI asked for it (a Codex main session's mode handed to a
- *  member it makes) runs Auto, the broadest mode that CLI offers. */
+/** The mode a member really runs in on its CLI. Every chat CLI has the
+ *  never-asking mode (Codex's Full Access, Claude Code's Bypass permissions,
+ *  Grok's Always-approve, Antigravity's Skip permissions); a kind not known
+ *  here runs Auto for it. */
 export function chatAgentModeForKind(kind: ChatProviderKind | undefined, mode: ChatAgentMode | undefined): ChatAgentMode {
   const normalized = normalizeChatAgentMode(mode);
-  return normalized === "full-access" && kind !== "codex-cli" && kind !== "grok-cli" ? "auto" : normalized;
+  const neverAsks = kind === "codex-cli" || kind === "claude-code" || kind === "grok-cli" || kind === "gemini-cli";
+  return normalized === "full-access" && !neverAsks ? "auto" : normalized;
+}
+
+/** The mode a member runs in with its rights: Claude Code's Bypass
+ *  permissions only in its CLI's own mode (the User's menu, after Claude
+ *  Code's warning); with the classic controls it runs Auto, as Codex's Full
+ *  Access runs as Approve for me there. */
+export function chatAgentModeAsRun(kind: ChatProviderKind | undefined, mode: ChatAgentMode | undefined, permissions: ChatAgentPermissions | undefined): ChatAgentMode {
+  const normalized = chatAgentModeForKind(kind, mode);
+  return normalized === "full-access" && kind === "claude-code" && normalizeChatAgentPermissions(permissions).cliApprovals !== true ? "auto" : normalized;
 }
 
 /** A mode a member or a machine names (a tool's input, a member it adds or
@@ -88,9 +97,9 @@ export function chatAgentModeFromAgent(value: unknown): ChatAgentMode {
 }
 
 /** Rights as a member names them for another member (a tool's input, an
- *  addition it asks for), and a saved member's: never leave to create
+ *  addition it asks for), and a saved member's: never leave to manage
  *  scheduled tasks without a card, which only the User's switch gives
- *  (createsScheduledTasksItself) and no card or editor of hers shows. */
+ *  (managesScheduledTasksItself) and no card or editor of hers shows. */
 export function chatAgentPermissionsFromAgent(value: unknown): ChatAgentPermissions {
   const { scheduleWithoutAsking: _hers, ...rest } = normalizeChatAgentPermissions(value);
   return rest;
@@ -142,8 +151,10 @@ export function effectiveChatAgentPermissions(mode: ChatAgentMode, permissions: 
 }
 
 /**
- * Whether an agent creates scheduled tasks without a card while the User's
- * switch (Settings → General → Create scheduled tasks without asking) is on:
+ * Whether an agent creates, changes, switches on or off and deletes scheduled
+ * tasks without a card (the User, 2026-12-01: one rule for every change)
+ * while the User's switch (Settings → General → Manage scheduled tasks
+ * without asking) is on:
  * in every chat, old and new, the main session and members alike, only in a
  * mode that runs commands without asking her (the User, 2026-11-30: «Только
  * если в auto, approve for me и тп»): Auto, Claude Code's Auto, Codex's
@@ -153,11 +164,24 @@ export function effectiveChatAgentPermissions(mode: ChatAgentMode, permissions: 
  * Default, Normal), Plan (Codex's too), Read Only, and one with commands it
  * may not run (a deny rule the task would get around) asks on a card.
  */
-export function createsScheduledTasksItself(mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
+export function managesScheduledTasksItself(mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
   const given = normalizeChatAgentPermissions(permissions);
   if (mode !== "auto" && mode !== "full-access") return false;
   if (given.codexPlanMode) return false;
   return !given.shell.rules.some((rule) => rule.action === "deny");
+}
+
+/**
+ * Whether a member saves a new variable into Settings → Environment
+ * (app_environment_save) without a card while the User's switch (Settings →
+ * General → Save environment variables without asking) is on (the User,
+ * 2026-12-02): the same modes as scheduled tasks (managesScheduledTasksItself),
+ * which run commands without asking her; every other mode asks on a card.
+ * Replacing a variable, a deleted one and a name that changes how programs
+ * start or which account they use ask whatever the mode.
+ */
+export function savesEnvironmentVariablesItself(mode: ChatAgentMode, permissions: ChatAgentPermissions): boolean {
+  return managesScheduledTasksItself(mode, permissions);
 }
 
 export function effectiveChatAgentPermissionsForProvider(
@@ -342,7 +366,8 @@ export function clampChatAgentAccess(
   requested: { agentMode?: ChatAgentMode; permissions: ChatAgentPermissions },
   ceiling: { agentMode?: ChatAgentMode; permissions: ChatAgentPermissions }
 ): { agentMode: ChatAgentMode; permissions: ChatAgentPermissions } {
-  // Full Access is Codex's alone: on another CLI, Auto (never above it).
+  // Full Access (Claude's Bypass permissions, Grok's Always-approve, agy's
+  // Skip permissions) only under a Full Access ceiling.
   const agentMode = chatAgentModeForKind(kind, clampChatAgentMode(requested.agentMode, ceiling.agentMode));
   const permissions = clampChatAgentPermissions(requested.permissions, ceiling.permissions);
   if (kind !== "gemini-cli") {

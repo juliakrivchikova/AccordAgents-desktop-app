@@ -1,8 +1,7 @@
-import { refreshChatListSoon } from "../activity/activityData.js";
 import { createEventId, nowIso, recordRelayDebug } from "../base/bytes.js";
 import { storeControlCards } from "../cards/controlCardStore.js";
 import { render } from "../chat/render.js";
-import { markConversationsUnread, markConversationViewed, noteChatArchived } from "../chats/chatStore.js";
+import { markConversationsUnread, noteChatArchived } from "../chats/chatStore.js";
 import { openChatState, selectedConversationId } from "../chats/openChat.js";
 import { timelineAttachmentsFromEvent } from "../media/attachments.js";
 import { isSupersededPendingEvent, rememberTerminalRun } from "../store/terminalRuns.js";
@@ -11,6 +10,7 @@ import {
   deletePendingTimelineEntriesForRun, deleteStalePlaceholderTimelineEntries, deleteTimelineEntry, putTimelineEntryDeduped
 } from "../store/timelineRows.js";
 import { dismissedFinishedNotes, dropRemovedFinishedNotes, finishedNoteOfEvent } from "./finishedNotes.js";
+import { refreshChatListSoon } from "./serverChanges.js";
 import { renderMessageContentIfChanged } from "../text/messageText.js";
 
 // The line a finished compaction left (shared/mainSession.ts
@@ -21,6 +21,15 @@ function compactionOfEvent(event) {
   const line = event && event.role === "system" ? event.compaction : undefined;
   if (!line || typeof line.participantId !== "string" || !line.participantId) return undefined;
   return { participantId: line.participantId, ...(typeof line.cli === "string" && line.cli ? { cli: line.cli } : {}) };
+}
+
+// A task's notice the server wrote for a member (a comment under the task,
+// its move): the member it woke, whose session shows it (shared/mainSession.ts
+// sessionsViewLane), waiting there while that member's turn runs.
+function taskNoticeOfEvent(event) {
+  const notice = event && event.role === "system" ? event.taskNotice : undefined;
+  if (!notice || typeof notice.participantId !== "string" || !notice.participantId) return undefined;
+  return { participantId: notice.participantId };
 }
 
 // What a member posted during its turn is part of its reply (the desktop's
@@ -260,6 +269,7 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
     const interimPosts = event.role === "participant" ? interimPostsOfEvent(event) : {};
     const activity = event.role === "participant" ? { ...activityOfEvent(event), ...activityOrderOfEvent(event) } : {};
     const compaction = compactionOfEvent(event);
+    const taskNotice = taskNoticeOfEvent(event);
     // A picture with no caption is still a message. Requiring text dropped it.
     if (!content && attachments.length === 0) {
       // A turn that ended with nothing to say travels hidden and empty: it
@@ -288,19 +298,13 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
     // clear anything pending now, nor crowd the recent runs out of the
     // terminal bookkeeping, which is bounded.
     const historyPage = Boolean(options && options.historyPage) || Boolean(payload.page && payload.page.earlier === true);
-    // When this phone watched the run end live (from the open chat), it notes when:
-    // the message keeps the time the run started, and Activity lists an
-    // update by when it finished. A backlog drained later carries no such
-    // moment, so it keeps the desktop's stamp.
-    let settledAt;
     // A member's post during its turn (its reply tool) is not the end of
     // the turn: the turn's own row stays running, and nothing of the run is
     // settled or barred from coming back. A server that does not mark posts
     // yet leaves this as it was.
     const midTurnPost = event.midTurn === true && status === "done";
     if (!historyPage && !midTurnPost && status !== "pending" && role === "participant" && (runId || mobileEventId || messageId)) {
-      const cleared = await deletePendingTimelineEntriesForRun(conversationId, runId, mobileEventId, messageId, status);
-      if (cleared > 0 && status === "done" && options && options.live) settledAt = nowIso();
+      await deletePendingTimelineEntriesForRun(conversationId, runId, mobileEventId, messageId, status);
       rememberTerminalRun(runId, mobileEventId, createdAt);
       await deleteStalePlaceholderTimelineEntries(conversationId, createdAt, historyPage ? undefined : payload.events);
     }
@@ -365,6 +369,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
         ? { accordClosed: { launchMessageId: event.accordClosed.launchMessageId, ...(typeof event.accordClosed.title === "string" ? { title: event.accordClosed.title } : {}) } } : {}),
       // A compaction's line: the sessions view shows it in that member's session.
       ...(compaction ? { compaction: compaction } : {}),
+      // A task's notice: the sessions view shows it in the session of the member it woke.
+      ...(taskNotice ? { taskNotice: taskNotice } : {}),
       // Who leads that Accord and who is in it: its card without its launch.
       ...(role === "system" && event.accordLaunch && typeof event.accordLaunch.facilitator === "string" && Array.isArray(event.accordLaunch.members)
         ? { accordLaunch: { facilitator: event.accordLaunch.facilitator, members: event.accordLaunch.members.filter(function (member) { return typeof member === "string"; }) } }
@@ -400,8 +406,7 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
       // How it stands to the request its turn answered: "Waiting for @y".
       ...(role === "participant" ? requestAnswerOfEvent(event) : {}),
       // A reply stopped before its member finished (a Stop, a quit).
-      ...(role === "participant" && status === "error" && event.stopped === true ? { stopped: true } : {}),
-      ...(settledAt ? { settledAt: settledAt } : {})
+      ...(role === "participant" && status === "error" && event.stopped === true ? { stopped: true } : {})
     }, openedAt ? { arrivedAt: openedAt } : undefined);
     if (written) {
       changed += 1;
@@ -418,12 +423,8 @@ export async function handleRelayTimelinePayload(payload, fallbackConversationId
   // phone's own message echoed back is news too; the desktop treats it so.
   const historyBatch = Boolean(options && options.historyPage) || Boolean(payload.page && payload.page.earlier === true);
   // The page a chat is opened with is what the User opened it to read, not
-  // news, even when it lands after she has left it again: its rows count
-  // as come and seen when she opened the chat. What came after that is
-  // still news, and the chat list says so.
-  if (opening && openedAt && changed > 0 && (conversationId !== selectedConversationId() || document.hidden)) {
-    markConversationViewed(conversationId, openedAt, openedAt);
-  }
+  // news, even when it lands after she has left it again. What came after
+  // that is still news, and the chat list says so.
   if (changed > 0 && !historyBatch && !opening && (conversationId !== selectedConversationId() || document.hidden)) {
     markConversationsUnread([conversationId]);
   }

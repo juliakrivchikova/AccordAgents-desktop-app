@@ -26,6 +26,8 @@ export function useChatSessionsChrome(input: {
   closeArtifacts: () => void;
   /** An Accord is open: the members button says so. */
   accordOpen?: boolean;
+  /** Older message pages remain unloaded: a former member may still exist in history. */
+  hasOlderMessages?: boolean;
 }): {
   timeline?: ChatSessionsTimelineContext;
   header: ChatViewHeaderState;
@@ -97,7 +99,10 @@ export function useChatSessionsChrome(input: {
   const kind = rightPanel.panel?.kind;
   const inSessions = Boolean(sessions);
   const shownMemberId = rightPanel.panel?.kind === "member" ? rightPanel.panel.participantId : undefined;
-  const memberGone = shownMemberId !== undefined && !input.participantsById.has(shownMemberId) && sessions?.isFormerMember(shownMemberId) !== true;
+  const memberGone = shownMemberId !== undefined
+    && !input.participantsById.has(shownMemberId)
+    && sessions?.isFormerMember(shownMemberId) !== true
+    && !input.hasOlderMessages;
   // A thread belongs to the classic view, the members to the sessions view;
   // a member's session closes once nothing of the member is left to read.
   useEffect(() => {
@@ -105,7 +110,7 @@ export function useChatSessionsChrome(input: {
       rightPanel.close();
     }
   }, [kind, inSessions, memberGone, rightPanel.close]);
-  const membersOpen = kind === "members" || kind === "member" || (inSessions && kind === "accord");
+  const membersOpen = kind === "members" || kind === "member" || (inSessions && (kind === "accord" || kind === "task"));
   const runningCount = sessions?.runningMemberCount;
   const accordOpen = input.accordOpen === true;
   const header = useMemo<ChatViewHeaderState>(() => ({

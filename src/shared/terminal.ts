@@ -12,8 +12,8 @@ export interface TerminalSummary {
   /** The folder the shell started in. */
   cwd: string;
   /** The project folder this terminal belongs to, normalized; null when it
-   *  was opened from a chat with no project. Compared with the open chat's
-   *  project to warn about a mismatch. */
+   *  was opened from a chat with no project. Terminals are scoped to the
+   *  open chat's project by this folder. */
   workspaceRoot: string | null;
   /** What the tab shows: the name of the folder it started in. */
   title: string;
@@ -76,10 +76,15 @@ export const TERMINAL_DEFAULT_ROWS = 24;
  *  so a tab shown again gets all of its history back. */
 export const TERMINAL_SCROLLBACK_LINES = 5000;
 
+/** Stable key for a terminal or chat workspace folder ("" when no project). */
+export function terminalWorkspaceKey(root: string | null | undefined): string {
+  return normalizeRoot(root) ?? "";
+}
+
 /**
- * Whether a terminal belongs to the open chat, by Codex's rule: two empty
- * folders match, an empty and a set one do not, two set ones match when they
- * are the same folder.
+ * Whether a terminal belongs to the open chat's project: two empty folders
+ * match, an empty and a set one do not, two set ones match when they are the
+ * same folder.
  */
 export function terminalWorkspaceMatches(terminalRoot: string | null | undefined, chatRoot: string | null | undefined): boolean {
   return normalizeRoot(terminalRoot) === normalizeRoot(chatRoot);

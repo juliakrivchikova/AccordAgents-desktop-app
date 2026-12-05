@@ -7,10 +7,10 @@
  * once the relay was gone:
  *  - a chat opened and left before its first page arrived was marked unread
  *    when the page landed, though the User had just opened it;
- *  - Activity listed only the chats the phone had opened: a reply in any
- *    other chat, and the notification about it, led to an empty Finished
- *    list. The server's list says for every chat which members run and what
- *    they last finished, and Activity lists that.
+ *  - a notification about a reply in a chat the phone never opened led
+ *    nowhere (then to an empty Activity list; Activity is gone since
+ *    2026-12-03). The server's notice names the message, and its thread,
+ *    and the tap opens the chat on it.
  *
  * Desktop Chrome, not the installed phone: supporting evidence for the phone
  * check, not a stand-in for it.
@@ -72,13 +72,6 @@ test("a chat opened and left before its first page arrives is not marked unread"
     assert.deepEqual(await app.evaluate(unreadIds), [], "the chat the User just opened is not unread");
     assert.equal(await app.evaluate(`document.querySelector('.mobile-chat-row[data-conversation-id=${JSON.stringify(CHAT)}]').dataset.unread || ""`), "",
       "and its row in the list has no dot");
-    // Nor is its reply news in Activity.
-    await app.evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-    await app.waitFor(`Boolean(document.querySelector('.act-tab[data-activity-tab="finished"]'))`, "Activity's lists");
-    await app.evaluate(`document.querySelector('.act-tab[data-activity-tab="finished"]').click()`);
-    await app.waitFor(`[...document.querySelectorAll("#activity-list .act-row")].some((row) => row.innerText.includes("the build is green"))`, "the reply in Finished");
-    assert.equal(await app.evaluate(`[...document.querySelectorAll("#activity-list .act-row")].find((row) => row.innerText.includes("the build is green")).classList.contains("is-unread")`),
-      false, "the reply of a chat the User opened is not shown as unseen");
   } finally {
     app?.close();
     chrome.kill("SIGKILL");
@@ -88,76 +81,105 @@ test("a chat opened and left before its first page arrives is not marked unread"
   }
 });
 
-test("Activity lists every chat's running members and replies, not only the chats this phone opened", { timeout: 120_000 }, async (t) => {
-  const FINISHED_CHAT = "chat-never-opened-reply";
-  const RUNNING_CHAT = "chat-never-opened-run";
+test("a tapped notification opens its chat on the reply, in its thread, archived too; a deleted chat's lands on the chats", { timeout: 120_000 }, async (t) => {
+  const CHAT = "chat-never-opened-reply";
   const hub = await startMobileHub();
   const site = await serveMobileShell({ port: 8323, hubOrigins: [hub.base] });
   const profile = await tempProfile("aa-mobile-all-chats-");
-  const chrome = launchChrome({ port: 9463, profile, url: `${site.origin}/` });
+  const chrome = launchChrome({ port: 9463, profile, url: `${site.origin}/`, width: 390, height: 640 });
   let app;
   try {
-    await hub.createChat(FINISHED_CHAT, { title: "Release notes", participants: [DREW], createdAt: minutesAgo(40), messages: [
-      { id: "fu1", role: "user", content: "@drew write the release notes", status: "done", createdAt: minutesAgo(20) },
-      reply("fd1", DREW, "Release notes are written and in the draft.", 5)
-    ] });
-    await hub.createChat(RUNNING_CHAT, { title: "Flaky test hunt", participants: [TAYLOR], createdAt: minutesAgo(40), messages: [
-      { id: "ru1", role: "user", content: "@taylor find the flaky test", status: "done", createdAt: minutesAgo(3) },
-      { id: "rt1", role: "participant", participantId: TAYLOR.id, participantLabel: "@taylor", content: "Bisecting the last ten runs.",
-        status: "pending", createdAt: minutesAgo(1), metadata: { runId: "run-taylor-hunt" } }
+    const earlier = Array.from({ length: 12 }, (_, i) => reply(`fe${i}`, DREW, `Earlier note ${i}: long enough to take a line or two on a phone screen.`, 30 - i));
+    await hub.createChat(CHAT, { title: "Release notes", participants: [DREW], createdAt: minutesAgo(40), messages: [
+      { id: "fu1", role: "user", content: "@drew write the release notes", status: "done", createdAt: minutesAgo(35) },
+      ...earlier
     ] });
     app = await attachApp({ port: 9463 });
     await pairPage(app, { hub, siteOrigin: site.origin });
     await hub.quiet();
 
-    // Then a member replies while the phone is not looking: the server rings
-    // it, and the User taps the notification, which opens Activity's
-    // Finished list, as the service worker opens it.
-    await hub.addMessages(FINISHED_CHAT, [reply("fd2", DREW, "One more: the changelog link is fixed.", 0)]);
+    // A member replies while the phone is not looking, then posts more under
+    // it. The server rings the reply with the message it is about.
+    await hub.addMessages(CHAT, [reply("fd2", DREW, "One more: the changelog link is fixed.", 3)]);
+    await hub.addMessages(CHAT, Array.from({ length: 8 }, (_, i) => reply(`fl${i}`, DREW, `Later note ${i}: also long enough to take a line or two.`, 2 - i * 0.1)));
     await hub.quiet();
-    await app.send("Page.navigate", { url: `${site.origin}/?tab=activity&list=finished` });
-    const finished = await (async () => {
-      for (let i = 0; i < 100; i += 1) {
-        const rows = await app.evaluate(`(() => {
-          const list = document.getElementById("activity-list");
-          if (!list || list.dataset.activityTab !== "finished") return null;
-          return [...list.querySelectorAll(".act-row")].map((row) => row.innerText.replace(/\\s+/g, " ").trim());
-        })()`).catch(() => null);
-        if (rows && rows.some((text) => text.includes("changelog link is fixed"))) return rows;
-        await sleep(150);
-      }
-      return await app.evaluate(`[...document.querySelectorAll("#activity-list .act-row")].map((row) => row.innerText)`).catch(() => []);
-    })();
-    t.diagnostic(`finished rows: ${JSON.stringify(finished)}`);
-    assert.ok(finished.some((text) => text.includes("changelog link is fixed") && text.includes("Release notes")),
-      `the reply in a chat this phone never opened is listed where the notification lands: ${JSON.stringify(finished)}`);
+    const notices = await hub.storage.hub().notices(0, 50);
+    const rung = notices.find((notice) => notice.kind === "reply" && notice.messageId === "fd2");
+    assert.ok(rung, `the server's notice names the reply: ${JSON.stringify(notices.map((notice) => [notice.kind, notice.messageId]))}`);
 
-    await app.waitFor(`Boolean(document.querySelector('.act-tab[data-activity-tab="running"]'))`, "Activity's lists");
-    await app.evaluate(`document.querySelector('.act-tab[data-activity-tab="running"]').click()`);
-    let running = [];
-    for (let i = 0; i < 40; i += 1) {
-      running = await app.evaluate(`[...document.querySelectorAll("#activity-list .act-row")].map((row) => row.innerText.replace(/\\s+/g, " ").trim())`);
-      if (running.some((text) => text.includes("Flaky test hunt"))) break;
-      await sleep(150);
-    }
-    assert.ok(running.some((text) => text.includes("Flaky test hunt") && text.includes("Bisecting")),
-      `a member running in a chat this phone never opened is listed: ${JSON.stringify(running)}`);
+    // The User taps it with the app closed: the worker opens the app on the
+    // chat and the message the notice named.
+    await app.send("Page.navigate", { url: `${site.origin}/?open=${CHAT}&message=${rung.messageId}` });
+    const replyRow = `document.querySelector('#message-list .message-row[data-thread-root="fd2"]')`;
+    await app.waitFor(`document.readyState === "complete" && document.getElementById("timeline-screen").classList.contains("is-active") &&
+      document.getElementById("message-list").dataset.conversationId === ${JSON.stringify(CHAT)} &&
+      Boolean(${replyRow}) && ${replyRow}.classList.contains("message-focused")`, "the chat opens on the reply, marked", 20_000);
+    await sleep(800);
+    const placed = await app.evaluate(`(() => {
+      const surface = document.querySelector("#timeline-screen .thread-surface");
+      const row = ${replyRow}.getBoundingClientRect();
+      const box = surface.getBoundingClientRect();
+      return { top: Math.round(row.top - box.top), bottom: Math.round(row.bottom - box.top), height: Math.round(box.height),
+        fromEnd: Math.round(surface.scrollHeight - surface.scrollTop - surface.clientHeight) };
+    })()`);
+    t.diagnostic(`reply placed: ${JSON.stringify(placed)}`);
+    assert.ok(placed.top >= 0 && placed.bottom <= placed.height, `the reply is on screen: ${JSON.stringify(placed)}`);
+    assert.ok(placed.fromEnd > 0, `the chat is not just left at its end: ${JSON.stringify(placed)}`);
+    assert.equal(await app.evaluate(`["open", "message", "thread"].some((key) => new URLSearchParams(location.search).has(key))`), false, "the launch is used once");
 
-    // All of it from the chat list: no chat's page was read for it.
-    assert.deepEqual([...timelineReads(hub, FINISHED_CHAT), ...timelineReads(hub, RUNNING_CHAT)], [],
-      "Activity reads no chat's pages; the User has hundreds of chats");
+    // The same chat open with a member's live reply over it: a tap on a
+    // notification about that chat lands on its message, not behind the
+    // live reply.
+    await hub.addMessages(CHAT, [{ id: "fr1", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "Checking the links now.",
+      status: "pending", createdAt: minutesAgo(0), metadata: { runId: "run-drew-links" } }]);
+    await app.waitFor(`Boolean(document.querySelector('#message-list .message-row[data-streamable="1"]'))`, "the live reply in the chat", 20_000);
+    await app.evaluate(`document.querySelector('#message-list .message-row[data-streamable="1"]').click()`);
+    await app.waitFor(`!document.getElementById("stream-view").hidden`, "the live reply opened over the chat", 20_000);
+    await app.evaluate(`AccordAgentsMobile.openChatFromNotification(${JSON.stringify({ conversationId: CHAT, messageId: "fd2" })})`);
+    await app.waitFor(`document.getElementById("stream-view").hidden && document.getElementById("timeline-screen").classList.contains("is-active") &&
+      Boolean(${replyRow}) && ${replyRow}.classList.contains("message-focused")`, "the reply, with the live reply closed", 20_000);
+    await hub.updateMessages(CHAT, [{ id: "fr1", role: "participant", participantId: DREW.id, participantLabel: "@drew", content: "Links checked.",
+      status: "done", createdAt: minutesAgo(0), metadata: { runId: "run-drew-links" } }]);
 
-    // The run ends: the next list moves it to Finished.
-    await hub.updateMessages(RUNNING_CHAT, [{ id: "rt1", role: "participant", participantId: TAYLOR.id, participantLabel: "@taylor",
-      content: "Found it: the clock test races the timer.", status: "done", createdAt: minutesAgo(1), metadata: { runId: "run-taylor-hunt" } }]);
-    await app.evaluate(`document.querySelector('.act-tab[data-activity-tab="finished"]').click()`);
-    let after = [];
-    for (let i = 0; i < 100; i += 1) {
-      after = await app.evaluate(`[...document.querySelectorAll("#activity-list .act-row")].map((row) => row.innerText.replace(/\\s+/g, " ").trim())`);
-      if (after.some((text) => text.includes("clock test races"))) break;
-      await sleep(150);
-    }
-    assert.ok(after.some((text) => text.includes("clock test races")), `the finished run is listed as finished: ${JSON.stringify(after)}`);
+    // A reply in a thread: the notice names its thread, and a tap while the
+    // app is open (the worker tells the page) opens the thread on it.
+    await app.evaluate(`document.getElementById("back-to-chats").click()`);
+    await app.waitFor(`!document.getElementById("timeline-screen").classList.contains("is-active")`, "back on the list");
+    await hub.addMessages(CHAT, [reply("ft1", DREW, "In the thread: the notes are linked from the release.", 0, { metadata: { chatThreadRootId: "fu1" } })]);
+    await hub.quiet();
+    const threaded = (await hub.storage.hub().notices(0, 50)).find((notice) => notice.kind === "reply" && notice.messageId === "ft1");
+    assert.equal(threaded?.threadRootId, "fu1", "the server's notice names the reply's thread");
+    await app.evaluate(`AccordAgentsMobile.openChatFromNotification(${JSON.stringify({ conversationId: CHAT, messageId: "ft1", threadRootId: "fu1" })})`);
+    await app.waitFor(`document.getElementById("timeline-screen").classList.contains("is-active") &&
+      sessionStorage.getItem("accordagents.mobile.openThreadRootId.v1") === "fu1" &&
+      [...document.querySelectorAll("#message-list .message-row.message-focused")].some((row) => row.textContent.includes("In the thread: the notes are linked"))`,
+      "the thread opens on the reply, marked", 20_000);
+
+    // The chat was archived before the tap: it opens, archived, with the
+    // reply the notification was about (the User's choice, 2026-12-03).
+    await hub.addMessages(CHAT, [reply("fz1", DREW, "Last word before the archive.", 0)]);
+    await hub.changeChat(CHAT, [{ type: "conversation.updated", metadata: { archived: true } }]);
+    await hub.quiet();
+    await app.evaluate(`document.getElementById("back-to-chats").click()`);
+    await app.waitFor(`!document.getElementById("timeline-screen").classList.contains("is-active")`, "back on the list");
+    await app.send("Page.navigate", { url: `${site.origin}/?open=${CHAT}&message=fz1` });
+    await app.waitFor(`document.readyState === "complete" && document.getElementById("timeline-screen").classList.contains("is-active") &&
+      document.getElementById("connection-state").textContent === "Archived" &&
+      [...document.querySelectorAll("#message-list .message-row.message-focused")].some((row) => row.textContent.includes("Last word before the archive."))`,
+      "the archived chat opens on the reply, saying it is archived", 20_000);
+
+    // The chat was deleted before the tap: the server has no such chat, and
+    // the tap lands on the chats rather than on an empty chat.
+    await app.send("Page.navigate", { url: `${site.origin}/?open=chat-deleted-since&message=gone-1` });
+    await app.waitFor(`document.readyState === "complete" && document.getElementById("chats-screen").classList.contains("is-active") &&
+      !document.getElementById("timeline-screen").classList.contains("is-active") &&
+      localStorage.getItem("accordagents.mobile.activeConversationId.v1") === null`, "the chats, for a chat the server no longer has", 20_000);
+    assert.ok(timelineReads(hub, "chat-deleted-since").length > 0, "the server was asked for it");
+    // The same tap while the app is open.
+    await app.evaluate(`AccordAgentsMobile.openChatFromNotification({ conversationId: "chat-deleted-since", messageId: "gone-1" })`);
+    await app.waitFor(`document.getElementById("chats-screen").classList.contains("is-active") &&
+      !document.getElementById("timeline-screen").classList.contains("is-active") &&
+      localStorage.getItem("accordagents.mobile.activeConversationId.v1") === null`, "the chats again", 20_000);
   } finally {
     app?.close();
     chrome.kill("SIGKILL");

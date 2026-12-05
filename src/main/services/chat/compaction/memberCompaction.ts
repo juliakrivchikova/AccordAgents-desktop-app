@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { newOpId } from "../../chatServerOps";
-import type { ChatParticipant, Conversation } from "../../../../shared/types";
-import { normalizeChatAgentPermissions, normalizeChatParticipantRequestPermission } from "../../../../shared/agentPermissions";
+import type { ChatParticipant, ChatSelfCompactionRequest, Conversation } from "../../../../shared/types";
 import { hasChatAppToolCapability } from "../../../../shared/appTools";
+import { APP_CHAT_REQUEST_COMPACTION_TOOL } from "../../appMcp";
+import { chatAppToolApprovals, newAppToolApproval, upsertAppToolApproval } from "../approvals/approvalRecords";
+import { agentContextUsageByParticipant } from "./contextUsage";
 import { buildChatParticipantActivitySnapshot } from "../../../../shared/chatParticipantActivity";
 import { isMainSessionParticipant } from "../../../../shared/mainSession";
 import { participantForMentionHandle } from "../choices/mentions";
-import { chatParticipants, participantForRun } from "../members/identity";
+import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
 import { isMachineCompactionLine } from "../../../../shared/machineLink";
 import {
@@ -27,9 +29,11 @@ const IDLE_STATUSES = new Set(["idle", "stopped", "error"]);
 
 /**
  * The chat's main session compacts another member (`app_chat_compact_participant`;
- * the User, 2026-11-26), as she would with `@x /compact <instructions>`: only
- * while its own compaction right is allow (Settings → General → New chats →
- * Compact without asking). On this computer the compaction runs as hers does,
+ * the User, 2026-11-26), as she would with `@x /compact <instructions>`: at
+ * once while its own compaction right is allow as it runs now (CompactionRight:
+ * Settings → General → New chats → Compact without asking), once she approves
+ * its compaction card naming that member while it is ask (the User,
+ * 2026-12-03), never while it is deny. On this computer the compaction runs as hers does,
  * here or on the member's machine; on a machine it is a turn of that member on
  * the User's server, which the device the member runs on takes, as a member's
  * own compaction there is. The tool answers once the compaction holds the
@@ -42,7 +46,7 @@ export class MemberCompaction {
   private readonly compacting = new Set<string>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "backgroundTasks" | "compaction" | "host" | "participantBatch" | "serverLink" | "serverTurns" | "store">,
+    private readonly chat: Pick<ChatModules, "backgroundTasks" | "compaction" | "compactionRight" | "host" | "participantBatch" | "serverLink" | "serverTurns" | "store">,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
   ) {}
 
@@ -55,9 +59,11 @@ export class MemberCompaction {
     if (!hasChatAppToolCapability(actor.capabilities, "participants.compact") || !isMainSessionParticipant(conversation.metadata, caller.id)) {
       return refused("rejected", "Only the chat's main session compacts other members.");
     }
-    const right = normalizeChatParticipantRequestPermission(normalizeChatAgentPermissions(participantForRun(conversation, caller).permissions).requestCompaction);
-    if (right !== "allow") {
-      return refused("rejected", "You compact other members only while you compact without asking (Settings → General → New chats → Compact without asking).");
+    // The User's switch as it is now (CompactionRight): turned off while
+    // this turn ran, the compaction waits for her card.
+    const right = await this.chat.compactionRight.rightNow(conversation, caller);
+    if (right === "deny") {
+      return refused("rejected", "Compaction requests are disabled for you in this chat: User compacts a member herself with `@handle /compact`.");
     }
     let request: { target: string; instructions: string };
     try {
@@ -77,9 +83,10 @@ export class MemberCompaction {
     if (!activity?.lastTurnEndedAt) {
       return refused("no_active_session", `@${target.handle} has not worked in this chat yet: there is nothing to compact.`);
     }
-    // Checked and taken with nothing awaited in between.
     const key = `${conversation.id}\u0000${target.id}`;
     if (this.compacting.has(key)) return refused("busy", `@${target.handle} is being compacted already.`);
+    if (right === "ask") return this.askOnCard(conversation, caller, target, request.instructions);
+    // Checked and taken with nothing awaited in between.
     this.compacting.add(key);
     void this.deps.debugLogs.write("chat.member-compaction.requested", {
       conversationId: conversation.id, participantId: caller.id, targetParticipantId: target.id, machineRuntime: this.chat.host.machineRuntime
@@ -95,8 +102,70 @@ export class MemberCompaction {
     }
   }
 
+  /** While the main session compacts on a card: the member's own compaction
+   *  card, naming the member (compactionCardTitle), on every device; her
+   *  answer runs it (compactForCard). */
+  private async askOnCard(conversation: Conversation, caller: ChatParticipant, target: ChatParticipant, instructions: string): Promise<Record<string, unknown>> {
+    const contextPercentage = agentContextUsageByParticipant(conversation)[target.id]?.percentage;
+    const request: ChatSelfCompactionRequest = {
+      type: "self_compaction", instructions, targetParticipantId: target.id, targetHandle: target.handle,
+      ...(contextPercentage !== undefined ? { contextPercentage } : {})
+    };
+    return this.chat.store.withChatMutation(conversation, async () => {
+      const asked = chatAppToolApprovals(conversation).some((approval) => approval.status === "pending" &&
+        approval.toolName === APP_CHAT_REQUEST_COMPACTION_TOOL && approval.requesterParticipantId === caller.id &&
+        (approval.request as Partial<ChatSelfCompactionRequest> | undefined)?.targetParticipantId === target.id);
+      if (asked) return refused("pending_user_approval", `Compacting @${target.handle} is already awaiting User's approval.`);
+      const approval = newAppToolApproval(conversation, caller, APP_CHAT_REQUEST_COMPACTION_TOOL, "compaction.request", request,
+        `Compact @${target.handle} context`, "pending");
+      upsertAppToolApproval(conversation, approval);
+      conversation.updatedAt = new Date().toISOString();
+      await this.chat.store.saveConversation(conversation);
+      this.chat.store.queueSnapshot(conversation);
+      void this.deps.debugLogs.write("chat.member-compaction.card", { conversationId: conversation.id, participantId: caller.id, targetParticipantId: target.id, approvalId: approval.id });
+      return {
+        ok: true,
+        status: "pending_user_approval",
+        approvalId: approval.id,
+        target: `@${target.handle}`,
+        next: `User decides on a card. Once she approves, @${target.handle} is compacted and the chat shows a line; a request you give it before then may run first. Do not wait or poll for it.`
+      };
+    });
+  }
+
+  /** Her Compact on the main session's card naming another member: compacted
+   *  as the tool compacts it without asking; what keeps it from running is
+   *  said in the chat, the card being answered already. */
+  async compactForCard(conversationId: string, caller: ChatParticipant, target: ChatParticipant, instructions: string, approvalId: string): Promise<void> {
+    const key = `${conversationId}\u0000${target.id}`;
+    const fail = (reason: string, runId: string = randomUUID()) =>
+      this.writeLine(conversationId, target, caller, runId, instructions, compactionFailureLine(target.handle, reason)).catch(() => undefined);
+    if (this.compacting.has(key)) return fail("it is being compacted already");
+    this.compacting.add(key);
+    const done = () => { this.compacting.delete(key); };
+    void this.deps.debugLogs.write("chat.member-compaction.approved", {
+      conversationId, participantId: caller.id, targetParticipantId: target.id, approvalId, machineRuntime: this.chat.host.machineRuntime
+    });
+    try {
+      const conversation = await this.chat.store.requireChat(conversationId);
+      const said = { line: false };
+      const answer = this.chat.host.machineRuntime
+        ? await this.compactThroughServer(conversation, caller, target, instructions, done, approvalId)
+        : await this.compactHere(conversation, caller, target, instructions, done, said);
+      // A compaction that ended wrote its own line (no session included).
+      if (answer.ok === false && !said.line) await fail(String(answer.error ?? "it could not start"));
+    } catch (error) {
+      done();
+      await fail(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   /** The computer: as the User's Compact, with its status line and Stop. */
-  private async compactHere(conversation: Conversation, caller: ChatParticipant, target: ChatParticipant, instructions: string, done: () => void): Promise<Record<string, unknown>> {
+  private async compactHere(
+    conversation: Conversation, caller: ChatParticipant, target: ChatParticipant, instructions: string, done: () => void,
+    /** Set when the compaction ended before it was queued: it wrote its own line. */
+    said?: { line: boolean }
+  ): Promise<Record<string, unknown>> {
     const runId = randomUUID();
     const run = this.chat.participantBatch.registerBackgroundRunController(runId, undefined);
     let wasQueued = false;
@@ -130,6 +199,7 @@ export class MemberCompaction {
     const first = await Promise.race([queued, ended]);
     if (first !== "queued") {
       if (first.kind === "threw") return refused("failed", first.error);
+      if (said && end) said.line = true;
       const reason = end?.kind === "failed" ? end.reason : undefined;
       if (reason === "no active session") return refused("no_active_session", `@${target.handle} does not have an active session to compact yet.`);
       if (reason) return refused("failed", reason);
@@ -147,7 +217,10 @@ export class MemberCompaction {
    * here would (compactParticipantOnMachine).
    */
   private async compactThroughServer(
-    conversation: Conversation, caller: ChatParticipant, target: ChatParticipant, instructions: string, done: () => void
+    conversation: Conversation, caller: ChatParticipant, target: ChatParticipant, instructions: string, done: () => void,
+    /** Her card that let it (machineMayCompact): while the main session
+     *  compacts on a card, the server compacts the member it names once. */
+    approvalId?: string
   ): Promise<Record<string, unknown>> {
     const link = this.chat.serverLink.current;
     if (!link) {
@@ -163,7 +236,7 @@ export class MemberCompaction {
     const opId = newOpId();
     await link.enqueue([{
       opId, kind: "turn.request", conversationId: conversation.id, runId, messageId: anchor.id, participantId: target.id,
-      request: { kind: "compaction", triggeredBy: "agent", instructions, requestedByParticipantId: caller.id }
+      request: { kind: "compaction", triggeredBy: "agent", instructions, requestedByParticipantId: caller.id, ...(approvalId ? { approvalId } : {}) }
     }]);
     let toolAnswered = false;
     let tell: (answer: Record<string, unknown>) => void = () => undefined;

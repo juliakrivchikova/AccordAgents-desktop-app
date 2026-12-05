@@ -191,7 +191,12 @@ export class NewChatOffers {
       ...(fork ? { fork } : {}),
       // This computer runs Codex's Full Access and Plan mode; each machine as
       // its program says.
-      cliModes: { machines: Object.fromEntries(machines.map((machine) => [machine.id, this.chat.machineSupport.machineCliModesSupport?.(machine.id) === "supported"])) },
+      cliModes: {
+        machines: Object.fromEntries(machines.map((machine) => [machine.id, this.chat.machineSupport.machineCliModesSupport?.(machine.id) === "supported"])),
+        // The later never-asking modes (Claude Code's Bypass permissions,
+        // agy's Skip permissions) each machine's program runs.
+        neverAsking: Object.fromEntries(machines.map((machine) => [machine.id, [...(this.chat.machineSupport.machineNeverAskingModes?.(machine.id) ?? [])]]))
+      },
       // What each machine's CLIs start in with its own config (this
       // computer's are with each provider): a main session the phone starts
       // there starts in it.

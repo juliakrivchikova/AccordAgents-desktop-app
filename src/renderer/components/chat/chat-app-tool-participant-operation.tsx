@@ -207,7 +207,7 @@ export function ChatAppToolParticipantChangeOperation(props: {
               />
               <ChatAppToolInlineSelectRow
                 label="Mode"
-                value={chatAgentModeLabel(participant.agentMode)}
+                value={chatAgentModeLabel(participant.agentMode, participant.kind)}
                 current={normalizeChatAgentMode(participant.agentMode)}
                 options={CHAT_AGENT_MODE_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
                 onSelect={(value) => patchParticipant({ agentMode: value as ChatAgentMode })}

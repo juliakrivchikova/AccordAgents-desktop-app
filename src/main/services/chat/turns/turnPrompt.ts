@@ -7,11 +7,12 @@ import { isAdministratorSession } from "../members/identity";
 import { memoryIndexKey } from "../members/roleRuntime";
 import {
   ANTIGRAVITY_READ_ONLY_NOTE, antigravityAccessLines, antigravityPrintMode, antigravityReadOnly, appNotesBlock, chatAssistantPermissionPolicy,
-  combinedRequestsNote, compactionAccessLines, handleWritingLines, idleLargeMembersNote, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand,
-  participantPermissionPolicy, participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines,
+  combinedRequestsNote, compactionAccessLines, handleWritingLines, initialAutoTitlePromptSection, newMessageNonce, notAsCliCommand,
+  participantPermissionPolicy, participantRepositoryLine, repoFileMentionsPromptSection, scheduledTaskAccessLines, environmentAccessLines,
   skillMentionsPromptSection, stagedWorkCompactionNote, triggerPromptText
 } from "./promptSections";
 import type { ChatModules } from "../modules";
+import type { ChatMemberAccess } from "../types";
 import type { ChatDependencies } from "../dependencies";
 
 interface ChatPromptSectionSizes {
@@ -24,8 +25,6 @@ interface ChatPromptSectionSizes {
   moveNote: number;
   promptContext: number;
   closedChoices: number;
-  /** The main session's note of members idle long with a large context. */
-  idleLargeMembers: number;
   trigger: number;
   skills: number;
   mentions: number;
@@ -50,6 +49,7 @@ interface ChatPromptBuildOptions {
   turnNonce?: string;
   agentMode: ChatAgentMode;
   permissions: ChatAgentPermissions;
+  saveEnvironmentWithoutAsking?: boolean;
   promptContextBlock?: string;
   memoryIndexBlock?: string;
   moveNoteBlock?: string;
@@ -67,6 +67,9 @@ interface ChatPromptBuildOptions {
   /** Requests from other members that waited for the member and go out with
    *  the trigger, in the order they were made. */
   combinedTriggers?: readonly ChatMessage[];
+  /** Its tasks still In progress though its turns on them ended
+   *  (ChatTasks.leftInWork). */
+  taskReminderNote?: string;
 }
 
 /** Goes with a resume that brings the replies of the members it asked. */
@@ -124,7 +127,6 @@ export class TurnPrompt {
     const memoryIndexBlock = options.memoryIndexBlock ?? "";
     const promptContextBlock = options.promptContextBlock ?? "";
     const closedChoicesNote = this.closedChoicesPromptSection(conversation, participant, triggerMessage);
-    const idleLargeNote = idleLargeMembersNote(conversation, participant, options.permissions);
     const autoTitleBlock = initialAutoTitlePromptSection(conversation, participant, triggerMessage);
     const combined = options.combinedTriggers ?? [];
     const triggerBlock = [triggerMessage, ...combined].map((message) => triggerPromptText(participant, message, nonce)).join("\n\n");
@@ -166,7 +168,7 @@ export class TurnPrompt {
       appNotesBlock(nonce, [identityNote, staticEnvelope, accessNote, moveNote]),
       memoryBlock,
       promptContextBlock,
-      appNotesBlock(nonce, [closedChoicesNote, idleLargeNote, autoTitleBlock, combinedNote]),
+      appNotesBlock(nonce, [closedChoicesNote, options.taskReminderNote ?? "", autoTitleBlock, combinedNote]),
       triggerBlock,
       appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote])
     ].filter(Boolean);
@@ -181,7 +183,6 @@ export class TurnPrompt {
         moveNote: moveNote.length,
         promptContext: promptContextBlock.length,
         closedChoices: closedChoicesNote.length,
-        idleLargeMembers: idleLargeNote.length,
         trigger: triggerBlock.length,
         skills: skillsBlock.length,
         mentions: mentionsBlock.length,
@@ -213,14 +214,21 @@ export class TurnPrompt {
     conversation: Conversation,
     participant: ChatParticipant,
     session: ChatParticipantSession,
-    options: { agentMode: ChatAgentMode; permissions: ChatAgentPermissions }
+    options: ChatMemberAccess
   ): string {
     const canRequestPermissions = this.chat.permissionRequests.canRequestPermissionChanges(session);
+    const collaboration = [
+      ...handleWritingLines(conversation),
+      "All work and communication with another provider goes through AccordAgents chat members. This also applies when a review skill gives shell commands to launch reviewers: pass its brief and review criteria to the member. Never start the other provider through a terminal, script, API or native subagent. Report an unavailable provider in the chat.",
+      isMainSessionParticipant(conversation.metadata, participant.id)
+        ? "For each reviewer or provider assignment User asked for in this chat (herself, or through a skill she ran), call `app_chat_delegate_task` with that provider so User can follow its task in the right sidebar."
+        : "Use `app_chat_request_participants` for another member. In a chat with a main session, ask the main session to delegate each new provider assignment."
+    ];
     if (isAdministratorSession(session)) {
       return [
         chatAssistantPermissionPolicy(participant.kind, options.agentMode, options.permissions, canRequestPermissions, antigravityPrintMode(participant)),
         ...compactionAccessLines(options.permissions),
-        ...handleWritingLines(conversation)
+        ...collaboration
       ].join("\n");
     }
     return [
@@ -229,7 +237,8 @@ export class TurnPrompt {
       ...(participant.kind === "gemini-cli" ? antigravityAccessLines(conversation.repoPath, options.agentMode, options.permissions, antigravityPrintMode(participant)) : []),
       ...compactionAccessLines(options.permissions, isMainSessionParticipant(conversation.metadata, participant.id), participant.kind),
       ...scheduledTaskAccessLines(participant.kind, options.agentMode, options.permissions),
-      ...handleWritingLines(conversation)
+      ...environmentAccessLines(options.saveEnvironmentWithoutAsking === true),
+      ...collaboration
     ].filter(Boolean).join("\n");
   }
 

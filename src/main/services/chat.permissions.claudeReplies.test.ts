@@ -327,9 +327,9 @@ test("only the User's own messages reach a busy Claude member at once; a member 
 
 test("overlapping messages to a Claude member reach its CLI in the order they were sent", async () => {
   const { service } = testService();
-  const first = chatParts(service).promptContext.openClaudeWriteGate("conversation", "member");
-  const second = chatParts(service).promptContext.openClaudeWriteGate("conversation", "member");
-  const third = chatParts(service).promptContext.openClaudeWriteGate("conversation", "member");
+  const first = chatParts(service).promptContext.openMessageWriteGate("conversation", "member");
+  const second = chatParts(service).promptContext.openMessageWriteGate("conversation", "member");
+  const third = chatParts(service).promptContext.openMessageWriteGate("conversation", "member");
   const order: string[] = [];
   void second.previous.then(() => order.push("second may write"));
   void third.previous.then(() => order.push("third may write"));
@@ -478,14 +478,20 @@ test("a Claude member's live background tasks are reported to the app as they st
   const startedAt = "2026-11-26T10:00:00.000Z";
   warmOptions.onBackgroundTasksChanged([{ id: "t1", label: "Run the soak", startedAt, origin: warmOptions.origin }]);
   warmOptions.onBackgroundTasksChanged([{ id: "t1", label: "Run the soak", startedAt, origin: warmOptions.origin }]);
-  assert.deepEqual(service.backgroundTasksForConversation(conversation.id), { [participant.id]: [{ label: "Run the soak", startedAt }] });
+  // The reply whose turn started it goes with it (its task is that reply's).
+  assert.deepEqual(service.backgroundTasksForConversation(conversation.id), { [participant.id]: [{ label: "Run the soak", startedAt, messageId: warmOptions.origin.messageId }] });
+  assert.equal(typeof warmOptions.origin.messageId, "string");
   assert.equal(events.length, 1, "an unchanged list is not reported again");
   await waitFor(() => storage.current.messages.some((message: ChatMessage) => message.content === "Started the soak."));
   assert.equal(JSON.stringify(storage.current).includes("Run the soak"), false, "live state is not written into the chat");
 
   warmOptions.onBackgroundTasksChanged([]);
   assert.deepEqual(service.backgroundTasksForConversation(conversation.id), {});
-  assert.deepEqual(events.at(-1), { conversationId: conversation.id, participantId: participant.id, tasks: [] });
+  assert.deepEqual(events.at(-1), { conversationId: conversation.id, participantId: participant.id, tasks: [] }, "ended by the CLI: not lost");
+  // Its process went away with a task live: lost, not finished.
+  warmOptions.onBackgroundTasksChanged([{ id: "t2", label: "Watch logs", startedAt, origin: warmOptions.origin }]);
+  warmOptions.onBackgroundTasksChanged([], false, true);
+  assert.deepEqual(events.at(-1), { conversationId: conversation.id, participantId: participant.id, tasks: [], lost: true });
 });
 
 test("a machine's members' background tasks show until that machine reports them done or goes away", () => {
@@ -502,7 +508,9 @@ test("a machine's members' background tasks show until that machine reports them
   assert.deepEqual(Object.keys(service.backgroundTasksForConversation("c1")).sort(), ["p2", "p3"]);
   service.replaceMachineBackgroundTasks("machine-a", []);
   assert.deepEqual(service.backgroundTasksForConversation("c1"), { p3: [{ label: "serve" }] }, "only the machine that went away is cleared");
-  assert.deepEqual(events.at(-1), { conversationId: "c1", participantId: "p2", tasks: [] });
+  // Gone from its full list without a word of their end: lost (most often
+  // with a restarted machine runtime); one it reported ended is not.
+  assert.deepEqual(events.at(-1), { conversationId: "c1", participantId: "p2", tasks: [], lost: true });
   // A machine's full list after its hello replaces what it reported before.
   service.applyMachineBackgroundTasks("machine-b", { conversationId: "c1", participantId: "p4", tasks: [{ label: "stale" }] });
   service.replaceMachineBackgroundTasks("machine-b", [{ conversationId: "c1", participantId: "p3", tasks: [{ label: "serve" }, { label: "tail" }] }]);

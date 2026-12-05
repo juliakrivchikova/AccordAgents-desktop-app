@@ -1,129 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir, uptime } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
+import { uptime } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import test from "node:test";
-import { AppMcpService } from "./appMcp";
-import { ScriptService, handleScriptsOperation, type ScriptChatGateway, type ScriptServiceOptions } from "./scripts";
+import { ScriptService, handleScriptsOperation } from "./scripts";
 import { scriptDependencies } from "./scripts/test/scriptParts";
 import { ScriptHub } from "./scriptHub";
-import { ScriptSecretStore, ScriptStore } from "./scriptStore";
-import type { ChatScriptChangeRequest } from "../../shared/scripts";
-
-interface Posted {
-  conversationId: string;
-  scriptName: string;
-  content: string;
-  participantIds: string[];
-}
-
-const plainCipher = {
-  isEncryptionAvailable: () => false,
-  encryptString: (plain: string) => Buffer.from(plain, "utf8"),
-  decryptString: (cipher: Buffer) => cipher.toString("utf8")
-};
-
-async function harness(t: test.TestContext, extra: Partial<ScriptServiceOptions> = {}) {
-  const root = await mkdtemp(path.join(tmpdir(), "accord-scripts-"));
-  const appMcp = new AppMcpService();
-  await appMcp.start();
-  const posted: Posted[] = [];
-  const participants: Array<{ id: string; handle: string; runsHere?: boolean }> = [{ id: "p-taylor", handle: "taylor" }, { id: "p-drew", handle: "drew", runsHere: false }];
-  const chat: ScriptChatGateway = {
-    describeChat: async (chatId) => chatId === "chat-1"
-      ? { id: "chat-1", title: "Alerts", archived: false, participants: participants.map((item) => ({ ...item })) }
-      : undefined,
-    postScriptMessage: async (input) => {
-      posted.push({ conversationId: input.conversationId, scriptName: input.scriptName, content: input.content, participantIds: input.participantIds });
-      return { messageId: `m-${posted.length}` };
-    }
-  };
-  const store = new ScriptStore(path.join(root, "scripts"));
-  const secrets = new ScriptSecretStore(path.join(root, "script-secrets.json"), plainCipher);
-  const service = new ScriptService({
-    store,
-    secrets,
-    hostId: "desktop",
-    hostLabel: "This Mac",
-    hostPhrase: "this Mac",
-    tokens: appMcp,
-    chat,
-    node: { command: process.execPath, env: {} },
-    tickMs: 60_000,
-    ...extra
-  });
-  appMcp.setScriptApiHandler((context, _route, body) => service.postFromScript(context, body));
-  t.after(async () => {
-    await service.stop();
-    await appMcp.stop();
-    await rm(root, { recursive: true, force: true });
-  });
-  return { root, appMcp, posted, store, secrets, service, participants };
-}
-
-const POSTER = `
-const res = await fetch(process.env.ACCORD_API_URL + "/messages", {
-  method: "POST",
-  headers: { Authorization: "Bearer " + process.env.ACCORD_SCRIPT_TOKEN, "Content-Type": "application/json" },
-  body: JSON.stringify({ chatId: "chat-1", text: "@taylor alert " + (process.env.ALERT_KEY ?? "none"), mentions: ["@taylor"], idempotencyKey: process.env.IDEMPOTENCY ?? undefined })
-});
-const body = await res.json();
-console.log("status", body.status ?? body.error);
-console.log("env", Object.keys(process.env).sort().join(","));
-console.log("secret is", process.env.ALERT_KEY);
-console.log("key length", (process.env.ALERT_KEY ?? "").length);
-if (!body.ok) process.exit(3);
-`;
-
-async function approvedScript(
-  h: Awaited<ReturnType<typeof harness>>,
-  overrides: Record<string, unknown> = {},
-  secrets: Record<string, string> = { ALERT_KEY: "sekret-value-123" }
-): Promise<ChatScriptChangeRequest> {
-  const proposal = await h.service.proposeChange({
-    conversationId: "chat-1",
-    requesterParticipantId: "p-taylor",
-    requesterLabel: "@taylor",
-    request: {
-      op: "create",
-      name: "Alert watcher",
-      description: "Posts alerts.",
-      runtime: "node",
-      files: [{ path: "watch.mjs", content: POSTER }],
-      schedule: { kind: "interval", everySeconds: 3600 },
-      secretNames: Object.keys(secrets),
-      members: ["@taylor"],
-      ...overrides
-    }
-  });
-  assert.equal(proposal.kind, "approval");
-  if (proposal.kind !== "approval") throw new Error("unreachable");
-  for (const [name, value] of Object.entries(secrets)) {
-    await h.service.setSecret(proposal.request.scriptId, name, value);
-  }
-  await h.service.applyApproved(proposal.request);
-  return proposal.request;
-}
-
-async function waitFor<T>(probe: () => Promise<T | undefined>, timeoutMs = 15_000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await probe();
-    if (value !== undefined) return value;
-    if (Date.now() > deadline) throw new Error("timed out waiting");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
-async function finishedRuns(h: Awaited<ReturnType<typeof harness>>, scriptId: string, count = 1) {
-  return waitFor(async () => {
-    const runs = await h.service.runs(scriptId);
-    const done = runs.filter((row) => row.status !== "skipped" && row.status !== "missed");
-    const total = done.reduce((sum, row) => sum + row.count, 0);
-    return total >= count && !(await h.service.summary(scriptId)).running ? runs : undefined;
-  });
-}
+import { POSTER, approvedScript, finishedRuns, harness, waitFor } from "./scripts/test/scriptHarness";
 
 test("a proposal cannot be approved until its keys are saved, and the agent never gets the values", async (t) => {
   const h = await harness(t);
@@ -181,6 +65,39 @@ test("an approved script runs with only its own environment, posts through the s
   assert.match(tail, /key length 16/, "the script itself has the key");
   assert.equal(h.posted[0]!.content.includes("sekret-value-123"), false, "a key value never reaches the chat");
   assert.match(h.posted[0]!.content, /alert •••/);
+});
+
+test("a task its member created answering a request keeps that request: its messages that wake that member carry it, no other's do", async (t) => {
+  const h = await harness(t);
+  const propose = async (servesRequestMessageId: string | undefined, mention: string) => {
+    const proposal = await h.service.proposeChange({
+      conversationId: "chat-1",
+      requesterParticipantId: "p-taylor",
+      requesterLabel: "@taylor",
+      ...(servesRequestMessageId ? { servesRequestMessageId } : {}),
+      request: {
+        op: "create", name: `Watcher ${mention}`, description: "Posts once.", runtime: "node",
+        files: [{ path: "watch.mjs", content: POSTER.replaceAll("@taylor", `@${mention}`) }],
+        schedule: { kind: "interval", everySeconds: 3600 }, secretNames: [], members: [`@${mention}`]
+      }
+    });
+    if (proposal.kind !== "approval") throw new Error("unreachable");
+    await h.service.applyApproved(proposal.request);
+    return proposal.request.scriptId;
+  };
+  const linked = await propose("request-1", "taylor");
+  const otherMember = await propose("request-1", "drew");
+  const unlinked = await propose(undefined, "taylor");
+  assert.equal((await h.store.readRecord(linked))?.createdForRequestMessageId, "request-1");
+  assert.equal((await h.store.readRecord(unlinked))?.createdForRequestMessageId, undefined);
+  await h.service.tick();
+  for (const id of [linked, otherMember, unlinked]) await finishedRuns(h, id);
+  const byName = new Map(h.posted.map((post) => [post.scriptName, post]));
+  const posts = h.posted.filter((post) => post.scriptName === "Watcher taylor");
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts.map((post) => post.followUpOf).filter(Boolean), [{ requestMessageId: "request-1", participantId: "p-taylor" }],
+    "only the linked task's message, which wakes its creator, carries the request");
+  assert.equal(byName.get("Watcher drew")?.followUpOf, undefined, "a message that does not wake the creator carries nothing");
 });
 
 test("a run's token stops working when the run ends", async (t) => {
@@ -573,6 +490,68 @@ test("a recorded pid whose process started at another time is never signalled", 
   assert.equal(alive(bystander.pid!), true, "an unrelated process with a reused pid survives");
 });
 
+test("switching on a task whose key is missing asks for it and is approved only once it is saved; switching off and deleting ask for none", async (t) => {
+  const h = await harness(t);
+  const request = await approvedScript(h);
+  await h.service.setEnabled(request.scriptId, false);
+  await h.service.deleteSecret(request.scriptId, "ALERT_KEY");
+  const propose = (op: string) => h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor", request: { op, scriptId: request.scriptId }
+  });
+  const switchOn = await propose("enable");
+  if (switchOn.kind !== "approval") throw new Error("unreachable");
+  assert.deepEqual(switchOn.missingSecretNames, ["ALERT_KEY"]);
+  assert.deepEqual(switchOn.request.keysToEnter, ["ALERT_KEY"], "the card asks for the missing key only");
+  assert.match(switchOn.summary, /needs keys ALERT_KEY/);
+  await assert.rejects(h.service.assertApprovable(switchOn.request), /Enter the key ALERT_KEY/);
+  await assert.rejects(h.service.applyApproved(switchOn.request), /Enter the key ALERT_KEY/);
+  assert.equal((await h.service.summary(request.scriptId)).enabled, false, "nothing switched on without its key");
+  for (const op of ["disable", "delete"]) {
+    const other = await propose(op);
+    if (other.kind !== "approval") throw new Error("unreachable");
+    assert.deepEqual(other.missingSecretNames, [], op);
+    await h.service.assertApprovable(other.request);
+  }
+  await h.service.setSecret(request.scriptId, "ALERT_KEY", "sekret-value-456");
+  const again = await propose("enable");
+  if (again.kind !== "approval") throw new Error("unreachable");
+  assert.deepEqual([again.missingSecretNames, again.request.keysToEnter], [[], undefined], "with its keys saved, nothing to enter");
+  await h.service.assertApprovable(switchOn.request);
+  assert.match(await h.service.applyApproved(switchOn.request), /Switched on/);
+  const summary = await h.service.summary(request.scriptId);
+  assert.equal(summary.enabled, true);
+  assert.ok(summary.nextRunAt, "it is scheduled to run");
+  assert.notEqual(summary.health, "waiting-for-keys", "its next run is not waiting for keys");
+});
+
+test("a waiting change replaced by a newer card drops its proposed version, and never touches an applied one or a task never approved", async (t) => {
+  const h = await harness(t);
+  const request = await approvedScript(h);
+  const update = await h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
+    request: { op: "update", scriptId: request.scriptId, secretNames: ["ALERT_KEY", "NEW_KEY"] }
+  });
+  if (update.kind !== "approval") throw new Error("unreachable");
+  assert.deepEqual((await h.service.summary(request.scriptId)).secretNames, ["ALERT_KEY", "NEW_KEY"], "the waiting version's key is listed");
+  await h.service.setSecret(request.scriptId, "NEW_KEY", "typed-on-its-card");
+  await h.service.dropReplacedProposal(update.request);
+  const after = await h.service.summary(request.scriptId);
+  assert.deepEqual(after.secretNames, ["ALERT_KEY"], "the replaced version is gone with its key");
+  assert.deepEqual(await h.secrets.savedNames(request.scriptId), ["ALERT_KEY"], "the key only it used is not kept; the task's own stays");
+  assert.equal(after.pendingApprovalId, undefined);
+  await assert.rejects(h.service.assertApprovable(update.request), /replaced by a newer one/);
+  // An applied version, and a never-approved task's create, stay as they are.
+  await h.service.dropReplacedProposal(request);
+  assert.equal((await h.service.summary(request.scriptId)).enabled, true);
+  const fresh = await h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
+    request: { op: "create", name: "W", description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 3600 } }
+  });
+  if (fresh.kind !== "approval") throw new Error("unreachable");
+  await h.service.dropReplacedProposal(fresh.request);
+  await h.service.assertApprovable(fresh.request);
+});
+
 test("approving a proposal that was already applied succeeds, and declining it then removes the new script", async (t) => {
   const h = await harness(t);
   const request = await approvedScript(h, {}, {});
@@ -851,4 +830,117 @@ test("a card that installs a script's code is told apart from other cards (only 
   assert.equal(approvalInstallsScriptCode({ toolName: APP_SCRIPTS_REQUEST_CHANGE_TOOL, request: { kind: "script-change", op: "create" } }), true);
   assert.equal(approvalInstallsScriptCode({ toolName: "app_chat_send_message", request: {} }), false, "other cards are any device's to approve");
   assert.equal(approvalInstallsScriptCode(undefined), false);
+  // Switching on with keys to enter is the desktop's too (only it takes
+  // them); without, and switching off or deleting, any device's.
+  const request = { kind: "script-change", scriptId: "s", name: "n", secretNames: ["K"], schedule: {}, permissions: { chatIds: [], participantIds: [] } };
+  const card = (op: string, keysToEnter?: string[]) => ({ toolName: APP_SCRIPTS_REQUEST_CHANGE_TOOL, request: { ...request, op, ...(keysToEnter ? { keysToEnter } : {}) } });
+  assert.equal(approvalInstallsScriptCode(card("enable", ["K"])), true);
+  assert.equal(approvalInstallsScriptCode(card("enable")), false);
+  assert.equal(approvalInstallsScriptCode(card("disable")), false);
+  assert.equal(approvalInstallsScriptCode(card("delete")), false);
+  // The phone shows such a card to decline only, and says where it is approved.
+  const { controlCardFromApproval } = await import("../../shared/mobileControlCards");
+  const phone = (op: string, keysToEnter?: string[]) => controlCardFromApproval("chat-1", {
+    id: "a1", status: "pending", requesterHandle: "taylor", summary: "Switch on the scheduled task \"n\"", createdAt: "2026-12-01T10:00:00.000Z", ...card(op, keysToEnter)
+  } as any);
+  const keyed = phone("enable", ["K"]);
+  assert.equal(keyed.options.length, 1, "decline only");
+  assert.match(keyed.summary, /keys are entered on the desktop/);
+  assert.equal(phone("enable").options.length, 2, "nothing to type: approved anywhere");
+});
+
+test("a key from Settings → Environment is read at each run: no card key, its current value, and the task waits while it is missing", async (t) => {
+  const environment: Record<string, string> = {};
+  const h = await harness(t, {
+    environment: {
+      values: async (names) => Object.fromEntries(names.filter((name) => environment[name] !== undefined).map((name) => [name, environment[name]!])),
+      names: async () => Object.keys(environment)
+    }
+  });
+  const proposal = await h.service.proposeChange({
+    conversationId: "chat-1",
+    requesterParticipantId: "p-taylor",
+    requesterLabel: "@taylor",
+    request: {
+      op: "create", name: "Env watcher", description: "Posts with a key from Settings.", runtime: "node",
+      files: [{ path: "watch.mjs", content: POSTER }], schedule: { kind: "interval", everySeconds: 3600 },
+      environmentNames: ["ALERT_KEY"], members: ["@taylor"]
+    }
+  });
+  assert.equal(proposal.kind, "approval");
+  if (proposal.kind !== "approval") return;
+  assert.deepEqual(proposal.missingSecretNames, [], "nothing to enter on a card");
+  assert.deepEqual(proposal.request.secretNames, []);
+  assert.deepEqual(proposal.request.environmentNames, ["ALERT_KEY"]);
+  assert.match(proposal.summary, /takes ALERT_KEY from Settings → Environment/);
+  await h.service.applyApproved(proposal.request);
+  const id = proposal.request.scriptId;
+
+  // Missing in Settings → Environment: the task waits for it.
+  let summary = await h.service.summary(id);
+  assert.equal(summary.health, "waiting-for-keys");
+  assert.deepEqual(summary.missingEnvironmentNames, ["ALERT_KEY"]);
+  await h.service.runNow(id);
+  let runs = await finishedRuns(h, id);
+  assert.equal(runs[0]!.status, "blocked");
+  assert.match(runs[0]!.detail ?? "", /Waiting for ALERT_KEY in Settings → Environment/);
+  assert.equal(h.posted.length, 0);
+
+  // Saved there: the next run gets it, redacted from history and the chat.
+  environment.ALERT_KEY = "first-env-value-1";
+  summary = await h.service.summary(id);
+  assert.notEqual(summary.health, "waiting-for-keys");
+  assert.deepEqual(summary.missingEnvironmentNames, []);
+  await h.service.runNow(id);
+  runs = await finishedRuns(h, id, 2);
+  assert.equal(runs[0]!.status, "ok", runs[0]!.outputTail);
+  assert.match(runs[0]!.outputTail ?? "", /key length 17/);
+  assert.equal((runs[0]!.outputTail ?? "").includes("first-env-value-1"), false);
+  assert.equal(h.posted.at(-1)!.content.includes("first-env-value-1"), false);
+
+  // Changed there: the run after gets the new value, never a copy.
+  environment.ALERT_KEY = "second-env-value-22";
+  await h.service.runNow(id);
+  runs = await finishedRuns(h, id, 3);
+  assert.equal(runs[0]!.status, "ok", runs[0]!.outputTail);
+  assert.match(runs[0]!.outputTail ?? "", /key length 19/);
+  assert.equal((runs[0]!.outputTail ?? "").includes("second-env-value-22"), false);
+  const listed = JSON.stringify(await h.service.listForAgent("chat-1"));
+  assert.match(listed, /"name":"ALERT_KEY","fromEnvironment":true,"saved":true/);
+  assert.equal(listed.includes("second-env-value-22"), false);
+
+  // Switching on: a key from Settings → Environment is nothing to enter on a
+  // card. Present there, it counts as saved; gone, the task is switched on
+  // and waits for it, as a new task does.
+  const switchOn = async () => {
+    await h.service.setEnabled(id, false);
+    const proposal = await h.service.proposeChange({
+      conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor", request: { op: "enable", scriptId: id }
+    });
+    if (proposal.kind !== "approval") throw new Error("unreachable");
+    assert.deepEqual([proposal.missingSecretNames, proposal.request.keysToEnter], [[], undefined], "no key to enter on its card");
+    await h.service.assertApprovable(proposal.request);
+    assert.match(await h.service.applyApproved(proposal.request), /Switched on/);
+    return h.service.summary(id);
+  };
+  summary = await switchOn();
+  assert.equal(summary.enabled, true);
+  assert.notEqual(summary.health, "waiting-for-keys");
+  delete environment.ALERT_KEY;
+  summary = await switchOn();
+  assert.equal(summary.enabled, true);
+  assert.equal(summary.health, "waiting-for-keys");
+  assert.deepEqual(summary.missingEnvironmentNames, ["ALERT_KEY"]);
+});
+
+test("an Environment key is refused when it would change how the script starts or is also a card key", async (t) => {
+  const h = await harness(t);
+  const propose = (request: Record<string, unknown>) => h.service.proposeChange({
+    conversationId: "chat-1", requesterParticipantId: "p-taylor", requesterLabel: "@taylor",
+    request: { op: "create", name: "W", description: "d", runtime: "node", files: [{ path: "w.mjs", content: "1" }], schedule: { kind: "interval", everySeconds: 60 }, ...request }
+  });
+  await assert.rejects(propose({ environmentNames: ["NODE_OPTIONS"] }), /would change how the script starts/);
+  await assert.rejects(propose({ environmentNames: ["PATH"] }), /not a name Settings → Environment can hold/);
+  await assert.rejects(propose({ environmentNames: ["GH_TOKEN"], secretNames: ["GH_TOKEN"] }), /name it once/);
+  await assert.rejects(propose({ environmentNames: "GH_TOKEN" }), /must be a list/);
 });

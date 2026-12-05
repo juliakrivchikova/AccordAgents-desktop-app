@@ -17,6 +17,8 @@ export class Approvals {
    *  now; the approval stays pending. */
   async assertApprovable(request: ChatScriptChangeRequest): Promise<void> {
     const record = await this.scripts.scriptRecords.requireRecord(request.scriptId);
+    // Switched on, it runs with the keys it has now: every one saved first.
+    if (request.op === "enable") return this.assertKeysSaved(record.id, record.secretNames);
     if (request.op !== "create" && request.op !== "update") return;
     if (alreadyApplied(record, request)) return;
     if (!request.revisionId || record.pendingRevisionId !== request.revisionId) {
@@ -26,8 +28,12 @@ export class Approvals {
     if (!revision || revision.contentHash !== request.contentHash) {
       throw new Error("The proposed files are no longer what the card shows; ask the member to propose it again.");
     }
-    const saved = await this.deps.options.secrets.savedNames(record.id);
-    const missing = revision.secretNames.filter((name) => !saved.includes(name));
+    await this.assertKeysSaved(record.id, revision.secretNames);
+  }
+
+  private async assertKeysSaved(scriptId: string, secretNames: string[]): Promise<void> {
+    const saved = await this.deps.options.secrets.savedNames(scriptId);
+    const missing = secretNames.filter((name) => !saved.includes(name));
     if (missing.length > 0) {
       throw new Error(`Enter the ${missing.length === 1 ? "key" : "keys"} ${missing.join(", ")} on the desktop first.`);
     }
@@ -70,6 +76,7 @@ export class Approvals {
         schedule: revision.schedule,
         timeoutSeconds: revision.timeoutSeconds,
         secretNames: revision.secretNames,
+        environmentNames: revision.environmentNames?.length ? revision.environmentNames : undefined,
         permissions: revision.permissions,
         chatLabels: revision.chatLabels,
         participantLabels: revision.participantLabels,
@@ -100,6 +107,27 @@ export class Approvals {
     const nextRun = runtime.nextDueAt ? Date.parse(runtime.nextDueAt) : undefined;
     const when = nextRun === undefined ? "soon" : nextRun <= this.deps.now() + 1000 ? "now" : humanTime(nextRun, record.schedule.kind === "cron" ? record.schedule.timeZone : undefined);
     return `${request.op === "create" ? "Added" : "Updated"} the scheduled task "${record.name}": ${describeScriptSchedule(record.schedule).toLowerCase()}, first run ${when}.`;
+  }
+
+  /** A waiting change whose card a newer card or change replaced: its
+   *  proposed version is dropped, so the task no longer holds it (its keys
+   *  no longer listed, and kept no longer when only it used them). Never
+   *  touches a version already applied, nor a task that was never approved
+   *  (that is the create card's to decide). */
+  async dropReplaced(request: ChatScriptChangeRequest): Promise<void> {
+    if (request.op !== "update" || !request.revisionId) return;
+    let onlyItsKeys: string[] | undefined;
+    await this.deps.options.store.withScript(request.scriptId, async () => {
+      const record = await this.deps.options.store.readRecord(request.scriptId);
+      if (!record?.approvedHash || record.pendingRevisionId !== request.revisionId) return;
+      const revision = await this.deps.options.store.readRevision(record.id, request.revisionId!);
+      await this.deps.options.store.deleteRevision(record.id, request.revisionId!);
+      await this.deps.options.store.writeRecord({ ...record, pendingRevisionId: undefined, pendingApprovalId: undefined });
+      onlyItsKeys = (revision?.secretNames ?? []).filter((name) => !record.secretNames.includes(name));
+    });
+    if (!onlyItsKeys) return;
+    for (const name of onlyItsKeys) await this.deps.options.secrets.delete(request.scriptId, name);
+    this.scripts.scriptHost.changed();
   }
 
   /** The User declined the card: drop the proposal; a script that was never

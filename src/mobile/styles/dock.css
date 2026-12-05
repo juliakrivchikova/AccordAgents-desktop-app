@@ -70,29 +70,6 @@
   color: var(--fg1);
 }
 
-.pa-badge {
-  position: absolute;
-  top: 2px;
-  left: calc(50% + 4px);
-  min-width: 19px;
-  height: 19px;
-  padding: 0 5px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid var(--surface);
-  border-radius: 999px;
-  background: var(--acc);
-  /* The surface colour reads on the accent in both themes; white on the dark
-     theme's lighter accent did not. */
-  color: var(--surface-fg);
-  font: 700 11px var(--sans);
-}
-
-.pa-badge[hidden] {
-  display: none;
-}
-
 /* New chat, round, beside the bar. A phone paired for one chat starts none,
    and the bar then takes the whole width. */
 .pb-action {
@@ -118,15 +95,6 @@
 /* Room at the end of every list to scroll clear of the bar: its offset, its
    64px, and a gap. */
 .mobile-phone[data-dock="1"] .mobile-chat-list,
-.mobile-phone[data-dock="1"] .act-list,
 .mobile-phone[data-dock="1"] .set-list {
   padding-bottom: calc(var(--dock-offset) + 80px);
-}
-
-/* A row with one action behind it: swipe left and the row slides off it.
-   The action is a real button, so a screen reader reaches it without the
-   gesture (the User asked for the gesture, 2026-09-20). */
-.act-swipe {
-  position: relative;
-  overflow: hidden;
 }

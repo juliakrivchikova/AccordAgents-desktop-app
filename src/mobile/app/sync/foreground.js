@@ -2,12 +2,13 @@ import { recordRelayDebug } from "../base/bytes.js";
 import { render } from "../chat/render.js";
 import { renderChatList } from "../chats/chatListView.js";
 import { closeChatSearch } from "../chats/chatSearch.js";
-import { adoptWorkerUnread } from "../chats/chatStore.js";
-import { selectedConversationId } from "../chats/openChat.js";
+import { adoptWorkerUnread, loadChats } from "../chats/chatStore.js";
+import { openConversation, selectedConversationId } from "../chats/openChat.js";
 import { closeNewChat, newChatAfterServerAnswered } from "../newChat/newChatOffer.js";
 import { canSync } from "../outbox/sending.js";
 import { loadPairing } from "../pairing/pairing.js";
-import { leaveOpenChat, setActivityTab, setHomeTab } from "../shell/home.js";
+import { chatViewOf } from "../sessions/sessionsState.js";
+import { leaveOpenChat, setHomeTab } from "../shell/home.js";
 import { retryOutboxNow } from "./outboxRetry.js";
 import { requestChatListViaRelay, requestTimelineViaRelay, startServerChanges, stopServerChanges } from "./serverChanges.js";
 import { markHubNoticesSeen } from "./serverReads.js";
@@ -73,22 +74,46 @@ export function wireForegroundResync() {
   });
 }
 
-/** Where a tapped notification lands: the Activity tab, showing what just
- *  happened across every chat. A chat can be one of many and a reply can be
- *  inside a thread, so the list is the one place that always holds it. */
-export function openActivityFromNotification(list) {
+function idOf(value) {
+  return typeof value === "string" && value.trim() && value.length <= 200 ? value.trim() : "";
+}
+
+/** Where a tapped notification lands: the chat it named, on the message it
+ *  is about when the server named one (a reply, or the message a choice
+ *  waits under; a permission waits at the chat's end, where it opens
+ *  anyway). Back from there is the Chats list. A notification that names no
+ *  chat opens the Chats list itself, where the unread chats are, and so does
+ *  one about a chat the server no longer has (deleted since); an archived
+ *  chat opens, archived, with what the notification was about (the User,
+ *  2026-12-03). */
+export function openChatFromNotification(target) {
   closeChatSearch();
   closeNewChat();
   leaveOpenChat();
-  setHomeTab("activity");
-  // The list the notification was about: an approval waits on Pending, a
-  // reply is among what finished. Left to the list last read, a tap on
-  // "Approval needed" could land on Finished with the approval behind a
-  // tab switch.
-  if (list === "pending" || list === "finished") {
-    setActivityTab(list);
-  }
+  setHomeTab("chats");
+  // The chats are drawn first, in this same turn (a drawing with no chat
+  // open does not wait on anything): whatever was over the chat open before
+  // (the live reply, an Accord, a member's session) goes with it, also when
+  // the notification is about that same chat, as Back to the chats does.
   void render("synced");
+  const conversationId = idOf(target && target.conversationId);
+  if (!conversationId) return;
+  const messageId = idOf(target.messageId);
+  const threadRootId = idOf(target.threadRootId);
+  const chat = loadChats().find(function (item) { return item.id === conversationId; });
+  // In the sessions view a member's message is in its session, which opens
+  // on it; there are no threads to open.
+  const landing = !messageId ? undefined
+    : chatViewOf(chat) === "sessions" ? { messageId: messageId }
+      : { messageId: messageId, ...(threadRootId ? { threadRootId: threadRootId } : {}) };
+  void openConversation(conversationId, {
+    ...landing,
+    whenGone: function () {
+      leaveOpenChat();
+      setHomeTab("chats");
+      return render("synced");
+    }
+  });
 }
 
 export function wireWorkerMessages() {
@@ -96,8 +121,14 @@ export function wireWorkerMessages() {
     return;
   }
   navigator.serviceWorker.addEventListener("message", function (event) {
-    if (event.data && event.data.type === "accord-open-activity") {
-      openActivityFromNotification(event.data.list);
+    if (event.data && event.data.type === "accord-open-chat") {
+      openChatFromNotification(event.data);
+    }
+    // A notification tapped while an older worker still ran this page
+    // named Activity, which is gone: the Chats list stands in for it. This
+    // worker sends it too, for pages from before, beside accord-open-chat.
+    if (event.data && event.data.type === "accord-open-activity" && event.data.opensChat !== true) {
+      openChatFromNotification(undefined);
     }
     // A push counted while this page was open: fold it in now, so the chat
     // on screen is not left on the icon as unread until the next return.

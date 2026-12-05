@@ -1,8 +1,9 @@
 import { HUB_ALERTS_PATH, type HubAlertRequest, type HubAlertResult } from "../../shared/urgentAlerts";
 import { BLOB_FRAGMENT_MAX_BYTES, isDeviceEventBlobReference, type DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
 import { HUB_MEMORY_PATH, isMemoryPostAction, type HubMemoryRequest, type MemoryResult } from "../../shared/memory";
+import { HUB_TASKS_PATH, isTaskChangeAction, type HubTasksRequest, type TaskResult } from "../../shared/tasks";
 import {
-  HUB_MEMBER_RULES_PATH, HUB_PLAN_USAGE_PATH, HUB_PLAN_USAGE_REFRESH_PATH, HUB_PROGRESS_PATH, hubBlobFragmentPath, hubWebSocketUrl,
+  HUB_MEMBER_RULES_PATH, HUB_PLAN_USAGE_PATH, HUB_PLAN_USAGE_REFRESH_PATH, HUB_PROGRESS_PATH, hubBlobFragmentPath, hubWebSocketUrl, planUsageUpload,
   type HubComposerCatalog, type HubDevice, type HubHealth, type HubMachineWakeRequest, type HubMemberRules, type HubPhoneInvite,
   type HubPlanUsagePut, type HubPlanUsageRefresh, type HubPlanUsageResponse, type HubProgressPost, type HubRosterResponse
 } from "../../shared/hubProtocol";
@@ -274,6 +275,15 @@ export class HubClient {
       undefined, undefined, REQUEST_TIMEOUT_MS, cancel);
   }
 
+  /** Tasks and boards: a read goes as GET, a change as POST (HubTasks). */
+  tasks<T>(request: HubTasksRequest, cancel?: AbortSignal): Promise<TaskResult<T>> {
+    if (isTaskChangeAction(request.action)) {
+      return this.request<TaskResult<T>>("POST", HUB_TASKS_PATH, JSON.stringify(request), "application/json", REQUEST_TIMEOUT_MS, cancel);
+    }
+    return this.request<TaskResult<T>>("GET", `${HUB_TASKS_PATH}?${new URLSearchParams({ request: JSON.stringify(request) }).toString()}`,
+      undefined, undefined, REQUEST_TIMEOUT_MS, cancel);
+  }
+
   /** Urgent alerts (HubAlerts): a member's alert, the User closing one, or
    *  the owner's settings. */
   alerts<T>(request: HubAlertRequest, cancel?: AbortSignal): Promise<HubAlertResult<T>> {
@@ -338,8 +348,8 @@ export class HubClient {
   }
 
   /** This device's plan usage of its CLI accounts (its last value only). */
-  putPlanUsage(snapshots: PlanUsageSnapshot[]): Promise<{ ok: boolean }> {
-    return this.request("PUT", HUB_PLAN_USAGE_PATH, JSON.stringify({ snapshots } satisfies HubPlanUsagePut), "application/json");
+  putPlanUsage(snapshots: PlanUsageSnapshot[], receipt?: HubPlanUsagePut["receipt"]): Promise<{ ok: boolean }> {
+    return this.request("PUT", HUB_PLAN_USAGE_PATH, JSON.stringify(planUsageUpload(snapshots, receipt)), "application/json");
   }
 
   /** Every device's plan usage as the server keeps it (not for a machine). */
@@ -348,7 +358,7 @@ export class HubClient {
   }
 
   /** Asks a machine, through the server, to read one CLI's usage again. */
-  requestPlanUsageRefresh(request: HubPlanUsageRefresh): Promise<{ ok: boolean; delivered?: boolean }> {
+  requestPlanUsageRefresh(request: HubPlanUsageRefresh): Promise<{ ok: boolean; delivered?: boolean; receiptsSupported?: boolean }> {
     return this.request("POST", HUB_PLAN_USAGE_REFRESH_PATH, JSON.stringify(request), "application/json");
   }
 

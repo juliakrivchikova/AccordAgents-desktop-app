@@ -86,36 +86,50 @@ export class ScriptRecords {
 
   async list(): Promise<ScheduledScriptSummary[]> {
     const savedByScript = await this.deps.options.secrets.savedNamesByScript();
+    const environment = await this.environmentNames();
     const summaries: ScheduledScriptSummary[] = [];
     for (const id of await this.deps.options.store.listIds()) {
-      const summary = await this.summary(id, savedByScript[id] ?? []).catch(() => undefined);
+      const summary = await this.summary(id, savedByScript[id] ?? [], environment).catch(() => undefined);
       if (summary) summaries.push(summary);
     }
     return summaries.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async summary(id: string, savedNames?: string[]): Promise<ScheduledScriptSummary> {
+  /** Settings → Environment's names on this host; none when it cannot be read. */
+  private async environmentNames(): Promise<string[]> {
+    return await this.deps.options.environment?.names().catch(() => []) ?? [];
+  }
+
+  async summary(id: string, savedNames?: string[], environment?: string[]): Promise<ScheduledScriptSummary> {
     const record = await this.requireRecord(id);
     const runtime = await this.deps.options.store.readRuntime(id);
     const saved = savedNames ?? await this.deps.options.secrets.savedNames(id);
+    const present = environment ?? await this.environmentNames();
     const held = await this.deps.options.store.readHeld(id);
     let pending: ScriptRevision | undefined;
     if (record.pendingRevisionId) pending = await this.deps.options.store.readRevision(id, record.pendingRevisionId);
     const shown = !record.approvedHash && pending ? { ...record, ...pending, id: record.id } : record;
     const neededSecrets = new Set([...record.secretNames, ...(pending?.secretNames ?? [])]);
     const missing = [...neededSecrets].filter((name) => !saved.includes(name));
+    const environmentNames = [...new Set([...(record.environmentNames ?? []), ...(pending?.environmentNames ?? [])])].sort();
+    const missingEnvironment = environmentNames.filter((name) => !present.includes(name));
+    const recordMissesEnvironment = (record.environmentNames ?? []).some((name) => !present.includes(name));
     let health: ScriptHealth;
     if (!record.approvedHash) health = "needs-approval";
-    else if (record.secretNames.some((name) => !saved.includes(name))) health = "waiting-for-keys";
+    else if (record.secretNames.some((name) => !saved.includes(name)) || recordMissesEnvironment) health = "waiting-for-keys";
     else if (!record.enabled) health = "off";
     else if (runtime.blockedReason) health = "blocked";
     else if (held.length > 0) health = "holding-messages";
     else if (runtime.failingSince) health = "failing";
     else if (runtime.lastRunAt) health = "ok";
     else health = "never-run";
+    const waiting = [
+      ...(missing.length > 0 ? [`Waiting for keys: ${missing.join(", ")}.`] : []),
+      ...(missingEnvironment.length > 0 ? [`Waiting for ${missingEnvironment.join(", ")} in Settings → Environment.`] : [])
+    ].join(" ");
     const lastError = runtime.blockedReason
       ?? runtime.lastError
-      ?? (missing.length > 0 && record.approvedHash ? `Waiting for keys: ${missing.join(", ")}.` : undefined);
+      ?? (waiting && record.approvedHash ? waiting : undefined);
     return {
       id: record.id,
       name: shown.name,
@@ -130,6 +144,7 @@ export class ScriptRecords {
       timeoutSeconds: shown.timeoutSeconds,
       secretNames: [...neededSecrets].sort(),
       savedSecretNames: saved.filter((name) => neededSecrets.has(name)),
+      ...(environmentNames.length > 0 ? { environmentNames, missingEnvironmentNames: missingEnvironment } : {}),
       permissions: shown.permissions,
       chatLabels: shown.chatLabels,
       participantLabels: shown.participantLabels,
@@ -190,7 +205,10 @@ export class ScriptRecords {
       lastRunStatus: item.lastRunStatus,
       nextRunAt: item.nextRunAt,
       lastError: item.lastError,
-      keys: item.secretNames.map((name) => ({ name, saved: item.savedSecretNames.includes(name) })),
+      keys: [
+        ...item.secretNames.map((name) => ({ name, saved: item.savedSecretNames.includes(name) })),
+        ...(item.environmentNames ?? []).map((name) => ({ name, fromEnvironment: true, saved: !(item.missingEnvironmentNames ?? []).includes(name) }))
+      ],
       chats: item.permissions.chatIds.map((chatId) => ({ chatId, title: item.chatLabels[chatId] })),
       members: item.permissions.participantIds.map((pid) => item.participantLabels[pid] ?? pid),
       maxWakeupsPerHour: item.permissions.maxWakeupsPerHour,

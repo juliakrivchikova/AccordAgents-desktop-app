@@ -18,7 +18,7 @@ import type {
   SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
   StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest,
-  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest
+  UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest, ChatScriptFollowUpLink
 } from "../../shared/types";
 import type { ArtifactNoteLinks } from "./artifactClient";
 import type { DeviceEventBlobReference } from "../../shared/deviceEventBlobs";
@@ -29,7 +29,7 @@ import { DebugLogService } from "./debugLogs";
 import { SettingsService } from "./settings";
 import { StorageService } from "./storage";
 import { UserSkillsService } from "./userSkills";
-import type { MemoryServerAccess } from "./memoryTools";
+import type { MemoryServerAccess, OwnCliMemoryPlaces } from "./memoryTools";
 import type { UserSkillRunContext } from "./userSkills";
 import type { MachineMemberRestartSupport, MemberProcessFeature } from "../../shared/memberRestart";
 import type { ChatAppToolApprovalDecisionEvent } from "./chat/approvals/approvalDecisions";
@@ -43,9 +43,7 @@ import type { ChatParticipantRun } from "./chat/runs/activeRuns";
 import type { RemoteTurns } from "./chat/server/remoteTurns";
 import type { ServerChat } from "./chat/server/serverChat";
 import type { ChatScriptHost } from "./chat/tools/scheduledTasks";
-import type {
-  ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback
-} from "./chat/types";
+import type { ChatAppMcpActor, ChatAppMcpGateway, ChatApprovalExecutionGuard, ChatDispatchReplyContext, ProgressCallback } from "./chat/types";
 import type { AccordCollectionOrigin } from "./chat/accord/chatAccord";
 import { createChatModules, type ChatModules } from "./chat/modules";
 
@@ -63,6 +61,8 @@ export class ChatService {
   private readonly modules: ChatModules;
   /** Tasks whose members wait on their own requests: the User's Stop, and their count. */
   readonly requestSettling: ChatModules["requestSettling"];
+  /** Members' saves into Settings → Environment (app_environment_save) and their cards. */ readonly environmentSaves: ChatModules["environmentSaves"];
+  /** Tasks on the board: a delegation's task, the main session told of moves. */ readonly tasks: ChatModules["tasks"];
 
   constructor(
     storage: StorageService,
@@ -73,13 +73,12 @@ export class ChatService {
     onConversationSnapshot?: (conversation: Conversation, update: ConversationUpdate) => void,
     userSkills?: UserSkillsService,
     onReviewProgress?: ProgressCallback,
-    onInterruptedRunsRecovered?: (
-      conversation: Conversation,
-      messages: ChatMessage[]
-    ) => void
+    onInterruptedRunsRecovered?: (conversation: Conversation, messages: ChatMessage[]) => void
   ) {
     this.modules = createChatModules({ storage, settings, cliRunner, debugLogs, appMcp, onConversationSnapshot, userSkills, onReviewProgress, onInterruptedRunsRecovered });
     this.requestSettling = this.modules.requestSettling;
+    this.environmentSaves = this.modules.environmentSaves;
+    this.tasks = this.modules.tasks;
   }
 
   activeParticipantRuns(): ChatParticipantRun[] {
@@ -107,8 +106,8 @@ export class ChatService {
     return this.modules.activeRuns.settledParticipantRunResult(run);
   }
 
-  setMemoryAccess(access: () => MemoryServerAccess | undefined): void {
-    this.modules.memberSessions.setMemoryAccess(access);
+  setMemoryAccess(access: () => MemoryServerAccess | undefined, ownCliMemory?: OwnCliMemoryPlaces): void {
+    this.modules.memberSessions.setMemoryAccess(access, ownCliMemory);
   }
 
   /** Machines transport, machine side: members whose home is this id are
@@ -205,8 +204,8 @@ export class ChatService {
   /** Desktop side: whether a machine runs Codex's Full Access and Plan mode
    *  (its last hello), for the phone's New chat offer and before a turn is
    *  asked of it (machineCliModesRefusal). */
-  setMachineCliModesSupport(lookup: ((machineId: string) => CliModesMachineSupport) | undefined): void {
-    this.modules.machineSupport.setMachineCliModesSupport(lookup);
+  setMachineCliModesSupport(lookup: ((machineId: string) => CliModesMachineSupport) | undefined, neverAsking?: (machineId: string) => readonly ChatProviderKind[] | undefined): void {
+    this.modules.machineSupport.setMachineCliModesSupport(lookup, neverAsking);
   }
 
   /** Desktop side: see beforeRemoteTurn and machineProjectReady. */
@@ -463,17 +462,18 @@ export class ChatService {
     return this.modules.memberCompaction.compactParticipantFromTool(actor, rawRequest);
   }
 
-  /** The main session answers a member's approval card (app_chat_answer_approval) or stops a member (app_chat_stop_participant). */
-  memberControlFromTool(tool: "answer" | "stop", actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    return tool === "answer" ? this.modules.mainApprovals.answerMemberApprovalFromTool(actor, rawRequest) : this.modules.memberStop.stopParticipantFromTool(actor, rawRequest);
+  /** The main session answers a member's approval card (app_chat_answer_approval) or stops a member (app_chat_stop_participant); a member asks User (app_chat_ask_user). */
+  memberControlFromTool(tool: "answer" | "stop" | "ask", actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    return tool === "answer" ? this.modules.mainApprovals.answerMemberApprovalFromTool(actor, rawRequest) : tool === "ask" ? this.modules.questionMessages.askUserFromTool(actor, rawRequest) : this.modules.memberStop.stopParticipantFromTool(actor, rawRequest);
   }
 
   requestSelfCompactionFromTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     return this.modules.selfCompaction.requestSelfCompactionFromTool(actor, rawRequest);
   }
 
-  participantRequestStatusForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
-    return this.modules.participantRequests.participantRequestStatusForTool(actor, rawRequest);
+  /** A member's look at its requests (app_chat_get_participant_request_status) or its change of one still waiting (app_chat_change_request). */
+  memberRequestFromTool(tool: "status" | "change", actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
+    return tool === "status" ? this.modules.participantRequests.participantRequestStatusForTool(actor, rawRequest) : this.modules.requestChanges.changeRequestFromTool(actor, rawRequest);
   }
 
   describeRosterOptionsForTool(actor: ChatAppMcpActor): Promise<ChatRosterAvailableOptions> {
@@ -508,6 +508,7 @@ export class ChatService {
     scriptName: string;
     content: string;
     participantIds: string[];
+    followUpOf?: ChatScriptFollowUpLink;
     progress?: ProgressCallback;
   }): Promise<{ messageId: string; runIds: string[] }> {
     return this.modules.scheduledTasks.postScriptMessage(input);
@@ -771,15 +772,14 @@ export class ChatService {
     return this.modules.store.recordConversationWarning(conversationId, warning);
   }
 
-  /**
-   * After the server's open cards were first read (resumeServerCards): the
-   * choices the User went on past while this device was off are closed.
-   * `conversationIds` are the chats that
-   * read named; only those holding a waiting choice are opened.
-   */
+  /** After the server's open cards were first read (resumeServerCards): the choices the User went on past
+   *  while this device was off are closed; only the named chats holding a waiting choice are opened. */
   resumeChoiceExpiry(conversationIds: string[]): Promise<void> {
     return this.modules.choiceExpiry.resumeChoiceExpiry(conversationIds);
   }
+
+  /** At a start: her answers members' calls did not take before a quit go to them as messages. */
+  resendUndeliveredAnswersAtStart(): Promise<void> { return this.modules.questionMessages.resendUndeliveredAnswersAtStart(); }
 
   /**
    * Puts on the User's server the pictures these operations name that this

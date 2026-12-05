@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { ChatMessage, Conversation, ConversationSummary, ConversationUpdate } from "../../shared/types";
-import { RECENT_CHAT_LIMIT, buildProjectSessionGroups, pinnedChatSummaries, recentChatSummaries, upsertConversationSummary, withPinnedState } from "./conversation-summaries";
+import { RECENT_CHAT_LIMIT, archivedChatSummaries, buildProjectSessionGroups, pinnedChatSummaries, projectChatSummaries, recentChatSummaries, upsertConversationSummary, withPinnedState } from "./conversation-summaries";
 import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
 
 // The chat list row shows work while a run of this device is in the chat, and
@@ -53,35 +53,50 @@ function listed(id: string, updatedAt: string, extra: Partial<ConversationSummar
   return { id, title: id, kind: "chat", createdAt: "2026-11-01T09:00:00.000Z", updatedAt, ...extra };
 }
 
-test("Pinned lists pinned chats in the order they were pinned, never an archived one", () => {
+test("Pinned lists the newest created chats first, regardless of pin time or activity", () => {
   const summaries = [
     listed("late-pin", "2026-11-15T10:00:00.000Z", { pinned: true, pinnedAt: "2026-11-15T09:00:00.000Z" }),
-    listed("early-pin", "2026-11-01T10:00:00.000Z", { pinned: true, pinnedAt: "2026-11-14T09:00:00.000Z" }),
+    listed("early-pin", "2026-11-14T10:00:00.000Z", { createdAt: "2026-11-04T10:00:00.000Z", pinned: true, pinnedAt: "2026-11-14T09:00:00.000Z" }),
+    listed("newest", "2026-11-12T10:00:00.000Z", { createdAt: "2026-11-12T09:00:00.000Z", pinned: true }),
     listed("archived-pin", "2026-11-15T11:00:00.000Z", { pinned: true, pinnedAt: "2026-11-13T09:00:00.000Z", archived: true }),
     listed("plain", "2026-11-15T12:00:00.000Z")
   ];
-  assert.deepEqual(pinnedChatSummaries(summaries).map((summary) => summary.id), ["early-pin", "late-pin"]);
+  assert.deepEqual(pinnedChatSummaries(summaries).map((summary) => summary.id), ["newest", "early-pin", "late-pin"]);
 });
 
-test("Projects keep their places and list their most recently active chats first", () => {
+test("Projects keep their places and list their newest created chats first", () => {
   const at = (day: number): string => `2026-11-${String(day).padStart(2, "0")}T10:00:00.000Z`;
   const summaries = [
-    listed("a-new", at(5), { repoPath: "/a", createdAt: at(4) }),
-    listed("a-old", at(20), { repoPath: "/a", createdAt: at(1) }),
+    listed("a-new", at(5), { repoPath: "/a", createdAt: at(4), lastMessageAt: at(5) }),
+    listed("a-old", at(20), { repoPath: "/a", createdAt: at(1), lastMessageAt: at(20) }),
     listed("b-first", at(25), { repoPath: "/b", createdAt: at(2), archived: true }),
     listed("b-working", at(26), { repoPath: "/b", createdAt: at(10) }),
     listed("c-new-project", at(3), { repoPath: "/c", createdAt: at(3) })
   ];
   const groups = buildProjectSessionGroups(summaries);
   assert.deepEqual(groups.map((group) => group.repoPath), ["/a", "/b", "/c"], "by first appearance, the archived chat still holding /b's place");
-  assert.deepEqual(groups[0]!.sessions.map((summary) => summary.id), ["a-old", "a-new"], "an older chat with newer activity comes first");
+  assert.deepEqual(groups[0]!.sessions.map((summary) => summary.id), ["a-new", "a-old"]);
+  assert.deepEqual(projectChatSummaries(summaries, "/a", 1).map((summary) => summary.id), ["a-old"], "New chat offers the chat in the folder with the newest message");
+  const saved = summaries.map((summary) => summary.id === "a-new" ? { ...summary, updatedAt: at(28) } : summary);
+  assert.deepEqual(projectChatSummaries(saved, "/a", 1).map((summary) => summary.id), ["a-old"], "not the one saved last");
 });
 
-test("Recents lists the newest chats of every project, pinned ones included, at most ten", () => {
-  const summaries = Array.from({ length: 25 }, (_, index) =>
-    listed(`chat-${index}`, new Date(Date.parse("2026-11-01T00:00:00.000Z") + index * 60_000).toISOString(), {
-      repoPath: index % 2 ? "/a" : "/b", ...(index === 24 ? { pinned: true, pinnedAt: "2026-11-15T00:00:00.000Z" } : {}), ...(index === 23 ? { archived: true } : {})
-    }));
+test("Archived lists the newest created chats first, regardless of later activity", () => {
+  const summaries = [
+    listed("old", "2026-11-20T10:00:00.000Z", { archived: true }),
+    listed("new", "2026-11-12T10:00:00.000Z", { createdAt: "2026-11-12T09:00:00.000Z", archived: true }),
+    listed("active", "2026-11-21T10:00:00.000Z")
+  ];
+  assert.deepEqual(archivedChatSummaries(summaries).map((summary) => summary.id), ["new", "old"]);
+});
+
+test("Recents lists the chats with the newest messages of every project, pinned ones included, at most ten", () => {
+  const summaries = Array.from({ length: 25 }, (_, index) => {
+    const at = new Date(Date.parse("2026-11-01T00:00:00.000Z") + index * 60_000).toISOString();
+    return listed(`chat-${index}`, at, {
+      lastMessageAt: at, repoPath: index % 2 ? "/a" : "/b", ...(index === 24 ? { pinned: true, pinnedAt: "2026-11-15T00:00:00.000Z" } : {}), ...(index === 23 ? { archived: true } : {})
+    });
+  });
   const recents = recentChatSummaries(summaries);
   assert.equal(RECENT_CHAT_LIMIT, 10);
   assert.equal(recents.length, 10);
@@ -109,10 +124,72 @@ test("a chat's pin state is taken without its other fields, and a full update ca
 });
 
 
+test("a live update says when the chat's work is all held up by her cards, and when it works again", () => {
+  const question = (status: string) => ({ id: "q", requesterParticipantId: "victor", toolName: "app_tool_permission", status, createdAt: "2026-11-01T10:00:02.000Z" });
+  const held = (status: string) => chat([asked, replying], {
+    participants: [{ id: "victor", handle: "victor" }], activeRunIds: ["turn-asked-victor"],
+    activeRunParticipantIdsByRunId: { "turn-asked-victor": "victor" }, running: true, pendingAppToolApprovals: [question(status)]
+  });
+  const full = upsertConversationSummary([], held("pending"))[0];
+  assert.deepEqual([full.running, full.replyPending, full.waitsForUser], [true, true, true], "a full update reads the whole chat");
+  assert.equal(upsertConversationSummary([], held("approved"))[0].waitsForUser, undefined, "answered");
+  // A delta speaks for the whole chat: the reply may be older than what it carries.
+  const delta: ConversationUpdate = { ...held("pending"), messages: [asked], messageDelta: { totalMessages: 300, tailCount: 1, removedIds: [], replyPending: true, waitsForUser: true } };
+  assert.equal(upsertConversationSummary([], delta)[0].waitsForUser, true);
+  const answered: ConversationUpdate = { ...delta, messageDelta: { ...delta.messageDelta!, waitsForUser: false } };
+  assert.equal(upsertConversationSummary([], answered)[0].waitsForUser, undefined);
+});
+
 test("a live update names the provider of the chat's main session, as the stored list does", () => {
   const member = (id: string, kind: string, roleConfigId: string) => ({ id, handle: id, kind, roleConfigId });
   const kindOf = (metadata: Record<string, unknown>) => upsertConversationSummary([], chat([asked], metadata))[0]?.mainSessionKind;
   // By role, not by position: the main session here runs on Antigravity, its member on Codex.
   assert.equal(kindOf({ participants: [member("worker", "codex-cli", "engineer"), member("main", "gemini-cli", MAIN_SESSION_ROLE_ID)], mainSessionParticipantId: "main" }), "gemini-cli");
   assert.equal(kindOf({ participants: [member("assistant", "codex-cli", "chat-assistant")] }), undefined, "a classic chat with its Assistant");
+});
+
+// Only her message, a member's finished reply or a member's post moves a chat
+// in Recents (the User, 2026-12-03). The run's heartbeat saved every chat at
+// work every 15 s with one time, and three chats at work kept trading places.
+test("Recents ranks chats by their last message: a save of a chat at work moves nothing, a finished reply moves it up", () => {
+  const at = (minute: number): string => `2026-12-03T10:${String(minute).padStart(2, "0")}:00.000Z`;
+  const working = (id: string, sentAt: number): Conversation => ({
+    ...chat([{ ...asked, id: `${id}-asked`, createdAt: at(sentAt) }, { ...replying, id: `${id}-reply`, createdAt: at(sentAt) }]),
+    id, title: id, updatedAt: at(sentAt)
+  });
+  let list: ConversationSummary[] = [];
+  for (const [id, sentAt] of [["a", 1], ["b", 2], ["c", 3]] as const) list = upsertConversationSummary(list, working(id, sentAt));
+  const order = (): string[] => recentChatSummaries(list).map((summary) => summary.id);
+  assert.deepEqual(order(), ["c", "b", "a"], "by when she wrote");
+  // The heartbeat: each chat saved again at one later time, its messages as they were.
+  const beat = (id: string, sentAt: number, updatedAt: string): ConversationUpdate => ({
+    ...working(id, sentAt), updatedAt, messages: [], messageDelta: { totalMessages: 2, tailCount: 0, removedIds: [], replyPending: true, lastMessageAt: at(sentAt) }
+  });
+  list = upsertConversationSummary(list, beat("a", 1, at(30)));
+  list = upsertConversationSummary(list, beat("b", 2, at(30)));
+  assert.deepEqual(order(), ["c", "b", "a"], "a save moves no chat");
+  // A save that carries no message at all keeps what the list had.
+  list = upsertConversationSummary(list, { ...working("a", 1), updatedAt: at(31), messages: [] });
+  assert.deepEqual(order(), ["c", "b", "a"]);
+  // a's reply ends after 40 minutes of work: a goes up.
+  const finished: ConversationUpdate = {
+    ...working("a", 1), updatedAt: at(41),
+    messages: [{ ...asked, id: "a-asked", createdAt: at(1) }, { ...replying, id: "a-reply", createdAt: at(1), status: "done", content: "Done.", metadata: { workedMs: 40 * 60_000 } }]
+  };
+  list = upsertConversationSummary(list, finished);
+  assert.equal(list.find((summary) => summary.id === "a")?.lastMessageAt, at(41));
+  assert.deepEqual(order(), ["a", "c", "b"], "a finished reply moves its chat up");
+  // A chat with no message yet stands by its creation.
+  const fresh = listed("fresh", at(50), { createdAt: at(5) });
+  assert.deepEqual(recentChatSummaries([...list, fresh]).map((summary) => summary.id), ["a", "fresh", "c", "b"]);
+  // Two chats whose last messages share one moment keep their places when a
+  // member renames one of them mid-turn.
+  const twins = [listed("x", at(52), { title: "Zeta", createdAt: at(2), lastMessageAt: at(51) }), listed("y", at(52), { title: "Alpha", createdAt: at(3), lastMessageAt: at(51) })];
+  assert.deepEqual(recentChatSummaries(twins).map((summary) => summary.id), ["y", "x"], "the newer made first");
+  const renamed = twins.map((summary) => (summary.id === "y" ? { ...summary, title: "Zzz renamed" } : summary));
+  assert.deepEqual(recentChatSummaries(renamed).map((summary) => summary.id), ["y", "x"], "a new title moves no chat");
+  // A delta that says the whole chat has no such message any more (her only
+  // one taken back) is believed, not filled in from the list.
+  const emptied: ConversationUpdate = { ...working("c", 3), messages: [], messageDelta: { totalMessages: 0, tailCount: 0, removedIds: ["c-asked", "c-reply"] } };
+  assert.equal(upsertConversationSummary(list, emptied).find((summary) => summary.id === "c")?.lastMessageAt, undefined);
 });

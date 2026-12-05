@@ -30,14 +30,14 @@ function childOf(conversation: Conversation, id: unknown) {
 
 test("a new chat gives tasks to every ready CLI, each on Settings' model and effort", async () => {
   const { service, storage } = testService({ conversation: chatWithList([]), settings: SETTINGS_DEFAULTS });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Write the migration.", kind: "codex-cli" });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Write the migration.", kind: "codex-cli" });
   assert.equal(result.ok, true, JSON.stringify(result));
   const child = childOf(storage.current, result.participantId);
   assert.equal(child.kind, "codex-cli");
   assert.equal(child.model, "gpt-6.2-astra", "Settings' model for Codex");
   assert.equal(child.reasoningEffort, "high");
 
-  const own = await service.delegateTaskFromTool(mainActor(), { task: "Check it." });
+  const own = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Check it." });
   assert.equal(own.ok, true, JSON.stringify(own));
   const claude = childOf(storage.current, own.participantId);
   assert.equal(claude.kind, "claude-code", "no provider named: the main session's own CLI, which is ready");
@@ -47,7 +47,7 @@ test("a new chat gives tasks to every ready CLI, each on Settings' model and eff
 test("Settings' model for the main session's own CLI wins over the main session's model", async () => {
   const main = mainSession("claude-code", { reasoningEffort: "xhigh" });
   const { service, storage } = testService({ conversation: chatWithList([], main), settings: { subagentDefaults: [{ kind: "claude-code", model: "sonnet" }] } });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Quick check." });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Quick check." });
   assert.equal(result.ok, true, JSON.stringify(result));
   const child = childOf(storage.current, result.participantId);
   assert.equal(child.model, "sonnet");
@@ -56,7 +56,7 @@ test("Settings' model for the main session's own CLI wins over the main session'
 
 test("the chat's own effort wins over Settings', and a model named in the call wins over both", async () => {
   const { service, storage } = testService({ conversation: chatWithList([{ kind: "codex-cli", reasoningEffort: "xhigh" }]), settings: SETTINGS_DEFAULTS });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Review it.", kind: "codex-cli", model: "gpt-6.2-mini" });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Review it.", kind: "codex-cli", model: "gpt-6.2-mini" });
   assert.equal(result.ok, true, JSON.stringify(result));
   const child = childOf(storage.current, result.participantId);
   assert.equal(child.model, "gpt-6.2-mini");
@@ -65,19 +65,19 @@ test("the chat's own effort wins over Settings', and a model named in the call w
 
 test("a CLI the chat took out is refused, and a task without a provider goes to the first one left", async () => {
   const { service, storage } = testService({ conversation: chatWithList([{ kind: "claude-code", removed: true }]) });
-  const refused = await service.delegateTaskFromTool(mainActor(), { task: "Do it.", kind: "claude-code" });
+  const refused = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it.", kind: "claude-code" });
   assert.equal(refused.ok, false);
   assert.equal(refused.code, "provider_not_in_chat");
   assert.match(String(refused.reason), /User took Claude Code out of this chat's Agents list\. This chat's agents: Antigravity, Codex, Grok\./);
 
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Do it." });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it." });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(childOf(storage.current, result.participantId).kind, "gemini-cli", "the main session's own CLI is out: the first in the list");
 });
 
 test("a CLI that is not ready is not among the chat's agents, and a chat with none says so", async () => {
   const some = testService({ conversation: chatWithList([]), agents: readiness(["claude-code", "codex-cli"]) });
-  const refused = await some.service.delegateTaskFromTool(mainActor(), { task: "Do it.", kind: "gemini-cli" });
+  const refused = await some.service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it.", kind: "gemini-cli" });
   assert.equal(refused.ok, false);
   assert.equal(refused.code, "provider_unavailable");
   assert.match(String(refused.reason), /Antigravity was not detected\. Set it up to continue\. This chat's agents: Claude Code, Codex\./);
@@ -85,7 +85,7 @@ test("a CLI that is not ready is not among the chat's agents, and a chat with no
   assert.deepEqual(options.chatSubagents?.map((agent) => agent.kind), ["claude-code", "codex-cli"], "describe options list the same agents");
 
   const none = testService({ conversation: chatWithList([{ kind: "claude-code", removed: true }]), agents: readiness(["claude-code"]) });
-  const empty = await none.service.delegateTaskFromTool(mainActor(), { task: "Do it." });
+  const empty = await none.service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it." });
   assert.equal(empty.code, "provider_not_in_chat");
   assert.match(String(empty.reason), /This chat has no agents/);
   assert.equal(participantsOf(none.storage.current).length, 1, "nobody added");
@@ -101,7 +101,7 @@ test("a Cloud run main session's agents leave out Antigravity, which does not ru
 
 test("a chat from before the list gives tasks to every ready CLI too", async () => {
   const { service, storage } = testService({ conversation: chatWithList(undefined), settings: SETTINGS_DEFAULTS });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Do it.", kind: "codex-cli" });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it.", kind: "codex-cli" });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(childOf(storage.current, result.participantId).model, "gpt-6.2-astra");
 });
@@ -123,7 +123,7 @@ test("the side panel's changes stay in that chat: taken out, back, its own effor
 
 test("a model named without a provider is refused when the task goes to another CLI", async () => {
   const { service } = testService({ conversation: chatWithList([{ kind: "claude-code", removed: true }]) });
-  const refused = await service.delegateTaskFromTool(mainActor(), { task: "Do it.", model: "sonnet" });
+  const refused = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it.", model: "sonnet" });
   assert.equal(refused.ok, false);
   assert.equal(refused.code, "invalid_request");
   assert.match(String(refused.reason), /Name the provider \(kind\) for model sonnet/);
@@ -132,7 +132,7 @@ test("a model named without a provider is refused when the task goes to another 
 test("the main session's effort goes with a member on its own model", async () => {
   const main = mainSession("codex-cli", { model: "gpt-6.2-astra", reasoningEffort: "xhigh" });
   const { service, storage } = testService({ conversation: chatWithList(undefined, main) });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Do it.", model: "gpt-6.2-astra" });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it.", model: "gpt-6.2-astra" });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(childOf(storage.current, result.participantId).reasoningEffort, "xhigh");
 });
@@ -151,7 +151,7 @@ test("a main session on an added provider gives tasks to its own CLI there, thou
   });
   const options = await service.describeRosterOptionsForTool(mainActor());
   assert.deepEqual(options.chatSubagents?.map((agent) => agent.kind), ["claude-code", "codex-cli"]);
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Do it." });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it." });
   assert.equal(result.ok, true, JSON.stringify(result));
   const child = childOf(storage.current, result.participantId);
   assert.equal(child.kind, "claude-code");
@@ -162,7 +162,7 @@ test("a main session on an added provider gives tasks to its own CLI there, thou
 test("an effort set alone for the main session's CLI goes with the CLI's own model, not the main session's", async () => {
   const main = mainSession("claude-code", { model: "opus", reasoningEffort: "xhigh" });
   const { service, storage } = testService({ conversation: chatWithList([], main), settings: { subagentDefaults: [{ kind: "claude-code", reasoningEffort: "low" }] } });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Do it." });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it." });
   assert.equal(result.ok, true, JSON.stringify(result));
   const child = childOf(storage.current, result.participantId);
   assert.equal(child.model, undefined, "the CLI's own model, which that effort was chosen for");
@@ -177,7 +177,7 @@ test("a CLI the User takes out while the CLIs are checked gets no task", async (
       if (fixture) fixture.storage.current.metadata.subagentProviders = { entries: [{ kind: "codex-cli", removed: true }] };
     }
   });
-  const refused = await fixture.service.delegateTaskFromTool(mainActor(), { task: "Do it.", kind: "codex-cli" });
+  const refused = await fixture.service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it.", kind: "codex-cli" });
   assert.equal(refused.ok, false);
   assert.equal(refused.code, "provider_not_in_chat");
   assert.equal(participantsOf(fixture.storage.current).length, 1, "nobody added");
@@ -206,7 +206,7 @@ test("an agent's model and effort: the chat's change, then General, then the mai
   ];
   for (const [name, own, defaults, kind, model, effort] of cases) {
     const { service, storage } = testService({ conversation: chatWithList(own, main), settings: { subagentDefaults: defaults as never } });
-    const result = await service.delegateTaskFromTool(mainActor(), { task: "Do it.", kind });
+    const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Do it.", kind });
     assert.equal(result.ok, true, `${name}: ${JSON.stringify(result)}`);
     const child = childOf(storage.current, result.participantId);
     assert.deepEqual([child.model, child.reasoningEffort], [model, effort], name);

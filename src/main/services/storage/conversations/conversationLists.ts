@@ -1,7 +1,9 @@
 import type { ConversationSummary } from "../../../../shared/types";
 import { conversationSummaryMainSessionKind, normalizeConversationSummaryChatParticipants } from "../../../../shared/conversationSummary";
+import { LAST_MESSAGE_WINDOW } from "../../../../shared/chatLastMessage";
 import { pendingReplyRowHintSql } from "../constants";
 import { sqlString } from "../database/sqlText";
+import { chatsWorkWaitingForUser } from "./chatsWaitingForUser";
 import type { ChatMemberProviderRow } from "../types";
 import type { StorageModules } from "../modules";
 
@@ -9,7 +11,10 @@ import type { StorageModules } from "../modules";
 export class ConversationLists {
   constructor(private readonly storage: Pick<StorageModules, "schema" | "sqlite">) {}
 
-  async listConversations(): Promise<ConversationSummary[]> {
+  /** `lastMessageAt` only for the list that ranks chats by it (the
+   *  computer's chat list): it reads each chat's newest messages,
+   *  about a tenth of a second more on the User's 578 chats. */
+  async listConversations(options: { lastMessageAt?: boolean } = {}): Promise<ConversationSummary[]> {
     await this.storage.schema.init();
     const rows = await this.storage.sqlite.queryJson<{
       id: string;
@@ -27,6 +32,7 @@ export class ConversationLists {
       waitingChoice?: number | string | null;
       chatParticipantsJson?: string | null;
       mainSessionParticipantId?: string | null;
+      lastMessageAtMs?: number | null;
     }>(
       // Besides this device's runs, whether a member's reply has not ended
       // (`isPendingReply`): a machine member's turn asked from the phone runs
@@ -62,10 +68,11 @@ export class ConversationLists {
          ) as waitingChoice,
          json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.participants') as chatParticipantsJson,
          json_extract(coalesce(nullif(body_json, ''), payload_json), '$.metadata.mainSessionParticipantId') as mainSessionParticipantId
+         ${options.lastMessageAt ? `, ${lastMessageAtSql("conversations.id")} as lastMessageAtMs` : ""}
        from conversations
        order by updated_at desc;`
     );
-    return rows.map((row) => {
+    const summaries: ConversationSummary[] = rows.map((row) => {
       const activeCount = typeof row.activeRunIdsCount === "string"
         ? Number.parseInt(row.activeRunIdsCount, 10) || 0
         : (row.activeRunIdsCount ?? 0);
@@ -81,6 +88,9 @@ export class ConversationLists {
       const mainSessionKind = row.kind === "chat"
         ? conversationSummaryMainSessionKind(row.chatParticipantsJson, row.mainSessionParticipantId)
         : undefined;
+      const lastMessageAt = typeof row.lastMessageAtMs === "number" && Number.isFinite(row.lastMessageAtMs)
+        ? new Date(Math.round(row.lastMessageAtMs)).toISOString()
+        : undefined;
       return {
         id: row.id,
         title: row.title,
@@ -93,10 +103,28 @@ export class ConversationLists {
         archived: isArchived,
         ...(isPinned ? { pinned: true, ...(typeof row.pinnedAt === "string" && row.pinnedAt ? { pinnedAt: row.pinnedAt } : {}) } : {}),
         ...(waitingChoice ? { waitingChoice: true } : {}),
+        ...(lastMessageAt ? { lastMessageAt } : {}),
         ...(chatParticipants ? { chatParticipants } : {}),
         ...(mainSessionKind ? { mainSessionKind } : {})
       };
     });
+    return this.withWorkWaitingForUser(summaries);
+  }
+
+  /** The chats at work whose work is all held up by the User's cards say so
+   *  (`ConversationSummary.waitsForUser`), as their live updates do. A read
+   *  that fails leaves them working, as before. */
+  private async withWorkWaitingForUser(summaries: ConversationSummary[]): Promise<ConversationSummary[]> {
+    const atWork = summaries.filter((summary) => summary.kind === "chat" && (summary.running === true || summary.replyPending === true));
+    if (atWork.length === 0) return summaries;
+    let waiting: Set<string>;
+    try {
+      waiting = await chatsWorkWaitingForUser(this.storage, atWork.map((summary) => summary.id));
+    } catch (error) {
+      console.warn(`[StorageService] Could not read which chats wait for the User: ${error instanceof Error ? error.message : String(error)}`);
+      return summaries;
+    }
+    return waiting.size === 0 ? summaries : summaries.map((summary) => waiting.has(summary.id) ? { ...summary, waitsForUser: true } : summary);
   }
 
   /** The CLI sessions the chats already hold, by chat: every member's
@@ -235,6 +263,7 @@ export class ConversationLists {
               or json_extract(approval.value, '$.memberRemovalQueuedAt') is not null
               or json_extract(approval.value, '$.memberAdditionQueuedAt') is not null
               or json_extract(approval.value, '$.machineDecisionPending') is not null
+              or json_extract(approval.value, '$.questionUndeliveredAt') is not null
           )`;
     const rows = await this.storage.sqlite.queryJson<{ id: string }>(`${bodies}${messages ? `
       union
@@ -250,6 +279,22 @@ export class ConversationLists {
             )
           )` : ""};`);
     return rows.flatMap((row) => typeof row.id === "string" && row.id.trim() ? [row.id] : []);
+  }
+
+  /** The chats holding her answer to a question that its member's call
+   *  has not taken (questionUndeliveredAt): read at a start. */
+  async conversationIdsWithUndeliveredAnswers(): Promise<string[]> {
+    await this.storage.schema.init();
+    const rows = await this.storage.sqlite.queryJson<{ id: string }>(`
+      select id from conversations
+        where kind = 'chat'
+          and coalesce(nullif(body_json, ''), payload_json) like '%"questionUndeliveredAt":%'
+          and json_valid(coalesce(nullif(body_json, ''), payload_json))
+          and exists (
+            select 1 from json_each(coalesce(nullif(body_json, ''), payload_json), '$.metadata.pendingAppToolApprovals') as approval
+            where json_extract(approval.value, '$.questionUndeliveredAt') is not null
+          )`);
+    return rows.map((row) => row.id);
   }
 
   /** The chats holding a member's choice that still waits for the User
@@ -268,4 +313,38 @@ export class ConversationLists {
     const rows = await this.storage.sqlite.queryJson<{ id: string }>(`select id from conversations where ${whereSql};`);
     return rows.flatMap((row) => typeof row.id === "string" && row.id.trim() ? [row.id] : []);
   }
+}
+
+/** `chatLastMessageAt` (shared/chatLastMessage.ts) in SQL, in epoch
+ *  milliseconds: over the chat's newest LAST_MESSAGE_WINDOW messages that can
+ *  move it (her messages, members' finished replies and posts; not hidden
+ *  ones, system lines, script posts, replies at work or the server's
+ *  placeholders), the newest of her message when sent, a reply when it
+ *  finished (its turn's start, or its own time, plus workedMs), a post when
+ *  posted. */
+function lastMessageAtSql(conversationIdColumn: string): string {
+  const field = (path: string): string => `json_extract(t.payload_json, '${path}')`;
+  const isTrue = (path: string): string => `coalesce(json_type(m.payload_json, '${path}'), '') = 'true'`;
+  const epochMs = (value: string): string => `((julianday(${value}) - 2440587.5) * 86400000.0)`;
+  const createdAt = epochMs(field("$.createdAt"));
+  const workedMs = field("$.metadata.workedMs");
+  const worked = `(json_type(t.payload_json, '$.metadata.workedMs') in ('integer', 'real') and ${workedMs} >= 0)`;
+  // memberReplyFinishedAt: a turn start that is text but no time gives no
+  // finish, and the reply counts when written.
+  const finished = `case when json_type(t.payload_json, '$.metadata.turnStartedAt') = 'text'
+      then coalesce(${epochMs(field("$.metadata.turnStartedAt"))} + ${workedMs}, ${createdAt})
+      else ${createdAt} + ${workedMs} end`;
+  return `(select max(case
+      when ${field("$.role")} = 'user' then ${createdAt}
+      when ${worked} then ${finished}
+      else ${createdAt} end)
+    from (select payload_json from conversation_messages m
+           where m.conversation_id = ${conversationIdColumn}
+             and json_valid(m.payload_json)
+             and not ${isTrue("$.metadata.hiddenFromTimeline")}
+             and (json_extract(m.payload_json, '$.role') = 'user'
+               or (json_extract(m.payload_json, '$.role') = 'participant'
+                 and coalesce(json_extract(m.payload_json, '$.status'), '') <> 'pending'
+                 and not ${isTrue("$.metadata.serverPlaceholder")}))
+           order by m.sequence desc limit ${LAST_MESSAGE_WINDOW}) t)`;
 }

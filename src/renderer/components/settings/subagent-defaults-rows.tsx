@@ -12,8 +12,9 @@ import { CLI_PROVIDER_DISPLAY_ORDER, cliProviderMetadata, readinessForProvider }
 import {
   chatAccessMenuOptions,
   chatAccessModeSet,
-  codexModesUnavailableReason,
-  FULL_ACCESS_CONFIRMATION,
+  accessConfirmation,
+  machineModesUnavailableReason,
+  confirmsBeforeChoosing,
   startChatAccessOption,
   type ChatAccessOption
 } from "../../../shared/chatAccessModes";
@@ -43,6 +44,10 @@ export function SubagentDefaultsRows(props: {
 }): JSX.Element {
   const machines = useMachineList();
   const [confirming, setConfirming] = useState<{ kind: ChatProviderKind; option: ChatAccessOption }>();
+  // The question in the words of the CLI whose mode it is (Codex or Claude
+  // Code), kept while the dialog closes.
+  const [confirmKind, setConfirmKind] = useState<ChatProviderKind>("codex-cli");
+  const words = accessConfirmation(confirmKind);
   const resolvedMachineId = props.homeMachineId && machines.machines.some((machine) => machine.id === props.homeMachineId)
     ? props.homeMachineId
     : undefined;
@@ -59,30 +64,31 @@ export function SubagentDefaultsRows(props: {
             machines={machines}
             homeMachineId={resolvedMachineId}
             setSubagentDefault={props.setSubagentDefault}
-            onConfirmFullAccess={(option) => setConfirming({ kind, option })}
+            onConfirmFullAccess={(option) => { setConfirmKind(kind); setConfirming({ kind, option }); }}
           />
         </Fragment>
       ))}
       <Dialog open={Boolean(confirming)} onOpenChange={(open) => { if (!open) setConfirming(undefined); }}>
         <DialogContent className="settings-delete-dialog" showCloseButton={false} data-testid="new-chat-full-access-confirm">
           <DialogHeader>
-            <DialogTitle>{FULL_ACCESS_CONFIRMATION.title}</DialogTitle>
-            <DialogDescription>{FULL_ACCESS_CONFIRMATION.body}</DialogDescription>
+            <DialogTitle>{words.title}</DialogTitle>
+            <DialogDescription>{words.body}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
               size="sm"
+              autoFocus={words.cancelFirst === true}
               onClick={() => setConfirming(undefined)}
               data-testid="new-chat-full-access-cancel"
             >
-              {FULL_ACCESS_CONFIRMATION.cancel.label}
+              {words.cancel.label}
             </Button>
             <Button
               type="button"
               size="sm"
-              autoFocus
+              autoFocus={words.cancelFirst !== true}
               data-testid="new-chat-full-access-yes"
               onClick={() => {
                 const pending = confirming;
@@ -90,7 +96,7 @@ export function SubagentDefaultsRows(props: {
                 if (pending) void props.setSubagentDefault({ kind: pending.kind, access: pending.option.id });
               }}
             >
-              {FULL_ACCESS_CONFIRMATION.confirm.label}
+              {words.confirm.label}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -134,7 +140,7 @@ function SubagentDefaultRow(props: {
   const savedAccess = entry?.access ? startChatAccessOption(kind, entry.access) : undefined;
   const nativeAccess = startChatAccessOption(kind, start?.access);
   const access = savedAccess ?? nativeAccess;
-  const modesReason = codexModesUnavailableReason({ kind, homeMachineId: props.homeMachineId }, machineOf(props.machines, props.homeMachineId));
+  const modesReason = machineModesUnavailableReason({ kind, homeMachineId: props.homeMachineId }, machineOf(props.machines, props.homeMachineId));
   const defaultAccessLabel = nativeAccess.label.toLowerCase() === "default" ? "CLI default" : `Default (${nativeAccess.label})`;
   const accessSelectOptions = [
     { value: CLI_OWN, label: defaultAccessLabel },
@@ -201,7 +207,7 @@ function SubagentDefaultRow(props: {
             }
             const option = chatAccessMenuOptions(kind, access).find((item) => item.id === value);
             if (!option || option.id === savedAccess?.id) return;
-            if (option.agentMode === "full-access") props.onConfirmFullAccess(option);
+            if (confirmsBeforeChoosing(kind, option)) props.onConfirmFullAccess(option);
             else void props.setSubagentDefault({ kind, access: option.id });
           }}
         />

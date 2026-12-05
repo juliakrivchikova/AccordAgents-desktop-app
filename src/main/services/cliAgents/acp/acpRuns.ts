@@ -51,6 +51,21 @@ export class AcpRuns {
     }
     const key = this.warmKey(participant, repoPath, kind, options);
     const scopeKey = warmAgentScopeKey(warm);
+    // A request delivered now goes into the turn that runs, for a CLI that
+    // takes a message mid-turn (WarmAgentEntry.steer).
+    let steering = options.steerIntoRunningTurn;
+    const busyOther = steering && [...this.cli.warmAgents.entries.values()]
+      .find((item) => item.scopeKey === scopeKey && item.key !== key && !item.closed && (item.activeRuns ?? 0) > 0);
+    if (busyOther && steering) {
+      // The turn runs on a process started with other settings: it is not
+      // taken there, it is cut (the caller does), and this one starts after it.
+      void this.deps.debugLogs?.write("cli-agent-steer-other-process", {
+        providerKind: participant.kind, participantId: participant.id, conversationId: warm.conversationId, differs: differingKeyFields(busyOther.key, key)
+      });
+      steering("not-steered");
+      steering = undefined;
+      await busyOther.queue.catch(() => undefined);
+    }
     let entry: WarmAgentEntry;
     try {
       entry = await this.liveEntry(key, scopeKey, participant, repoPath, kind, options);
@@ -60,33 +75,50 @@ export class AcpRuns {
       });
       return this.cli.cliRuns.failed(participant, error);
     }
-    return this.cli.warmAgents.enqueueWarmRun(entry, async () => {
-      this.cli.warmAgents.clearWarmIdleTimer(entry);
-      entry.setTurnOptions?.(options);
+    const live = entry;
+    const runNow = (): Promise<ParticipantRunResult> => {
+      live.setTurnOptions?.(options);
+      return live.run(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, undefined, options.onCodexServerRequest, undefined, options.images?.items);
+    };
+    // Into the turn that runs, not behind it; with nothing to take it, it
+    // runs as soon as that turn ends.
+    const earlier = live.queue;
+    const reply = async (): Promise<ParticipantRunResult> => {
+      if (!steering) return runNow();
+      const taken = await live.steer?.(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, options.onCodexServerRequest, options.images?.items, options.onPromptSent)
+        .catch(() => undefined);
+      const steered = taken === "after-turn" ? undefined : taken;
+      // Stopped meanwhile: nothing is cut for it.
+      if (!signal?.aborted || steered) steering(steered ? "steered" : taken === "after-turn" ? "after-turn" : "not-steered");
+      if (steered) return steered.reply;
+      await earlier.catch(() => undefined);
+      return runNow();
+    };
+    const task = async (): Promise<ParticipantRunResult> => {
+      this.cli.warmAgents.clearWarmIdleTimer(live);
       try {
-        const result = withAppMcpClientStatus(
-          await entry.run(prompt, signal, options.onOutput, options.onSessionId, options.timeoutMs, undefined, options.onCodexServerRequest, undefined, options.images?.items),
-          participant,
-          options
-        );
-        if (entry.unusable || result.appMcpClientFailed) {
-          this.cli.warmAgents.entries.delete(key);
-          await this.cli.warmAgentClose.closeWarmAgent(entry, entry.unusable ? "unusable" : "app-mcp-unavailable");
+        const result = withAppMcpClientStatus(await reply(), participant, options);
+        if (live.unusable || result.appMcpClientFailed) {
+          await this.cli.warmAgents.retireWarmAgent(key, live, live.unusable ? "unusable" : "app-mcp-unavailable");
           return result;
         }
-        this.cli.warmAgents.scheduleWarmIdleTimer(entry, warm.idleTimeoutMs);
+        this.cli.warmAgents.scheduleWarmIdleTimer(live, warm.idleTimeoutMs);
         return result;
       } catch (error) {
-        if (entry.unusable || entry.process.exitCode !== null || !signal?.aborted) {
-          this.cli.warmAgents.entries.delete(key);
-          await this.cli.warmAgentClose.closeWarmAgent(entry, signal?.aborted ? "aborted" : "failed");
+        // A message stopped with the turn it joined is a stop too.
+        const stopped = Boolean(signal?.aborted) || (error as { stoppedWithTurn?: unknown } | undefined)?.stoppedWithTurn === true;
+        if (live.unusable || live.process.exitCode !== null || !stopped) {
+          await this.cli.warmAgents.retireWarmAgent(key, live, signal?.aborted ? "aborted" : "failed");
         } else {
           // Stopped, and the CLI said so: the process keeps the session for the next message.
-          this.cli.warmAgents.scheduleWarmIdleTimer(entry, warm.idleTimeoutMs);
+          this.cli.warmAgents.scheduleWarmIdleTimer(live, warm.idleTimeoutMs);
         }
         return this.cli.cliRuns.failed(participant, error);
       }
-    });
+    };
+    return steering
+      ? this.cli.warmAgents.trackWarmRun(live, task, Promise.resolve())
+      : this.cli.warmAgents.enqueueWarmRun(live, task);
   }
 
   async compact(
@@ -147,11 +179,20 @@ export class AcpRuns {
     if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
       throw new Error("Native sessions are shutting down; this command did not start.");
     }
+    // One being retired still serves a joined reply: the next starts after
+    // it (waited for before preparing, which a quit waits for).
+    const retiring = this.cli.warmAgents.entries.get(key)?.retiring;
+    if (retiring) {
+      await retiring;
+      if (this.cli.cliRuns.nativeAdmissionsFenced || this.cli.warmAgents.warmShutdown || (options.warm && this.cli.warmAgents.conversationClosing(options.warm.conversationId))) {
+        throw new Error("Native sessions are shutting down; this command did not start.");
+      }
+    }
     const finishPreparation = this.cli.warmAgents.beginWarmPreparation(key);
     try {
       await this.cli.warmAgents.closeStaleWarmAgents(scopeKey, key);
       const existing = this.cli.warmAgents.entries.get(key);
-      if (existing && !existing.closed && !existing.unusable && existing.process.exitCode === null) return existing;
+      if (existing && !existing.closed && !existing.unusable && !existing.retiring && existing.process.exitCode === null) return existing;
       if (existing) {
         this.cli.warmAgents.entries.delete(key);
         await this.cli.warmAgentClose.closeWarmAgent(existing, existing.unusable ? "unusable" : "stale");
@@ -211,4 +252,26 @@ export class AcpRuns {
       if (entry) await this.cli.warmAgentClose.closeWarmAgent(entry, "one-shot-complete");
     }
   }
+}
+
+/** The fields two process keys differ in (both JSON objects; nested values
+ *  compared as written): what started the running turn's process otherwise. */
+function differingKeyFields(a: string, b: string): string[] {
+  const parse = (key: string): Record<string, unknown> => {
+    try {
+      const value = JSON.parse(key) as unknown;
+      return value && typeof value === "object" ? value as Record<string, unknown> : {};
+    } catch {
+      return {};
+    }
+  };
+  const left = parse(a);
+  const right = parse(b);
+  const fields = new Set([...Object.keys(left), ...Object.keys(right)]);
+  const nested = (field: string): string[] => {
+    if (typeof left[field] !== "string" || typeof right[field] !== "string") return [field];
+    const inner = differingKeyFields(left[field] as string, right[field] as string);
+    return inner.length > 0 ? inner.map((name) => `${field}.${name}`) : [field];
+  };
+  return [...fields].filter((field) => JSON.stringify(left[field]) !== JSON.stringify(right[field])).flatMap(nested);
 }

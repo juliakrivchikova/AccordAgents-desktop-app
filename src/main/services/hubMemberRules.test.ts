@@ -19,7 +19,9 @@ test("her roles and saved members, as the server holds machines to them", () => 
   assert.deepEqual(rules, {
     version: 1,
     roles: { lead: { manageRolesParticipants: "allow", requestParticipants: "allow" }, plain: { manageRolesParticipants: "deny" } },
-    presets: { "preset-qa": { handle: "qa", roleConfigId: "plain", homeMachineId: "machine-1", agentMode: "plan", permissions: { workspaceWrite: true } } }
+    presets: { "preset-qa": { handle: "qa", roleConfigId: "plain", homeMachineId: "machine-1", agentMode: "plan", permissions: { workspaceWrite: true } } },
+    // Her compaction switch, on unless turned off (the User, 2026-12-03).
+    compactWithoutAsking: true
   });
 });
 

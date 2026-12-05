@@ -124,6 +124,29 @@ test("parseMarkdownInline links markdown absolute file paths", () => {
   assert.deepEqual(nodes[nodes.length - 1], { type: "text", text: ": added contracts." });
 });
 
+test("parseMarkdownInline decodes file:// URLs with spaces, #L fragments, Windows drives, and rejects remote hosts", () => {
+  assert.deepEqual(
+    fileLinks(parseMarkdownInline("[kit.md](file:///Users/dev/.gemini/brain/kit.md)")),
+    [{ path: "/Users/dev/.gemini/brain/kit.md", label: "kit.md" }]
+  );
+  assert.deepEqual(
+    fileLinks(parseMarkdownInline("[Landing.astro](file:///Users/dev/My%20App/Landing.astro#L39-L60)")),
+    [{ path: "/Users/dev/My App/Landing.astro", label: "Landing.astro", line: 39 }]
+  );
+  assert.deepEqual(
+    fileLinks(parseMarkdownInline("[win.ts](file:///C:/Users/dev/win.ts#L12C4)")),
+    [{ path: "C:/Users/dev/win.ts", label: "win.ts", line: 12, column: 4 }]
+  );
+  assert.deepEqual(
+    fileLinks(parseMarkdownInline("[local.md](file://localhost/Users/dev/local.md)")),
+    [{ path: "/Users/dev/local.md", label: "local.md" }]
+  );
+  assert.deepEqual(
+    fileLinks(parseMarkdownInline("[remote.md](file://other-host/share/remote.md)")),
+    []
+  );
+});
+
 test("parseMarkdownInline links relative file paths with line and column", () => {
   const nodes = parseMarkdownInline("See [main.ts](src/main/main.ts:12:4).");
   assert.deepEqual(fileLinks(nodes), [{

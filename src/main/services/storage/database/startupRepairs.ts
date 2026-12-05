@@ -22,8 +22,8 @@ export class StartupRepairs {
    * Д7): nothing reads any of it any more. A large table (the computer's
    * event log is about 1.6 GB on the User's machine) is emptied a bounded
    * batch at a time, each its own short transaction, so chats keep saving
-   * while it goes; the freed space stays in the file (no VACUUM: on a 4 GB
-   * database it would hold everything for minutes). `keepBodies` keeps the
+   * while it goes; the freed space goes back to the disk in the background
+   * (database/compaction.ts), not in a VACUUM. `keepBodies` keeps the
    * pictures and avatars the server holds. Stops early when `signal` aborts
    * and carries on at the next call; a database without these tables is
    * left alone at once.

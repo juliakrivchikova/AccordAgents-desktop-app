@@ -14,7 +14,10 @@ export const CHAT_APP_TOOL_CAPABILITIES: ChatAppToolCapability[] = [
   "participants.compact",
   // The main session's own: answer members' approval cards and stop a
   // member (the User, 2026-11-30; docs/main-session.md).
-  "participants.control"
+  "participants.control",
+  // A member whose CLI has no question tool of its own in this run asks the
+  // User with the app's (app_chat_ask_user; the User, 2026-12-01).
+  "questions.ask"
 ];
 
 export function normalizeChatAppToolCapabilities(value: unknown): ChatAppToolCapability[] {

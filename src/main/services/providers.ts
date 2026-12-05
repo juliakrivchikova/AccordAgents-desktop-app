@@ -1,15 +1,22 @@
-import type { AgentContextUsage, ChatRoleRuntime, ParticipantConfig, ProviderKind, ProviderModelCatalog } from "../../shared/types";
+import type { AgentToolSurface } from "../../shared/agentToolSurface";
+import type { AgentContextUsage, ChatRoleRuntime, ChatUserQuestionSet, ParticipantConfig, ProviderKind, ProviderModelCatalog } from "../../shared/types";
 
 export interface ParticipantRunResult {
   participant: ParticipantConfig;
   content: string;
   ok: boolean;
+  /** Antigravity ended its turn on its own question (ask_question): the
+   *  questions, which the chat asks the User on a card; her answer is the
+   *  member's next message (the User, 2026-12-01). */
+  askedUserQuestion?: { userQuestion: ChatUserQuestionSet; toolCallId?: string };
   error?: string;
   durationMs?: number;
   sessionId?: string;
   sessionRestarted?: boolean;
   roleRuntime?: ChatRoleRuntime;
   contextUsage?: AgentContextUsage;
+  /** What the CLI said its session can use, when it said it. */
+  toolSurface?: AgentToolSurface;
   warnings?: string[];
   appMcpClientFailed?: boolean;
   /** Where the CLI session stood when this turn ended (Claude Code: its last
@@ -32,9 +39,6 @@ export interface ParticipantRunResult {
    *  transcript, this part has no "Worked for" of its own (the turn's one is
    *  on its last part). */
   turnContinues?: boolean;
-  /** Claude Code ended the step for a message the User sent now (its own
-   *  send-now), not because the next message joined it. */
-  cutBySendNow?: boolean;
 }
 
 export class ProviderRunner {

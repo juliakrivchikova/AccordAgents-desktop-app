@@ -136,9 +136,10 @@ export function ChatMemberActionItems(props: { actions: readonly ChatModelAccess
 }
 
 /** The … menu of a member's settings: Restart (as the classic roster has
- *  it: not for Antigravity, which starts a process per message; only while
- *  it is idle; naming the background work it stops), Fork to new chat
- *  (disabled with its reason when it cannot be made), and Remove. */
+ *  it: not for an Antigravity member on a Gemini API key, which starts a
+ *  process per message; only while it is idle; naming the background work it
+ *  stops), Fork to new chat (disabled with its reason when it cannot be
+ *  made), and Remove. */
 export function memberSettingsActions(input: {
   participant: Pick<ChatParticipant, "id" | "kind" | "hostId">;
   status?: ChatParticipantRosterStatus;

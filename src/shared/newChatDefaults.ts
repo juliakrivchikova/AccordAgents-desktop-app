@@ -40,7 +40,8 @@ function accessFor(kind: ChatProviderKind | undefined, value: unknown): string |
 
 /** What is stored, as Settings reads it: anything missing or invalid is the
  *  CLI's own; compaction without asking unless turned off, scheduled tasks
- *  without asking and Accords from any member only once turned on. */
+ *  and Environment saves without asking and Accords from any member only
+ *  once turned on. */
 export function normalizeNewChatDefaults(value: unknown): NewChatDefaults {
   const record = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const kind = isChatProviderKind(record.kind) ? record.kind : undefined;
@@ -56,6 +57,7 @@ export function normalizeNewChatDefaults(value: unknown): NewChatDefaults {
     ...(homeMachineId ? { homeMachineId } : {}),
     compactWithoutAsking: record.compactWithoutAsking !== false,
     ...(record.scheduleWithoutAsking === true ? { scheduleWithoutAsking: true as const } : {}),
+    ...(record.saveEnvironmentWithoutAsking === true ? { saveEnvironmentWithoutAsking: true as const } : {}),
     ...(record.accordFromAnySession === true ? { accordFromAnySession: true as const } : {})
   };
 }
@@ -75,6 +77,7 @@ export function applyNewChatDefaultsUpdate(current: unknown, update: NewChatDefa
     homeMachineId: base.homeMachineId,
     compactWithoutAsking: base.compactWithoutAsking,
     scheduleWithoutAsking: base.scheduleWithoutAsking,
+    saveEnvironmentWithoutAsking: base.saveEnvironmentWithoutAsking,
     accordFromAnySession: base.accordFromAnySession
   };
   for (const key of ["model", "reasoningEffort", "access", "homeMachineId"] as const) {
@@ -83,19 +86,21 @@ export function applyNewChatDefaultsUpdate(current: unknown, update: NewChatDefa
   }
   if (typeof update.compactWithoutAsking === "boolean") next.compactWithoutAsking = update.compactWithoutAsking;
   if (typeof update.scheduleWithoutAsking === "boolean") next.scheduleWithoutAsking = update.scheduleWithoutAsking;
+  if (typeof update.saveEnvironmentWithoutAsking === "boolean") next.saveEnvironmentWithoutAsking = update.saveEnvironmentWithoutAsking;
   if (typeof update.accordFromAnySession === "boolean") next.accordFromAnySession = update.accordFromAnySession;
   return normalizeNewChatDefaults(next);
 }
 
 /** The defaults with the CLI's model, effort and mode dropped: the provider
  *  changed, so they go back to that CLI's own (where it runs, compaction,
- *  scheduled tasks and Accords stay). */
+ *  scheduled tasks, Environment saves and Accords stay). */
 export function newChatDefaultsForProvider(current: unknown): NewChatDefaults {
-  const { homeMachineId, compactWithoutAsking, scheduleWithoutAsking, accordFromAnySession } = normalizeNewChatDefaults(current);
+  const { homeMachineId, compactWithoutAsking, scheduleWithoutAsking, saveEnvironmentWithoutAsking, accordFromAnySession } = normalizeNewChatDefaults(current);
   return {
     ...(homeMachineId ? { homeMachineId } : {}),
     compactWithoutAsking,
     ...(scheduleWithoutAsking ? { scheduleWithoutAsking } : {}),
+    ...(saveEnvironmentWithoutAsking ? { saveEnvironmentWithoutAsking } : {}),
     ...(accordFromAnySession ? { accordFromAnySession } : {})
   };
 }
@@ -107,9 +112,45 @@ export function accordFromAnySessionOn(defaults: unknown): boolean {
   return normalizeNewChatDefaults(defaults).accordFromAnySession === true;
 }
 
+/** Settings → General → New chats → "Save environment variables without
+ *  asking", as it is now (the User, 2026-12-02): a member in a mode that runs
+ *  commands without asking saves a new variable into Settings → Environment
+ *  without a card. Off unless turned on. */
+export function saveEnvironmentWithoutAskingOn(defaults: unknown): boolean {
+  return normalizeNewChatDefaults(defaults).saveEnvironmentWithoutAsking === true;
+}
+
 /** The main session's right to compact its context without a card. */
 export function newChatCompactionPermission(defaults: Pick<NewChatDefaults, "compactWithoutAsking"> | undefined): ChatParticipantRequestPermission {
   return defaults?.compactWithoutAsking === false ? "ask" : "allow";
+}
+
+/** Settings → General → New chats → "Compact without asking", as it is now:
+ *  on unless turned off. */
+export function compactWithoutAskingOn(defaults: unknown): boolean {
+  return normalizeNewChatDefaults(defaults).compactWithoutAsking;
+}
+
+/**
+ * A member's compaction right as it runs now: the User's switch decides it
+ * in every chat at once (the User, 2026-12-03), as a CLI's permission mode
+ * does, and two answers of hers about one member in one chat stand over it,
+ * as a CLI's own allow and deny rules stand over its mode. Deny (Not now
+ * with "Don't ask again in this chat", or Deny in its settings) always
+ * refuses. Compact with "Don't ask again in this chat" on its own card
+ * (`allowedOnHerCard`, compactsByHerAnswer) lets it compact without a card
+ * with the switch off too. Otherwise: on, without asking; off, on a card.
+ * `asItRuns` is the member's stored right as it runs (participantForRun:
+ * a member the main session made, never above it).
+ */
+export function compactionRightNow(
+  asItRuns: ChatParticipantRequestPermission,
+  switchOn: boolean,
+  allowedOnHerCard: boolean
+): ChatParticipantRequestPermission {
+  if (asItRuns === "deny") return "deny";
+  if (switchOn) return "allow";
+  return allowedOnHerCard && asItRuns === "allow" ? "allow" : "ask";
 }
 
 /** What a new chat's main session starts with on this provider: the model,
@@ -117,7 +158,7 @@ export function newChatCompactionPermission(defaults: Pick<NewChatDefaults, "com
  *  another CLI: those start from their own), where it runs (a machine that
  *  is still set up; none: this computer; an added provider always here: its
  *  key is this computer's, members on one run on this computer only), its
- *  compaction right and whether it creates scheduled tasks without a card. */
+ *  compaction right and whether it manages scheduled tasks without a card. */
 export interface NewChatMainSessionStart {
   model?: string;
   reasoningEffort?: ChatReasoningEffort;

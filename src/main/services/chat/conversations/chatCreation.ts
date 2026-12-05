@@ -218,7 +218,7 @@ export class ChatCreation {
         reasoningEffort: normalizeChatReasoningEffort(item.reasoningEffort, item.kind as ChatProviderKind),
         avatarId: item.avatarId?.trim() || undefined,
         ...participantHostFields(item.kind as ChatProviderKind, item.hostId, hosts),
-        // Codex's Full Access is Codex's alone: another CLI stores Auto.
+        // Full Access on Claude Code stores Auto (chatAgentModeForKind).
         agentMode: chatAgentModeForKind(item.kind as ChatProviderKind, item.agentMode),
         permissions: normalizeParticipantPermissionsForRole(role, item.permissions, item.permissions === undefined),
         remoteExecution: preservedRemoteExecution(item.remoteExecution),
@@ -240,7 +240,7 @@ export class ChatCreation {
    * `newChatDefaults`: a new chat (not a fork), which starts as Settings →
    * General → New chats says (src/shared/newChatDefaults.ts): without a row
    * from the screen, on its model, effort, mode and machine; always with its
-   * compaction right and whether it creates scheduled tasks without a card,
+   * compaction right and whether it manages scheduled tasks without a card,
    * which the screen has no control for.
    */
   async ensureMainSessionParticipant(

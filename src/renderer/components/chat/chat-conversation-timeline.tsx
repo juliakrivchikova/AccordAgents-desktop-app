@@ -8,6 +8,7 @@ import type {
   ChatAppToolApproval,
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
+  ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
   ChatParticipant,
   ChatParticipantRequestBatch,
@@ -53,7 +54,8 @@ export function ChatConversationTimeline(props: {
     scope?: ChatAppToolApprovalScope,
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
   onRespondToChoice: (sourceMessageId: string, choiceId: string, response: ChatChoiceResponse) => void | Promise<void>;
   onScroll: () => void;

@@ -2,7 +2,9 @@ import type {
   ChatAgentActivityEvent, ChatMessage, ChatMessageMetadata, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
   ChatProcessingTranscript, Conversation, ParticipantConfig
 } from "../../../../shared/types";
+import { applyPlanOp, planSteps, type PlanStep } from "../../../../shared/taskPlan";
 import type { CliAgentOutputEvent } from "../../cliAgents";
+import { claudeTaskListPlan } from "../../cliAgents/claude/claudeTaskList";
 import type { ParticipantRunResult } from "../../providers";
 import { chatSkillMentions } from "../choices/mentions";
 import { chatParticipants } from "../members/identity";
@@ -49,6 +51,8 @@ export class PendingReplies {
       chainRootId?: string;
       /** Requests that went out with the trigger (TurnQueue takeCombinableTurns). */
       combinedRequestMessageIds?: string[];
+      /** Delivered now: the member's turns running then. */
+      continuesRunIds?: string[];
     },
     queue: { keepQueued: boolean } = { keepQueued: false }
   ): Promise<ChatMessage> {
@@ -71,7 +75,8 @@ export class PendingReplies {
         ...(inferenceContext.chainRootId !== undefined
           ? { participantRequestChainRootId: inferenceContext.chainRootId }
           : {}),
-        ...(inferenceContext.combinedRequestMessageIds?.length ? { combinedRequestMessageIds: inferenceContext.combinedRequestMessageIds } : {})
+        ...(inferenceContext.combinedRequestMessageIds?.length ? { combinedRequestMessageIds: inferenceContext.combinedRequestMessageIds } : {}),
+        ...(inferenceContext.continuesRunIds?.length ? { continuesRunIds: inferenceContext.continuesRunIds } : {})
       };
       if (!queue.keepQueued) {
         if (metadata.queuedBehind || metadata.turnQueued) {
@@ -259,12 +264,16 @@ export class PendingReplies {
     progress: ProgressCallback | undefined,
     participant: ChatParticipant,
     messageId: string,
-    mobileEventId?: string
+    mobileEventId?: string,
+    /** The member's plan as its last reply left it (its CLI goes on from it). */
+    seedPlan?: PlanStep[]
   ): {
     emit: (event: CliAgentOutputEvent) => void;
     beginAttempt: () => void;
     finish: () => void;
     activityEvents: () => ChatAgentActivityEvent[];
+    /** A reply's metadata with the run's tool rows and plan. */
+    withActivity: (metadata: ChatMessage["metadata"]) => ChatMessage["metadata"];
     processingTranscript: (capturedAt: string) => ChatProcessingTranscript | undefined;
   } {
     const participantLabel = `@${participant.handle}`;
@@ -278,6 +287,8 @@ export class PendingReplies {
     let lastFlush = 0;
     let pendingTimer: NodeJS.Timeout | undefined;
     let dirty = false;
+    let plan: PlanStep[] | undefined;
+    let planChanged = false;
     const position = (): { contentLength: number; activitySequence: number } => ({
       contentLength: cumulative.length,
       activitySequence: activity.sequence
@@ -307,10 +318,12 @@ export class PendingReplies {
           messageId,
           activity: activity.label,
           activityEvents: activity.events,
+          ...(planChanged && plan ? { plan: planSteps(plan) } : {}),
           partialContent,
           ...(mobileEventId ? { mobileEventId } : {})
         }
       });
+      planChanged = false;
     };
 
     const scheduleFlush = (): void => {
@@ -330,6 +343,13 @@ export class PendingReplies {
     const emitNow = (event: CliAgentOutputEvent): void => {
       if (finished) {
         return;
+      }
+      if (event.planOp) {
+        plan = applyPlanOp(plan ?? seedPlan ?? [], event.planOp);
+        planChanged = true;
+        dirty = true;
+        flush();
+        if (!event.text.trim()) return;
       }
       if (event.kind === "text") {
         const next = event.cumulative ?? cumulative + event.text;
@@ -403,9 +423,30 @@ export class PendingReplies {
       beginAttempt,
       finish,
       activityEvents: () => activity.events,
+      withActivity: (metadata) => ({
+        ...metadata,
+        ...(activity.events.length > 0 ? { activityEvents: activity.events } : {}),
+        ...(plan ? { plan } : {})
+      }),
       processingTranscript: (capturedAt: string) => processingTranscriptFromContent(cumulative, capturedAt, {
         omittedActivityEventCount: activity.omittedCount
       })
     };
   }
+}
+
+/** The plan a member's turn goes on from: its CLI's own task list where the
+ *  CLI keeps one on this device (Claude Code), else what its last reply left. */
+export async function memberPlanSeed(messages: readonly ChatMessage[], participant: Pick<ChatParticipant, "id" | "kind">, sessionId: string | undefined): Promise<PlanStep[] | undefined> {
+  const own = participant.kind === "claude-code" ? await claudeTaskListPlan(sessionId).catch(() => undefined) : undefined;
+  return own ?? latestMemberPlan(messages, participant.id);
+}
+
+/** The plan a member's last reply left (its CLI's task list goes on from it). */
+export function latestMemberPlan(messages: readonly ChatMessage[], participantId: string): PlanStep[] | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.participantId === participantId && message.metadata?.plan) return message.metadata.plan;
+  }
+  return undefined;
 }

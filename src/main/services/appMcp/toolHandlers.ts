@@ -3,8 +3,8 @@ import type {
   AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
-  AppMemoryToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
-  AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler,
+  AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
+  AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler, AppEnvironmentToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./handlerTypes";
 
@@ -29,6 +29,8 @@ export class ToolHandlers {
   chatParticipantRequestHandler?: AppChatParticipantRequestHandler;
   chatCompactionRequestHandler?: AppChatCompactionRequestHandler;
   chatParticipantRequestStatusHandler?: AppChatParticipantRequestStatusHandler;
+  /** A requester's change of its request still waiting (app_chat_change_request). */
+  chatChangeRequestHandler?: AppChatParticipantRequestStatusHandler;
   chatReactHandler?: AppChatReactHandler;
   chatSendMessageHandler?: AppChatSendMessageHandler;
   chatSetTitleHandler?: AppChatSetTitleHandler;
@@ -36,10 +38,13 @@ export class ToolHandlers {
   chatStartAccordHandler?: AppChatStartAccordHandler;
   chatCompactParticipantHandler?: AppChatCompactParticipantHandler;
   chatAnswerApprovalHandler?: AppChatMemberControlHandler;
+  chatAskUserHandler?: AppChatMemberControlHandler;
   chatStopParticipantHandler?: AppChatMemberControlHandler;
   artifactToolHandler?: AppArtifactToolHandler;
   scriptToolHandler?: AppScriptToolHandler;
+  environmentToolHandler?: AppEnvironmentToolHandler;
   memoryToolHandler?: AppMemoryToolHandler;
+  taskToolHandler?: AppTaskToolHandler;
   urgentAlertToolHandler?: AppUrgentAlertToolHandler;
   scriptApiHandler?: ScriptApiHandler;
 
@@ -120,6 +125,10 @@ export class ToolHandlers {
     this.chatParticipantRequestStatusHandler = handler;
   }
 
+  setChatChangeRequestHandler(handler: AppChatParticipantRequestStatusHandler): void {
+    this.chatChangeRequestHandler = handler;
+  }
+
   setChatReactHandler(handler: AppChatReactHandler): void {
     this.chatReactHandler = handler;
   }
@@ -148,6 +157,10 @@ export class ToolHandlers {
     this.chatAnswerApprovalHandler = handler;
   }
 
+  setChatAskUserHandler(handler: AppChatMemberControlHandler): void {
+    this.chatAskUserHandler = handler;
+  }
+
   setChatStopParticipantHandler(handler: AppChatMemberControlHandler): void {
     this.chatStopParticipantHandler = handler;
   }
@@ -164,8 +177,16 @@ export class ToolHandlers {
     this.memoryToolHandler = handler;
   }
 
+  setTaskToolHandler(handler: AppTaskToolHandler | undefined): void {
+    this.taskToolHandler = handler;
+  }
+
   setScriptToolHandler(handler: AppScriptToolHandler | undefined): void {
     this.scriptToolHandler = handler;
+  }
+
+  setEnvironmentToolHandler(handler: AppEnvironmentToolHandler | undefined): void {
+    this.environmentToolHandler = handler;
   }
 
   setScriptApiHandler(handler: ScriptApiHandler | undefined): void {

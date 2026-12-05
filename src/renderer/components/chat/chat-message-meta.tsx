@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { SESSIONS_WORK_STATUS_LABELS } from "../../../shared/mainSessionView";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
 import { StatusBadge } from "../primitives";
 import { participantProviderLabel } from "./chat-mention-directory";
@@ -26,6 +27,9 @@ export function ChatMessageMeta(props: {
   queued: boolean;
   isStreaming: boolean;
   streamingStartedAt?: string;
+  /** Its member's turn waits for the User's answer on her card: it says so,
+   *  and its clock stops (the User, 2026-12-03: held is waiting, not working). */
+  waitingForUser?: boolean;
   sessions: boolean;
   authorLabel?: string;
   authorMark?: ReactNode;
@@ -51,15 +55,16 @@ export function ChatMessageMeta(props: {
           </span>
         ) : (
           <RosterStatusIndicator
-            status={props.participantStatus}
+            status={props.waitingForUser ? "pending" : props.participantStatus}
             runningRemotely={participant?.remoteExecution === "remote"}
             participantId={message.participantId}
+            statusLabel={props.waitingForUser ? SESSIONS_WORK_STATUS_LABELS.waiting : undefined}
           />
         )
       )}
       {/* A queued reply has no clock, as in the CLI ("Queued") and on the
           phone: the turn's one clock is the running reply's. */}
-      <ChatMessageWhen createdAt={message.createdAt} runningSince={props.isStreaming && !props.queued ? props.streamingStartedAt : undefined} />
+      <ChatMessageWhen createdAt={message.createdAt} runningSince={props.isStreaming && !props.queued && !props.waitingForUser ? props.streamingStartedAt : undefined} />
       {!props.inThread && message.metadata?.parentMessageId && message.role === "user" && (
         <StatusBadge tone="neutral">reply</StatusBadge>
       )}

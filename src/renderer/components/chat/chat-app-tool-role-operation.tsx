@@ -10,6 +10,7 @@ import type { ChatParticipantConfig, ChatParticipantRequestPermission, ChatRoleC
 import { MarkdownText } from "../content/markdown-text";
 import { displayChatRoleLabel } from "./chat-role-labels";
 import { ChatParticipantInlineAutoWatchRow, ChatParticipantSpecRow } from "./chat-participant-config-panel";
+import { compactionRightLabel } from "./chat-compaction-right";
 import {
   composeRoleInstructions,
   parseRoleInstructions,
@@ -243,7 +244,7 @@ function RoleParticipantDefaultsReview(props: { defaults?: ChatRoleParticipantDe
         <strong>{requestParticipantsLabel(requestParticipants)}</strong>
       </ChatParticipantSpecRow>
       <ChatParticipantSpecRow label="Request compaction">
-        <strong>{requestParticipantsLabel(requestCompaction)}</strong>
+        <strong>{compactionRightLabel(requestCompaction, undefined, undefined)}</strong>
       </ChatParticipantSpecRow>
       <ChatParticipantSpecRow label="Manage roles & members">
         <strong>{requestParticipantsLabel(manageRolesParticipants)}</strong>

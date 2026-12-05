@@ -18,6 +18,7 @@ const runtimeCustomProperties = new Set([
   "--radix-popover-trigger-width",
   "--segmented-tabs-count",
   "--segmented-tabs-min-item-width",
+  "--tasks-board-drawer-width",
   "--thread-width"
 ]);
 const customPropertyDefinitions = new Set();

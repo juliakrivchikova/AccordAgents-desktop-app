@@ -1,5 +1,5 @@
 import { sessionsMemberByHandle } from "./accordDock.js";
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon, SVG_NS } from "../base/icons.js";
 import { sessionsViewTextFor } from "../cards/cardText.js";
 import { messageStatusLabel } from "../chat/messageRows.js";
 import { selectedConversationId } from "../chats/openChat.js";
@@ -7,7 +7,6 @@ import { avatarForLabel, avatarSignature, mobileSharedRules, paintAvatar } from 
 import { conversationMembers } from "../members/mentions.js";
 import { sessionsStateState } from "../sessions/sessionsState.js";
 import { providerLogoElement } from "../sessions/sessionsStatus.js";
-import { SVG_NS } from "../shell/home.js";
 
 /** A message that starts an Accord — the User's own, or one the chat's
  *  main session wrote (app_chat_start_accord) — read by the desktop's own

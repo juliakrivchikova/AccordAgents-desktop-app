@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { ChatReasoningEffort, ChatShellPermissionRule, ConversationKind, ParticipantConfig } from "../../../../shared/types";
-import { chatAgentModeForKind, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
+import { chatAgentModeAsRun, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
-import { APP_TOOL_PERMISSION_WAIT_MS } from "../../../../shared/appMcpToolContracts";
+import { CLI_AGENT_RUN_TIMEOUT_MAX_MS } from "../../../../shared/cliAgentRunSettings";
 import { claudeCodePermissionMode, type ClaudePermissionMode } from "./permissionModes";
 import type { ClaudeToolConfig } from "./types";
 import { errorText } from "../runs/outputText";
@@ -18,14 +18,16 @@ const APP_TOOL_PERMISSION_MCP_TOOL = `mcp__accord_agents__${APP_TOOL_PERMISSION_
  * How long Claude Code waits on a call of the app's tools (the app MCP
  * server's own `timeout`, ms). Its default gives up on Claude Code's
  * permission prompt after 60 s (an HTTP server's answer) while the User's
- * card waits APP_TOOL_PERMISSION_WAIT_MS: then her answer reached nobody
- * (Claude Code 2.1.329). It is a hard limit per call (progress does not
- * extend it), so it is the app's wait and five minutes more: the app answers
- * first (it denies at the end of its wait), and a sign-in card's reconnect
- * after a late answer still fits. Set for this server only, never
- * MCP_TOOL_TIMEOUT, which would change the User's own MCP servers too.
+ * card waits: then her answer reached nobody (Claude Code 2.1.329). It is a
+ * hard limit per call (progress does not extend it), so it is the app's
+ * longest wait and five minutes more: a question card waits as long as the
+ * member's turn may run (the User, 2026-12-01: as in the CLI, no 30-minute
+ * cap), at most CLI_AGENT_RUN_TIMEOUT_MAX_MS, so the app always answers
+ * first (it closes its card at the end of its wait). Set for this server
+ * only, never MCP_TOOL_TIMEOUT, which would change the User's own MCP
+ * servers too.
  */
-export const CLAUDE_APP_MCP_TOOL_TIMEOUT_MS = APP_TOOL_PERMISSION_WAIT_MS + 5 * 60_000;
+export const CLAUDE_APP_MCP_TOOL_TIMEOUT_MS = CLI_AGENT_RUN_TIMEOUT_MAX_MS + 5 * 60_000;
 
 export function claudeReasoningEffort(value: ChatReasoningEffort | undefined): ChatReasoningEffort | undefined {
   return normalizeChatReasoningEffort(value, "claude-code");
@@ -173,7 +175,7 @@ export function shouldPassClaudeAllowedTools(kind: ConversationKind, options: Cl
   if (claudeOwnMode(kind, options)) {
     return true;
   }
-  return !(kind === "chat" && chatAgentModeForKind("claude-code", agentModeForRun(kind, options)) === "auto");
+  return !(kind === "chat" && claudePermissionMode(kind, options) === "auto");
 }
 
 export function claudeAllowedToolsArgs(kind: ConversationKind, options: CliAgentRunOptions, toolConfig: ClaudeToolConfig): string[] {
@@ -184,7 +186,7 @@ export function claudeAllowedToolsArgs(kind: ConversationKind, options: CliAgent
 }
 
 export function claudeAutoAllowedAppMcpTools(kind: ConversationKind, options: CliAgentRunOptions, toolConfig: ClaudeToolConfig): string[] {
-  if (kind !== "chat" || chatAgentModeForKind("claude-code", agentModeForRun(kind, options)) !== "auto") {
+  if (kind !== "chat" || claudePermissionMode(kind, options) !== "auto") {
     return [];
   }
   const exposedAppTools = new Set(options.appMcp?.toolNames ?? []);
@@ -218,7 +220,7 @@ export function claudePermissionPromptArgs(kind: ConversationKind, options: CliA
 }
 
 function claudePermissionPromptTool(kind: ConversationKind, options: CliAgentRunOptions): string | undefined {
-  const agentMode = chatAgentModeForKind("claude-code", agentModeForRun(kind, options));
+  const agentMode = chatAgentModeAsRun("claude-code", agentModeForRun(kind, options), options.permissions);
   if (
     kind !== "chat" ||
     // Every mode of Claude Code's own asks through the cards: the process
@@ -306,7 +308,7 @@ export function claudeToolConfig(
   extraReadableDirs: string[],
   options: CliAgentRunOptions
 ): ClaudeToolConfig {
-  const agentMode = chatAgentModeForKind("claude-code", agentModeForRun(kind, options));
+  const agentMode = chatAgentModeAsRun("claude-code", agentModeForRun(kind, options), options.permissions);
   const permissionMode = claudePermissionMode(kind, options);
   // Claude Code's own modes (the sessions view's Manual, Accept edits, Plan
   // and Auto): what is not granted is not taken away but asked about, each

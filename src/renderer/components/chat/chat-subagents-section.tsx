@@ -8,6 +8,7 @@ import { CLI_PROVIDER_SETUP } from "../../../shared/cliReadiness";
 import type { MachineListResult } from "../../../shared/machineLink";
 import type { SessionsMemberRow } from "../../../shared/mainSessionView";
 import { reasoningEffortOptionsForProvider } from "../../../shared/reasoningEffort";
+import { subagentMemberRuntime } from "../../../shared/subagentProviders";
 import type { ChatParticipant, ChatProviderKind } from "../../../shared/types";
 
 import { IconButton } from "../primitives";
@@ -44,6 +45,9 @@ export function ChatSubagentsSection(props: {
   machines: MachineListResult;
   add?: SubagentAddRequest;
   renderRow: (row: SessionsMemberRow) => JSX.Element;
+  /** Folded under the chat's tasks: one "Agents" row with how many run,
+   *  opened with a click. */
+  fold?: { open: boolean; toggle: () => void };
 }): JSX.Element {
   const actions = useSubagentProvidersActions();
   const [open, setOpen] = useState<ReadonlySet<ChatProviderKind>>(new Set());
@@ -63,11 +67,21 @@ export function ChatSubagentsSection(props: {
   // That line answered the request: a CLI taken out afterwards does not open Add by itself.
   if (accordSetup && props.add && answered !== props.add.key) setAnswered(props.add.key);
   const empty = props.providers.length === 0 && !props.checking;
+  const runningMark = running > 0 && <span className="chat-subagents-running" data-testid="chat-subagents-running"><i aria-hidden />{running} running</span>;
+  const foldToggle = props.fold && (
+    <button type="button" className="chat-tasks-fold" aria-expanded={props.fold.open} onClick={props.fold.toggle} data-testid="chat-agents-fold">
+      <CaretRightIcon className="chat-tasks-fold-caret" size={12} aria-hidden />
+      <span>Agents</span>
+      {runningMark}
+    </button>
+  );
+  if (props.fold && !props.fold.open) {
+    return <div className="chat-side-section" data-testid="chat-members-agents">{foldToggle}</div>;
+  }
   return (
     <div className="chat-side-section" data-testid="chat-members-agents">
       <div className="chat-subagents-head">
-        <h3 className="chat-side-heading">Agents</h3>
-        {running > 0 && <span className="chat-subagents-running" data-testid="chat-subagents-running"><i aria-hidden />{running} running</span>}
+        {foldToggle || <><h3 className="chat-side-heading">Agents</h3>{runningMark}</>}
         <span className="grow" />
         {canAdd && <ChatSubagentAdd key={props.add?.key} addable={props.addable}
           openAtStart={Boolean(props.add?.forAccord) && props.add?.key !== answered} note={props.add?.forAccord ? ACCORD_NEEDS_AGENT_LINE : undefined}
@@ -138,19 +152,18 @@ function SubagentValues(props: { provider: SubagentPanelProvider; main?: Subagen
   const { catalog } = useMemberModelCatalog({ kind: provider.kind });
   // As delegation.ts gives them: the main session's model only when nothing
   // is set for its CLI, its effort only with its own model.
-  const same = props.main?.kind === provider.kind;
-  const modelId = provider.model ?? (same && !provider.reasoningEffort ? props.main?.model : undefined);
+  const runtime = subagentMemberRuntime(provider, props.main);
+  const modelId = runtime.model;
   const account = {
     kind: provider.kind,
     model: modelId,
-    hostId: same && !provider.model ? props.main?.hostId : undefined,
+    hostId: runtime.hostId,
     homeMachineId: props.main?.homeMachineId,
     cloudRun: props.main?.cloudRun
   };
   const found = modelId ? catalog?.models.find((item) => item.id === modelId) : undefined;
   const model = found ? chipModelLabel(found) : modelId ?? "Default";
-  const inheritsEffort = same && modelId === props.main?.model;
-  const effortId = provider.reasoningEffort ?? (inheritsEffort ? props.main?.reasoningEffort : undefined);
+  const effortId = runtime.reasoningEffort;
   const effort = effortId ? reasoningEffortOptionsForProvider(provider.kind).find((item) => item.id === effortId)?.label ?? effortId : undefined;
   return (
     <>

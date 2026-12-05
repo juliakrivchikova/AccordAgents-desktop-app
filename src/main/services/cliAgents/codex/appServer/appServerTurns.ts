@@ -1,3 +1,4 @@
+import { runsOnOwnSignIn } from "../../../cliPlanUsage";
 import { capturePosixDescendantsFromTable, capturePosixProcessIdentity, type CapturedPosixProcess } from "../../../processTermination";
 import type { ParticipantRunResult } from "../../../providers";
 import { CodexAppServerRunError, isCodexCollaborationModeRefusal } from "../appServerErrors";
@@ -39,7 +40,7 @@ export class AppServerTurns {
   pendingCompact?: CodexAppServerPendingCompact;
 
   constructor(
-    private readonly server: Pick<AppServerModules, "approvals" | "connection" | "guardian" | "thread">,
+    private readonly server: Pick<AppServerModules, "approvals" | "connection" | "guardian" | "thread" | "tools">,
     private readonly launch: Pick<
       AppServerLaunch,
       | "child" | "cli" | "debugLogs" | "diffMode" | "key" | "kind" | "options" | "participant" | "repoPath" | "scopeKey"
@@ -159,7 +160,14 @@ export class AppServerTurns {
     this.server.thread.threadId = this.launch.options.sessionId;
     this.server.thread.activeModel = this.launch.participant.model;
     this.server.connection.listen();
+    const { server, launch } = this;
     return {
+      get readCodexAccount() {
+        return server.thread.initialized ? (method: string, params: object) => server.connection.sendRequest(method, params, 15_000) : undefined;
+      },
+      get ownSignIn() {
+        return server.connection.accountEpoch === launch.cli.planUsage.codexEpoch && runsOnOwnSignIn(launch.participant, launch.options.agentEnv);
+      },
       key: this.launch.key,
       scopeKey: this.launch.scopeKey,
       providerKind: this.launch.participant.kind,
@@ -169,8 +177,11 @@ export class AppServerTurns {
       queue: Promise.resolve(),
       closed: false,
       compact: (instructions, signal, onSessionId) => this.compact(instructions, signal, onSessionId),
-      run: (...args) => this.run(...args),
-      steer: (...args) => this.steer(...args)
+      run: (...args) => this.run(...args).then((result) => this.server.tools.withSurface(result)),
+      steer: (prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken) =>
+        this.steer(prompt, signal, onOutput, onSessionId, timeoutMs, onRequest, images, onTaken)
+          .then((taken) => typeof taken === "object" ? { reply: taken.reply.then((result) => this.server.tools.withSurface(result)) } : taken),
+      servesJoinedReply: () => this.pendingTurn?.steered === true
     };
   }
 
@@ -188,8 +199,9 @@ export class AppServerTurns {
     onSessionId?: CliAgentSessionIdCallback,
     timeoutMsOverride?: number,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-    images?: CliAgentImageInput[]
-  ): Promise<Promise<ParticipantRunResult> | "after-turn" | undefined> {
+    images?: CliAgentImageInput[],
+    onAccepted?: () => void
+  ): Promise<{ reply: Promise<ParticipantRunResult> } | "after-turn" | undefined> {
     // A turn Codex is still starting (its `turn/start` not answered yet) is
     // steered once it has its id: cutting it then could leave it running.
     const starting = this.pendingTurn;
@@ -213,13 +225,14 @@ export class AppServerTurns {
         const current = this.pendingTurn;
         if (answer.ok && current && current.threadId === running.threadId && current.turnId === turnId) {
           reply = this.handOverSteeredTurn(current, signal, onOutput, onSessionId, timeoutMsOverride, onCodexServerRequest);
+          onAccepted?.();
         }
       });
     } catch (error) {
       void this.launch.debugLogs?.write("cli.codex-app-server.steer-refused", { threadId: running.threadId, turnId, message: errorText(error) });
       return undefined;
     }
-    return reply;
+    return reply ? { reply } : undefined;
   }
 
   private handOverSteeredTurn(
@@ -236,6 +249,7 @@ export class AppServerTurns {
     reportSessionId(onSessionId, running.threadId);
     const reply = new Promise<ParticipantRunResult>((resolve, reject) => {
       this.pendingTurn = {
+        steered: true,
         startedAt,
         threadId: running.threadId,
         cwd: running.cwd,
@@ -246,6 +260,7 @@ export class AppServerTurns {
         visibleTranscript: "",
         // A step that started before the message ends in this reply.
         activityItems: new Map(running.activityItems),
+        streamingAgentItem: running.streamingAgentItem && { ...running.streamingAgentItem, beforeSegment: running.streamingAgentItem.receivedLength },
         completedAgentMessages: [],
         nextAgentMessageStartsBlock: false,
         model: running.model,
@@ -408,7 +423,7 @@ export class AppServerTurns {
     timeoutMsOverride?: number,
     nativeGoal?: NativeGoalRun,
     onCodexServerRequest?: CliAgentCodexServerRequestCallback,
-    _claude?: ClaudeWarmRunContext,
+    context?: ClaudeWarmRunContext,
     images?: CliAgentImageInput[]
   ): Promise<ParticipantRunResult> {
     this.server.guardian.rejectPendingGuardianApprovals(new Error("Codex Guardian approval expired because a new turn started."));
@@ -521,6 +536,8 @@ export class AppServerTurns {
           this.pendingTurn.turnId = turn.turn?.id;
         }
       }
+      // Codex took it as its turn (one it can interrupt from now on).
+      context?.onMessageWritten?.();
     } catch (error) {
       this.rejectPendingTurn(error instanceof Error ? error : new Error(String(error)));
     }

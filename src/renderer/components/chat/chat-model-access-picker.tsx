@@ -1,19 +1,19 @@
 import { useMemo, useRef, useState } from "react";
 import { CloudIcon, GaugeIcon, LaptopIcon, HardDrivesIcon } from "@phosphor-icons/react";
 
-import { normalizeChatReasoningEffort, reasoningEffortOptionsForProvider } from "../../../shared/reasoningEffort";
-import { savedModelId } from "../../../shared/geminiModels";
 import { mainSessionProviderKey, type MainSessionProviderOption } from "../../../shared/mainSessionProviders";
 import type { CloudRunSelection } from "../../../shared/cloudRunPreparation";
 import type { MachineRecord } from "../../../shared/machineLink";
-import type { AgentContextUsage, ChatParticipant, ProviderModel, ProviderModelCatalog, ProviderReasoningEffortOption } from "../../../shared/types";
-import { codexModesUnavailableReason, codexPlanModeOn, liveModeChangeReaches, selectedChatAccessOption } from "../../../shared/chatAccessModes";
+import type { AgentContextUsage, ChatParticipant, ProviderModel, ProviderReasoningEffortOption } from "../../../shared/types";
+import { machineModesUnavailableReason, codexPlanModeOn, liveModeChangeReaches, selectedChatAccessOption } from "../../../shared/chatAccessModes";
 import { ChatProviderMark } from "./chat-member-mark";
-import { chipModelLabel, memberDefaultModelName, memberModelName, useMemberModelCatalog } from "./chat-member-model-name";
+import { chipModelLabel } from "./chat-member-model-name";
 import { latestAndOlderModels } from "./chat-model-groups";
 import { ComposerMenu, ComposerMenuDisclosure, ComposerMenuItem, ComposerMenuNote, ComposerMenuSection } from "./composer-menu";
 import { ChatAccessControl, ChatCodexPlanToggle, ComposerControlIcon, iconTriggerProps, modeChangesWhileTurnRuns, TURN_RUNNING_NOTE } from "./chat-access-controls";
-import { machineIdOf, machineOf, useCliStartDefaults, useMachineList } from "./use-cli-start-defaults";
+import { machineIdOf, machineOf, useMachineList } from "./use-cli-start-defaults";
+import { labelOf, useModelEffortChoices } from "./use-model-effort-choices";
+export { defaultModelOf, effortOptions, explicitModels, shownEffort } from "./use-model-effort-choices";
 import { COMPOSER_DENSITY, useComposerDensity } from "./use-composer-density";
 import { MemberPlanUsageRing } from "./plan-usage/plan-usage-ring";
 import { ParticipantRunLocation } from "./participant-run-location";
@@ -64,44 +64,25 @@ export function ChatMemberComposerControls(props: {
 }): JSX.Element {
   const { value, onChange } = props;
   const prefix = props.testId ?? "chat-model";
-  const { catalog, loading } = useMemberModelCatalog(value);
   const machineList = useMachineList();
   const machines = machineList.machines;
-  // What the User's own config starts its CLI in where it runs (a machine
-  // reads its own): the model a member without one of its own runs, and
-  // the effort its config sets.
-  const start = useCliStartDefaults({ kind: value.kind, homeMachineId: value.homeMachineId, cloudRun: value.cloudRun }, machineList);
-  const startModel = value.hostId ? undefined : start?.model;
-  const model = savedModelId(value.kind, value.model);
-  const defaultModel = useMemo(() => defaultModelOf(catalog, startModel), [catalog, startModel]);
-  const models = useMemo(() => explicitModels(catalog, defaultModel), [catalog, defaultModel]);
-  const defaultLabel = memberDefaultModelName(value, catalog, start);
-  const efforts = useMemo(() => effortOptions(value.kind, catalog, model ?? defaultModel?.id), [catalog, defaultModel, model, value.kind]);
-  // An effort the chosen model does not have reads as the CLI's own here;
-  // nothing is saved until the User picks one.
-  const savedEffort = normalizeChatReasoningEffort(value.reasoningEffort, value.kind);
-  const effort = shownEffort(savedEffort, efforts);
-  // None chosen: the effort her config sets, for the model it starts on.
-  const configEffort = !effort && !model && !value.hostId ? shownEffort(start?.reasoningEffort, efforts) : undefined;
-  const effortLabel = effort ? labelOf(efforts, effort) : configEffort ? labelOf(efforts, configEffort) : "Default";
+  const { loading, model, defaultModel, models, defaultLabel, modelName, efforts, savedEffort, effort, configEffort, effortLabel, effortFor } =
+    useModelEffortChoices(value, machineList);
   const showRunsOn = Boolean(props.runsOn) && (machines.length > 0 || Boolean(value.homeMachineId || value.cloudRun));
   // Full Access and Plan mode on a machine whose program is from before them
   // (for Cloud run, the machine on the AWS instance it names).
   const modesMachineId = machineIdOf(value, machineList);
-  const modesReason = codexModesUnavailableReason({ kind: value.kind, homeMachineId: modesMachineId }, machineOf(machineList, modesMachineId));
+  const modesReason = machineModesUnavailableReason({ kind: value.kind, homeMachineId: modesMachineId }, machineOf(machineList, modesMachineId));
   // The mode while its turn runs: where its CLI takes one then (Shift+Tab in
   // Claude Code), on this computer or a machine whose program sets it in the
   // live process; anywhere else it waits for the turn to end.
   const modeWhileTurnRuns = modeChangesWhileTurnRuns(value.kind) && liveModeChangeReaches(value, machineOf(machineList, modesMachineId));
   // A model chosen without the saved effort: that choice clears it too, so
   // its CLI is never given an effort the model does not have.
-  const withEffortFor = (modelId: string | undefined): ChatModelAccessPatch => {
-    const next = effortOptions(value.kind, catalog, modelId ?? defaultModel?.id);
-    return savedEffort && !next.some((option) => option.id === savedEffort)
+  const withEffortFor = (modelId: string | undefined): ChatModelAccessPatch =>
+    savedEffort && !effortFor(modelId)
       ? { model: modelId ?? "", reasoningEffort: "" as ChatModelAccessPatch["reasoningEffort"] }
       : { model: modelId ?? "" };
-  };
-  const modelName = memberModelName({ ...value, model }, catalog, start);
   const access = selectedChatAccessOption(value.kind, value.agentMode, value.permissions);
   const runsOn = runsOnLabel(value, machines);
   // In a narrow composer the controls turn into icons one by one (where it
@@ -206,7 +187,7 @@ export function ChatMemberComposerControls(props: {
  *  the newest model of each family with the vendor's description, and the
  *  rest under "More models" (open when the chosen model is there). */
 export function ChatModelMenu(props: {
-  value: ChatModelAccessValue;
+  value: Pick<ChatModelAccessValue, "kind" | "hostId">;
   providers?: readonly MainSessionProviderOption[];
   onProviderChange?: (option: MainSessionProviderOption) => void;
   model: string | undefined;
@@ -277,40 +258,8 @@ export function ChatEffortMenu(props: {
   );
 }
 
-function labelOf(efforts: readonly ProviderReasoningEffortOption[], id: string): string {
-  return efforts.find((option) => option.id === id)?.label ?? id;
-}
-
 function runsOnLabel(value: ChatModelAccessValue, machines: readonly MachineRecord[]): string {
   if (value.cloudRun) return "Cloud run";
   if (value.homeMachineId) return machines.find((machine) => machine.id === value.homeMachineId)?.name ?? "Machine";
   return "Local";
-}
-
-/** The effort the picker marks: the saved one when the model has it, else
- *  none (the CLI's own). */
-export function shownEffort<T extends string>(effort: T | undefined, efforts: ReadonlyArray<{ id: string }>): T | undefined {
-  return effort && efforts.some((option) => option.id === effort) ? effort : undefined;
-}
-
-/** The model the CLI runs when none is chosen (the default row names it):
- *  the one the User's config starts it on where it runs, when this list has
- *  it, else the one the list marks (her config's on this computer). */
-export function defaultModelOf(catalog: ProviderModelCatalog | undefined, startModel: string | undefined): ProviderModel | undefined {
-  const usable = (model: ProviderModel): boolean => model.source !== "configured" && !model.hidden;
-  return (startModel ? catalog?.models.find((model) => model.id === startModel && usable(model)) : undefined) ??
-    catalog?.models.find((model) => model.recommended && usable(model));
-}
-
-/** The models offered besides the default row: the CLI's list without the
- *  one it runs by default (the default row names it) and hidden ones. */
-export function explicitModels(catalog: ProviderModelCatalog | undefined, defaultModel: ProviderModel | undefined): ProviderModel[] {
-  return (catalog?.models ?? []).filter((model) => !model.hidden && model !== defaultModel);
-}
-
-/** The efforts of the chosen model (of the one it runs by default while none
- *  is chosen), else the CLI's own list. */
-export function effortOptions(kind: ChatParticipant["kind"], catalog: ProviderModelCatalog | undefined, model: string | undefined): ProviderReasoningEffortOption[] {
-  const listed = catalog?.models.find((item) => model ? item.id === model : item.recommended && item.source !== "configured");
-  return listed?.supportedReasoningEfforts?.length ? listed.supportedReasoningEfforts : reasoningEffortOptionsForProvider(kind);
 }

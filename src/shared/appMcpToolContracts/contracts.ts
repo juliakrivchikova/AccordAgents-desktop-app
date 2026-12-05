@@ -4,11 +4,13 @@ import { ARTIFACT_DRAFT_TOOLS } from "./artifactDraftTools";
 import { ARTIFACT_TOOLS } from "./artifactTools";
 import { CHAT_TOOLS } from "./chatTools";
 import { DELEGATION_TOOLS } from "./delegationTools";
+import { ENVIRONMENT_TOOLS } from "./environmentTools";
 import { MEMBER_REQUEST_TOOLS } from "./memberRequestTools";
 import { MEMORY_TOOLS } from "./memoryTools";
 import { PERMISSION_TOOLS } from "./permissionTools";
 import { ROSTER_TOOLS } from "./rosterTools";
 import { SCRIPT_TOOLS } from "./scriptTools";
+import { TASK_TOOLS } from "./taskTools";
 import { APP_ARTIFACT_TOOL_NAMES } from "./toolNames";
 import type { AppMcpToolContract, AppMcpToolDefinition, AppMcpToolPolicy, RemoteAppMcpToolHandler } from "./types";
 
@@ -20,7 +22,9 @@ export const APP_MCP_TOOL_CONTRACTS: readonly AppMcpToolContract[] = [
   ...MEMBER_REQUEST_TOOLS,
   ...ROSTER_TOOLS,
   ...SCRIPT_TOOLS,
+  ...ENVIRONMENT_TOOLS,
   ...MEMORY_TOOLS,
+  ...TASK_TOOLS,
   ...DELEGATION_TOOLS
 ];
 

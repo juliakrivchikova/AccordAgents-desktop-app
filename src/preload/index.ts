@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { ScriptsUpdatedEvent } from "../shared/scripts";
+import type { TaskChatTarget, TasksBoardTarget, TasksUpdatedEvent } from "../shared/tasks";
 import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/terminal";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
@@ -222,6 +223,7 @@ const bridge: AppBridge = {
   fileEditsFlushed: (requestId) => ipcRenderer.send("files:flush-done", requestId),
   setBetaUpdates: (enabled: boolean) => ipcRenderer.invoke("settings:set-beta-updates", enabled),
   setCrashReports: (enabled: boolean) => ipcRenderer.invoke("settings:set-crash-reports", enabled),
+  setClaudeSilentTurnReminderEveryMinute: (enabled: boolean) => ipcRenderer.invoke("settings:set-claude-silent-turn-reminder", enabled),
   dismissCrashReportsNotice: () => ipcRenderer.invoke("settings:dismiss-crash-reports-notice"),
   crashReportsActive,
   reportWindowScreen: (screen: string) => {
@@ -476,6 +478,34 @@ const bridge: AppBridge = {
   listMemoryNotes: (request) => ipcRenderer.invoke("memory:list", request),
   readMemoryNote: (request) => ipcRenderer.invoke("memory:read", request),
   deleteMemoryNote: (request) => ipcRenderer.invoke("memory:delete", request),
+  tasksRequest: (request) => ipcRenderer.invoke("tasks:request", request),
+  getTasksState: () => ipcRenderer.invoke("tasks:state"),
+  watchTasks: (watching) => ipcRenderer.invoke("tasks:watch", watching),
+  onTasksUpdated: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: TasksUpdatedEvent) => callback(payload);
+    ipcRenderer.on("tasks:updated", listener);
+    return () => ipcRenderer.removeListener("tasks:updated", listener);
+  },
+  openTasksBoard: (target) => ipcRenderer.invoke("tasks:open-board", target ?? {}),
+  onTasksBoardTarget: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, target: TasksBoardTarget) => callback(target);
+    ipcRenderer.on("tasks:board-target", listener);
+    return () => ipcRenderer.removeListener("tasks:board-target", listener);
+  },
+  openTaskChat: (target) => ipcRenderer.invoke("tasks:open-chat", target),
+  onTaskChatOpen: (callback) => {
+    // The chat waits in the main process until taken: asked now (a window
+    // that opened for it) and each time the main process says one came.
+    const take = (): void => {
+      void ipcRenderer.invoke("tasks:take-chat").then((target: TaskChatTarget | undefined) => {
+        if (target) callback(target);
+      }, () => undefined);
+    };
+    const listener = (): void => take();
+    ipcRenderer.on("tasks:open-chat", listener);
+    take();
+    return () => ipcRenderer.removeListener("tasks:open-chat", listener);
+  },
   getSemanticSearchSettings: () => ipcRenderer.invoke("semantic-search:settings"),
   setSemanticSearchKey: (request) => ipcRenderer.invoke("semantic-search:set-key", request),
   removeSemanticSearchKey: () => ipcRenderer.invoke("semantic-search:remove-key"),

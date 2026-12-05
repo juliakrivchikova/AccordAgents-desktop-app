@@ -49,7 +49,7 @@ async function gate(target: string): Promise<{ url: string; block(): void; open(
   };
 }
 
-interface Turn { participantId: string; triggerId: string; runId: string; signal?: AbortSignal }
+interface Turn { participantId: string; triggerId: string; runId: string; signal?: AbortSignal; options?: Record<string, unknown>; finish?: () => void }
 
 async function setup(t: test.TestContext) {
   const dir = await mkdtemp(path.join(tmpdir(), "accord-server-turns-"));
@@ -78,11 +78,15 @@ async function setup(t: test.TestContext) {
   };
   const cliRunner = { async detectAgents() { return []; }, async contextUsageForSession() { return undefined; }, async closeConversationSessions() { return undefined; } };
   const playTurn = async (_conversation: unknown, participant: unknown, trigger: unknown, runId: unknown, signal: unknown, _progress: unknown, options: unknown): Promise<ChatMessage[]> => {
-    const turn: Turn = { participantId: (participant as ChatParticipant).id, triggerId: (trigger as ChatMessage).id, runId: runId as string, signal: signal as AbortSignal };
+    const turn: Turn = { participantId: (participant as ChatParticipant).id, triggerId: (trigger as ChatMessage).id, runId: runId as string, signal: signal as AbortSignal,
+      options: options as Record<string, unknown> };
     turns.push(turn);
+    // Its prompt is in the member's CLI now (ParticipantTurn's onPromptSent).
+    (options as { writeGate?: { markWritten(): void } }).writeGate?.markWritten();
     if (holdTurns) {
       await new Promise<void>((resolve) => {
         release = resolve;
+        turn.finish = resolve;
         (signal as AbortSignal | undefined)?.addEventListener("abort", () => resolve(), { once: true });
       });
     }
@@ -252,6 +256,69 @@ test("a turn taken on the server and stopped while it waits behind the member's 
   h.release();
   const firstId = ended.messages.find((message) => message.content === "@taylor first")!.id;
   await until(() => h.page("chat-d"), (page) => page.turns.some((turn) => turn.runId === hubTurnRunId(firstId, desk.id) && turn.state === "finished"));
+});
+
+test("a turn withdrawn while it waits here behind the member's previous turn ends withdrawn, never ran and is not a Stop; one that runs goes on", async (t) => {
+  const h = await setup(t);
+  const chat = localChat("chat-w");
+  chat.metadata = { ...chat.metadata, participants: [{ ...desk, kind: "codex-cli" }] } as Conversation["metadata"];
+  await save(h.chat, chat);
+  await h.link.start();
+  await until(async () => (await h.link.status())?.ready ?? false, (ready) => ready);
+  h.hold();
+  await h.chat.sendMessage({ conversationId: "chat-w", content: "@taylor first" } as never);
+  await until(async () => h.turns.length, (count) => count === 1);
+  await h.chat.sendMessage({ conversationId: "chat-w", content: "@taylor second" } as never);
+  const second = await until(() => h.page("chat-w"), (page) => page.messages.some((message) => message.content === "@taylor second") &&
+    page.turns.some((turn) => turn.messageId === page.messages.find((message) => message.content === "@taylor second")?.id && turn.state === "claimed"));
+  const secondId = second.messages.find((message) => message.content === "@taylor second")!.id;
+  const firstId = second.messages.find((message) => message.content === "@taylor first")!.id;
+  const runId = hubTurnRunId(secondId, desk.id);
+  // Withdrawn on the server by the device that asked: this device takes it
+  // back while it still waits here.
+  await h.phoneWrite({ opId: "op-phone-withdraw-w", kind: "turn.withdraw", conversationId: "chat-w", runId, messageId: secondId, participantId: desk.id });
+  const ended = await until(() => h.page("chat-w"), (page) => page.turns.some((turn) => turn.runId === runId && turn.state === "finished"));
+  assert.equal(ended.turns.find((turn) => turn.runId === runId)?.outcome, "withdrawn");
+  assert.equal(h.turns.length, 1, "the withdrawn turn never ran");
+  const local = await h.storage.getConversation("chat-w");
+  assert.equal(local?.messages.some((message) => message.role === "system" && /stopped/i.test(message.content)), false, "no \"stopped\" line: nobody was stopped");
+  assert.equal(local?.messages.some((message) => message.role === "participant" && message.metadata?.runId === runId), false, "its waiting bubble went");
+  // The running one is not withdrawn: it goes on and ends as usual.
+  const firstRun = hubTurnRunId(firstId, desk.id);
+  await h.phoneWrite({ opId: "op-phone-withdraw-w1", kind: "turn.withdraw", conversationId: "chat-w", runId: firstRun, messageId: firstId, participantId: desk.id });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(h.turns[0].signal?.aborted ?? false, false, "the running turn goes on");
+  h.release();
+  const done = await until(() => h.page("chat-w"), (page) => page.turns.some((turn) => turn.runId === firstRun && turn.state === "finished"));
+  assert.equal(done.turns.find((turn) => turn.runId === firstRun)?.outcome, "done");
+});
+
+test("Send now from the phone takes a message waiting for the computer's member into its running turn: one command through the server, nothing is stopped", async (t) => {
+  const h = await setup(t);
+  const chat = localChat("chat-s");
+  chat.metadata = { ...chat.metadata, participants: [{ ...desk, kind: "codex-cli" }] } as Conversation["metadata"];
+  await save(h.chat, chat);
+  await h.link.start();
+  await until(async () => (await h.link.status())?.ready ?? false, (ready) => ready);
+  h.hold();
+  await h.chat.sendMessage({ conversationId: "chat-s", content: "@taylor first" } as never);
+  await until(async () => h.turns.length, (count) => count === 1);
+  await h.chat.sendMessage({ conversationId: "chat-s", content: "@taylor second" } as never);
+  const waiting = await until(() => h.page("chat-s"), (page) => page.messages.some((message) => message.content === "@taylor second") &&
+    page.turns.some((turn) => turn.messageId === page.messages.find((message) => message.content === "@taylor second")?.id && turn.state === "claimed"));
+  const firstId = waiting.messages.find((message) => message.content === "@taylor first")!.id;
+  const secondId = waiting.messages.find((message) => message.content === "@taylor second")!.id;
+  assert.equal(h.turns.length, 1, "the second waits for the end of the turn");
+  const sent = await h.phoneWrite({ opId: "op-phone-send-now", kind: "turn.sendNow", conversationId: "chat-s", runId: hubTurnRunId(firstId, desk.id), messageId: firstId,
+    participantId: desk.id, waitingRunId: hubTurnRunId(secondId, desk.id) });
+  assert.equal(sent.results[0].status, "accepted");
+  await until(async () => h.turns.length, (count) => count === 2);
+  assert.equal(h.turns[0].signal?.aborted, false, "the running turn is not stopped");
+  assert.equal(typeof h.turns[1].options?.steerIntoRunningTurn, "function", "the message goes into the member's running turn");
+  for (const turn of h.turns) turn.finish?.();
+  h.release();
+  const ended = await until(() => h.page("chat-s"), (page) => page.turns.filter((turn) => turn.state === "finished").length === 2);
+  assert.equal(ended.turns.find((turn) => turn.runId === hubTurnRunId(firstId, desk.id))?.outcome, "done");
 });
 
 test("a claim stopped before it ran is never left taken: taken back if unsent, finished as stopped if the server gave it", async () => {

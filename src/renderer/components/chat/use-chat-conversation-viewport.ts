@@ -51,6 +51,8 @@ export function useChatConversationViewport(props: {
   chatVirtualizer: Virtualizer<HTMLDivElement, Element>;
   dismissMessageFocus: (target?: EventTarget | null) => boolean;
   focusChatMessage: (messageId: string, threadRootId?: string) => boolean;
+  /** Brings a pending card into view where the chat shows it and marks it. */
+  focusApproval: (approvalId: string) => void;
   isStuckToBottom: boolean;
   markUserScrollIntent: () => void;
   scrollToChatBottom: () => void;
@@ -291,8 +293,9 @@ export function useChatConversationViewport(props: {
   }
 
   function renderedApprovalElement(approvalId: string): HTMLElement | undefined {
+    // The chat's own card, not a copy of it in the side panel (a task's cards).
     return Array.from(viewRef.current?.querySelectorAll<HTMLElement>("[data-app-tool-approval-id]") ?? [])
-      .find((candidate) => candidate.dataset.appToolApprovalId === approvalId);
+      .find((candidate) => candidate.dataset.appToolApprovalId === approvalId && !candidate.closest("[data-card-copy]"));
   }
 
   function focusRenderedApproval(approvalId: string): boolean {
@@ -305,6 +308,9 @@ export function useChatConversationViewport(props: {
     });
     approval.classList.add("approval-focused");
     approval.focus({ preventScroll: true });
+    // As a jump to a message: the view stays on it, not pulled to the end
+    // (a chat the board's Open in chat has just opened scrolls there).
+    suppressAutoScrollForFocus();
     return alignRenderedMessageElementToTimelineStart(approval);
   }
 
@@ -604,6 +610,7 @@ export function useChatConversationViewport(props: {
     chatVirtualizer,
     dismissMessageFocus,
     focusChatMessage,
+    focusApproval: scheduleFocusRenderedApproval,
     isStuckToBottom,
     markUserScrollIntent,
     scrollToChatBottom: scrollToLatest,

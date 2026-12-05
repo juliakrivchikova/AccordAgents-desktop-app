@@ -2,6 +2,10 @@ import {
   CLAUDE_EXIT_PLAN_MODE_TOOL, CLAUDE_PLAN_APPROVAL_TITLE, CLAUDE_PLAN_KEEP_PLANNING_ID, CLAUDE_REJECT_STOP, claudePlanApprovalFromToolInput,
   claudePlanApprovalOption, claudePlanRejectionMessage, isClaudePlanApprovalRequest
 } from "../../../../shared/claudePlanApproval";
+import {
+  CLAUDE_ASK_USER_QUESTION_TOOL, chatUserQuestionSet, claudeUserQuestionFromToolInput, keptUserQuestionAnswers, normalizeUserQuestionAnswers,
+  userQuestionAnswersSummary, userQuestionSummary
+} from "../../../../shared/userQuestions";
 import { randomUUID } from "node:crypto";
 import type { ChatAppToolApproval, ChatParticipant, Conversation, RespondToChatAppToolApprovalRequest } from "../../../../shared/types";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
@@ -9,11 +13,12 @@ import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { CliAgentRunner } from "../../cliAgents";
 import { APP_TOOL_PERMISSION_TOOL } from "../../appMcp";
 import { APP_TOOL_PERMISSION_WAIT_MS } from "../../../../shared/appMcpToolContracts";
+import { CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS } from "../../../../shared/cliAgentRunSettings";
 import {
   chatToolPermissionIsScoped, chatToolPermissionScopeSummary, normalizeChatToolPermissionScope
 } from "../../../../shared/toolPermissionScope";
 import {
-  chatAppToolApprovals, isToolPermissionRequest, newAppToolApproval, upsertAppToolApproval, upsertAppToolApprovalPolicy
+  chatAppToolApprovals, isToolPermissionRequest, newAppToolApproval, questionLeftOpen, upsertAppToolApproval, upsertAppToolApprovalPolicy
 } from "./approvalRecords";
 import {
   chatWorkingDirectory, prepareToolPermissionRequest, toolPermissionAllowed, toolPermissionApprovalForOccurrence,
@@ -22,13 +27,18 @@ import {
 import type { PreparedToolPermission, ToolPermissionDecision } from "./types";
 import { chatParticipants } from "../members/identity";
 import { createChatMessage } from "../store/messages";
-import type { ChatAppMcpActor, ChatApprovalExecutionGuard } from "../types";
+import type { ChatAppMcpActor, ChatApprovalExecutionGuard, ProgressCallback } from "../types";
+import type { AnswerTurn } from "./questionMessages";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
 
 /** Why a plan approval answered without one of its rows (an older phone
  *  app's Allow or Deny) is refused. */
 const CLAUDE_PLAN_ANSWER_NEEDS_UPDATE = "Update the phone app to answer this card.";
+
+/** Why a question card answered without her answers (an older phone app's
+ *  Allow) is refused. */
+const USER_QUESTION_ANSWER_NEEDS_UPDATE = "Update the phone app to answer this question.";
 
 /** A permission card whose call ended before the User answered it. */
 const TOOL_PERMISSION_ABANDONED = "Claude Code stopped waiting for this answer before it was given.";
@@ -47,6 +57,10 @@ interface ToolPermissionRequestOutcome {
   decision?: ToolPermissionDecision;
 }
 
+/** How long after Claude Code's call was given her answer its connection
+ *  is checked: closed by then, the reply reached nobody. */
+const QUESTION_TAKEN_CHECK_MS = 1_000;
+
 /** Permission prompts a member's CLI waits on while it works. */
 export class ToolPermissions {
   private readonly toolPermissionResolvers = new Map<string, Set<(decision: ToolPermissionDecision) => void>>();
@@ -54,7 +68,7 @@ export class ToolPermissions {
   private readonly toolPermissionWaiters = new Map<string, number>();
 
   constructor(
-    private readonly chat: Pick<ChatModules, "activeRuns" | "approvalDecisions" | "claudeModes" | "host" | "store">,
+    private readonly chat: Pick<ChatModules, "activeRuns" | "approvalDecisions" | "claudeModes" | "host" | "questionMessages" | "store">,
     private readonly deps: Pick<ChatDependencies, "cliRunner" | "debugLogs" | "storage">
   ) {}
 
@@ -85,6 +99,7 @@ export class ToolPermissions {
           : normalizeChatAgentMode(requester.agentMode);
         const prepared = prepareToolPermissionRequest(rawRequest, agentMode, chatWorkingDirectory(conversation));
         this.withClaudePlanApproval(prepared, conversation, requester);
+        this.withClaudeUserQuestion(prepared, requester);
         const existing = toolPermissionApprovalForOccurrence(
           conversation,
           requester.id,
@@ -93,16 +108,28 @@ export class ToolPermissions {
         );
         if (existing) {
           const decision = toolPermissionDecisionForApproval(existing);
-          return {
-            prepared,
-            route: decision ? "terminal-replay" : "pending-replay",
-            approval: existing,
-            decision
-          };
+          if (decision) return { prepared, route: "terminal-replay", approval: existing, decision };
+          // Waited on again from here, before an answer can be routed: one
+          // given now goes into this call, not as a message too.
+          this.noteToolPermissionWaiter(existing.id, 1);
+          if (existing.questionDetachedAt) {
+            // Its question asked again by the same call: waited on again.
+            const { questionDetachedAt: _detached, ...waited } = existing;
+            upsertAppToolApproval(conversation, { ...waited, updatedAt: new Date().toISOString() });
+            try {
+              await this.chat.store.saveConversation(conversation);
+            } catch (error) {
+              this.noteToolPermissionWaiter(existing.id, -1);
+              throw error;
+            }
+          }
+          return { prepared, route: "pending-replay", approval: existing };
         }
 
-        // Claude Code asks about its plan every time: no rule answers it.
-        const policy = prepared.request.agentMode === "auto" || prepared.request.planApproval
+        // Claude Code asks about its plan and its questions every time: no
+        // rule answers them.
+        const asksUser = Boolean(prepared.request.planApproval || prepared.request.userQuestion);
+        const policy = prepared.request.agentMode === "auto" || asksUser
           ? undefined
           : toolPermissionPolicyFor(conversation, requester, prepared.request.toolName, prepared.toolInput);
         if (policy) {
@@ -114,7 +141,7 @@ export class ToolPermissions {
         }
         // A once-only grant of file edits for this run: its next file edit
         // no rule answered, once (Claude Code's own modes; claudeOnceEditGrants).
-        if (!prepared.request.planApproval && this.chat.claudeModes.takeClaudeOnceEdit(actor.runId, requester, prepared.request.toolName)) {
+        if (!asksUser && this.chat.claudeModes.takeClaudeOnceEdit(actor.runId, requester, prepared.request.toolName)) {
           return {
             prepared,
             route: "policy",
@@ -141,7 +168,9 @@ export class ToolPermissions {
         upsertAppToolApproval(conversation, approval);
         conversation.messages.push(createChatMessage(
           "system",
-          `Tool approval needed for @${requester.handle}: ${prepared.summary}${/[.?!]$/.test(prepared.summary) ? "" : "."}`,
+          prepared.request.userQuestion
+            ? `@${requester.handle} asks: ${prepared.summary}`
+            : `Tool approval needed for @${requester.handle}: ${prepared.summary}${/[.?!]$/.test(prepared.summary) ? "" : "."}`,
           undefined,
           { threadId: "system" }
         ));
@@ -173,7 +202,9 @@ export class ToolPermissions {
 
     if (outcome.decision?.approve) {
       this.logToolPermissionResolution(actor, outcome, outcome.decision);
-      return toolPermissionAllowed(outcome.prepared.toolInput, outcome.decision);
+      // The same call asking again, given her answer it has not taken yet.
+      if (outcome.approval?.questionUndeliveredAt) this.noteQuestionAnswerTaken(actor.conversationId, outcome.approval.id, outcome.decision, abandoned);
+      return toolPermissionAllowed(outcome.prepared, outcome.decision);
     }
     if (outcome.decision) {
       this.logToolPermissionResolution(actor, outcome, outcome.decision);
@@ -187,12 +218,12 @@ export class ToolPermissions {
     if (!approval) {
       return { behavior: "deny", message: "Tool permission request could not be created." };
     }
-    if (outcome.route !== "created") {
-      this.noteToolPermissionWaiter(approval.id, 1);
-    }
     let decision: ToolPermissionDecision;
     try {
-      decision = await this.waitForToolPermissionDecision(actor.conversationId, approval.id, actor.runId, abandoned);
+      // A question waits as the CLI waits for one: until it is answered, the
+      // turn stops, or the turn's own time limit (the User, 2026-12-01).
+      const waitMs = outcome.prepared.request.userQuestion ? this.questionWaitMs() : APP_TOOL_PERMISSION_WAIT_MS;
+      decision = await this.waitForToolPermissionDecision(actor.conversationId, approval.id, actor.runId, abandoned, waitMs);
     } finally {
       this.noteToolPermissionWaiter(approval.id, -1);
     }
@@ -202,10 +233,14 @@ export class ToolPermissions {
       this.logToolPermissionResolution(actor, outcome, decision);
       return { behavior: "deny", message: decision.reason ?? "Tool permission request did not receive approval." };
     }
+    // A question card's close may send on an answer its call missed and
+    // start the member's turn, so it holds the chat's run lock (the call
+    // knows from its own request which card it is).
+    const question = Boolean(outcome.prepared.request.userQuestion);
     if (!decision.approve && decision.source === "abort" && abandoned?.aborted) {
       // Claude Code stopped waiting for this answer: the card can no longer
       // be answered, so it says so instead of taking a click that does nothing.
-      await this.expirePendingToolPermissionApproval(actor.conversationId, approval.id, TOOL_PERMISSION_ABANDONED);
+      await this.expirePendingToolPermissionApproval(actor.conversationId, approval.id, TOOL_PERMISSION_ABANDONED, question);
       this.logToolPermissionResolution(actor, outcome, { ...decision, reason: TOOL_PERMISSION_ABANDONED });
       return { behavior: "deny", message: TOOL_PERMISSION_ABANDONED };
     }
@@ -214,7 +249,8 @@ export class ToolPermissions {
         await this.denyPendingToolPermissionApproval(
           actor.conversationId,
           approval.id,
-          decision.reason ?? "Tool permission request did not receive approval."
+          decision.reason ?? "Tool permission request did not receive approval.",
+          question
         );
       }
       this.logToolPermissionResolution(actor, outcome, decision);
@@ -224,7 +260,26 @@ export class ToolPermissions {
       };
     }
     this.logToolPermissionResolution(actor, outcome, decision);
-    return toolPermissionAllowed(outcome.prepared.toolInput, decision);
+    this.noteQuestionAnswerTaken(actor.conversationId, approval.id, decision, abandoned);
+    return toolPermissionAllowed(outcome.prepared, decision);
+  }
+
+  /** Her answer goes to the call now. A moment after its reply was written,
+   *  the card no longer marks it as not taken; if Claude Code's connection
+   *  had closed first (`abandoned`), the reply reached nobody and her answer
+   *  goes as a message. A quit before the check leaves the mark: the answer
+   *  goes again as a message at the next start rather than never. */
+  private noteQuestionAnswerTaken(conversationId: string, approvalId: string, decision: ToolPermissionDecision, abandoned?: AbortSignal): void {
+    if (!decision.questionAnswers) return;
+    const check = setTimeout(() => {
+      if (!abandoned?.aborted) {
+        void this.chat.questionMessages.noteAnswerTaken(conversationId, approvalId);
+        return;
+      }
+      this.chat.questionMessages.noteCallEnded(approvalId);
+      void this.chat.questionMessages.forwardAnswer(conversationId, approvalId);
+    }, QUESTION_TAKEN_CHECK_MS);
+    check.unref?.();
   }
 
   /** Claude Code's ExitPlanMode, from a member in its CLI's own mode: the
@@ -243,9 +298,22 @@ export class ToolPermissions {
     prepared.summary = CLAUDE_PLAN_APPROVAL_TITLE;
   }
 
+  /** Claude Code's AskUserQuestion: its questions as a question card
+   *  (src/shared/userQuestions.ts) in place of a tool permission card, in
+   *  every mode, as the CLI always asks them. Questions it cannot have
+   *  asked (it checks its input first) are refused back to it. */
+  private withClaudeUserQuestion(prepared: PreparedToolPermission, requester: ChatParticipant): void {
+    if (prepared.request.toolName !== CLAUDE_ASK_USER_QUESTION_TOOL || requester.kind !== "claude-code") return;
+    const userQuestion = claudeUserQuestionFromToolInput(prepared.toolInput);
+    const { toolInput: _preview, chatScope: _scope, ...request } = prepared.request;
+    prepared.request = { ...request, userQuestion };
+    prepared.summary = userQuestionSummary(userQuestion);
+  }
+
   async respondToToolPermissionApproval(
     request: RespondToChatAppToolApprovalRequest,
-    execution?: ChatApprovalExecutionGuard
+    execution?: ChatApprovalExecutionGuard,
+    progress?: ProgressCallback
   ): Promise<Conversation | undefined> {
     const conversation = await this.deps.storage.getConversation(request.conversationId);
     if (!conversation || conversation.kind !== "chat") {
@@ -254,6 +322,7 @@ export class ToolPermissions {
     let decidedApproval: ChatAppToolApproval | undefined;
     let decision: ToolPermissionDecision | undefined;
     let expired = false;
+    let asMessage = false;
     await this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation)
         .find((item) => item.id === request.approvalId);
@@ -268,6 +337,12 @@ export class ToolPermissions {
       // The chat's main session answered (app_chat_answer_approval).
       const by = request.answeredBy;
       const byPrefix = by ? `@${by.handle} (the chat's main session): ` : "";
+      if (chatUserQuestionSet(approval.request) && (approval.questionDetachedAt || !this.callWaitsOn(approval.id))) {
+        // Its call stopped waiting after her answer was routed here (its
+        // turn ended, or its CLI dropped it): her answer goes as a message.
+        asMessage = true;
+        return;
+      }
       if (!this.toolPermissionWaiters.has(approval.id)) {
         // No call waits on it any more (its CLI stopped waiting, or the app
         // restarted): the card says so instead of taking an answer that
@@ -279,7 +354,41 @@ export class ToolPermissions {
         return;
       }
       const plan = isClaudePlanApprovalRequest(approval.request) ? approval.request.planApproval : undefined;
-      if (plan) {
+      const question = chatUserQuestionSet(approval.request);
+      if (question) {
+        // A question card takes her answers, or a Cancel, which is the
+        // CLI's Esc: the call is rejected and Claude stops and waits.
+        if (request.approve && !request.questionAnswers) {
+          throw new Error(USER_QUESTION_ANSWER_NEEDS_UPDATE);
+        }
+        const answers = request.approve ? normalizeUserQuestionAnswers(question, request.questionAnswers) : undefined;
+        await execution?.beforeApply(approval);
+        const { error: _earlier, ...open } = approval;
+        decidedApproval = {
+          ...open,
+          status: answers ? "approved" : "denied",
+          // Recorded with what the call has not taken yet (questionUndeliveredAt).
+          ...(answers ? { approvalScope: "once" as const, questionAnswers: keptUserQuestionAnswers(question, answers), questionUndeliveredAt: now } : {}),
+          // She wrote to the member instead: declined as its Esc, and her
+          // message reaches it in its queue (the User, 2026-12-01).
+          ...(request.declinedByMessageId ? { declinedByMessageId: request.declinedByMessageId } : {}),
+          ...(by ? { answeredBy: by } : {}),
+          updatedAt: now
+        };
+        decision = answers
+          ? { approve: true, scope: "once", source: "user", questionAnswers: answers }
+          : { approve: false, source: "user", reason: CLAUDE_REJECT_STOP };
+        conversation.messages.push(createChatMessage(
+          "system",
+          answers
+            ? `${byPrefix}Answered @${approval.requesterHandle}: ${userQuestionAnswersSummary(question, decidedApproval.questionAnswers)}.`
+            : request.declinedByMessageId
+              ? `Declined @${approval.requesterHandle}'s question: User wrote to it instead.`
+              : `${byPrefix}Declined @${approval.requesterHandle}'s question.`,
+          undefined,
+          { threadId: "system" }
+        ));
+      } else if (plan) {
         // Claude Code's plan approval takes one of the rows it offered, as
         // the CLI's own dialog does. A Deny without one (Activity's Cancel,
         // an older phone's Deny) is "No, keep planning" with nothing typed,
@@ -376,8 +485,11 @@ export class ToolPermissions {
       upsertAppToolApproval(conversation, decidedApproval);
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
+      // Recorded for the call waiting on it, which may still take it.
+      if (decidedApproval.questionUndeliveredAt) this.chat.questionMessages.noteAnswerRecorded(decidedApproval.id);
     });
 
+    if (asMessage) return this.chat.questionMessages.respond(request, progress, execution, false);
     if (expired) {
       throw new Error(TOOL_PERMISSION_ORPHANED);
     }
@@ -400,6 +512,13 @@ export class ToolPermissions {
     return conversation;
   }
 
+  /** Whether a member's CLI call waits on this card now. Counted from
+   *  before its wait opens, which reads the card again once open, so an
+   *  answer given in between reaches it. */
+  callWaitsOn(approvalId: string): boolean {
+    return this.toolPermissionWaiters.has(approvalId);
+  }
+
   private noteToolPermissionWaiter(approvalId: string, change: 1 | -1): void {
     const count = (this.toolPermissionWaiters.get(approvalId) ?? 0) + change;
     if (count > 0) this.toolPermissionWaiters.set(approvalId, count);
@@ -407,15 +526,44 @@ export class ToolPermissions {
   }
 
   /** A permission card whose call ended unanswered: closed as expired. */
-  private async expirePendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string): Promise<void> {
+  private async expirePendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string, question = false): Promise<void> {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") return;
-    await this.chat.store.saveChatChange(conversation, () => {
+    let turn: AnswerTurn | undefined;
+    let closed = false;
+    await this.questionRunLock(conversation.id, question, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
       // A call that joined meanwhile (the same tool call asked again) keeps it open.
-      if (!approval || approval.status !== "pending" || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
-      upsertAppToolApproval(conversation, { ...approval, status: "expired", error: reason, updatedAt: new Date().toISOString() });
-    }).catch(() => undefined);
+      if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
+      closed = true;
+      const now = new Date().toISOString();
+      if (approval.status !== "pending") {
+        turn = await this.chat.questionMessages.saveMissedAnswer(conversation, approvalId, now);
+        return;
+      }
+      // A question stays open: her answer goes to the member as a message.
+      upsertAppToolApproval(conversation, chatUserQuestionSet(approval.request)
+        ? questionLeftOpen(conversation, approval, now)
+        : { ...approval, status: "expired", error: reason, updatedAt: now });
+      conversation.updatedAt = now;
+      await this.chat.store.saveConversation(conversation);
+    })).catch((error) => {
+      if (question) {
+        void this.deps.debugLogs.write("chat.question.close-failed", {
+          conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
+        });
+      }
+    });
+    if (closed) this.chat.questionMessages.noteCallEnded(approvalId);
+    if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
+  }
+
+  /** A question card's call-side close may start its member's turn (a
+   *  missed answer sent on), so it holds the chat's run lock, as every flow
+   *  starting a member's turn does; other cards' closes do not wait on it.
+   *  Which it is, the call knows from its own request. */
+  private questionRunLock<T>(conversationId: string, question: boolean, run: () => Promise<T>): Promise<T> {
+    return question ? this.chat.activeRuns.withChatRunLock(conversationId, run) : run();
   }
 
   /** Permission cards of this device's members that no call waits on any
@@ -429,6 +577,12 @@ export class ToolPermissions {
       if (approval.toolName !== APP_TOOL_PERMISSION_TOOL || approval.status !== "pending" || !owned.has(approval.requesterParticipantId) ||
         (approval.homeMachineId && approval.homeMachineId !== this.chat.host.hostMachineId) || this.toolPermissionWaiters.has(approval.id)) {
         return approval;
+      }
+      // A question stays open (answered as a message), once marked so.
+      if (chatUserQuestionSet(approval.request)) {
+        const left = questionLeftOpen(conversation, approval, now);
+        changed ||= left !== approval;
+        return left;
       }
       changed = true;
       return { ...approval, status: "expired" as const, error: TOOL_PERMISSION_ORPHANED, updatedAt: now };
@@ -457,12 +611,19 @@ export class ToolPermissions {
     });
   }
 
+  /** How long a question card waits: the member's turn time limit. */
+  private questionWaitMs(): number {
+    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "runTimeoutMs">>;
+    return runner.runTimeoutMs?.call(this.deps.cliRunner) ?? CLI_AGENT_RUN_TIMEOUT_DEFAULT_MS;
+  }
+
   waitForToolPermissionDecision(
     conversationId: string,
     approvalId: string,
     runId: string | undefined,
     /** Aborts when the member's CLI gave up on the call that waits. */
-    abandoned?: AbortSignal
+    abandoned?: AbortSignal,
+    waitMs = APP_TOOL_PERMISSION_WAIT_MS
   ): Promise<ToolPermissionDecision> {
     return new Promise<ToolPermissionDecision>((resolve) => {
       let settled = false;
@@ -494,9 +655,9 @@ export class ToolPermissions {
         finish({
           approve: false,
           source: "timeout",
-          reason: "Timed out waiting for User approval."
+          reason: waitMs === APP_TOOL_PERMISSION_WAIT_MS ? "Timed out waiting for User approval." : "Nobody answered within the turn's time limit."
         });
-      }, APP_TOOL_PERMISSION_WAIT_MS);
+      }, waitMs);
       const resolvers = this.toolPermissionResolvers.get(approvalId) ?? new Set();
       resolvers.add(finish);
       this.toolPermissionResolvers.set(approvalId, resolvers);
@@ -530,17 +691,31 @@ export class ToolPermissions {
     }
   }
 
-  private async denyPendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string): Promise<void> {
+  private async denyPendingToolPermissionApproval(conversationId: string, approvalId: string, reason: string, question = false): Promise<void> {
     const conversation = await this.deps.storage.getConversation(conversationId);
     if (!conversation || conversation.kind !== "chat") {
       return;
     }
-    await this.chat.store.withChatMutation(conversation, async () => {
+    let turn: AnswerTurn | undefined;
+    let closed = false;
+    await this.questionRunLock(conversation.id, question, () => this.chat.store.withChatMutation(conversation, async () => {
       const approval = chatAppToolApprovals(conversation).find((item) => item.id === approvalId);
-      if (!approval || approval.status !== "pending" || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) {
+      if (!approval || approval.toolName !== APP_TOOL_PERMISSION_TOOL || this.toolPermissionWaiters.has(approvalId)) return;
+      closed = true;
+      const now = new Date().toISOString();
+      if (approval.status !== "pending") {
+        turn = await this.chat.questionMessages.saveMissedAnswer(conversation, approvalId, now);
         return;
       }
-      const now = new Date().toISOString();
+      // A question its CLI stopped waiting on (Stop, the turn's time limit)
+      // stays open: her answer goes to the member as a message (the User,
+      // 2026-12-01).
+      if (chatUserQuestionSet(approval.request)) {
+        upsertAppToolApproval(conversation, questionLeftOpen(conversation, approval, now));
+        conversation.updatedAt = now;
+        await this.chat.store.saveConversation(conversation);
+        return;
+      }
       upsertAppToolApproval(conversation, {
         ...approval,
         status: "denied",
@@ -552,6 +727,16 @@ export class ToolPermissions {
       }));
       conversation.updatedAt = now;
       await this.chat.store.saveConversation(conversation);
+    })).catch((error) => {
+      if (question) {
+        void this.deps.debugLogs.write("chat.question.close-failed", {
+          conversationId, approvalId, message: error instanceof Error ? error.message : String(error)
+        });
+      }
+      throw error;
+    }).finally(() => {
+      if (closed) this.chat.questionMessages.noteCallEnded(approvalId);
     });
+    if (turn) this.chat.questionMessages.runAnswerTurn(conversation, turn.requester, turn.answer, turn.runId);
   }
 }

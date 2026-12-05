@@ -39,6 +39,7 @@ import { createWindow, updatePromptWindow } from "./windows";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
 import type { AppUpdateState } from "../../shared/types";
+import { memberEnvironmentState, saveMemberEnvironment } from "./memberEnvironment";
 
 /** Starts everything once Electron is ready, then opens the window. */
 export function startWhenReady(desktopApp: DesktopApp): void {
@@ -165,6 +166,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     }
     await desktopApp.appMcpService.start();
     await desktopApp.storageService.init();
+    await desktopApp.storageService.keepFileCompact();
+    void desktopApp.cliAgentRunner.rememberPlanUsageEnvironment();
     // A scheduled script wakes members by writing into a chat: with the server
     // being updated first, it starts once the chats go through the server.
     const startScripts = (): void => {
@@ -175,6 +178,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     if (!serverUpdate) startScripts();
     // A laptop that slept through a due time runs it (or records it missed) on wake.
     powerMonitor.on("resume", () => {
+      desktopApp.planUsageLink?.resumed();
       void desktopApp.scriptService.tick();
     });
     // Before any machine connects: what the shared relay set up goes first.
@@ -194,7 +198,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
             const client = desktopApp.hubClient;
             if (!client || client.hubUrl !== (pairing.hubUrl ?? "").replace(/\/+$/, "")) throw new Error("This room is not on the server this computer is linked to.");
             await client.health();
-          }
+          },
+          log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
         }) : undefined,
         appVersion: app.getVersion(),
         desktopDeviceId: desktopIdentity.originId,
@@ -202,6 +207,9 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         // A member on a machine reads a picture attached here from here (one
         // the phone sent it reads from the server).
         readChatAttachment: (request) => desktopApp.chatService.readChatAttachment(request),
+        // A member on a machine saves into Settings → Environment, kept here.
+        saveMemberEnvironment: (name, value, replace) => saveMemberEnvironment(desktopApp, name, value, replace),
+        memberEnvironmentState: (name) => memberEnvironmentState(desktopApp, name),
         // Each machine's settings go to the User's server, sealed for it alone.
         publishSettings: async (machineId, sealed) => {
           const client = desktopApp.hubClient;
@@ -226,7 +234,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.chatService.setMachineMemberRestartSupport((machineId, feature) => machineLink.memberRestartSupport(machineId, feature));
       desktopApp.chatService.setMachineSessionMove((target) => machineLink.sessionMoveTarget(target));
       desktopApp.chatService.setMachineForkToNewChatSupport((machineId) => machineLink.forkToNewChatSupport(machineId));
-      desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId));
+      desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId), (machineId) => machineLink.neverAskingModes(machineId));
       desktopApp.chatService.setMachineCliStartDefaults((machineId) => machineLink.cliStartDefaults(machineId));
       // The machines are read before the link to the server starts, so their
       // keys are on the server's roster before anything is written for them;
@@ -247,11 +255,23 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       await startHubLink(desktopApp).catch((error: unknown) => {
         void desktopApp.debugLogService.write("hub.link.start-error", { message: error instanceof Error ? error.message : String(error) });
       });
+      // Her answers members' calls did not take before the app quit go to
+      // them as messages, with or without the server.
+      void desktopApp.chatService.resendUndeliveredAnswersAtStart();
       // A saved setting (an environment value, a role, a rule, a prompt, a
       // member preset) reaches the machines at once, not only on their next
       // connection. Bursts of writes are sent once.
       let machineSettingsSync: ReturnType<typeof setTimeout> | undefined;
+      const environmentNamesNow = async (): Promise<string> => [...await desktopApp.settingsService.agentEnvironmentNames()].sort().join("\n");
+      let environmentNames = environmentNamesNow().catch(() => "");
       desktopApp.settingsService.onStoredChange(() => {
+        // A task waiting for a Settings → Environment variable is shown as
+        // it now is: only when the names there changed.
+        const before = environmentNames;
+        environmentNames = environmentNamesNow().catch(() => "");
+        void Promise.all([before, environmentNames]).then(([previous, now]) => {
+          if (previous !== now) desktopApp.scriptService?.environmentChanged();
+        });
         desktopApp.hubPhonePublisher.scheduleCatalog();
         desktopApp.hubMemberRulesPublisher.publish(2_000);
         if (machineSettingsSync) clearTimeout(machineSettingsSync);
@@ -284,7 +304,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       // server is told, unless nothing changed (an unchanged set is not sent).
       let machinePrograms = "";
       desktopApp.machineLinkService.onHello(() => {
-        const said = JSON.stringify(desktopApp.machineLinkService?.cliModesByMachine() ?? {});
+        const said = JSON.stringify([desktopApp.machineLinkService?.cliModesByMachine() ?? {}, desktopApp.machineLinkService?.neverAskingByMachine() ?? {}]);
         if (said === machinePrograms) return;
         machinePrograms = said;
         desktopApp.hubMemberRulesPublisher.publish(500);
@@ -293,6 +313,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
         if (event.member) {
           desktopApp.chatService.applyMachineBackgroundTasks(event.machineId, event.member);
         } else if (event.snapshot) {
+          // Its members' background work is known from now on (TaskSync).
+          desktopApp.taskSync?.noteMachineReported(event.machineId);
           desktopApp.chatService.replaceMachineBackgroundTasks(event.machineId, event.snapshot);
         }
       });
@@ -304,7 +326,10 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       }, event.machineId));
       // A machine member's live progress, for this window only: the machine
       // posts it to the server itself for the phone.
-      desktopApp.machineLinkService.onProgress((progress) => sendToMainWindow(desktopApp, "conversations:review-progress", progress));
+      desktopApp.machineLinkService.onProgress((progress) => {
+        sendToMainWindow(desktopApp, "conversations:review-progress", progress);
+        desktopApp.taskSync?.noteProgress(progress);
+      });
       desktopApp.machineLinkService.setConversationLoader((conversationId) => desktopApp.storageService.getConversation(conversationId));
       // Machines update together with the desktop: a machine whose runtime is
       // older than this desktop is upgraded as soon as it is connected and idle.
@@ -497,7 +522,8 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     });
 
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      // The task board open alone: the Dock icon still brings the app's window back.
+      if (!BrowserWindow.getAllWindows().some((window) => window !== desktopApp.boardWindow)) {
         createWindow(desktopApp);
       }
     });

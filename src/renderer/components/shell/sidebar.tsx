@@ -10,6 +10,7 @@ import { DeleteConfirmationDialog } from "../settings/delete-confirmation-dialog
 import type { ConversationSummary } from "../../../shared/types";
 import { SidebarSessionRow } from "./sidebar-session-row";
 import { openCliImport } from "../cli-import/cli-import-store";
+import { SidebarTasksItem } from "../tasks/sidebar-tasks-item";
 import { SidebarNavItem } from "./sidebar-nav-item";
 import { updateSidebarSections, useSidebarSections, withKeyToggled } from "./sidebar-sections";
 import { chatSearchShortcutAria, chatSearchShortcutLabel } from "../../app/chat-search-shortcut";
@@ -26,7 +27,7 @@ export interface ProjectSessionGroup {
 }
 
 export interface SidebarProps {
-  /** Pinned chats, in the order they were pinned. */
+  /** Pinned chats, newest created first. */
   pinnedSessions?: ConversationSummary[];
   /** The most recent chats of every project, newest first. */
   recentSessions?: ConversationSummary[];
@@ -101,7 +102,8 @@ export const Sidebar = ({
     // being left.
     const selected = pendingId ? pending : summary.id === activeId;
     const running = summary.running === true;
-    const working = running || summary.replyPending === true;
+    // Work held up by her cards is not shown as work: the row waits for her.
+    const working = (running || summary.replyPending === true) && summary.waitsForUser !== true;
     const archived = section === "archived";
     const unread = !archived && !selected && !working && unreadIds?.has(summary.id) === true;
     return (
@@ -160,6 +162,7 @@ export const Sidebar = ({
 
       <nav className="flex flex-col gap-px px-2 pt-1.5 pb-1" aria-label="Primary">
         <SidebarNavItem icon={NotePencilIcon} label="New chat" onClick={onNewSession} disabled={busy} testId="new-chat" />
+        <SidebarTasksItem />
       </nav>
 
       <ScrollArea className="min-h-0 min-w-0 flex-1 px-2 pb-2">

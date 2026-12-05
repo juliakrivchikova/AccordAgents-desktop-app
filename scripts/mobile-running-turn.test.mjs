@@ -4,12 +4,12 @@
 // while its turn goes on looks finished. The phone took any finished message
 // of the run as the run's end: it deleted the turn's row (its text is the
 // "@x is running..." placeholder) and barred it from coming back. So the turn
-// in progress was gone from the chat and Activity could not open it.
+// in progress was gone from the chat and nothing could open it.
 //
 // Played on a real hub (the User's own server) with the real PWA paired to it:
-// the turn's row stays while the posts arrive, Activity's Running row opens
-// the chat on that row (not at its end, where the posts are), and a turn that
-// ends with nothing to say still ends on the phone.
+// the turn's row stays while the posts arrive, the running member in the
+// members list opens the chat on that row (not at its end, where the posts
+// are), and a turn that ends with nothing to say still ends on the phone.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { rm } from "node:fs/promises";
@@ -52,7 +52,7 @@ const post = (n) => ({
   metadata: { runId: RUN_ID, appMessageSource: "app_chat_send_message" }
 });
 
-test("a turn stays running through its own posts, opens from Activity, and ends even when it ends empty", { timeout: 240_000 }, async () => {
+test("a turn stays running through its own posts, opens from the members list, and ends even when it ends empty", { timeout: 240_000 }, async () => {
   const hub = await startMobileHub();
   const site = await serveMobileShell({ port: SITE_PORT, hubOrigins: [hub.base] });
   const profile = await tempProfile("aa-mobile-running-turn-");
@@ -88,27 +88,9 @@ test("a turn stays running through its own posts, opens from Activity, and ends 
     await hub.progress(CONVERSATION, RUN_ID, "Reading the first file, then the second", { participantLabel: "@taylor" });
     await app.waitFor(`${storedTurnText}.then((text) => text === "Reading the first file, then the second")`, "the turn's live text keeps coming after the posts");
 
-    // Activity's Running row opens the chat on the turn, not at its end.
-    await evaluate(`document.querySelector(".mobile-back, #timeline-back, [data-action='back']")?.click()`);
-    await evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-    await app.waitFor(`document.getElementById("activity-screen").classList.contains("is-active")`, "Activity is open");
-    await evaluate(`document.querySelector('[data-activity-tab="running"]')?.click()`);
-    await app.waitFor(`[...document.querySelectorAll("#activity-list .act-row")].some((row) => row.innerText.includes("@taylor"))`, "the turn is listed as running");
-    await sleep(700);
-    await evaluate(`[...document.querySelectorAll("#activity-list .act-row")].find((row) => row.innerText.includes("@taylor")).querySelector(".act-avatar").click()`);
-    await app.waitFor(`document.getElementById("timeline-screen").classList.contains("is-active") && Boolean(${turnRow}) && ${turnRow}.classList.contains("message-focused")`,
-      "the chat opens on the turn, marked");
-    const placed = await evaluate(`(() => {
-      const surface = document.querySelector("#timeline-screen .thread-surface");
-      const row = ${turnRow}.getBoundingClientRect();
-      const box = surface.getBoundingClientRect();
-      return { top: Math.round(row.top - box.top), height: Math.round(box.height), fromEnd: Math.round(surface.scrollHeight - surface.scrollTop - surface.clientHeight) };
-    })()`);
-    assert.ok(placed.top >= 0 && placed.top < placed.height / 2, `the turn is at the top of the chat, not below the fold: ${JSON.stringify(placed)}`);
-    assert.ok(placed.fromEnd > 0, `the chat is not left at its end: ${JSON.stringify(placed)}`);
-
     // In the chat, the members list says who is running, and a tap on a
-    // running member lands on its turn in progress, as on the desktop.
+    // running member lands on its turn in progress (not at the chat's end,
+    // where the posts are), as on the desktop.
     await evaluate(`document.querySelector("#timeline-screen .thread-surface").scrollTo({ top: document.querySelector("#timeline-screen .thread-surface").scrollHeight }); true`);
     await sleep(700);
     await evaluate(`document.getElementById("chat-members-toggle").click()`);
@@ -122,20 +104,19 @@ test("a turn stays running through its own posts, opens from Activity, and ends 
       const surface = document.querySelector("#timeline-screen .thread-surface");
       const row = ${turnRow}.getBoundingClientRect();
       const box = surface.getBoundingClientRect();
-      return { top: Math.round(row.top - box.top), height: Math.round(box.height) };
+      return { top: Math.round(row.top - box.top), height: Math.round(box.height), fromEnd: Math.round(surface.scrollHeight - surface.scrollTop - surface.clientHeight) };
     })()`);
     assert.ok(fromMembers.top >= 0 && fromMembers.top < fromMembers.height / 2, `the turn is in view at the top: ${JSON.stringify(fromMembers)}`);
+    assert.ok(fromMembers.fromEnd > 0, `the chat is not left at its end: ${JSON.stringify(fromMembers)}`);
     assert.equal(await evaluate(`document.querySelectorAll("#message-list .message-row.message-focused").length`), 1, "one message is marked at a time");
 
     // A turn whose own message ends empty (everything went out as posts)
     // still ends on the phone.
     await hub.updateMessages(CONVERSATION, [turn({ status: "done", content: "" })]);
     await app.waitFor(`!${turnRow}`, "the ended turn's row goes");
-    await evaluate(`document.querySelector('[data-home-tab="activity"]')?.click()`);
-    await sleep(500);
-    await evaluate(`document.querySelector('[data-activity-tab="running"]')?.click()`);
-    await app.waitFor(`![...document.querySelectorAll("#activity-list .act-row")].some((row) => row.innerText.includes("@taylor") && row.closest("#activity-list").dataset.activityTab === "running")`,
-      "the ended turn leaves Running");
+    await evaluate(`document.getElementById("chat-members-toggle").click()`);
+    await app.waitFor(`(() => { const row = document.querySelector('#members-sheet-list .members-sheet-row[data-handle="taylor"]'); return Boolean(row) && !document.getElementById("members-sheet").hidden && row.dataset.running !== "1"; })()`,
+      "the members list no longer marks the member running");
   } finally {
     app?.close();
     const exited = new Promise((resolve) => chrome.once("exit", resolve));
@@ -151,10 +132,11 @@ test("a turn stays running through its own posts, opens from Activity, and ends 
 // began an hour ago and 95 messages came after it, so it is neither among
 // the chat's newest messages the chat list reads nor on the chat's newest
 // page. The server still lists it (it reads the turns in progress of a chat
-// with an open turn), Activity's Running row opens the chat on it (reading
+// with an open turn), the running member in the members list opens the chat
+// on it (reading
 // the pages back to it), and a later reply does not delete it as a run that
 // died half an hour ago.
-test("a long turn buried under a busy chat stays running on the phone and opens from Activity", { timeout: 240_000 }, async () => {
+test("a long turn buried under a busy chat stays running on the phone and opens from the members list", { timeout: 240_000 }, async () => {
   const { createRequire } = await import("node:module");
   const require = createRequire(import.meta.url);
   const { hubTurnRunId } = require("../dist/main/shared/hubOps.js");
@@ -187,15 +169,16 @@ test("a long turn buried under a busy chat stays running on the phone and opens 
     app = await attachApp({ port: CDP_PORT + 1 });
     await pairPage(app, { hub, siteOrigin: site.origin });
     const evaluate = app.evaluate;
-    await evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-    await app.waitFor(`document.getElementById("activity-screen").classList.contains("is-active")`, "Activity is open");
-    await evaluate(`document.querySelector('[data-activity-tab="running"]')?.click()`);
-    await app.waitFor(`[...document.querySelectorAll("#activity-list .act-row")].some((row) => row.innerText.includes("@taylor"))`,
-      "the buried long turn is listed as running", 20_000);
-    assert.equal(await evaluate(`[...document.querySelectorAll("#activity-list .act-row")].some((row) => row.innerText.includes("@drew"))`), false,
-      "a dead message of no open turn is not listed as running");
+    // The chat opens at its end, far below the turn.
+    await openChat(app, CHAT);
+    const memberRow = (handle) => `document.querySelector('#members-sheet-list .members-sheet-row[data-handle="${handle}"]')`;
+    await evaluate(`document.getElementById("chat-members-toggle").click()`);
+    await app.waitFor(`!document.getElementById("members-sheet").hidden && Boolean(${memberRow("taylor")}) && ${memberRow("taylor")}.dataset.running === "1"`,
+      "the buried long turn's member is marked running", 20_000);
+    assert.notEqual(await evaluate(`${memberRow("drew")}?.dataset.running`), "1",
+      "a dead message of no open turn is not marked running");
     await sleep(700);
-    await evaluate(`[...document.querySelectorAll("#activity-list .act-row")].find((row) => row.innerText.includes("@taylor")).querySelector(".act-avatar").click()`);
+    await evaluate(`${memberRow("taylor")}.click()`);
     const turnRow = `document.querySelector('#message-list .message-row[data-thread-root="long-turn"]')`;
     await app.waitFor(`Boolean(${turnRow}) && ${turnRow}.classList.contains("message-focused")`, "the chat opens on the buried turn, read back to it", 30_000);
     const placed = await evaluate(`(() => {
@@ -226,7 +209,8 @@ test("a long turn buried under a busy chat stays running on the phone and opens 
     assert.equal(await evaluate(`Boolean(${turnRow}) && ${turnRow}.dataset.status`), "Running", "the long turn is still running on the phone");
 
     // The turn ends with its answer, written where it started (far above
-    // the newest page): the phone shows the answer there, and Running is empty.
+    // the newest page): the phone shows the answer there, and the member is
+    // no longer marked running.
     // The server closes the turn before the answer is saved (its fallback
     // finish can come first): the phone's first read finds the message still
     // running, keeps the row, and reads it again until the answer is there.
@@ -238,12 +222,9 @@ test("a long turn buried under a busy chat stays running on the phone and opens 
     await hub.updateMessages(CHAT, [{ ...longTurn, status: "done", content: "Final answer of the long task." }]);
     await app.waitFor(`Boolean(${turnRow}) && ${turnRow}.dataset.status === "Done" && ${turnRow}.textContent.includes("Final answer of the long task.")`,
       "the buried turn's answer reaches the phone on a later read", 60_000);
-    await evaluate(`document.getElementById("back-to-chats")?.click()`);
-    await evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-    await sleep(500);
-    await evaluate(`document.querySelector('[data-activity-tab="running"]')?.click()`);
-    await app.waitFor(`![...document.querySelectorAll("#activity-list .act-row")].some((row) => row.innerText.includes("@taylor") && document.getElementById("activity-list").dataset.activityTab === "running")`,
-      "the ended turn leaves Running");
+    await evaluate(`document.getElementById("chat-members-toggle").click()`);
+    await app.waitFor(`!document.getElementById("members-sheet").hidden && Boolean(${memberRow("taylor")}) && ${memberRow("taylor")}.dataset.running !== "1"`,
+      "the ended turn's member is no longer marked running");
   } finally {
     app?.close();
     const exited = new Promise((resolve) => chrome.once("exit", resolve));

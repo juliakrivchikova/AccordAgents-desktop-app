@@ -16,8 +16,10 @@ export const APP_ARTIFACT_SET_ACCESS_TOOL = "app_artifact_set_access";
 export const APP_ARTIFACT_SET_ARCHIVED_TOOL = "app_artifact_set_archived";
 export const APP_ARTIFACT_SIGN_TOOL = "app_artifact_sign";
 export const APP_CHAT_ANSWER_APPROVAL_TOOL = "app_chat_answer_approval";
+export const APP_CHAT_ASK_USER_TOOL = "app_chat_ask_user";
 export const APP_CHAT_COMPACT_PARTICIPANT_TOOL = "app_chat_compact_participant";
 export const APP_CHAT_DELEGATE_TASK_TOOL = "app_chat_delegate_task";
+export const APP_CHAT_CHANGE_REQUEST_TOOL = "app_chat_change_request";
 export const APP_CHAT_EXPORT_ATTACHMENT_TOOL = "app_chat_export_attachment";
 export const APP_CHAT_GET_CONTEXT_TOOL = "app_chat_get_context";
 export const APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL = "app_chat_get_participant_activity";
@@ -51,6 +53,18 @@ export const APP_TOOL_PERMISSION_WAIT_MS = 30 * 60_000;
 export const APP_SCRIPTS_REQUEST_CHANGE_TOOL = "app_scripts_request_change";
 export const APP_SCRIPTS_LIST_TOOL = "app_scripts_list";
 export const APP_SCRIPTS_READ_RUNS_TOOL = "app_scripts_read_runs";
+/** A member saves a value into Settings → Environment from a file its own
+ *  command wrote (shared/environmentSave.ts). */
+export const APP_ENVIRONMENT_SAVE_TOOL = "app_environment_save";
+export const APP_TASKS_LIST_TOOL = "app_tasks_list";
+export const APP_TASKS_READ_TOOL = "app_tasks_read";
+export const APP_TASKS_CREATE_TOOL = "app_tasks_create";
+export const APP_TASKS_UPDATE_TOOL = "app_tasks_update";
+export const APP_TASKS_BOARD_TOOL = "app_tasks_board";
+export const APP_TASKS_COMMENT_TOOL = "app_tasks_comment";
+export const APP_TASKS_SUBSCRIBE_TOOL = "app_tasks_subscribe";
+/** A member's own plan of steps on its task or part (hub/taskPlans.ts). */
+export const APP_TASKS_PLAN_TOOL = "app_tasks_plan";
 export const APP_MEMORY_SEARCH_TOOL = "app_memory_search";
 export const APP_MEMORY_READ_TOOL = "app_memory_read";
 export const APP_MEMORY_WRITE_TOOL = "app_memory_write";
@@ -71,6 +85,18 @@ export const APP_MEMORY_TOOL_NAMES = [
   APP_MEMORY_WRITE_TOOL,
   APP_MEMORY_ARCHIVE_TOOL,
   APP_CHAT_SEARCH_TOOL
+] as const;
+
+/** Tasks and their project's board, on the User's server (shared/tasks.ts). */
+export const APP_TASK_TOOL_NAMES = [
+  APP_TASKS_LIST_TOOL,
+  APP_TASKS_READ_TOOL,
+  APP_TASKS_CREATE_TOOL,
+  APP_TASKS_UPDATE_TOOL,
+  APP_TASKS_BOARD_TOOL,
+  APP_TASKS_COMMENT_TOOL,
+  APP_TASKS_SUBSCRIBE_TOOL,
+  APP_TASKS_PLAN_TOOL
 ] as const;
 
 export const APP_SCRIPT_TOOL_NAMES = [

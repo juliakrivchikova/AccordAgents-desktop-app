@@ -1,4 +1,3 @@
-import { getTimelineEntry } from "../activity/activityItem.js";
 import { nowIso } from "../base/bytes.js";
 import { ACTIVE_CONVERSATION_KEY } from "../base/storageKeys.js";
 import { isNearBottom, setJumpToLatestVisible, setOpenThreadRootId, threadSurface } from "../chat/chatScroll.js";
@@ -7,12 +6,13 @@ import { render, renderState } from "../chat/render.js";
 import { canSync } from "../outbox/sending.js";
 import { loadPairing } from "../pairing/pairing.js";
 import { timelinePageFor } from "../store/timelinePages.js";
-import { dropCachedChatRows } from "../store/timelineRows.js";
+import { dropCachedChatRows, getTimelineEntry } from "../store/timelineRows.js";
 import { requestTimelineViaRelay } from "../sync/serverChanges.js";
 
 export const openChatState = {
-  // The message a chat opened from Activity lands on instead of its end (a
-  // running member's turn in progress), until it is on screen or given up.
+  // The message a chat opened on lands on instead of its end (a running
+  // member's turn in progress, a tapped notification's reply), until it is
+  // on screen or given up.
   pendingMessageFocus: undefined
 };
 
@@ -32,9 +32,18 @@ export function selectedConversationId() {
   return active && active !== "unpaired" ? active : undefined;
 }
 
+/** The server's answer that it has no such chat (deleted, or never this
+ *  phone's to read). Any other failure is not: the chat may well be there. */
+function chatNotOnServer(error) {
+  return Boolean(error) && error.serverStatus === 404 &&
+    String(error.serverBody || error.message || "").indexOf("chat_not_found") >= 0;
+}
+
 /** Opens a chat, or one thread in it, and asks for its latest page. The
- *  chat list and Activity both land here, so a chat opened from either is
- *  fetched the same way. */
+ *  chat list, the members list and a tapped notification all land here, so
+ *  a chat opened from any of them is fetched the same way. `whenGone` is
+ *  run instead of showing the chat when the server says it has no such
+ *  chat (a notification about a chat deleted since). */
 export function openConversation(conversationId, options) {
   const rootId = options && options.threadRootId ? options.threadRootId : undefined;
   renderState.pendingThreadOpen = rootId ? { conversationId: conversationId, rootId: rootId } : undefined;
@@ -57,12 +66,17 @@ export function openConversation(conversationId, options) {
     }
     // A page that could not be read leaves what this phone holds on
     // screen; the next change, pull or return to the app reads it again.
-    return requestTimelineViaRelay(pairing, conversationId, { opening: true, openedAt: openedAt }).catch(function () {
+    let gone = false;
+    return requestTimelineViaRelay(pairing, conversationId, { opening: true, openedAt: openedAt }).catch(function (error) {
+      gone = Boolean(options && typeof options.whenGone === "function") && chatNotOnServer(error) &&
+        selectedConversationId() === conversationId;
       return 0;
     }).then(function () {
-      return render("synced");
+      if (!gone) return render("synced");
+      if (openChatState.pendingMessageFocus === focusRequest) openChatState.pendingMessageFocus = undefined;
+      return options.whenGone();
     }).then(function () {
-      return focusRequest ? revealEarlierFocusMessage(focusRequest) : undefined;
+      return focusRequest && !gone ? revealEarlierFocusMessage(focusRequest) : undefined;
     });
   }).finally(function () {
     // Not found on any page this phone could read: the chat stays as any

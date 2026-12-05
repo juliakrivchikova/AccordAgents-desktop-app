@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { memberPlanSeed } from "./pendingReplies";
 import { ARCHIVE_STOP, followUpAnswerFor } from "../requests/requestAnswers";
 import type { ChatExecutionLeaseMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
 import type { CliAgentReplyOrigin, CliAgentSelfResumedTurn } from "../../cliAgents";
 import { cliFailureNoticeText } from "../../../../shared/warnings";
 import { pendingChoiceFromAgentReply } from "../choices/choiceRecords";
 import { updateParticipantContextUsage } from "../compaction/contextUsage";
+import { updateParticipantToolSurface } from "../members/toolSurfaces";
 import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { chatParticipants, chatSessions } from "../members/identity";
 import { recordReplySessionCut } from "../sessions/forkNotes";
@@ -115,7 +117,8 @@ export class SelfResumedTurns {
     const { conversation, participant, origin, pendingMessage } = ingest;
     // Its CLI runs it already: it counts as running at once.
     const reservation = this.chat.turnQueue.reserveParticipantTurn(conversationId, participantId, "shared", { startsNow: true });
-    const progressSink = this.chat.pendingReplies.createAgentProgressSink(runId, progress, participant, pendingMessage.id);
+    const progressSink = this.chat.pendingReplies.createAgentProgressSink(runId, progress, participant, pendingMessage.id, undefined,
+      await memberPlanSeed(conversation.messages, participant, chatSessions(conversation).find((entry) => entry.participantId === participant.id)?.sessionId));
     const unregisterRunProgressCallback = this.chat.activeRuns.registerRunProgressCallback(runId, progress);
     const session = chatSessions(conversation).find((candidate) => candidate.participantId === participantId);
     let executionLease: ChatExecutionLeaseMetadata | undefined;
@@ -156,15 +159,14 @@ export class SelfResumedTurns {
       });
       const now = new Date().toISOString();
       updateParticipantContextUsage(conversation, participant.id, result.contextUsage);
+      updateParticipantToolSurface(conversation, participant.id, result.toolSurface);
       const writtenBeforeEnd = pendingMessage.content;
       pendingMessage.content = result.content;
       const sentNow = controller.signal.aborted && this.chat.activeRuns.sentNowRunIds.has(runId);
-      if (sentNow || (result.ok && result.cutBySendNow)) {
+      if (sentNow) {
         // A card its cut-short step was waiting on is not answered any more,
         // on the chat as saved now (the card was saved on another copy).
         await this.retireApprovalsCutBySendNow(conversation, participant, runId);
-      }
-      if (sentNow) {
         // What it had written stays, never the CLI's cancellation notice.
         if (!(result.ok && result.content.trim())) {
           pendingMessage.content = writtenBeforeEnd.trim() ? writtenBeforeEnd : progressSink.processingTranscript(now)?.content ?? "";
@@ -222,10 +224,7 @@ export class SelfResumedTurns {
       if (pendingMessage.status === "pending") {
         pendingMessage.status = "error";
       }
-      const activityEvents = progressSink.activityEvents();
-      if (activityEvents.length > 0) {
-        pendingMessage.metadata = { ...pendingMessage.metadata, activityEvents };
-      }
+      pendingMessage.metadata = progressSink.withActivity(pendingMessage.metadata);
       const capturedAt = new Date().toISOString();
       let processingTranscript = progressSink.processingTranscript(capturedAt);
       if (processingTranscript && controller.signal.aborted && !this.chat.activeRuns.sentNowRunIds.has(runId)) {
@@ -245,9 +244,16 @@ export class SelfResumedTurns {
       // Written on its own after it answered a request (a background command
       // finished): a follow-up of that request, whose requester is woken
       // with it as Claude Code notifies a parent again (RequestSettling).
-      const originNow = origin ? (await this.chat.store.readStoredChatStateForRefresh(conversation.id).catch(() => undefined))?.stored?.messages
-        .find((message) => message.id === origin.id) ?? origin : undefined;
-      const followUp = followUpAnswerFor(originNow, pendingMessage);
+      const stored = origin ? (await this.chat.store.readStoredChatStateForRefresh(conversation.id).catch((error) => {
+        // This copy may lack the member's later answer: its mark may be missed.
+        void this.deps.debugLogs.write("chat.self-resumed-turn.saved-read-failed", {
+          conversationId, participantId, message: error instanceof Error ? error.message : String(error)
+        });
+        return undefined;
+      }))?.stored : undefined;
+      const savedNow = stored?.kind === "chat" ? stored : conversation;
+      const originNow = origin ? savedNow.messages.find((message) => message.id === origin.id) ?? origin : undefined;
+      const followUp = followUpAnswerFor(savedNow, originNow, pendingMessage);
       if (followUp) pendingMessage.metadata = { ...pendingMessage.metadata, requestAnswer: followUp };
       try {
         await this.chat.pendingReplies.finalizePendingParticipantMessage(conversation, participant, pendingMessage);

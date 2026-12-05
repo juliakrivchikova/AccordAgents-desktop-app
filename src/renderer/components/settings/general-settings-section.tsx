@@ -21,6 +21,7 @@ import { BetaUpdatesRow } from "./beta-updates-row";
 import { SpeechToTextRow } from "./speech-to-text-row";
 import { SemanticSearchRow } from "./semantic-search-row";
 import { ClaudeChromeRow } from "./claude-chrome-row";
+import { ClaudeProgressRow } from "./claude-progress-row";
 import { DevicePairingSection } from "./device-pairing-section";
 import { HubServerSection } from "./hub-server-section";
 import { MachinesSection } from "./machines-section";
@@ -139,6 +140,7 @@ export function GeneralSettingsSection(props: {
             onEdit={(host) => setHostEditor({ type: "edit", host })}
           />
           <ClaudeChromeRow />
+          <ClaudeProgressRow />
         </div>
       </section>
 
@@ -177,7 +179,7 @@ export function GeneralSettingsSection(props: {
             <div className="gen-row-text">
               <div className="gen-row-title">Default file open destination</div>
               <div className="gen-row-desc">
-                What happens when you click an inside-workspace file reference in chat.
+                What happens when you click a file reference in chat. With the side panel, files outside the workspace open there too, read-only; any other choice, and a kind the panel cannot show, asks first for them.
               </div>
             </div>
             <FileOpenDropdown options={FILE_OPEN_OPTIONS} action={props.repoFileOpenAction ?? null} ariaLabel="Default file open destination" onChange={props.setRepoFileOpenPreference} />

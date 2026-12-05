@@ -29,6 +29,12 @@ interface Options {
    *  not fail on a lock held by a background action. */
   awaitActiveInstall?: (machineId: string) => Promise<void>;
   isConnected(machineId: string): boolean;
+  /** This computer has its own way into the machine's room on the User's
+   *  server and it is down: the machine's absence there is not known, only
+   *  that this side cannot look. */
+  roomLinkDown?(machineId: string): boolean;
+  /** ROOM_LINK_WAIT_MS unless given (tests). */
+  roomLinkWaitMs?: number;
   /** Resolves true on the machine's next hello, false after `timeoutMs`:
    *  how a machine started for a turn is waited for while it boots. */
   waitForConnected(machineId: string, timeoutMs: number): Promise<boolean>;
@@ -68,6 +74,14 @@ const STARTABLE_STATES = new Set<AwsWorkerStatus["state"]>(["stopped", "stopping
 /** How long a machine started for a turn is given to boot and greet before
  *  its program is treated as down (and set up again, as on a running one). */
 export const STARTED_MACHINE_GREETING_WAIT_MS = 3 * 60_000;
+/** How long a turn waits for this computer's link to its machine's room to
+ *  come back (it rejoins within a minute or so) before it gives up, without
+ *  touching the machine. */
+export const ROOM_LINK_WAIT_MS = 3 * 60_000;
+/** Back in the room, a machine that is there is seen at once: this long for
+ *  it to be seen before it counts as absent. */
+const ROOM_PRESENCE_GRACE_MS = 10_000;
+const ROOM_LINK_POLL_MS = 2_000;
 
 /** The instance is not running and this preparation may not start it;
  *  `startable`: a member's turn could. */
@@ -327,6 +341,19 @@ export class CloudRunPreparationService {
     for (const listener of this.listeners) listener(snapshot);
   }
 
+  /** Until the machine is seen, or this computer is back in its room and
+   *  has looked, or ROOM_LINK_WAIT_MS passed. */
+  private async waitForRoomLink(machineId: string): Promise<void> {
+    const deadline = Date.now() + (this.options.roomLinkWaitMs ?? ROOM_LINK_WAIT_MS);
+    while (Date.now() < deadline && !this.options.isConnected(machineId)) {
+      if (!this.options.roomLinkDown?.(machineId)) {
+        await this.options.waitForConnected(machineId, ROOM_PRESENCE_GRACE_MS);
+        return;
+      }
+      await this.options.waitForConnected(machineId, Math.max(1, Math.min(ROOM_LINK_POLL_MS, deadline - Date.now())));
+    }
+  }
+
   private async reusableMachine(instanceId?: string): Promise<PreparedMachine | undefined> {
     const prepared = this.prepared;
     if (!prepared || prepared.instanceId !== instanceId || !this.options.isConnected(prepared.machine.id)) return;
@@ -436,6 +463,20 @@ export class CloudRunPreparationService {
       await this.options.awaitActiveInstall?.(machine.id);
       const greeted = (await this.options.listMachines()).find(item => item.id === machine?.id);
       if (greeted) machine = greeted;
+    }
+    // This computer cannot see into the machine's room (its own link is down:
+    // the server, the network, or the link itself): the machine missing there
+    // says nothing of its program, which is not set up again and restarted
+    // for it. The turn waits for the link to come back; a machine booted
+    // just now was waited for already, which the link would have ended.
+    if (machine && existing?.installRoot && !this.options.isConnected(machine.id) && this.options.roomLinkDown?.(machine.id)) {
+      this.report({ message: "Waiting for your cloud machine to connect…" });
+      if (!booted) await this.waitForRoomLink(machine.id);
+      const seen = (await this.options.listMachines()).find(item => item.id === machine?.id);
+      if (seen) machine = seen;
+      if (!this.options.isConnected(machine.id) && this.options.roomLinkDown?.(machine.id)) {
+        throw new Error("This computer cannot reach your cloud machine through your server right now, so nothing on the machine was changed. Try again in a minute.");
+      }
     }
     if (machine && existing?.installRoot && this.options.isConnected(machine.id) && machine.lastHello?.appVersion === this.options.appVersion) {
       // Selecting another member must never drain an already running machine.

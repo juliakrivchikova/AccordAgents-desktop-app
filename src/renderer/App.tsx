@@ -52,6 +52,9 @@ import { useCustomAvatarLibrary } from "./components/avatar/custom-avatars";
 import { useChatSearch } from "./app/use-chat-search";
 import { useChatSearchShortcut } from "./app/chat-search-shortcut";
 import { useAppNavigation } from "./app/use-app-navigation";
+import { useTaskChatOpens } from "./components/tasks/use-task-chat-opens";
+import { TasksBoardApp } from "./components/tasks/board/tasks-board-app";
+import { isTasksBoardPage } from "./components/tasks/board/use-board";
 import { AppNotices } from "./app/app-notices";
 import { DictationHoldKey } from "./components/chat/dictation-hold-key";
 import { pluginNewChatDraft, pluginNewChatMentions } from "./app/plugin-new-chat";
@@ -91,7 +94,8 @@ function App(): JSX.Element {
   // A new terminal opens in the project of the chat in view, or of the new
   // chat being set up; with neither, in the home folder.
   const terminal = useTerminalPanel(
-    view.activeChatConversation?.repoPath ?? (!state.initializing && !view.hasResultContext ? state.repoPath : undefined)
+    view.activeChatConversation?.repoPath ?? (!state.initializing && !view.hasResultContext ? state.repoPath : undefined),
+    !state.initializing
   );
   const [accordDialogOpen, setAccordDialogOpen] = React.useState(false);
   // The Accord dialog's names in the sessions view, read while it is open.
@@ -108,6 +112,7 @@ function App(): JSX.Element {
   }>();
 
   const navigation = useAppNavigation(state, conversationActions);
+  useTaskChatOpens(navigation);
   useFileEditLifecycle({ conversationId: state.conversation?.id, artifacts, openChat: navigation.openChat });
   // Fork to new chat: a fork made after she went to another chat or screen
   // is opened from its notice as the sidebar opens a chat, as navigation
@@ -384,14 +389,7 @@ function App(): JSX.Element {
         )
       }
       topBar={shellTopBar}
-      bottomPanel={(
-        <TerminalPanel
-          state={terminal}
-          chat={state.railView === "chats" && view.activeChatConversation
-            ? { id: view.activeChatConversation.id, repoPath: view.activeChatConversation.repoPath }
-            : undefined}
-        />
-      )}
+      bottomPanel={<TerminalPanel state={terminal} />}
     >
       <DictationHoldKey />
 
@@ -432,6 +430,7 @@ function App(): JSX.Element {
           open={accordDialogOpen}
           participants={accordEligibleParticipants}
           providers={accordAgents}
+          mainSession={accordMain}
           disabled={!canStartAccord}
           participantRoleLabel={(participant) => chatRoleLabel(state.settings.chatRoleConfigs, participant)}
           onOpenChange={setAccordDialogOpen}
@@ -506,6 +505,7 @@ function App(): JSX.Element {
                 busy={state.busy}
                 onOpenChat={navigation.openChat}
                 onRepoInfoChange={state.setRepoInfo}
+                onBranchSwitch={conversationActions.keepNewChatBranch}
                 onStopStart={() => void conversationActions.cancelReview()}
                 renderParticipantAvatar={renderNewChatMemberMark}
                 participantRoleLabel={(participant) => chatRoleLabel(state.settings.chatRoleConfigs, participant)}
@@ -514,10 +514,7 @@ function App(): JSX.Element {
                 onSelectedFileMentionsChange={state.setNewChatRepoFileMentions}
                 onSelectedPluginMentionsChange={state.setNewChatPluginMentions}
                 onSelectedSkillMentionsChange={state.setNewChatSkillMentions}
-                onRepoPathChange={(value) => {
-                  state.setRepoPath(value);
-                  state.setRepoInfo(undefined);
-                }}
+                onRepoPathChange={conversationActions.chooseNewChatFolder}
                 onRepoBlur={(path) => void conversationActions.inspectRepo(path)}
                 onSelectRepo={() => void conversationActions.selectRepo()}
                 onSelectedParticipantIdsChange={conversationActions.updateSelectedChatParticipantConfigIds}
@@ -525,6 +522,7 @@ function App(): JSX.Element {
                 onOpenProviderSettings={() => openSettingsSection("general")}
                 onRefreshAgents={() => conversationActions.refreshAgents({ force: true, trigger: "manual" })}
                 onStart={(repoFileMentions, imageAttachments, skillMentions) => chatActions.startChat({ repoFileMentions, imageAttachments, skillMentions })}
+                onStartAccord={(accord) => chatActions.startChat({ accord })}
               />
             </section>
           )}
@@ -560,7 +558,8 @@ void loadComposerDrafts().catch(() => undefined).then(() => createRoot(document.
     <ThemeProvider>
       <IconContext.Provider value={ICON_DEFAULTS}>
         <TooltipProvider>
-          <App />
+          {/* The task board is a window of its own on the same page (#tasks). */}
+          {isTasksBoardPage(window.location.hash) ? <TasksBoardApp /> : <App />}
           <Toaster richColors position="bottom-right" />
         </TooltipProvider>
       </IconContext.Provider>

@@ -1,4 +1,5 @@
 import type { ParticipantConfig } from "../../../../shared/types";
+import { codexPlanOp } from "../../../../shared/taskPlan";
 import { codexContextFromEvent } from "../../cliContextUsage";
 import { codexFileChangeActivity } from "../../cliToolActivity";
 import {
@@ -65,6 +66,12 @@ export class CodexAppServerNotifications {
       if (pending.nativeGoal) {
         pending.nativeGoal.turnCompleted = false;
       }
+      return;
+    }
+    // Codex's own plan for the turn (its update_plan): the whole list each time.
+    if (method === "turn/plan/updated") {
+      const planOp = codexPlanOp(params);
+      if (planOp) pending.onOutput?.({ kind: "tool", text: "", planOp });
       return;
     }
     if (method === "thread/goal/updated" && pending.nativeGoal) {
@@ -145,6 +152,11 @@ export class CodexAppServerNotifications {
     if (method === "item/agentMessage/delta") {
       const delta = stringField(params, "delta");
       if (delta) {
+        const id = stringField(params, "itemId");
+        if (id) {
+          if (pending.streamingAgentItem?.id !== id) pending.streamingAgentItem = { id, receivedLength: 0, beforeSegment: 0 };
+          pending.streamingAgentItem.receivedLength += delta.length;
+        }
         appendCodexAppServerAgentTextDelta(pending, delta);
       }
       return;
@@ -183,7 +195,10 @@ export class CodexAppServerNotifications {
       const itemId = stringField(item ?? {}, "id");
       if (itemType === "agentMessage") {
         flushCodexAppServerAgentText(pending);
-        const text = stringField(item ?? {}, "text");
+        const streamed = pending.streamingAgentItem;
+        const offset = streamed && streamed.id === itemId ? streamed.beforeSegment : 0;
+        pending.streamingAgentItem = undefined;
+        const text = stringField(item ?? {}, "text")?.slice(offset);
         if (text) {
           const normalizedText = normalizeCodexAppServerCompleteText(text);
           pending.finalMessage = normalizedText;

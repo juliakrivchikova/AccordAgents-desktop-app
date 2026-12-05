@@ -425,8 +425,10 @@ test("a message its member has not taken yet is sent now or taken back from the 
   assert.equal(await app.evaluate(`${row("u1")}.querySelectorAll(".message-waiting").length`), 0, "a message being answered waits for nothing");
   assert.equal(await app.evaluate(`${row("r1")}.querySelectorAll(".message-stop").length`), 0, "the running reply still has no Stop of its own (the composer stops it)");
   await app.evaluate(`${row("u2")}.querySelector(".message-waiting .is-send-now").click()`);
-  const interrupted = await waitForOp(hub, (op) => op.kind === "turn.stop" && op.messageId === "u1");
-  assert.equal(interrupted.participantId, MAIN.id, "the turn being answered makes way");
+  // Send now is a command of its own, never a Stop: the waiting message joins the running turn.
+  const interrupted = await waitForOp(hub, (op) => op.kind === "turn.sendNow" && op.messageId === "u1");
+  assert.equal(interrupted.participantId, MAIN.id, "the turn being answered takes the message");
+  assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "turn.stop" && op.messageId === "u1")), false, "nothing is stopped");
   await app.waitFor(`[...${row("u2")}.querySelectorAll(".message-waiting button")].every((button) => button.disabled)`, "pressed once");
   assert.equal(hub.opsRequests.some((request) => (request.ops || []).some((op) => op.kind === "turn.stop" && op.messageId === "u2")), false, "the message stays in line");
 
@@ -445,4 +447,39 @@ test("a message its member has not taken yet is sent now or taken back from the 
   await app.evaluate(`document.getElementById("send-button").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }))`);
   const stopDrew = await waitForOp(hub, (op) => op.kind === "turn.stop" && op.participantId === DREW.id);
   assert.equal(stopDrew.messageId, "u3", "the member's run, named by the message it answers");
+});
+
+test("a running reply whose turn waits on the User's card says Waiting for you on the phone instead of Working for, and Working for again once she answers", { timeout: 240_000 }, async (t) => {
+  const hub = await startMobileHub();
+  const site = await serveMobileShell({ port: 8397, hubOrigins: [hub.base] });
+  const profile = await tempProfile("aa-mobile-sessions-held-");
+  const chrome = launchChrome({ port: 9547, profile, url: `${site.origin}/` });
+  let app;
+  t.after(async () => {
+    app?.close();
+    chrome.kill("SIGKILL");
+    await site.close();
+    await hub.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+  await hub.createChat("conv-held", {
+    title: "Held", participants: [MAIN], createdAt: at(31),
+    metadata: { mainSessionParticipantId: MAIN.id, chatView: "sessions" }, messages: messages()
+  });
+  app = await attachApp({ port: 9547 });
+  await pairPage(app, { hub, siteOrigin: site.origin, query: "qa=1" });
+  await openChat(app, "conv-held");
+  const head = `(${row("r1")}?.querySelector(".sessions-working-head")?.textContent || "")`;
+  await app.waitFor(`/^Working for \\d+s$/.test(${head})`, "the running reply's Working for");
+  // Its CLI's question tool: a card that holds its turn.
+  const now = new Date().toISOString();
+  await hub.raiseApproval("conv-held", {
+    id: "question-1", conversationId: "conv-held", requesterParticipantId: MAIN.id, requesterHandle: "main", requesterRoleConfigId: "main-session",
+    toolName: "app_tool_permission", capability: "permissions.request", status: "pending", summary: "Which store?", createdAt: now, updatedAt: now,
+    request: { kind: "toolPermission", toolName: "AskUserQuestion", userQuestion: { questions: [{ id: "Which store?", question: "Which store?",
+      options: [{ label: "SQLite" }, { label: "Files" }], multiSelect: false, allowsOther: true }] } }
+  }, { participantId: MAIN.id });
+  await app.waitFor(`${head} === "Waiting for you"`, "held: Waiting for you");
+  await hub.settleCard("conv-held", "question-1", { applied: true });
+  await app.waitFor(`/^Working for \\d+s$/.test(${head})`, "answered: Working for again");
 });

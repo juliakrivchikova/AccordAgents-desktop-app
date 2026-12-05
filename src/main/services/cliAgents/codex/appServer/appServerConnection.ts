@@ -14,13 +14,41 @@ export class AppServerConnection {
   private stderrBuffer = "";
   private stderr = "";
   closed = false;
+  accountEpoch: number;
+  private readonly profileEpoch: number;
+  private confirmingAccount = false;
+  private checkingAccountUpdate = false;
   private nextRequestId = 1;
   private readonly pendingRequests = new Map<number, CodexAppServerPendingRequest>();
 
   constructor(
-    private readonly server: Pick<AppServerModules, "approvals" | "guardian" | "turns">,
+    private readonly server: Pick<AppServerModules, "approvals" | "guardian" | "tools" | "turns">,
     private readonly launch: Pick<AppServerLaunch, "child" | "cli" | "options" | "participant">
-  ) {}
+  ) {
+    this.accountEpoch = launch.cli.planUsage.codexEpoch;
+    this.profileEpoch = launch.cli.planUsage.codexProfileEpoch;
+  }
+
+  private checkAccountAfterChange(): void {
+    const usage = this.launch.cli.planUsage;
+    if (this.confirmingAccount || this.profileEpoch !== usage.codexProfileEpoch) return;
+    this.confirmingAccount = true;
+    const epoch = usage.codexEpoch;
+    void this.sendRequest("account/rateLimits/read", { excludeResetCreditDetails: true }, 15_000).then((read) => {
+      if (epoch === usage.codexEpoch && usage.matchesCodexAccount(read)) this.accountEpoch = epoch;
+    }).catch(() => undefined).finally(() => { this.confirmingAccount = false; });
+  }
+
+  /** Codex said `account/updated` on this connection: the plan usage is
+   *  dropped only if the sign-in really changed, and then this connection,
+   *  which saw the new one, reads for it (the others confirm theirs first). */
+  private checkAccountUpdate(params: unknown): void {
+    if (this.checkingAccountUpdate) return;
+    this.checkingAccountUpdate = true;
+    void this.launch.cli.planUsage.confirmCodexAccountUpdate(params, (method, request) => this.sendRequest(method, request, 15_000)).then((epoch) => {
+      if (epoch !== undefined) this.accountEpoch = epoch;
+    }).catch(() => undefined).finally(() => { this.checkingAccountUpdate = false; });
+  }
 
   /** `onAnswer`: told as Codex's answer is read, before the notifications
    *  that follow it in the same output are (a steer hands its turn over there). */
@@ -119,9 +147,18 @@ export class AppServerConnection {
     }
     // Pushed with every model response: the account's plan usage (on the
     // CLI's own sign-in only; an added provider has no plan).
-    if (record.method === "account/rateLimits/updated" && runsOnOwnSignIn(this.launch.participant, this.launch.options.agentEnv)) {
-      this.launch.cli.planUsage.noteCodexRateLimitsUpdated(record.params);
+    if ((record.method === "account/updated" || record.method === "account/rateLimits/updated") &&
+        runsOnOwnSignIn(this.launch.participant, this.launch.options.agentEnv)) {
+      if (this.accountEpoch !== this.launch.cli.planUsage.codexEpoch) {
+        this.checkAccountAfterChange();
+      } else if (record.method === "account/updated") {
+        // An account/read in flight answers for itself.
+        if (![...this.pendingRequests.values()].some((item) => item.method === "account/read")) this.checkAccountUpdate(record.params);
+      } else if (record.method === "account/rateLimits/updated") {
+        this.launch.cli.planUsage.noteCodexRateLimitsUpdated(record.params);
+      }
     }
+    this.server.tools.handleNotification(record);
     this.server.approvals.handleFileChangePatchUpdated(record);
     this.server.approvals.handleItemCompletedApprovalRetirement(record);
     if (handleCodexAppServerCompactNotification(record, this.launch.participant, this.server.turns.pendingCompact, () => this.server.turns.cleanupPendingCompact(), (error) => this.server.turns.rejectPendingCompact(error))) {

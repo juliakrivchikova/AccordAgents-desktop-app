@@ -13,7 +13,9 @@ export type ServerTurnOpen =
   | { kind: "none" }
   | { kind: "local"; serverRunId: string }
   | { kind: "remote"; serverRunId: string; canonical: boolean }
-  | { kind: "stopped"; serverRunId: string }
+  /** `withdrawn`: its requester withdrew the request before anyone took it
+   *  (turn.withdraw): nobody was stopped. */
+  | { kind: "stopped"; serverRunId: string; withdrawn?: boolean }
   | { kind: "skip"; serverRunId: string; reason: string };
 
 export interface ResolvedChatParticipantRole {
@@ -30,6 +32,9 @@ export interface ResolvedChatParticipantRole {
 export interface ChatMemberAccess {
   agentMode: ChatAgentMode;
   permissions: ChatAgentPermissions;
+  /** It saves a new variable into Settings → Environment without a card
+   *  (EnvironmentSaves.savesNewVariablesWithoutCard), as this turn read it. */
+  saveEnvironmentWithoutAsking?: boolean;
 }
 
 export type ChatPromptContextScope = ChatPromptContextPointerScope;
@@ -122,6 +127,23 @@ export interface ChatTaskDelegationInput {
    *  session's own. */
   permissions?: Record<string, unknown>;
   reason?: string;
+  /** Who does it: "new" (a new member, the default), a member of the chat
+   *  by handle, or "self" (the main session itself). */
+  assignee?: string;
+  /** The task's type and priority on the board, by name. */
+  type?: string;
+  priority?: string;
+  /** Rework: the task on the board given again. */
+  taskId?: string;
+  /** false: no task on the board (a question, a lookup, a one-off check);
+   *  the member is asked as app_chat_request_participants asks it. */
+  onBoard?: boolean;
+  /** A new task's description on the board: what and why in 2 to 3 lines,
+   *  written by the main session (the brief stays in the member's chat). */
+  description?: string;
+  /** Its checklist's items (shared/taskChecklist.ts): a new task's, or, on
+   *  a rework, those to add (one already on it is not added twice). */
+  checklist?: string[];
 }
 
 export interface PreparedRosterChange {
@@ -170,6 +192,11 @@ export interface ParticipantTurnReservation {
    *  (onReplyStarted). */
   behindMemberTurn?: boolean;
   wait: () => Promise<void>;
+  /** A turn put first: waits for its place without taking it (`wait` takes
+   *  it, checking again what goes first). The turn a member goes on in after
+   *  its own compaction decides whether it goes on once its place has come,
+   *  and takes it only as it runs. */
+  place?: () => Promise<void>;
   release: () => void;
 }
 

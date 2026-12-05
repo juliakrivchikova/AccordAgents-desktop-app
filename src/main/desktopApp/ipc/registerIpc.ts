@@ -18,6 +18,7 @@ import { registerSpeechIpc } from "./speechIpc";
 import { registerArtifactsIpc } from "./artifactsIpc";
 import { registerCliImportIpc } from "./cliImportIpc";
 import { registerPlanUsageIpc } from "./planUsageIpc";
+import { registerTasksIpc } from "./tasksIpc";
 import type { DesktopApp } from "../desktopApp";
 
 /** Answers everything the window asks of the main process. */
@@ -42,4 +43,5 @@ export function registerIpc(desktopApp: DesktopApp): void {
   registerArtifactsIpc(desktopApp);
   registerCliImportIpc(desktopApp);
   registerPlanUsageIpc(desktopApp);
+  registerTasksIpc(desktopApp);
 }

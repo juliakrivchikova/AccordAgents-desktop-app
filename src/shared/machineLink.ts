@@ -13,7 +13,7 @@
  */
 
 import type { CliStartDefaultsByKind } from "./cliStartDefaults";
-import type { ChatBackgroundTask, ChatMessage } from "./types";
+import type { ChatBackgroundTask, ChatMessage, ChatProviderKind } from "./types";
 import type { MachineProgressFrame } from "./machineProgress";
 import type { TrustedDeviceRecord } from "./machineTrust";
 
@@ -109,6 +109,12 @@ export interface MachineHelloBody {
    *  view's menus set them (src/shared/chatAccessModes.ts); absent before,
    *  when Full Access ran as Ask for approval and Plan mode was dropped. */
   cliModesSupported?: boolean;
+  /** The CLIs whose never-asking mode this runtime runs as the menus set it
+   *  (agentMode `full-access`): Claude Code's Bypass permissions and
+   *  Antigravity's Skip permissions are checked by it
+   *  (machineModesUnavailableReason, cliModesTurnRefusal); absent before,
+   *  when they ran as Auto. */
+  neverAskingModes?: ChatProviderKind[];
   /** This runtime sets a Claude Code member's new permission mode in its live
    *  process while its turn runs (`set_permission_mode`, as Shift+Tab does);
    *  absent before, when the mode applied only to the member's next turn, in
@@ -222,6 +228,11 @@ export interface MachineMemberBackgroundBody {
   /** These tasks keep the member's process on the environment variables it
    *  started with (ChatBackgroundTasksEvent). Missing from an older runtime. */
   environmentPending?: boolean;
+  /** The reply that started each task (same order; "" when not known). */
+  messageIds?: string[];
+  /** Empty because the member's process went away with them running
+   *  (ChatBackgroundTasksEvent.lost). */
+  lost?: boolean;
 }
 
 /** Every member hosted on this machine with background work running now, as
@@ -230,24 +241,30 @@ export interface MachineMemberBackgroundBody {
  *  died meanwhile stays shown. */
 export interface MachineMemberBackgroundSnapshotBody {
   type: "machine.member.background.snapshot";
-  members: Array<{ conversationId: string; participantId: string; labels: string[]; startedAt?: string[]; environmentPending?: boolean }>;
+  members: Array<{ conversationId: string; participantId: string; labels: string[]; startedAt?: string[]; messageIds?: string[]; environmentPending?: boolean }>;
 }
 
 /** A member's background tasks as the link carries them: names in
  *  `labels` (what every runtime reads) and their starts beside them. */
-export function backgroundTasksToWire(tasks: readonly ChatBackgroundTask[]): { labels: string[]; startedAt: string[] } {
-  return { labels: tasks.map((task) => task.label), startedAt: tasks.map((task) => task.startedAt ?? "") };
+export function backgroundTasksToWire(tasks: readonly ChatBackgroundTask[]): { labels: string[]; startedAt: string[]; messageIds: string[] } {
+  return { labels: tasks.map((task) => task.label), startedAt: tasks.map((task) => task.startedAt ?? ""), messageIds: tasks.map((task) => task.messageId ?? "") };
 }
 
 /** The tasks a machine sent, at most 50: a start that is missing, not a
  *  string or not a time is left out (an older runtime sends none). */
-export function backgroundTasksFromWire(labels: unknown[], startedAt: unknown): ChatBackgroundTask[] {
+export function backgroundTasksFromWire(labels: unknown[], startedAt: unknown, messageIds?: unknown): ChatBackgroundTask[] {
   const starts = Array.isArray(startedAt) ? startedAt : [];
+  const replies = Array.isArray(messageIds) ? messageIds : [];
   const tasks: ChatBackgroundTask[] = [];
   labels.forEach((label, index) => {
     if (typeof label !== "string" || tasks.length >= 50) return;
     const start = starts[index];
-    tasks.push(typeof start === "string" && start && !Number.isNaN(Date.parse(start)) ? { label, startedAt: start } : { label });
+    const reply = replies[index];
+    tasks.push({
+      label,
+      ...(typeof start === "string" && start && !Number.isNaN(Date.parse(start)) ? { startedAt: start } : {}),
+      ...(typeof reply === "string" && reply && reply.length <= 128 ? { messageId: reply } : {})
+    });
   });
   return tasks;
 }
@@ -308,6 +325,39 @@ export interface MachineScriptsChangedBody {
   type: "machine.scripts.changed";
 }
 
+/** Machine -> desktop: a member on the machine saves a value into the
+ *  User's Settings → Environment (app_environment_save), which the desktop
+ *  keeps. Sealed to the desktop like every frame of the room: the User's
+ *  server carries it unread. `replace` only once the User approved that on
+ *  the card; a name the desktop lists already is otherwise left as it is. */
+export interface MachineEnvironmentSaveBody {
+  type: "machine.environment.save";
+  requestId: string;
+  name: string;
+  value: string;
+  replace: boolean;
+}
+
+/** Machine -> desktop: where a name stands in Settings → Environment, for
+ *  the words of a member's card and, before an approved save is claimed,
+ *  to know the desktop is there to take it. */
+export interface MachineEnvironmentStateBody {
+  type: "machine.environment.state";
+  requestId: string;
+  name: string;
+}
+
+/** Desktop -> machine: the answer to one machine.environment.save (an
+ *  EnvironmentSaveResult) or machine.environment.state (an
+ *  EnvironmentNameState). Never a value. */
+export interface MachineEnvironmentAnswerBody {
+  type: "machine.environment.answer";
+  requestId: string;
+  ok: boolean;
+  result?: string;
+  error?: string;
+}
+
 /** Everything the room carries. Live progress is a MachineProgressFrame
  *  ("machine.turn.progress.delta"): one stream per run and connection, the
  *  first frame whole. */
@@ -326,7 +376,10 @@ export type MachineLinkMessage =
   | MachineTurnSuggestionBody
   | MachineMemberBackgroundBody
   | MachineMemberBackgroundSnapshotBody
-  | MachineMemberBackgroundRequestBody;
+  | MachineMemberBackgroundRequestBody
+  | MachineEnvironmentSaveBody
+  | MachineEnvironmentStateBody
+  | MachineEnvironmentAnswerBody;
 
 export type MachineLinkMessageType = MachineLinkMessage["type"];
 
@@ -349,6 +402,9 @@ const MESSAGE_TYPE_TABLE: Record<MachineLinkMessageType, true> = {
   "machine.member.background": true,
   "machine.member.background.snapshot": true,
   "machine.member.background.request": true,
+  "machine.environment.save": true,
+  "machine.environment.state": true,
+  "machine.environment.answer": true,
 };
 
 const MESSAGE_TYPES: ReadonlySet<string> = new Set<string>(Object.keys(MESSAGE_TYPE_TABLE));

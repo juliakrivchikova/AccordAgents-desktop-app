@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { CLAUDE_APP_MCP_TOOL_TIMEOUT_MS, CliAgentRunner } from "./cliAgents";
+import { CLI_AGENT_RUN_TIMEOUT_MAX_MS } from "../../shared/cliAgentRunSettings";
 import { cliParts } from "./cliAgents/test/cliParts";
 import {
   claudeAllowedToolsArgs, claudeLaunchArgs, claudeMcpArgs, claudePermissionPromptArgs, claudeToolConfig, claudeToolsArgs,
@@ -382,11 +383,13 @@ test("claude chat MCP config is additive and does not pass strict or closed tool
   const parsed = JSON.parse(mcpArgs[1]);
   assert.equal(parsed.mcpServers.accord_agents.type, "http");
   assert.equal(parsed.mcpServers.accord_agents.url, "http://127.0.0.1:1/mcp");
-  // Claude Code waits for the User's answer on a permission card as long as
-  // the card waits (its default gave up after 60 s), for the app's server
-  // only: the User's own MCP servers keep Claude Code's defaults.
-  assert.equal(parsed.mcpServers.accord_agents.timeout, APP_TOOL_PERMISSION_WAIT_MS + 5 * 60_000);
-  assert.equal(CLAUDE_APP_MCP_TOOL_TIMEOUT_MS > APP_TOOL_PERMISSION_WAIT_MS, true, "the app answers first");
+  // Claude Code waits for the User's answer on a card as long as the card
+  // waits (its default gave up after 60 s): a question card as long as the
+  // member's turn may run, at most CLI_AGENT_RUN_TIMEOUT_MAX_MS (the User,
+  // 2026-12-01). For the app's server only: the User's own MCP servers keep
+  // Claude Code's defaults.
+  assert.equal(parsed.mcpServers.accord_agents.timeout, CLI_AGENT_RUN_TIMEOUT_MAX_MS + 5 * 60_000);
+  assert.equal(CLAUDE_APP_MCP_TOOL_TIMEOUT_MS > APP_TOOL_PERMISSION_WAIT_MS && CLAUDE_APP_MCP_TOOL_TIMEOUT_MS > CLI_AGENT_RUN_TIMEOUT_MAX_MS, true, "the app answers first");
   assert.equal(Object.keys(agentRunEnv(options) ?? {}).includes("MCP_TOOL_TIMEOUT"), false);
 });
 
@@ -760,7 +763,7 @@ test("Claude Code Plan mode and Auto mode are the CLI's own: the same tools as M
   assert.ok(["Edit", "Bash", "WebFetch"].every((tool) => classic.disallowedTools.includes(tool)), "classic: unchanged");
 });
 
-test("Claude Code's own modes launch one and the same process: Manual, Accept edits, Plan, Auto (and Full Access) differ only in --permission-mode", () => {
+test("Claude Code's own modes launch one and the same process: Manual, Accept edits, Plan, Auto, Bypass permissions differ only in --permission-mode", () => {
   const runner = makeRunner() as any;
   const participant = { id: "claude-own", kind: "claude-code", label: "@claude", model: "sonnet" };
   const shell = {
@@ -794,7 +797,7 @@ test("Claude Code's own modes launch one and the same process: Manual, Accept ed
     ["Accept edits", ownMode("default", true), "acceptEdits"],
     ["Plan", ownMode("plan", false), "plan"],
     ["Auto", ownMode("auto", false), "auto"],
-    ["Full Access (Auto on Claude Code)", ownMode("full-access", false), "auto"]
+    ["Bypass permissions", ownMode("full-access", false), "bypassPermissions"]
   ];
   assert.equal(manual.mode, "default");
   for (const [name, options, mode] of cases) {
@@ -802,6 +805,15 @@ test("Claude Code's own modes launch one and the same process: Manual, Accept ed
     assert.equal(other.mode, mode, name);
     assert.deepEqual(other.rest, manual.rest, `${name}: the same launch as Manual but for --permission-mode`);
   }
+  // The same live process for every mode but Bypass permissions, which Claude
+  // Code takes only in a process started in it (bypass_not_launched), and
+  // which leaves Plan not asking in that process: entering or leaving it
+  // starts a new one on the same session.
+  const warm = { conversationId: "c1", participantId: "claude-own", contextKey: "k", idleTimeoutMs: 1 };
+  const key = (options: ReturnType<typeof ownMode>) => warmAgentKey(participant as never, "/repo", "chat", { ...options, warm } as never);
+  const keys = new Set([ownMode("default", false), ownMode("default", true), ownMode("plan", false), ownMode("auto", false)].map(key));
+  assert.equal(keys.size, 1);
+  assert.ok(!keys.has(key(ownMode("full-access", false))), "Bypass permissions: a process of its own");
   // The Manual surface: present and asked unless granted; the stored shell
   // rules and provider-native rules are Claude Code's own rules in every
   // mode (as in her own Claude settings: its parsing, deny > ask > allow,

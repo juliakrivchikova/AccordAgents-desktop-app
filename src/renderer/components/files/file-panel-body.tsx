@@ -1,6 +1,7 @@
 import { lazy, Suspense, useContext, useMemo, useState } from "react";
 
 import { FILE_PREVIEW_MARKDOWN_RENDER_LIMIT, fileBasename } from "../../../shared/filePreview";
+import { isAnchoredFilePath } from "../../../shared/localFilePath";
 import { MarkdownText } from "../content/markdown-text";
 import { LocalFileLinkContext, type FileLinkRef } from "../content/local-file-link";
 import { CsvTable } from "./csv-table";
@@ -33,7 +34,7 @@ function MarkdownBesideFile(props: { text: string; absolutePath: string }): JSX.
     requestOpenFile: outer.requestOpenFile
       ? (ref: FileLinkRef) => outer.requestOpenFile?.({
         ...ref,
-        path: ref.path.startsWith("/") || ref.path.startsWith("~") ? ref.path : joinRelative(directory, ref.path)
+        path: isAnchoredFilePath(ref.path) ? ref.path : joinRelative(directory, ref.path)
       })
       : undefined
   }), [directory, outer]);

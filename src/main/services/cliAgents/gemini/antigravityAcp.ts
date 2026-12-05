@@ -1,4 +1,9 @@
-import type { AgentContextUsage, ChatAgentMode, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import type { AgentContextUsage, ChatAgentMode, ChatUserQuestionSet, ConversationKind, ParticipantConfig } from "../../../../shared/types";
+import { antigravityUserQuestionFromInput } from "../../../../shared/userQuestions";
+import type { ParticipantRunResult } from "../../providers";
+
+/** agy's own question tool. */
+const ANTIGRAVITY_ASK_QUESTION_TOOL = "ask_question";
 import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { ANTIGRAVITY_PERMISSION_APPROVAL_METHOD } from "../../../../shared/codexApproval";
 import { geminiModelId } from "../../../../shared/geminiModels";
@@ -8,8 +13,9 @@ import { errorText } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import type { CliAgentRunOptions } from "../types";
 import {
-  ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, acpContextUsage, type AcpAgentNames, type AcpToolActivity
+  ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
 } from "../acp/acpAgentProcess";
+import { acpContextUsage } from "../acp/acpProtocol";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
 import type { AcpRunsProvider } from "../acp/acpRuns";
 
@@ -35,7 +41,9 @@ export function antigravityRunsOverAcp(participant: Pick<ParticipantConfig, "gem
  * (`cliApprovals`) agy runs in its own mode and asks the User itself, as in
  * its terminal. With the classic controls the app's rights answer agy's
  * prompts (acpRights), and Auto-review skips every confirmation, as before
- * (agy's own Auto mode is not offered to every account). agy runs without
+ * (agy's own Auto mode is not offered to every account). Skip permissions
+ * (`full-access`) is agy's `--dangerously-skip-permissions` in either: its
+ * session runs agy's Default mode and nothing asks. agy runs without
  * `--sandbox` in every mode, as its terminal does by default.
  */
 export interface AntigravitySession {
@@ -45,12 +53,11 @@ export interface AntigravitySession {
 }
 
 export function antigravitySession(kind: ConversationKind, options: CliAgentRunOptions): AntigravitySession {
-  // Codex's Full Access is not an agy mode: Auto, the broadest agy offers.
   const agentMode: ChatAgentMode = kind === "chat" ? chatAgentModeForKind("gemini-cli", options.agentMode) : "plan";
   const given = normalizeChatAgentPermissions(options.permissions);
   const permissions = effectiveChatAgentPermissionsForProvider("gemini-cli", agentMode, given);
   const ownMode = kind === "chat" && given.cliApprovals === true;
-  const skipsConfirmations = !ownMode && agentMode === "auto";
+  const skipsConfirmations = agentMode === "full-access" || (!ownMode && agentMode === "auto");
   return {
     mode: ownMode ? geminiAgentMode(agentMode, permissions) ?? "default" : "default",
     skipsConfirmations,
@@ -152,18 +159,34 @@ const ANTIGRAVITY_NAMES: AcpAgentNames = {
 };
 
 /**
- * One live `agy acp` process (agy 1.5.21) on the shared ACP client. Its
+ * One live `agy acp` process (agy 1.5.22) on the shared ACP client. Its
  * session resumes with `session/resume`; one agy cannot read is looked up
  * with `session/load`, which says plainly when it does not exist. Its mode
  * is `session/set_mode` on every start (a resumed session keeps the mode it
  * was left in), its model `session/set_model` with the id `agy models` lists
- * (the effort is part of it). The context comes with agy's `usage_update`.
+ * (the effort is part of it). Sending a second `session/prompt` mid-turn
+ * steers the running turn without cancelling active work (the running prompt
+ * resolves `end_turn` and the new prompt receives the rest of the turn),
+ * unless a permission prompt is pending (`after-turn`). The context comes
+ * with agy's `usage_update`.
  */
 export class AntigravityAcpProcess extends AcpAgentProcess {
   protected readonly names = ANTIGRAVITY_NAMES;
+  /** agy takes a second `session/prompt` into the running turn (agy 1.5.22,
+   *  probed 2026-12-02): the running prompt comes back at once (`end_turn`),
+   *  a running command goes on, and the new prompt reads its result and
+   *  goes on with the work. That is its own send-now (alt+m, Send Now, the
+   *  Send Immediately setting): the message joins the current turn. */
+  protected override readonly takesMessagesMidTurn = true;
   private windowTokens?: number;
   private model?: string;
   private currentMode?: AntigravityModeId;
+
+  /** "Can't add this prompt to session …: the running prompt is waiting for
+   *  a permission or question answer; answer it or send session/cancel". */
+  protected override refusedWhileAsking(error: unknown): boolean {
+    return /waiting for a permission or question answer/i.test(errorText(error));
+  }
 
   protected newSession(cwd: string): Promise<Record<string, unknown> | undefined> {
     return this.request("session/new", { cwd, mcpServers: [] }, ACP_SESSION_TIMEOUT_MS).then(asRecord);
@@ -200,7 +223,37 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     }
   }
 
+  /** agy's own question (ask_question): it leaves the call pending and ends
+   *  its turn; the questions go to the User on a card, and her answer is
+   *  its next prompt (agy 1.5.21, probed 2026-12-01). */
+  private askedQuestion?: { toolCallId: string; userQuestion: ChatUserQuestionSet };
+
+  protected override noteTurnUpdate(_turn: AcpTurnTokens, update: Record<string, unknown>): void {
+    const kind = stringField(update, "sessionUpdate");
+    const id = stringField(update, "toolCallId");
+    if ((kind !== "tool_call" && kind !== "tool_call_update") || !id) return;
+    if (stringField(update, "name") !== ANTIGRAVITY_ASK_QUESTION_TOOL && this.askedQuestion?.toolCallId !== id) return;
+    const status = stringField(update, "status");
+    if (status === "pending") {
+      try {
+        this.askedQuestion = { toolCallId: id, userQuestion: antigravityUserQuestionFromInput(asRecord(update.rawInput) ?? asRecord(update.args)) };
+      } catch {
+        this.askedQuestion = undefined;
+      }
+    } else if (status === "completed" || status === "failed") {
+      if (this.askedQuestion?.toolCallId === id) this.askedQuestion = undefined;
+    }
+  }
+
+  protected override turnResultExtras(): Partial<ParticipantRunResult> {
+    const asked = this.askedQuestion;
+    this.askedQuestion = undefined;
+    return asked ? { askedUserQuestion: { userQuestion: asked.userQuestion, toolCallId: asked.toolCallId } } : {};
+  }
+
   protected override async beforeTurn(sessionId: string): Promise<void> {
+    // A question left from a turn before is answered by this prompt.
+    this.askedQuestion = undefined;
     const desiredMode = antigravitySession(this.launch.kind, this.turnOptions).mode;
     if (desiredMode !== this.currentMode) {
       await this.request("session/set_mode", { sessionId, modeId: desiredMode }, ACP_SESSION_TIMEOUT_MS);

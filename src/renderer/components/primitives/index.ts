@@ -6,6 +6,7 @@ export type { SeverityBadgeProps } from "./severity-badge";
 
 export { IconButton } from "./icon-button";
 export { SidePanelIcon } from "./side-panel-icon";
+export { SidePanelResizer, useSidePanelWidth } from "./side-panel-resizer";
 export type { IconButtonIcon, IconButtonProps, IconButtonSize, IconButtonTone } from "./icon-button";
 
 export { CopyButton } from "./copy-button";
@@ -24,6 +25,8 @@ export type { FormRowProps } from "./form-row";
 
 export { AppSelect } from "./app-select";
 export type { AppSelectOption } from "./app-select";
+
+export { AppMultiSelect, multiSelectLabel, multiSelectToggled } from "./app-multi-select";
 
 export { ResizableTextarea } from "./resizable-textarea";
 export type { ResizableTextareaProps } from "./resizable-textarea";

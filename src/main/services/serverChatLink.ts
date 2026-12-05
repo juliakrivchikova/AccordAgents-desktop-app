@@ -10,6 +10,7 @@ import type { ArtifactClient, ArtifactServerLink, ArtifactWriteOutcome } from ".
 import { HUB_OP_MAX_BYTES, type HubArtifactImportRows, type HubFeedEntry, type HubOp, type HubTurn } from "../../shared/hubOps";
 import type { ChatMessage, Conversation } from "../../shared/types";
 import { isMemoryChangeAction, type HubMemoryRequest, type MemoryResult } from "../../shared/memory";
+import { isTaskChangeAction, type HubTasksRequest, type TaskResult } from "../../shared/tasks";
 import type { MemoryMirror } from "./memoryMirror";
 import type { MemoryServerAccess } from "./memoryTools";
 import type { BackgroundFailures } from "./backgroundFailures";
@@ -54,6 +55,10 @@ export class ServerChatLink {
   private startedAt?: string;
   /** Writes and reads wait until the chats were moved (the first time). */
   private ready = false;
+  /** Set as stop() begins, before anything it awaits: what an earlier
+   *  start still does (moving the chats) stops there, and never marks the
+   *  link ready after the stop (linked). */
+  private stopping = false;
   private deviceIdValue = "";
   private machineNames = new Map<string, string>();
   private starting?: Promise<void>;
@@ -143,6 +148,30 @@ export class ServerChatLink {
       return { ok: false, error: { code: "server_unavailable", message: "Memory is moving to your server (or this link is still starting); try again in a minute. It does not mean there is no memory." } };
     }
     return this.memoryVia<T>(client, request, cancel);
+  }
+
+  /**
+   * One request to tasks and boards, which only the server keeps. A request
+   * that did not get an answer says so: it never reads as "there are no tasks".
+   */
+  async tasks<T>(request: HubTasksRequest, cancel?: AbortSignal): Promise<TaskResult<T>> {
+    const client = this.client;
+    if (!client) {
+      return { ok: false, error: { code: "server_unavailable", message: "This device is not linked to your server yet, so tasks were not read or changed. It does not mean there are none." } };
+    }
+    try {
+      return await client.tasks<T>(request, cancel);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.options.log("server.tasks.failed", { action: request.action, status: error instanceof HubHttpError ? error.status : undefined, message: message.slice(0, 300) });
+      if (error instanceof HubHttpError && error.status === 404) {
+        return { ok: false, error: { code: "server_unavailable", message: "Your server is older than this app and keeps no tasks yet; it will once it updates." } };
+      }
+      const why = message.slice(0, 200);
+      return { ok: false, error: { code: "server_unavailable", message: isTaskChangeAction(request.action)
+        ? `Your server did not confirm this change (${why}). It may still have reached it: read the task again before trying again.`
+        : `Your server could not be reached (${why}), so tasks were not read. It does not mean there are none.` } };
+    }
   }
 
   /** The id of the server this device is linked to, once the link is up
@@ -346,6 +375,8 @@ export class ServerChatLink {
   }
 
   private async startNow(): Promise<void> {
+    this.stopping = false;
+    this.ready = false;
     this.startedAt = new Date().toISOString();
     this.artifactMovesUnknown = this.options.movesChats && Boolean(this.options.artifacts);
     const identity = await this.options.identity();
@@ -423,20 +454,32 @@ export class ServerChatLink {
     });
   }
 
+  /** Whether `client` is still this link's, and the link is not stopping. */
+  private linked(client: HubClient): boolean {
+    return this.client === client && !this.stopping;
+  }
+
   /** Moves the chats (once), then lets writes and the feed through. */
   private async prepare(client: HubClient): Promise<void> {
+    // A link that was stopped (the app quits, or the User changed her
+    // server) tries no more: its retries never move chats to the server it
+    // left, and never keep the process alive (2026-12-02: a stopped link
+    // went on retrying for good).
     for (let attempt = 1; ; attempt += 1) {
+      if (!this.linked(client)) return;
       try {
         if (this.options.movesChats) await this.moveChats(client);
         this.identityProblem = undefined;
         break;
       } catch (error) {
+        if (!this.linked(client)) return;
         // A server that is not the User's is said in Settings, not only logged.
         this.identityProblem = error instanceof HubIdentityError ? { message: error.message, since: this.identityProblem?.since ?? Date.now() } : undefined;
         this.options.log("chat.server.move-failed", { attempt, message: error instanceof Error ? error.message : String(error) });
-        await new Promise((resolve) => setTimeout(resolve, Math.min(60_000, 2_000 * 2 ** Math.min(5, attempt))));
+        await new Promise((resolve) => setTimeout(resolve, Math.min(60_000, 2_000 * 2 ** Math.min(5, attempt))).unref?.());
       }
     }
+    if (!this.linked(client)) return;
     // Documents are moved (the computer) and read (every device) before
     // writes and the feed go through. A failure here (a lost connection, a
     // server not updated yet) never holds the chats back: it is tried again
@@ -446,8 +489,10 @@ export class ServerChatLink {
       this.options.log("artifact.server.prepare-failed", { message: error instanceof Error ? error.message : String(error) });
       return false;
     });
+    if (!this.linked(client)) return;
     if (!prepared) this.retryDocuments(client);
     await this.noteMemoryMove(client);
+    if (!this.linked(client)) return;
     this.ready = true;
     this.ops?.nudge();
     this.ops?.wakeReader();
@@ -483,18 +528,18 @@ export class ServerChatLink {
    */
   private keepMemoryCopy(client: HubClient): void {
     const mirror = this.options.memoryMirror;
-    if (!mirror || !this.options.movesChats || this.client !== client) return;
+    if (!mirror || !this.options.movesChats || !this.linked(client)) return;
     const access = this.memoryAccessFor(client);
     const stopFollowing = () => {
       if (this.memoryTimer) clearInterval(this.memoryTimer);
       this.memoryTimer = undefined;
     };
     const run = async (): Promise<void> => {
-      if (this.client !== client) return;
+      if (!this.linked(client)) return;
       const hubId = this.memoryHubId ?? (await client.health()).hubId;
       this.memoryHubId = hubId;
       const moved = await mirror.moveTo(access, hubId);
-      if (this.client !== client) return;
+      if (!this.linked(client)) return;
       if (moved === "denied") {
         // Not this server's owner: it keeps no copy, members use the server as it is.
         this.memoryMoving = false;
@@ -531,6 +576,7 @@ export class ServerChatLink {
   }
 
   async stop(): Promise<void> {
+    this.stopping = true;
     if (this.memoryTimer) clearInterval(this.memoryTimer);
     this.memoryTimer = undefined;
     await this.lastMemoryRead();
@@ -734,7 +780,7 @@ export class ServerChatLink {
     this.documentsRetry = (async () => {
       for (let attempt = 1; this.client === client; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, Math.min(60_000, 2_000 * 2 ** Math.min(5, attempt))).unref?.());
-        if (this.client !== client) return;
+        if (!this.linked(client)) return;
         try {
           if (await this.prepareDocuments(client)) {
             this.options.log("artifact.server.prepared", { attempt });

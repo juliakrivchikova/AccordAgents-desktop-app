@@ -61,7 +61,8 @@ export async function messageOutboxEntries(input) {
  *  the message it answers and the member (`rowRunId` is the run id the row on
  *  screen carries, which may be the device's own name for the run). With
  *  `sendNow` it is the User's Send now on a message waiting behind the turn,
- *  not her Stop: the member's device lets it take that message now. */
+ *  not her Stop (sent as `turn.sendNow`): the member's device takes that
+ *  message into the member's running turn. */
 export function enqueueTurnStop(input) {
   return createOutboxEvent({
     conversationId: input.conversationId,
@@ -98,6 +99,20 @@ export function serverOwesEntry(entry) {
     entry.status !== OUTBOX_REFUSED;
 }
 
+/** The runs a Stop was asked for, by every name a row may carry them
+ *  under (the turn's id on the server, and the row's own), from the queue
+ *  itself: after a reload the in-memory mark is gone, the request is not. */
+export function stopRunIdsOf(entries) {
+  const ids = [];
+  for (const entry of entries) {
+    // A Send now stops nothing.
+    if (!entry || entry.kind !== "turn.stop" || !entry.payload || entry.payload.sendNow || entry.status === OUTBOX_REFUSED) continue;
+    if (entry.payload.runId) ids.push(entry.payload.runId);
+    if (entry.payload.rowRunId) ids.push(entry.payload.rowRunId);
+  }
+  return ids;
+}
+
 /** Runs the User has asked to stop, from the tap onward. The queue entry is
  *  written asynchronously, and a render in that gap used to put the Stop
  *  control back as if nothing had been asked -- which is both a lie and a
@@ -111,7 +126,7 @@ export const sendNowPressedRunIds = new Set();
  * The turn on the server a row's run is: its run id there, the message it
  * answers and its member. A routed row and a member's bubble say the last
  * two themselves (`known`); a run reached from somewhere else (the live
- * reply, Activity) is looked up in what this phone holds of the chat. A
+ * reply) is looked up in what this phone holds of the chat. A
  * device's own name for a run is the turn's id with "turn-" before it, as
  * every device names a turn it opens (ServerTurns.openServerTurn).
  */
@@ -147,7 +162,7 @@ export async function turnOfRun(conversationId, runId, known) {
 }
 
 export async function stopRunFromPhone(runId, forConversationId, known) {
-  // Activity stops a run in a chat that is not open, so it names the chat.
+  // A caller may name the chat; the open one otherwise.
   const conversationId = forConversationId || selectedConversationId();
   if (!conversationId || typeof runId !== "string" || !runId.trim()) {
     return;

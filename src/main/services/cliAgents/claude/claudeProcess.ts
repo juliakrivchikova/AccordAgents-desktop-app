@@ -6,7 +6,7 @@ import {
   capturePosixDescendantsFromTable, capturePosixProcessIdentity, type CapturedPosixProcess, type PosixProcessRow
 } from "../../processTermination";
 import type { ParticipantRunResult } from "../../providers";
-import { CLAUDE_CODE_COMMAND_ENV_OPTIONS } from "./commandEnvironment";
+import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
 import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
 import { claudeLaunchArgs, claudeToolConfig, claudeWarmUserMessage } from "./launch";
 import { claudeWarmStreamError } from "./output";
@@ -22,17 +22,11 @@ import { errorText, reportSessionId } from "../runs/outputText";
 import { asRecord, findSessionId, stringField } from "../runs/records";
 import { agentRunEnv, normalizedExtraReadableDirs } from "../runs/runEnvironment";
 import type {
-  ClaudeSendNowOutcome, ClaudeWarmRunContext, CliAgentCodexServerRequestCallback, CliAgentOutputCallback, CliAgentRunOptions, CliAgentSessionIdCallback,
+  ClaudeWarmRunContext, CliAgentCodexServerRequestCallback, CliAgentOutputCallback, CliAgentRunOptions, CliAgentSessionIdCallback,
   NativeGoalRun, WarmAgentEntry
 } from "../types";
 import type { CliModules } from "../modules";
 import { CLAUDE_GET_USAGE_CAPABILITY, runsOnOwnSignIn } from "../../cliPlanUsage";
-
-/** The CLI's own Send now (`interrupt` with `send_now`), on `system/init`. */
-const CLAUDE_SEND_NOW_CAPABILITY = "interrupt_send_now_v1";
-/** How long the CLI gets to answer a Send now before the reply is stopped for
- *  the waiting message instead. */
-const CLAUDE_SEND_NOW_TIMEOUT_MS = 15_000;
 
 /** How long the CLI gets to answer `get_context_usage`. */
 const CLAUDE_CONTEXT_USAGE_TIMEOUT_MS = 15_000;
@@ -95,7 +89,7 @@ export class ClaudeProcess {
 
     const child = await this.cli.warmAgents.spawnResidentProcess(scopeKey, claudeExecutable, args, {
       cwd: repoPath,
-      env: commandEnvironment(agentRunEnv(options), CLAUDE_CODE_COMMAND_ENV_OPTIONS),
+      env: commandEnvironment(agentRunEnv(options), claudeCodeMemberEnvOptions(options.claudeEnvDefaults)),
       detached: process.platform !== "win32",
       stdio: ["pipe", "pipe", "pipe"]
     });
@@ -131,7 +125,9 @@ export class ClaudeProcess {
       autoModeSeen: false,
       onCliPermissionMode: options.warm?.onCliPermissionMode
     };
-    const ownSignIn = runsOnOwnSignIn(participant, options.agentEnv);
+    const epoch = this.cli.planUsage.epoch("claude-code");
+    const ownProfile = runsOnOwnSignIn(participant, options.agentEnv);
+    const ownSignIn = () => ownProfile && epoch === this.cli.planUsage.epoch("claude-code");
     const capturedBackgroundProcesses = new Map<string, CapturedPosixProcess>();
     /** Each waiter settles once its condition holds (or the process is gone). */
     const idleWaiters = new Map<() => void, () => boolean>();
@@ -338,7 +334,7 @@ export class ClaudeProcess {
         const line = stdoutBuffer.slice(0, newline).trim();
         stdoutBuffer = stdoutBuffer.slice(newline + 1);
         if (line) {
-          this.handleClaudeWarmLine(line, participant, newSessionId, state, hooks, ownSignIn);
+          this.handleClaudeWarmLine(line, participant, newSessionId, state, hooks, ownSignIn());
           refreshCapturedBackgroundProcesses();
           this.cli.claudeReplyFlow.reportClaudeBackgroundTasks(state, participant);
           notifyIfIdle();
@@ -439,7 +435,9 @@ export class ClaudeProcess {
           if (signal?.aborted) throw new Error(CLAUDE_WARM_CANCELLED_MESSAGE);
           if (!response) throw new ClaudeControlError(`Claude Code did not answer ${String(request.subtype)} in time.`, { timedOut: true });
           if (stringField(response, "subtype") !== "success") {
-            throw new ClaudeControlError(stringField(response, "error") || `Claude Code refused ${String(request.subtype)}.`, { code: stringField(response, "code") });
+            // Claude Code 2.1.329 names its reason `error_code` (`bypass_not_launched`).
+            throw new ClaudeControlError(stringField(response, "error") || `Claude Code refused ${String(request.subtype)}.`,
+              { code: stringField(response, "error_code") ?? stringField(response, "code") });
           }
           const answer = asRecord(response.response) ?? {};
           if (requestedMode) {
@@ -456,45 +454,8 @@ export class ClaudeProcess {
           }
         }
       },
-      sendNow: async (waitingRunId?: string, runningRunId?: string): Promise<ClaudeSendNowOutcome> => {
-        const running = state.active;
-        if (closed || child.exitCode !== null || child.killed || !state.capabilities.has(CLAUDE_SEND_NOW_CAPABILITY) ||
-          !running || running.settled || running.stopRequested) {
-          return "unsupported";
-        }
-        // Pressed for a reply that has ended meanwhile: the one running now
-        // is another message's, and nothing is done to it. (A reply the CLI
-        // started itself carries an older run as its origin: not compared.)
-        if (runningRunId !== undefined && running.commandUuid && running.origin?.runId !== runningRunId) return "nothing_waiting";
-        // The CLI's send-now acts only on a message already in its queue: one
-        // the app still holds back is sent when its place comes.
-        const waiting = state.replies.find((reply) => reply !== running && reply.commandUuid && reply.written && !reply.started &&
-          !reply.settled && !reply.stopRequested && (waitingRunId === undefined || reply.origin?.runId === waitingRunId));
-        if (!waiting) return "not_at_cli";
-        running.sentNow = true;
-        try {
-          // Without a named message every message waiting at the CLI counts, as
-          // the CLI defines it (the composer's send-now).
-          const answer = await entry.control!({
-            subtype: "interrupt", send_now: true, ...(waitingRunId !== undefined ? { message_uuid: waiting.commandUuid } : {})
-          }, CLAUDE_SEND_NOW_TIMEOUT_MS);
-          const outcome = stringField(answer, "send_now");
-          void this.cli.cliRuns.writeDebugLog("cli-agent-claude-send-now", { participantId: participant.id, outcome: outcome ?? "interrupted" });
-          if (outcome === "nothing_waiting") {
-            running.sentNow = false;
-            return "nothing_waiting";
-          }
-          return outcome === "delivering" ? "delivering" : "stopped";
-        } catch (error) {
-          void this.cli.cliRuns.writeDebugLog("cli-agent-claude-send-now-failed", { participantId: participant.id, error: errorText(error) });
-          // Unanswered, the request may still act: no Stop follows it.
-          if (error instanceof ClaudeControlError && error.timedOut) return "stopped";
-          running.sentNow = false;
-          return "unsupported";
-        }
-      },
       cliCapabilities: () => state.capabilities,
-      ownSignIn,
+      get ownSignIn() { return ownSignIn(); },
       permissionMode: () => state.permissionMode,
       autoModeSeen: () => state.autoModeSeen,
       lastCompactBoundary: () => state.lastCompactBoundary,
@@ -628,10 +589,12 @@ export class ClaudeProcess {
       state.permissionMode = reportedMode;
       if (reportedMode === "auto") state.autoModeSeen = true;
       // A switch the CLI made itself (a plan the User approved): the member's
-      // mode follows it. Not its start (`system/init`), and not a switch the
-      // app asked for.
+      // mode follows it. Not its start (`system/init`), not a switch the app
+      // asked for, and never into Bypass permissions, which only the User's
+      // own choice in a menu sets, after Claude Code's warning (its next
+      // message switches the process back to the member's mode).
       if (subtype === "status" && previous !== undefined && previous !== reportedMode &&
-        !state.requestedPermissionModes.has(reportedMode) && isClaudePermissionMode(reportedMode)) {
+        !state.requestedPermissionModes.has(reportedMode) && isClaudePermissionMode(reportedMode) && reportedMode !== "bypassPermissions") {
         void this.cli.cliRuns.writeDebugLog("cli.claude.permission-mode-moved", { participantId: participant.id, from: previous, to: reportedMode });
         try {
           state.onCliPermissionMode?.(reportedMode);

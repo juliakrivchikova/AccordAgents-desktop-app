@@ -8,6 +8,7 @@ import {
   newChatDefaultsForProvider,
   newChatMainSessionStart,
   normalizeNewChatDefaults,
+  saveEnvironmentWithoutAskingOn,
   withNewChatRights
 } from "./newChatDefaults";
 import { defaultChatAgentPermissions } from "./agentPermissions";
@@ -55,6 +56,18 @@ test("scheduled tasks without asking: off unless turned on, kept through other c
   assert.equal(withNewChatRights(defaultChatAgentPermissions(), start).scheduleWithoutAsking, true);
   assert.equal(withNewChatRights({ ...defaultChatAgentPermissions(), scheduleWithoutAsking: true }, newChatMainSessionStart(undefined, { kind: "claude-code" })).scheduleWithoutAsking,
     undefined, "a row that brings it does not give it");
+});
+
+test("Environment saves without asking: off unless turned on, kept through other changes and another provider, read as Settings says now", () => {
+  assert.equal(normalizeNewChatDefaults({ saveEnvironmentWithoutAsking: "yes" }).saveEnvironmentWithoutAsking, undefined);
+  assert.equal(saveEnvironmentWithoutAskingOn(undefined), false, "off by default");
+  const on = applyNewChatDefaultsUpdate(undefined, { saveEnvironmentWithoutAsking: true });
+  assert.deepEqual(on, { compactWithoutAsking: true, saveEnvironmentWithoutAsking: true });
+  assert.equal(saveEnvironmentWithoutAskingOn(on), true);
+  assert.equal(applyNewChatDefaultsUpdate(on, { kind: "claude-code", model: "opus" }).saveEnvironmentWithoutAsking, true);
+  assert.equal(applyNewChatDefaultsUpdate(on, { scheduleWithoutAsking: true }).saveEnvironmentWithoutAsking, true, "another switch keeps it");
+  assert.equal(newChatDefaultsForProvider(on).saveEnvironmentWithoutAsking, true, "another provider keeps it");
+  assert.equal(saveEnvironmentWithoutAskingOn(applyNewChatDefaultsUpdate(on, { saveEnvironmentWithoutAsking: false })), false);
 });
 
 test("Accords from any member: off unless turned on, kept through other changes and another provider, read as Settings says now", () => {

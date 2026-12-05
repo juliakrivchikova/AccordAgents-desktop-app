@@ -1,3 +1,4 @@
+import { chatAgentModeAsRun } from "./agentPermissions";
 import type { ChatAgentMode, ChatAgentPermissions, ChatProviderKind, ChatShellPermissionRule } from "./types";
 
 export interface ChatPermissionPromptLinesOptions {
@@ -56,12 +57,20 @@ export function chatShellRulesText(rules: ChatShellPermissionRule[]): string {
 }
 
 function chatShellPermissionLine(options: ChatPermissionPromptLinesOptions): string {
-  const { agentMode, providerKind, permissions, canRequestPermissions, antigravityPrintMode } = options;
+  const { providerKind, permissions, canRequestPermissions, antigravityPrintMode } = options;
+  // A classic Claude member stored with full-access runs Auto (chatAgentModeAsRun).
+  const agentMode = chatAgentModeAsRun(providerKind, options.agentMode, permissions);
   if (agentMode === "full-access" && providerKind === "codex-cli") {
     return "Codex Full Access: commands and edits run without asking, outside the workspace and with network access too, as in Codex's own Full Access preset.";
   }
   if (agentMode === "full-access" && providerKind === "grok-cli") {
     return "Grok Always-approve: tool calls run without asking, as in Grok's own Always-approve mode. Shell deny rules hold only for a call Grok asks about, so none holds here: do not run what one names.";
+  }
+  if (agentMode === "full-access" && providerKind === "claude-code") {
+    return "Claude Code Bypass permissions: tool calls run without asking, as in Claude Code's own Bypass permissions mode. Deny rules still hold.";
+  }
+  if (agentMode === "full-access" && providerKind === "gemini-cli") {
+    return "Antigravity Skip permissions (`--dangerously-skip-permissions`): tool calls, MCP tools included, run without asking, as agy runs with that flag in its terminal. Shell deny rules are not checked here: do not run what one names.";
   }
   if (agentMode === "auto" && providerKind === "grok-cli") {
     return "Auto-review runs Grok under its own classifier: it approves safe tool calls without prompting and asks User about the rest, as in its terminal. Shell deny rules hold only for a call it asks about: do not run what one names.";

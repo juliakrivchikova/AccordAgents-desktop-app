@@ -265,19 +265,23 @@ test("PWA polish: search, times, unread, members, earlier history, slash menu, r
         type: "accord-test-describe",
         arrivals: [
           { conversationId: "${CHAT_B}", kind: "mobile.timeline.events" },
-          { conversationId: "${CHAT_B}", kind: "mobile.notice.reply" },
+          { conversationId: "${CHAT_B}", kind: "mobile.notice.reply", messageId: "b-older" },
+          { conversationId: "${CHAT_B}", kind: "mobile.notice.reply", messageId: "b-newer", threadRootId: "b-root" },
+          { conversationId: "${CHAT_C}", kind: "mobile.notice.reply", messageId: "c-reply" },
           { conversationId: "${CHAT_C}", kind: "mobile.notice.approval" },
           { conversationId: "conv-unknown", kind: "mobile.notice.reply" },
           { conversationId: "${CHAT_A}", kind: "mobile.notice.reply" }
         ]
       }));
     })`);
-    // `approval` is what the tap lands on: Pending for an approval, Finished
-    // for a reply.
+    // `landing` is where the tap opens the chat: the newest reply (in its
+    // thread), the message an approval waits under, or, for a permission
+    // that waits at the chat's end, nowhere in particular. An approval
+    // outranks a reply in the same chat.
     assert.deepEqual(described, [
-      { conversationId: CHAT_B, body: "New message in Beta bugs", approval: false },
-      { conversationId: CHAT_C, body: "Approval needed in Gamma notes", approval: true },
-      { conversationId: CHAT_A, body: "New message in Alpha planning", approval: false }
+      { conversationId: CHAT_B, body: "New message in Beta bugs", approval: false, landing: { messageId: "b-newer", threadRootId: "b-root" } },
+      { conversationId: CHAT_C, body: "Approval needed in Gamma notes", approval: true, landing: {} },
+      { conversationId: CHAT_A, body: "New message in Alpha planning", approval: false, landing: {} }
     ], "each named chat gets its own line from the phone's own memory; an unknown chat gets nothing and message text never appears");
     // The page is showing Alpha right now. The worker counted it too — it
     // cannot know — so the page folds the count back at once: the icon says

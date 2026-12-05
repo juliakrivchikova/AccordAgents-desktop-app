@@ -1,5 +1,8 @@
 import { lstat, realpath, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+
+import { expandHomeFolder } from "../../shared/localFilePath";
 
 // Shared file reference resolution helpers. Repository file references stay repo-contained
 // because they can become agent prompt context. Local file references are opener-only, but still
@@ -101,11 +104,31 @@ export async function resolveLocalFile(basePath: string | undefined, rawPath: un
   if (typeof rawPath !== "string") {
     return { ok: false, reason: "invalid-path" };
   }
-  const trimmed = rawPath.trim();
-  if (!trimmed || trimmed.includes("\0")) {
+  if (!rawPath.trim() || rawPath.includes("\0")) {
     return { ok: false, reason: "invalid-path" };
   }
+  // `~/x` and `$HOME/x` name a file under the home folder, not under the chat's folder.
+  const filePath = expandHomeFolder(rawPath.trim(), os.homedir());
+  const resolution = await resolveLocalPath(basePath, filePath);
+  // A Markdown link target is a URL, so `My%20File.md` may stand for "My File.md".
+  // The path as written is tried first: a file really named with the escape wins.
+  const decoded = resolution.ok || resolution.reason !== "not-found" ? undefined : decodePercentEscapes(filePath);
+  return decoded ? resolveLocalPath(basePath, decoded) : resolution;
+}
 
+/** The path with its `%XX` escapes decoded; undefined when it has none. A `%` that starts no escape stays. */
+function decodePercentEscapes(filePath: string): string | undefined {
+  const decoded = filePath.replace(/(?:%[0-9A-Fa-f]{2})+/g, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return escapes;
+    }
+  });
+  return decoded !== filePath && !decoded.includes("\0") ? decoded : undefined;
+}
+
+async function resolveLocalPath(basePath: string | undefined, trimmed: string): Promise<LocalFileResolution> {
   let absolutePath: string;
   let baseRealPath: string | undefined;
   if (path.isAbsolute(trimmed)) {

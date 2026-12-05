@@ -8,6 +8,7 @@ import { ArrowDownIcon } from "@phosphor-icons/react";
 import type {
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
+  ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
   ChatImageInput,
   ChatSkillMention,
@@ -17,12 +18,15 @@ import type {
 import type { ChatThreadSummary } from "./chat-thread-data";
 import { ACCORD_NEEDS_AGENT_TOOLTIP } from "../../../shared/accordCandidates";
 import { activeRunSummaryForConversation } from "../../../shared/chatActiveRuns";
+import { chatUserQuestionSet } from "../../../shared/userQuestions";
 import { sessionsMembersWaitingOnOwnRequests, sessionsOwnRequestWaitLabel } from "../../../shared/mainSessionView";
 import { LocalFileLinkContext, LocalFileOpenChooser } from "../content/local-file-link";
 import { MessageLinkContext } from "../content/markdown-text";
+import { ApprovalLinkContext } from "../tasks/task-card-links";
+import { useTaskChatFocus } from "../tasks/use-task-chat-opens";
 import { MentionDirectoryContext } from "../content/participant-hover-card";
 import { RunStatusLine } from "../conversation/timeline-primitives";
-import { IconButton } from "../primitives";
+import { IconButton, useSidePanelWidth } from "../primitives";
 import { ChatBackgroundTasksLine } from "./chat-background-tasks-line";
 import { ChatMemberWaitLabelsContext } from "./chat-roster-status";
 import { ChatComposer } from "./chat-composer";
@@ -41,8 +45,10 @@ import {
   chatThinkingRows,
   chatThreadSummaryMap,
   chatTopLevelMessages,
+  latestNonMessageProgress,
   liveMessageProgressById
 } from "./chat-conversation-data";
+import { ChatCompactionRightContext, useChatCompactionRightOf } from "./chat-compaction-right";
 import { ArtifactsContext } from "../artifacts/artifacts-context";
 import { ArtifactNoteProgressContext } from "./chat-artifact-note-card";
 import { artifactNoteProgressById } from "../../../shared/artifactNoteProgress";
@@ -62,9 +68,11 @@ import { useWaitingTaskStops, WAITING_TASK_STOPPING_LABEL } from "./use-waiting-
 import { useStableChatMessageActions } from "./use-stable-chat-message-actions";
 import { useChatPromptSuggestions } from "./use-chat-prompt-suggestions";
 import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
-import { useChatRightPanel, useChatRightPanelWidth } from "./use-chat-right-panel";
+import { CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY } from "../../lib/chat-split-sizing";
+import { useChatRightPanel } from "./use-chat-right-panel";
 import { useSidePanelMotion } from "./use-side-panel-motion";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
+import { ChatMembersWaitingForUserContext, useChatWorkHeld } from "./use-chat-work-held";
 import { chatViewFor } from "../../../shared/mainSession";
 import { ChatViewHeaderContext } from "./chat-view-switch";
 import type { ChatPanelMessageContext } from "./chat-sessions-right-panel";
@@ -101,9 +109,11 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             approval.toolName === "app_connector_sign_in" ||
             approval.toolName === "app_chat_request_compaction" ||
             approval.toolName === "codex_auto_review_approval" ||
+            approval.toolName === "app_chat_ask_user" ||
             // A Claude Code permission the main session answered: the User
-            // sees what it decided for her member.
-            (approval.toolName === "app_tool_permission" && Boolean(approval.answeredBy))
+            // sees what it decided for her member. A question card of any
+            // CLI keeps its one line, whoever answered it.
+            (approval.toolName === "app_tool_permission" && (Boolean(approval.answeredBy) || chatUserQuestionSet(approval.request) !== undefined))
           )
       ),
     [props.conversation.metadata]
@@ -146,6 +156,12 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     participantStatusById: participantStatusById,
     liveRunIds: activeRunSummary.runIds
   });
+  // Work all held by her cards waits for her, not works (the User,
+  // 2026-12-03): Send keeps its arrow and the running pill says so; a held
+  // member's reply, its thinking row and its row in the pill say it waits,
+  // still (ChatMembersWaitingForUserContext).
+  const held = useChatWorkHeld(props.conversation, sessions?.waitingSince, activeRunSummary);
+  const working = props.isRunning && !held.all;
   const sessionsMainMessages = sessions?.mainMessages;
   // The branch is this computer's checkout: not shown for a main session that
   // runs on a machine, whose copy it is not.
@@ -164,9 +180,10 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   const continuedMentionRequestIds = useMemo(() => chatContinuedMentionRequestIds(props.conversation), [props.conversation.messages]);
   const contextUsageByParticipant = useMemo(() => chatContextUsageByParticipant(props.conversation), [props.conversation.metadata]);
   const sessionsByParticipant = useMemo(() => chatSessionsByParticipant(props.conversation), [props.conversation.metadata]);
+  const compactionRight = useChatCompactionRightOf(props.settings.newChatDefaults, props.conversation.metadata.pendingAppToolApprovals, participants);
   const mentionDirectory = useMemo(
-    () => chatMentionDirectory(participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant),
-    [participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant]
+    () => chatMentionDirectory(participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant, compactionRight),
+    [participants, props.settings.chatRoleConfigs, sessionsByParticipant, contextUsageByParticipant, compactionRight]
   );
   const artifacts = props.artifacts;
   // Each artifact note's drafts and signatures as they stood when it was
@@ -187,7 +204,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   }, [artifactNotesKey, artifacts.context.byId]);
   const { docked: dockedAccord, latest: latestAccord, accordLines } = useDockedAccord(props.conversation.messages, artifactNotesKey, participants,
     props.conversation.metadata.accordClosedLaunchIds ?? NO_CLOSED_ACCORDS);
-  const rightPanel = useChatRightPanel();
+  const rightPanel = useChatRightPanel(props.conversation.id);
   const { selectedThreadRootId, selectThread: setSelectedThreadRootId } = rightPanel;
   // A thread's unsent draft, kept across chat switches and app restarts.
   const threadTextKey = (rootId: string): string => draftKey("text", threadDraftKey(props.conversation.id, rootId));
@@ -221,7 +238,9 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     openInPanel: sidePanel.openInPanel
   });
   const latestProgress = props.progress[props.progress.length - 1];
-  const latestComposerProgress = useMemo(() => latestNonMessageProgress(props.progress), [props.progress]);
+  // The latest step of work going on: of a live run, not one that waits for her card.
+  const latestComposerProgress = useMemo(() => latestNonMessageProgress(props.progress, (item) => !held.liveRuns.has(item.runId) ||
+    held.members.has(item.agentProgress?.participantId ?? held.liveRuns.get(item.runId) ?? "")), [held.liveRuns, held.members, props.progress]);
   const hasPendingParticipantMessage = useMemo(
     () => props.conversation.messages.some((message) => message.status === "pending" && message.role === "participant"),
     [props.conversation.messages]
@@ -240,13 +259,14 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   const selectedThreadRoot = selectedThreadRootId
     ? topLevelMessages.find((message) => message.id === selectedThreadRootId)
     : undefined;
+  const loadingRestoredThread = Boolean(!sessions && selectedThreadRootId && !selectedThreadRoot && props.hasOlderMessages);
   const selectedThreadSummary = selectedThreadRoot ? threadSummaries.get(selectedThreadRoot.id) : undefined;
   const panel = rightPanel.panel;
   const sessionsPanelOpen = Boolean(sessions) && (
-    panel?.kind === "members" || panel?.kind === "accord" ||
-    (panel?.kind === "member" && (participantsById.has(panel.participantId) || sessions?.isFormerMember(panel.participantId) === true))
+    panel?.kind === "members" || panel?.kind === "accord" || panel?.kind === "task" ||
+    (panel?.kind === "member" && (participantsById.has(panel.participantId) || sessions?.isFormerMember(panel.participantId) === true || props.hasOlderMessages))
   );
-  const hasThread = Boolean(selectedThreadRoot) || sessionsPanelOpen;
+  const hasThread = Boolean(selectedThreadRoot) || loadingRestoredThread || sessionsPanelOpen;
   const visibleApprovalMessages = useMemo(
     () => [...topLevelMessages, ...(selectedThreadSummary?.replies ?? [])],
     [selectedThreadSummary?.replies, topLevelMessages]
@@ -265,7 +285,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     thinkingRows
   }), [props.conversation.messages, props.hasOlderMessages, props.isRunning, props.olderMessagesLoading, resolvedTimelineApprovals, sessions, thinkingRows, topLevelMessages]);
   const sessionsChrome = useChatSessionsChrome({
-    sessions, view, rightPanel, participantsById, closeArtifacts: artifacts.closePanel, accordOpen: Boolean(dockedAccord)
+    sessions, view, rightPanel, participantsById, closeArtifacts: artifacts.closePanel, accordOpen: Boolean(dockedAccord), hasOlderMessages: props.hasOlderMessages
   });
   // Accord needs one more agent (accordLaunch): the side panel opens on its
   // Agents list with Add open, in the place of any file or artifact there.
@@ -303,6 +323,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     onLoadOlderMessages: props.onLoadOlderMessages,
     onLoadMessagePageForMessage: props.onLoadMessagePageForMessage
   });
+  useTaskChatFocus(props.conversation, { approval: viewport.focusApproval, member: rightPanel.openMember });
   viewportRootRef.current = viewport.viewRef;
 
   async function sendDraft(
@@ -349,15 +370,16 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     scope?: ChatAppToolApprovalScope,
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers
   ): Promise<void> {
     return approvalSubmission.runWithSubmittingId(
       approvalId,
-      () => props.onRespondToAppToolApproval(approvalId, approve, scope, draftOverride, codexDecisionId, planDecision)
+      () => props.onRespondToAppToolApproval(approvalId, approve, scope, draftOverride, codexDecisionId, planDecision, questionAnswers)
     );
   }
 
-  const panelWidth = useChatRightPanelWidth(chatRoot, hasThread);
+  const panelWidth = useSidePanelWidth(chatRoot, hasThread, undefined, CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY);
 
   useLayoutEffect(() => {
     // Reset before descendant focus effects consume a target for the newly mounted conversation.
@@ -373,11 +395,46 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     localFileOpen.resetLocalFileChooser
   ]);
 
+  const mountedRef = useRef(true);
   useEffect(() => {
-    if (selectedThreadRootId && !topLevelMessages.some((message) => message.id === selectedThreadRootId)) {
-      setSelectedThreadRootId(undefined);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const selectedThreadRootIdRef = useRef(selectedThreadRootId);
+  selectedThreadRootIdRef.current = selectedThreadRootId;
+  const loadMessagePageForMessageRef = useRef(props.onLoadMessagePageForMessage);
+  loadMessagePageForMessageRef.current = props.onLoadMessagePageForMessage;
+  const missingThreadCheckedRef = useRef<string | undefined>();
+  useEffect(() => {
+    if (!selectedThreadRootId) {
+      missingThreadCheckedRef.current = undefined;
+      return;
     }
-  }, [selectedThreadRootId, topLevelMessages]);
+    if (selectedThreadRoot) {
+      missingThreadCheckedRef.current = undefined;
+      return;
+    }
+    if (!props.hasOlderMessages) {
+      setSelectedThreadRootId(undefined);
+      return;
+    }
+    if (missingThreadCheckedRef.current === selectedThreadRootId || props.olderMessagesLoading) {
+      return;
+    }
+    // Restored thread (or Back to thread from a file) whose root lives on an
+    // older page: load its page once before concluding it is gone.
+    const targetId = selectedThreadRootId;
+    missingThreadCheckedRef.current = targetId;
+    void loadMessagePageForMessageRef.current(targetId, {
+      onNotFound: () => {
+        if (mountedRef.current && selectedThreadRootIdRef.current === targetId) {
+          setSelectedThreadRootId(undefined);
+        }
+      }
+    }).catch(() => undefined);
+  }, [selectedThreadRootId, selectedThreadRoot, props.hasOlderMessages, props.olderMessagesLoading, setSelectedThreadRootId]);
 
   useEffect(() => {
     if (artifacts.panelOpen && panel) {
@@ -417,7 +474,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     conversationId: props.conversation.id,
     participants,
     participantStatusById: participantStatusById,
-    busy: props.isRunning,
+    busy: working,
     submittingChoiceIds: choiceSubmission.submittingIds,
     submittingApprovalIds: approvalSubmission.submittingIds,
     settings: props.settings,
@@ -451,6 +508,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             sendThreadDraft(selectedThreadRoot, repoFileMentions, imageAttachments, skillMentions, content),
           onClose: rightPanel.close
         } : undefined}
+        loadingThread={loadingRestoredThread ? { onClose: rightPanel.close } : undefined}
         sessions={sessions && sessionsPanelOpen ? {
           view: sessions,
           rightPanel,
@@ -484,8 +542,9 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   return (
     <ChatSessionsPresentationContext.Provider value={Boolean(sessions)}><ChatSessionsLinksContext.Provider value={sessionsChrome.links}><ChatSessionsNamesContext.Provider value={sessionsNames}>
     <ChatMemberWaitLabelsContext.Provider value={memberWaitLabels}>
-    <MentionDirectoryContext.Provider value={mentionDirectory}>
-    <MessageLinkContext.Provider value={viewport.focusChatMessage}>
+    <ChatMembersWaitingForUserContext.Provider value={held.members}>
+    <MentionDirectoryContext.Provider value={mentionDirectory}><ChatCompactionRightContext.Provider value={compactionRight}>
+    <MessageLinkContext.Provider value={viewport.focusChatMessage}><ApprovalLinkContext.Provider value={viewport.focusApproval}>
       <ArtifactsContext.Provider value={artifacts.context}>
       <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
       <AccordLinesContext.Provider value={accordLines}>
@@ -574,7 +633,8 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               onSend={sendDraft}
               accordDisabledReason={props.accordDisabledReason}
               {...(props.accordNeedsAgent && sessions ? { accordHint: ACCORD_NEEDS_AGENT_TOOLTIP, onOpenAccord: openAgentsToAdd } : { onOpenAccord: props.onOpenAccord })}
-              isRunning={props.isRunning}
+              isRunning={working}
+              runsWaitForUser={held.all}
               activeRunCount={activeRunSummary.runIds.length}
               activeRunParticipantRows={[...activeRunParticipantRows, ...waitingTaskRows]}
               waitingTaskCount={waitingTaskRows.length}
@@ -595,7 +655,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
               placeholder="Message @name, /name, or #path..."
               {...sessionsComposerProps(sessions?.mainSessionId, props.renderMemberChip,
                 { runIds: activeRunSummary.runIdsByParticipantId.get(sessions?.mainSessionId ?? "") ?? [], onStopRun: props.onStopRun })}
-              status={props.isRunning && !hasPendingParticipantMessage && latestComposerProgress ? <RunStatusLine progress={latestComposerProgress} /> : undefined}
+              status={working && !hasPendingParticipantMessage && latestComposerProgress ? <RunStatusLine progress={latestComposerProgress} /> : undefined}
               contextLead={sessions ? <ComposerRepoLead repoPath={props.conversation.repoPath} repo={repo} onRepoChange={setRepo}
                 lockedReason={props.isRunning ? FOLDER_BUSY_REASON : undefined} /> : undefined}
               testId="chat-main-composer"
@@ -619,19 +679,10 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       </AccordLinesContext.Provider>
       </ArtifactNoteProgressContext.Provider>
       </ArtifactsContext.Provider>
-    </MessageLinkContext.Provider>
-    </MentionDirectoryContext.Provider>
+    </ApprovalLinkContext.Provider></MessageLinkContext.Provider>
+    </ChatCompactionRightContext.Provider></MentionDirectoryContext.Provider>
+    </ChatMembersWaitingForUserContext.Provider>
     </ChatMemberWaitLabelsContext.Provider>
     </ChatSessionsNamesContext.Provider></ChatSessionsLinksContext.Provider></ChatSessionsPresentationContext.Provider>
   );
-}
-
-function latestNonMessageProgress(progress: ChatConversationViewProps["progress"]): ChatConversationViewProps["progress"][number] | undefined {
-  for (let i = progress.length - 1; i >= 0; i -= 1) {
-    const item = progress[i];
-    if (!item.agentProgress || !item.agentProgress.messageId) {
-      return item;
-    }
-  }
-  return undefined;
 }

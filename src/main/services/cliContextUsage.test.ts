@@ -146,7 +146,7 @@ test("a compaction card ends as the folded line says it, for every outcome", () 
   const cases: Array<[Parameters<typeof compactionCardEnding>[0], { ended: string; detail?: string }]> = [
     [{ status: "approved", approvalScope: "once" }, { ended: "Compact" }],
     [{ status: "approved" }, { ended: "Compact" }],
-    [{ status: "approved", approvalScope: "chat" }, { ended: "Compact · Don't ask again in this chat" }],
+    [{ status: "approved", approvalScope: "chat" }, { ended: "Compact, don't ask again in this chat" }],
     [{ status: "auto-applied" }, { ended: "Compact" }],
     [{ status: "denied" }, { ended: "Not now" }],
     [{ status: "denied", error: "Context compaction is already queued or running for @drew." }, { ended: "Not compacted", detail: "Context compaction is already queued or running for @drew." }],

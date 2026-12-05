@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { PlugChargingIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,8 @@ export function ChatConnectorSignInCard(props: {
   participants: ChatParticipant[];
   submitting: boolean;
   embedded?: boolean;
+  /** One more button at the end of the card's row of buttons (the task box's Open in chat). */
+  footerAction?: ReactNode;
   onRespond: (approvalId: string, approve: boolean) => Promise<void>;
 }): JSX.Element {
   const { approval, request } = props;
@@ -164,6 +166,7 @@ export function ChatConnectorSignInCard(props: {
             >
               {signIn ? (opened || elsewhere ? "Done" : "Sign in") : "Reconnect"}
             </Button>
+            {props.footerAction}
           </div>
         </div>
       </div>

@@ -234,7 +234,9 @@ test("a task a machine's member creates without a card asks nobody, and every de
     async attachApproval() { return undefined; },
     async assertApprovable() { return undefined; },
     async applyApproved() { applied += 1; return "Added the scheduled task \"Watcher\"."; },
-    async rejectPending() { return undefined; }
+    async rejectPending() { return undefined; },
+    async dropReplacedProposal() { return undefined; },
+    async setEnabled() { return undefined; }
   } as never);
   const settings = (chatDependencies(h.machineChat) as unknown as { settings: { getPublicSettings(): Promise<Record<string, unknown>> } }).settings;
   const read = settings.getPublicSettings.bind(settings);

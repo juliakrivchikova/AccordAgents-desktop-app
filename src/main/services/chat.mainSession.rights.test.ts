@@ -59,6 +59,7 @@ test("the main session adds a member without a card, within its own rights, and 
 
   const result = await service.delegateTaskFromTool(mainActor(), {
     title: "  Review   app.ts ",
+    description: "What and why.",
     task: "Review src/app.ts and report the bugs you find.",
     // Asks for more than the main session has: web access and Auto.
     agentMode: "auto",
@@ -120,7 +121,7 @@ test("the main session adds a member without a card, within its own rights, and 
 test("a member the main session gives no permissions inherits its rights, and member management stays off", async () => {
   const main = mainSession("claude-code", { agentMode: "plan" });
   const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "Plan it." });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Plan it." });
   assert.equal(result.ok, true, JSON.stringify(result));
   const child = participantsOf(storage.current).find((participant) => participant.id === result.participantId)!;
   assert.equal(child.agentMode, "plan");
@@ -130,10 +131,30 @@ test("a member the main session gives no permissions inherits its rights, and me
   assert.equal(granted.manageRolesParticipants, "deny");
 });
 
+test("a main session in its CLI's never-asking mode gives every member it makes its own CLI's never-asking mode, one rule for all", async () => {
+  // The User, 2026-12-02: the same rule for every CLI, Claude Code's Bypass
+  // permissions included, whatever CLI the main session runs.
+  for (const mainKind of ["codex-cli", "claude-code"] as const) {
+    for (const memberKind of ["claude-code", "codex-cli", "gemini-cli"] as const) {
+      const main = mainSession(mainKind, { agentMode: "full-access", permissions: { ...defaultChatAgentPermissions(), cliApprovals: true } });
+      const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
+      chatDependencies(service).cliRunner.detectAgents = async () => [
+        { kind: "codex-cli", label: "Codex CLI", installed: true },
+        { kind: "claude-code", label: "Claude Code", installed: true },
+        { kind: "gemini-cli", label: "Antigravity", installed: true }
+      ];
+      const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Check it.", kind: memberKind });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      const child = participantsOf(storage.current).find((participant) => participant.id === result.participantId)!;
+      assert.equal(child.agentMode, "full-access", `a ${memberKind} member under a ${mainKind} main session`);
+    }
+  }
+});
+
 test("a member given a task is a generic member: a chat with a main session uses no roles, and one named in the call is not taken", async () => {
   const main = mainSession();
   const { service, storage } = testService({ conversation: mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] }) });
-  const result = await service.delegateTaskFromTool(mainActor(), { task: "T", roleConfigId: "administrator" });
+  const result = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "T", roleConfigId: "administrator" });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(participantsOf(storage.current).find((participant) => participant.id === result.participantId)!.roleConfigId, GENERIC_ROLE.id);
 });
@@ -168,6 +189,35 @@ test("in a chat with a main session the member tool adds no one, for the main se
   assert.equal(accessOf("editor"), "acceptEdits");
   const editor = participantsOf(storage.current).find((participant) => participant.handle === "editor")!;
   assert.equal(editor.delegatedByParticipantId, undefined, "hers: not held to the main session's rights");
+});
+
+// A main session sent operations as JSON text and was told only that roles
+// are not used here (2026-12-01): the answer names what is wrong instead.
+test("in a chat with a main session a malformed member change is told what is wrong in it, and changes nothing", async () => {
+  const main = mainSession();
+  const { service, storage } = testService({ conversation: mainSessionChat([main, delegatedManager()]) });
+  const actor = mainActor(["participants.manage"]);
+  const said = async (request: unknown, expected: RegExp) => {
+    await assert.rejects(() => service.requestParticipantChangeFromTool(actor, request), (error: Error) => {
+      assert.match(error.message, expected);
+      assert.doesNotMatch(error.message, /Roles and saved members/, "not the roles answer");
+      assert.match(error.message, /only removes members \(a new member gets its work with app_chat_delegate_task\): send operations as an array, for example \[\{ "type": "remove_participant_from_chat", "handle": "<member>" \}\]/);
+      return true;
+    });
+  };
+  await said({ operations: JSON.stringify([{ type: "remove_participant_from_chat", handle: "manager" }]) }, /^operations is text, not an array: send the array itself, not JSON written as a string\./);
+  await said({ type: "remove_participant_from_chat", handle: "manager" }, /^operations is missing: the removal goes inside operations, not at the top level/);
+  await said({}, /^operations is missing\./);
+  await said({ operations: { type: "remove_participant_from_chat", handle: "manager" } }, /^operations is an object, not an array\./);
+  await said({ operations: [] }, /^operations is empty\./);
+  await said({ operations: [{ type: "remove_participant", handle: "manager" }] }, /^Operation 1 has type "remove_participant", not remove_participant_from_chat\./);
+  await said({ operations: [{ handle: "manager" }] }, /^Operation 1 has no type\./);
+  await said({ operations: [{ type: "remove_participant_from_chat", handle: "manager" }, { type: "add_new_participant_to_chat", participant: { handle: "web" } }] },
+    /^Operation 2 \(add_new_participant_to_chat\) adds a member, which this tool does not do here\./);
+  // Additions alone still get the answer about roles.
+  await assert.rejects(() => service.requestParticipantChangeFromTool(actor, { operations: [{ type: "add_existing_participant_to_chat", participantConfigId: "x" }] }),
+    /Roles and saved members are not used in a chat with a main session/);
+  assert.equal(participantsOf(storage.current).length, 2, "nobody added or removed");
 });
 
 test("a member added to a chat without a main session keeps the rights it was given", async () => {
@@ -241,16 +291,32 @@ test("members of a main-session chat ask the main session, not User, and do not 
 
   const access = { agentMode: "default", permissions: defaultChatAgentPermissions() };
   const workerInstructions = chatParts(internals).memberSessions.sessionInstructions(conversation, worker, sessionRecord(worker, "s", GENERIC_ROLE), access, "/tmp/accordagents-history") as string;
-  assert.match(workerInstructions, /ask @main with `app_chat_request_participants` instead of asking User/);
-  assert.match(workerInstructions, /Do not write a `User choice:` block unless @main asked you to put a question to User\./);
+  assert.match(workerInstructions, /ask @main with `app_chat_request_participants` \(target `main`\) instead of asking User/);
+  // How to ask User is said once: in the rule that says when (the main
+  // session asked it to), not again in the response rules or the tools.
+  assert.match(workerInstructions, /Do not put a question to User \(your CLI's own question tool, or `app_chat_ask_user`\) unless @main asked you to; then ask with/);
+  assert.doesNotMatch(workerInstructions, /Only when @main asked you to put a question to User/);
+  // A Codex member: its own request_user_input in Plan mode, the app's otherwise; no `User choice:` block.
+  assert.match(workerInstructions, /request_user_input\) in Plan mode.*outside Plan mode, with `app_chat_ask_user`/);
+  assert.doesNotMatch(workerInstructions, /include one dedicated `User choice:` block/);
   assert.match(workerInstructions, /Start an Accord only with `app_chat_start_accord`; when you do not have that tool and one is needed, ask @main\./);
-  assert.match(workerInstructions, /"target": "main"/);
-  assert.doesNotMatch(workerInstructions, /Ask User directly/);
+  assert.doesNotMatch(workerInstructions, /Questions for User go to the main session/);
+  assert.doesNotMatch(workerInstructions, /When goals, requirements/);
 
   const mainInstructions = chatParts(internals).memberSessions.sessionInstructions(conversation, main, sessionRecord(main, "s"), access, "/tmp/accordagents-history") as string;
-  assert.match(mainInstructions, /Ask User directly when goals/);
-  assert.match(mainInstructions, /- When User must pick one option/);
   assert.doesNotMatch(mainInstructions, /ask @main/);
+  // Claude Code asks with its own AskUserQuestion, as in its terminal: a
+  // question card, its turn waiting for her answer (the User, 2026-12-01).
+  assert.match(mainInstructions, /- When goals, requirements, preferences, acceptance criteria or User's intent are unclear, or User must decide something before you can continue, ask with your CLI's own question tool \(AskUserQuestion\)/);
+  assert.equal(mainInstructions.match(/AskUserQuestion/g)?.length, 1, mainInstructions);
+  assert.doesNotMatch(mainInstructions, /do not use provider-native interactive question/);
+  assert.doesNotMatch(mainInstructions, /include one dedicated `User choice:` block/);
+  // Antigravity on a Gemini API key (agy --print) has no question tool: the app's.
+  const agyMain = { ...main, kind: "gemini-cli" as const, model: undefined, hostId: "gemini-key" };
+  const agyInstructions = chatParts(internals).memberSessions.sessionInstructions(mainSessionChat([agyMain, worker]), agyMain,
+    sessionRecord(agyMain, "s"), access, "/tmp/accordagents-history") as string;
+  assert.match(agyInstructions, /or User must decide something before you can continue, ask with `app_chat_ask_user`/);
+  assert.doesNotMatch(agyInstructions, /User choice:/);
 });
 
 // --- Accord --------------------------------------------------------------------
@@ -516,14 +582,14 @@ test("scheduled tasks without a card: a member the main session makes creates on
   const conversation = mainSessionChat([main], { participantSessions: [sessionRecord(main, "s")] });
   const { service, storage } = testService({ conversation });
   chatParts(service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
-  const delegated = await service.delegateTaskFromTool(mainActor(), { task: "Watch the build every minute.", agentMode: "auto" });
+  const delegated = await service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Watch the build every minute.", agentMode: "auto" });
   // Its saves are done before the chat is changed under it here.
   await chatParts(service).store.waitForQueuedSave(conversation.id);
   const stored = (): ChatParticipant[] => storage.current.metadata.participants as ChatParticipant[];
   const child = () => stored().find((participant) => participant.id === delegated.participantId)!;
   chatDependencies(service).settings.getPublicSettings = ((read) => async () => ({ ...await read(), newChatDefaults: { compactWithoutAsking: true, scheduleWithoutAsking: true } }))(
     chatDependencies(service).settings.getPublicSettings.bind(chatDependencies(service).settings));
-  const creates = () => chatParts(service).scheduledTasks.createsScheduledTasksWithoutCard(storage.current, child()) as Promise<boolean>;
+  const creates = () => chatParts(service).scheduledTasks.managesScheduledTasksWithoutCard(storage.current, child()) as Promise<boolean>;
   // What it is told is decided the same way, both ways.
   const told = async () => (await chatParts(service).scheduledTasks.withSchedulingWhileOn(
     storage.current, child(), normalizeChatAgentPermissions(child().permissions))).scheduleWithoutAsking === true;
@@ -534,7 +600,23 @@ test("scheduled tasks without a card: a member the main session makes creates on
   const plain = mainSession();
   const without = testService({ conversation: mainSessionChat([plain], { participantSessions: [sessionRecord(plain, "s")] }) });
   chatParts(without.service).participantRequests.startDeferredParticipantRequestRunners = () => undefined;
-  const raised = await without.service.delegateTaskFromTool(mainActor(), { task: "Watch it.", permissions: { scheduleWithoutAsking: true } });
+  const raised = await without.service.delegateTaskFromTool(mainActor(), { description: "What and why.", task: "Watch it.", permissions: { scheduleWithoutAsking: true } });
   const raisedChild = (without.storage.current.metadata.participants as ChatParticipant[]).find((participant) => participant.id === raised.participantId)!;
   assert.equal(raisedChild.permissions?.scheduleWithoutAsking, undefined);
+});
+
+test("the app's question tool goes only to a member whose CLI has no question tool of its own here (the User, 2026-12-01)", () => {
+  const conversation = mainSessionChat([mainSession(), member("worker-id", "worker")]);
+  const asks = (patch: Partial<ChatParticipant>, permissions: ChatAgentPermissions = normalizeChatAgentPermissions(defaultChatAgentPermissions())): boolean => {
+    const participant = member("p", "p", patch);
+    return appToolCapabilitiesForRun(conversation, participant, sessionRecord(participant, "s", GENERIC_ROLE), permissions).includes("questions.ask");
+  };
+  assert.equal(asks({ kind: "codex-cli" }), true, "Codex: its own only in Plan mode");
+  assert.equal(asks({ kind: "gemini-cli", hostId: "gemini-key" }), true, "agy --print on a Gemini API key cannot ask");
+  assert.equal(asks({ kind: "gemini-cli" }), false, "agy over ACP: its own ask_question");
+  assert.equal(asks({ kind: "grok-cli" }), false, "Grok: its own ask_user_question");
+  assert.equal(asks({ kind: "claude-code", agentMode: "default" }), false, "Claude Code: AskUserQuestion through its permission prompt");
+  assert.equal(asks({ kind: "claude-code", agentMode: "plan" }, { ...normalizeChatAgentPermissions(defaultChatAgentPermissions()), cliApprovals: true }), false,
+    "its own Plan mode asks through the prompt too");
+  assert.equal(asks({ kind: "claude-code", agentMode: "full-access" }), true, "a classic mode without the prompt tool");
 });

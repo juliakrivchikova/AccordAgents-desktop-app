@@ -233,7 +233,7 @@ test("denying one participant request approval terminalizes only matching items"
   assert.equal(batch?.status, "pending_approval");
 });
 
-test("participantRequestStatusForTool interrupts orphaned pending approvals", async () => {
+test("memberRequestFromTool status interrupts orphaned pending approvals", async () => {
   const requester = chatParticipant();
   const target = chatParticipant({ repoRead: true }, { id: "participant-2", handle: "taylor" });
   const conversation = chatConversation([requester, target], "/repo");
@@ -243,7 +243,7 @@ test("participantRequestStatusForTool interrupts orphaned pending approvals", as
   conversation.messages.push(requestMessage);
   const { service, storage } = testService({ conversations: [conversation] });
 
-  const result = await service.participantRequestStatusForTool({
+  const result = await service.memberRequestFromTool("status", {
     conversationId: conversation.id,
     participantId: requester.id,
     roleConfigId: requester.roleConfigId,
@@ -258,7 +258,7 @@ test("participantRequestStatusForTool interrupts orphaned pending approvals", as
   assert.equal(batch?.items[0]?.status, "interrupted");
 });
 
-test("participantRequestStatusForTool preserves running request owned by another live app instance", async () => {
+test("memberRequestFromTool status preserves running request owned by another live app instance", async () => {
   const requester = chatParticipant();
   const target = chatParticipant({ repoRead: true }, { id: "participant-2", handle: "taylor" });
   const runId = "external-target-run";
@@ -292,7 +292,7 @@ test("participantRequestStatusForTool preserves running request owned by another
   conversation.messages.push(requestMessage, targetPending);
   const { service, storage } = testService({ conversations: [conversation] });
 
-  const result = await service.participantRequestStatusForTool({
+  const result = await service.memberRequestFromTool("status", {
     conversationId: conversation.id,
     participantId: requester.id,
     roleConfigId: requester.roleConfigId,

@@ -1,6 +1,7 @@
 import type { ClaudePlanApprovalMode } from "../../../../shared/claudePlanApproval";
 import type {
-  ChatAppToolApprovalScope, ChatPermissionChangeRequest, ChatPermissionGrant, ChatShellPermissionRule, ChatToolPermissionRequest
+  ChatAppToolApprovalScope, ChatPermissionChangeRequest, ChatPermissionGrant, ChatShellPermissionRule, ChatToolPermissionRequest,
+  ChatUserQuestionAnswers
 } from "../../../../shared/types";
 
 export interface PreparedPermissionChange {
@@ -25,4 +26,6 @@ export interface ToolPermissionDecision {
   source: "user" | "policy" | "timeout" | "abort";
   /** Claude Code's plan approval: the mode the CLI moves to on her Yes. */
   planMode?: ClaudePlanApprovalMode;
+  /** Claude Code's AskUserQuestion: her answers. */
+  questionAnswers?: ChatUserQuestionAnswers;
 }

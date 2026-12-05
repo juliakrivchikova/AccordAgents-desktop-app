@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { taskNoticeOfMessage } from "../../../../shared/tasks";
 import type {
   ChatAgentMode, ChatAgentPermissions, ChatBehaviorRuleSnapshot, ChatMessage, ChatParticipant, ChatParticipantRequestPermission,
   ChatParticipantSession, ChatProviderKind, ChatRoleConfig, ChatRoleRuntime, Conversation, ParticipantConfig
@@ -36,8 +37,30 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  (app_chat_answer_approval, app_chat_stop_participant), and deliver now
  *  answers a waiting card No. 30: Antigravity over ACP (and Grok) is told
  *  that pictures come as images; only Antigravity in print mode gets them
- *  by attachment ID (messageDeliveryInstructions). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 30;
+ *  by attachment ID (messageDeliveryInstructions). 31: a request still
+ *  waiting is withdrawn or delivered now with app_chat_change_request, never
+ *  sent again. 32: Grok takes a request delivered now into its running turn
+ *  too; a turn is cut for it only when its CLI cannot take it there, and a
+ *  request answered in a turn that went on gets the reply the turn ends
+ *  with. 33: where work stands goes on its task on the board, no status
+ *  notes; how to ask User is said once; the legacy, roles and permission
+ *  example lines and what Claude Code's CLI says itself are gone
+ *  (staticChatInstructions, MEMBER_MEMORY_INSTRUCTIONS). Instructions given
+ *  again no longer bring the list of notes again (the session has it). 34:
+ *  the main session does User's work itself and brings in members only when
+ *  she asks or agrees in that chat; how a chat works is agreed in that chat
+ *  and kept with scope chat, her general preferences hold everywhere
+ *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS, MEMBER_MEMORY_INSTRUCTIONS). 35: the
+ *  main session starts members the way Claude Desktop starts sessions (a
+ *  task of its own; User asked, a card asks her, or it proposes; a fork for
+ *  a task handed off mid-turn), and an agreement about how a chat works is a
+ *  runbook with scope chat that takes priority there
+ *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS, MEMBER_MEMORY_INSTRUCTIONS). 36: what
+ *  a member can use is what its CLI reported (activity `tools`) or what it
+ *  says; the main session never states or briefs a limit it has not checked
+ *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS). 37: distinguish connected/ready MCP
+ *  servers from failed/needs-auth entries in activity `tools`. */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 37;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
@@ -288,6 +311,11 @@ export function participantTurnMode(participant: ChatParticipant, triggerMessage
   if (participant.kind === "claude-code" && deliversNow(triggerMessage, participant.id, mainSessionId)) {
     return "shared";
   }
+  // A comment under its task goes into a Claude Code member's live CLI as a
+  // message typed there mid-turn (TurnQueue `live`, never its send-now).
+  if (participant.kind === "claude-code" && takesTaskNoticeMidTurn(participant, triggerMessage)) {
+    return "shared";
+  }
   // Only the User's own messages: a request from another member, a resume
   // after an approval or a continuation is not something the User types
   // into the CLI, and it still waits for the member's running turn.
@@ -311,16 +339,41 @@ export function deliversNow(triggerMessage: ChatMessage, participantId: string, 
   return batch?.items.some((item) => item.targetParticipantId === participantId && item.deliver === "now" && !item.replyMessageId) === true;
 }
 
-/** How a busy member takes a message delivered now, as its dedicated CLI
- *  takes one typed mid-turn: Claude Code into its running turn (its queue
- *  hands it to the running step at the next tool result, and its send-now
- *  makes that happen now); Codex steers its running turn with it (Enter
- *  mid-turn in its CLI, `turn/steer`); a CLI that cannot take a message in
- *  the middle of a turn (Antigravity runs a process per turn) has the turn
- *  cut as Stop cuts it, and goes on with the message at once in the same
- *  session. */
+/** How a busy member takes a message delivered now, or one the User sent
+ *  now: it joins the running work and nothing is cut (the User, 2026-12-02:
+ *  the same for every CLI). Claude Code takes it into its running turn (its
+ *  queue hands it to the running step at the next tool result); Codex steers
+ *  its running turn with it (`turn/steer`, the Codex app's Steer);
+ *  Antigravity over ACP takes it into its running turn (a second
+ *  `session/prompt`, as its alt+m / Send Now joins the current turn); Grok
+ *  too (`_x.ai/interject`, as Send now in its agents window: "delivered at
+ *  the next tool call"). When the CLI cannot take it there (it refuses, or
+ *  the turn runs on a process with other settings), and always for a CLI
+ *  that runs a process per turn (Antigravity on a Gemini API key, print
+ *  mode), the turn is cut as Stop cuts it (what it wrote stays) and the
+ *  member goes on with the message at once in the same session: Send now
+ *  always takes effect (the User, 2026-12-02). */
 export type DeliveryWay = "into-running-turn" | "interrupt-and-restart";
 
-export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind">): DeliveryWay {
-  return participant.kind === "claude-code" || participant.kind === "codex-cli" ? "into-running-turn" : "interrupt-and-restart";
+export function memberDeliveryWay(participant: Pick<ChatParticipant, "kind" | "hostId">): DeliveryWay {
+  if (participant.kind === "claude-code" || participant.kind === "codex-cli" || participant.kind === "grok-cli") return "into-running-turn";
+  // A member on an added provider (a Gemini API key) runs agy in print mode.
+  if (participant.kind === "gemini-cli" && !participant.hostId) return "into-running-turn";
+  return "interrupt-and-restart";
+}
+
+/** A comment under a task the member works on or follows reaches it as the
+ *  User's plain send does (the User, 2026-12-02): a busy member takes it
+ *  after its running turn, where the User may press Send now on it, which
+ *  takes it as it takes any message (RunCancel.sendNow): Codex's,
+ *  Antigravity's and Grok's running turn is joined (`turn/steer`, a second
+ *  `session/prompt`, `_x.ai/interject`); Antigravity's on a Gemini API key,
+ *  which cannot take one, is cut. Claude
+ *  Code is her conscious exception: its queue hands the comment to the
+ *  running step at the next tool result, with no send-now and no card
+ *  answered for it. A move notice wakes a member that is idle and waits for
+ *  one at work. */
+export function takesTaskNoticeMidTurn(participant: Pick<ChatParticipant, "id" | "kind">, triggerMessage: ChatMessage): boolean {
+  const notice = taskNoticeOfMessage(triggerMessage);
+  return notice?.kind === "comment" && notice.participantId === participant.id && participant.kind === "claude-code";
 }

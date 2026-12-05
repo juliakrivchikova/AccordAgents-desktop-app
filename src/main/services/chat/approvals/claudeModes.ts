@@ -2,7 +2,7 @@ import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import type { ChatParticipant, Conversation } from "../../../../shared/types";
 import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode } from "../../../../shared/agentPermissions";
 import {
-  CLAUDE_PERMISSION_MODE_LABELS, CLAUDE_PERMISSION_MODE_TIMEOUT_MS, CliAgentRunner, claudePermissionModeRank,
+  CLAUDE_PERMISSION_MODE_LABELS, CLAUDE_PERMISSION_MODE_TIMEOUT_MS, ClaudeControlError, CliAgentRunner, claudePermissionModeRank,
   isClaudePermissionMode, type ClaudePermissionMode
 } from "../../cliAgents";
 import { chatParticipants, claudeMemberMode, participantForRun } from "../members/identity";
@@ -172,9 +172,13 @@ export class ClaudeModes {
    *  next message switches its process first (cliAgents
    *  alignClaudePermissionMode). */
   private async applyClaudeMemberMode(conversation: Conversation, member: ChatParticipant, before: ClaudePermissionMode, mode: ClaudePermissionMode): Promise<void> {
-    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "memberClaudeControl" | "memberClaudePermissionMode">>;
+    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "memberClaudeControl" | "memberClaudePermissionMode" | "memberClaudeBypassLaunched">>;
     if (!runner.memberClaudeControl) return;
     const key = `${conversation.id}:${member.id}`;
+    // Asked before the switch: only a process started in Bypass permissions
+    // lets Plan run without asking, so only its replies are stopped below
+    // (a Bypass the CLI refused never started one).
+    const launchedInBypass = runner.memberClaudeBypassLaunched?.call(this.deps.cliRunner, conversation.id, member.id) === true;
     const audit = { conversationId: conversation.id, participantId: member.id, from: before, to: mode };
     const runsNow = (): ClaudePermissionMode | undefined => runner.memberClaudePermissionMode?.call(this.deps.cliRunner, conversation.id, member.id);
     let reason: string | undefined;
@@ -188,11 +192,23 @@ export class ClaudeModes {
       if (reported === mode) {
         this.grantLiveMemberMode(conversation, member);
         await this.deps.debugLogs.write("chat.member-mode.applied", audit);
+        if (launchedInBypass && mode !== "bypassPermissions") this.stopBypassReplies(conversation, member, mode);
         return;
       }
       if (isClaudePermissionMode(reported)) actual = reported;
       else unknownMode = reported;
     } catch (error) {
+      if (mode === "bypassPermissions" && error instanceof ClaudeControlError && error.code === "bypass_not_launched") {
+        // A process not started in Bypass permissions cannot enter it (the
+        // Claude desktop app starts its session anew): the member's next turn
+        // starts its process in it, on the same session; this reply goes on
+        // in the narrower mode it runs.
+        await this.deps.debugLogs.write("chat.member-mode.bypass-next-turn", audit).catch(() => undefined);
+        const runs = runsNow();
+        this.postMemberModeNotice(conversation.id,
+          `@${member.handle} runs in Bypass permissions from its next message: Claude Code starts it anew in it${runs ? `; until then it runs in ${CLAUDE_PERMISSION_MODE_LABELS[runs]}` : ""}.`);
+        return;
+      }
       reason = (error instanceof Error ? error.message : String(error)).replace(/[.\s]+$/, "");
       actual = runsNow();
     }
@@ -223,6 +239,17 @@ export class ClaudeModes {
     if (actual && actual !== mode) this.followClaudeCliMode(conversation.id, member.id, actual);
   }
 
+  /** Left Bypass permissions: its live process took the new mode, but it was
+   *  started in Bypass permissions, where Plan runs without asking (Claude
+   *  Code's "plan-mode-bypass-notice"), so a reply it is writing is stopped
+   *  rather than go on there; its next message starts a new process
+   *  (warmAgentKey). */
+  private stopBypassReplies(conversation: Conversation, member: ChatParticipant, mode: ClaudePermissionMode): void {
+    if (!this.stopClaudeMemberReplies(conversation, member.id)) return;
+    this.postMemberModeNotice(conversation.id,
+      `@${member.handle}'s reply was stopped: its Claude Code process was started in Bypass permissions. Its next message starts it anew in ${CLAUDE_PERMISSION_MODE_LABELS[mode]}.`);
+  }
+
   /** Stops the member's replies its CLI is writing on this device, as its
    *  Stop does; whether one was. A turn still waiting in the app goes in
    *  later and switches the process first (alignClaudePermissionMode). */
@@ -244,9 +271,17 @@ export class ClaudeModes {
    *  not take) is switched first; true when it could not be (the reply is
    *  then stopped). */
   async alignSelfStartedClaudeReply(conversation: Conversation, participant: ChatParticipant): Promise<boolean> {
-    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "memberClaudeControl" | "memberClaudePermissionMode">>;
+    const runner = this.deps.cliRunner as Partial<Pick<CliAgentRunner, "memberClaudeControl" | "memberClaudePermissionMode" | "memberClaudeBypassLaunched">>;
     const own = claudeMemberMode(conversation, participant);
     const runs = runner.memberClaudePermissionMode?.call(this.deps.cliRunner, conversation.id, participant.id);
+    if (own && own !== "bypassPermissions" && runner.memberClaudeBypassLaunched?.call(this.deps.cliRunner, conversation.id, participant.id)) {
+      // Its process was started in Bypass permissions, which the member has
+      // left: a reply it starts on its own there could plan without asking.
+      await this.deps.debugLogs.write("chat.member-mode.self-started-stopped", { conversationId: conversation.id, participantId: participant.id, from: "bypassPermissions", to: own }).catch(() => undefined);
+      this.postMemberModeNotice(conversation.id,
+        `@${participant.handle} started a reply on its own in a Claude Code process started in Bypass permissions, which it has left: the reply was stopped. Its next message starts it anew in ${CLAUDE_PERMISSION_MODE_LABELS[own]}.`);
+      return true;
+    }
     if (!own || !runs || !runner.memberClaudeControl || claudePermissionModeRank(runs) <= claudePermissionModeRank(own)) return false;
     const audit = { conversationId: conversation.id, participantId: participant.id, from: runs, to: own };
     try {

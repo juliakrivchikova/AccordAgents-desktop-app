@@ -21,7 +21,7 @@ import { artifactMembersForConversation } from "../shared/artifacts";
 import { assertMobilePairingPackage, type MobilePairingPackage } from "../shared/mobilePairing";
 import { deriveMachineChannelKey } from "../shared/machineChannelKey";
 import { isMachineSettingsDocument } from "../shared/machineLink";
-import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
+import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireChatAppToolHandlers, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../main/appToolWiring";
 import { createHeadlessPlatform, setHostPlatform, userDataPath } from "../main/platform";
 import { AgentEnvironmentService } from "../main/services/agentEnvironment";
 import { AppMcpService } from "../main/services/appMcp";
@@ -334,13 +334,18 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
   chatService.setArtifactCleanup((conversationId) => artifactService.deleteConversationArtifacts(conversationId));
   wireArtifactToolHandler(appMcpService, chatService, createArtifactToolDispatcher(artifactService));
   // Members' memory: straight to the User's server, like documents.
-  wireMemoryToolHandler(appMcpService, chatService, () => serverChatLink);
+  wireMemoryToolHandler(appMcpService, chatService, () => serverChatLink, undefined, (provider, cwd) => cliMemorySync.ownMemoryPlaces(provider, cwd));
+  // Tasks: the same, through this machine's own device key.
+  wireTaskToolHandler(appMcpService, () => serverChatLink);
+  // A main session here puts its delegated tasks on the board through it too.
+  chatService.tasks.setAccess(() => serverChatLink);
   // Urgent alerts: through the User's server, raised again until it takes
   // them (a machine shows her nothing of its own).
   wireUrgentAlertToolHandler(appMcpService, { access: () => serverChatLink, store: urgentAlertOutboxStore(storageService.hub()), serverCards: chatService.unsentAlertCards, log });
 
   await appMcpService.start();
   await storageService.init();
+  await storageService.keepFileCompact();
   const identity = await deviceIdentity();
 
   let idlePower: MachineIdlePower | undefined;
@@ -483,6 +488,12 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       describeChat: (chatId) => chatService.describeChatForScripts(chatId),
       postScriptMessage: (input) => chatService.postScriptMessage({ ...input, progress: (progress) => host.noteNativeProgress(progress) })
     },
+    // Settings → Environment as the computer last published it for this
+    // machine (MachineServerSettings), read at every run.
+    environment: {
+      values: (names) => settingsService.agentEnvironmentValues(names),
+      names: () => settingsService.agentEnvironmentNames()
+    },
     node: { command: process.execPath, env: {} },
     admit: admitHostWork,
     localMembersOnly: true,
@@ -499,6 +510,13 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
     }
   });
   chatService.setScriptHost(scriptService);
+  // Settings → Environment is kept on the computer: a member here saves into
+  // it through the machine link, sealed for the computer, through the User's
+  // server; the computer's next published settings bring it back here.
+  chatService.environmentSaves.setEnvironmentHost({
+    save: (name, value, replace) => host.requestEnvironmentSave(name, value, replace),
+    state: (name) => host.requestEnvironmentState(name)
+  });
   appMcpService.setScriptApiHandler((context, _route, body) => scriptService.postFromScript(context, body));
   // A picture the User attached on the computer is read from the computer;
   // one she sent from her phone is read from her server.
@@ -531,6 +549,7 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       return document;
     },
     apply: async (document) => {
+      await cliAgentRunner.rememberPlanUsageEnvironment();
       await settingsService.importMachineSettingsSnapshot(document.settings);
       chatService.setMachineProjects(document.projects);
       publishedProjects = { ...document.projects };
@@ -542,6 +561,8 @@ export async function startMachine(args: MachineArgs): Promise<() => Promise<voi
       // member process holding other values is replaced as soon as it holds
       // no work, as on the computer.
       await cliAgentRunner.environmentChanged();
+      // A task here that waits for one of them is shown as it now is.
+      scriptService.environmentChanged();
       // The User's automatic-stop switch arrives with the settings. Switched
       // on again, idle counts from now; either way the desktop is told what
       // this machine now has, so the two cannot silently disagree.

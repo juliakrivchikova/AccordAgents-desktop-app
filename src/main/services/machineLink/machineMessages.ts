@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   MACHINE_LINK_PROTOCOL, backgroundTasksFromWire, isMachineLinkEnvelope, MACHINE_ATTACHMENT_PART_BYTES, machineSigningKey,
-  type MachineAttachmentRequestBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage
+  type MachineAttachmentRequestBody, type MachineEnvironmentSaveBody, type MachineEnvironmentStateBody, type MachineHelloBody, type MachineLinkEnvelope, type MachineLinkMessage
 } from "../../../shared/machineLink";
 import { decodeMachineProgress, type MachineProgressFrame } from "../../../shared/machineProgress";
 import type { Conversation, ReviewProgress } from "../../../shared/types";
@@ -89,8 +89,9 @@ export class MachineMessages {
           member: {
             conversationId: body.conversationId,
             participantId: body.participantId,
-            tasks: backgroundTasksFromWire(body.labels, body.startedAt),
-            ...(body.environmentPending === true ? { environmentPending: true } : {})
+            tasks: backgroundTasksFromWire(body.labels, body.startedAt, body.messageIds),
+            ...(body.environmentPending === true ? { environmentPending: true } : {}),
+            ...(body.lost === true && body.labels.length === 0 ? { lost: true } : {})
           }
         });
         return;
@@ -104,7 +105,7 @@ export class MachineMessages {
             .map((member) => ({
               conversationId: member.conversationId,
               participantId: member.participantId,
-              tasks: backgroundTasksFromWire(member.labels, member.startedAt),
+              tasks: backgroundTasksFromWire(member.labels, member.startedAt, member.messageIds),
               ...(member.environmentPending === true ? { environmentPending: true } : {})
             }))
         });
@@ -134,6 +135,10 @@ export class MachineMessages {
         // Served off the inbound chain: reading a chat and sending a picture
         // takes seconds on a large chat, and live progress must not wait.
         void this.answerAttachmentRequest(connection, body);
+        return;
+      case "machine.environment.save":
+      case "machine.environment.state":
+        void this.answerEnvironment(connection, body);
         return;
       default:
         return;
@@ -240,6 +245,31 @@ export class MachineMessages {
     } catch (error) {
       void this.deps.debugLogs.write("machine-link.attachment.refused", { machineId: connection.record.id,
         conversationId: body.conversationId, attachmentId: body.attachmentId, message: errorMessage(error) });
+      await this.send(connection, { ...reply, ok: false, error: errorMessage(error) }).catch(() => undefined);
+    }
+  }
+
+  /** A member on the machine saves a value into Settings → Environment, or
+   *  asks where a name stands there. The value is never written to the
+   *  debug log: only the name and how it went. */
+  private async answerEnvironment(connection: MachineConnection, body: MachineEnvironmentSaveBody | MachineEnvironmentStateBody): Promise<void> {
+    const reply = { type: "machine.environment.answer" as const, requestId: body.requestId };
+    const event = body.type === "machine.environment.save" ? "machine-link.environment.saved" : "machine-link.environment.state";
+    try {
+      if (typeof body.name !== "string") throw new Error("The request is not readable.");
+      let result: string;
+      if (body.type === "machine.environment.save") {
+        if (!this.deps.options.saveMemberEnvironment) throw new Error("This computer cannot save into Settings → Environment.");
+        if (typeof body.value !== "string" || typeof body.replace !== "boolean") throw new Error("The request is not readable.");
+        result = await this.deps.options.saveMemberEnvironment(body.name, body.value, body.replace);
+      } else {
+        if (!this.deps.options.memberEnvironmentState) throw new Error("This computer cannot read Settings → Environment.");
+        result = await this.deps.options.memberEnvironmentState(body.name);
+      }
+      void this.deps.debugLogs.write(event, { machineId: connection.record.id, name: body.name, result });
+      await this.send(connection, { ...reply, ok: true, result });
+    } catch (error) {
+      void this.deps.debugLogs.write("machine-link.environment.refused", { machineId: connection.record.id, name: body.name, message: errorMessage(error) });
       await this.send(connection, { ...reply, ok: false, error: errorMessage(error) }).catch(() => undefined);
     }
   }

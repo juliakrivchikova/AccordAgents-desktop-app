@@ -103,11 +103,14 @@ export function selfCompactionRequestGuard(
       error: `Context compaction is already queued or running for @${participant.handle}.`
     };
   }
+  // A card naming another member (the main session's, compacting it) is
+  // not a request for its own conversation.
   const pendingApproval = chatAppToolApprovals(conversation).find((approval) =>
     approval.id !== ignoredApprovalId &&
     approval.status === "pending" &&
     approval.toolName === APP_CHAT_REQUEST_COMPACTION_TOOL &&
-    approval.requesterParticipantId === participant.id
+    approval.requesterParticipantId === participant.id &&
+    !(approval.request as { targetParticipantId?: unknown } | undefined)?.targetParticipantId
   );
   if (pendingApproval) {
     return {

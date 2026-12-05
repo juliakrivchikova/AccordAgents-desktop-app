@@ -3,17 +3,36 @@ import {
   APP_ROSTER_REQUEST_CHANGE_TOOL, APP_ROSTER_DESCRIBE_OPTIONS_TOOL, APP_ROLES_REQUEST_CHANGE_TOOL,
   APP_ROLES_DESCRIBE_OPTIONS_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_PARTICIPANTS_DESCRIBE_OPTIONS_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL,
-  APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_CHAT_GET_PARTICIPANT_REQUEST_STATUS_TOOL,
+  APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_CHAT_GET_PARTICIPANT_REQUEST_STATUS_TOOL, APP_CHAT_CHANGE_REQUEST_TOOL,
   APP_CHAT_GET_CONTEXT_TOOL, APP_CHAT_GET_PARTICIPANTS_TOOL, APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL, APP_CHAT_READ_MESSAGES_TOOL,
   APP_CHAT_LIST_ATTACHMENTS_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL, APP_CHAT_EXPORT_ATTACHMENT_TOOL, APP_CHAT_REACT_TOOL,
   APP_CHAT_SEND_MESSAGE_TOOL, APP_CHAT_SET_TITLE_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL,
-  APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
-  APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_URGENT_ALERT_TOOL
+  APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_ASK_USER_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL,
+  APP_ARTIFACT_TOOL_NAMES, APP_SCRIPT_TOOL_NAMES, APP_MEMORY_TOOL_NAMES, APP_TASK_TOOL_NAMES, APP_URGENT_ALERT_TOOL, APP_TOOL_PERMISSION_WAIT_MS,
+  APP_ENVIRONMENT_SAVE_TOOL
 } from "../../../shared/appMcpToolContracts";
 import { appToolPolicyDenialCode, diagnosticToolName, structuredToolDenialCode, toolImageResult, toolTextResult } from "./toolResults";
 import type { AppMcpActor } from "./types";
 import type { AppMcpModules } from "./modules";
 import type { AppMcpDependencies } from "./dependencies";
+
+/** The longest the app takes over a call of its tools other than Claude
+ *  Code's permission prompt: what Claude Code's own limit for the app's
+ *  server was before question cards (a permission card's wait and five
+ *  minutes more). */
+export const APP_TOOL_CALL_LIMIT_MS = APP_TOOL_PERMISSION_WAIT_MS + 5 * 60_000;
+
+function withinAppToolLimit<T>(call: Promise<T>, toolName: string, onLimit: () => void): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      onLimit();
+      reject(new Error(`The app did not finish ${toolName} within ${Math.round(APP_TOOL_CALL_LIMIT_MS / 60_000)} minutes.`));
+    }, APP_TOOL_CALL_LIMIT_MS);
+    timer.unref?.();
+  });
+  return Promise.race([call, limit]).finally(() => clearTimeout(timer));
+}
 
 /** Calls the tool a member asked for. */
 export class ToolCalls {
@@ -25,7 +44,17 @@ export class ToolCalls {
   async callTool(actor: AppMcpActor, params: unknown, signal?: AbortSignal): Promise<unknown> {
     const toolName = diagnosticToolName(params);
     try {
-      const result = await this.callToolUnchecked(actor, params, signal);
+      // Claude Code's permission prompt waits as long as a question card may
+      // (the turn's own time limit), and Claude Code is told to wait that long
+      // for the app's server (CLAUDE_APP_MCP_TOOL_TIMEOUT_MS); every other app
+      // tool keeps the limit it had, so a call that hangs still ends.
+      // Past the limit the call is also aborted, as when the CLI gives up on
+      // it: a card it raised closes instead of waiting for nobody.
+      const limit = new AbortController();
+      const unlimited = toolName === APP_TOOL_PERMISSION_TOOL;
+      const callSignal = unlimited ? signal : signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
+      const call = this.callToolUnchecked(actor, params, callSignal);
+      const result = unlimited ? await call : await withinAppToolLimit(call, toolName, () => limit.abort(new Error("The app tool call ran out of time.")));
       const denialCode = structuredToolDenialCode(result);
       if (denialCode) {
         this.logToolDenial(actor, toolName, "first-party-app-server-policy", denialCode);
@@ -71,11 +100,23 @@ export class ToolCalls {
       }
       return toolTextResult(await this.mcp.toolHandlers.memoryToolHandler(actor, record.name, record.arguments));
     }
+    if (typeof record.name === "string" && (APP_TASK_TOOL_NAMES as readonly string[]).includes(record.name)) {
+      if (!this.mcp.toolHandlers.taskToolHandler) {
+        throw new Error("Tasks are not available on this host yet.");
+      }
+      return toolTextResult(await this.mcp.toolHandlers.taskToolHandler(actor, record.name, record.arguments));
+    }
     if (typeof record.name === "string" && (APP_SCRIPT_TOOL_NAMES as readonly string[]).includes(record.name)) {
       if (!this.mcp.toolHandlers.scriptToolHandler) {
         throw new Error("Scheduled tasks are not available on this host yet.");
       }
       return toolTextResult(await this.mcp.toolHandlers.scriptToolHandler(actor, record.name, record.arguments));
+    }
+    if (record.name === APP_ENVIRONMENT_SAVE_TOOL) {
+      if (!this.mcp.toolHandlers.environmentToolHandler) {
+        throw new Error("Saving into Settings → Environment is not available on this host yet.");
+      }
+      return toolTextResult(await this.mcp.toolHandlers.environmentToolHandler(actor, record.arguments));
     }
     if (
       record.name !== APP_ROSTER_DESCRIBE_OPTIONS_TOOL &&
@@ -90,6 +131,7 @@ export class ToolCalls {
       record.name !== APP_CHAT_REQUEST_PARTICIPANTS_TOOL &&
       record.name !== APP_CHAT_REQUEST_COMPACTION_TOOL &&
       record.name !== APP_CHAT_GET_PARTICIPANT_REQUEST_STATUS_TOOL &&
+      record.name !== APP_CHAT_CHANGE_REQUEST_TOOL &&
       record.name !== APP_CHAT_GET_CONTEXT_TOOL &&
       record.name !== APP_CHAT_GET_PARTICIPANTS_TOOL &&
       record.name !== APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL &&
@@ -104,6 +146,7 @@ export class ToolCalls {
       record.name !== APP_CHAT_START_ACCORD_TOOL &&
       record.name !== APP_CHAT_COMPACT_PARTICIPANT_TOOL &&
       record.name !== APP_CHAT_ANSWER_APPROVAL_TOOL &&
+      record.name !== APP_CHAT_ASK_USER_TOOL &&
       record.name !== APP_CHAT_STOP_PARTICIPANT_TOOL
     ) {
       throw new Error(`Unknown app tool: ${String(record.name ?? "")}.`);
@@ -213,6 +256,15 @@ export class ToolCalls {
       }
       return toolTextResult(await this.mcp.toolHandlers.chatCompactParticipantHandler(actor, record.arguments));
     }
+    if (record.name === APP_CHAT_ASK_USER_TOOL) {
+      if (!hasChatAppToolCapability(actor.capabilities, "questions.ask")) {
+        throw new Error("Your CLI asks User with its own question tool here.");
+      }
+      if (!this.mcp.toolHandlers.chatAskUserHandler) {
+        throw new Error("Asking User questions is not available.");
+      }
+      return toolTextResult(await this.mcp.toolHandlers.chatAskUserHandler(actor, record.arguments));
+    }
     if (record.name === APP_CHAT_ANSWER_APPROVAL_TOOL || record.name === APP_CHAT_STOP_PARTICIPANT_TOOL) {
       if (!hasChatAppToolCapability(actor.capabilities, "participants.control")) {
         throw new Error("Only the chat's main session answers members' approval cards and stops members.");
@@ -248,6 +300,15 @@ export class ToolCalls {
         throw new Error("Chat member request status is not available.");
       }
       return toolTextResult(await this.mcp.toolHandlers.chatParticipantRequestStatusHandler(actor, record.arguments));
+    }
+    if (record.name === APP_CHAT_CHANGE_REQUEST_TOOL) {
+      if (!hasChatAppToolCapability(actor.capabilities, "participants.request")) {
+        throw new Error("This member is not allowed to request other members.");
+      }
+      if (!this.mcp.toolHandlers.chatChangeRequestHandler) {
+        throw new Error("Changing a member request is not available.");
+      }
+      return toolTextResult(await this.mcp.toolHandlers.chatChangeRequestHandler(actor, record.arguments));
     }
     if (record.name === APP_PERMISSIONS_REQUEST_CHANGE_TOOL) {
       if (!hasChatAppToolCapability(actor.capabilities, "permissions.request")) {

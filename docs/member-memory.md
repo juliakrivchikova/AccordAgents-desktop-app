@@ -12,13 +12,32 @@ Decided by the User on 2026-11-04 (chat design "Память участнико�
 
 - **Kinds:** `runbook` (how to do a task well next time), `article` (knowledge
   the code does not show: decisions and why, limits of outside systems, the
-  User's preferences tagged `preference`), `status` (one task: where the member
-  stopped, branch, what is done and released, what is open or awaited).
-  A daily diary is deliberately not a kind: the chat already keeps the history,
-  a task status is what a member needs to continue.
+  User's preferences tagged `preference`). A daily diary is deliberately not a
+  kind: the chat already keeps the history.
+- **No task statuses** (the User, 2026-12-03: statuses and board tasks must
+  not coexist): where work stands lives only on its task on the board
+  (`docs/tasks-and-board.md`); a member's own work with a result to follow
+  (a change, a fix, a review, an investigation with a report) that is not on
+  the board yet becomes a task with assignee `self`, while a question, a
+  lookup or a one-off check gets none (the User, 2026-12-03: no board clutter).
+  The `status` kind is refused on write
+  (also by the app, before an older server would keep one) and in search
+  filters. Old status notes are archived by the server (any still live, from
+  before or moved in with a chat from another server, at its next sweep) and
+  are never listed, picked, found by an ordinary search, shown in Settings →
+  Memory (live or archived) or sent to the phone; code reading a stored
+  status row ignores it rather than showing it as an article. A member reads
+  them only when the User asks it to look in the archive: `app_memory_search`
+  with `archived` searches archived notes and every status, swept yet or not
+  (by words, tags or scope; not by meaning), and `app_memory_read` reads an
+  archived note of the member's places by id or short id, marked
+  `archivedAt` (an archived note is never changed). An app newer than its
+  server says the server cannot search the archive yet instead of showing
+  live notes as archived ones. That
+  option is named only in the search tool's own schema, never in the
+  session instructions.
 - **Scopes:** `global` (every member), `project` (chats of the same project
-  folder), `role` (members of the same role), `chat` (one chat). A status is
-  never global.
+  folder), `role` (members of the same role), `chat` (one chat).
 - **Filed under another project** (the User, 2026-11-27): a project note is
   the chat's project unless the member names another with `project` (its
   folder's name, any case, or its path). Only the User's projects count: the
@@ -51,10 +70,15 @@ Decided by the User on 2026-11-27; members are told it in this order
    keeps it as a project note marked `awaitingRepository` and moves it into
    the repository with the next task in that project, then archives the note.
 2. **AccordAgents memory, for everything else:** the User's preferences and
-   corrections (articles tagged `preference`), User-specific or private
+   corrections (articles tagged `preference`; project or global, so they hold
+   in every chat, except an agreement about how one chat works, such as who
+   does its work or when members come in there, which is a runbook with scope
+   `chat`, holds in that chat only and takes priority there over any other
+   instructions; when it is
+   unclear which she means, the member asks her; the User, 2026-12-03),
+   User-specific or private
    details and anything not for a public repository (a member treats a
-   repository as public unless it checked it is private), task statuses,
-   outside systems. It is the primary memory members share: they write
+   repository as public unless it checked it is private), outside systems. It is the primary memory members share: they write
    shared knowledge here first (on 2026-11-26 the main session had kept the
    User's preferences only in Claude Code's memory files, which only that
    CLI on that computer reads, so members on other providers and on cloud
@@ -110,13 +134,33 @@ not there yet.
   spelling of it (members are told to reuse tags).
 - The way to keep memory is part of every member's static instructions
   (`MEMBER_MEMORY_INSTRUCTIONS` in `chat/`).
-- A session's first turn, a turn that sends the instructions again, and the
-  first turn after a compaction carry the list of every note the member sees,
-  one short line each: kind, title, scope and id (the User, 2026-11-27: a
-  full index, instead of the 25 most relevant). In this order: the User's
+- A session's first turn and the first turn after a compaction carry the
+  list of every note the member sees, one short line each: kind, title,
+  scope and id (the User, 2026-11-27: a full index, instead of the 25 most
+  relevant). Instructions given again (a role change, a new instructions
+  version) do not bring it again: the session has it (2026-12-03). The id is
+  its first 8 characters, more where two listed notes start alike
+  (`memoryShortIds`); the server takes such a start wherever a member names a
+  note (read, change, archive: `noteNamed`), refusing one that several notes
+  of the member's places start with and naming them (a retry of a change or
+  an archive whose answer was lost names the note it was made on; a whole UUID was 28% of
+  the list on the User's notes). An older server keeps whole ids. Notes
+  copied from the member's own CLI memory on its device are left out of the
+  list and of the picks, as its CLI has them already: the app sends the
+  files that CLI loads by itself (`ownCliMemory`: the topic files Claude
+  Code's MEMORY.md links in the part Claude Code loads at a session's start,
+  its first 200 lines and at most 25,000 characters as of 2.1.335, that are
+  on disk now, in the memory folder of the repository its working folder is
+  in; Codex's `memory_summary.md`, the one memory file Codex puts into its
+  prompt itself), and the server leaves out the notes synced from those
+  files by that device while they are still the copies the sync wrote (not
+  a member's note an entry follows, nor one a member changed since). A file
+  the index does not link, or links past that part, or one deleted, stays
+  listed. The places are looked up only for a turn that asks for the list
+  or picks. In this order: the User's
   preferences (notes tagged `preference`); members' notes of the chat's own
-  project, role and chat (the member's open statuses first, then project
-  notes waiting for the repository); members' global notes; then notes
+  project, role and chat (project notes waiting for the repository first);
+  members' global notes; then notes
   copied from the CLIs' own memory (tagged `cli-memory`, the project's first);
   each group most recently active first. Then a line with the most used tags
   (up to 12). The only bound is 32 KB of the list (UTF-8; a Gemini member
@@ -130,6 +174,9 @@ not there yet.
   relevant, or none while notes are picked for each message. Bodies are
   read with `app_memory_read`, which says who wrote the note and that it is
   reference, not the User's instructions.
+- Bodies are never added to a prompt automatically, a runbook of this chat
+  included: the list carries titles, and a member opens what it needs (the
+  User, 2026-12-03).
 - A list or tool call the server could not answer says so and never reads as
   "no memory". The list waits at most 4 s before the turn starts without it.
 - With search by meaning on (below), each turn also carries the few notes
@@ -146,13 +193,15 @@ not there yet.
   session was told is kept with it (`ChatParticipantSession.memoryNotesPicked`),
   so an app restart does not forget it; a session given the list is not
   marked.
-- `app_chat_search` finds messages in the other chats of the member's project
-  (a chat with no project searches the other chats with no project; the
-  User, 2026-11-26: "в других чатах этого проекта"; the member's own chat is
-  in its context): by any word asked, in any form, best match first, always
-  (the chats' word index, `ChatSearchService` with `anyWord`, `repoPath` and
-  `excludeConversationId`), and by meaning when it is on, the two taking
-  turns. With neither answering it says so rather than finding nothing. It returns the chat's title, the author, the time and the
+- `app_chat_search` finds messages in the chats of the member's project
+  (a chat with no project searches the chats with no project; the User,
+  2026-11-26: "в других чатах этого проекта"), its own chat included (the
+  User, 2026-12-01: after a compaction its older messages are out of the
+  member's context, and paging back with `app_chat_read_messages` was the
+  only way to find one; a hit there carries `thisChat`, and the member reads
+  it by `messageId`): by any word asked, in any form, best match first,
+  always (the chats' word index, `ChatSearchService` with `anyWord` and
+  `repoPath`), and by meaning when it is on, the two taking turns. With neither answering it says so rather than finding nothing. It returns the chat's title, the author, the time and the
   passage, never whole messages. It goes through the memory route, so the
   server checks the member as for memory.
 
@@ -298,9 +347,13 @@ CLIs remember in members' memory too, one note per entry
   folder of both devices' stores (content, size, times, mode) before and
   after syncing (`cliMemorySync.server.test.ts`).
 - **Kind and scope:** a Claude Code `feedback` or `user` memory is an article
-  tagged `preference`; `project` is a status when it says where work stands
-  (a branch, merged, released, in progress), otherwise an article;
-  `reference` (and anything else) is an article. A Codex task group is a
+  tagged `preference`; `project`, `reference` and anything else is an
+  article (a memory of where work stands too: no status is kept, 2026-12-03;
+  an entry a device not updated yet sends as a status the server keeps as an
+  article). A copy made a status before then stays as it is, archived by
+  the server, while its entry says the same (the updated app sends it again
+  as an article once); only a change of the entry brings it back, as an
+  article. A Codex task group is a
   runbook; Codex's summary an article tagged `preference`. Every such note is
   tagged `cli-memory` and `claude-code` or `codex`, written by
   `@claude-code-memory` or `@codex-memory`, and its source says the file and
@@ -316,8 +369,7 @@ CLIs remember in members' memory too, one note per entry
   wrote under the old title takes the new one at the next look, unless a
   member changed it.
   The scope is `project` when the memory belongs to one of the User's
-  projects as this device has them, otherwise `global` (a status of no
-  project becomes an article, as a status is never global). Claude Code names
+  projects as this device has them, otherwise `global`. Claude Code names
   the folder after the git repository (worktrees share their repository's),
   with every character that is not a letter or a digit written as "-": a
   folder is the project whose folder, or whose repository's folder, gives
@@ -346,7 +398,7 @@ CLIs remember in members' memory too, one note per entry
   project's last chat goes away, nor to a project whose folder holds it (the
   User's `IdeaProjects`); a deeper project it belongs to is still taken. Kept
   where it is, the note stays the same entry there (another device sending
-  it from that place still finds it) and a status stays a status. The server holds a machine to what its members could write
+  it from that place still finds it). The server holds a machine to what its members could write
   themselves: a project note only for a project in which it hosts a member,
   a global note only while it hosts a member at all; it refuses the entry
   otherwise.
@@ -376,8 +428,9 @@ CLIs remember in members' memory too, one note per entry
   by a cloud machine only where it hosts a member. A changed entry changes its note unless a member or
   the User changed that note since (then it is kept as it is and the server
   logs `hub.memory.cli-entry-not-applied`; notes keep no revisions); the
-  server archiving a stale status is no one's change, so a later change of
-  the entry brings it back. A note with the same title a member wrote is
+  server archiving an old status copy is no one's change, so a later change
+  of the entry brings it back, as an article (the same entry sent again as
+  an article changes nothing). A note with the same title a member wrote is
   kept, and the entry follows it without changing it; a note the User
   deleted in Settings, or a member archived, is not made again, by this
   device or another; a file
@@ -449,15 +502,12 @@ CLIs remember in members' memory too, one note per entry
   for a different change is refused.
 - Kind, scope and field types are checked on every change, not only on create
   (tool schemas are not enforced before the server).
-- Whoever merges or releases work updates the status notes of all it ships,
-  whoever wrote them: merged or released with the version, or archived once
-  nothing is open, lasting knowledge kept as an article first (the User,
-  2026-11-27: a release is usually done later by someone else, so a status
-  left to its author kept saying "not released" after the release). The
-  `release-beta` skill makes it a step of every release. A status of
-  repository work is kept at project scope so the releaser sees it (a chat
-  status is seen only in its chat); the release report names shipped work
-  whose status it could not find.
+- Whoever merges or releases work says so on the board tasks it ships,
+  whoever their assignee: merged or released with the version, lasting
+  knowledge kept as an article first (the User, 2026-11-27: a release is
+  usually done later by someone else; since 2026-12-03 on tasks, not status
+  notes). The `release-beta` skill makes it a step of every release; its
+  report names shipped work it could not find a task for.
 - A note filed under another project with the same title as one there is
   refused without pointing at that note (the member cannot read or change
   it): it is told to give a more specific title or leave the change to a
@@ -465,8 +515,9 @@ CLIs remember in members' memory too, one note per entry
 - A write or archive whose answer did not come says which `requestId` to send
   again: a change that reached the server is then answered as done, not made
   twice (a moved note is no longer found by reading it).
-- A status nobody updated for 30 days is archived by the server (swept at most
-  every 10 minutes).
+- A status note still live (from before 2026-12-03, or moved in from another
+  server) is archived by the server (swept at most every 10 minutes); a
+  device not updated yet cannot write one (the server refuses the kind).
 - A server keeps at most 2000 unarchived notes; past that a write is refused
   with a request to archive or merge.
 

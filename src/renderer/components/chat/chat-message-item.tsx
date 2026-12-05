@@ -1,5 +1,5 @@
 import { CloudProviderAuth } from "../cloud-provider-auth";
-import { memo, useState, type ReactNode } from "react";
+import { memo, useContext, useState, type ReactNode } from "react";
 import { messageDelivery } from "../../../shared/messageDelivery";
 import { isEmptyFinishedReply } from "../../../shared/turnContinues";
 import { ChatMessageRefusal } from "./chat-message-refusal";
@@ -15,6 +15,7 @@ import type {
   ChatAppToolApproval,
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
+  ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
   ChatParticipant,
   ChatParticipantConfig,
@@ -42,6 +43,8 @@ import { ChatArtifactNoteCard, artifactNoteCardForMessage } from "./chat-artifac
 import { ChatTurnFinishedNote } from "./chat-turn-finished-note";
 import { ChatUrgentAlertCard } from "./chat-urgent-alert-card";
 import { urgentAlertOfMessage } from "../../../shared/urgentAlerts";
+import { taskNoticeOfMessage } from "../../../shared/tasks";
+import { ChatTaskNoticeCard } from "./chat-task-notice-card";
 import { ChatAccordLaunchCard, accordLaunchCardForMessage } from "./chat-accord-launch-card";
 import { ChatAccordClosedLine } from "./chat-accord-closed-line";
 import { accordClosedLaunchId } from "../../../shared/accordProgress";
@@ -54,6 +57,7 @@ import { ChatImageAttachmentStrip } from "./chat-image-attachments";
 import { ChatExpandedProcessingTranscript, ChatInlineTranscript } from "./chat-streaming";
 import { ChatInterimPostList, StreamingContentWithInterimPosts, chatReplyPictures } from "./chat-interim-posts";
 import { ChatMessageHoverWhen, ChatMessageMeta } from "./chat-message-meta";
+import { ChatMembersWaitingForUserContext } from "./use-chat-work-held";
 import { ChatMessageReactionList } from "./chat-message-reactions";
 import { chatReplyPreviewAvatars } from "./chat-reply-preview";
 import { Avatar, avatarForMessage } from "../avatar/avatar";
@@ -156,7 +160,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
     scope?: ChatAppToolApprovalScope,
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
 }): JSX.Element | null {
   const { message } = props;
@@ -169,9 +174,17 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
   const sessionsNames = useSessionsViewNames();
   const appText = useSessionsViewText();
   const nameOf = useSessionsViewLabel();
+  const membersHeld = useContext(ChatMembersWaitingForUserContext);
   const urgentAlert = urgentAlertOfMessage(message);
   if (urgentAlert) {
     return <ChatUrgentAlertCard conversationId={props.conversationId} message={message} alert={urgentAlert} participant={props.participants?.find((item) => item.id === message.participantId)} />;
+  }
+  const taskNotice = taskNoticeOfMessage(message);
+  if (taskNotice) {
+    return (
+      <ChatTaskNoticeCard message={message} notice={taskNotice} waitingRunId={props.waitingRunId} waitingBehindRunId={props.waitingBehindRunId}
+        onStopRun={props.onStopRun} onSendNow={props.onSendNow} />
+    );
   }
   if (accordClosedLaunchId(message)) {
     return <ChatAccordClosedLine message={message} />;
@@ -201,6 +214,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
   const processingTranscriptOpen = props.activityDisclosure.expandedProcessingTranscriptMessageIds.has(message.id);
   const author = authorForMessage(message, "chat");
   const isStreaming = message.status === "pending" && message.role === "participant";
+  // Its member's turn waits for her answer on her card: its step stays still.
+  const heldForUser = isStreaming && membersHeld.has(message.participantId ?? "");
   const mainSessionHandle = props.presentation === "sessions" ? mainSessionMemberOf(props.participants ?? [])?.handle : undefined;
   const rawDisplayContent = chatDisplayContent(message, author, mainSessionHandle);
   // The sessions view writes to the main session by default: its leading
@@ -399,7 +414,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
   const sessions = props.presentation === "sessions";
   return (
     <>
-      <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""}`}>
+      <article data-message-id={message.id} data-presentation={props.presentation} className={`message chat-message ${choice ? "has-choice" : ""} ${message.role} ${props.selected ? "selected-thread-root" : ""} ${props.inThread ? "in-thread" : ""} ${isStreaming ? "is-running" : ""} ${delivery?.state === "unsent" ? "is-unsent" : ""} ${sessions ? "is-sessions" : ""}`}
+        data-waiting={heldForUser ? "true" : undefined}>
         {sessions ? null : message.role === "participant" ? (
           <AgentAvatarWithDetails
             className="message-avatar"
@@ -469,6 +485,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
             queued={Boolean(queuedBehind)}
             isStreaming={isStreaming}
             streamingStartedAt={streamingStartedAt}
+            waitingForUser={heldForUser}
             sessions={sessions}
             authorLabel={props.authorLabel}
             authorMark={props.authorMark}
@@ -497,6 +514,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
                 attachments={allImageAttachments}
                 conversationId={props.conversationId}
                 foldSteps={foldSteps}
+                waitingForUser={heldForUser}
                 tasks={props.sessionsWork?.length || repliedRows ? (
                   <>
                     {repliedRows}

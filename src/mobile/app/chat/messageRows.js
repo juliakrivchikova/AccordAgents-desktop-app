@@ -65,6 +65,7 @@ export function messageRowSignature(entry) {
     liveOrder: liveOrderSignature(entry) || undefined,
     waiting: sessionsView ? waitingSignature(entry) : undefined,
     startedAt: sessionsView ? entry.startedAt : undefined,
+    held: sessionsView && sessionsHeldForUser(entry) ? true : undefined,
     sessions: sessionsView ? sessionsSpecialSignature(entry) : undefined,
     avatar: entry.author === "agent" && entry.identified !== false && !sessionsView ? avatarSignature(rowAvatar(entry)) : undefined,
     identified: entry.identified,
@@ -93,6 +94,13 @@ export function messageRowSignature(entry) {
     urgentAlert: entry.urgentAlert ? JSON.stringify(entry.urgentAlert) : undefined,
     accordLine: accordLineSignatureOf(entry)
   });
+}
+
+/** A running reply of the sessions view whose member's turn is held up by
+ *  the User's card (the sessions state's waitingForUser, as the desktop's). */
+function sessionsHeldForUser(entry) {
+  const state = sessionsStateState.lastSessionsState;
+  return Boolean(isSessionsRunningEntry(entry) && state && state.waitingForUser && entry.participantId && state.waitingForUser.has(entry.participantId));
 }
 
 function entryMentionsSomeone(entry) {
@@ -503,7 +511,7 @@ function createMessageRow(entry) {
     // its final text (shared/interimPosts.ts).
     // (Drawn in order among its words instead while it runs.)
     syncInterimPosts(copy, content, order ? NO_POSTS : entry);
-    syncSessionsWorking(copy, meta, entry);
+    syncSessionsWorking(copy, meta, entry, sessionsHeldForUser(entry));
     syncLiveSteps(copy, meta, entry);
     renderAttachmentsInto(attachmentsNodeFor(copy), entry);
     syncAnsweredCards(copy, entry);
@@ -671,7 +679,7 @@ export function updateMessageRow(item, entry) {
         : classicLineOnly(entry) ? "" : entryShownContent(entry), entry.author);
     }
     if (content.parentElement) syncInterimPosts(content.parentElement, content, order ? NO_POSTS : entry);
-    if (content.parentElement) syncSessionsWorking(content.parentElement, meta, entry);
+    if (content.parentElement) syncSessionsWorking(content.parentElement, meta, entry, sessionsHeldForUser(entry));
     if (content.parentElement) syncLiveSteps(content.parentElement, meta, entry);
     // Its "Worked for …" (and the tasks its turn gave): a reply that
     // finished on screen gets it as a new row has it.

@@ -15,6 +15,7 @@
 import { APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_ROSTER_REQUEST_CHANGE_TOOL } from "./appMcpToolContracts";
 import type { HubCardKind } from "./hubOps";
 import { approvalHasCard } from "./mobileControlCards";
+import { USER_QUESTION_ANSWER_MAX_CHARS, USER_QUESTION_ID_MAX_CHARS, USER_QUESTION_LABEL_MAX_CHARS } from "./userQuestions";
 import { stableJson } from "./stableJson";
 import type {
   ChatAppToolApproval,
@@ -26,6 +27,7 @@ import type {
   ChatMessage,
   ChatPendingChoice,
   ChatPendingMention,
+  ChatUserQuestionAnswers,
   Conversation
 } from "./types";
 
@@ -72,6 +74,12 @@ export interface HubApprovalCardAnswer {
   /** Claude Code's plan approval: the row she picked (the CLI's own value)
    *  and her words for "No, keep planning". */
   planDecision?: ChatClaudePlanDecision;
+  /** A question card: her answers, by question id (checked against its
+   *  questions by the member's device). */
+  questionAnswers?: ChatUserQuestionAnswers;
+  /** A question card declined because the User wrote to its member instead
+   *  (that message). */
+  declinedByMessageId?: string;
   auto?: boolean;
   /** The chat's main session answered, not the User
    *  (app_chat_answer_approval): the server takes it only from the device
@@ -141,7 +149,7 @@ export interface WantedHubCard {
 
 /** Fields only one device keeps on an approval (the desktop's view of a
  *  machine's card): never part of what a card shows. */
-const LOCAL_APPROVAL_KEYS = ["machineDecisionPending", "machineDecisionReceiptId", "machineAppliedDecisionId", "rosterChangeSettledAt", "cardRefusals"] as const;
+const LOCAL_APPROVAL_KEYS = ["machineDecisionPending", "machineDecisionReceiptId", "machineAppliedDecisionId", "rosterChangeSettledAt", "cardRefusals", "questionUndeliveredAt"] as const;
 
 export function approvalForCard(approval: ChatAppToolApproval): ChatAppToolApproval {
   const copy = { ...approval } as Record<string, unknown>;
@@ -273,6 +281,8 @@ export function isHubApprovalCardAnswer(value: unknown): value is HubApprovalCar
     (answer!.scope === undefined || answer!.scope === "once" || answer!.scope === "chat") &&
     (answer!.codexDecisionId === undefined || typeof answer!.codexDecisionId === "string") &&
     (answer!.planDecision === undefined || isClaudePlanDecision(answer!.planDecision)) &&
+    (answer!.questionAnswers === undefined || isQuestionAnswers(answer!.questionAnswers)) &&
+    (answer!.declinedByMessageId === undefined || (typeof answer!.declinedByMessageId === "string" && answer!.declinedByMessageId.length <= 128)) &&
     (answer!.answeredBy === undefined || isApprovalAnsweredBy(answer!.answeredBy));
 }
 
@@ -281,6 +291,21 @@ export function isApprovalAnsweredBy(value: unknown): value is ChatApprovalAnswe
   return Boolean(by) && typeof by === "object" && typeof by!.participantId === "string" && by!.participantId.length > 0 && by!.participantId.length <= 128 &&
     typeof by!.handle === "string" && by!.handle.length > 0 && by!.handle.length <= 64 &&
     (by!.forRequestMessageId === undefined || (typeof by!.forRequestMessageId === "string" && by!.forRequestMessageId.length <= 128));
+}
+
+/** Answers by question id, each `{ selected: string[], other?, note? }`: the
+ *  shape only; the member's device checks them against its questions. */
+function isQuestionAnswers(value: unknown): value is ChatUserQuestionAnswers {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const entries = Object.entries(value as Record<string, unknown>);
+  const words = (value: unknown): boolean => value === undefined || (typeof value === "string" && value.length <= USER_QUESTION_ANSWER_MAX_CHARS);
+  return entries.length > 0 && entries.length <= 16 && entries.every(([id, item]) => {
+    const answer = item as Record<string, unknown> | null;
+    return id.length <= USER_QUESTION_ID_MAX_CHARS && Boolean(answer) && typeof answer === "object" && !Array.isArray(answer) &&
+      Array.isArray(answer!.selected) && answer!.selected.length <= 32 &&
+      answer!.selected.every((label) => typeof label === "string" && label.length <= USER_QUESTION_LABEL_MAX_CHARS) &&
+      words(answer!.other) && words(answer!.note);
+  });
 }
 
 function isClaudePlanDecision(value: unknown): value is ChatClaudePlanDecision {

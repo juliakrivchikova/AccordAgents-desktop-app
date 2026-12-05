@@ -1,0 +1,749 @@
+/* A chat's tasks in its side panel and one task (components/tasks, mockups
+   v5): status in words, purple only while its agent works, yellow while it
+   waits for the User, amber for work nobody is at; links as the chat's. */
+
+.chat-tasks-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.chat-tasks-head .grow,
+.task-assignee .grow {
+  flex: 1;
+}
+
+.chat-tasks-waits {
+  color: var(--ui-warning);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.chat-tasks-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-task-row {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.chat-task-row:hover {
+  background: var(--ui-row-hover);
+}
+
+.chat-task-row[aria-pressed="true"] {
+  background: var(--ui-row-active);
+}
+
+.chat-task-row:focus-visible,
+.chat-tasks-fold:focus-visible,
+.task-plan-fold:focus-visible,
+.task-add:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.chat-task-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-task-title {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.chat-task-aside {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+.chat-task-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.chat-task-meta > span {
+  flex: none;
+}
+
+.chat-task-meta > .chat-task-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-task-row .is-red,
+.task-fields .is-red {
+  color: var(--ui-danger);
+}
+
+.chat-task-status.is-run {
+  color: var(--ui-link);
+}
+
+.chat-task-status.is-wait {
+  color: var(--ui-warning);
+}
+
+/* Its background work stopped without finishing: amber, for her attention. */
+.chat-task-status.is-stopped {
+  color: var(--app-warning);
+}
+
+/* Only the agent's background tasks run (no turn): neutral, not Running. */
+.chat-task-status.is-background {
+  color: var(--ui-text-2);
+}
+
+.chat-task-row.is-closed {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.chat-task-row.is-closed .chat-task-title {
+  color: var(--ui-text-2);
+  font-weight: 400;
+  -webkit-line-clamp: 1;
+}
+
+.chat-task-type {
+  color: var(--ui-text-3);
+}
+
+.chat-task-type::after {
+  content: " · ";
+}
+
+/* A folded group under the tasks: Closed, History, the Agents. */
+.chat-tasks-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-tasks-fold:hover {
+  background: var(--ui-row-hover);
+}
+
+.chat-tasks-fold-caret,
+.task-plan-caret {
+  flex: none;
+  color: var(--ui-text-3);
+  transition: transform var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+[aria-expanded="true"] > .chat-tasks-fold-caret,
+[aria-expanded="true"] > .task-plan-caret {
+  transform: rotate(90deg);
+}
+
+.chat-tasks-fold-count {
+  color: var(--ui-text-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* "Closed · 12", "History · 5", "Agents · 1 running" (mockup v5). */
+.chat-tasks-fold-count::before,
+.chat-tasks-fold .chat-subagents-running::before {
+  content: "· ";
+  color: var(--ui-text-3);
+}
+
+.chat-tasks-fold .chat-subagents-running > i {
+  display: none;
+}
+
+
+.chat-subagents-head .chat-tasks-fold {
+  flex: 1;
+  width: auto;
+}
+
+.chat-tasks-more {
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+
+/* One task */
+
+.chat-task-panel-crumb {
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+.task-view {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 24px;
+}
+
+.task-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.task-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.task-title-row .aa-icon-button {
+  opacity: 0;
+}
+
+.task-title-row:hover .aa-icon-button,
+.task-title-row:focus-within .aa-icon-button {
+  opacity: 1;
+}
+
+.task-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: -10px 0 0 -8px;
+}
+
+.task-fields {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+  margin: 0;
+}
+
+.task-fields dt,
+.task-label {
+  color: var(--ui-text-3);
+  font-size: 13px;
+}
+
+.task-fields dd {
+  min-width: 0;
+  margin: 0 0 0 -8px;
+}
+
+.task-field-input {
+  margin-left: 2px;
+}
+
+/* What she has to answer (mockup v5, 02). */
+.task-waitbox {
+  /* Grey, as in mockup v5, what the chat's cards tint purple: a chosen
+     option, an approval card's label and marks. Purple stays for
+     "Running" (the User, 2026-12-02). */
+  --ui-select-bg: var(--ui-bg-muted);
+  --ui-select-fg: var(--ui-text);
+  --ui-link: var(--ui-text-2);
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 35%, transparent);
+  border-radius: var(--ui-radius-12);
+  background: color-mix(in srgb, var(--ui-warning) 7%, transparent);
+}
+
+.task-waitbox-title {
+  margin: 0;
+  color: var(--ui-warning);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* Its background work stopped without finishing: amber, what it was. */
+.task-stoppedbox {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--app-warning) 35%, transparent);
+  border-radius: var(--ui-radius-12);
+  background: color-mix(in srgb, var(--app-warning) 7%, transparent);
+}
+
+.task-stoppedbox-title {
+  margin: 0;
+  color: var(--app-warning);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.task-stoppedbox-list {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--ui-text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* "· 2h" keeps its letters small (mockup v5, 02). */
+.task-waitbox-age {
+  text-transform: none;
+}
+
+/* Every card here is the assignee's: no name, CLI and time over it. */
+.task-card .chat-app-tool-approval-card > .chat-app-tool-approval-avatar,
+.task-card .chat-app-tool-approval-card > .chat-provider-icon,
+.task-card .chat-app-tool-approval-meta {
+  display: none;
+}
+
+.task-assignee-state {
+  color: var(--ui-text-3);
+}
+
+.task-description {
+  color: var(--ui-text);
+  font-size: 13px;
+}
+
+.task-start {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+/* Its cards inside the one amber box: no frame or background of their own,
+   a hairline between two (mockup v5, 02; the User, 2026-12-02). */
+.task-cards {
+  display: grid;
+}
+
+.task-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.task-card + .task-card {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--ui-warning) 25%, transparent);
+}
+
+.task-card-note {
+  margin: 0;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.task-card-note.is-refused {
+  color: var(--ui-danger);
+}
+
+.task-card-question,
+.task-card .chat-question-text {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 13px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+
+.task-card .chat-question {
+  display: grid;
+  gap: 6px;
+}
+
+.task-card .chat-question + .chat-question {
+  padding-top: 6px;
+}
+
+/* Several questions: each one's chip, a small grey label. */
+.task-card .chat-question-header {
+  color: var(--ui-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* The options as a compact list, their numbers under the question's first letter. */
+.task-card .chat-choice-options {
+  gap: 0;
+  margin: 0 -8px;
+}
+
+.task-card .chat-choice-option {
+  min-height: 26px;
+  padding: 3px 8px;
+}
+
+.task-card .chat-choice-option-body {
+  gap: 0;
+}
+
+.task-card .chat-choice-option-description {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.task-card .chat-question-secret {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.task-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A permission, a plan, a script: the chat's card, its frame left out here. */
+.task-card .chat-app-tool-approval-card {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: none;
+}
+
+.task-card .chat-app-tool-approval-panel {
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Its own buttons and Open in chat in one row, as a question's here: from
+   the left, the main one first. */
+.task-card .chat-approval-footer,
+.task-card .chat-app-tool-approval-panel .chat-app-tool-review-footer,
+.task-card .chat-compaction-card-foot {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0;
+  border-top: 0;
+}
+
+.task-card .chat-approval-submit,
+.task-card .chat-app-tool-review-submit,
+.task-card .chat-compaction-card-compact {
+  order: -1;
+}
+
+/* "Don't ask again in this chat" stays a line of its own, above the row. */
+.task-card .chat-compaction-card-check {
+  flex-basis: 100%;
+  order: -2;
+}
+
+.task-assignee {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  /* Its arrow under the members' arrows: their list's border and padding
+     (task-member-row). */
+  padding-right: 9px;
+  font-size: 13px;
+}
+
+/* The labels' column of the fields above (task-fields). */
+.task-assignee > .task-label {
+  flex: 0 0 96px;
+}
+
+/* A long handle gives way to its arrow. */
+.task-assignee > .task-member-handle {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A picker's text on the values' line, as task-fields dd. */
+.task-assignee > .task-label + button[role="combobox"] {
+  margin-left: -8px;
+}
+
+/* After its provider's mark, its text as far from the mark as a handle's. */
+.task-assignee > .chat-agent-glyph + button[role="combobox"] {
+  margin-left: -7px;
+}
+
+.task-add {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+}
+
+.task-section {
+  display: grid;
+  gap: 6px;
+}
+
+.task-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.task-section-head h4 {
+  margin: 0;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.task-section-count {
+  color: var(--ui-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-section > .chat-tasks-fold {
+  margin-left: -10px;
+}
+
+.task-plan {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-panel);
+  list-style: none;
+}
+
+.task-plan-step,
+.task-plan-fold {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ui-text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.task-plan-step.is-in_progress {
+  color: var(--ui-text);
+}
+
+.task-plan-step.is-completed {
+  color: var(--ui-text-3);
+}
+
+.task-plan-fold {
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.task-plan-mark {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ui-text-3);
+}
+
+.task-plan-fold .task-plan-mark {
+  margin-top: 0;
+}
+
+/* The step at work is drawn like the others, only brighter (mockup v5):
+   purple stays for the word "Running". */
+.task-plan-mark.is-in-progress {
+  color: var(--ui-text);
+}
+
+.task-muted {
+  margin: 0;
+  color: var(--ui-text-3);
+  font-size: 13px;
+}
+
+.task-links {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.task-link .message-link {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-link-arrow {
+  flex: none;
+  color: var(--ui-info);
+}
+
+.task-link-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-link .task-link-remove {
+  opacity: 0;
+}
+
+.task-link:hover .task-link-remove,
+.task-link:focus-within .task-link-remove {
+  opacity: 1;
+}
+
+.task-add {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  color: var(--ui-text-3);
+  cursor: pointer;
+}
+
+.task-add:hover {
+  color: var(--ui-text);
+}
+
+.task-link-form,
+.task-text-form {
+  display: grid;
+  gap: 6px;
+}
+
+.task-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.task-error {
+  margin: 0;
+  color: var(--ui-danger);
+  font-size: 12px;
+}
+
+.task-history {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 4px;
+  list-style: none;
+}
+
+.task-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.task-history-text {
+  min-width: 0;
+  color: var(--ui-text-2);
+  overflow-wrap: anywhere;
+}
+
+.task-history-text b {
+  color: var(--ui-text);
+  font-weight: 500;
+}
+
+.task-history-at {
+  flex: none;
+  color: var(--ui-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: none) {
+  .task-title-row .aa-icon-button,
+  .task-link .task-link-remove {
+    opacity: 1;
+  }
+}

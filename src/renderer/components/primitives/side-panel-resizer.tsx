@@ -1,0 +1,108 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+
+import {
+  CHAT_SIDE_PANEL_MIN_WIDTH,
+  CHAT_THREAD_DEFAULT_WIDTH,
+  chatMainMinWidth,
+  chatSidePanelWidthLimits,
+  clampChatSidePanelWidth,
+  readStoredSidePanelWidth,
+  writeStoredSidePanelWidth
+} from "../../lib/chat-split-sizing";
+
+/** The width of the app's right side panel (the chat's thread, member,
+ *  Accord and task panels; the task board's drawer): dragged by the User on
+ *  its SidePanelResizer, clamped to the room its view (root) has while the
+ *  panel is shown, and kept by the view while the panel is closed. */
+export function useSidePanelWidth(
+  root: () => HTMLElement | null,
+  shown: boolean,
+  defaultWidth = CHAT_THREAD_DEFAULT_WIDTH,
+  storageKey?: string
+): {
+  width: number;
+  isResizing: boolean;
+  startResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
+} {
+  const [width, setWidth] = useState(() => readStoredSidePanelWidth(storageKey, defaultWidth));
+  // The width the User dragged to; shown clamped, so it returns with the room.
+  const requestedWidthRef = useRef(width);
+  const cleanupResizeRef = useRef<(() => void) | null>(null);
+  const [isResizing, setIsResizing] = useState(false);
+
+  useEffect(() => () => cleanupResizeRef.current?.(), []);
+
+  function startResize(event: ReactPointerEvent<HTMLDivElement>): void {
+    const view = root();
+    if (!view || cleanupResizeRef.current) {
+      return;
+    }
+    const activePointerId = event.pointerId;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(activePointerId);
+    setIsResizing(true);
+    const rect = view.getBoundingClientRect();
+    const limits = chatSidePanelWidthLimits(rect.width, {
+      reserveWidth: 1,
+      minWidth: CHAT_SIDE_PANEL_MIN_WIDTH,
+      mainMinWidth: chatMainMinWidth(view)
+    });
+    const move = (moveEvent: PointerEvent): void => {
+      if (moveEvent.pointerId !== activePointerId) return;
+      requestedWidthRef.current = clampChatSidePanelWidth(Math.round(rect.right - moveEvent.clientX), limits);
+      setWidth(requestedWidthRef.current);
+    };
+    const stop = (): void => {
+      setIsResizing(false);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+      cleanupResizeRef.current = null;
+      writeStoredSidePanelWidth(storageKey, requestedWidthRef.current);
+    };
+    const onPointerEnd = (endEvent: PointerEvent): void => {
+      if (endEvent.pointerId !== activePointerId) return;
+      stop();
+    };
+    cleanupResizeRef.current = stop;
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
+  }
+
+  useLayoutEffect(() => {
+    const view = root();
+    if (!view || !shown) {
+      return undefined;
+    }
+    const clampCurrentWidth = (): void => {
+      const limits = chatSidePanelWidthLimits(view.getBoundingClientRect().width, {
+        reserveWidth: 1,
+        minWidth: CHAT_SIDE_PANEL_MIN_WIDTH,
+        mainMinWidth: chatMainMinWidth(view)
+      });
+      setWidth(clampChatSidePanelWidth(requestedWidthRef.current, limits));
+    };
+    clampCurrentWidth();
+    const resizeObserver = new ResizeObserver(clampCurrentWidth);
+    resizeObserver.observe(view);
+    window.addEventListener("resize", clampCurrentWidth);
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener("resize", clampCurrentWidth);
+    };
+  }, [root, shown]);
+
+  return { width, isResizing, startResize };
+}
+
+interface SidePanelResizerProps {
+  onStartResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
+}
+
+/** The right side panel's edge the User drags to resize it (useSidePanelWidth):
+ *  placed before the panel in its view, styled in chat-conversation/layout.css. */
+export const SidePanelResizer = (props: SidePanelResizerProps): JSX.Element => (
+  <div className="thread-resizer" role="separator" aria-orientation="vertical" onPointerDown={props.onStartResize} />
+);

@@ -12,7 +12,7 @@ This folder is the UI kit: domain-agnostic components built on shadcn and Radix 
 ## Extending the kit
 
 1. Look for an existing component first (`grep -rn "@/components/ui/<name>" src`). A variant of the same job is a new `variant` or `size`, a slot or `children`, never a behavior-changing boolean flag. A different job is a new kit component.
-2. New props are optional with defaults, so no consumer changes by accident. Before changing a default or a style, list every consumer and check them; a kit change is a change to every screen.
+2. New props are optional with defaults, so no consumer changes by accident. Before changing a default or style, inspect its consumers to identify the usages affected.
 3. Design the API for the use case in front of you; generalize when a second real use appears.
 4. Keep the shadcn file shape (`data-slot`, `cn()`, `cva` variants) so upstream updates stay mergeable.
 
@@ -78,4 +78,4 @@ UI text is English. No em dashes and no middle dots as separators: use commas, c
 
 ## Before a kit change is done
 
-`make typecheck`, `make lint-colors`, `make lint-lines`, `make lint-unused`, `make build`, the renderer tests that cover the consumers, then a live look at every consumer in light and dark through the `electron-desktop-qa` skill. No tests that pin class names, copy or snapshots.
+Exercise the affected kit variants and representative consumers. Select renderer checks, themes and window sizes using the closing guidance in `renderer-ui-code`. No tests that pin class names, copy or snapshots.

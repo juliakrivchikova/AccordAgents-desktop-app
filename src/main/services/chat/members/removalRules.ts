@@ -1,6 +1,7 @@
 import { inCliOwnMode } from "../../../../shared/chatAccessModes";
 import { isMainSessionChat, isMainSessionParticipant } from "../../../../shared/mainSession";
 import { SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS, shortenAtWord } from "../../../../shared/mainSessionView";
+import { askedChecklist } from "../../../../shared/taskChecklist";
 import { randomUUID } from "node:crypto";
 import { choiceClosedForGoneMember } from "../../chatChoiceExpiry";
 import type {
@@ -65,6 +66,34 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
   const permissions = record.permissions ? record.permissions as Record<string, unknown> : undefined;
   const text = (value: unknown): string | undefined => typeof value === "string" ? value.trim() || undefined : undefined;
   const title = typeof record.title === "string" ? record.title.replace(/\s+/g, " ").trim() : "";
+  const assignee = typeof record.assignee === "string" ? record.assignee.trim().replace(/^@/, "") : "";
+  if (assignee && assignee !== "new" && assignee !== "self" && !HANDLE_PATTERN.test(assignee)) {
+    throw new Error("assignee is \"new\", \"self\" or a member's handle.");
+  }
+  const taskId = text(record.taskId);
+  if (taskId && !/^[A-Za-z0-9-]{8,64}$/.test(taskId)) {
+    throw new Error("taskId is a task's id from app_tasks_list.");
+  }
+  if (record.onBoard !== undefined && typeof record.onBoard !== "boolean") {
+    throw new Error("onBoard is true or false.");
+  }
+  const onBoard = record.onBoard !== false;
+  if (!onBoard && taskId) {
+    throw new Error("A task given again (taskId) is on the board: leave onBoard out.");
+  }
+  if (!onBoard && assignee === "self") {
+    throw new Error("Nothing to give yourself off the board: just do the work.");
+  }
+  const description = text(record.description);
+  if (description && description.length > DELEGATION_DESCRIPTION_MAX_CHARS) {
+    throw new Error(`description is what and why in 2 to 3 lines, at most ${DELEGATION_DESCRIPTION_MAX_CHARS} characters; the full brief goes in task.`);
+  }
+  // Checked before a member is added or asked, in the server's own words.
+  const checklist = record.checklist === undefined || record.checklist === null ? [] : askedChecklist(record.checklist);
+  if (typeof checklist === "string") throw new Error(checklist);
+  if (!onBoard && checklist.length) {
+    throw new Error("A checklist is a task's: off the board (onBoard false) there is none. Leave onBoard out, or the checklist.");
+  }
   return {
     task,
     ...(title ? { title: shortenAtWord(title, SESSIONS_TASK_GIVEN_TITLE_MAX_CHARS) } : {}),
@@ -75,9 +104,19 @@ export function normalizeTaskDelegation(raw: unknown, promptMaxChars: number): C
     ...(text(record.reasoningEffort) ? { reasoningEffort: text(record.reasoningEffort) as ChatReasoningEffort } : {}),
     ...(record.agentMode === "plan" || record.agentMode === "default" || record.agentMode === "auto" ? { agentMode: record.agentMode } : {}),
     ...(permissions ? { permissions } : {}),
-    ...(text(record.reason) ? { reason: text(record.reason)!.slice(0, 500) } : {})
+    ...(text(record.reason) ? { reason: text(record.reason)!.slice(0, 500) } : {}),
+    ...(assignee && assignee !== "new" ? { assignee } : {}),
+    ...(text(record.type) ? { type: text(record.type)!.slice(0, 60) } : {}),
+    ...(text(record.priority) ? { priority: text(record.priority)!.slice(0, 60) } : {}),
+    ...(taskId ? { taskId } : {}),
+    ...(onBoard ? {} : { onBoard: false }),
+    ...(onBoard && description ? { description } : {}),
+    ...(checklist.length ? { checklist } : {})
   };
 }
+
+/** A delegated task's description, at most: a few lines, not a brief. */
+export const DELEGATION_DESCRIPTION_MAX_CHARS = 1_000;
 
 /** Members a member added without a card in a chat with a main session
  *  say who added them, so every device holds them to the main session's

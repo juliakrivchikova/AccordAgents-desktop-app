@@ -1,0 +1,244 @@
+/* Comments under a task and who follows it (task-comments.tsx). */
+
+.task-subscribers {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 8px;
+  row-gap: 4px;
+  font-size: 13px;
+}
+
+/* On the first row's line, as every field's label. */
+.task-subscribers > .task-label {
+  line-height: 28px;
+}
+
+.task-subscribers > .task-error {
+  grid-column: 2;
+}
+
+.task-subscriber-list {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+}
+
+/* Nobody yet: "nobody" and its Add on the label's line. */
+.task-subscriber-list.is-empty {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.task-subscriber-list > .task-muted {
+  line-height: 28px;
+}
+
+/* Who and its chat on the label's line, under them what wakes it, so a
+   narrow drawer cuts nothing but a long chat title. */
+.task-subscriber {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: 28px auto;
+  align-items: center;
+  column-gap: 8px;
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.task-subscriber-handle {
+  color: var(--ui-text);
+  font-weight: 500;
+}
+
+.task-subscriber-chat {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-subscriber-wakes {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  margin-top: -4px;
+  padding-bottom: 4px;
+  font-size: 12px;
+}
+
+/* "Add": its ghost select's text on the values' line (task-fields dd). */
+.task-subscriber-list > button {
+  margin-left: -8px;
+}
+
+.task-subscriber .aa-icon-button {
+  grid-row: 1;
+  grid-column: 3;
+  opacity: 0;
+}
+
+.task-subscriber:hover .aa-icon-button,
+.task-subscriber:focus-within .aa-icon-button {
+  opacity: 1;
+}
+
+.task-comments {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A card each, as the members' list (mockup v6, 08; v7, 13). */
+.task-comment {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-12);
+  background: var(--ui-bg-elevated);
+}
+
+.task-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.task-comment-head b {
+  color: var(--ui-text);
+  font-weight: 500;
+}
+
+.task-comment-head .task-muted {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-comment-at {
+  flex: none;
+  color: var(--ui-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-comment-reply-button {
+  opacity: 0;
+}
+
+.task-comment:hover .task-comment-reply-button,
+.task-comment:focus-within .task-comment-reply-button {
+  opacity: 1;
+}
+
+.task-comment-answers,
+.task-comment-problem {
+  margin: 0;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+.task-comment-body {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.task-comment-form {
+  display: grid;
+  gap: 6px;
+}
+
+.task-comment-replying {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+@media (hover: none) {
+  .task-subscriber .aa-icon-button,
+  .task-comment-reply-button {
+    opacity: 1;
+  }
+}
+
+/* In a member's chat: a comment under a task it works on or follows, as a
+   card, and its task's move to a blocked or done column, as a muted line
+   (chat-task-notice-card.tsx). */
+.chat-task-notice-card {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-panel);
+}
+
+.chat-task-notice-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.chat-task-notice-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-task-notice-head > svg {
+  flex: none;
+}
+
+.chat-task-notice-from {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-task-notice-head .message-link,
+.chat-task-notice-line .message-link {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+}
+
+.chat-task-notice-body {
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.chat-task-notice-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 12px;
+  color: var(--ui-text-3);
+  font-size: 13px;
+  line-height: 18px;
+}

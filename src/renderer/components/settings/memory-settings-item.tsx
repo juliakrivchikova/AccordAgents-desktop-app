@@ -2,11 +2,11 @@ import { UserIcon } from "@phosphor-icons/react";
 
 import type { MemoryNoteSummary } from "../../../shared/memory";
 
-export const MEMORY_KIND_LABELS: Record<MemoryNoteSummary["kind"], string> = {
-  runbook: "Runbook",
-  article: "Article",
-  status: "Status"
-};
+/** A note's kind as Settings shows it: runbooks and articles only (no task
+ *  status reaches Settings, 2026-12-03). */
+export function memoryKindLabel(kind: MemoryNoteSummary["kind"]): string {
+  return kind === "runbook" ? "Runbook" : "Article";
+}
 
 export function memoryDate(value: string | undefined): string {
   if (!value) return "—";
@@ -42,7 +42,7 @@ export function MemoryNoteCard(props: {
       <span className="roles-card-head">
         <span className="roles-card-title-row">
           <strong title={note.title}>{note.title}</strong>
-          <span className="roles-kind-badge is-built-in">{MEMORY_KIND_LABELS[note.kind]}</span>
+          <span className="roles-kind-badge is-built-in">{memoryKindLabel(note.kind)}</span>
         </span>
       </span>
       <span className="roles-card-summary">

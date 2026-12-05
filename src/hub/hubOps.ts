@@ -59,6 +59,12 @@ export class HubOps {
     return this.modules.operations.writeServerMessage(conversationId, message);
   }
 
+  /** A task's notice written into a member's chat with the turn that wakes
+   *  it there (Operations.writeServerNotice). */
+  writeServerNotice(conversationId: string, message: ChatMessage, participantId: string): Promise<{ seq: number } | { refused: string }> {
+    return this.modules.operations.writeServerNotice(conversationId, message, participantId);
+  }
+
   /** Cards not settled yet. */
   openCards(conversationId?: string): Promise<HubCard[]> {
     return this.modules.cards.openCards(conversationId);

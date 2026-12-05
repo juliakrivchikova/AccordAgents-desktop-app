@@ -5,6 +5,8 @@ import type {
 } from "../types";
 
 export interface CodexAppServerPendingTurn {
+  /** A message steered into the turn: what the turn does from it on. */
+  steered?: boolean;
   startedAt: number;
   threadId: string;
   /** The session's folder: an edit's row names its file relative to it. */
@@ -25,6 +27,8 @@ export interface CodexAppServerPendingTurn {
     item?: Record<string, unknown>;
   }>;
   agentTextPendingCarriageReturn?: boolean;
+  /** Native item/completed contains all deltas, including those shown before a steer. */
+  streamingAgentItem?: { id: string; receivedLength: number; beforeSegment: number };
   completedAgentMessages: string[];
   finalMessage?: string;
   nextAgentMessageStartsBlock: boolean;

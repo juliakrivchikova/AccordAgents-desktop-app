@@ -1,7 +1,10 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import { XIcon } from "@phosphor-icons/react";
 
+import { Delayed } from "@/components/ui/delayed";
 import type { DockedAccord } from "../../../shared/accordProgress";
 import type { ChatAppToolApproval, ChatImageInput, ChatSkillMention, Conversation, RepoFileMention } from "../../../shared/types";
+import { IconButton, SidePanelResizer } from "../primitives";
 import type { ChatMemberSendRequest } from "./chat-member-session-panel";
 import { ChatSessionsRightPanel, type ChatPanelMessageContext } from "./chat-sessions-right-panel";
 import type { ChatThreadSummary } from "./chat-thread-data";
@@ -30,6 +33,8 @@ export function ChatViewRightPanels(props: {
     onSend: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[], content?: string) => Promise<boolean>;
     onClose: () => void;
   };
+  /** Restored classic thread whose root message is still loading from older pages. */
+  loadingThread?: { onClose: () => void };
   sessions?: {
     view: ChatSessionsView;
     rightPanel: ChatRightPanelState;
@@ -53,7 +58,7 @@ export function ChatViewRightPanels(props: {
   const { context, thread, sessions } = props;
   return (
     <>
-      {props.shown && <div className="thread-resizer" role="separator" aria-orientation="vertical" onPointerDown={props.onStartResize} />}
+      {props.shown && <SidePanelResizer onStartResize={props.onStartResize} />}
       {thread && (
         <ChatThreadPanel
           activityDisclosure={context.activityDisclosure}
@@ -88,6 +93,19 @@ export function ChatViewRightPanels(props: {
           submittingApprovalIds={context.submittingApprovalIds}
           onRespondToAppToolApproval={context.onRespondToAppToolApproval}
         />
+      )}
+      {!thread && props.loadingThread && (
+        <section className="chat-thread-panel" aria-label="Thread" data-testid="chat-thread-loading-panel">
+          <header className="thread-panel-head chat-thread-head" data-titlebar>
+            <h2>Thread</h2>
+            <div className="thread-panel-actions">
+              <IconButton icon={XIcon} label="Close thread" tooltip="Close" onClick={props.loadingThread.onClose} />
+            </div>
+          </header>
+          <div className="chat-thread-body">
+            <p className="chat-members-empty"><Delayed>Loading thread…</Delayed></p>
+          </div>
+        </section>
       )}
       {sessions && (
         <ChatSessionsRightPanel

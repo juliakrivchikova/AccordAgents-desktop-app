@@ -179,8 +179,10 @@
 
 .chat-sessions-choice {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
-  width: min(100%, 640px);
+  width: 100%;
+  min-width: 0;
   margin-bottom: 14px;
 }
 
@@ -189,6 +191,8 @@
   align-items: center;
   gap: 6px;
   width: fit-content;
+  max-width: 100%;
+  min-width: 0;
   padding: 2px 4px;
   border: 0;
   border-radius: var(--radius-control);
@@ -196,7 +200,13 @@
   color: var(--app-text-secondary);
   font-size: 12px;
   font-weight: 500;
+  text-align: left;
   cursor: pointer;
+}
+
+.chat-sessions-choice-from > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .chat-sessions-choice-from:hover {

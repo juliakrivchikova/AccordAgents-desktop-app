@@ -1,11 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  HUB_MAX_BODY_BYTES, HUB_PLAN_USAGE_REFRESH_PATH, type HubDevice, type HubPlanUsageDevice, type HubPlanUsageRefresh, type HubPlanUsageResponse
+  HUB_MAX_BODY_BYTES, HUB_PLAN_USAGE_REFRESH_PATH, type HubDevice, type HubPlanUsageDevice, type HubPlanUsagePut, type HubPlanUsageRefresh, type HubPlanUsageResponse
 } from "../../shared/hubProtocol";
 import { isPlanUsageProvider, normalizePlanUsageSnapshot } from "../../shared/planUsage";
 import type { HubOps } from "../hubOps";
 import type { HubMemory } from "../hubMemory";
 import { isMemoryPostAction } from "../../shared/memory";
+import type { HubTasks } from "../hubTasks";
+import { isTaskChangeAction } from "../../shared/tasks";
 import {
   HUB_ARTIFACT_PATH, HUB_ARTIFACTS_PATH, HUB_CARDS_PATH, HUB_CHAT_PATH, HUB_CHATS_PATH, HUB_FEED_PATH, HUB_OPS_PATH,
   HUB_TURNS_PATH, type HubCardsResponse, type HubFeedGone, type HubLiveSettings, type HubMachineSettings,
@@ -15,6 +17,12 @@ import { HubRequestError, json, parseJson } from "./httpAnswers";
 import { MACHINE_ID, machineSettingsKey, planUsageKey, validPlanUsage } from "./requestChecks";
 import type { HubServerModules } from "./modules";
 import type { HubServerDependencies } from "./dependencies";
+
+const readsUsage = (device: HubDevice): boolean => device.role !== "machine" && (device.role !== "phone" || device.scope?.scope === "device");
+const isRequestId = (id: unknown): id is string => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id);
+/** A kept reading stamped further ahead of the server's clock than this came
+ *  from a device clock that was fast: it no longer holds newer puts back. */
+const PLAN_USAGE_CLOCK_SLACK_MS = 60_000;
 
 /** Operations, members' memory and machine settings. */
 export class DeviceRequests {
@@ -100,6 +108,25 @@ export class DeviceRequests {
     return 200;
   }
 
+  /** Tasks and boards: a read as GET (`?request=` the request as JSON), a
+   *  change as POST; the answer says what the rules decided. */
+  async handleTasks(request: IncomingMessage, response: ServerResponse, url: URL, device: HubDevice, body: Buffer): Promise<number> {
+    const tasks = this.deps.options.tasks as HubTasks;
+    let parsed: unknown;
+    if (request.method === "GET") {
+      const text = url.searchParams.get("request") ?? "";
+      try { parsed = JSON.parse(text) as unknown; } catch { throw new HubRequestError(400, "Invalid task request."); }
+      const action = (parsed as { action?: unknown } | undefined)?.action;
+      if (typeof action !== "string" || isTaskChangeAction(action)) throw new HubRequestError(400, "A change to tasks is a POST.");
+    } else if (request.method === "POST") {
+      parsed = parseJson(body);
+    } else {
+      throw new HubRequestError(404, "Not found.");
+    }
+    json(response, 200, await tasks.handle(device, parsed));
+    return 200;
+  }
+
   /**
    * A machine's settings, sealed for it by the computer that set it up: the
    * owner puts them, the machine reads its own (by the machine id the roster
@@ -151,7 +178,7 @@ export class DeviceRequests {
   async handlePlanUsage(request: IncomingMessage, response: ServerResponse, url: URL, device: HubDevice, body: Buffer): Promise<number> {
     const hub = this.deps.options.storage.hub();
     // A phone reads only with the device-wide scope it reads every chat with.
-    const reads = device.role !== "machine" && (device.role !== "phone" || device.scope?.scope === "device");
+    const reads = readsUsage(device);
     if (url.pathname === HUB_PLAN_USAGE_REFRESH_PATH) {
       if (request.method !== "POST") throw new HubRequestError(404, "Not found.");
       if (!reads) throw new HubRequestError(403, "This device does not ask machines for their usage.");
@@ -160,25 +187,38 @@ export class DeviceRequests {
         throw new HubRequestError(400, "Invalid plan usage refresh.");
       }
       const sent = await this.server.liveSockets.tellMachine(parsed.machineId,
-        { type: "plan-usage-refresh", provider: parsed.provider, ...(parsed.force === true ? { force: true } : {}) });
-      json(response, 200, { ok: true, delivered: sent > 0 });
+        { type: "plan-usage-refresh", provider: parsed.provider, ...(isRequestId(parsed.requestId) ? { requestId: parsed.requestId } : {}), ...(parsed.force === true ? { force: true } : {}),
+          ...(parsed.userRequested === true ? { userRequested: true } : {}) });
+      json(response, 200, { ok: true, delivered: sent > 0, receiptsSupported: true });
       return 200;
     }
     if (request.method === "PUT") {
       if (device.role === "phone") throw new HubRequestError(403, "Only a device that runs members puts their usage.");
-      const snapshots = validPlanUsage(parseJson(body));
+      const put = parseJson(body) as Partial<HubPlanUsagePut> | null;
+      const snapshots = validPlanUsage(put);
+      const ack = put?.receipt;
+      const receipt = ack && isRequestId(ack.requestId) && isPlanUsageProvider(ack.provider) &&
+        (ack.failed === undefined || ack.failed === "read-failed" || ack.failed === "signed-out")
+        ? { requestId: ack.requestId, provider: ack.provider, failed: ack.failed } : undefined;
       const updatedAt = new Date(this.deps.now()).toISOString();
       // The CLIs it put replace their own last value; the others it read
       // before (a CLI not read since it restarted) stay.
       const write = this.planUsageWrites.then(async () => {
         const stored = (await hub.document(planUsageKey(device.deviceId)))?.value as { snapshots?: unknown } | undefined;
-        const kept = (Array.isArray(stored?.snapshots) ? stored.snapshots : []).map(normalizePlanUsageSnapshot)
-          .filter((snapshot) => snapshot !== undefined && !snapshots.some((item) => item.provider === snapshot.provider));
-        await hub.setDocument(planUsageKey(device.deviceId), { snapshots: [...kept, ...snapshots], updatedAt }, updatedAt);
+        const previous = (Array.isArray(stored?.snapshots) ? stored.snapshots : []).map(normalizePlanUsageSnapshot).filter((s) => s !== undefined);
+        const merged = new Map(previous.map((s) => [s.provider, s]));
+        for (const next of snapshots) {
+          const last = merged.get(next.provider);
+          const lastAt = last ? Date.parse(last.changedAt ?? last.observedAt) : NaN;
+          if (!last || Date.parse(next.changedAt ?? next.observedAt) >= lastAt || lastAt > this.deps.now() + PLAN_USAGE_CLOCK_SLACK_MS) merged.set(next.provider, next);
+        }
+        await hub.setDocument(planUsageKey(device.deviceId), { snapshots: [...merged.values()], updatedAt, receiptsSupported: put?.receiptsSupported === true }, updatedAt);
       });
       this.planUsageWrites = write.catch(() => undefined);
       await write;
-      this.server.liveSockets.broadcast({ type: "plan-usage", deviceId: device.deviceId });
+      const readers = receipt ? new Set((await hub.devices()).filter(readsUsage).map((reader) => reader.deviceId)) : undefined;
+      this.server.liveSockets.broadcast({ type: "plan-usage", deviceId: device.deviceId,
+        ...(receipt && device.machineId ? { receipt, machineId: device.machineId } : {}) }, readers);
       json(response, 200, { ok: true });
       return 200;
     }
@@ -187,10 +227,12 @@ export class DeviceRequests {
       const devices: HubPlanUsageDevice[] = [];
       for (const item of await hub.devices()) {
         if (item.role === "phone") continue;
-        const stored = (await hub.document(planUsageKey(item.deviceId)))?.value as { snapshots?: unknown; updatedAt?: unknown } | undefined;
+        const stored = (await hub.document(planUsageKey(item.deviceId)))?.value as { snapshots?: unknown; updatedAt?: unknown; receiptsSupported?: boolean } | undefined;
         if (!stored || typeof stored.updatedAt !== "string" || !Array.isArray(stored.snapshots)) continue;
         const snapshots = stored.snapshots.map(normalizePlanUsageSnapshot).filter((snapshot) => snapshot !== undefined);
-        devices.push({ deviceId: item.deviceId, ...(item.machineId ? { machineId: item.machineId } : {}), snapshots, updatedAt: stored.updatedAt });
+        // A document put before receipts existed does not say: unknown, not a device without them.
+        devices.push({ deviceId: item.deviceId, ...(typeof stored.receiptsSupported === "boolean" ? { receiptsSupported: stored.receiptsSupported } : {}),
+          ...(item.machineId ? { machineId: item.machineId } : {}), snapshots, updatedAt: stored.updatedAt });
       }
       json(response, 200, { devices } satisfies HubPlanUsageResponse);
       return 200;

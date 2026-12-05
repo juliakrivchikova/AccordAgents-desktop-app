@@ -16,82 +16,11 @@ Reach for this whenever the user asks for any of:
 
 Skip this for main-process or build issues — those don't need the live UI.
 
-## Fast path for future agents
+## Attach or start an isolated instance
 
-1. Check whether Electron is already debuggable:
+Follow the [desktop QA skill](../.agents/skills/electron-desktop-qa/SKILL.md) to identify the right build, start an isolated profile if needed, and recover from a failed launch. A CDP connection establishes which window you can drive. The checkout and profile determine which change and data you are verifying.
 
-```bash
-curl -s --max-time 2 http://127.0.0.1:9222/json
-```
-
-If this prints a page target titled `AccordAgents`, attach to that process and do not relaunch anything.
-
-2. If port 9222 is closed but Vite is already running on 5173, reuse Vite and launch only Electron:
-
-```bash
-npm run build:main
-npx cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 \
-  electron . --remote-debugging-port=9222
-```
-
-3. If both ports are closed, use the full debug launch in the setup section below.
-
-4. In sandboxed Codex sessions, local port binding or local CDP requests may need escalation. If `vite` fails with `listen EPERM` or CDP `curl` cannot read `127.0.0.1:9222`, rerun the same command with the required sandbox approval instead of switching to macOS window capture.
-
-5. If this workflow still cannot reach or drive the live Electron renderer, stop and ask the user how to proceed. Offer concrete choices: relaunch/quit the desktop app and retry with the debug port, use a renderer mock or browser fixture as a limited fallback, or skip visual verification. Do not silently treat a Vite/browser fixture as desktop-app validation.
-
-6. Prefer the checked-in helpers:
-
-```bash
-node scripts/screenshot.cjs app.png
-```
-
-For interaction scripts:
-
-```js
-const { attach } = require("./scripts/cdp.cjs");
-
-(async () => {
-  const app = await attach();
-  await app.click("[data-testid='new-chat']");
-  await app.fill("[data-testid='new-chat-prompt']", "Message text");
-  const state = await app.evaluate(`document.body.innerText`);
-  console.log(state.result.value);
-  app.close();
-})();
-```
-
-Use stable selectors such as `data-testid` when they exist. If they do not exist yet, add them as part of UI work rather than relying on fragile text or DOM-depth selectors.
-
-## Setup: launch with remote debugging
-
-The `npm run dev` (and `make dev`) flow does **not** enable CDP by default. Two ways to get it on:
-
-### Option A — one-shot relaunch with the debug flag
-
-If the app isn't already running with port 9222 open and you are not using the current Electron instance as your AccordAgents Chat host, identify the existing instance by its repo path and stop only that exact PID. Never use a broad `pkill -f electron`: it can kill the app hosting the current chat.
-
-```bash
-# Relaunch with the debug port
-cd /path/to/AccordAgents
-npx concurrently -k \
-  "vite --host 127.0.0.1" \
-  "wait-on tcp:5173 && npm run build:main && \
-   cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 \
-   electron . --remote-debugging-port=9222"
-```
-
-Wait ~6 seconds for Electron to boot, then verify:
-
-```bash
-curl -s http://127.0.0.1:9222/json/version
-```
-
-If that returns JSON, you're attached.
-
-### Option B — only AccordAgents' SQLite is locked
-
-Don't spawn a second Electron instance against the same `~/Library/Application Support/accordagents/accordagents.sqlite3` — there's a lock. Always quit the existing instance before relaunching with the flag.
+For dev-mode QA, point `VITE_DEV_SERVER_URL` at Vite from the checkout under test and use the same isolated Electron launch. Keep the existing app running on its own profile. For a test with existing chat data, copy only the records the check requires into a disposable profile. A separate profile isolates the app database and settings. CLI sign-ins and skills are user-level resources; use a separate QA account or environment when the test requires those to be isolated too.
 
 ## Find the renderer page
 
@@ -203,8 +132,8 @@ Screenshots → `screenshots/<descriptive-name>.png` in the repo root. `screensh
 - For typing into text fields, prefer `app.fill(selector, value)` for deterministic setup. When testing keyboard-specific behavior, focus the field and use `Input.dispatchKeyEvent` or `Input.insertText`.
 - For scrolling, run `element.scrollIntoView()` or set `scrollTop` via `evaluate()`, then inspect bounds or take a screenshot.
 - For assertions, read the DOM or computed styles with `evaluate()` and print concise JSON. Do not infer UI state only from a screenshot.
-- If a screenshot is needed, use `node scripts/screenshot.cjs <name>.png`. The helper uses CDP screencast frames because `Page.captureScreenshot` has timed out in this Electron app. Exception: for a **backgrounded isolated instance**, screencast returns stale/blank frames and you must use the flags + `Page.captureScreenshot` path in "Isolated-instance screenshots" below.
-- Close helper WebSocket connections with `app.close()` when a script is done. Do not kill an existing Electron process unless relaunching with `--remote-debugging-port=9222` is necessary.
+- For a screenshot on port 9222, use `node scripts/screenshot.cjs <name>.png`. For another port, use `attach({ port })` and capture from that connection. The helper uses CDP screencast frames because `Page.captureScreenshot` has timed out in this Electron app. Exception: for a **backgrounded isolated instance**, screencast returns stale/blank frames and you must use the flags + `Page.captureScreenshot` path in "Isolated-instance screenshots" below.
+- Close helper WebSocket connections with `app.close()` when a script is done. Stop only an instance you started for this check, or the exact instance the user asked to restart.
 
 ## Chat and skill QA gotchas
 
@@ -235,6 +164,15 @@ npm rebuild electron --foreground-scripts
 Do not accept the success line as proof: the file and signature checks are the
 completion gate.
 
+macOS rejects the Electron 31.7.7 build npm downloads (`spctl -a -vv` says
+"notarization indicates this code has been revoked") and removes a fresh
+`Electron.app` within seconds of its first launch (seen 2026-12-01/02; the
+app's own code and tests are not involved). `npm install`/`npm ci` therefore
+signs the development copy again, ad hoc, in the `postinstall` step
+(`scripts/sign-dev-electron.mjs`; skipped on CI, never touching release
+builds). After `npm rebuild electron` or `node node_modules/electron/install.js`
+run `node scripts/sign-dev-electron.mjs` again before launching.
+
 If the worktree copy is still incomplete, do not keep repeating the install.
 Use `node_modules/electron/cli.js` from another AccordAgents checkout only after
 confirming both checkouts resolve the exact same Electron version:
@@ -255,14 +193,16 @@ When the live app is the AccordAgents Chat host you must not disturb, QA a **sep
 instance instead of the running one:
 
 ```bash
-DIR=$(mktemp -d /tmp/accord-qa.XXXX)
-VITE_DEV_SERVER_URL=http://127.0.0.1:5173 \
-  node_modules/.bin/electron . --user-data-dir="$DIR" --remote-debugging-port=9223 \
-  --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling
+qa_profile=$(mktemp -d)
+ACCORDAGENTS_QA_BACKGROUND=1 ACCORDAGENTS_USER_DATA_DIR="$qa_profile" VITE_DEV_SERVER_URL=http://127.0.0.1:5173 \
+  node_modules/.bin/electron . --user-data-dir="$qa_profile" --remote-debugging-port=9223 \
+  --use-mock-keychain --disable-backgrounding-occluded-windows \
+  --disable-renderer-backgrounding --disable-background-timer-throttling
 ```
 
 - Use a **distinct port and `--user-data-dir`** so you avoid the SQLite lock and never touch the host's data.
-- For live source-change QA, keep Vite running on port 5173 and pass `VITE_DEV_SERVER_URL` as shown. For packaged/dist QA, run `make build` first and omit `VITE_DEV_SERVER_URL`.
+- `ACCORDAGENTS_QA_BACKGROUND=1` keeps the copy out of the user's way (`src/main/services/backgroundTestCopy.ts`): on macOS it runs without a Dock icon and may not become the active app, and its windows (the main one, Tasks, the server-update loader) open behind every other window. Without it the copy takes the user's keyboard and clicks as it opens, even when its window is shown inactive, because an app started from the active app may activate itself. Its page still paints behind the others with the flags below, so CDP screenshots, clicks and typing work. `document.hasFocus()` is false there; enable `Emulation.setFocusEmulationEnabled` for a check that needs focus. It has no menu bar, so menu shortcuts (Cmd+W, Cmd+Q) do nothing: drive the page through CDP and stop the copy by its PID.
+- For live source-change QA, keep Vite running on port 5173 and pass `VITE_DEV_SERVER_URL` as shown. For dist QA, build the desktop outputs if stale and omit `VITE_DEV_SERVER_URL`.
 - The backgrounding flags are not optional. An **unfocused/occluded** Electron window gets its compositor
   throttled, so it produces no new frames. Symptoms: `scripts/screenshot.cjs` (screencast) returns a **stale or
   blank frame** — often byte-for-byte identical across retries — and a raw `Page.captureScreenshot` **times out**,
@@ -271,8 +211,7 @@ VITE_DEV_SERVER_URL=http://127.0.0.1:5173 \
   unfocused, after which `Page.captureScreenshot` returns a correct raster.
 - Always confirm the result from the DOM (`innerHTML`, computed `color`/`backgroundColor`) — do not trust the
   image alone, especially if you suspect a stale frame.
-- Stop **only your own** instance when done: match by your unique `--user-data-dir`/port
-  (`pgrep -f "user-data-dir=/tmp/accord-qa"`) and `kill` those pids. Never `pkill -f electron` — that kills the
+- Stop **only your own** instance when done: identify its main process by the exact `--user-data-dir="$qa_profile"` and debug port, then stop that PID. Never `pkill -f electron` — that kills the
   chat host you are talking through.
 
 ## Detached macOS instance for the user
@@ -393,6 +332,24 @@ mv -- "$QA_DIR" "$HOME/.Trash/"
 Leave both the job and profile in place when the user asked to keep using the
 instance; clean them up only after they say it is no longer needed.
 
+When a QA run is over, remove the Claude Code session folders its members left
+in the User's `~/.claude/projects` (one per working folder a member ran in):
+use the temporary root that held the QA working folders. The detached recipe calls the profile root `QA_DIR`. For a separate QA project root, substitute its actual path. Review the listed folders before applying:
+
+```bash
+node scripts/qa-cleanup-claude-projects.mjs --root "$QA_DIR"
+node scripts/qa-cleanup-claude-projects.mjs --root "$QA_DIR" --yes
+```
+
+`--orphans` removes the folders of temporary working folders that no longer
+exist. A test or development instance (its own `ACCORDAGENTS_USER_DATA_DIR`,
+or the app run from source) leaves a working `accord_agents` entry in
+`~/.gemini/config/mcp_config.json` as it is: every proxy is the same bridge, so
+the User's installed app keeps its entry. Its Antigravity members then reach
+the app through the installed app's `geminiMcpProxy.js`, not the worktree's:
+to QA a change to that proxy itself, point the entry at the worktree's build
+by hand for the QA and put the installed form back after it.
+
 ## Sanity check
 
 When the user asks "can you see the app?", run:
@@ -401,7 +358,7 @@ When the user asks "can you see the app?", run:
 curl -s http://127.0.0.1:9222/json | jq -r '.[] | select(.type=="page") | .title'
 ```
 
-If it prints `AccordAgents`, you're attached. Otherwise relaunch per Option A.
+If it lists the intended page, connect with `attach({ port })`. Otherwise follow “Attach or start an isolated instance” above.
 
 ## Testing the updater
 

@@ -3,7 +3,7 @@ import type { ChatProviderKind, CliProviderHostVendor, ProviderKind } from "./pr
 import type { ChatParticipantImportOrigin } from "./cliImport";
 import type { ChatBehaviorRuleSnapshot, ChatRoleParticipantDefaults, ChatRoleRuntime } from "./roles";
 
-export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control";
+export type ChatAppToolCapability = "participants.manage" | "participants.request" | "compaction.request" | "permissions.request" | "scripts.request" | "participants.delegate" | "accord.start" | "participants.compact" | "participants.control" | "questions.ask";
 
 export interface ChatStaleRunRecovery {
   runId?: string;
@@ -24,9 +24,37 @@ export interface AgentContextUsage {
   windowFromCli?: true;
 }
 
-/** A member's mode. "full-access" is Codex's Full Access preset (its
- *  danger-full-access sandbox that never asks); only Codex has it, a member
- *  on another CLI runs Auto instead (chatAgentModeForKind). */
+/** What a member's CLI said its session can use, as the CLI itself reported
+ *  it (Claude Code's `system/init`, Codex app-server's MCP server status).
+ *  The app passes it on and adds nothing: whether a member can use a
+ *  browser, a tool or a service is read here or asked of the member, never
+ *  guessed; what it does not list proves nothing (the User, 2026-12-04: a
+ *  main session told her a Codex member could not open a browser it had). */
+export interface AgentToolSurface {
+  source: AgentContextUsageSource;
+  /** When this device last heard it. */
+  updatedAt: string;
+  /** The CLI's own tools by name, when it lists them (MCP tools are counted
+   *  under their server); `toolCount` alone when the names did not fit. */
+  tools?: string[];
+  toolCount?: number;
+  mcpServers: AgentMcpServerReport[];
+  /** How many servers did not fit. */
+  moreServers?: number;
+}
+
+export interface AgentMcpServerReport {
+  name: string;
+  /** Its state as the CLI said it (for example connected, failed,
+   *  needs-auth, pending). */
+  status?: string;
+  /** How many tools the CLI listed for it, when it listed them. */
+  toolCount?: number;
+}
+
+/** A member's mode. "full-access" never asks: Codex's Full Access preset
+ *  (its danger-full-access sandbox), Claude Code's Bypass permissions,
+ *  Grok's Always-approve, Antigravity's Skip permissions. */
 export type ChatAgentMode = "default" | "plan" | "auto" | "full-access";
 
 export type ChatReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
@@ -51,11 +79,11 @@ export interface ChatAgentPermissions {
   requestCompaction?: ChatParticipantRequestPermission;
   manageRolesParticipants?: ChatParticipantRequestPermission;
   /**
-   * Creates scheduled tasks (`app_scripts_request_change` with op create)
-   * without a card: the app installs and switches on what it proposes. Only
-   * the User gives it (Settings → General → New chats), never a member's or
-   * a machine's word. Absent: every task waits for her on a card. A task
-   * that needs keys, and any change of a task, always does.
+   * Manages scheduled tasks (`app_scripts_request_change`: create, update,
+   * enable, disable, delete) without a card: the app makes the change at
+   * once. Only the User gives it (Settings → General → New chats), never a
+   * member's or a machine's word. Absent: every change waits for her on a
+   * card. A task that needs keys she has not entered always does.
    */
   scheduleWithoutAsking?: true;
   shell: {

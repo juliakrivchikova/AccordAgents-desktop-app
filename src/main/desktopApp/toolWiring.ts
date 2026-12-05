@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { app } from "electron";
 import { NATIVE_PROCESS_REGISTRY_FILE, usesNativeProcessRegistry } from "../services/nativeProcessRegistry";
 import { quitStep } from "../terminal/quitConfirmation";
-import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
+import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
+import { DesktopTasks } from "../services/desktopTasks";
+import { TaskSync } from "../services/taskSync";
 import type { MemoryOwnerListValue, MemorySettingsListRequest, MemorySettingsListResult } from "../../shared/memory";
 import { MachineApprovalExecutor } from "../services/machineApprovalExecutor";
 import { readOwnProcessIdentity } from "../services/processTermination";
@@ -11,7 +13,7 @@ import { MachineChoiceExecutor, MachineMentionExecutor } from "../services/chatA
 import type { ChatCardAppliers } from "../services/chatCards";
 import { AvatarStudioService } from "../services/avatarStudio";
 import { emitReviewProgress } from "./chatServices";
-import { sendToMainWindow } from "./windowState";
+import { sendToAppWindows, sendToMainWindow } from "./windowState";
 import { MAIN_DIRECTORY } from "../mainDirectory";
 import type { DesktopApp } from "./desktopApp";
 
@@ -41,7 +43,36 @@ export function wireAppTools(desktopApp: DesktopApp): void {
   wireArtifactToolHandler(desktopApp.appMcpService, desktopApp.chatService, desktopApp.dispatchArtifactTool);
 
   // Members' memory lives on the User's server only (shared/memory.ts).
-  wireMemoryToolHandler(desktopApp.appMcpService, desktopApp.chatService, () => desktopApp.serverChatLink, () => desktopApp.usageMilestones?.reach("memory_note_written"));
+  wireMemoryToolHandler(desktopApp.appMcpService, desktopApp.chatService, () => desktopApp.serverChatLink, () => desktopApp.usageMilestones?.reach("memory_note_written"),
+    (provider, cwd) => desktopApp.cliMemorySync.ownMemoryPlaces(provider, cwd));
+
+  // Tasks and boards live on the User's server only (shared/tasks.ts); the
+  // windows showing them are told when they change.
+  // The computer reads what changed on the server (members on a cloud
+  // machine change tasks without it) and tells a chat's main session when
+  // someone else blocks or closes one of its tasks.
+  desktopApp.desktopTasks = new DesktopTasks({
+    access: () => desktopApp.serverChatLink,
+    broadcast: (event) => sendToAppWindows(desktopApp, "tasks:updated", event),
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload),
+    onChanges: (changes, after) => desktopApp.chatService.tasks.tasksChanged(changes, after),
+    cursor: taskChangesCursor(desktopApp),
+    onHeadChanged: () => void desktopApp.taskSync.refresh()
+  });
+  // Each open task's plan and live state, from this computer's chats.
+  desktopApp.taskSync = new TaskSync({
+    access: () => desktopApp.serverChatLink,
+    log: (event, payload) => void desktopApp.debugLogService.write(event, payload),
+    // The board shows a step or a wait as soon as it is on the server.
+    onSynced: () => desktopApp.desktopTasks.changed(),
+    // Background tasks only (no turn) are their own state on a task.
+    backgroundTasks: (conversationId) => desktopApp.chatService.backgroundTasksForConversation(conversationId),
+    // A chat nothing changed in since the start, whose tasks had background work.
+    readChat: (conversationId) => desktopApp.storageService.getConversation(conversationId)
+  });
+  desktopApp.chatService.onBackgroundTasksChanged((event) => desktopApp.taskSync.noteBackground(event));
+  desktopApp.chatService.tasks.setAccess(() => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
+  wireTaskToolHandler(desktopApp.appMcpService, () => desktopApp.serverChatLink, () => desktopApp.desktopTasks.changed());
 
   // Urgent alerts go through the User's server; while it cannot take one,
   // its card stands in the chat here and the alert waits to go there.
@@ -82,7 +113,8 @@ export async function listMemoryNotesForSettings(desktopApp: DesktopApp, request
   // One read for the titles of the notes' chats; a chat missing here was deleted.
   const chatIds = [...new Set(result.value.notes.flatMap((note) => note.conversationId ? [note.conversationId] : []))];
   const chatTitles = await desktopApp.storageService.conversationTitles(chatIds);
-  return { status: "ok", notes: result.value.notes, truncated: result.value.truncated, roleLabels, chatTitles };
+  // No task status is shown (an older server still lists them).
+  return { status: "ok", notes: result.value.notes.filter((note) => note.kind !== "status"), truncated: result.value.truncated, roleLabels, chatTitles };
 }
 
 /** This process, named the way a durable claim names its owner: one identity
@@ -116,4 +148,28 @@ function localCardAppliers(desktopApp: DesktopApp): Promise<ChatCardAppliers> {
   })();
   void pending.catch(() => { if (desktopApp.cardAppliers === pending) desktopApp.cardAppliers = undefined; });
   return pending;
+}
+
+/** Where the computer has read the server's task changes to, kept per
+ *  server (a QA instance or a new server starts from its own head). */
+function taskChangesCursor(desktopApp: DesktopApp): { read(): Promise<number | undefined>; write(place: number): Promise<void> } {
+  const key = async (): Promise<string | undefined> => {
+    const serverId = await desktopApp.serverChatLink.serverId().catch(() => undefined);
+    return serverId ? `tasks.changes-read.${serverId.replace(/[^A-Za-z0-9._-]/g, "")}` : undefined;
+  };
+  const sql = () => desktopApp.storageService.sqlExecutor();
+  return {
+    read: async () => {
+      const name = await key();
+      if (!name) return undefined;
+      const rows = await sql().queryJson<{ value: string }>(`select value from schema_meta where key = '${name}';`);
+      const place = Number(rows[0]?.value);
+      return Number.isSafeInteger(place) && place >= 0 ? place : undefined;
+    },
+    write: async (place) => {
+      const name = await key();
+      if (!name || !Number.isSafeInteger(place)) return;
+      await sql().runSql(`insert into schema_meta(key, value) values ('${name}', '${place}') on conflict(key) do update set value = excluded.value;`);
+    }
+  };
 }

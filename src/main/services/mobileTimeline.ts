@@ -26,6 +26,7 @@ import {
 } from "../../shared/chatParticipantRequestThreads";
 import type { MobileControlCard } from "../../shared/mobileControlCards";
 import { isChatProviderKind } from "../../shared/chatProviders";
+import { taskNoticeOfMessage, taskNoticeUserText } from "../../shared/tasks";
 
 /**
  * What the phone reads of the chats, as the User's server answers it: the
@@ -59,6 +60,11 @@ export interface MobileChatListItem {
   pinnedAt?: string;
   /** A member's choice card in it waits for the User's answer. */
   waitingChoice?: boolean;
+  /** Its work is all held up by her cards (the desktop's
+   *  chatWorkWaitsForUser): every member at work waits for her answer, so
+   *  the list shows it waiting for her, not working. `running` still says
+   *  a turn is live. */
+  waitsForUser?: boolean;
   /** The chat's main session (docs/main-session.md), while it is a member:
    *  only such a chat is shown in the sessions view. */
   mainSessionParticipantId?: string;
@@ -177,6 +183,11 @@ export interface MobileTimelineEvent {
    *  phone words the line itself, and a phone shell from before drops an
    *  event with no words instead of drawing the stored sentence. */
   compaction?: { participantId: string; cli?: ChatProviderKind };
+  /** A task's notice the User's server wrote for a member (a comment under
+   *  the task, its move): the member it woke. The sessions view shows it in
+   *  that member's session, and waiting there while the member's turn runs,
+   *  as the desktop does; the classic view shows it on the timeline. */
+  taskNotice?: { participantId: string };
   /** The User's message: the members it was addressed to where it was
    *  written (shared/mainSession.ts chatMessageAddressees), which the
    *  sessions view places it by. */
@@ -443,6 +454,7 @@ function timelineEventFromMessage(
     message.metadata?.appMessageSource === APP_CHAT_SEND_MESSAGE_TOOL;
   const finishedNote = turnFinishedNoteOf(message);
   const compaction = sessionsCompactionLineOf(message);
+  const notice = taskNoticeOfMessage(message);
   const addressees = message.role === "user" ? chatMessageAddressees(message).slice(0, PHONE_ADDRESSEES_MAX) : [];
   const request = message.role === "participant" && !hidden ? mobileTaskBatch(message.metadata?.participantRequest) : undefined;
   const interimPosts = message.role === "participant" && !hidden ? mobileInterimPosts(message) : [];
@@ -477,6 +489,7 @@ function timelineEventFromMessage(
       : {}),
     ...(message.role === "system" && message.metadata?.accordLaunch ? { accordLaunch: message.metadata.accordLaunch } : {}),
     ...(compaction ? { compaction } : {}),
+    ...(notice ? { taskNotice: { participantId: notice.participantId } } : {}),
     ...(addressees.length ? { addressees } : {}),
     ...(request ? { participantRequest: request } : {}),
     ...(message.role === "participant" && message.metadata?.accordLaunchByMainSession === true ? { accordLaunchByMainSession: true as const } : {}),
@@ -492,7 +505,9 @@ function timelineEventFromMessage(
     ...(typeof message.metadata?.threadId === "string" && message.metadata.threadId !== message.id ? { threadId: message.metadata.threadId } : {}),
     ...(message.role === "participant" && typeof message.metadata?.sourceMessageId === "string" && message.metadata.sourceMessageId
       ? { sourceMessageId: message.metadata.sourceMessageId } : {}),
-    content: compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"
+    // A task's notice reads to the User as its card does on the desktop,
+    // without what the app tells the member in it.
+    content: notice ? taskNoticeUserText(notice) : compaction ? "" : message.content.trim() || message.role !== "participant" || message.status !== "pending"
       ? message.content
       : pendingParticipantContent(message.participantLabel),
     ...(attachments.length > 0 ? { attachments } : {}),

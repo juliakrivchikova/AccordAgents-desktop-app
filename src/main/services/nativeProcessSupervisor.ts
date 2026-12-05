@@ -3,6 +3,7 @@
  * stdio and ownership messages. This file is a separate executable. */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { Writable, type Duplex } from "node:stream";
@@ -45,8 +46,16 @@ export /** How long a guardian keeps trying to release its power hold after clos
  *  is already durable. Past this the hold is left for recovery to release,
  *  because a guardian that never exits is a machine that never sleeps. */
 const MAINTENANCE_RELEASE_RETRY_MS = 30_000;
+const PROVIDER_IDENTITY_ATTEMPTS = 5;
+const PROVIDER_IDENTITY_RETRY_MS = 250;
+/** The app waits 35 s for a session's "ready" (nativeProcess.ts), counted from
+ *  before this guardian even starts. A provider identity retry begins only
+ *  this long into the session's start, leaving its read (8 s at most,
+ *  PROCESS_TABLE_MAX_MS), the receipt write and the gate room in that window. */
+const PROVIDER_IDENTITY_DEADLINE_MS = 22_000;
 
 async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<void> {
+  const identityDeadline = Date.now() + PROVIDER_IDENTITY_DEADLINE_MS;
   const owner = await captureProcessAndParent(processTable);
   if (!owner || !process.connected) throw new Error("The native supervisor cannot establish its process owner.");
   const { self: supervisor, parent } = owner;
@@ -63,6 +72,7 @@ async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<
   let stopping = !process.connected || io.stopRequested;
   let stoppedAt = stopping ? Date.now() : undefined;
   let child: ChildProcessWithoutNullStreams | undefined;
+  let spawnError: Error | undefined;
   let gate: Duplex | undefined;
   let gateOpened = false;
   let stdinClosed = false;
@@ -103,20 +113,26 @@ async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<
         "accord-native-gate", config.command, ...config.args], { cwd: config.cwd, env, detached: true, stdio: ["pipe", "pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams;
       gate = child.stdio[3] as Duplex;
       gate.on("error", stop); gate.resume();
-      child.on("error", (error) => { void io.report({ type: "error", message: error.message }); stop(); });
+      child.on("error", (error) => { spawnError = error; void io.report({ type: "error", message: error.message }); stop(); });
       child.stdin.on("error", stop);
       child.once("exit", (code, signal) => { exitCode = code; exitSignal = signal; stop(); });
       child.stdout.pipe(io.stdout, { end: false });
       child.stderr.pipe(io.stderr, { end: false });
+      // A spawn that got no pid (missing cwd, EAGAIN) reports its cause on
+      // Node's next tick; that cause, not a missing identity, is the error.
+      if (!child.pid) throw (await once(child, "error"))[0] as Error;
       // No input can reach the provider before the ownership receipt commits.
-      const providerRows = await processTable(true);
-      const provider = capturePosixProcessIdentity(child.pid, () => providerRows);
-      if (!provider) {
+      const provider = await captureProviderIdentity(child, () => stopping, identityDeadline);
+      // Without an identity after a Stop (or the shell's exit, which stops),
+      // nothing ran: the closure loop below reports the close.
+      if (!provider && !stopping) {
         throw new Error("The provider process identity could not be recorded; no native input was sent.");
       }
-      lease = { ...lease, phase: "running", provider };
-      await registry.update(lease);
-      if (!stopping) {
+      if (provider) {
+        lease = { ...lease, phase: "running", provider };
+        await registry.update(lease);
+      }
+      if (provider && !stopping) {
         gateOpened = true;
         await new Promise<void>((resolve, reject) => gate!.end("accord-native-start\n", (error?: Error | null) => error ? reject(error) : resolve()));
         io.input = (data, sequence) => {
@@ -135,7 +151,8 @@ async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<
       // verified closure loop. Before the gate opens, EOF admits no provider;
       // afterwards the recorded identity fences termination and retry.
       stop();
-      void io.report({ type: "error", message: text(error) });
+      // The error listener already reported a failed spawn.
+      if (error !== spawnError) void io.report({ type: "error", message: text(error) });
     }
   }
   let lastError = "";
@@ -260,6 +277,34 @@ async function awaitPreviousSupervisor(registry: NativeProcessRegistry, scope: s
     await delay(100);
   }
   throw new Error("The previous native executor has not confirmed shutdown yet.");
+}
+
+/** The gate shell can neither exit nor start work before its gate opens, so it
+ *  is in every table read meanwhile. While many processes are being created
+ *  (test suites, builds), `ps` can block in the kernel past the reader's
+ *  silence deadline, and the sample comes back unreadable: one such sample
+ *  refused a member's start. Sample again, fresh, a bounded number of times,
+ *  as the owner capture does, and only inside the app's start window; a Stop
+ *  ends it before the next attempt.
+ *  A sample counts only while the shell is unreaped, so its pid cannot name
+ *  a process that reused it. */
+async function captureProviderIdentity(
+  child: ChildProcessWithoutNullStreams, stopped: () => boolean, deadline: number
+): Promise<CapturedPosixProcess | undefined> {
+  const exited = (): boolean => child.exitCode !== null || child.signalCode !== null;
+  for (let attempt = 0; attempt < PROVIDER_IDENTITY_ATTEMPTS; attempt += 1) {
+    if (attempt > 0) {
+      const wait = PROVIDER_IDENTITY_RETRY_MS * attempt;
+      if (Date.now() + wait >= deadline) return undefined;
+      await delay(wait);
+    }
+    if (stopped() || exited()) return undefined;
+    const rows = await processTable(true);
+    if (exited()) return undefined;
+    const provider = capturePosixProcessIdentity(child.pid, () => rows);
+    if (provider) return provider;
+  }
+  return undefined;
 }
 
 function captureOwned(lease: NativeProcessLease, rows: Map<number, PosixProcessRow>): CapturedPosixProcess[] {

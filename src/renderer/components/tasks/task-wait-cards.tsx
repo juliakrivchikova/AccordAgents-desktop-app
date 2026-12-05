@@ -1,0 +1,198 @@
+import { useState, type ComponentProps, type ReactNode } from "react";
+
+import { Button } from "@/components/ui/button";
+import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
+import { isWaitingMentionApproval } from "../../../shared/mainSessionView";
+import { chatUserQuestionSet, detachedQuestionLine } from "../../../shared/userQuestions";
+import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantConfig, ChatRoleConfig, ChatUserQuestionSet, CliProviderHost } from "../../../shared/types";
+import { chatParticipantReference } from "../conversation/conversation-display";
+import { ChatAppToolApprovalList } from "../chat/chat-app-tool-approvals";
+import type { ChatChoiceResponse } from "../chat/chat-message-item";
+import { ChatQuestionBlock, EMPTY_QUESTION_DRAFT, userQuestionDraftAnswers, type QuestionDraft } from "../chat/chat-user-question-card";
+import { useSessionsViewText } from "../chat/chat-sessions-links";
+import { chatMessageCards } from "../chat/chat-server-card";
+import { taskCardKey, type TaskCard } from "./task-cards-data";
+import { choiceDraft, choiceQuestion, choiceResponse } from "./task-wait-answers";
+
+type ApprovalRespond = ComponentProps<typeof ChatAppToolApprovalList>["onRespond"];
+
+export interface TaskWaitCardsProps {
+  cards: readonly TaskCard[];
+  participants: ChatParticipant[];
+  savedParticipants: ChatParticipantConfig[];
+  roles: ChatRoleConfig[];
+  cliProviderHosts?: CliProviderHost[];
+  /** Approvals and choices whose answer is on its way, by their ids. */
+  submitting: ReadonlySet<string>;
+  onRespondApproval: ApprovalRespond;
+  onRespondChoice: (messageId: string, choiceId: string, response: ChatChoiceResponse) => void;
+  /** Bringing in the members a message mentioned; without it that is answered in the chat. */
+  mentions?: {
+    approve: (messageId: string, participantIds: string[], continueRequester: boolean) => void;
+    reject: (messageId: string, participantIds: string[]) => void;
+  };
+  onOpenInChat: (card: TaskCard) => void;
+}
+
+/** What the assignee waits on her for, inside the task's one amber box
+ *  (mockup v5, 02): each card as its question and its answers, no frame of
+ *  its own, a hairline between cards; Submit, Cancel and Open in chat in one
+ *  row. Answered through the same calls as the chat's cards. */
+export const TaskWaitCards = (props: TaskWaitCardsProps): JSX.Element => (
+  <div className="task-cards" data-card-copy data-testid="task-cards">
+    {props.cards.map((card) => (
+      <div className="task-card" key={taskCardKey(card)} data-testid="task-card">
+        <TaskWaitCard card={card} {...props} />
+      </div>
+    ))}
+  </div>
+);
+
+const TaskWaitCard = (props: TaskWaitCardsProps & { card: TaskCard }): JSX.Element => {
+  const { card } = props;
+  const open = <OpenInChat onOpen={() => props.onOpenInChat(card)} />;
+  if (card.kind === "approval") {
+    const set = chatUserQuestionSet(card.approval.request);
+    if (set) return <TaskQuestion approval={card.approval} set={set} submitting={props.submitting.has(card.approval.id)} onRespond={props.onRespondApproval} open={open} />;
+    // A permission, a plan, a script...: the chat's own card, without its
+    // frame here, Open in chat in the row of its own buttons. Answered for a
+    // member on a machine not yet confirming, the card is one line without
+    // buttons: Open in chat goes under it.
+    const queued = Boolean(card.approval.machineDecisionPending);
+    return (
+      <>
+        <ChatAppToolApprovalList approvals={[card.approval]} participants={props.participants} savedParticipants={props.savedParticipants}
+          cliProviderHosts={props.cliProviderHosts} roles={props.roles} submittingIds={props.submitting} embedded
+          footerAction={queued ? undefined : open} onRespond={props.onRespondApproval} />
+        {queued && <div className="task-card-actions">{open}</div>}
+      </>
+    );
+  }
+  // A message may ask both: its choice, and whether to bring in the members it mentioned.
+  const { choice } = chatMessageCards(card.message);
+  const choosing = choice?.status === "pending";
+  return (
+    <>
+      {choosing && (
+        // Drawn again when another device changed what it starts with.
+        <TaskChoice key={JSON.stringify([choice.id, choice.selectedOptionId, choice.customAnswer, choice.note, choice.recommendedOptionId])}
+          message={card.message} submitting={props.submitting.has(choice.id)}
+          onRespond={props.onRespondChoice} open={open} />
+      )}
+      {(!choosing || isWaitingMentionApproval(card.message)) && (
+        <TaskMentions message={card.message} participants={props.participants} mentions={props.mentions} open={choosing ? undefined : open} />
+      )}
+    </>
+  );
+};
+
+/** Outlined on the amber, as the mockup's "Answer in chat". */
+const OpenInChat = (props: { onOpen: () => void }): JSX.Element => (
+  <Button type="button" variant="outline" size="sm" className="bg-transparent" data-testid="task-card-open-in-chat" onClick={props.onOpen}>Open in chat</Button>
+);
+
+/** Submit (primary once there is something to send), Cancel, Open in chat. */
+const TaskCardActions = (props: { canSubmit: boolean; submitting: boolean; onSubmit: () => void; onCancel: () => void; open: ReactNode }): JSX.Element => (
+  <div className="task-card-actions">
+    <Button type="button" size="sm" variant={props.canSubmit ? "default" : "outline"} className={props.canSubmit ? undefined : "bg-transparent"} disabled={!props.canSubmit} onClick={props.onSubmit}>Submit</Button>
+    <Button type="button" size="sm" variant="ghost" disabled={props.submitting} onClick={props.onCancel}>Cancel</Button>
+    {props.open}
+  </div>
+);
+
+/** A CLI's own question (AskUserQuestion, request_user_input...): its
+ *  questions, a chip over each only when there are several. */
+const TaskQuestion = (props: { approval: ChatAppToolApproval; set: ChatUserQuestionSet; submitting: boolean; onRespond: ApprovalRespond; open: ReactNode }): JSX.Element => {
+  const { approval, set } = props;
+  const appText = useSessionsViewText();
+  const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
+  const queued = approval.machineDecisionPending;
+  if (queued) {
+    return (
+      <>
+        <p className="task-card-note">{queued.approve ? machineAnswerPendingText(queued.machineName) : `Cancel saved. Waiting for machine ${queued.machineName} to confirm it.`}</p>
+        <div className="task-card-actions">{props.open}</div>
+      </>
+    );
+  }
+  const answers = userQuestionDraftAnswers(set, drafts);
+  const canSubmit = !props.submitting && Object.keys(answers).length > 0;
+  const refusal = approval.cardRefusals?.at(-1);
+  const several = set.questions.length > 1;
+  return (
+    <>
+      {approval.questionDetachedAt && <p className="task-card-note" data-testid="task-card-detached">{detachedQuestionLine(set)}</p>}
+      {refusal && <p className="task-card-note is-refused">Your earlier answer was not applied: {appText(refusal.reason)}</p>}
+      {set.questions.map((question) => (
+        <ChatQuestionBlock
+          key={question.id}
+          cardId={approval.id}
+          question={question}
+          {...(several && question.header ? { label: question.header } : {})}
+          draft={drafts[question.id] ?? EMPTY_QUESTION_DRAFT}
+          submitting={props.submitting}
+          onChange={(change) => setDrafts((current) => ({ ...current, [question.id]: change(current[question.id] ?? EMPTY_QUESTION_DRAFT) }))}
+        />
+      ))}
+      <TaskCardActions
+        canSubmit={canSubmit}
+        submitting={props.submitting}
+        onSubmit={() => { if (canSubmit) void props.onRespond(approval.id, true, undefined, undefined, undefined, undefined, answers); }}
+        onCancel={() => { if (!props.submitting) void props.onRespond(approval.id, false); }}
+        open={props.open}
+      />
+    </>
+  );
+};
+
+/** A member's choice ("User choice:"), drawn as one question. */
+const TaskChoice = (props: { message: ChatMessage; submitting: boolean; onRespond: TaskWaitCardsProps["onRespondChoice"]; open: ReactNode }): JSX.Element | null => {
+  const choice = chatMessageCards(props.message).choice;
+  const [draft, setDraft] = useState<QuestionDraft>(() => choice ? choiceDraft(choice) : EMPTY_QUESTION_DRAFT);
+  if (!choice) return null;
+  const response = choiceResponse(choice, draft);
+  const canSubmit = !props.submitting && Boolean(response);
+  return (
+    <>
+      <ChatQuestionBlock cardId={choice.id} question={choiceQuestion(choice)} draft={draft} submitting={props.submitting} onChange={(change) => setDraft(change)} />
+      <TaskCardActions
+        canSubmit={canSubmit}
+        submitting={props.submitting}
+        onSubmit={() => { if (canSubmit && response) props.onRespond(props.message.id, choice.id, response); }}
+        onCancel={() => { if (!props.submitting) props.onRespond(props.message.id, choice.id, { cancel: true }); }}
+        open={props.open}
+      />
+    </>
+  );
+};
+
+/** Whether to bring in the members it mentioned: asked here when the chat's
+ *  answers are at hand, with the chat's first answer in its words; its other
+ *  ways (without going back to it, one member of several) are in the chat. */
+const TaskMentions = (props: { message: ChatMessage; participants: ChatParticipant[]; mentions: TaskWaitCardsProps["mentions"]; open?: ReactNode }): JSX.Element => {
+  const appText = useSessionsViewText();
+  const pending = (props.message.metadata?.pendingMentions ?? []).filter((mention) => mention.status === "pending");
+  const ids = pending.map((mention) => mention.targetParticipantId);
+  const names = pending.map((mention) => chatParticipantReference(mention.targetHandle)).join(", ");
+  const target = pending.length === 1 ? names : `${pending.length} members`;
+  const continueRequester = Boolean(props.message.metadata?.requesterContinuationRequested);
+  const handle = props.participants.find((member) => member.id === props.message.participantId)?.handle;
+  const author = handle ? chatParticipantReference(handle) : props.message.participantLabel ?? "it";
+  const { mentions } = props;
+  return (
+    <>
+      <p className="task-card-question">{names ? `Asks to bring in ${names}.` : "Asks whether to bring in the members it mentioned."}</p>
+      <div className="task-card-actions">
+        {mentions && ids.length > 0 && (
+          <>
+            <Button type="button" size="sm" onClick={() => mentions.approve(props.message.id, ids, continueRequester)}>
+              {appText(continueRequester ? `Ask ${target}, then return to ${author}` : `Ask ${target}`)}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => mentions.reject(props.message.id, ids)}>Reject</Button>
+          </>
+        )}
+        {props.open}
+      </div>
+    </>
+  );
+};

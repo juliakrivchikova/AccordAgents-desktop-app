@@ -67,6 +67,8 @@ export function fromServer(deviceId: string, effect: HubOpEffect): HubFeedEntry 
  *  the app tools each turn acts with (the grant its CLI got). */
 export function selfCompactingChat(options: {
   participant?: Partial<ChatParticipant>;
+  /** Settings → General → New chats → Compact without asking (on unless set). */
+  compactWithoutAsking?: boolean;
   others?: ChatParticipant[];
   turn: (context: { prompt: string; participantId: string; actor: any; service: ChatService; call: number; signal?: AbortSignal; options: Record<string, unknown> }) => Promise<string | { content: string; turnContinues?: boolean }>;
   compactSession?: (signal: AbortSignal | undefined) => Promise<Record<string, unknown>>;
@@ -85,6 +87,7 @@ export function selfCompactingChat(options: {
   const made = testService({
     conversation,
     debugEvents,
+    compactWithoutAsking: options.compactWithoutAsking,
     appMcp: { issueToken: note, updateToken: (_token: string, grant: any) => note(grant), clientStatus: () => undefined },
     compactSession: async (runParticipant, _repoPath, _diffMode, _kind, signal) => {
       order.push(`compact ${runParticipant.id}`);
@@ -114,7 +117,10 @@ export function testService(options: {
   run?: (participant: ParticipantConfig, prompt: string, repoPath: string | undefined, diffMode: undefined, kind: "chat", signal: AbortSignal | undefined, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
   appMcp?: Record<string, unknown>;
   debugEvents?: Array<{ event: string; payload: Record<string, unknown> }>;
-}): { service: ChatService; storage: any } {
+  /** Settings → General → New chats → Compact without asking (on unless
+   *  set); `settings.compactWithoutAsking` flips it later. */
+  compactWithoutAsking?: boolean;
+}): { service: ChatService; storage: any; settings: { compactWithoutAsking?: boolean; getPublicSettings: () => Promise<any> } } {
   const storage = {
     current: clone(options.conversation),
     async getConversation(id: string): Promise<Conversation | undefined> {
@@ -129,8 +135,12 @@ export function testService(options: {
     }
   };
   const settings = {
-    async getPublicSettings(): Promise<{ chatRoleConfigs: ChatRoleConfig[]; chatPromptContext: typeof DEFAULT_CHAT_PROMPT_CONTEXT }> {
-      return { chatRoleConfigs: [ROLE], chatPromptContext: DEFAULT_CHAT_PROMPT_CONTEXT };
+    compactWithoutAsking: options.compactWithoutAsking,
+    async getPublicSettings(): Promise<{ chatRoleConfigs: ChatRoleConfig[]; chatPromptContext: typeof DEFAULT_CHAT_PROMPT_CONTEXT; newChatDefaults?: { compactWithoutAsking: boolean } }> {
+      return {
+        chatRoleConfigs: [ROLE], chatPromptContext: DEFAULT_CHAT_PROMPT_CONTEXT,
+        ...(this.compactWithoutAsking === undefined ? {} : { newChatDefaults: { compactWithoutAsking: this.compactWithoutAsking } })
+      };
     }
   };
   const cliRunner = {
@@ -145,7 +155,10 @@ export function testService(options: {
     },
     async run(...args: Parameters<NonNullable<typeof options.run>>): Promise<Record<string, unknown>> {
       if (!options.run) throw new Error("No turn expected in this test.");
-      return options.run(...args);
+      // The CLI has the prompt as its turn starts (a cut from then on keeps it).
+      const reply = options.run(...args);
+      (args[6] as { onPromptSent?: () => void } | undefined)?.onPromptSent?.();
+      return reply;
     }
   };
   const debugLogs = {
@@ -155,7 +168,8 @@ export function testService(options: {
   };
   return {
     service: new ChatService(storage as never, settings as never, cliRunner as never, debugLogs as never, options.appMcp as never),
-    storage
+    storage,
+    settings
   };
 }
 

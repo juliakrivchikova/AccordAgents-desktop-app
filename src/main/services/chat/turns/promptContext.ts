@@ -10,7 +10,7 @@ import {
 } from "./promptContextRecords";
 import { newMessageNonce } from "./promptSections";
 import { takenBackMessageIds } from "./takenBackMessages";
-import type { ClaudeWriteGate } from "./types";
+import type { MessageWriteGate } from "./types";
 import type { ChatPromptContextScope } from "../types";
 import type { ChatModules } from "../modules";
 import type { ChatDependencies } from "../dependencies";
@@ -32,9 +32,9 @@ export class PromptContext {
    *  A message the member takes while it works (a Claude Code member, see
    *  reserveParticipantTurn) must not send that context to it a second time. */
   private readonly inFlightPromptContext = new Map<string, InFlightPromptContext[]>();
-  /** Per member: settles when the latest dispatched Claude Code message has
+  /** Per member: settles when the latest dispatched message has
    *  been written to its CLI, so messages reach the CLI in the order sent. */
-  private readonly claudeMessageWriteOrder = new Map<string, Promise<void>>();
+  private readonly messageWriteOrder = new Map<string, Promise<void>>();
 
   constructor(
     private readonly chat: Pick<ChatModules, "activeRuns" | "store">,
@@ -153,16 +153,23 @@ export class PromptContext {
     this.inFlightPromptContext.set(key, [...entries, { runId, entry: advance.entry }]);
   }
 
-  openClaudeWriteGate(conversationId: string, participantId: string): ClaudeWriteGate {
+  /** The member's messages are written to its CLI in the order
+   *  their gates were opened. `afterEarlier` false: this one is written
+   *  without waiting for the messages whose gates were opened before it (the
+   *  turn a member goes on in after its own compaction, whose place came
+   *  before theirs: one of them may wait for it in the member's queue), and
+   *  those after it still wait for it. */
+  openMessageWriteGate(conversationId: string, participantId: string, afterEarlier = true): MessageWriteGate {
     const key = `${conversationId}:${participantId}`;
-    const previous = this.claudeMessageWriteOrder.get(key) ?? Promise.resolve();
+    const earlier = this.messageWriteOrder.get(key) ?? Promise.resolve();
+    const previous = afterEarlier ? earlier : Promise.resolve();
     let markWritten!: () => void;
     const written = new Promise<void>((resolve) => { markWritten = resolve; });
-    const tail = Promise.all([previous, written]).then(() => undefined);
-    this.claudeMessageWriteOrder.set(key, tail);
+    const tail = Promise.all([earlier, written]).then(() => undefined);
+    this.messageWriteOrder.set(key, tail);
     void tail.then(() => {
-      if (this.claudeMessageWriteOrder.get(key) === tail) {
-        this.claudeMessageWriteOrder.delete(key);
+      if (this.messageWriteOrder.get(key) === tail) {
+        this.messageWriteOrder.delete(key);
       }
     });
     return { previous, markWritten };

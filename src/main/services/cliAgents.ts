@@ -1,7 +1,7 @@
 import path from "node:path";
 import type {
   AgentContextUsage, AgentDetectionRequest, AgentHealth, ChatProviderKind, CliProviderHost, ClaudeChromeSetting, ConversationKind,
-  GitDiffMode, ParticipantConfig, PlanUsageProvider, PlanUsageSnapshot, ProviderModelCatalog
+  GitDiffMode, ParticipantConfig, PlanUsageProvider, PlanUsageReadReason, PlanUsageSnapshot, ProviderModelCatalog
 } from "../../shared/types";
 import type { CliStartDefaultsByKind } from "../../shared/cliStartDefaults";
 import { spawnCommand } from "./command";
@@ -13,7 +13,7 @@ import type { ClaudePermissionMode } from "./cliAgents/claude/permissionModes";
 import {
   CLAUDE_MODEL_PROBE_DIR, type ClaudeModelProbeExpectSpawn, type ClaudeModelProbePtySpawn
 } from "./cliAgents/models/claudeModelProbe";
-import type { ClaudeSendNowOutcome, CliAgentCompactResult, CliAgentDebugLogger, CliAgentRunnerOptions, CliAgentRunOptions } from "./cliAgents/types";
+import type { CliAgentCompactResult, CliAgentDebugLogger, CliAgentRunnerOptions, CliAgentRunOptions } from "./cliAgents/types";
 import { createCliModules, type CliModules } from "./cliAgents/modules";
 
 export { CLAUDE_PERMISSION_MODE_TIMEOUT_MS } from "./cliAgents/claude/claudeRuns";
@@ -26,7 +26,7 @@ export { withCliStartModel, parseAgyModelList, agyModelsInvocation } from "./cli
 export { antigravityExpectProgram, antigravityInteractiveGoalAtPrompt, antigravityInteractivePermissionPrompt } from "./cliAgents/gemini/goalTerminal";
 export { resolveCodexCompactTimeoutMs } from "./cliAgents/codex/appServer/appServerTurns";
 export { isForkSourceMissingError, forkCopyNotMade } from "./cliAgents/runs/forkSource";
-export type { CliAgentImageInput, CliAgentTurnImages, CliAgentRunOptions, NativeGoalRun, CliAgentOutputKind, CliAgentOutputEvent, CliAgentOutputCallback, CliAgentSessionIdCallback, CliAgentCodexServerRequest, CliAgentCodexServerRequestCallback, CliAgentWarmOptions, CliAgentBackgroundTask, CliAgentReplyOrigin, CliAgentReplyStart, CliAgentSelfResumedTurn, CliAgentRoleOptions, CliAgentAppMcpOptions, CliAgentAppMcpClientStatus, CliAgentCompactResult, ClaudeSendNowOutcome } from "./cliAgents/types";
+export type { CliAgentImageInput, CliAgentTurnImages, CliAgentRunOptions, NativeGoalRun, CliAgentOutputKind, CliAgentOutputEvent, CliAgentOutputCallback, CliAgentSessionIdCallback, CliAgentCodexServerRequest, CliAgentCodexServerRequestCallback, CliAgentWarmOptions, CliAgentBackgroundTask, CliAgentReplyOrigin, CliAgentReplyStart, CliAgentSelfResumedTurn, CliAgentRoleOptions, CliAgentAppMcpOptions, CliAgentAppMcpClientStatus, CliAgentCompactResult } from "./cliAgents/types";
 export { type ClaudePermissionMode, ClaudeControlError, isClaudeAutoModeRefusal, isClaudePermissionMode, CLAUDE_PERMISSION_MODE_LABELS, claudePermissionModeRank, claudeCodePermissionMode } from "./cliAgents/claude/permissionModes";
 export { ClaudeFolderNotTrustedError, parseClaudeModelPickerOutput, claudeModelProbeEnv, resolveClaudeModelProbeCwd, probeClaudeModelsInFolder, runClaudeModelProbeWithExpect, runClaudeModelProbeInPty } from "./cliAgents/models/claudeModelProbe";
 export { parseClaudeInitializeModels, claudeAppliedSettings, ClaudeModelListTimeoutError, runClaudeModelListProbe } from "./cliAgents/models/claudeModelList";
@@ -63,6 +63,12 @@ export class CliAgentRunner {
 
   setRunTimeoutMs(timeoutMs: number): void {
     this.modules.cliRuns.setRunTimeoutMs(timeoutMs);
+  }
+
+  /** How long a member's turn may run (Settings): a question its CLI asks
+   *  waits for the User that long at most, as the CLI waits for an answer. */
+  runTimeoutMs(): number {
+    return this.modules.cliRuns.runTimeoutMs;
   }
 
   detectAgents(request?: AgentDetectionRequest): Promise<AgentHealth[]> {
@@ -145,8 +151,8 @@ export class CliAgentRunner {
    * its session in a new process with the new values (WarmEnvironment). A
    * turn in progress finishes on the process it started on. Nothing is
    * fenced: turns keep starting meanwhile. */
-  environmentChanged(): Promise<void> {
-    return this.modules.warmAgents.environmentChanged();
+  async environmentChanged(): Promise<void> {
+    await Promise.all([this.modules.planUsage.environmentChanged(), this.modules.warmAgents.environmentChanged()]);
   }
 
   /** The environment changes told so far: read before a turn reads the
@@ -162,6 +168,7 @@ export class CliAgentRunner {
   }
 
   terminateWarmAgentsImmediately(reason = "immediate shutdown"): void {
+    this.modules.planUsage.closeCodexProbe();
     this.modules.warmAgents.terminateWarmAgentsImmediately(reason);
   }
 
@@ -212,6 +219,12 @@ export class CliAgentRunner {
     return this.modules.warmAgents.memberClaudeAutoModeAvailable(conversationId, participantId);
   }
 
+  /** Whether the member's live Claude Code process was started in Bypass
+   *  permissions (only such a process can be in it). */
+  memberClaudeBypassLaunched(conversationId: string, participantId: string): boolean {
+    return this.modules.warmAgents.memberClaudeBypassLaunched(conversationId, participantId);
+  }
+
   /** The permission mode the member's live Claude Code process is in (the one
    *  memberClaudeControl talks to), as far as the app knows; undefined with
    *  none live here. */
@@ -230,12 +243,6 @@ export class CliAgentRunner {
     signal?: AbortSignal
   ): Promise<Record<string, unknown> | undefined> {
     return this.modules.warmAgents.memberClaudeControl(conversationId, participantId, request, timeoutMs, signal);
-  }
-
-  /** Send now on the member's live Claude Code process, as the CLI's own
-   *  send-now; `unsupported` when it cannot (the caller stops the reply). */
-  memberClaudeSendNow(conversationId: string, participantId: string, waitingRunId?: string, runningRunId?: string): Promise<ClaudeSendNowOutcome> {
-    return this.modules.warmAgents.memberClaudeSendNow(conversationId, participantId, waitingRunId, runningRunId);
   }
 
   /** Where this device's Claude Code keeps its members' sessions (the
@@ -266,11 +273,16 @@ export class CliAgentRunner {
     return this.modules.planUsage.onChanged(listener);
   }
 
-  /** Reads one CLI's account again (a card opened, Refresh): not twice at
-   *  once, and not again within a minute (ten seconds for Refresh). */
-  async refreshPlanUsage(provider: PlanUsageProvider, force = false): Promise<PlanUsageSnapshot[]> {
-    await this.modules.planUsage.refresh(provider, force);
+  /** Reads one CLI's account again (a member's event, the ring's check, the
+   *  User's Refresh): not twice at once, and spaced as `reason` allows. */
+  async refreshPlanUsage(provider: PlanUsageProvider, reason: PlanUsageReadReason = "event"): Promise<PlanUsageSnapshot[]> {
+    await this.modules.planUsage.refresh(provider, reason);
     return this.modules.planUsage.list();
+  }
+
+  /** Capture the installed profiles before Settings can replace them, without polling any CLI. */
+  rememberPlanUsageEnvironment(): Promise<void> {
+    return this.modules.planUsage.rememberEnvironment();
   }
 
   /** Retire every warm process of one member, e.g. when the credential it was

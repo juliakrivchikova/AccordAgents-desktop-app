@@ -8,10 +8,12 @@ import {
   applyChatAccessOption,
   chatAccessMenuOptions,
   chatAccessModeSet,
+  accessConfirmation,
   codexPlanModeOn,
-  FULL_ACCESS_CONFIRMATION,
+  confirmsBeforeChoosing,
   selectedChatAccessOption,
   withCodexPlanMode,
+  type ChatAccessConfirmation,
   type ChatAccessOption
 } from "../../../shared/chatAccessModes";
 import { memberAsItRunsNow } from "../../../shared/forkToNewChat";
@@ -106,6 +108,7 @@ export function ChatAccessMenu(props: {
   if (confirming) {
     return (
       <FullAccessConfirmation
+        words={accessConfirmation(value.kind)}
         disabled={props.disabled}
         onConfirm={() => { if (!props.disabled) props.onSelect(confirming); }}
         onBack={() => setConfirming(undefined)} />
@@ -128,7 +131,7 @@ export function ChatAccessMenu(props: {
         return (
           <ComposerMenuItem key={option.id} testId="chat-access-option" value={option.id} selected={option.id === access?.id}
             disabled={props.disabled || Boolean(held)} label={option.label} detail={held ?? option.detail}
-            onSelect={() => option.agentMode === "full-access" && option.id !== access?.id ? setConfirming(option) : props.onSelect(option)} />
+            onSelect={() => confirmsBeforeChoosing(value.kind, option) && option.id !== access?.id ? setConfirming(option) : props.onSelect(option)} />
         );
       })}
       {set.note && <ComposerMenuNote testId="chat-access-note">{set.note}</ComposerMenuNote>}
@@ -136,23 +139,31 @@ export function ChatAccessMenu(props: {
   );
 }
 
-/** Codex's question before Full Access, in place of its list (Codex 0.155.1's
- *  `/permissions`): only "Yes, continue anyway" switches; "Cancel" goes back
- *  to the list. The keyboard lands on "Yes", as Codex's cursor does. */
-function FullAccessConfirmation(props: { disabled?: boolean; onConfirm: () => void; onBack: () => void }): JSX.Element {
+/** The CLI's question before its never-asking mode, in place of its list,
+ *  in its own words: Codex's before Full Access (0.155.1's `/permissions`,
+ *  "Yes" first with the cursor on it), Claude Code's before Bypass
+ *  permissions (its warning, going back first with the cursor there). Only
+ *  the Yes row switches; the other goes back to the list. */
+function FullAccessConfirmation(props: { words: ChatAccessConfirmation; disabled?: boolean; onConfirm: () => void; onBack: () => void }): JSX.Element {
+  const { words } = props;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus({ preventScroll: true });
   }, []);
+  const yes = (
+    <ComposerMenuItem key="yes" role="menuitem" testId="chat-full-access-confirm-yes" disabled={props.disabled} label={words.confirm.label}
+      detail={words.confirm.detail} onSelect={props.onConfirm} />
+  );
+  const back = (
+    <ComposerMenuItem key="back" role="menuitem" testId="chat-full-access-confirm-cancel" label={words.cancel.label}
+      detail={words.cancel.detail} onSelect={props.onBack} />
+  );
   return (
     <div ref={ref} className="composer-menu-confirm" data-testid="chat-full-access-confirm">
-      <ComposerMenuSection label={FULL_ACCESS_CONFIRMATION.title} testId="chat-full-access-confirm-section">
-        <ComposerMenuNote testId="chat-full-access-confirm-body">{FULL_ACCESS_CONFIRMATION.body}</ComposerMenuNote>
+      <ComposerMenuSection label={words.title} testId="chat-full-access-confirm-section">
+        <ComposerMenuNote testId="chat-full-access-confirm-body">{words.body}</ComposerMenuNote>
         {props.disabled && <ComposerMenuNote testId="chat-full-access-confirm-busy">{TURN_RUNNING_NOTE}</ComposerMenuNote>}
-        <ComposerMenuItem role="menuitem" testId="chat-full-access-confirm-yes" disabled={props.disabled} label={FULL_ACCESS_CONFIRMATION.confirm.label}
-          detail={FULL_ACCESS_CONFIRMATION.confirm.detail} onSelect={props.onConfirm} />
-        <ComposerMenuItem role="menuitem" testId="chat-full-access-confirm-cancel" label={FULL_ACCESS_CONFIRMATION.cancel.label}
-          detail={FULL_ACCESS_CONFIRMATION.cancel.detail} onSelect={props.onBack} />
+        {words.cancelFirst ? [back, yes] : [yes, back]}
       </ComposerMenuSection>
     </div>
   );

@@ -20,6 +20,7 @@ import { compareConversationSummaries, conversationTimeValue, normalizeProjectPa
 import { persistLastViewedAt } from "./storage";
 import { focusConversationMessage } from "./focus-conversation-message";
 import { dropComposerFocusRequestsExcept } from "./composer-focus-request";
+import { keptNewChatFolder, newChatDraftFolder } from "./new-chat-draft";
 
 export interface ConversationActions {
   refreshAll: () => Promise<void>;
@@ -30,9 +31,13 @@ export interface ConversationActions {
   markConversationViewed: (conversation: Conversation) => void;
   clearChatMessageFocus: () => void;
   loadOlderConversationMessages: () => Promise<void>;
-  loadConversationMessagePageForMessage: (messageId: string) => Promise<boolean>;
+  loadConversationMessagePageForMessage: (messageId: string, options?: { onNotFound?: () => void }) => Promise<boolean>;
   jumpToParticipantLastMessage: (participantId: string) => void;
   selectRepo: () => Promise<void>;
+  /** The folder chosen on New chat (its menu): it stays with the draft. */
+  chooseNewChatFolder: (path: string) => void;
+  /** A branch switched on New chat: its folder stays with the draft. */
+  keepNewChatBranch: () => void;
   inspectRepo: (path?: string, options?: { remember?: boolean }) => Promise<void>;
   rememberRepoPath: (path: string) => Promise<void>;
   cancelReview: () => Promise<void>;
@@ -97,7 +102,13 @@ export function useConversationActions(state: AppState): ConversationActions {
       applySummaryRefresh(nextSummaries, summaryRequestId, revisionsAtStart);
       const explicitRepoPath = (seededSettings.lastRepoPath ?? nextSettings.lastRepoPath)?.trim();
       const rememberedRepoPath = explicitRepoPath || nextSummaries.find((summary) => summary.repoPath?.trim())?.repoPath?.trim();
-      if (!state.repoPath.trim() && rememberedRepoPath) {
+      // An unsent New chat opens in its own folder (none: without one), read
+      // now: drafts slow to load may arrive after the first render.
+      const draftFolder = keptNewChatFolder();
+      if (draftFolder) {
+        state.setRepoPath(draftFolder.repoPath);
+        if (draftFolder.repoPath.trim()) await inspectRepo(draftFolder.repoPath, { remember: false });
+      } else if (!state.repoPath.trim() && rememberedRepoPath) {
         state.setRepoPath(rememberedRepoPath);
         await inspectRepo(rememberedRepoPath, { remember: !explicitRepoPath });
       }
@@ -140,6 +151,7 @@ export function useConversationActions(state: AppState): ConversationActions {
       const nextPendingItem = firstPendingPlanItemReview(next);
       state.setConversation(next);
       state.setMessagePage(result?.messagePage);
+      state.setOlderMessagesLoading(false);
       if (next) {
         state.setKind(next.kind);
         markConversationViewed(next);
@@ -251,6 +263,9 @@ export function useConversationActions(state: AppState): ConversationActions {
       return;
     }
     const conversationId = state.conversation.id;
+    const openRequestId = state.openConversationRequestRef.current;
+    const isStillCurrent = (): boolean =>
+      openRequestId === state.openConversationRequestRef.current || state.openConversationTargetRef.current === conversationId;
     state.setOlderMessagesLoading(true);
     state.setError(undefined);
     try {
@@ -259,18 +274,26 @@ export function useConversationActions(state: AppState): ConversationActions {
         beforeSequence: state.messagePage.oldestSequence,
         limit: CONVERSATION_MESSAGE_PAGE_SIZE
       });
+      if (!isStillCurrent()) return;
       state.setConversation((current) => current?.id === conversationId
         ? { ...current, messages: prependMissingMessages(current.messages, page.messages) }
         : current);
       state.setMessagePage((current) => mergeLoadedMessagePage(current, page));
     } catch (caught) {
-      state.setError(errorText(caught));
+      if (isStillCurrent()) {
+        state.setError(errorText(caught));
+      }
     } finally {
-      state.setOlderMessagesLoading(false);
+      if (isStillCurrent()) {
+        state.setOlderMessagesLoading(false);
+      }
     }
   }
 
-  async function loadConversationMessagePageForMessage(messageId: string): Promise<boolean> {
+  async function loadConversationMessagePageForMessage(
+    messageId: string,
+    options?: { onNotFound?: () => void }
+  ): Promise<boolean> {
     if (!state.conversation || !state.messagePage?.hasMoreBefore || state.messagePage.oldestSequence === undefined || state.olderMessagesLoading) {
       return false;
     }
@@ -278,13 +301,18 @@ export function useConversationActions(state: AppState): ConversationActions {
       return true;
     }
     const conversationId = state.conversation.id;
+    const openRequestId = state.openConversationRequestRef.current;
+    const isStillCurrent = (): boolean =>
+      openRequestId === state.openConversationRequestRef.current || state.openConversationTargetRef.current === conversationId;
     const loadedMessages: Conversation["messages"] = [];
     state.setOlderMessagesLoading(true);
     state.setError(undefined);
     try {
       const targetPage = await window.consensus.listConversationMessages({ conversationId, aroundMessageId: messageId, limit: 1 });
+      if (!isStillCurrent()) return false;
       const targetSequence = targetPage.newestSequence;
       if (targetSequence === undefined || targetSequence >= state.messagePage.oldestSequence) {
+        options?.onNotFound?.();
         return false;
       }
       let beforeSequence: number | undefined = state.messagePage.oldestSequence;
@@ -292,6 +320,7 @@ export function useConversationActions(state: AppState): ConversationActions {
       let found = false;
       while (beforeSequence !== undefined && beforeSequence > targetSequence) {
         const page = await window.consensus.listConversationMessages({ conversationId, beforeSequence, limit: CONVERSATION_MESSAGE_PAGE_SIZE });
+        if (!isStillCurrent()) return false;
         if (page.messages.length === 0) break;
         loadedMessages.unshift(...page.messages);
         lastPage = page;
@@ -302,17 +331,25 @@ export function useConversationActions(state: AppState): ConversationActions {
         if (!page.hasMoreBefore || page.oldestSequence === undefined) break;
         beforeSequence = page.oldestSequence;
       }
-      if (!found) return false;
+      if (!isStillCurrent()) return false;
+      if (!found) {
+        options?.onNotFound?.();
+        return false;
+      }
       state.setConversation((current) => current?.id === conversationId
         ? { ...current, messages: prependMissingMessages(current.messages, loadedMessages) }
         : current);
       state.setMessagePage((current) => mergeLoadedMessagePage(current, lastPage));
       return true;
     } catch (caught) {
-      state.setError(errorText(caught));
+      if (isStillCurrent()) {
+        state.setError(errorText(caught));
+      }
       return false;
     } finally {
-      state.setOlderMessagesLoading(false);
+      if (isStillCurrent()) {
+        state.setOlderMessagesLoading(false);
+      }
     }
   }
 
@@ -356,8 +393,18 @@ export function useConversationActions(state: AppState): ConversationActions {
   async function selectRepo(): Promise<void> {
     const selected = await window.consensus.selectRepoDirectory();
     if (!selected) return;
-    state.setRepoPath(selected);
+    chooseNewChatFolder(selected);
     await inspectRepo(selected);
+  }
+
+  function chooseNewChatFolder(path: string): void {
+    state.setRepoPath(path);
+    state.setRepoInfo(undefined);
+    state.setNewChatFolder({ repoPath: path });
+  }
+
+  function keepNewChatBranch(): void {
+    state.setNewChatFolder({ repoPath: state.repoPath });
   }
 
   async function inspectRepo(path: string = state.repoPath, options: { remember?: boolean } = {}): Promise<void> {
@@ -403,7 +450,8 @@ export function useConversationActions(state: AppState): ConversationActions {
     await refreshSettingsForNewChat();
     // A chat opened after New chat was clicked is the User's later choice.
     if (state.openConversationRequestRef.current !== openRequestAtClick) return false;
-    const nextRepoPath = preferredNewChatRepoPath();
+    // An unsent draft comes back in its own folder, else the open chat's.
+    const nextRepoPath = newChatDraftFolder(state) ?? preferredNewChatRepoPath();
     resetNewChatState();
     await applyNewChatRepoPath(nextRepoPath);
     return true;
@@ -415,6 +463,8 @@ export function useConversationActions(state: AppState): ConversationActions {
     await refreshSettingsForNewChat();
     if (state.openConversationRequestRef.current !== openRequestAtClick) return;
     const nextRepoPath = normalizeProjectPath(projectRepoPath) ?? "";
+    // A project's New chat replaces any earlier folder pick on New chat.
+    state.setNewChatFolder(undefined);
     resetNewChatState();
     await applyNewChatRepoPath(nextRepoPath);
   }
@@ -494,7 +544,7 @@ export function useConversationActions(state: AppState): ConversationActions {
 
   return {
     refreshAll, refreshAgents, refreshConversations, openConversation, openConversationAndFocusMessage, markConversationViewed, clearChatMessageFocus, loadOlderConversationMessages,
-    loadConversationMessagePageForMessage, jumpToParticipantLastMessage, selectRepo,
+    loadConversationMessagePageForMessage, jumpToParticipantLastMessage, selectRepo, chooseNewChatFolder, keepNewChatBranch,
     inspectRepo, rememberRepoPath, cancelReview, newChatSession, newProjectSession,
     updateSelectedChatParticipantConfigIds: state.setSelectedChatParticipantConfigIds
   };

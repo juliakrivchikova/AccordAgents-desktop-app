@@ -8,7 +8,7 @@ import { MarkdownText } from "../content/markdown-text";
 import { IconButton } from "../primitives";
 import { errorText } from "../review/review-conversation-data";
 import { DeleteConfirmationDialog } from "./delete-confirmation-dialog";
-import { MEMORY_KIND_LABELS, memoryDate, memoryScopeLabel } from "./memory-settings-item";
+import { memoryDate, memoryKindLabel, memoryScopeLabel } from "./memory-settings-item";
 import { Delayed } from "@/components/ui/delayed";
 
 /** A note opened from Settings → Memory: read it whole, or delete it. Laid
@@ -83,7 +83,7 @@ export function MemoryNoteDialog(props: {
               <span className="roles-editor-title-text">
                 <DialogTitle>{shown?.title ?? ""}</DialogTitle>
               </span>
-              {shown && <span className="roles-kind-badge is-built-in">{MEMORY_KIND_LABELS[shown.kind]}</span>}
+              {shown && <span className="roles-kind-badge is-built-in">{memoryKindLabel(shown.kind)}</span>}
               <DialogClose asChild>
                 <IconButton className="roles-editor-close" label="Close note" icon={XIcon} data-testid="memory-note-close" />
               </DialogClose>

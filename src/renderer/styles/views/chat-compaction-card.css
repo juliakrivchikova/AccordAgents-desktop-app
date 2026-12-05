@@ -12,15 +12,14 @@
 }
 
 /* Under its member's message it starts where the text does. */
-.chat-compaction-card.is-embedded,
-.chat-compaction-card.is-sessions {
+.chat-compaction-card.is-embedded {
   max-width: 683px;
   margin-left: 0;
 }
 
-/* In the sessions view the waiting cards' slot carries the reading column
-   (chat-sessions.css): the card fills it, starting where the text does. */
-.chat-view.is-sessions-view .chat-app-tool-approval-slot .chat-compaction-card.is-sessions {
+/* In the sessions view the timeline and waiting slot carry the reading column
+   (chat-sessions/accord.css): every compaction card fills it from edge to edge. */
+.chat-compaction-card.is-sessions {
   margin-left: 0;
   max-width: none;
 }

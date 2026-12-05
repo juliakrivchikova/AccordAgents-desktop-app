@@ -9,7 +9,9 @@ import type { ChatParticipantRosterStatus } from "./chatParticipantStatus";
 import { sessionsViewLane, type SessionsViewIndex } from "./mainSession";
 import { isChatMessageHiddenFromTimeline } from "./chatTimelineVisibility";
 import { remoteRunStreamingStartedAt } from "./remoteRunStreaming";
-import { APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL } from "./appMcpToolContracts";
+import {
+  APP_CHAT_ASK_USER_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_PARTICIPANTS_REQUEST_CHANGE_TOOL, APP_TOOL_PERMISSION_TOOL
+} from "./appMcpToolContracts";
 import type { ChatAppToolApproval, ChatMessage, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantRequestItem, ChatProviderKind } from "./types";
 
 /** The ordinary member's role: the sessions view names no role for it. */
@@ -561,10 +563,11 @@ export function sessionsReplyEntry(
   appText: (text: string) => string = (text) => text,
   wordsText: (text: string) => string = (text) => text
 ): SessionsReplyEntry {
-  // A part a "send now" cut is stopped: its member was told the answer
-  // was interrupted (participantRequests.ts, PARTICIPANT_REQUEST_CUT_BY_SEND_NOW).
+  // A part of a turn a message delivered now joined is not stopped: the
+  // turn goes on in that message's reply, as in the CLI, where a message
+  // typed mid-turn stops nothing.
   const status: SessionsReplyEntry["status"] = isPendingReply(message) ? "running"
-    : message.metadata?.terminalReason === "user-stopped" || message.metadata?.turnContinues === true ? "stopped"
+    : message.metadata?.terminalReason === "user-stopped" ? "stopped"
       : message.status === "error" ? "failed" : "done";
   const first = firstTextLine(message.content);
   const line = status === "stopped" ? SESSIONS_WORK_STATUS_LABELS.stopped
@@ -698,16 +701,17 @@ export function openMemberCardMessages(messages: readonly ChatMessage[], index: 
 }
 
 /** Requests whose member's turn stops until the User answers: its CLI's
- *  permission prompt for a tool, and a connector sign-in. A Codex approval
- *  says so by naming the run it holds (resumeContext). Every other request a
- *  member makes (a script, a role, a member, a permission for later) returns
- *  at once and its member works on. */
-const BLOCKING_APPROVAL_TOOLS: ReadonlySet<string> = new Set([APP_TOOL_PERMISSION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL]);
+ *  permission prompt for a tool, a connector sign-in, and a question whose
+ *  answer comes as the member's next message (it waits for it, as for a
+ *  choice). A Codex approval says so by naming the run it holds
+ *  (resumeContext). Every other request a member makes (a script, a role, a
+ *  member, a permission for later) returns at once and its member works on. */
+const BLOCKING_APPROVAL_TOOLS: ReadonlySet<string> = new Set([APP_TOOL_PERMISSION_TOOL, APP_CONNECTOR_SIGN_IN_TOOL, APP_CHAT_ASK_USER_TOOL]);
 
 /** Members held up by the User: a request of theirs that stops their turn
  *  until she answers (BLOCKING_APPROVAL_TOOLS, or one that names its run;
  *  `approvals`: the chat's pendingAppToolApprovals), or an open choice or
- *  mention question of theirs no newer turn of theirs has gone past. Such a
+ *  mention question of theirs once their turn is over. Such a
  *  member is "Waiting for you", not running, even while its run is live
  *  (Codex's "Needs input"). */
 export function sessionsMembersWaitingForUser(
@@ -722,7 +726,7 @@ export function sessionsMembersWaitingForUser(
  *  time while it waits. */
 export function sessionsMembersWaitingSince(
   messages: readonly ChatMessage[],
-  approvals?: readonly Partial<Pick<ChatAppToolApproval, "status" | "requesterParticipantId" | "toolName" | "resumeContext" | "createdAt">>[],
+  approvals?: readonly SessionsWaitingApproval[],
   liveRunIds?: ReadonlySet<string>
 ): Map<string, string> {
   const waiting = new Map<string, string>();
@@ -734,19 +738,42 @@ export function sessionsMembersWaitingSince(
   // When each member's turn in progress started: a card from before it is
   // one the member went on from (the main session answered it, a new task).
   const turnStartedAt = new Map<string, string>();
-  for (const [participantId, message] of runningRepliesByMember(messages, undefined, liveRunIds)) turnStartedAt.set(participantId, sessionsReplyStartedAt(message));
+  const turnRunId = new Map<string, string>();
+  for (const [participantId, message] of runningRepliesByMember(messages, undefined, liveRunIds)) {
+    turnStartedAt.set(participantId, sessionsReplyStartedAt(message));
+    if (typeof message.metadata?.runId === "string") turnRunId.set(participantId, message.metadata.runId);
+  }
+  // A choice or mention question holds its member once its turn is over: one
+  // posted mid-turn leaves the member working on, and one before its turn
+  // in progress is one it went on from. Without the live runs (the phone's
+  // copy) a reply marked running may be a dead turn's: a question after it
+  // still holds.
   for (const message of messages) {
     if (message.role !== "participant" || !message.participantId || !(isWaitingChoice(message) || isWaitingMentionApproval(message))) continue;
     const started = turnStartedAt.get(message.participantId);
-    if (started === undefined || started <= message.createdAt) note(message.participantId, message.createdAt);
+    if (started === undefined || (!liveRunIds && started <= message.createdAt)) note(message.participantId, message.createdAt);
   }
   for (const approval of Array.isArray(approvals) ? approvals : []) {
-    if (approval?.status === "pending" && typeof approval.requesterParticipantId === "string" && approvalHoldsTurn(approval)) {
-      note(approval.requesterParticipantId, approval.createdAt);
-    }
+    if (approval?.status !== "pending" || typeof approval.requesterParticipantId !== "string") continue;
+    if (approval.holdsTurn !== true && !approvalHoldsTurn(approval)) continue;
+    // A card raised before its member's turn in progress began is one the
+    // member went on from, as a choice is (a question answered by its next
+    // message, when a new task came first), unless it names that turn's run.
+    const started = turnStartedAt.get(approval.requesterParticipantId);
+    const runId = approval.resumeContext?.runId;
+    const ofThisTurn = typeof runId === "string" && (runId === turnRunId.get(approval.requesterParticipantId) || liveRunIds?.has(runId) === true);
+    if (started !== undefined && typeof approval.createdAt === "string" && approval.createdAt < started && !ofThisTurn) continue;
+    note(approval.requesterParticipantId, approval.createdAt);
   }
   return waiting;
 }
+
+/** A card that may hold its member's turn, as sessionsMembersWaitingSince
+ *  reads it: a chat's pending approval, or the phone's card for one, which
+ *  says by itself that it holds the turn (`holdsTurn`, approvalHoldsTurn). */
+export type SessionsWaitingApproval = Partial<Pick<ChatAppToolApproval, "status" | "requesterParticipantId" | "toolName" | "resumeContext" | "createdAt">> & {
+  holdsTurn?: boolean;
+};
 
 /** Whether a member's request stops its turn until the User answers
  *  (BLOCKING_APPROVAL_TOOLS, or a request that names the run it holds). */

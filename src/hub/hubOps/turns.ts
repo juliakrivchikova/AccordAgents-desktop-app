@@ -20,7 +20,7 @@ export class Turns {
 
   async applyTurn(
     device: HubDevice,
-    op: Extract<HubOp, { kind: "turn.request" | "turn.claim" | "turn.stop" | "turn.finish" }>,
+    op: Extract<HubOp, { kind: "turn.request" | "turn.claim" | "turn.stop" | "turn.withdraw" | "turn.sendNow" | "turn.finish" }>,
     devices: HubDevice[],
     place: { opId: string; seq: number; acceptedAt: string }
   ): Promise<Outcome> {
@@ -32,18 +32,25 @@ export class Turns {
     const unchanged = (claim?: ReturnType<typeof claimOutcomeFor>) => ({
       result: { opId, status: "accepted" as const, seq: head, ...(claim ? { claim } : {}), ...(current ? { turn: current } : {}) }
     });
+    // Send now, asked as itself or the older way (turn.stop `sendNow`), goes
+    // into the feed as it always did: a turn.stop whose turn says
+    // `sendNowRequestedAt`, never a stop, which every device's program
+    // reads (a machine not upgraded yet too).
+    const sendNow = op.kind === "turn.sendNow" || (op.kind === "turn.stop" && op.sendNow === true);
+    const kind = op.kind === "turn.sendNow" ? "turn.stop" : op.kind;
     const place_ = async (turn: HubTurn, claim?: ReturnType<typeof claimOutcomeFor>, alsoSql = ""): Promise<Outcome> => {
-      const effect: HubOpEffect = { kind: op.kind, turn } as HubOpEffect;
+      const effect: HubOpEffect = { kind, turn } as HubOpEffect;
       const result: HubOpResult = { opId, status: "accepted", seq, ...(claim ? { claim } : {}), turn };
       const entry: HubFeedEntry = { seq, opId, deviceId: device.deviceId, conversationId: op.conversationId, acceptedAt, effect };
-      await store.execute(`${store.turnSql(turn)} ${alsoSql} ${store.insertSql({ ...entry, kind: op.kind, result })}`);
+      await store.execute(`${store.turnSql(turn)} ${alsoSql} ${store.insertSql({ ...entry, kind, result })}`);
       return { result, applied: { deviceId: device.deviceId, entry } };
     };
 
     if (op.kind === "turn.finish") {
       if (!current || current.executorDeviceId !== device.deviceId) return reject(opId, "Only the device that took this turn may finish it.");
       if (current.state === "finished") return unchanged("finished");
-      return place_({ ...current, state: "finished", finishedAt: acceptedAt, outcome: op.outcome, ...(op.contextUsage ? { contextUsage: op.contextUsage } : {}) });
+      return place_({ ...current, state: "finished", finishedAt: acceptedAt, outcome: op.outcome, ...(op.contextUsage ? { contextUsage: op.contextUsage } : {}),
+        ...(op.toolSurface ? { toolSurface: op.toolSurface } : {}) });
     }
 
     const conversation = await this.ops.chatCache.load(op.conversationId);
@@ -52,13 +59,14 @@ export class Turns {
       return reject(opId, "This turn belongs to another message.");
     }
 
+    if (sendNow) {
+      // Send now is not a Stop: the turn stays as it is (a Stop after it is
+      // still heard), and its device hears it once, in the feed.
+      if (!current || current.state !== "claimed" || current.stopRequestedAt) return unchanged();
+      const waitingRunId = op.kind === "turn.sendNow" || op.kind === "turn.stop" ? op.waitingRunId : undefined;
+      return place_({ ...current, sendNowRequestedAt: acceptedAt, ...(waitingRunId ? { sendNowWaitingRunId: waitingRunId } : {}) });
+    }
     if (op.kind === "turn.stop") {
-      if (op.sendNow === true) {
-        // Send now is not a Stop: the turn stays as it is (a Stop after it is
-        // still heard), and its device hears it once, in the feed.
-        if (!current || current.state !== "claimed" || current.stopRequestedAt) return unchanged();
-        return place_({ ...current, sendNowRequestedAt: acceptedAt, ...(op.waitingRunId ? { sendNowWaitingRunId: op.waitingRunId } : {}) });
-      }
       if (!current) {
         return place_({ runId: op.runId, conversationId: op.conversationId, messageId: op.messageId, participantId: op.participantId,
           state: "stopped", finishedAt: acceptedAt, outcome: "stopped" });
@@ -67,6 +75,20 @@ export class Turns {
       if (current.state === "requested") return place_({ ...current, state: "stopped", finishedAt: acceptedAt, outcome: "stopped" });
       if (current.state !== "claimed" || current.stopRequestedAt) return unchanged();
       return place_({ ...current, stopRequestedAt: acceptedAt });
+    }
+
+    if (op.kind === "turn.withdraw") {
+      // Nobody took it (or it is not asked for yet): it ends withdrawn, and
+      // nobody ever takes it. Taken: its device withdraws it only while it
+      // still waits for the member's turn there, and ends it withdrawn; a
+      // turn that runs goes on. Never a Stop.
+      if (!current) {
+        return place_({ runId: op.runId, conversationId: op.conversationId, messageId: op.messageId, participantId: op.participantId,
+          state: "stopped", finishedAt: acceptedAt, outcome: "withdrawn" });
+      }
+      if (current.state === "requested") return place_({ ...current, state: "stopped", finishedAt: acceptedAt, outcome: "withdrawn" });
+      if (current.state !== "claimed" || current.stopRequestedAt) return unchanged();
+      return place_({ ...current, withdrawRequestedAt: acceptedAt });
     }
 
     const trigger = conversation.messages.find((message) => message.id === op.messageId);
@@ -115,9 +137,14 @@ export class Turns {
         // without asking; a compaction that names it otherwise is refused,
         // so the line never says it compacted a member when it did not.
         const namesMain = op.request?.kind === "compaction" && op.request.requestedByParticipantId !== undefined;
-        if (namesMain && !machineMayCompact(conversation, device.machineId, op.participantId, op.request)) {
-          return reject(opId, "Only the chat's main session on this machine compacts other members, and only while it compacts without asking.");
+        const compacts = namesMain && machineMayCompact(conversation, device.machineId, op.participantId, op.request, await this.ops.memberRules.memberRules(),
+          typeof op.request?.approvalId === "string" ? await store.userApprovals(op.conversationId, device.deviceId) : [],
+          typeof op.request?.approvalId === "string" ? await store.usedGrants(op.conversationId) : new Set());
+        if (namesMain && !compacts) {
+          return reject(opId, "Only the chat's main session on this machine compacts other members: without asking while it compacts without asking, otherwise with your approval of that compaction.");
         }
+        // Her approval compacts the member once: noted with the turn.
+        if (typeof compacts === "object") askGrant = store.useGrantsSql(op.conversationId, [compacts.grant], acceptedAt);
         // The chat's main session on this machine stops any member, one that
         // runs elsewhere too, as the computer may (the User, 2026-11-30).
         const stopsForMain = isMemberRestartTurnRequest(op.request) && op.request?.stop !== undefined;

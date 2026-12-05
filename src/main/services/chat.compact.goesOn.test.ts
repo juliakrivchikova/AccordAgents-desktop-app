@@ -342,6 +342,7 @@ test("a turn that could not start after the compaction, or was stopped before an
 test("a stopped request stops its member's compaction, its card and the turn it would go on in, never begun after", async () => {
   // Waiting on the User's card.
   const card = selfCompactingChat({
+    compactWithoutAsking: false,
     turn: async ({ actor, service }) => {
       await service.requestSelfCompactionFromTool(actor, {});
       return "Stage one is done.";
@@ -363,6 +364,7 @@ test("a stopped request stops its member's compaction, its card and the turn it 
 test("a card approved after the User stopped something else of the member's still brings it back", async () => {
   let release: (() => void) | undefined;
   const chat = selfCompactingChat({
+    compactWithoutAsking: false,
     turn: async ({ actor, service, call }) => {
       if (call === 1) await service.requestSelfCompactionFromTool(actor, {});
       if (call === 2) await new Promise<void>((resolve) => { release = resolve; });

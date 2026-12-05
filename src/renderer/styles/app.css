@@ -40,6 +40,7 @@
 @import "./views/chat-scripts.css" layer(components);
 @import "./views/chat-connector-sign-in.css" layer(components);
 @import "./views/chat-plan-approval.css" layer(components);
+@import "./views/chat-question-card.css" layer(components);
 @import "./views/chat-urgent-alert.css" layer(components);
 @import "./views/chat-compaction-card.css" layer(components);
 @import "./views/artifacts/panel.css" layer(components);
@@ -72,6 +73,11 @@
 @import "./views/chat-sessions/provider-icons.css" layer(components);
 @import "./views/chat-sessions/side-panel.css" layer(components);
 @import "./views/chat-sessions/subagents.css" layer(components);
+@import "./views/tasks/task-panel.css" layer(components);
+@import "./views/tasks/task-comments.css" layer(components);
+@import "./views/tasks/task-members.css" layer(components);
+@import "./views/tasks/task-checklist.css" layer(components);
+@import "./views/tasks/board.css" layer(components);
 @import "./views/chat-sessions/member-tasks.css" layer(components);
 @import "./views/chat-sessions/accord.css" layer(components);
 @import "./views/chat-sessions/title-menu.css" layer(components);

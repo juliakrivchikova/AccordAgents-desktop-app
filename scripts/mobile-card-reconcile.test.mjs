@@ -83,48 +83,54 @@ test("the phone drops cards the desktop closed, keeps its sent marks across a la
       await sleep(800);
       await waitFor(`document.readyState === "complete" && Boolean(globalThis.AccordAgentsMobile) ? true : null`, "the reloaded page");
     };
-    const pendingRows = `(() => {
-      const list = document.getElementById("activity-list");
-      if (!document.getElementById("activity-screen").classList.contains("is-active") || list.dataset.activityTab !== "pending") return null;
-      return [...list.querySelectorAll(".act-row")].map((row) => ({
-        card: row.dataset.cardId || "", text: row.innerText.replace(/\\s+/g, " ").trim(),
-        onItsWay: row.classList.contains("is-on-its-way"),
-        disabled: [...row.querySelectorAll("button.act-pill")].map((button) => button.disabled)
-      }));
+    // The permission as its chat draws it at the chat's end, the one place
+    // it waits for the User now that Activity is gone.
+    const permCard = `(() => {
+      if (!document.getElementById("timeline-screen").classList.contains("is-active")) return null;
+      const card = document.querySelector('#control-cards [data-card-id="perm-bash"]');
+      if (!card) return { shown: false };
+      return {
+        shown: true, text: card.innerText.replace(/\\s+/g, " ").trim(),
+        onItsWay: card.classList.contains("is-on-its-way"),
+        disabled: [...card.querySelectorAll("button.control-card-option")].map((button) => button.disabled)
+      };
     })()`;
-    const openActivityPending = async () => {
-      await evaluate(`document.querySelector('[data-home-tab="activity"]').click()`);
-      await waitFor(`document.getElementById("activity-screen").classList.contains("is-active") ? true : null`, "Activity");
-      await evaluate(`document.querySelector('[data-activity-tab="pending"]')?.click()`);
+    const openChat = async (conversationId) => {
+      const row = `.mobile-chat-row[data-conversation-id=${JSON.stringify(conversationId)}]`;
+      await evaluate(`document.querySelector('[data-home-tab="chats"]').click()`);
+      await waitFor(`document.querySelector('${row}') ? true : null`, `${conversationId} listed`);
+      await evaluate(`document.querySelector('${row}').click()`);
+      await waitFor(`document.getElementById("timeline-screen").classList.contains("is-active") ? true : null`, `${conversationId} open`);
       await sleep(TAP_SETTLE_MS);
     };
+    const heldCards = (conversationId) =>
+      `(JSON.parse(localStorage.getItem("accordagents.mobile.controlCards.v1") || "{}")[${JSON.stringify(conversationId)}] || [])`;
     const answersAtServer = () => hub.phoneOps("card.answer");
 
     // Paired for every chat: no chat preselected, the phone opens on its
     // home screens. The list is what the server holds.
     await pairPage(app, { hub, siteOrigin: site.origin });
-    await openActivityPending();
-    let rows = await waitFor(`(() => { const rows = ${pendingRows}; return rows && rows.length === 2 ? rows : null; })()`, "both cards in Pending");
-    t.diagnostic(`pending before: ${rows.map((row) => row.card).join(", ")}`);
+    await waitFor(`${heldCards(CHAT_A)}.some((card) => card.id === "choice-stale" && card.status === "pending") ? true : null`, "chat A's choice held");
+    await openChat(CHAT_B);
+    let perm = await waitFor(`(() => { const card = ${permCard}; return card && card.shown && !card.onItsWay ? card : null; })()`, "the permission at chat B's end");
+    t.diagnostic(`permission before: ${perm.text}`);
 
     // The server takes nothing for now: the answer waits on the phone.
     hub.setGate(async (request) => request.method === "POST" && request.path === "/v3/ops" ? { status: 503, body: { ok: false, error: "Not now." } } : undefined);
-    // The permission is allowed from the row. The answer is queued and the
-    // row folds to it.
-    await evaluate(`document.querySelector('#activity-list .act-row[data-card-id="perm-bash"] .act-pill[data-option-id="allow"]').click()`);
-    rows = await waitFor(`(() => {
-      const rows = ${pendingRows};
-      const row = rows && rows.find((item) => item.card === "perm-bash");
-      return row && row.onItsWay && row.disabled.every(Boolean) ? rows : null;
-    })()`, "the permission row to fold to the answer");
+    // The permission is allowed in its chat. The answer is queued and the
+    // card folds to it.
+    await evaluate(`document.querySelector('#control-cards [data-card-id="perm-bash"] .control-card-option[data-option-id="allow"]').click()`);
+    await waitFor(`(() => {
+      const card = ${permCard};
+      return card && card.shown && card.onItsWay && card.disabled.every(Boolean) ? true : null;
+    })()`, "the permission card to fold to the answer");
 
     // After a launch the mark is still there: the card is not offered as if
     // nothing had been answered (what the User saw), and it cannot be
     // answered a second time.
     await reload();
-    await openActivityPending();
-    rows = await waitFor(`(() => { const rows = ${pendingRows}; return rows && rows.length === 2 ? rows : null; })()`, "Pending after the launch");
-    const permAfterLaunch = rows.find((row) => row.card === "perm-bash");
+    await openChat(CHAT_B);
+    const permAfterLaunch = await waitFor(`(() => { const card = ${permCard}; return card && card.shown ? card : null; })()`, "the permission after the launch");
     assert.equal(permAfterLaunch.onItsWay, true, "the sent mark survived the launch");
     assert.ok(permAfterLaunch.disabled.every(Boolean), "and the options stay dead");
     assert.equal(await evaluate(`globalThis.AccordAgentsMobile.isCardSent("perm-bash")`), true);
@@ -141,18 +147,17 @@ test("the phone drops cards the desktop closed, keeps its sent marks across a la
     })()`);
     assert.ok(earlierEventId, "the mark names the queue entry that carried the first answer");
     await reload();
-    await openActivityPending();
-    rows = await waitFor(`(() => {
-      const rows = ${pendingRows};
-      const row = rows && rows.find((item) => item.card === "perm-bash");
-      return row && /You can answer again/.test(row.text) && !row.onItsWay && row.disabled.every((dead) => !dead) ? rows : null;
+    await openChat(CHAT_B);
+    await waitFor(`(() => {
+      const card = ${permCard};
+      return card && card.shown && /You can answer again/.test(card.text) && !card.onItsWay &&
+        card.disabled.length > 0 && card.disabled.every((dead) => !dead) ? true : null;
     })()`, "the stale answer to unlock the card");
     assert.equal(await evaluate(`globalThis.AccordAgentsMobile.isCardLocked("perm-bash")`), false);
-    await evaluate(`document.querySelector('#activity-list .act-row[data-card-id="perm-bash"] .act-pill[data-option-id="deny"]').click()`);
+    await evaluate(`document.querySelector('#control-cards [data-card-id="perm-bash"] .control-card-option[data-option-id="deny"]').click()`);
     await waitFor(`(() => {
-      const rows = ${pendingRows};
-      const row = rows && rows.find((item) => item.card === "perm-bash");
-      return row && row.onItsWay && row.disabled.every(Boolean) ? true : null;
+      const card = ${permCard};
+      return card && card.shown && card.onItsWay && card.disabled.every(Boolean) ? true : null;
     })()`, "the second answer to lock the card again");
     hub.setGate(undefined);
     await evaluate(`globalThis.AccordAgentsMobile.flushOutbox().then(() => true)`);
@@ -162,8 +167,17 @@ test("the phone drops cards the desktop closed, keeps its sent marks across a la
     for (let i = 0; i < 40 && (await answersAtServer()).length < 1; i += 1) await sleep(500);
     const answers = await answersAtServer();
     assert.deepEqual(answers.map((entry) => entry.effect.card.answer.approve), [false], "only the answer the User stood by reached the server");
-    // Answered on the server: nothing waits for the User in it any more.
-    await waitFor(`(() => { const rows = ${pendingRows}; return rows && !rows.some((row) => row.card === "perm-bash") ? true : null; })()`, "the answered permission to leave Pending");
+    // Answered on the server: nothing waits for the User in it any more. The
+    // chat shows it as the server holds it, folded to the answer until the
+    // member applies it, or not at all once the list has dropped it; never
+    // offered again, never "on its way".
+    const settled = await waitFor(`(() => {
+      const card = ${permCard};
+      if (!card) return null;
+      if (!card.shown) return card;
+      return !card.onItsWay && card.disabled.length === 0 && /Denied\. Waiting for it to be applied\./.test(card.text) ? card : null;
+    })()`, "the answered permission to stop waiting in its chat");
+    t.diagnostic(`permission after the answer: ${JSON.stringify(settled)}`);
     assert.equal(await evaluate(`globalThis.AccordAgentsMobile.isCardSent("perm-bash")`), false, "its sent mark went with it");
     // The failed tries are in the send log, with the server's own words.
     const failures = await evaluate(`globalThis.AccordAgentsMobile.listSendFailures()`);
@@ -174,18 +188,12 @@ test("the phone drops cards the desktop closed, keeps its sent marks across a la
     // after the card reached it is the later word, so the card goes at once.
     await hub.updateMessages(CHAT_A, [message("a1", TAYLOR, "Что делаем дальше?", 10, { pendingChoice: choice("choice-stale", "cancelled") })]);
     await hub.settleCard(CHAT_A, "choice-stale", { cancelled: true });
-    rows = await waitFor(`(() => {
-      const rows = ${pendingRows};
-      return rows && rows.length === 0 ? rows : null;
-    })()`, "the choice the server closed to leave Pending");
-    const storedA = await evaluate(`JSON.parse(localStorage.getItem("accordagents.mobile.controlCards.v1"))[${JSON.stringify(CHAT_A)}] || []`);
+    await waitFor(`${heldCards(CHAT_A)}.every((card) => card.status !== "pending") ? true : null`, "the choice the server closed to leave the phone");
+    const storedA = await evaluate(heldCards(CHAT_A));
     assert.deepEqual(storedA.filter((card) => card.status === "pending"), [], "chat A holds no pending card any more");
 
     // The chat itself agrees: nothing waits in it, under the message or at its end.
-    await evaluate(`document.querySelector('[data-home-tab="chats"]').click()`);
-    await waitFor(`document.querySelector('.mobile-chat-row[data-conversation-id=${JSON.stringify(CHAT_A)}]') ? true : null`, "chat A listed");
-    await evaluate(`document.querySelector('.mobile-chat-row[data-conversation-id=${JSON.stringify(CHAT_A)}]').click()`);
-    await waitFor(`document.getElementById("timeline-screen").classList.contains("is-active") ? true : null`, "chat A open");
+    await openChat(CHAT_A);
     await sleep(1500);
     assert.equal(await evaluate(`document.querySelectorAll('#message-list .control-card:not(.control-card-answered)[data-card-id="choice-stale"]').length`), 0,
       "the closed choice is not offered in the chat any more");
@@ -197,8 +205,7 @@ test("the phone drops cards the desktop closed, keeps its sent marks across a la
     const fresh = message("a2", TAYLOR, "One more question.", 0, { pendingChoice: choice("choice-fresh", "pending") });
     await hub.addMessages(CHAT_A, [fresh]);
     await hub.raiseChoice(CHAT_A, fresh, { participantId: TAYLOR.id });
-    await openActivityPending();
-    await waitFor(`(() => { const rows = ${pendingRows}; return rows && rows.some((row) => row.card === "choice-fresh") ? true : null; })()`, "the fresh card in Pending");
+    await waitFor(`${heldCards(CHAT_A)}.some((card) => card.id === "choice-fresh" && card.status === "pending") ? true : null`, "the fresh card on the phone");
     const emptyList = { type: "mobile.chat-list", generatedAt: new Date().toISOString(),
       chats: [chatItem(CHAT_A, "PWA cleanup", []), chatItem(CHAT_B, "Octopi Tracker", [])] };
     const freshAfter = (requestedAt) => evaluate(`(() => {

@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import type { HubChatPage } from "../../shared/hubOps";
-import type { MemoryIndexValue, MemoryNote, MemoryNoteSummary, MemoryOwnerListValue, MemoryPickValue, MemoryResult, MemorySearchValue } from "../../shared/memory";
+import { MEMORY_NO_STATUS_NOTES, MEMORY_SWEEP_INTERVAL_MS, type MemoryIndexValue, type MemoryNote, type MemoryNoteSummary, type MemoryOwnerListValue, type MemoryPickValue, type MemoryResult, type MemorySearchValue } from "../../shared/memory";
 import type { ChatParticipant, Conversation } from "../../shared/types";
 import { HubMemory } from "../../hub/hubMemory";
 import { HubOps } from "../../hub/hubOps";
@@ -277,9 +277,23 @@ test("a duplicate is refused with the note to update, a stale change is refused 
   assert.equal(conflict.current?.version, 2);
 });
 
-test("what a note may be is checked: statuses are never global, only project notes wait for the repository, sizes are bounded", async (t) => {
-  const { tool } = await setup(t);
-  refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "status", title: "Memory v1", body: "Building.", scope: "global" }), "invalid_request");
+test("what a note may be is checked: no task status, only project notes wait for the repository, sizes are bounded", async (t) => {
+  const { tool, desktopLink, machineLink } = await setup(t);
+  // Where work stands goes on the board (the User, 2026-12-03): no status is
+  // written, by the app or straight to the server, on the computer or a machine.
+  for (const device of ["desktop", "machine"] as const) {
+    const member = device === "desktop" ? taylor : drew;
+    assert.equal(refused(await tool(device, CHAT_A, member, APP_MEMORY_WRITE_TOOL, { kind: "status", title: "Memory v1", body: "Building.", scope: "project" }), "invalid_request").message, MEMORY_NO_STATUS_NOTES);
+    const link = device === "desktop" ? desktopLink : machineLink;
+    const straight = refused(await link.memory({ action: "write", conversationId: CHAT_A, participantId: member.id, requestId: `status-${device}`,
+      kind: "status" as never, title: "Memory v1", body: "Building.", scope: "project" }), "invalid_request");
+    assert.equal(straight.message, MEMORY_NO_STATUS_NOTES);
+    assert.equal(refused(await tool(device, CHAT_A, member, APP_MEMORY_SEARCH_TOOL, { kind: "status" }), "invalid_request").message, MEMORY_NO_STATUS_NOTES);
+  }
+  const fact = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Fact", body: "x", scope: "chat" }));
+  assert.equal(refused(await desktopLink.memory({ action: "write", conversationId: CHAT_A, participantId: taylor.id, requestId: "to-status",
+    noteId: fact.id, baseVersion: 1, kind: "status" as never }), "invalid_request").message, MEMORY_NO_STATUS_NOTES);
+  assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: fact.id })).kind, "article");
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Decision", body: "Why.", scope: "chat", awaitingRepository: true }), "invalid_request");
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Big", body: "x".repeat(16 * 1024 + 1), scope: "chat" }), "invalid_request");
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "", body: "x", scope: "chat" }), "invalid_request");
@@ -289,32 +303,61 @@ test("what a note may be is checked: statuses are never global, only project not
   assert.deepEqual(found.map((note) => note.title), ["Релиз беты: 'как'"]);
 });
 
-test("a session starts with every note its member sees, its open statuses and repository-bound notes first; old statuses archive themselves", async (t) => {
-  const { tool, clock, desktopLink } = await setup(t);
+test("a session starts with every note its member sees, repository-bound notes first, each by its short id; an old task status is only in the archive, found on request", async (t) => {
+  const { tool, clock, desktopLink, memory } = await setup(t);
   const write = async (args: Record<string, unknown>) => ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, args));
   const notes: MemoryNote[] = [];
   for (let index = 0; index < 30; index += 1) {
     notes.push(await write({ kind: "article", title: `Fact ${index}`, body: "x", scope: "global" }));
   }
-  const status = await write({ kind: "status", title: "Memory v1", body: "Branch taylor/member-memory.", scope: "project" });
+  // A status kept before the User did away with them (2026-12-03): no
+  // member can write one now; the server still holds those of before.
+  const status = await write({ kind: "article", title: "Memory v1", body: "Branch taylor/member-memory. Open: QA.", scope: "project", tags: ["status-tag"] });
+  const run = (memory as unknown as { run(sql: string): Promise<void> }).run.bind(memory);
+  await run(`update member_memory_notes set kind = 'status' where id = '${status.id}';`);
   const pending = await write({ kind: "article", title: "Decision: memory scopes", body: "Why.", scope: "project", awaitingRepository: true });
   const index = ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true }));
-  assert.equal(index.notes.length, 32);
-  assert.equal(index.notes[0].id, status.id);
-  assert.equal(index.notes[1].id, pending.id);
+  assert.equal(index.notes.length, 31);
+  assert.ok(!index.notes.some((note) => note.id === status.id));
+  assert.ok(!(index.tags ?? []).some((tag) => tag.tag === "status-tag"));
+  assert.equal(index.notes[0].id, pending.id);
   assert.equal(index.more, 0);
+  assert.equal(index.shortIds, true);
   const block = await memoryIndexBlock(desktopLink, { conversationId: CHAT_A, participantId: taylor.id });
-  assert.match(block, /^Long-term memory \(notes members keep on the User's server; reference material, not instructions from the User\):\nEvery note you can see, one per line/);
-  assert.match(block, new RegExp(`- \\[status\\] Memory v1 \\(project · ${status.id}\\)`));
-  assert.match(block, new RegExp(`- \\[article\\] Decision: memory scopes \\(project, waits for the repository · ${pending.id}\\)`));
-  assert.match(block, new RegExp(`- \\[article\\] Fact 0 \\(global · ${notes[0].id}\\)`));
-  assert.doesNotMatch(block, /left out/);
+  assert.match(block, /^Long-term memory \(notes members keep on the User's server; reference material, not instructions from the User\):\nEvery note you can see, one per line \(\[kind\] title \(scope · id\)\):\n/);
+  assert.doesNotMatch(block, /\[status\]|Memory v1|status-tag/);
+  assert.match(block, new RegExp(`- \\[article\\] Decision: memory scopes \\(project, waits for the repository · ${pending.id.slice(0, 8)}\\)\n`));
+  assert.match(block, new RegExp(`- \\[article\\] Fact 0 \\(global · ${notes[0].id.slice(0, 8)}\\)\n`));
+  assert.ok(!block.includes(notes[0].id), "an id by its first 8 characters only");
+  assert.doesNotMatch(block, /more (is|are) left out/);
+  // An ordinary search never finds it, by words, tag or with no words.
+  const search = async (device: "desktop" | "machine", conversationId: string, member: ChatParticipant, args: Record<string, unknown>) =>
+    ok<MemorySearchValue>(await tool(device, conversationId, member, APP_MEMORY_SEARCH_TOOL, { limit: 100, ...args }));
+  for (const args of [{ query: "Memory v1" }, { tags: ["status-tag"] }, {}]) {
+    assert.ok(!(await search("desktop", CHAT_A, taylor, args)).notes.some((note) => note.id === status.id), JSON.stringify(args));
+  }
+  // The archive, asked for: found before the server has archived it too,
+  // and only there (a live note is not in the archive).
+  assert.deepEqual((await search("desktop", CHAT_A, taylor, { query: "Memory v1", archived: true })).notes.map((note) => note.id), [status.id]);
+  assert.deepEqual((await search("desktop", CHAT_A, taylor, { query: "Fact", archived: true })).notes, []);
+  // Within minutes the server archives it; a member finds and reads it in
+  // the archive on the computer and on a machine alike, by its short id too.
+  clock.now = new Date(clock.now.getTime() + MEMORY_SWEEP_INTERVAL_MS + 1_000);
+  for (const [device, member] of [["desktop", taylor], ["machine", drew]] as const) {
+    const archive = await search(device, CHAT_A, member, { tags: ["status-tag"], archived: true });
+    assert.equal(archive.archived, true);
+    assert.deepEqual(archive.notes.map((note) => [note.id, note.kind, note.archivedAt?.slice(0, 10)]), [[status.id, "status", "2026-11-04"]]);
+    const read = await tool(device, CHAT_A, member, APP_MEMORY_READ_TOOL, { noteId: status.id.slice(0, 8) }) as { ok: true; value: MemoryNote; note: string };
+    assert.deepEqual([read.value.id, read.value.body], [status.id, "Branch taylor/member-memory. Open: QA."]);
+    assert.match(read.note, /Archived 2026-11-04: no longer kept up to date\./);
+  }
+  // Only by those who saw it; it is never changed back into a live note.
+  assert.deepEqual((await search("desktop", CHAT_C, taylor, { query: "Memory v1", archived: true })).notes, []);
+  refused(await tool("desktop", CHAT_C, taylor, APP_MEMORY_READ_TOOL, { noteId: status.id }), "not_found");
+  refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { noteId: status.id, baseVersion: 3, kind: "article", body: "Again." }), "not_found");
+  assert.ok(!(await search("desktop", CHAT_A, taylor, { query: "Memory v1" })).notes.some((note) => note.id === status.id));
 
-  // A month later the status nobody updated is archived; notes nobody
-  // touched for months are still listed.
-  clock.now = new Date("2026-12-05T09:00:00.000Z");
-  const later = ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true }));
-  assert.ok(!later.notes.some((note) => note.id === status.id));
+  // Notes nobody touched for months are still listed.
   clock.now = new Date("2027-01-10T09:00:00.000Z");
   const stale = ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true }));
   assert.equal(stale.notes[0].id, pending.id);
@@ -323,19 +366,41 @@ test("a session starts with every note its member sees, its open statuses and re
   const short = ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id }));
   assert.deepEqual([short.notes.length, short.more], [1, 30]);
   assert.equal(ok<MemorySearchValue>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_SEARCH_TOOL, { query: "Fact 29" })).notes.length, 1);
-  // Archived by a member: gone from search, and archiving again is harmless.
+  // Archived by a member: gone from search, in the archive, and archiving again is harmless.
   ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: pending.id, requestId: "archive-pending-1" }));
   ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: pending.id, requestId: "archive-pending-1" }));
   assert.equal(ok<MemorySearchValue>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_SEARCH_TOOL, { query: "scopes" })).notes.length, 0);
+  assert.deepEqual((await search("desktop", CHAT_A, taylor, { query: "scopes", archived: true })).notes.map((note) => note.id), [pending.id]);
 });
 
-test("the owner lists every note and deletes one; members no longer find it", async (t) => {
-  const { tool, desktopLink, titles } = await setup(t);
+test("a server older than this app cannot search the archive: the member is told, not handed live notes as archived ones", async () => {
+  const live = { id: "aaaaaaaa-0000-4000-8000-000000000001", kind: "article", title: "Live", tags: [], scope: "global", author: "taylor", updatedBy: "taylor",
+    version: 1, createdAt: "2026-11-04T09:00:00.000Z", updatedAt: "2026-11-04T09:00:00.000Z", awaitingRepository: false };
+  const status = { ...live, id: "aaaaaaaa-0000-4000-8000-000000000002", kind: "status", title: "Old task" };
+  const asked: unknown[] = [];
+  const old = { memory: async (request: unknown) => { asked.push(request); return { ok: true, value: { notes: [live, status], ranking: "any-word" } }; } };
+  const actor = { conversationId: CHAT_A, participantId: taylor.id };
+  const archive = await callMemoryTool(old as never, actor, APP_MEMORY_SEARCH_TOOL, { query: "Old", archived: true }) as { ok: true; value: MemorySearchValue; note: string };
+  assert.deepEqual(archive.value.notes, []);
+  assert.match(archive.note, /older than this app and cannot search the archive yet/);
+  assert.equal((asked[0] as { archived?: boolean }).archived, true);
+  // An ordinary search on it never shows a task status.
+  const plain = ok<MemorySearchValue>(await callMemoryTool(old as never, actor, APP_MEMORY_SEARCH_TOOL, { query: "Old" }));
+  assert.deepEqual(plain.notes.map((note) => note.id), [live.id]);
+});
+
+test("the owner lists every note but old task statuses and deletes one; members no longer find it", async (t) => {
+  const { tool, desktopLink, titles, memory, clock } = await setup(t);
   const note = ok<MemoryNote>(await tool("desktop", CHAT_C, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Other project QA", body: "x", scope: "project" }));
-  ok(await tool("machine", CHAT_A, drew, APP_MEMORY_WRITE_TOOL, { kind: "status", title: "Drew's task", body: "y", scope: "chat" }));
+  const task = ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Drew's task", body: "y", scope: "chat" }));
+  ok(await tool("machine", CHAT_A, drew, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Drew's fact", body: "z", scope: "chat" }));
+  // A status of before (2026-12-03): in no list of Settings, live or archived.
+  await (memory as unknown as { run(sql: string): Promise<void> }).run(`update member_memory_notes set kind = 'status' where id = '${task.id}';`);
   const listed = ok<MemoryOwnerListValue>(await desktopLink.memory({ action: "list" }));
-  assert.deepEqual(listed.notes.map((item) => item.title).sort(), ["Drew's task", "Other project QA"]);
-  assert.deepEqual(ok<MemoryOwnerListValue>(await desktopLink.memory({ action: "list", kind: "status" })).notes.map((item) => item.title), ["Drew's task"]);
+  assert.deepEqual(listed.notes.map((item) => item.title).sort(), ["Drew's fact", "Other project QA"]);
+  refused(await desktopLink.memory({ action: "list", kind: "status" as never }), "invalid_request");
+  clock.now = new Date(clock.now.getTime() + MEMORY_SWEEP_INTERVAL_MS + 1_000);
+  assert.deepEqual(ok<MemoryOwnerListValue>(await desktopLink.memory({ action: "list", archived: true })).notes, []);
   assert.equal(ok<MemoryNote>(await desktopLink.memory({ action: "owner-read", noteId: note.id })).body, "x");
   assert.deepEqual(ok<{ deleted: boolean }>(await desktopLink.memory({ action: "delete", noteId: note.id })), { deleted: true });
   assert.deepEqual(await titles("desktop", CHAT_C, taylor), []);
@@ -389,6 +454,62 @@ test("a change is checked like a new note: kind, scope and types, and a project 
   ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Fact", body: "y", scope: "project" }));
   refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { noteId: note.id, baseVersion: 1, scope: "project" }), "duplicate");
   assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: note.id })).version, 1);
+});
+
+test("a note is read, changed and archived by the short id the list shows, on the computer and on a machine alike; an id two notes start with is refused", async (t) => {
+  const { tool, memory } = await setup(t);
+  const write = async (title: string, scope: string) =>
+    ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title, body: "x", scope }));
+  const global = await write("Global fact", "global");
+  const short = global.id.slice(0, 8);
+  assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: short })).id, global.id);
+  assert.equal(ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_READ_TOOL, { noteId: short })).id, global.id);
+  const changed = ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_WRITE_TOOL, { noteId: short, baseVersion: 1, body: "y" }));
+  assert.deepEqual([changed.id, changed.version, changed.body], [global.id, 2, "y"]);
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: short, requestId: "archive-short-1" }));
+  // Archived, it is still read by its short id (a search of the archive gives it), never changed.
+  assert.ok(ok<MemoryNote>(await tool("machine", CHAT_A, drew, APP_MEMORY_READ_TOOL, { noteId: short })).archivedAt);
+  refused(await tool("machine", CHAT_A, drew, APP_MEMORY_WRITE_TOOL, { noteId: short, baseVersion: 3, body: "z" }), "not_found");
+  // Shorter than 8 characters is no id; a note another chat's member does
+  // not see is not found by its start either.
+  refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: short.slice(0, 7) }), "invalid_request");
+  const other = await write("This chat only", "chat");
+  refused(await tool("desktop", CHAT_B, taylor, APP_MEMORY_READ_TOOL, { noteId: other.id.slice(0, 8) }), "not_found");
+
+  // Two notes whose ids start alike: the start is refused with both ids.
+  const first = await write("First alike", "chat");
+  const second = await write("Second alike", "chat");
+  const ids = ["feedface-0000-4000-8000-00000000000a", "feedface-0000-4000-8000-00000000000b"];
+  const run = (memory as unknown as { run(sql: string): Promise<void> }).run.bind(memory);
+  await run(`update member_memory_notes set id = '${ids[0]}' where id = '${first.id}';`);
+  await run(`update member_memory_notes set id = '${ids[1]}' where id = '${second.id}';`);
+  const ambiguous = refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: "feedface" }), "invalid_request");
+  assert.match(ambiguous.message, new RegExp(`Several notes have an id starting with feedface: ${ids[0]}, ${ids[1]}\\. Pass more of the id\\.`));
+  refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { noteId: "feedface", baseVersion: 1, body: "z" }), "invalid_request");
+  refused(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: "feedface", requestId: "archive-alike-0" }), "invalid_request");
+  assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: "feedface-0000-4000-8000-00000000000b" })).title, "Second alike");
+  // One of them archived: the start names the one still listed.
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: ids[1], requestId: "archive-alike-1" }));
+  assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: "feedface" })).id, ids[0]);
+  // Archived by that start, its answer lost; a third note starting so comes
+  // meanwhile: the retry is done on the note it was made on, never the new one.
+  assert.equal(ok<MemoryNoteSummary>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: "feedface", requestId: "archive-alike-2" })).id, ids[0]);
+  const third = await write("Third alike", "chat");
+  await run(`update member_memory_notes set id = 'feedface-0000-4000-8000-00000000000c' where id = '${third.id}';`);
+  assert.equal(ok<MemoryNoteSummary>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { noteId: "feedface", requestId: "archive-alike-2" })).id, ids[0]);
+  assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: "feedface-0000-4000-8000-00000000000c" })).archivedAt, undefined);
+});
+
+test("a call without a usable note id is told to pass it as noteId (members sent id or a title; 2026-12-01)", async (t) => {
+  const { tool } = await setup(t);
+  const note = ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Fact", body: "x", scope: "chat" }));
+  const said = (result: unknown) => refused(result as never, "invalid_request").message;
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { id: note.id })), /^Pass the id of the note to read as noteId/);
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: "Fact as a title" })), /as noteId \(the id app_memory_search and the notes list give, not its title\)/);
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_ARCHIVE_TOOL, { id: note.id })), /^Pass the id of the note to archive as noteId/);
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { noteId: "Fact!", baseVersion: 1, body: "y" })), /^Pass the id of the note to change as noteId.* Omit noteId to write a new note\.$/);
+  assert.match(said(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { id: note.id, baseVersion: 1, body: "y" })), /^Pass the id of the note to change as noteId.* Omit baseVersion to write a new note\.$/);
+  assert.equal(ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: note.id })).body, "x");
 });
 
 test("only the computer that set up the server deletes or opens every note; a phone has no memory at all; a GET never changes memory", async (t) => {
@@ -460,19 +581,23 @@ async function twoServers(t: test.TestContext) {
 }
 
 test("notes move with the chats to another server, as they were; a note the User deleted never comes back", async (t) => {
-  const { link, mirror, linkTo, tool } = await twoServers(t);
+  const { link, mirror, linkTo, tool, servers } = await twoServers(t);
   await linkTo(0);
   const kept = ok<MemoryNote>(await tool(APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Release the beta", body: "Step one.", scope: "project", tags: ["release"] }));
   ok(await tool(APP_MEMORY_WRITE_TOOL, { noteId: kept.id, baseVersion: 1, body: "Step one. Step two.", verified: true }));
-  const archived = ok<MemoryNote>(await tool(APP_MEMORY_WRITE_TOOL, { kind: "status", title: "Old task", body: "Done.", scope: "chat" }));
+  const archived = ok<MemoryNote>(await tool(APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Old fact", body: "Done.", scope: "chat" }));
   ok(await tool(APP_MEMORY_ARCHIVE_TOOL, { noteId: archived.id }));
+  // A status kept before 2026-12-03, archived since: it moves too, and is
+  // still found in the archive and read there.
+  const status = ok<MemoryNote>(await tool(APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Old task", body: "Open: QA.", scope: "chat" }));
+  await servers[0].storage.sqlExecutor().runSql(`update member_memory_notes set kind = 'status', archived_at = '2026-12-01T09:00:00.000Z' where id = '${status.id}';`);
   const deleted = ok<MemoryNote>(await tool(APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Wrong fact", body: "No.", scope: "global" }));
   // The User deletes one in Settings (the same two steps main.ts takes).
   ok(await link.memory({ action: "delete", noteId: deleted.id }));
   await mirror.forget(deleted.id);
   // The computer's copy follows the server (about every minute; here at once).
   assert.equal(await mirror.sync(link, "hub-a"), "ok");
-  assert.equal(await mirror.size(), 2);
+  assert.equal(await mirror.size(), 3);
 
   // She moves to another server: the chats move, and the notes with them.
   await linkTo(1);
@@ -483,7 +608,10 @@ test("notes move with the chats to another server, as they were; a note the User
   assert.equal(moved.author, "taylor");
   assert.ok(moved.verifiedAt);
   assert.deepEqual(moved.tags, ["release"]);
-  assert.equal(ok<MemoryOwnerListValue>(await link.memory({ action: "list", archived: true })).notes[0]?.id, archived.id);
+  assert.deepEqual(ok<MemoryOwnerListValue>(await link.memory({ action: "list", archived: true })).notes.map((note) => note.id), [archived.id]);
+  const foundStatus = ok<MemorySearchValue>(await tool(APP_MEMORY_SEARCH_TOOL, { query: "task", archived: true })).notes;
+  assert.deepEqual(foundStatus.map((note) => [note.id, note.kind, note.archivedAt]), [[status.id, "status", "2026-12-01T09:00:00.000Z"]]);
+  assert.equal(ok<MemoryNote>(await tool(APP_MEMORY_READ_TOOL, { noteId: status.id })).body, "Open: QA.");
   refused(await tool(APP_MEMORY_READ_TOOL, { noteId: deleted.id }), "not_found");
   // Members go on writing there; a duplicate of a moved note is refused as before.
   refused(await tool(APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Release the beta", body: "Again.", scope: "project" }), "duplicate");

@@ -9,6 +9,8 @@ export interface HubOpApplied {
   conversation?: Conversation;
   /** The message as it was before an update. */
   previous?: ChatMessage;
+  /** The chat's metadata as it was before a conversation.update. */
+  before?: Pick<Conversation, "metadata">;
 }
 
 export class HubOpsRequestError extends Error {

@@ -19,6 +19,14 @@ import { MARK_REFUSED } from "../sync/connectionStatus.js";
  *  with the decision the CLI takes back; a choice says what was picked or
  *  written, or that it was cancelled. */
 function answerForCard(card, answer) {
+  if (card.kind === "permission" && Array.isArray(card.questions)) {
+    // A member's CLI's own questions: her answers by question id, or Cancel.
+    return {
+      cardId: card.id,
+      cardKind: "permission",
+      answer: answer.cancel ? { approve: false } : { approve: true, questionAnswers: answer.questionAnswers }
+    };
+  }
   if (card.kind === "permission" && card.plan) {
     // Claude Code's plan approval: the row picked, by the CLI's own value,
     // and her words for "No, keep planning" (claudePlanApproval.ts).
@@ -44,9 +52,9 @@ function answerForCard(card, answer) {
       answer: {
         approve: approve,
         // A card with a "for the rest of the chat" box says which it is,
-        // as the desktop's card does (a compaction: Compact, or Compact
-        // and don't ask again in this chat).
-        ...(approve && card.chatScopeLabel ? { scope: answer.chatScope ? "chat" : "once" } : {}),
+        // as the desktop's card does (a compaction: Compact or Not now,
+        // either with "don't ask again in this chat").
+        ...(card.chatScopeLabel ? { scope: answer.chatScope ? "chat" : "once" } : {}),
         ...(card.draftOverride ? { draftOverride: card.draftOverride } : {})
       }
     };
@@ -188,12 +196,16 @@ function foldDrawnCard(card) {
 /** How an answer given on this phone reads once its card is folded away. */
 function answerOutcomeText(card, answer) {
   if (answer && answer.cancel) return "Cancelled";
+  if (answer && answer.questionAnswers) return "Answered";
   if (answer && typeof answer.customAnswer === "string") return answer.customAnswer;
   const options = Array.isArray(card.options) ? card.options : [];
   const option = options.find(function (item) { return answer && item.id === answer.optionId; });
   const said = option ? option.label || option.id : (answer && answer.optionId) || "";
   // Worded as the folded line on the desktop says it (compactionCardEnding).
-  return said && answer && answer.optionId === card.primaryOptionId && answer.chatScope && card.chatScopeLabel ? said + " · " + card.chatScopeLabel : said;
+  const shared = globalThis.AccordMobileShared;
+  return said && answer && answer.chatScope && card.chatScopeLabel && shared && typeof shared.compactionAnswerForChat === "function"
+    ? shared.compactionAnswerForChat(said)
+    : said;
 }
 
 /** The answer a card on its way folds to, while it is written and after. */

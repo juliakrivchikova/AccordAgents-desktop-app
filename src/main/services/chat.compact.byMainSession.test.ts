@@ -1,6 +1,7 @@
 // The chat's main session compacts other members (app_chat_compact_participant;
-// the User, 2026-11-26): only while it compacts without asking, as she would
-// with `@x /compact <instructions>`, wherever the member runs.
+// the User, 2026-11-26), as she would with `@x /compact <instructions>`,
+// wherever the member runs: at once while it compacts without asking, on her
+// card otherwise (2026-12-03; chat.compact.switch.test.ts).
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import test from "node:test";
@@ -13,7 +14,7 @@ import type { HubOp, HubTurn } from "../../shared/hubOps";
 import { machineMayCompact } from "../../hub/hubMachineScope";
 import { chatParts } from "./chat/test/chatParts";
 import { acceptedMessage, chatConversation, chatParticipant, chatSession, fakeServerLink, fromServer, testService, waitFor } from "./chat/test/compactionFixtures";
-import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy, compactionAccessLines, idleLargeMembersNote } from "./chat/turns/promptSections";
+import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy, compactionAccessLines } from "./chat/turns/promptSections";
 
 const TWO_HOURS_AGO = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
 
@@ -41,35 +42,35 @@ function actorOf(main: ChatParticipant, capabilities = ["participants.compact", 
   return { conversationId: "chat-compact", participantId: main.id, roleConfigId: main.roleConfigId, roleConfigVersion: 1, capabilities, runId: "main-turn" };
 }
 
-test("only the main session gets the tool, and only while it compacts without asking", () => {
+test("only the main session gets the tool, unless its compaction is denied", () => {
   const caps = (right: "allow" | "ask" | "deny", isMain: boolean) => appToolCapabilitiesForRolePolicy(["participants.compact"], undefined, permissions(right), isMain);
-  assert.ok(caps("allow", true).includes("participants.compact"));
-  assert.ok(appMcpToolNamesFor(caps("allow", true)).includes(APP_CHAT_COMPACT_PARTICIPANT_TOOL));
-  for (const [right, isMain] of [["ask", true], ["deny", true], ["allow", false]] as const) {
+  for (const right of ["allow", "ask"] as const) {
+    assert.ok(caps(right, true).includes("participants.compact"), right);
+    assert.ok(appMcpToolNamesFor(caps(right, true)).includes(APP_CHAT_COMPACT_PARTICIPANT_TOOL), `${right}: asked on her card`);
+  }
+  for (const [right, isMain] of [["deny", true], ["allow", false], ["ask", false]] as const) {
     assert.equal(caps(right, isMain).includes("participants.compact"), false, `${right} ${isMain ? "main" : "member"}: a role cannot give it`);
     assert.equal(appMcpToolNamesFor(caps(right, isMain)).includes(APP_CHAT_COMPACT_PARTICIPANT_TOOL), false);
   }
   const mainLines = compactionAccessLines(permissions("allow"), true).join("\n");
   assert.match(mainLines, /app_chat_compact_participant/);
-  assert.match(mainLines, /idle for over an hour with over 100,000 tokens/);
+  assert.match(mainLines, /Before you give a member more work .*check it with `app_chat_get_participant_activity`/);
+  assert.match(mainLines, /last turn ended over an hour ago and its context is over 100,000 tokens, compact it first/);
+  assert.doesNotMatch(mainLines, /The app names in its notes/, "the app does not list idle members by itself (the User, 2026-12-01)");
   assert.match(mainLines, /100,000/);
   assert.doesNotMatch(compactionAccessLines(permissions("allow"), false).join("\n"), /app_chat_compact_participant/, "a member is not told");
   assert.doesNotMatch(compactionAccessLines(permissions("ask"), true).join("\n"), /app_chat_compact_participant/, "Compact without asking off: not told");
 });
 
-test("with each message the main session is told which members are idle over an hour with a large context, and only while it compacts without asking", () => {
-  const { main, worker, conversation } = chat();
-  const note = idleLargeMembersNote(conversation, main, permissions("allow"));
-  assert.match(note, /- @worker: idle 2 h, 180k tokens of context\./);
-  assert.match(note, /app_chat_compact_participant/);
-  assert.equal(idleLargeMembersNote(conversation, main, permissions("ask")), "", "Compact without asking off");
-  assert.equal(idleLargeMembersNote(conversation, worker, permissions("allow")), "", "not a member's");
-  const recent = chat();
-  (recent.conversation.messages[0] as any).createdAt = new Date(Date.now() - 20 * 60_000).toISOString();
-  assert.equal(idleLargeMembersNote(recent.conversation, recent.main, permissions("allow")), "", "worked within the hour");
-  const small = chat();
-  (small.conversation.metadata.agentContextUsageByParticipant as any)[small.worker.id].usedTokens = 60_000;
-  assert.equal(idleLargeMembersNote(small.conversation, small.main, permissions("allow")), "", "a small context");
+test("the main session's messages carry no list of idle members: it looks a member up itself before giving it work (the User, 2026-12-01)", () => {
+  const { main, conversation } = chat();
+  const { service } = testService({ conversation, compactSession: async () => ({}) });
+  const message = { id: "u", role: "user", content: "Give @worker the next stage.", createdAt: new Date().toISOString(), status: "done" } as never;
+  const parts = chatParts(service as any).turnPrompt.buildPromptParts(conversation, main, chatSession(main, "session-main"), message, "/tmp/ws", false, {
+    includeRoleInstructions: false, agentMode: "default", permissions: permissions("allow")
+  });
+  assert.doesNotMatch(parts.prompt, /idle|@worker:/i);
+  assert.equal("idleLargeMembers" in parts.sections, false);
 });
 
 test("the activity tool says when each member last worked and how full its context is", () => {
@@ -145,8 +146,8 @@ test("the main session compacts an idle member on this computer: its CLI gets th
 });
 
 test("refused: without the right, by another member, for itself, one that never worked, without instructions, an unknown handle", async () => {
-  const cases: Array<{ name: string; setup: ReturnType<typeof chat>; actor?: (main: ChatParticipant) => any; request: Record<string, unknown>; status: string }> = [
-    { name: "Compact without asking off", setup: chat({ mainRight: "ask" }), request: { target: "worker", instructions: "Keep it." }, status: "rejected" },
+  const cases: Array<{ name: string; setup: ReturnType<typeof chat>; actor?: (main: ChatParticipant) => any; request: Record<string, unknown>; status: string; switchOn?: boolean }> = [
+    { name: "its own right deny, the switch on", setup: chat({ mainRight: "deny" }), switchOn: true, request: { target: "worker", instructions: "Keep it." }, status: "rejected" },
     { name: "not the main session", setup: chat(), actor: () => ({ ...actorOf(chatParticipant({ id: "worker-id" })), participantId: "worker-id" }),
       request: { target: "main", instructions: "Keep it." }, status: "rejected" },
     { name: "itself", setup: chat(), request: { target: "main", instructions: "Keep it." }, status: "rejected" },
@@ -159,6 +160,7 @@ test("refused: without the right, by another member, for itself, one that never 
     let compactions = 0;
     const { service } = testService({
       conversation: item.setup.conversation,
+      compactWithoutAsking: item.switchOn,
       compactSession: async (runParticipant) => { compactions += 1; return { participant: runParticipant, ok: true }; }
     });
     const answer = await service.compactParticipantFromTool(item.actor ? item.actor(item.setup.main) : actorOf(item.setup.main), item.request);

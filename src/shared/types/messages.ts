@@ -26,6 +26,8 @@ export type ChatMessageReactions = Record<string, ChatReactor[]>;
 export interface ChatBackgroundTask {
   label: string;
   startedAt?: string;
+  /** The member's reply whose turn started it (its task is that reply's). */
+  messageId?: string;
 }
 
 /** A chat member's live background work; an empty list means none is
@@ -38,6 +40,10 @@ export interface ChatBackgroundTasksEvent {
    *  started with: Settings → Environment changed, and it restarts with the
    *  new ones (resuming the same conversation) once these tasks finish. */
   environmentPending?: boolean;
+  /** An empty list because the member's CLI process went away with them
+   *  still running (a quit, a crash, a kill, a restart): stopped, not
+   *  finished. Not set when the CLI said they ended. */
+  lost?: boolean;
 }
 
 /** What a member wrote during its turn with app_chat_send_message, kept in
@@ -74,6 +80,14 @@ export interface ChatSelfCompactionMark {
   error?: string;
 }
 
+/** A scheduled task's link to the request its creator made it for
+ *  (ChatMessageMetadata.scriptFollowUpOf). */
+export interface ChatScriptFollowUpLink {
+  requestMessageId: string;
+  /** The member that created the task: only its replies follow it up. */
+  participantId: string;
+}
+
 export interface ChatMessageMetadata {
   /** The launch of an Accord the chat's main session started
    *  (app_chat_start_accord, docs/main-session.md): written as its message,
@@ -100,9 +114,19 @@ export interface ChatMessageMetadata {
    *  with neither was cut by a quit or a crash, or its turn did not start:
    *  the next start wakes it. */
   followUpWake?: { requestMessageId: string; replyMessageId: string; ran?: true; notRun?: true };
+  /** The member's own plan as its CLI left it at this reply (shared/taskPlan.ts):
+   *  its next turn goes on from it, and its task on the board shows it. */
+  plan?: import("../taskPlan").PlanStep[];
   /** The line that woke the chat's main session because a member doing its
    *  task waits on an approval card (MainApprovals): once per card. */
   approvalWake?: { approvalId: string; participantId: string };
+  /** The line that told the chat's main session a task got to a blocked or
+   *  done column (ChatTasks): once per move. */
+  taskWake?: { taskId: string; columnSeq: number; column: string; movedBy: string };
+  /** A comment under a task the member works on or follows, or its move to
+   *  a blocked or done column (shared/tasks.ts TaskNotice): written into the
+   *  member's chat by the User's server alone, with the turn that wakes it. */
+  taskNotice?: import("../tasks").TaskNotice;
   /** The chat's main session stopped or killed a member
    *  (app_chat_stop_participant): shown in the chat, desktop and phone. */
   memberStop?: ChatMemberStopNote;
@@ -114,7 +138,7 @@ export interface ChatMessageMetadata {
   serverWriter?: string;
   /** This device's view of the turns the message asked for, by member (who
    *  took each, whether it was asked to stop). Never sent to the server. */
-  serverTurns?: Record<string, { runId: string; state: "requested" | "claimed" | "stopped" | "finished"; executorDeviceId?: string; stopRequested?: boolean; outcome?: "done" | "error" | "stopped" | "interrupted" }>;
+  serverTurns?: Record<string, { runId: string; state: "requested" | "claimed" | "stopped" | "finished"; executorDeviceId?: string; stopRequested?: boolean; outcome?: "done" | "error" | "stopped" | "interrupted" | "withdrawn" }>;
   /** A bubble shown here for a member that runs on another device, until that
    *  device writes the real one. Never sent to the server. */
   serverPlaceholder?: boolean;
@@ -207,6 +231,13 @@ export interface ChatMessageMetadata {
    *  its own and its steps stay open; the turn's "Worked for" is on its last
    *  part (counted from the turn's start, turnStartedAt). */
   turnContinues?: true;
+  /** A reply to a message delivered now (Send now, a request with `deliver:
+   *  "now"`): the runs of its member's turn that were running when it was
+   *  delivered. One of them that ends as a turn that goes on (turnContinues)
+   *  goes on in this reply, so a request it answered gets the answer this
+   *  turn ends with, as in the CLI, where a message typed mid-turn stops
+   *  nothing. */
+  continuesRunIds?: string[];
   /** A member's reply that ended a turn: where its CLI session stood then,
    *  so Fork to new chat copies the session up to it. Written by the device
    *  that ran the turn, when its CLI said (Claude Code's stream, Codex's
@@ -233,6 +264,11 @@ export interface ChatMessageMetadata {
   /** Set on messages a scheduled script posted. */
   scriptId?: string;
   scriptName?: string;
+  /** On a scheduled task's message that wakes the member which created the
+   *  task while it answered a request: that request. Every reply of a turn
+   *  it wakes that member in is a follow-up of it, as a background command's
+   *  result is (requests/requestAnswers.ts, addedAnswerFor). */
+  scriptFollowUpOf?: ChatScriptFollowUpLink;
   artifactEventId?: string;
   /** An artifact note: the Accord launch message its document belongs to, so
    *  that Accord's card shows the step instead of a card of its own. */
@@ -426,6 +462,8 @@ export interface AgentRunProgress {
   state: "running" | "finished";
   activity?: string;
   activityEvents?: ChatAgentActivityEvent[];
+  /** The member's own plan, when it changed since the last progress. */
+  plan?: import("../tasks").TaskPlanStep[];
   messageId?: string;
   partialContent?: string;
   remoteRunStatus?: ChatRemoteRunStatus;

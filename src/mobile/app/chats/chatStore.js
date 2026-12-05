@@ -1,6 +1,6 @@
 import { nowIso, recordRelayDebug } from "../base/bytes.js";
 import {
-  CHAT_LIST_KEY, CHAT_TITLES_META_KEY, OWN_CHATS_KEY, SYNC_WAIT_KEY, UNREAD_KEY, UNREAD_META_KEY, VIEWED_AT_KEY
+  CHAT_LIST_KEY, CHAT_TITLES_META_KEY, OWN_CHATS_KEY, SYNC_WAIT_KEY, UNREAD_KEY, UNREAD_META_KEY
 } from "../base/storageKeys.js";
 import { renderChatList } from "./chatListView.js";
 import { selectedConversationId } from "./openChat.js";
@@ -116,6 +116,8 @@ export function saveChats(chats) {
       running: chat.running === true,
       ...(chat.pinned === true ? { pinned: true, ...(typeof chat.pinnedAt === "string" ? { pinnedAt: chat.pinnedAt } : {}) } : {}),
       ...(chat.waitingChoice === true ? { waitingChoice: true } : {}),
+      // Its work is all held up by her cards (the desktop's rule).
+      ...(chat.waitsForUser === true ? { waitsForUser: true } : {}),
       // A chat with a main session, and the view it opens in (the desktop's
       // switch, shared through her server like the pin).
       ...(typeof chat.mainSessionParticipantId === "string" && chat.mainSessionParticipantId
@@ -142,7 +144,7 @@ export function saveChats(chats) {
   if (openBefore && !normalized.some(function (chat) { return chat.id === openId; })) {
     // Nothing of it runs or waits on her as far as any list says now; its
     // page says the rest.
-    const { activity: _activity, waitingChoice: _waiting, pendingCards: _cards, ...kept } = openBefore;
+    const { activity: _activity, waitingChoice: _waiting, waitsForUser: _held, pendingCards: _cards, ...kept } = openBefore;
     normalized.push({ ...kept, running: false, unlisted: true });
   }
   // A full storage must not stop the list: without the members' recent
@@ -244,41 +246,6 @@ export function markConversationRead(conversationId) {
   });
   saveStoredStringArray(UNREAD_KEY, next);
   void syncUnreadWithWorker(next);
-}
-
-export function loadViewedAt() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(VIEWED_AT_KEY) || "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-/** Records that the chat was looked at now, on this phone's clock: Activity
- *  compares it with when rows reached this phone, never with a desktop
- *  stamp, so a desktop clock running ahead cannot mark news as seen. Every
- *  render of the open chat lands here, so the answer the User just watched
- *  finish is always behind the mark. */
-export function markConversationViewed(conversationId, newestReceivedAt, viewedAt) {
-  if (!conversationId) return;
-  const all = loadViewedAt();
-  const stored = Date.parse(all[conversationId] || "");
-  const newest = Date.parse(newestReceivedAt || "");
-  // A mark already past the newest row this phone holds for the chat says
-  // all it needs to; rewriting it on every redraw of a streaming chat made
-  // Activity rebuild its lists on each one.
-  if (Number.isFinite(stored) && (!Number.isFinite(newest) || stored >= newest)) return;
-  // Now, unless the look happened earlier (a chat opened and left before
-  // its page came): never moved back.
-  const next = viewedAt || nowIso();
-  if (Number.isFinite(stored) && stored >= Date.parse(next)) return;
-  all[conversationId] = next;
-  try {
-    localStorage.setItem(VIEWED_AT_KEY, JSON.stringify(all));
-  } catch {
-    // Losing this only makes an update look unseen a little longer.
-  }
 }
 
 // The number on the icon is the number of chats with something new, the

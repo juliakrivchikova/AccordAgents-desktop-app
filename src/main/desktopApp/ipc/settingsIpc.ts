@@ -21,6 +21,16 @@ export function registerSettingsIpc(desktopApp: DesktopApp): void {
     return settings;
   });
 
+  ipcMain.handle("settings:set-claude-silent-turn-reminder", async (_event, enabled: unknown) => {
+    if (typeof enabled !== "boolean") throw new Error("Claude reports progress every minute takes on or off.");
+    const settings = await desktopApp.settingsService.setClaudeSilentTurnReminderEveryMinute(enabled);
+    // As a changed variable in Settings → Environment: work in progress keeps
+    // running as it started, each member's process is replaced as soon as it
+    // holds no work. The machines take it with the settings they are sent.
+    await desktopApp.cliAgentRunner.environmentChanged();
+    return settings;
+  });
+
   ipcMain.handle("settings:set-crash-reports", async (_event, enabled: unknown) => {
     // Off stops first, so a failed write cannot leave reports running.
     if (enabled === false) {

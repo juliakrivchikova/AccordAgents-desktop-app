@@ -6,14 +6,17 @@ import "@xterm/xterm/css/xterm.css";
 import { TERMINAL_SCROLLBACK_LINES } from "../../../shared/terminal";
 import { terminalPort } from "./terminal-port";
 
+import type { TerminalFocusRequest } from "./use-terminal-panel";
+
 const MONO_SAMPLE = "Aa0Яя";
 
 export interface TerminalViewProps {
   terminalId: string;
   /** The tab is the selected one, the panel is open and the shell is alive. */
   shown: boolean;
-  /** Bumped to ask the shown terminal for focus. */
-  focusRequest: number;
+  /** Explicit focus request targeting one terminal; consumed once so showing a
+   *  tab on a project switch never steals keyboard focus from the composer. */
+  focusRequest?: TerminalFocusRequest;
 }
 
 /** One terminal tab: an xterm.js screen tied to its shell in the host while
@@ -23,6 +26,7 @@ export function TerminalView({ terminalId, shown, focusRequest }: TerminalViewPr
   const terminalRef = React.useRef<Terminal>();
   const fitRef = React.useRef<FitAddon>();
   const webglRef = React.useRef<WebglAddon | null>();
+  const lastFocusedSeqRef = React.useRef(0);
 
   React.useEffect(() => {
     const container = containerRef.current;
@@ -138,8 +142,11 @@ export function TerminalView({ terminalId, shown, focusRequest }: TerminalViewPr
   }, [shown, terminalId]);
 
   React.useEffect(() => {
-    if (shown && focusRequest > 0) terminalRef.current?.focus();
-  }, [focusRequest, shown]);
+    if (!shown || !focusRequest || focusRequest.terminalId !== terminalId) return;
+    if (focusRequest.seq <= lastFocusedSeqRef.current) return;
+    lastFocusedSeqRef.current = focusRequest.seq;
+    terminalRef.current?.focus();
+  }, [focusRequest, shown, terminalId]);
 
   return <div ref={containerRef} className="terminal-view" data-terminal-id={terminalId} hidden={!shown} />;
 }

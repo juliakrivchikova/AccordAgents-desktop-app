@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { cn } from "@/lib/utils";
@@ -7,12 +8,15 @@ export function SidebarNavItem({
   label,
   disabled,
   testId,
+  trailing,
   onClick
 }: {
   icon: PhosphorIcon;
   label: string;
   disabled?: boolean;
   testId: string;
+  /** What stands at the row's end (a count). */
+  trailing?: ReactNode;
   onClick: () => void;
 }): JSX.Element {
   return (
@@ -30,6 +34,7 @@ export function SidebarNavItem({
     >
       <Icon className="size-4 shrink-0 text-ui-text-2" aria-hidden />
       <span className="min-w-0 flex-1 truncate">{label}</span>
+      {trailing}
     </button>
   );
 }

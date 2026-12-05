@@ -21,6 +21,7 @@ import {
   syncGeminiMcpConfig
 } from "./cliAgents";
 import { cliParts } from "./cliAgents/test/cliParts";
+import { antigravityAccessLines } from "./chat/turns/promptSections";
 import {
   buildGeminiExecInvocation,
   buildGeminiInteractiveGoalInvocation,
@@ -556,6 +557,42 @@ test("syncGeminiMcpConfig: preserves foreign keys and servers while installing t
   }
 });
 
+test("syncGeminiMcpConfig: a test or development instance keeps a working entry and replaces only a broken or missing one", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accordagents-gemini-config-keep-"));
+  const configPath = path.join(dir, "mcp_config.json");
+  const installed = path.join(dir, "Installed.app-binary");
+  const worktree = path.join(dir, "worktree");
+  try {
+    await writeFile(installed, "#!/bin/sh\n", { mode: 0o755 });
+    const installedEntry = { command: installed, args: ["--accordagents-gemini-mcp-proxy"] };
+    const testEntry = { command: process.execPath, args: [worktree, "--accordagents-gemini-mcp-proxy"] };
+    await writeFile(configPath, JSON.stringify({ mcpServers: { accord_agents: installedEntry } }), "utf8");
+    const before = await readFile(configPath, "utf8");
+
+    // The User's installed app wrote a working entry: a test instance leaves the file as it is.
+    await syncGeminiMcpConfig(configPath, testEntry, { keepUsableEntry: true });
+    assert.equal(await readFile(configPath, "utf8"), before);
+
+    // The installed app itself still makes the entry its own.
+    await syncGeminiMcpConfig(configPath, testEntry);
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, testEntry);
+
+    // An entry naming a folder that is gone is broken: a test instance replaces it.
+    await syncGeminiMcpConfig(configPath, installedEntry, { keepUsableEntry: true });
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, installedEntry);
+
+    // So is one whose command is gone, and a missing one is written.
+    await writeFile(configPath, JSON.stringify({ mcpServers: { accord_agents: { command: path.join(dir, "gone"), args: [] } } }), "utf8");
+    await syncGeminiMcpConfig(configPath, installedEntry, { keepUsableEntry: true });
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, installedEntry);
+    await writeFile(configPath, JSON.stringify({ mcpServers: {} }), "utf8");
+    await syncGeminiMcpConfig(configPath, installedEntry, { keepUsableEntry: true });
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")).mcpServers.accord_agents, installedEntry);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("geminiMcpProxyLaunchArgs: packaged and default-app launches use the dedicated proxy mode", () => {
   assert.deepEqual(geminiMcpProxyLaunchArgs(false, "/repo"), ["--accordagents-gemini-mcp-proxy"]);
   assert.deepEqual(geminiMcpProxyLaunchArgs(true, "/repo"), [path.resolve("/repo"), "--accordagents-gemini-mcp-proxy"]);
@@ -749,6 +786,29 @@ test("a running agy turn's rows come from its transcript as it is written: the c
   assert.equal(new Set(events.map((event) => event.activityItemId)).size, 4, "four rows, one per call");
 });
 
+test("an agy print run has its prompt once its transcript has the run's first step, not when it starts or names its conversation", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), "accordagents-agy-sent-"));
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    await rm(home, { recursive: true, force: true });
+  });
+  const logFile = path.join(home, "run.log");
+  const transcript = geminiTranscriptPathForConversation(home, REAL_AGY_CONVERSATION);
+  await mkdir(path.dirname(transcript), { recursive: true });
+  let sent = 0;
+  const tail = startGeminiRunTail(logFile, undefined, { onOutput: () => undefined, onPromptSent: () => { sent += 1; } }, "/private/tmp/aa-qa-rel4-repo");
+  t.after(() => tail.stop());
+  await writeFile(logFile, `I1128 printmode.go:181] Print mode: conversation=${REAL_AGY_CONVERSATION}, sending message\n`);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(sent, 0, "naming its conversation is not having the prompt");
+  await writeFile(transcript, `${REAL_AGY_TURN.slice(0, 1).join("\n")}\n`);
+  for (let attempt = 0; attempt < 40 && sent === 0; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.ok(sent >= 1);
+});
+
 test("geminiTranscriptPathForConversation: points into the Antigravity brain", () => {
   const transcript = geminiTranscriptPathForConversation("/home/user", "abc-123");
   assert.equal(
@@ -766,9 +826,7 @@ for (const scenario of [
   { name: "Default", agentMode: "default" as const, workspaceWrite: false, mode: undefined, agentModeSetting: "" },
   { name: "Accept edits", agentMode: "default" as const, workspaceWrite: true, mode: "accept-edits", agentModeSetting: undefined },
   { name: "Auto mode", agentMode: "auto" as const, workspaceWrite: false, mode: "auto", agentModeSetting: undefined },
-  { name: "Plan mode", agentMode: "plan" as const, workspaceWrite: false, mode: "plan", agentModeSetting: undefined },
-  // Codex's Full Access is not an agy mode: agy's Auto, never skipped confirmations.
-  { name: "given Codex's Full Access", agentMode: "full-access" as const, workspaceWrite: true, mode: "auto", agentModeSetting: undefined }
+  { name: "Plan mode", agentMode: "plan" as const, workspaceWrite: false, mode: "plan", agentModeSetting: undefined }
 ]) {
   test(`buildGeminiExecInvocation: agy ${scenario.name} runs in agy's own mode, never skipping its confirmations`, () => {
     const invocation = buildGeminiExecInvocation({
@@ -792,6 +850,25 @@ for (const scenario of [
     assert.equal(flagValue(invocation.args, "--print"), "Do work", "what print mode cannot ask is in its instructions, said once");
   });
 }
+
+test("buildGeminiExecInvocation: agy's Skip permissions runs its Default with --dangerously-skip-permissions", () => {
+  const invocation = buildGeminiExecInvocation({
+    participant, prompt: "Do work", repoPath: "/repo/project", kind: "chat",
+    options: {
+      agentMode: "full-access",
+      permissions: { ...defaultChatAgentPermissions(), cliApprovals: true },
+      appMcp: { url: "http://127.0.0.1:1/mcp", token: "t", toolNames: ["app_chat_set_title"] },
+      userSettings: { readable: true }
+    }
+  });
+  assert.equal(invocation.args.includes("--dangerously-skip-permissions"), true);
+  assert.equal(invocation.args.includes("--mode"), false);
+  const settings = JSON.parse(flagValue(invocation.args, "--settings") ?? "{}") as { agentMode?: string; permissions?: unknown };
+  assert.equal(settings.agentMode, "", "agy's Default");
+  assert.equal(settings.permissions, undefined, "nothing to allow: the flag approves every tool");
+  // Nothing is refused, so its instructions say nothing of print mode refusing.
+  assert.deepEqual(antigravityAccessLines("/repo/project", "full-access", { ...defaultChatAgentPermissions(), cliApprovals: true }, true), []);
+});
 
 test("buildGeminiExecInvocation: the classic controls keep the app's own agy mapping", () => {
   const classic = buildGeminiExecInvocation({

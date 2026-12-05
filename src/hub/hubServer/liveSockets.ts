@@ -64,10 +64,11 @@ export class LiveSockets {
   }
 
   /** A live word to every live device (a device's plan usage changed). */
-  broadcast(frame: HubLivePlanUsage): void {
+  broadcast(frame: HubLivePlanUsage, readers?: ReadonlySet<string>): void {
     const text = JSON.stringify(frame);
-    for (const socket of this.live.keys()) {
-      if (socket.readyState === socket.OPEN) socket.send(text);
+    const notification = JSON.stringify({ type: frame.type, deviceId: frame.deviceId });
+    for (const [socket, id] of this.live) {
+      if (socket.readyState === socket.OPEN) socket.send(!readers || readers.has(id) ? text : notification);
     }
   }
 

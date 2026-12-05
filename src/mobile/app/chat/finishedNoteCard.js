@@ -1,4 +1,4 @@
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { applyRowIdentity, formatClockTime } from "./messageRows.js";
 import { sessionsMemberTitleOf, sessionsStateState } from "../sessions/sessionsState.js";
 import { providerLogoElement } from "../sessions/sessionsStatus.js";

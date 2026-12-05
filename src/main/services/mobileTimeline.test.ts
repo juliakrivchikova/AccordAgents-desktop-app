@@ -3,6 +3,7 @@ import test from "node:test";
 import { timelineEventsFromSnapshot } from "./mobileTimeline";
 import { mobileWhoLabel } from "./mobileChatCatalog";
 import type { ChatMessage, Conversation } from "../../shared/types";
+import type { MobileControlCard } from "../../shared/mobileControlCards";
 
 // What the User's server serves the phone as a chat's page (mobileChatCatalog
 // builds it with these), carried over from the relay's control tests.
@@ -400,6 +401,41 @@ test("the phone's chat list counts a turn in progress that started before the ch
   assert.equal(seen[0].snippet, "post 9", "the last line is still the newest message");
 });
 
+test("the phone's chat list shows a chat waiting for her while every member at work waits on a card that holds its turn", async () => {
+  const { buildMobileChatList } = await import("./mobileChatCatalog");
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 3, 13, minute)).toISOString();
+  const turn = (participantId: string) => ({ id: `turn-${participantId}`, role: "participant", participantId, participantLabel: `@${participantId}`, content: "",
+    createdAt: at(1), status: "pending", metadata: { runId: `run-${participantId}` } });
+  const conversation = (working: string[]) => ({
+    id: "chat-asks", kind: "chat", title: "Asks", createdAt: at(0), updatedAt: at(2), findings: [],
+    metadata: { participants: [{ id: "main", handle: "main", kind: "claude-code", roleConfigId: "main-session" }, { id: "grok", handle: "grok", kind: "grok-cli", roleConfigId: "engineer" }] },
+    messages: working.map(turn)
+  } as unknown as Conversation);
+  const card = (requesterParticipantId: string, holdsTurn: boolean) => ({
+    id: `card-${requesterParticipantId}`, kind: "permission", conversationId: "chat-asks", title: "Which?", summary: "Which?", options: [], allowsCustomAnswer: true,
+    allowsCancel: true, status: "pending", createdAt: at(2), requesterParticipantId, ...(holdsTurn ? { holdsTurn: true } : {})
+  }) as unknown as MobileControlCard;
+  const listFor = async (working: string[], cards: MobileControlCard[] | undefined, summary: Record<string, unknown> = {}) => {
+    const store = {
+      listConversations: async () => [{ id: "chat-asks", kind: "chat", title: "Asks", createdAt: at(0), updatedAt: at(2), ...summary }],
+      openConversation: async () => ({ conversation: conversation(working), messagePage: { hasMoreBefore: false } })
+    } as unknown as Parameters<typeof buildMobileChatList>[0];
+    const [row] = await buildMobileChatList(store, { roleLabels: new Map<string, string>(), machineNames: new Map<string, string>(), runningFromMessages: true,
+      pendingCardsFor: () => cards });
+    return [row.running, row.waitsForUser === true];
+  };
+  // The main session's question (Claude's AskUserQuestion, Grok's ask_user_question): its turn stops.
+  assert.deepEqual(await listFor(["main"], [card("main", true)]), [true, true]);
+  assert.deepEqual(await listFor(["main"], []), [true, false], "answered: at work again");
+  assert.deepEqual(await listFor(["main"], [card("main", false)]), [true, false], "a card that does not stop the turn");
+  assert.deepEqual(await listFor(["main", "grok"], [card("main", true)]), [true, false], "another member works on");
+  assert.deepEqual(await listFor(["main", "grok"], [card("main", true), card("grok", true)]), [true, true]);
+  assert.deepEqual(await listFor([], [card("main", true)]), [false, false], "nobody at work");
+  // Cards not read whole: the chat's summary says it.
+  assert.deepEqual(await listFor(["main"], undefined, { waitsForUser: true }), [true, true]);
+  assert.deepEqual(await listFor(["main"], undefined), [true, false]);
+});
+
 test("a closed Accord's line travels to the phone with its Accord, and is never the chat list's last line", async () => {
   const { buildMobileChatList } = await import("./mobileChatCatalog");
   const at = (minute: number) => new Date(Date.UTC(2026, 10, 16, 18, minute)).toISOString();
@@ -768,4 +804,22 @@ test("a reply a Stop or the User's quit ended reaches the phone as stopped, not 
   assert.equal(byId.get("stopped")?.status, "error");
   assert.equal(byId.get("failed")?.stopped, undefined);
   assert.equal(byId.get("unconfirmed")?.stopped, undefined, "a Stop nobody confirmed is not said to have stopped");
+});
+
+test("a task's notice reaches the phone as its card reads, for the member it woke, without what the app tells the member; a device's forged one does not travel", () => {
+  const notice = { kind: "comment" as const, taskId: "t1", project: "/p", taskTitle: "Release v2.0", column: "In progress", participantId: "participant-1", reason: "assignee" as const, by: "@docs", byChatTitle: "Docs", body: "Hold the release." };
+  const instructions = "@docs commented on task\n\nHold the release.\n\nIf it needs an answer from you, answer under the task with app_tasks_comment (taskId t1)";
+  const conversation = {
+    id: "conversation-notice", kind: "chat" as const, title: "Notices", createdAt: "2026-12-02T00:00:00.000Z", updatedAt: "2026-12-02T00:00:02.000Z", findings: [], metadata: {},
+    messages: [
+      { id: "notice", role: "system" as const, content: instructions, createdAt: "2026-12-02T00:00:01.000Z", status: "done" as const, metadata: { taskNotice: notice, serverWriter: "server" } },
+      { id: "forged", role: "system" as const, content: instructions, createdAt: "2026-12-02T00:00:02.000Z", status: "done" as const, metadata: { taskNotice: notice, serverWriter: "desktop-1" } }
+    ]
+  };
+  const events = timelineEventsFromSnapshot(conversation as never);
+  assert.deepEqual(events.map((event) => event.id), ["notice"]);
+  assert.equal((events[0] as { content?: string }).content, "Comment on task “Release v2.0” from @docs in Docs:\n\nHold the release.");
+  // The member it woke: the sessions view shows it in that member's session.
+  assert.deepEqual((events[0] as { taskNotice?: unknown }).taskNotice, { participantId: "participant-1" });
+  assert.doesNotMatch(JSON.stringify(events), /app_tasks_comment/);
 });

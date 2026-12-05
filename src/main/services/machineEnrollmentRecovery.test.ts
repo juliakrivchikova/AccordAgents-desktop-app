@@ -147,3 +147,46 @@ test("an installation is recovered only on the server this desktop uses; one set
   assert.throws(() => assertRecoverableMachineEnrollment(requested, relayEra), /shared relay/);
   assert.throws(() => recoverableMachineEnrollment(noServer, relayEra), /another server/);
 });
+
+test("two connects of one machine at once open one room client: a second would push the first out of its seat", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-connect-once-"));
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir }));
+  const settings = new SettingsService();
+  settingsDependencies(settings).settingsPath = path.join(dir, "settings.json");
+  let clients = 0;
+  const link = new MachineLinkService(settings, { write: async () => {} }, {
+    appVersion: "test", desktopDeviceId: "desktop", deviceIdentity: {} as any,
+    createClient: () => { clients += 1; return Object.assign(new EventEmitter(), { close: () => {}, connect: async () => {}, currentState: () => "connected" }) as any; }
+  });
+  try {
+    const pairing = recoveryPairing("room-once");
+    const record = { id: "machine", name: "Cloud run", deviceId: "", pairingKey: pairing.rendezvousId, createdAt: pairing.createdAt };
+    await settings.saveMachine(record, pairing);
+    await Promise.all([link.connectMachine(record), link.connectMachine({ ...record, name: "Cloud run (renamed)" })]);
+    assert.equal(clients, 1);
+    assert.equal(link.status()[0]?.name, "Cloud run (renamed)", "the later call's record is kept");
+  } finally { link.close(); setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
+});
+
+test("a connect for another pairing, made while one for the old pairing was being set up, ends in the new pairing's room", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "accord-connect-other-"));
+  setHostPlatform(createHeadlessPlatform({ userDataDir: dir }));
+  const settings = new SettingsService();
+  settingsDependencies(settings).settingsPath = path.join(dir, "settings.json");
+  const rooms: string[] = [];
+  const link = new MachineLinkService(settings, { write: async () => {} }, {
+    appVersion: "test", desktopDeviceId: "desktop", deviceIdentity: {} as any,
+    createClient: (pairing) => { rooms.push(pairing.rendezvousId); return Object.assign(new EventEmitter(), { close: () => {}, connect: async () => {}, currentState: () => "connected" }) as any; }
+  });
+  try {
+    const old = recoveryPairing("room-old");
+    const restored = recoveryPairing("room-restored");
+    const record = { id: "machine", name: "Cloud run", deviceId: "", pairingKey: old.rendezvousId, createdAt: old.createdAt };
+    await settings.saveMachine(record, old);
+    await settings.saveMachine({ ...record, pairingKey: restored.rendezvousId }, restored);
+    await Promise.all([link.connectMachine(record), link.connectMachine({ ...record, pairingKey: restored.rendezvousId })]);
+    assert.deepEqual(rooms, [old.rendezvousId, restored.rendezvousId]);
+    assert.equal(link.roomLinkDown("machine"), false);
+    assert.equal(link.status().length, 1);
+  } finally { link.close(); setHostPlatform(undefined); await rm(dir, { recursive: true, force: true }); }
+});

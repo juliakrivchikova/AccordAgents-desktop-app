@@ -349,6 +349,7 @@ export function testService(options: {
     betaUpdates: false,
     crashReports: true,
     crashReportsNotice: false,
+    claudeSilentTurnReminderEveryMinute: true,
     cliAgentRunTimeoutMs: 24 * 60 * 60_000,
     chatAutoWatchWakeLimit: options.settings?.chatAutoWatchWakeLimit
       ?? CHAT_AUTO_WATCH_WAKE_LIMIT_DEFAULT,
@@ -757,7 +758,7 @@ export function fromServer(conversationId: string, deviceId: string, effect: Hub
 /** A member's device takes a turn asked on the server, writes its reply and
  *  ends the turn there, as the feed brings it to this device. */
 export async function memberDeviceAnswers(service: ChatService, request: Extract<HubOp, { kind: "turn.request" }>, options: {
-  deviceId?: string; content?: string; participant: ChatParticipant; contextUsage?: Record<string, unknown>; replyId?: string;
+  deviceId?: string; content?: string; participant: ChatParticipant; contextUsage?: Record<string, unknown>; toolSurface?: Record<string, unknown>; replyId?: string;
   /** More on the reply, as the member's device writes it. */
   metadata?: ChatMessage["metadata"];
 }): Promise<ChatMessage> {
@@ -772,7 +773,8 @@ export async function memberDeviceAnswers(service: ChatService, request: Extract
   await service.applyServerEntries([fromServer(request.conversationId, deviceId, { kind: "turn.claim", turn: base })]);
   await service.applyServerEntries([fromServer(request.conversationId, deviceId, { kind: "message.create", message: reply })]);
   await service.applyServerEntries([fromServer(request.conversationId, deviceId, { kind: "turn.finish",
-    turn: { ...base, state: "finished", outcome: "done", ...(options.contextUsage ? { contextUsage: options.contextUsage } : {}) } })]);
+    turn: { ...base, state: "finished", outcome: "done", ...(options.contextUsage ? { contextUsage: options.contextUsage } : {}),
+      ...(options.toolSurface ? { toolSurface: options.toolSurface } : {}) } })]);
   return reply;
 }
 

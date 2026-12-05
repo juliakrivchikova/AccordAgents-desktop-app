@@ -119,12 +119,10 @@ export class ChatSearchService {
       );
       const sourceSnapshotAt = new Date().toISOString();
       const requesterScope = resolveRequesterScope(snapshots, request.requester);
-      // A member's search of its project's other chats: only that project's,
-      // its own left out.
-      const scope = requesterScope && (request.repoPath !== undefined || request.excludeConversationId)
-        ? requesterScope.filter((snapshot) =>
-          (request.repoPath === undefined || (snapshot.repoPath || null) === (request.repoPath || null)) &&
-          snapshot.conversationId !== request.excludeConversationId)
+      // A member's search of its project's chats, its own included: only
+      // that project's.
+      const scope = requesterScope && request.repoPath !== undefined
+        ? requesterScope.filter((snapshot) => (snapshot.repoPath || null) === (request.repoPath || null))
         : requesterScope;
       if (!scope) {
         return {

@@ -80,6 +80,17 @@
   animation-play-state: paused;
 }
 
+/* A reply whose turn waits for the User's answer on her card (her question,
+   permission or plan approval) is not at work: its step stays still (the
+   User, 2026-12-03), and so does a run's that has no reply yet. */
+.chat-message[data-waiting="true"] .chat-sessions-activity-row.is-current .chat-sessions-activity-text,
+.chat-thinking-row[data-waiting="true"] .chat-sessions-activity-row.is-current .chat-sessions-activity-text {
+  background: none;
+  color: var(--app-muted);
+  -webkit-text-fill-color: currentColor;
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chat-sessions-activity-row.is-current .chat-sessions-activity-text {
     background: none;
@@ -207,8 +218,7 @@ button.chat-live-step:hover .chat-sessions-activity-icon {
    ran under the side panel, where a click on a row's time or chevron landed
    in the panel instead (2026-11-22). It keeps to its column; long rows end in
    an ellipsis, as a finished reply's do. */
-.chat-sessions-running,
-.chat-sessions-running .chat-delegations {
+.chat-sessions-running {
   min-width: 0;
 }
 

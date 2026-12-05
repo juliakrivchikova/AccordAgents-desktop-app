@@ -21,6 +21,12 @@ export function createScheduledScripts(desktopApp: DesktopApp): void {
       describeChat: (chatId) => desktopApp.chatService.describeChatForScripts(chatId),
       postScriptMessage: (input) => desktopApp.chatService.postScriptMessage({ ...input, progress: (progress) => emitReviewProgress(desktopApp, progress) })
     },
+    // Settings → Environment, read at every run: a changed variable reaches
+    // the next run.
+    environment: {
+      values: (names) => desktopApp.settingsService.agentEnvironmentValues(names),
+      names: () => desktopApp.settingsService.agentEnvironmentNames()
+    },
     node: { command: "node", env: {} },
     debugLog: (event, payload) => {
       void desktopApp.debugLogService.write(event, payload);
@@ -48,6 +54,8 @@ export function createScheduledScripts(desktopApp: DesktopApp): void {
       return applied;
     },
     rejectPending: (request) => desktopApp.scriptService.rejectPending(request),
+    dropReplacedProposal: (request) => desktopApp.scriptService.dropReplacedProposal(request),
+    setEnabled: (id, enabled) => desktopApp.scriptService.setEnabled(id, enabled),
     listForAgent: (conversationId) => desktopApp.scriptService.listForAgent(conversationId),
     runs: (id, conversationId, limit) => desktopApp.scriptService.runs(id, conversationId, limit)
   });

@@ -1,15 +1,19 @@
 import { randomUUID } from "node:crypto";
+import { normalizeAgentToolSurface, type AgentToolSurface } from "../../../../shared/agentToolSurface";
 import { claudeContextWindowFromResult, claudeMainThreadContext } from "../../cliContextUsage";
 import {
   CLAUDE_TOOLS_WITHOUT_ROW, claudeToolActivity, mcpServerToolPrefix, type ClaudeToolActivityContext, type CliToolActivity
 } from "../../cliToolActivity";
 import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
-import { finalTextFromMessageItems, textWithAgentMessageBoundary, trailingTextBlock } from "../codex/appServerText";
 import { emitLiveOutput, reportSessionId } from "../runs/outputText";
+import { claudeToolPlanOp, claudeToolResultPlanOp, type PlanOp } from "../../../../shared/taskPlan";
 import { asRecord, stringField } from "../runs/records";
 import type { ClaudeWarmReply, CliAgentOutputCallback, CliAgentReplyStart, CliAgentWarmOptions } from "../types";
-import { extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText, extractClaudeWarmResultText } from "./streamText";
+import {
+  appendClaudeTextDelta, applyClaudeNarration, claudeFinalText, extractClaudeStreamEventTextDelta, extractClaudeWarmAssistantText,
+  extractClaudeWarmResultText, noteClaudeAssistantText
+} from "./streamText";
 
 // Claude background tasks (Agent/Bash `run_in_background`) on the warm transport.
 // Verified on Claude Code 2.1.257 and 2.1.280: the CLI resumes the model with
@@ -46,16 +50,13 @@ export function applyClaudeWarmReplyEvent(reply: ClaudeWarmReply, event: unknown
   }
   const streamDelta = extractClaudeStreamEventTextDelta(event);
   if (streamDelta) {
-    if (reply.nextTextBlockStartsBlock) {
-      reply.streamedText = textWithAgentMessageBoundary(reply.streamedText, streamDelta);
-      reply.nextTextBlockStartsBlock = false;
-    }
-    reply.streamedText += streamDelta;
-    emitLiveOutput(onOutput, "text", streamDelta, reply.streamedText);
+    appendClaudeTextDelta(reply, streamDelta, onOutput);
   }
+  // The model's words the CLI sends as narration (narration_block_indexes).
+  applyClaudeNarration(reply, event, onOutput);
   const assistantText = extractClaudeWarmAssistantText(event);
   if (assistantText) {
-    reply.messages.push(assistantText);
+    noteClaudeAssistantText(reply, assistantText);
   }
   reply.lastAssistantUuid = claudeAssistantMessageUuid(event) ?? reply.lastAssistantUuid;
 }
@@ -193,13 +194,10 @@ export function settleClaudeWarmReply(reply: ClaudeWarmReply): void {
 
 export function claudeWarmSegmentText(reply: ClaudeWarmReply, event: unknown): string {
   const resultText = event === undefined ? undefined : extractClaudeWarmResultText(event);
-  if (resultText !== undefined && !(reply.localCommand && !resultText.trim() && reply.messages.length > 0)) {
-    return resultText;
-  }
-  if (reply.messages.length > 0) {
-    return finalTextFromMessageItems(reply.messages);
-  }
-  return trailingTextBlock(reply.streamedText);
+  // A command the CLI runs itself (`/compact`) with no text of its own: the
+  // model's messages say what it did.
+  const usable = resultText !== undefined && !(reply.localCommand && !resultText.trim() && reply.messages.length > 0) ? resultText : undefined;
+  return claudeFinalText(reply, usable);
 }
 
 export function isClaudeWarmResult(event: unknown): boolean {
@@ -240,6 +238,7 @@ export function claudeWarmTextBlockStarted(event: unknown): boolean {
  *  before), in the CLI's own words for it (cliToolActivity.ts), keyed by
  *  the call's id. */
 export function emitClaudeToolRows(onOutput: CliAgentOutputCallback | undefined, event: unknown, toolContext: ClaudeToolActivityContext): void {
+  for (const planOp of claudePlanOps(event)) onOutput?.({ kind: "tool", text: "", planOp });
   for (const call of claudeToolCalls(event, toolContext)) {
     emitLiveOutput(onOutput, "tool", `${call.label}\n`, undefined, {
       activityKind: call.kind,
@@ -248,6 +247,26 @@ export function emitClaudeToolRows(onOutput: CliAgentOutputCallback | undefined,
       ...(call.id ? { activityItemId: call.id } : {})
     });
   }
+}
+
+/** The member's own task list changes (not a subagent's): its task tool
+ *  calls, and TaskCreate's answers that name the new task's id. */
+function claudePlanOps(event: unknown): PlanOp[] {
+  const record = asRecord(event);
+  if (!record || (record.parent_tool_use_id !== undefined && record.parent_tool_use_id !== null)) return [];
+  const type = stringField(record, "type");
+  if (type !== "assistant" && type !== "user") return [];
+  const content = (asRecord(record.message) ?? record).content;
+  if (!Array.isArray(content)) return [];
+  const ops: PlanOp[] = [];
+  for (const block of content) {
+    const part = asRecord(block);
+    const kind = part ? stringField(part, "type") : undefined;
+    const op = kind === "tool_use" ? claudeToolPlanOp(stringField(part!, "name") ?? "", part!.input)
+      : kind === "tool_result" ? claudeToolResultPlanOp(part!.content) : undefined;
+    if (op) ops.push(op);
+  }
+  return ops;
 }
 
 function claudeToolCalls(event: unknown, toolContext: ClaudeToolActivityContext): Array<CliToolActivity & { id?: string }> {
@@ -275,7 +294,8 @@ function claudeToolCalls(event: unknown, toolContext: ClaudeToolActivityContext)
   return calls;
 }
 
-/** The session's folder and MCP servers from the CLI's `system/init`. */
+/** The session's folder, MCP servers and what it can use, from the CLI's
+ *  `system/init`. */
 export function noteClaudeToolContext(record: Record<string, unknown>, toolContext: ClaudeToolActivityContext): void {
   const cwd = stringField(record, "cwd");
   if (cwd) {
@@ -291,4 +311,35 @@ export function noteClaudeToolContext(record: Record<string, unknown>, toolConte
     }
     toolContext.mcpServerNames = names;
   }
+  toolContext.toolSurface = claudeToolSurface(record) ?? toolContext.toolSurface;
+}
+
+/** `system/init` as a tool report: its own tools by name, and each MCP
+ *  server with the state the CLI gave it and how many tools it lists for it
+ *  (`mcp__<server>__<tool>`). A server still pending at init has its tools
+ *  later; the report says pending, which proves nothing about them. */
+export function claudeToolSurface(record: Record<string, unknown>, updatedAt = new Date().toISOString()): AgentToolSurface | undefined {
+  if (!Array.isArray(record.tools) && !Array.isArray(record.mcp_servers)) {
+    return undefined;
+  }
+  const servers = new Map<string, { name: string; status?: string; toolCount: number }>();
+  for (const server of Array.isArray(record.mcp_servers) ? record.mcp_servers : []) {
+    const item = asRecord(server) ?? {};
+    const name = stringField(item, "name");
+    if (name) {
+      servers.set(mcpServerToolPrefix(name), { name, ...(stringField(item, "status") ? { status: stringField(item, "status") } : {}), toolCount: 0 });
+    }
+  }
+  // Longest prefix first: a server's name may hold another's.
+  const prefixes = [...servers.keys()].sort((left, right) => right.length - left.length);
+  const tools: string[] = [];
+  for (const tool of Array.isArray(record.tools) ? record.tools : []) {
+    if (typeof tool !== "string") continue;
+    const prefix = prefixes.find((item) => tool.startsWith(`mcp__${item}__`));
+    const server = prefix ? servers.get(prefix) : undefined;
+    if (server) server.toolCount += 1;
+    else tools.push(tool);
+  }
+  return normalizeAgentToolSurface({ source: "claude-code", updatedAt, tools,
+    mcpServers: [...servers.values()].map(({ toolCount, ...rest }) => ({ ...rest, ...(toolCount ? { toolCount } : {}) })) });
 }

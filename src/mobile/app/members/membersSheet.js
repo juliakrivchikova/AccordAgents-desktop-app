@@ -1,6 +1,6 @@
 import { accordIcon } from "../accord/accordCards.js";
 import { openAccordScreen } from "../accord/accordDock.js";
-import { lineIcon } from "../activity/activityData.js";
+import { lineIcon } from "../base/icons.js";
 import { CHAT_LIST_AT_KEY } from "../base/storageKeys.js";
 import { keepingReaderAtLatest } from "../chat/chatScroll.js";
 import { render } from "../chat/render.js";
@@ -17,7 +17,7 @@ import {
 } from "../sessions/sessionsState.js";
 import { compactDuration, providerLogoElement, sessionsElapsedElement, sessionsStopButton } from "../sessions/sessionsStatus.js";
 import { applyDock } from "../shell/home.js";
-import { isPlaceholderTimelineContent, listTimelineEntries } from "../store/timelineRows.js";
+import { listTimelineEntries } from "../store/timelineRows.js";
 import { loadListActivitySeen, withListActivity } from "../sync/chatListPayload.js";
 
 // --- members of the open chat ---------------------------------------------
@@ -35,8 +35,8 @@ const FORK_ICON_PATHS = ["M9 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", "M3 6a3 3 0 1 0 6
   "M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9", "M12 12v3"];
 
 // Where a tap on a member in the open chat's members sheet lands: a
-// running member's turn in progress (the rule Activity's Running rows use),
-// any other member's last message. Worked out from the rows the chat's
+// running member's turn in progress (mobile-running-turns.js), any other
+// member's last message. Worked out from the rows the chat's
 // drawing already read, so the open sheet costs no reads of its own.
 let membersSheetTargets = { conversationId: undefined, running: new Map(), lastById: new Map(), lastByHandle: new Map() };
 
@@ -60,18 +60,16 @@ function memberHandleKey(value) {
 }
 
 export function updateMembersSheetTargets(conversationId, chat, entries) {
-  const activityApi = self.AccordMobileActivity;
-  if (!activityApi || !conversationId || !chat) return;
+  const runningApi = self.AccordMobileRunningTurns;
+  if (!runningApi || !conversationId || !chat) return;
   let running = new Map();
   try {
-    const activity = activityApi.buildActivity({
+    const turns = runningApi.runningTurns({
       entries: withListActivity(entries, [chat], loadListActivitySeen()),
       chats: [chat],
-      isPlaceholder: isPlaceholderTimelineContent,
-      chatListAt: localStorage.getItem(CHAT_LIST_AT_KEY) || undefined,
-      now: Date.now()
+      chatListAt: localStorage.getItem(CHAT_LIST_AT_KEY) || undefined
     });
-    for (const row of activity.running) {
+    for (const row of turns) {
       if (row.handle && row.openMessageId && !running.has(memberHandleKey(row.handle))) {
         running.set(memberHandleKey(row.handle), { messageId: row.openMessageId, threadRootId: row.openThreadRootId });
       }

@@ -49,7 +49,7 @@ Decided by the User on 2026-11-01, after Claude's app:
 - New chat has no bar and no back or cancel control: the round menu button at
   its top left opens the chats (the Chats tab, leaving any open chat), and the
   bar is there.
-- The bar's round button beside Chats · Activity · Settings is New chat (it was
+- The bar's round button beside Chats · Settings is New chat (it was
   search). Inside a chat it is there too, under the composer.
 - Search is the icon in the Chats header, so it is reachable only where the
   chats are listed; it filters what the phone holds, as before. Searching the
@@ -64,9 +64,10 @@ Decided by the User on 2026-11-01, after Claude's app:
   it was touched, the offer on screen stays as it was. A phone taken off the
   server is not held on New chat: the chats screen says it was removed and how
   to pair again.
-- The installed app's home screen icon is the Mac app's icon (iOS reads
-  `apple-touch-icon`, not the manifest, and drew a grey letter without it). iOS
-  keeps the icon an app was added with: only an app added again shows it.
+- The home screen and the Mac Dock use the same mark. The Dock has a dark tile.
+  The phone UI and the 180 px iOS `apple-touch-icon` use the transparent
+  mark. The home screen supplies its own backing. iOS keeps the icon
+  from installation until the app is added again.
 
 ## Members button in the chat header (2026-11-01)
 
@@ -113,15 +114,23 @@ are plain labels and every match is shown.
 The chat list's rows have carried no avatars since 2026-11-01; members' avatars
 are on their messages and in the members sheet.
 
-## Bottom bar, Activity and Settings (2026-09-19)
+## Bottom bar and Settings (2026-09-19)
 
 Decided by the User on 2026-09-19: the phone gets a bottom bar, option B of the
-proposal — a floating capsule with Chats · Activity · Settings and search on its
-own round button beside it, as Slack does it. The bar shows on those three home
-screens of a paired phone, and it steps aside while a choice opened from
-Activity is on screen and while the chat search is open. The Chats header no
+proposal — a floating capsule with its tabs and search on its own round button
+beside it, as Slack does it. The bar shows on the home screens of a paired
+phone, and it steps aside while the chat search is open. The Chats header no
 longer carries the search button; the bar's button opens the chat search,
 switching to Chats first when another tab is open.
+
+**No Activity (2026-12-03).** The User removed Activity everywhere ("активности
+убрать везде"), on the phone as on the desktop: the bar holds Chats and
+Settings. What Activity did is where the desktop has it: a card waits in its
+chat, a running member is marked in the chat's members list (a tap opens its
+turn in progress), and a tapped notification opens the chat on what it is
+about (see "What the phone can vouch for" below). The icon's number is the count of unread chats,
+as before. A phone that still remembers the Activity tab, or a link that
+names it (`?tab=activity`), opens on Chats.
 
 Since 2026-11-01 the round button is New chat and search is back in the Chats
 header (see "Start screen, New chat and search").
@@ -139,37 +148,8 @@ A tab tapped inside a chat leaves the chat for that screen, the way the back
 button does, and leaves the chat's dialogs closed behind it. (Since 2026-11-01
 the bar's round button there is New chat, which leaves the chat too.) The chat's own dialogs — a
 picture at full size, the members sheet — take the bar with them while they are
-open, as the opened choice does on Activity; the live-reply view does not,
-because it is a screen of the chat rather than a dialog.
-
-The Activity number keeps counting while a chat is open, because in there the
-bar is the only place the User is told that something is waiting. It is the
-number alone that is recomputed, never the lists, and it is recomputed from
-rows already read: a pass over a week of stored rows costs hundreds of
-milliseconds on a phone with a busy week behind it, and inside a chat that
-would be paid again every second or so while a member streams into it. What
-waits for the User is counted from the cards, which are read from storage
-anyway, so a question arriving for another chat is counted at once; what can
-lag behind until the chat is left is the count of finished updates. The number
-is the same one the home screens show, the open chat's own waiting cards
-included — it is one count of what waits, not a count of elsewhere.
-
-Activity is built on the phone from what it has already read from the User's
-server — the timeline rows every `mobile.timeline.events` page stores and the
-cards riding with them (`src/mobile/mobile-activity.js`). Nothing more is asked
-of the server for it. Only chats in the chat list are shown; a page for a chat
-the phone's list does not have yet asks for the list again. Its three lists
-follow the desktop's Activity:
-
-- Running — a member run still in progress, one row per run and member, with a
-  small round stop (44px to tap). A row that reached the phone well before a
-  chat list saying nothing runs in that chat is a run the phone never saw end,
-  and is left out.
-- Pending — a permission or a choice a member is waiting on. A permission is
-  answered in the row (Allow/Deny) and so shows every word of what is being
-  allowed, line breaks kept, with the machine it will run on; one tap answers
-  it and the other option goes dead. A choice shows its question and opens in
-  full: the message it belongs to, then the chat's own card.
+open; the live-reply view does not, because it is a screen of the chat rather
+than a dialog.
 
 Cards a member is waiting on are in the chat itself and scroll with it, as on
 the desktop (the User, 2026-09-24: a strip of their own above the composer cut
@@ -178,10 +158,9 @@ choice stands under the message that asked it and nowhere else: in the thread
 when it was asked in a thread, further up when its message is further up in
 the history (the User, 2026-10-01: a question asked in a thread stood at the
 bottom of the main chat). Only what has no message, a permission, is the
-chat's last item. Activity lists every waiting card wherever it stands.
+chat's last item.
 
-A choice card is laid out as the desktop's is, in the chat and on Activity
-alike (the User, 2026-09-22): every option a numbered row at full width with
+A choice card is laid out as the desktop's is (the User, 2026-09-22): every option a numbered row at full width with
 its description, the member's recommendation marked "Recommended" and picked
 up front, "Write your own answer" last; picking it opens its box under it, for
 the finger to tap, as the note's is (never focused from script). Picking only selects; Submit answers,
@@ -194,8 +173,8 @@ Submit end the card, after every option, and scroll with it (the User,
 2026-09-24: pinned to the foot of a long choice they lay on top of the options).
 A pick or a note being typed survives the chat being drawn again, and an answer
 sent keeps them until the card is answered or withdrawn. An answer on its way
-folds the card at once to what was answered ("Your answer: …") and fades it, or
-its Activity row, a little, and says nothing about how far it has got; once the
+folds the card at once to what was answered ("Your answer: …") and fades it a
+little, and says nothing about how far it has got; once the
 chat on the server states it answered the card reads "Answered: …" at full strength. A failure, or
 that the answer can be given again, still opens the card and says so (the User,
 2026-09-24). A message of the User's is shown the same way on every device
@@ -206,20 +185,6 @@ started. Only a message the server refused says something: "Not taken by
 your server:" and the server's reason, in one line under it. The header does not report sends on their way: it says
 "Synced", or "Not connected" from a send that could reach nothing until a send
 gets through.
-- Finished — finished member messages from the last 7 days, one row per chat
-  and member, with a count badge when the row stands for more than one run
-  (accent while unseen, grey once seen). The message a waiting question belongs
-  to is listed under Pending only.
-
-Every row reads "<chat title> by @handle" on its first line (the handle in the
-plain weight), then the message; the whole row opens its chat, or the thread the
-update is in. A finished update counts as seen once its chat was opened on the
-phone after the update reached the phone — both times on the phone's own clock,
-never compared with a desktop stamp. The list tab is chosen once (Pending when
-something waits, else Running, else Finished) and then kept until the User
-changes it, so rows do not move under a finger; a tap that lands within a
-moment of the list being redrawn is ignored. The Activity tab's number is what
-waits for the User plus the finished updates not seen yet.
 
 **What the phone can vouch for (2026-09-21).** The phone is a replica fed by
 several channels — the live socket, the mailbox, the pages it asks for, a
@@ -285,10 +250,7 @@ Now:
   while something sent has not reached the server, or after a refusal not yet
   looked at — and from Settings → This phone → Send log.
 - Sending twice in a row works: the second message is queued while the first
-  is still going out, and goes out right behind it. A tap on a row in
-  Activity is dropped only for half a second after rows have actually moved,
-  not after every redraw (the clock, a streaming preview kept every Allow and
-  Stop dead a third of the time while a member streamed).
+  is still going out, and goes out right behind it.
 - A message opens on its own screen on tap, except a system note: the desktop
   offers a thread on every message but those, and the phone offers exactly
   what the desktop does. The way back returns to the place the chat was being
@@ -296,8 +258,17 @@ Now:
   waits below. A reply written with a thread open is placed in that thread; a
   thread root the chat does not hold sends the message to the chat itself,
   with a warning, rather than into a thread nobody can open.
-- A tapped notification lands on the Activity list it was about: Pending for
-  an approval, Finished for a reply. A batch that carries only cards does not
+- A tapped notification opens the chat it is about, on the message it is
+  about, as the server names it: the reply (inside its thread when it was
+  written in one; in the sessions view, inside the member's session), or the
+  message a choice waits under. A permission waits at the chat's end, where
+  the chat opens. A notification shown before the server named the message
+  opens its chat at the end; one that names no chat opens the Chats list. A
+  chat archived since opens, archived, with the message; one the server no
+  longer has (deleted) leaves the tap on the Chats list (the User,
+  2026-12-03). A phone app still running from before the update, which a new
+  worker takes over without reloading, opens its own Activity on the right
+  list until it is next started. A batch that carries only cards does not
   mark its chat unread: the refresh the desktop sends after the phone's own
   answer said nothing new.
 - A launch that cannot reach the User's server keeps the push subscription it
@@ -312,9 +283,7 @@ Now:
   launch, when the network comes back and on return to the foreground, and
   while the app is open again two seconds after a try that got no answer,
   then twice as long each time up to half a minute. One try at a time; one that
-  has not finished in two minutes no longer holds the queue back. Clearing a finished row in
-  Activity names the update under every identity it goes by (its run and its message), so a later copy
-  of the same message from another path cannot bring it back.
+  has not finished in two minutes no longer holds the queue back.
 - The timeline store is read by chat, through an index: applying one delivered
   batch used to scan the whole store per row (2.5 s for forty rows on a store
   of eight thousand, measured in Chrome), which is why messages arrived in

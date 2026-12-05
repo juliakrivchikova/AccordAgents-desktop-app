@@ -3,6 +3,7 @@ import type {
   AppSettings,
   ChatAppToolApprovalRequest,
   ChatClaudePlanDecision,
+  ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
   ChatImageInput,
   ChatSkillMention,
@@ -42,7 +43,7 @@ export interface ChatConversationViewProps {
   composerPicks?: ChatComposerPicks;
   onDraftChange: (value: string) => void;
   onLoadOlderMessages: () => void;
-  onLoadMessagePageForMessage: (messageId: string) => Promise<boolean>;
+  onLoadMessagePageForMessage: (messageId: string, options?: { onNotFound?: () => void }) => Promise<boolean>;
   messageFocusRequest?: ChatMessageFocusRequest;
   artifacts: ArtifactsState;
   onSend: (
@@ -91,7 +92,8 @@ export interface ChatConversationViewProps {
     scope?: ChatAppToolApprovalScope,
     draftOverride?: ChatAppToolApprovalRequest,
     codexDecisionId?: string,
-    planDecision?: ChatClaudePlanDecision
+    planDecision?: ChatClaudePlanDecision,
+    questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
   setRepoFileExternalOpenPreference: (action: RepoFileExternalOpenAction | null) => Promise<void>;

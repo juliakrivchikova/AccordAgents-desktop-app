@@ -1,4 +1,4 @@
-import type { HubCard } from "../shared/hubOps";
+import type { HubCard, HubTurn } from "../shared/hubOps";
 import type { HubDevice, HubMachineWakeRequest, HubMachineStatus, HubPhoneScope } from "../shared/hubProtocol";
 import { decodeMachineProgress, type MachineProgressFrame } from "../shared/machineProgress";
 import { machineWakeRequest, webCryptoMachineWake, type MachineWakeSubtleCrypto } from "../shared/machineWakeRequest";
@@ -8,6 +8,7 @@ import type { StorageService } from "../main/services/storage";
 import { mobileInterimPosts, phoneTurnTiming, timelineAttachmentsFromMessage } from "../main/services/mobileTimeline";
 import { chatInterimPostsOf } from "../shared/interimPosts";
 import { phoneLiveOrder } from "../shared/liveReplyOrder";
+import { chatMessageVisualThreadRootId } from "../shared/chatParticipantRequestThreads";
 import { isClaudeMember, phoneSessionsActivity } from "../shared/sessionsActivity";
 
 /**
@@ -153,6 +154,15 @@ export function scopeCovers(scope: HubPhoneScope | undefined, conversationId: st
   return scope.scope === "device" || scope.conversationId === conversationId;
 }
 
+/** Where a tap on a notice lands: the message, and the thread it is shown
+ *  in, by the rule the phone's timeline uses (mobileTimeline.ts). */
+function noticeLanding(conversation: Conversation, messageId: string | undefined): Pick<HubNotice, "messageId" | "threadRootId"> {
+  if (!messageId) return {};
+  const message = conversation.messages.find((candidate) => candidate.id === messageId);
+  const threadRootId = message ? chatMessageVisualThreadRootId(conversation, message) : undefined;
+  return { messageId, ...(threadRootId && threadRootId !== messageId ? { threadRootId } : {}) };
+}
+
 /** A member's reply settled in the hub's copy: the notice a phone is shown. */
 export function replyNotice(conversation: Conversation, message: ChatMessage): Omit<HubNotice, "seq"> {
   // Who, not what: the notification names the chat and the member; the text
@@ -163,7 +173,8 @@ export function replyNotice(conversation: Conversation, message: ChatMessage): O
     kind: "reply",
     title: conversation.title || "Chat",
     body: message.status === "error" ? `${who} stopped.` : `${who} replied.`,
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    ...noticeLanding(conversation, message.id)
   };
 }
 
@@ -174,12 +185,17 @@ export function cardNotice(conversation: Conversation, card: HubCard): Omit<HubN
   const participants = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as ChatParticipant[] : [];
   const handle = approval?.requesterHandle || participants.find((participant) => participant?.id === card.participantId)?.handle;
   const who = handle ? `@${handle.replace(/^@/, "")}` : "A member";
+  // A choice waits under the message that asks it; a permission at the
+  // chat's end, which is where the chat opens anyway.
+  const asked = (card.card as { sourceMessageId?: unknown }).sourceMessageId;
+  const choiceMessageId = card.cardKind === "choice" ? (typeof asked === "string" && asked ? asked : card.messageId) : undefined;
   return {
     conversationId: conversation.id,
     kind: "approval",
     title: conversation.title || "Chat",
     body: `${who} is waiting for your answer.`,
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    ...noticeLanding(conversation, choiceMessageId)
   };
 }
 
@@ -191,6 +207,16 @@ export function phoneMessageHomes(conversation: Conversation, message: ChatMessa
   const participants = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as ChatParticipant[] : [];
   return [...new Set(targets.flatMap((id) => {
     const home = participants.find((participant) => participant?.id === id)?.homeMachineId;
+    return typeof home === "string" && home ? [home] : [];
+  }))];
+}
+
+/** The machines the members of these turns asked of them run on (a task's
+ *  notice carries the turn that wakes its member). */
+export function turnHomes(conversation: Conversation, turns: readonly Pick<HubTurn, "participantId" | "state">[]): string[] {
+  const participants = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as ChatParticipant[] : [];
+  return [...new Set(turns.filter((turn) => turn.state === "requested").flatMap((turn) => {
+    const home = participants.find((participant) => participant?.id === turn.participantId)?.homeMachineId;
     return typeof home === "string" && home ? [home] : [];
   }))];
 }

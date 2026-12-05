@@ -16,9 +16,15 @@ import { subagentPanelProviders, subagentReadiness } from "./subagent-panel";
 import { useSubagentProvidersActions } from "./subagent-providers-context";
 import { useMachineList } from "./use-cli-start-defaults";
 import { WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
+import { useAgentsFold, useTasksFold } from "../tasks/side-panel-folds";
+import { ChatTasksSection, type ChatTasksSectionProps } from "../tasks/chat-tasks-section";
 import type { SessionsFormerRow } from "./use-chat-sessions-view";
 
 export interface ChatMembersPanelProps {
+  conversationId?: string;
+  /** The chat's tasks, on top; its Agents fold under them. Absent when the
+   *  chat has none: the panel is as it was. */
+  tasks?: ChatTasksSectionProps;
   /** The chat's latest Accord, listed first: a row that opens it. */
   accord?: DockedAccord;
   onOpenAccord?: (launchId: string) => void;
@@ -70,6 +76,8 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
   });
   const list = { ready, defaults: props.subagents?.defaults, thread: props.subagents?.thread, cloudRun: Boolean(props.subagents?.main?.cloudRun) };
   const providers = subagentPanelProviders(list, props.rows.current);
+  const agentsFold = useAgentsFold(props.conversationId ?? "");
+  const tasksFold = useTasksFold(props.conversationId ?? "");
   const renderRow = (row: SessionsMemberRow): JSX.Element => {
     const { participant, status } = row;
     const runIds = props.runIdsByParticipantId.get(participant.id) ?? [];
@@ -127,8 +135,10 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
             <ChatAccordRow launch={props.accord} testId="chat-members-accord" onOpen={() => props.onOpenAccord?.(props.accord!.launchId)} />
           </div>
         )}
+        {props.tasks && <ChatTasksSection {...props.tasks} fold={tasksFold} />}
         <ChatSubagentsSection machines={machines} providers={providers} addable={addableSubagentProviders(list)} checking={checking}
-          main={props.subagents?.main} add={props.subagents?.add} renderRow={renderRow} />
+          main={props.subagents?.main} add={props.subagents?.add} renderRow={renderRow}
+          {...(props.tasks && props.subagents?.add === undefined ? { fold: agentsFold } : {})} />
         {/* Sessions that ended and members no longer in the chat, in one quiet group. */}
         <ChatAgentsGroup label="History" testId="chat-members-history" count={props.rows.previous.length + former.length}>
           {props.rows.previous.length > 0 && (

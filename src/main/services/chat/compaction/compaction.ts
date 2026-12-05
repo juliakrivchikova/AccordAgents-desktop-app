@@ -10,7 +10,7 @@ import type {
 import { isMachineCompactionLine } from "../../../../shared/machineLink";
 import { machineStopPendingText, machineWaitingText } from "../../../../shared/machineWaitingText";
 import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
-import type { CliAgentCompactResult, CliAgentRunOptions } from "../../cliAgents";
+import { COMPACTION_CANCELLED_BEFORE_START, type CliAgentCompactResult, type CliAgentRunOptions } from "../../cliAgents";
 import {
   compactionAnchor, compactionFailureLine, compactMessageMetadata, compactRequestParticipant, compactSuccessMessage,
   machineCompactionFailureLine, normalizeCompactInstructions
@@ -25,6 +25,7 @@ import {
   warmAgentContextKey
 } from "../members/roleRuntime";
 import { abortableWait } from "../runs/abortableWait";
+import { waitForParticipantTurnReservation } from "../turns/turnOrder";
 import { createChatMessage } from "../store/messages";
 import {
   appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, preauthorizedAppMcpToolNamesFor
@@ -39,7 +40,7 @@ export class Compaction {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "backgroundTasks" | "chatHistory" | "host" | "memberMoves"
+      | "accord" | "activeRuns" | "agentEnvironment" | "appMcpGrants" | "backgroundTasks" | "chatHistory" | "compactionRight" | "environmentSaves" | "host" | "memberMoves"
       | "memberSessions" | "promptSuggestions" | "remoteTurns" | "scheduledTasks" | "selfCompaction" | "selfResumedTurns"
       | "serverLink" | "serverTurns" | "store" | "turnPrompt" | "turnQueue"
     >,
@@ -163,26 +164,40 @@ export class Compaction {
     const reservation = heldTurns ?? this.chat.turnQueue.reserveParticipantTurn(ingest.conversation.id, ingest.participant.id, "exclusive", { operation: true });
     onQueued?.();
     try {
-      await reservation.wait();
+      // A Stop while it waits for its place ends it there, as one stopped
+      // before it started: it is not left shown as compacting, holding the
+      // member's turns, until what it waits for ends.
+      let stoppedWhileWaiting = false;
+      try {
+        await waitForParticipantTurnReservation(reservation, signal);
+      } catch (error) {
+        if (!signal?.aborted) throw error;
+        stoppedWhileWaiting = true;
+      }
       const conversation = ingest.conversation;
       const participant = ingest.participant;
       const session = ingest.session;
       // It moved while this waited: what was read is another device's now.
-      const placedNow = await this.chat.memberMoves.memberWhereItRunsNow(conversation, participant);
+      const placedNow = stoppedWhileWaiting ? participant : await this.chat.memberMoves.memberWhereItRunsNow(conversation, participant);
       if ((placedNow.homeMachineId ?? "") !== (participant.homeMachineId ?? "") || JSON.stringify(placedNow.cloudRun) !== JSON.stringify(participant.cloudRun)) {
         throw new Error(`@${participant.handle} moved while its compaction waited. Compact it again.`);
       }
       if (!session) {
         return await this.compactParticipantOnMachine(conversation, participant, request, runId, compactInstructions, warnings, auditBase, signal, progress);
       }
+      if (stoppedWhileWaiting) {
+        return await this.compactionStoppedBeforeStart(conversation, participant, request, runId, warnings, auditBase, onEnded, progress);
+      }
       const workspacePath = await this.chat.chatHistory.ensureHistoryFiles(conversation);
       const agentMode = agentModeForSession(session, participant);
-      const permissions = await this.chat.scheduledTasks.withSchedulingWhileOn(
+      const permissions = await this.chat.compactionRight.withRightNow(conversation, participant, await this.chat.scheduledTasks.withSchedulingWhileOn(
         conversation, participant, normalizeChatAgentPermissions(participantForRun(conversation, participant).permissions)
-      );
+      ));
       session.participantPermissions = permissions;
       // The member's tools as its turns have them (the User's Accord switch too).
       const accordFromAnySession = await this.chat.accord.accordFromAnySession();
+      // Its access as its turns tell it (the User's Environment switch too).
+      const saveEnvironmentWithoutAsking = await this.chat.environmentSaves.savesNewVariablesWithoutCard(conversation, participant);
       const runPath = runPathForParticipant(conversation, participant, workspacePath, agentMode, permissions);
       const baseCliParticipant = cliParticipantForSession(participant, session);
       const agentEnvGeneration = this.deps.cliRunner.environmentGeneration?.();
@@ -194,9 +209,10 @@ export class Compaction {
       const result: CliAgentCompactResult = agentEnvironment.problem
         ? { participant: cliParticipant, ok: false, error: agentEnvironment.problem }
         : await this.deps.cliRunner.compactSession(cliParticipant, runPath, undefined, "chat", signal, {
-            ...this.memberProcessOptionsForCompaction(conversation, participant, session, request, runId, runPath, workspacePath, agentMode, permissions, accordFromAnySession),
+            ...this.memberProcessOptionsForCompaction(conversation, participant, session, request, runId, runPath, workspacePath, agentMode, permissions, accordFromAnySession, saveEnvironmentWithoutAsking),
             agentEnv: agentEnvironment.env,
             settingsEnv: agentEnvironment.settingsEnv,
+            claudeEnvDefaults: agentEnvironment.claudeEnvDefaults,
             agentEnvKey: agentEnvironment.version,
             agentEnvGeneration,
             ...(compactInstructions ? { compactInstructions } : {}),
@@ -307,7 +323,8 @@ export class Compaction {
     workspacePath: string,
     agentMode: ChatAgentMode,
     permissions: ChatAgentPermissions,
-    accordFromAnySession: boolean
+    accordFromAnySession: boolean,
+    saveEnvironmentWithoutAsking: boolean
   ): CliAgentRunOptions {
     const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, accordFromAnySession);
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
@@ -358,7 +375,7 @@ export class Compaction {
       // The session's instructions, as its next turn gives them: Claude Code
       // renders its system prompt again from them once it has compacted. The
       // prompt fallback is never sent for a resumed session.
-      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions }, workspacePath, ""),
+      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions, saveEnvironmentWithoutAsking }, workspacePath, ""),
       ...(participant.kind === "claude-code" ? { claudeSessionName: claudeMemberSessionName(participant.handle, conversation.id) } : {}),
       appMcp: appMcp
         ? {
@@ -379,7 +396,7 @@ export class Compaction {
         // Called only before a process is started for the compaction.
         onReplyStarted: grantBeforeStart,
         onSelfResumedTurn: (turn) => this.chat.selfResumedTurns.handleSelfResumedTurn(conversation.id, participant.id, turn),
-        onBackgroundTasksChanged: (tasks, environmentPending) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending),
+        onBackgroundTasksChanged: (tasks, environmentPending, lost) => this.chat.backgroundTasks.handleBackgroundTasksChanged(conversation.id, participant.id, tasks, environmentPending, lost),
         // Started with suggestions on, as a turn starts it; the compaction
         // itself is not a reply a suggestion follows.
         onPromptSuggestion: (text) => this.chat.promptSuggestions.receiveMemberPromptSuggestion({
@@ -430,7 +447,10 @@ export class Compaction {
     let turn: HubTurn | undefined = observed;
     let failure: { status: "interrupted" | "failed"; error?: string } | undefined;
     let anchorId: string | undefined = observed?.messageId;
-    if (signal?.aborted) {
+    // Stopped before it was asked of the machine: nothing runs there. One the
+    // machine runs already (observed) is stopped there, below, through the
+    // link (without one, it is said stopped here).
+    if (signal?.aborted && (!observed || !link)) {
       failure = { status: "interrupted" };
     } else if (!link) {
       failure = { status: "failed", error: `@${participant.handle} runs on a cloud machine, which this device reaches only through your server; it is not linked to it yet` };
@@ -439,6 +459,7 @@ export class Compaction {
       const placed = (item: HubTurn) => item.state !== "requested";
       const ended = (item: HubTurn) => item.state === "finished" || item.state === "stopped";
       try {
+        if (signal?.aborted) throw new Error("Chat run cancelled.");
         if (!turn) {
           const anchor = compactionAnchor(conversation, request);
           if (!anchor) {
@@ -525,6 +546,33 @@ export class Compaction {
       serverTurn: turn ? { state: turn.state, outcome: turn.outcome } : undefined
     });
     return { conversation: refreshed, warnings };
+  }
+
+  /** A compaction here stopped while it waited for its place: the line one
+   *  stopped before its CLI started writes, word for word (CliRuns). */
+  private async compactionStoppedBeforeStart(
+    conversation: Conversation,
+    participant: ChatParticipant,
+    request: CompactChatParticipantRequest,
+    runId: string,
+    warnings: string[],
+    auditBase: Record<string, unknown>,
+    onEnded: ((end: SelfCompactionEnd) => void) | undefined,
+    progress: ProgressCallback | undefined
+  ): Promise<StartReviewResult> {
+    const content = compactionFailureLine(participant.handle, COMPACTION_CANCELLED_BEFORE_START);
+    await this.chat.store.withChatMutation(conversation, async () => {
+      conversation.messages.push(createChatMessage("system", content, undefined, compactMessageMetadata(request, participant, "failed")));
+      conversation.updatedAt = new Date().toISOString();
+      await this.chat.store.saveConversation(conversation);
+    });
+    warnings.push(content);
+    onEnded?.({ kind: "failed", reason: COMPACTION_CANCELLED_BEFORE_START });
+    emitProgress(runId, progress, "error", `Could not compact @${participant.handle}.`, { participantLabel: `@${participant.handle}` });
+    await this.deps.debugLogs.write("chat.compaction.finished", {
+      ...auditBase, participantId: participant.id, participantHandle: participant.handle, outcome: "cancelled", stoppedWhileWaiting: true
+    });
+    return { conversation, warnings };
   }
 
   /** The line a compaction of a member that has no session writes. */

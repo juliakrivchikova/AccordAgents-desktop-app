@@ -1,18 +1,19 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import {
-  CHAT_SIDE_PANEL_MIN_WIDTH,
-  CHAT_THREAD_DEFAULT_WIDTH,
-  chatMainMinWidth,
-  chatSidePanelWidthLimits,
-  clampChatSidePanelWidth
-} from "../../lib/chat-split-sizing";
+  closeChatSlotPanelIf,
+  getChatSlotPanel,
+  isChatRightPanelKind,
+  setChatSlotPanel,
+  subscribeChatSlotPanels,
+  touchChatSlotPanel
+} from "./chat-right-panel-store";
 
 /**
  * What the chat's right panel shows besides artifacts and files: a thread
  * (the classic view), or in the sessions view the members list, one
- * member's whole session or an Accord (docs/main-session.md).
+ * member's whole session, an Accord or one of the chat's tasks
+ * (docs/main-session.md).
  */
 export type ChatRightPanel =
   | { kind: "thread"; rootId: string }
@@ -20,7 +21,9 @@ export type ChatRightPanel =
    *  list's Add open), a new number for each time. */
   | { kind: "members"; addAgent?: number }
   | { kind: "member"; participantId: string; focus?: { messageId: string; nonce: number } }
-  | { kind: "accord"; launchId: string };
+  | { kind: "accord"; launchId: string }
+  /** One task of the chat (its tasks are on top of the members list). */
+  | { kind: "task"; taskId: string };
 
 export interface ChatRightPanelState {
   panel?: ChatRightPanel;
@@ -32,30 +35,107 @@ export interface ChatRightPanelState {
   /** Opens a member's session, at a message of it when one is named. */
   openMember: (participantId: string, focusMessageId?: string) => void;
   openAccord: (launchId: string) => void;
+  openTask: (taskId: string) => void;
   close: () => void;
+  /** Clears transient one-shot open triggers without wiping the chat's saved panel. */
   reset: () => void;
 }
 
-export function useChatRightPanel(): ChatRightPanelState {
-  const [panel, setPanel] = useState<ChatRightPanel | undefined>();
-  const selectThread = useCallback((rootId: string | undefined) => {
-    setPanel(rootId ? { kind: "thread", rootId } : undefined);
-  }, []);
-  const openMembers = useCallback(() => setPanel({ kind: "members" }), []);
+interface TransientRightPanel {
+  conversationId: string | undefined;
+  addAgent?: number;
+  memberFocus?: { participantId: string; messageId: string; nonce: number };
+}
+
+export function useChatRightPanel(conversationId: string | undefined): ChatRightPanelState {
+  const conversationIdRef = useRef(conversationId);
+  conversationIdRef.current = conversationId;
+  const slot = useSyncExternalStore(
+    subscribeChatSlotPanels,
+    () => getChatSlotPanel(conversationId)
+  );
+  useEffect(() => {
+    touchChatSlotPanel(conversationId);
+  }, [conversationId]);
+  const storedPanel = slot && isChatRightPanelKind(slot) ? slot : undefined;
+  const [transient, setTransient] = useState<TransientRightPanel>({ conversationId });
   const focusNonce = useRef(0);
+
+  const activeTransient = transient.conversationId === conversationId ? transient : undefined;
+  const panel = useMemo<ChatRightPanel | undefined>(() => {
+    if (!storedPanel) return undefined;
+    if (storedPanel.kind === "members" && activeTransient?.addAgent !== undefined) {
+      return { kind: "members", addAgent: activeTransient.addAgent };
+    }
+    if (storedPanel.kind === "member" && activeTransient?.memberFocus?.participantId === storedPanel.participantId) {
+      return {
+        kind: "member",
+        participantId: storedPanel.participantId,
+        focus: { messageId: activeTransient.memberFocus.messageId, nonce: activeTransient.memberFocus.nonce }
+      };
+    }
+    return storedPanel;
+  }, [storedPanel, activeTransient]);
+
+  const selectThread = useCallback((rootId: string | undefined) => {
+    const id = conversationIdRef.current;
+    setTransient({ conversationId: id });
+    if (rootId) {
+      setChatSlotPanel(id, { kind: "thread", rootId });
+      return;
+    }
+    closeChatSlotPanelIf(id, isChatRightPanelKind);
+  }, []);
+
+  const openMembers = useCallback(() => {
+    const id = conversationIdRef.current;
+    setTransient({ conversationId: id });
+    setChatSlotPanel(id, { kind: "members" });
+  }, []);
+
   const openAgentsToAdd = useCallback(() => {
+    const id = conversationIdRef.current;
     focusNonce.current += 1;
-    setPanel({ kind: "members", addAgent: focusNonce.current });
+    setTransient({ conversationId: id, addAgent: focusNonce.current });
+    setChatSlotPanel(id, { kind: "members" });
   }, []);
+
   const openMember = useCallback((participantId: string, focusMessageId?: string) => {
-    focusNonce.current += 1;
-    setPanel({ kind: "member", participantId, ...(focusMessageId ? { focus: { messageId: focusMessageId, nonce: focusNonce.current } } : {}) });
+    const id = conversationIdRef.current;
+    if (focusMessageId) {
+      focusNonce.current += 1;
+      setTransient({
+        conversationId: id,
+        memberFocus: { participantId, messageId: focusMessageId, nonce: focusNonce.current }
+      });
+    } else {
+      setTransient({ conversationId: id });
+    }
+    setChatSlotPanel(id, { kind: "member", participantId });
   }, []);
-  const openAccord = useCallback((launchId: string) => setPanel({ kind: "accord", launchId }), []);
-  const close = useCallback(() => setPanel(undefined), []);
+
+  const openAccord = useCallback((launchId: string) => {
+    const id = conversationIdRef.current;
+    setTransient({ conversationId: id });
+    setChatSlotPanel(id, { kind: "accord", launchId });
+  }, []);
+
+  const openTask = useCallback((taskId: string) => {
+    const id = conversationIdRef.current;
+    setTransient({ conversationId: id });
+    setChatSlotPanel(id, { kind: "task", taskId });
+  }, []);
+
+  const close = useCallback(() => {
+    const id = conversationIdRef.current;
+    setTransient({ conversationId: id });
+    closeChatSlotPanelIf(id, isChatRightPanelKind);
+  }, []);
+
   const reset = useCallback(() => {
-    setPanel(undefined);
+    setTransient({ conversationId: conversationIdRef.current });
   }, []);
+
   return {
     panel,
     selectedThreadRootId: panel?.kind === "thread" ? panel.rootId : undefined,
@@ -64,72 +144,8 @@ export function useChatRightPanel(): ChatRightPanelState {
     openAgentsToAdd,
     openMember,
     openAccord,
+    openTask,
     close,
     reset
   };
-}
-
-/** The right panel's width: dragged by the User, clamped to the room the
- *  chat has while a panel is shown. */
-export function useChatRightPanelWidth(root: () => HTMLElement | null, shown: boolean): {
-  width: number;
-  isResizing: boolean;
-  startResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
-} {
-  const [width, setWidth] = useState(CHAT_THREAD_DEFAULT_WIDTH);
-  // The width the User dragged to; shown clamped, so it returns with the room.
-  const requestedWidthRef = useRef(CHAT_THREAD_DEFAULT_WIDTH);
-  const [isResizing, setIsResizing] = useState(false);
-
-  function startResize(event: ReactPointerEvent<HTMLDivElement>): void {
-    const view = root();
-    if (!view) {
-      return;
-    }
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setIsResizing(true);
-    const rect = view.getBoundingClientRect();
-    const limits = chatSidePanelWidthLimits(rect.width, {
-      reserveWidth: 1,
-      minWidth: CHAT_SIDE_PANEL_MIN_WIDTH,
-      mainMinWidth: chatMainMinWidth(view)
-    });
-    const move = (moveEvent: PointerEvent): void => {
-      requestedWidthRef.current = clampChatSidePanelWidth(Math.round(rect.right - moveEvent.clientX), limits);
-      setWidth(requestedWidthRef.current);
-    };
-    const stop = (): void => {
-      setIsResizing(false);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop, { once: true });
-  }
-
-  useLayoutEffect(() => {
-    const view = root();
-    if (!view || !shown) {
-      return undefined;
-    }
-    const clampCurrentWidth = (): void => {
-      const limits = chatSidePanelWidthLimits(view.getBoundingClientRect().width, {
-        reserveWidth: 1,
-        minWidth: CHAT_SIDE_PANEL_MIN_WIDTH,
-        mainMinWidth: chatMainMinWidth(view)
-      });
-      setWidth(clampChatSidePanelWidth(requestedWidthRef.current, limits));
-    };
-    clampCurrentWidth();
-    const resizeObserver = new ResizeObserver(clampCurrentWidth);
-    resizeObserver.observe(view);
-    window.addEventListener("resize", clampCurrentWidth);
-    return () => {
-      resizeObserver.disconnect();
-      window.removeEventListener("resize", clampCurrentWidth);
-    };
-  }, [root, shown]);
-
-  return { width, isResizing, startResize };
 }

@@ -63,6 +63,7 @@ function settingsServiceWith(initial: { chatParticipantConfigs?: unknown[]; cliP
     betaUpdates: false,
     crashReports: true,
     crashReportsNotice: false,
+    claudeSilentTurnReminderEveryMinute: true,
     cliAgentRunTimeoutMs: stored.cliAgentRunTimeoutMs,
     chatAutoWatchWakeLimit: stored.chatAutoWatchWakeLimit,
     chatParticipantRequestMaxDepth: stored.chatParticipantRequestMaxDepth,

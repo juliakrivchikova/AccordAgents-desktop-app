@@ -20,7 +20,7 @@ import type { ForkToNewChatMachineSupport } from "../../shared/forkToNewChat";
 import type { CliModesMachineSupport } from "../../shared/chatAccessModes";
 import type { MachineLinkStatus, MachineRecord, MachineScriptsOperation } from "../../shared/machineLink";
 import type { MobilePairingPackage } from "../../shared/mobilePairing";
-import type { Conversation, ReviewProgress } from "../../shared/types";
+import type { ChatProviderKind, Conversation, ReviewProgress } from "../../shared/types";
 import type { MachineRecoveryLinkState } from "./machineRecovery";
 import type { MachineActivity } from "./machineLink/activityState";
 import { SCRIPTS_REQUEST_TIMEOUT_MS } from "./machineLink/constants";
@@ -154,6 +154,16 @@ export class MachineLinkService {
     return this.modules.machineSupport.cliModesByMachine();
   }
 
+  /** The CLIs whose never-asking mode a machine's program runs (its last hello). */
+  neverAskingModes(machineId: string): ChatProviderKind[] | undefined {
+    return this.modules.machineSupport.neverAskingModes(machineId);
+  }
+
+  /** neverAskingModes of every machine that has greeted this desktop, for the User's server. */
+  neverAskingByMachine(): Record<string, ChatProviderKind[]> {
+    return this.modules.machineSupport.neverAskingByMachine();
+  }
+
   /** What each CLI on a machine starts a new session in with that machine's
    *  own config, by the last hello it sent this desktop. */
   cliStartDefaults(machineId: string): CliStartDefaultsByKind | undefined {
@@ -236,6 +246,12 @@ export class MachineLinkService {
    *  this side. */
   reachesRoom(machineId: string): boolean {
     return this.modules.machineConnections.reachesRoom(machineId);
+  }
+
+  /** This desktop has its own way into the machine's room and it is down
+   *  (MachineConnections.roomLinkDown). */
+  roomLinkDown(machineId: string): boolean {
+    return this.modules.machineConnections.roomLinkDown(machineId);
   }
 
   /** Whether the machine's program is in touch, as its room says. */

@@ -10,7 +10,17 @@ export function validateApprovalParams(method: ChatCodexApprovalMethod, params: 
   if (method === "item/permissions/requestApproval") return validatePermissionsApprovalParams(params);
   if (method === "execCommandApproval") return validateLegacyCommandApprovalParams(params);
   if (method === "applyPatchApproval") return validateLegacyFileApprovalParams(params);
+  if (method === "item/tool/requestUserInput") return validateUserInputParams(params);
   throw new Error(`${method} is not a direct Codex approval request.`);
+}
+
+/** Codex's request_user_input: its identity and its questions (what each
+ *  question holds is read leniently, src/shared/userQuestions.ts). */
+export function validateUserInputParams(params: Record<string, unknown>): void {
+  validateV2Identity(params);
+  if (!Array.isArray(params.questions) || params.questions.length === 0) {
+    throw new Error("questions must be a non-empty array.");
+  }
 }
 
 export function validateCommandApprovalParams(params: Record<string, unknown>): void {

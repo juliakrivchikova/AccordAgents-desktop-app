@@ -1,5 +1,5 @@
 import {
-  APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
+  APP_CHAT_ASK_USER_TOOL, APP_CHAT_CHANGE_REQUEST_TOOL, APP_CHAT_REQUEST_COMPACTION_TOOL, APP_CHAT_REQUEST_PARTICIPANTS_TOOL, APP_CONNECTOR_SIGN_IN_TOOL,
   APP_PERMISSIONS_REQUEST_CHANGE_TOOL
 } from "./toolNames";
 import type { AppMcpToolContract } from "./types";
@@ -63,7 +63,7 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
           "deliver": {
             "type": "string",
             "enum": ["queue", "now"],
-            "description": "For every target (each request may set its own). Only the chat's main session delivers now; another requester's request is queued. Defaults to queue: a busy target takes the request after the work it already has. now: it takes it at once, the way its CLI takes a message typed mid-turn. Claude Code gets it in its running turn at the next tool result (its own send-now). A CLI that cannot take a message mid-turn has its running turn interrupted (what it wrote stays) and goes on with this request at once in the same session. Work already waiting runs after it. The reply still comes back to you; the result's delivery says which way it went."
+            "description": "For every target (each request may set its own). Only the chat's main session delivers now; another requester's request is queued. Defaults to queue: a busy target takes the request after the work it already has. now: it takes it at once, the way its CLI's own send-now takes a message typed mid-turn. Claude Code gets it in its running turn at the next tool result; Codex steers its running turn with it; Antigravity takes it into its running turn after its current step. Grok Build, whose own send-now cancels the turn, and a CLI that cannot take a message mid-turn have the running turn interrupted (what it wrote stays) and go on with this request at once in the same session. Work already waiting runs after it. The reply still comes back to you; the result's delivery says which way it went."
           }
         },
         "required": [
@@ -79,13 +79,116 @@ export const MEMBER_REQUEST_TOOLS: readonly AppMcpToolContract[] = [
     },
   },
   {
+    name: APP_CHAT_CHANGE_REQUEST_TOOL,
+    policyOrder: 55,
+    effect: "app-managed",
+    capability: "participants.request",
+    desktop: {
+      "title": "Change a Member Request",
+      "description": "Change your own request that a member has not started on yet, instead of asking it again: withdraw takes it back (the member never gets it, and you are not woken for it); deliver_now (only the chat's main session) withdraws it and asks the same again with deliver: \"now\", so the member takes it at once. Works while the request waits for the User's approval or for its member's turn, on this computer or a cloud machine. A request its member has started on is not taken back: ask it with deliver: \"now\", or stop it with app_chat_stop_participant.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "description": "The requestId app_chat_request_participants (or app_chat_get_participant_request_status) returned."
+          },
+          "target": {
+            "type": "string",
+            "description": "The member whose part of the request changes, with or without @. Required when the request asked several members."
+          },
+          "change": {
+            "type": "string",
+            "enum": ["withdraw", "deliver_now"],
+            "description": "withdraw: take it back. deliver_now: take it back and ask the same again, delivered now (main session only)."
+          }
+        },
+        "required": [
+          "requestId",
+          "change"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
+    // For a member whose CLI has no question tool of its own in this run
+    // (Codex outside Plan mode, Antigravity on a Gemini API key, Claude Code
+    // in a classic mode): the same question card the CLIs' own tools raise
+    // (src/shared/userQuestions.ts; the User, 2026-12-01).
+    name: APP_CHAT_ASK_USER_TOOL,
+    policyOrder: 54,
+    effect: "app-managed",
+    capability: "questions.ask",
+    desktop: {
+      "title": "Ask User Questions",
+      "description": "Ask User one to four questions when you must have her answer to go on and your CLI has no question tool of its own here. She gets them as one card in this chat and on her phone: each question with your options (one answer, or several with multiSelect), and her own words always allowed. The call returns at once: end your turn after it, and her answers come as your next message. Use your CLI's own question tool instead whenever it has one (Claude Code's AskUserQuestion, Codex's request_user_input in Plan mode, Grok's ask_user_question, Antigravity's ask_question).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["questions"],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Optional: a short heading above the questions."
+          },
+          "questions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "The questions, most important first.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["question"],
+              "properties": {
+                "question": { "type": "string", "description": "The complete question, ending with a question mark." },
+                "header": { "type": "string", "description": "Optional: a very short label shown above it (a chip, up to about 12 characters)." },
+                "options": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "description": "2-4 distinct choices; leave it out for a question she answers in her own words. Do not add an \"Other\" option: her own words are always offered.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["label"],
+                    "properties": {
+                      "label": { "type": "string", "description": "What she picks (1-5 words)." },
+                      "description": { "type": "string", "description": "Optional: what picking it means." }
+                    }
+                  }
+                },
+                "multiSelect": { "type": "boolean", "description": "true when she may pick several options." }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        // Read-only, as Claude Code's own AskUserQuestion is: asking changes
+        // nothing, so a member in a mode that allows only reading (Claude
+        // Code's classic Plan) may still ask.
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+  },
+  {
     name: APP_CHAT_REQUEST_COMPACTION_TOOL,
     policyOrder: 30,
     effect: "app-managed",
     capability: "compaction.request",
     desktop: {
       "title": "Request Context Compaction",
-      "description": "Compact your own context: your current reply ends with this call, the compaction runs right after it, before anything waiting for you, and then the app calls you again to go on with your work, so nobody has to call you. Good moments: before a new task, before the next stage of a big task, whenever most of your context is no longer needed. After a queued or pending_user_approval result, end your reply at once: no more tool calls. The app validates permission, active-session status, duplicate requests, and cooldown. instructions name what the summary must keep.",
+      "description": "Compact your own context: your current reply ends with this call, the compaction runs right after it, before anything waiting for you (or once User approves its card, when she is asked), and then the app calls you again to go on with your work, so nobody has to call you. After a queued or pending_user_approval result, end your reply at once: no more tool calls. The app validates permission, active-session status, duplicate requests, and cooldown. instructions name what the summary must keep.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

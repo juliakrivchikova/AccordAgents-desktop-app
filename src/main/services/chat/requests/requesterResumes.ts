@@ -8,6 +8,7 @@ import {
   markParticipantRequestAutoResumeFailed, participantRequestBatchRequesterDepth, participantRequestHasUnfinishedItems,
   updateParticipantRequestBatch
 } from "./requestRecords";
+import { isWithdrawnItem } from "./requestAnswers";
 import { createChatMessage } from "../store/messages";
 import { emitChatRunFailure } from "../turns/replyMessages";
 import type { ProgressCallback } from "../types";
@@ -25,7 +26,7 @@ export class RequesterResumes {
   constructor(
     private readonly chat: Pick<
       ChatModules,
-      | "activeRuns" | "appQuit" | "chatHistory" | "delegation" | "host" | "participantRequests" | "pendingReplies" | "store"
+      | "activeRuns" | "appQuit" | "chatHistory" | "delegation" | "host" | "participantRequests" | "pendingReplies" | "store" | "tasks"
       | "turnQueue"
     >,
     private readonly deps: Pick<ChatDependencies, "debugLogs" | "onReviewProgress">
@@ -67,7 +68,13 @@ export class RequesterResumes {
     // (settleRequestsAnsweredWith): their requesters are resumed too.
     let answeredWith: string[] = [];
     try {
-      const ingest = await this.chat.activeRuns.withChatRunLock(conversationId, async () => {
+      // Which answered tasks still stand in their board's work column is
+      // the server's to say, and may take it a few seconds: read with the
+      // chat's run lock let go, then everything is looked at again on the
+      // chat as it is by then.
+      let stillInWork: ReadonlyMap<string, string> | undefined;
+      let tasksToRead: { ids: string[]; requesterId: string } | undefined;
+      const look = () => this.chat.activeRuns.withChatRunLock(conversationId, async () => {
         // Read as saved: a task of the same turn that ended a moment ago
         // must be seen ended.
         await this.chat.store.waitForQueuedSave(conversationId);
@@ -135,6 +142,15 @@ export class RequesterResumes {
           void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "all-items-denied", batch);
           return;
         }
+        // Every one of them withdrawn by the requester itself before its
+        // member started on it (app_chat_change_request), or denied by the
+        // User: it waits for nothing, so nothing wakes it. One that serves
+        // another request still goes on to that one's answer.
+        if (items.some(isWithdrawnItem) && items.every((item) => (isWithdrawnItem(item) || item.status === "denied") && !item.replyMessageId) &&
+          !group.some((entry) => entry.batch.servesRequestId)) {
+          void this.logParticipantRequestAutoResumeSkipped(conversationId, requestMessageId, "all-items-withdrawn", batch);
+          return;
+        }
         // The main session's tasks that only a restart ended
         // (markOrphanedParticipantRequestInterrupted) do not wake it. A request
         // made with app_chat_request_participants does, with the interruption:
@@ -161,6 +177,13 @@ export class RequesterResumes {
           if (!requester) await this.endResumes(conversation, group, "not-made");
           return;
         }
+        // Not a task its member's background work still runs on (ChatTasks.backgroundWorkOn).
+        const answeredTaskIds = group.flatMap((entry) => entry.batch.items.flatMap((item) =>
+          item.taskId && (item.status === "answered" || item.status === "completed") && !this.chat.tasks.backgroundWorkOn(conversationId, item) ? [item.taskId] : []));
+        if (answeredTaskIds.length && !stillInWork) {
+          tasksToRead = { ids: answeredTaskIds, requesterId: requester.id };
+          return undefined;
+        }
         if (groupKey) {
           this.delegationGroupResumes.add(groupKey);
           claimedGroupKey = groupKey;
@@ -178,9 +201,10 @@ export class RequesterResumes {
         const trigger = createChatMessage(
           "system",
           // The main session's tasks always come back as a list of each task
-          // and how it ended (stopped, failed, answered), one task too.
-          group.length > 1 || batch.delegation
-            ? delegationGroupResumeText(conversation, requester, group)
+          // and how it ended (stopped, failed, answered), one task too; so
+          // does a board task given to a member already in the chat.
+          group.length > 1 || batch.delegation || batch.items.some((item) => item.taskId)
+            ? delegationGroupResumeText(conversation, requester, group, stillInWork ?? new Map(), (item) => this.chat.tasks.backgroundWorkOn(conversationId, item))
             : [
                 `Auto-resumed @${requester.handle} after member request.`,
                 "Target replies/errors are in the transcript above. Continue from your request using the available answers and errors.",
@@ -226,6 +250,11 @@ export class RequesterResumes {
           extraPromptContextMessageIds
         };
       });
+      let ingest = await look();
+      if (!ingest && tasksToRead) {
+        stillInWork = await this.chat.tasks.stillInWork(conversationId, tasksToRead.requesterId, tasksToRead.ids);
+        ingest = await look();
+      }
 
       if (!ingest) {
         return;

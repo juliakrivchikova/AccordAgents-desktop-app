@@ -3,8 +3,8 @@ import type {
   AppChatCompactionRequestHandler, AppChatCompactParticipantHandler, AppChatMemberControlHandler, AppChatContextHandler, AppChatDelegateTaskHandler, AppChatMessagesHandler,
   AppChatParticipantActivityHandler, AppChatParticipantRequestHandler, AppChatParticipantRequestStatusHandler,
   AppChatParticipantsHandler, AppChatReactHandler, AppChatSendMessageHandler, AppChatSetTitleHandler, AppChatStartAccordHandler,
-  AppMemoryToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
-  AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler,
+  AppMemoryToolHandler, AppTaskToolHandler, AppParticipantChangeHandler, AppParticipantOptionsHandler, AppPermissionChangeHandler,
+  AppRoleChangeHandler, AppRoleOptionsHandler, AppRosterChangeHandler, AppRosterOptionsHandler, AppScriptToolHandler, AppEnvironmentToolHandler,
   AppToolPermissionHandler, AppUrgentAlertToolHandler, AppWaitingToolHandler, ScriptApiHandler
 } from "./appMcp/handlerTypes";
 import type { AppMcpClientStatus, AppMcpConnection, AppMcpDebugLogger, AppMcpTokenGrant, ScriptApiContext } from "./appMcp/types";
@@ -100,6 +100,10 @@ export class AppMcpService {
     this.modules.toolHandlers.setChatParticipantRequestStatusHandler(handler);
   }
 
+  setChatChangeRequestHandler(handler: AppChatParticipantRequestStatusHandler): void {
+    this.modules.toolHandlers.setChatChangeRequestHandler(handler);
+  }
+
   setChatReactHandler(handler: AppChatReactHandler): void {
     this.modules.toolHandlers.setChatReactHandler(handler);
   }
@@ -128,6 +132,10 @@ export class AppMcpService {
     this.modules.toolHandlers.setChatAnswerApprovalHandler(handler);
   }
 
+  setChatAskUserHandler(handler: AppChatMemberControlHandler): void {
+    this.modules.toolHandlers.setChatAskUserHandler(handler);
+  }
+
   setChatStopParticipantHandler(handler: AppChatMemberControlHandler): void {
     this.modules.toolHandlers.setChatStopParticipantHandler(handler);
   }
@@ -144,8 +152,16 @@ export class AppMcpService {
     this.modules.toolHandlers.setMemoryToolHandler(handler);
   }
 
+  setTaskToolHandler(handler: AppTaskToolHandler | undefined): void {
+    this.modules.toolHandlers.setTaskToolHandler(handler);
+  }
+
   setScriptToolHandler(handler: AppScriptToolHandler | undefined): void {
     this.modules.toolHandlers.setScriptToolHandler(handler);
+  }
+
+  setEnvironmentToolHandler(handler: AppEnvironmentToolHandler | undefined): void {
+    this.modules.toolHandlers.setEnvironmentToolHandler(handler);
   }
 
   setScriptApiHandler(handler: ScriptApiHandler | undefined): void {

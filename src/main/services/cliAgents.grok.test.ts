@@ -13,8 +13,9 @@ import { grokAutoAnswer, grokLaunchArgs, grokLaunchKey, grokMcpServers, grokPerm
 import { grokModelCatalog, grokStartAccess, parseGrokModelDetails, parseGrokModelList } from "./cliAgents/grok/grokModels";
 import { grokCommandEnv } from "./cliAgents/grok/grokExecutable";
 import { GrokAcpProcess } from "./cliAgents/grok/grokAcpProcess";
-import { acpErrorText } from "./cliAgents/acp/acpAgentProcess";
+import { acpErrorText } from "./cliAgents/acp/acpProtocol";
 import type { CliAgentRunOptions, WarmAgentEntry } from "./cliAgents/types";
+import type { ParticipantRunResult } from "./providers";
 
 const participant: ParticipantConfig = { id: "grok-1", label: "Grok", kind: "grok-cli", enabled: true } as ParticipantConfig;
 
@@ -268,6 +269,7 @@ const log = process.argv[2];
 const knownSessions = new Set(["known-session"]);
 let buffer = "";
 let pending = null;
+let fallback = null;
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const note = (entry) => fs.appendFileSync(log, JSON.stringify(entry) + "\n");
 const update = (sessionId, update, meta) => send({ method: "session/update", params: { sessionId, update, ...(meta ? { _meta: meta } : {}) } });
@@ -299,7 +301,14 @@ process.stdin.on("data", (chunk) => {
       pending = { id: message.id, sid };
       if (text.includes("FAIL")) { send({ id: message.id, error: { code: -32003, message: "Rate limited", data: { message: "API error (status 429 Too Many Requests): free usage used up" } } }); pending = null; continue; }
       if (text.includes("PLAN")) { send({ id: 902, method: "_x.ai/exit_plan_mode", params: { sessionId: sid, toolCallId: "p1", planContent: "# Plan" } }); continue; }
-      if (text.includes("SLOW")) { update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } }); continue; }
+      if (text.includes("SLOW")) {
+        pending.hold = text.includes("HOLD"); pending.race = text.includes("RACE"); pending.raceLate = text.includes("LATECOMPLETE");
+        pending.cardRace = text.includes("CARDRACE"); pending.silent = text.includes("NOANSWER");
+        // Grok names the prompt it runs for the app (its own id).
+        send({ method: "_x.ai/queue/changed", params: { sessionId: sid, entries: [], runningPromptId: "app-" + message.id, runningKind: "prompt" } });
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
+        continue;
+      }
       if (text.includes("/compact nofigure")) { send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue; }
       if (text.includes("/compact")) {
         send({ method: "_x.ai/session_notification", params: { sessionId: sid, update: { sessionUpdate: "auto_compact_completed", tokens_before: 90000, tokens_after: 12000 } } });
@@ -337,6 +346,82 @@ process.stdin.on("data", (chunk) => {
     else if (message.method === "session/cancel" && pending) {
       if (process.env.FAKE_IGNORE_CANCEL) continue;
       send({ id: pending.id, result: { stopReason: "cancelled" } }); pending = null;
+    }
+    // Send now (grok 1.0.98): queued into the running turn, read at its next
+    // tool call; with no turn running (it ended just before), Grok runs the
+    // message as a prompt of its own.
+    else if (message.id === 903 && pending) {
+      // The card raised as the message went in was answered: the turn goes on.
+      update(pending.sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Joined after the card." } });
+      send({ id: pending.id, result: { stopReason: "end_turn" } }); pending = null;
+    }
+    else if (message.method === "_x.ai/interject") {
+      const sid = message.params.sessionId;
+      if (message.params.text.includes("REFUSE")) { send({ id: message.id, error: { code: -32602, message: "Invalid params" } }); continue; }
+      if (fallback) {
+        // Into Grok's own prompt for an earlier message, which then ends.
+        send({ id: message.id, result: { result: { status: "queued" } } });
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Second joined." } });
+        send({ method: "_x.ai/session/prompt_complete", params: { sessionId: sid, promptId: fallback, stopReason: "end_turn" } });
+        fallback = null;
+        continue;
+      }
+      if (pending && pending.silent) {
+        // Grok takes it but never answers the interject in time.
+        const held = pending;
+        setTimeout(() => update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Joined quietly." } }), 400);
+        setTimeout(() => { send({ id: held.id, result: { stopReason: "end_turn" } }); pending = null; }, 450);
+        continue;
+      }
+      if (pending && pending.cardRace) {
+        // A card raised as the message goes in, then the interject's answer.
+        send({ id: 903, method: "session/request_permission", params: { sessionId: sid, toolCall: { toolCallId: "call-9", kind: "execute", title: "Execute \x60ls\x60", rawInput: { command: "ls" } }, options: [{ optionId: "allow-once", name: "Yes", kind: "allow_once" }, { optionId: "reject-once", name: "No", kind: "reject_once" }] } });
+        send({ id: message.id, result: { result: { status: "queued" } } });
+        continue;
+      }
+      if (pending && pending.raceLate) {
+        // The turn's end and the interject's answer, then the app prompt's
+        // own prompt_complete, late, before Grok's prompt for the message.
+        const appPrompt = "app-" + pending.id;
+        send({ id: pending.id, result: { stopReason: "end_turn" } });
+        send({ id: message.id, result: { result: { status: "queued" } } });
+        send({ method: "_x.ai/session/prompt_complete", params: { sessionId: sid, promptId: appPrompt, stopReason: "end_turn" } });
+        pending = null;
+        setTimeout(() => {
+          update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "On its own." } });
+          send({ method: "_x.ai/session/prompt_complete", params: { sessionId: sid, promptId: "interject-fallback-2", stopReason: "end_turn" } });
+        }, 50);
+        continue;
+      }
+      if (pending && pending.race && message.params.text.includes("LONGFALLBACK")) {
+        // The turn ended as it was sent: Grok runs it as a prompt of its own, still running.
+        send({ id: pending.id, result: { stopReason: "end_turn" } });
+        send({ id: message.id, result: { result: { status: "queued" } } });
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "On its own." } });
+        pending = null; fallback = "interject-fallback-3";
+        continue;
+      }
+      if (pending && pending.race) {
+        // Both answers in one read: the turn's end, then the interject's.
+        process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: pending.id, result: { stopReason: "end_turn" } }) + "\n" +
+          JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { result: { status: "queued" } } }) + "\n" +
+          JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "On its own." } } } }) + "\n" +
+          JSON.stringify({ jsonrpc: "2.0", method: "_x.ai/session/prompt_complete", params: { sessionId: sid, promptId: "interject-fallback-1", stopReason: "end_turn" } }) + "\n");
+        pending = null;
+        continue;
+      }
+      if (pending) {
+        // Taken, and what the turn says next, in one read.
+        process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { result: { status: "queued" } } }) + "\n" +
+          JSON.stringify({ jsonrpc: "2.0", method: "_x.ai/session/interjection", params: { sessionId: sid, text: message.params.text } }) + "\n" +
+          JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Joined." } } } }) + "\n");
+        if (!pending.hold) { send({ id: pending.id, result: { stopReason: "end_turn" } }); pending = null; }
+        continue;
+      }
+      send({ id: message.id, result: { result: { status: "queued" } } });
+      send({ method: "_x.ai/queue/changed", params: { sessionId: sid, entries: [], runningPromptId: "interject-fallback-1" } });
+      update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "On its own." } });
+      send({ method: "_x.ai/session/prompt_complete", params: { sessionId: sid, promptId: "interject-fallback-1", stopReason: "end_turn" } });
     }
   }
 });
@@ -436,6 +521,20 @@ test("Stop cancels the Grok turn as Ctrl+C does and the session goes on", async 
     assert.equal(sent.filter((message) => message.method === "session/resume").length, 1);
     assert.equal(sent.some((message) => message.method === "session/new"), false);
     assert.equal(entry.unusable, undefined);
+  });
+});
+
+test("Grok's runner says its prompt went to the CLI as session/prompt is sent: a cut made then keeps the prompt in the session, cancelled after it", async () => {
+  await withFakeGrok(async (start) => {
+    const controller = new AbortController();
+    // A cut asked while the turn was still preparing is made as the prompt goes.
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session", onPromptSent: () => controller.abort() });
+    await assert.rejects(entry.run("SLOW", controller.signal, undefined, undefined, undefined, undefined, undefined), /cancelled/);
+    const sent = await log();
+    const prompt = sent.findIndex((message) => message.method === "session/prompt");
+    const cancel = sent.findIndex((message) => message.method === "session/cancel");
+    assert.notEqual(prompt, -1, "the CLI was given the prompt");
+    assert.equal(cancel > prompt, true, "and cancelled after it, as an interrupt in its terminal");
   });
 });
 
@@ -604,5 +703,165 @@ test("a Grok process that exits mid-turn fails the turn with what it said", asyn
     await new Promise((resolve) => setTimeout(resolve, 200));
     entry.process.kill("SIGKILL");
     await assert.rejects(running, /grok agent process exited/);
+  });
+});
+
+const steerGrok = (entry: WarmAgentEntry, prompt: string, signal?: AbortSignal, images?: Array<{ mimeType: string; dataBase64: string }>) =>
+  entry.steer!(prompt, signal, undefined, undefined, undefined, undefined, images as never, undefined);
+/** A turn Grok works on (its first output came). */
+async function grokWorking(entry: WarmAgentEntry, prompt: string, signal?: AbortSignal): Promise<{ reply: Promise<ParticipantRunResult> }> {
+  let began!: () => void;
+  const begun = new Promise<void>((resolve) => { began = resolve; });
+  const reply = entry.run(prompt, signal, () => began(), undefined, undefined, undefined, undefined, undefined, undefined);
+  reply.catch(() => undefined);
+  await Promise.race([begun, reply.then(() => undefined, () => undefined)]);
+  return { reply };
+}
+async function joined(taken: ReturnType<typeof steerGrok>): Promise<ParticipantRunResult> {
+  const outcome = await taken;
+  assert.equal(typeof outcome, "object", "taken into the running turn");
+  return (outcome as { reply: Promise<ParticipantRunResult> }).reply;
+}
+
+test("a message sent now joins Grok's running turn through its interject: the reply so far goes on, the rest is the message's, nothing is cancelled", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const first = (await grokWorking(entry, "SLOW")).reply;
+    const [before, after] = await Promise.all([first, joined(steerGrok(entry, "Take this now", undefined, [{ mimeType: "image/png", dataBase64: "AAAA" }]))]);
+    assert.deepEqual([before.ok, before.content, before.turnContinues], [true, "working", true]);
+    assert.deepEqual([after.ok, after.content, after.turnContinues], [true, "Joined.", undefined]);
+    const sent = await log();
+    const interject = sent.find((message) => message.method === "_x.ai/interject");
+    assert.deepEqual(interject?.params, { sessionId: "known-session", text: "Take this now", content: [{ type: "image", mimeType: "image/png", data: "AAAA" }] });
+    assert.deepEqual(sent.filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text), ["SLOW"], "no prompt of its own");
+    assert.equal(sent.some((message) => message.method === "session/cancel"), false);
+    assert.equal((await entry.run("again", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined)).content, "Hello there", "the session goes on as usual");
+  });
+});
+
+test("a message Grok runs as a prompt of its own (its turn ended as it was sent) ends with Grok's prompt_complete", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const first = (await grokWorking(entry, "SLOW RACE")).reply;
+    const [before, after] = await Promise.all([first, joined(steerGrok(entry, "Take this now"))]);
+    assert.deepEqual([before.content, before.turnContinues], ["working", undefined], "that turn ended on its own");
+    assert.deepEqual([after.ok, after.content], [true, "On its own."]);
+    assert.equal((await entry.run("again", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined)).content, "Hello there");
+  });
+});
+
+test("a second message sent now into Grok's own prompt for an earlier one ends with that prompt's prompt_complete", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const first = (await grokWorking(entry, "SLOW RACE")).reply;
+    const own = joined(steerGrok(entry, "LONGFALLBACK take this"));
+    assert.equal((await first).turnContinues, undefined, "that turn ended on its own");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const [earlier, second] = await Promise.all([own, joined(steerGrok(entry, "Second"))]);
+    assert.deepEqual([earlier.content, earlier.turnContinues], ["On its own.", true]);
+    assert.deepEqual([second.ok, second.content], [true, "Second joined."], "never left waiting");
+  });
+});
+
+test("a late prompt_complete of the app's own prompt never ends Grok's own prompt for the message", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const first = (await grokWorking(entry, "SLOW LATECOMPLETE")).reply;
+    const [, after] = await Promise.all([first, joined(steerGrok(entry, "Take this now"))]);
+    assert.deepEqual([after.ok, after.content], [true, "On its own."]);
+  });
+});
+
+test("a card Grok raises as the message goes in is answered by the turn that asked; the message takes the turn over after it", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    let began!: () => void;
+    const begun = new Promise<void>((resolve) => { began = resolve; });
+    let shown!: () => void;
+    const cardShown = new Promise<void>((resolve) => { shown = resolve; });
+    let answer!: (value: unknown) => void;
+    const first = entry.run("SLOW CARDRACE", undefined, () => began(), undefined, undefined, undefined,
+      () => { shown(); return new Promise((resolve) => { answer = resolve; }) as never; }, undefined, undefined);
+    await begun;
+    const taken = joined(steerGrok(entry, "Take this now"));
+    await cardShown;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    answer({ outcome: { outcome: "selected", optionId: "allow-once" } });
+    const [before, after] = await Promise.all([first, taken]);
+    assert.deepEqual([before.content, before.turnContinues], ["working", true]);
+    assert.deepEqual([after.ok, after.content], [true, "Joined after the card."]);
+    const card = (await log()).find((message) => message.id === 903 && message.result);
+    assert.equal(card?.result?.outcome?.optionId, "allow-once", "her answer reached Grok");
+  });
+});
+
+test("an interject Grok does not answer in time is not taken: the message runs on its own, never lost", async () => {
+  const waited = GrokAcpProcess.interjectTimeoutMs;
+  GrokAcpProcess.interjectTimeoutMs = 200;
+  try {
+    await withFakeGrok(async (start) => {
+      const { entry } = start({ ...access("default"), sessionId: "known-session" });
+      const first = (await grokWorking(entry, "SLOW NOANSWER")).reply;
+      assert.equal(await steerGrok(entry, "Take this now"), undefined, "not taken: the caller runs it");
+      assert.equal((await first).turnContinues, undefined, "the turn was not handed to it");
+    });
+  } finally {
+    GrokAcpProcess.interjectTimeoutMs = waited;
+  }
+});
+
+test("a Stop of a turn whose card waited as Grok took the message ends that message with it", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    let began!: () => void;
+    const begun = new Promise<void>((resolve) => { began = resolve; });
+    let shown!: () => void;
+    const cardShown = new Promise<void>((resolve) => { shown = resolve; });
+    const stop = new AbortController();
+    const first = entry.run("SLOW CARDRACE", stop.signal, () => began(), undefined, undefined, undefined,
+      () => { shown(); return new Promise(() => undefined) as never; }, undefined, undefined);
+    first.catch(() => undefined);
+    await begun;
+    const taken = joined(steerGrok(entry, "Take this now"));
+    await cardShown;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    stop.abort();
+    await assert.rejects(taken, /grok turn was cancelled/);
+    await assert.rejects(first, /grok turn was cancelled/);
+  });
+});
+
+test("a message sent now while Grok compacts runs right after the compaction, which is never cut for it", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const compacting = entry.compact!("SLOW", undefined, undefined);
+    compacting.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(await steerGrok(entry, "Take this now"), "after-turn");
+  });
+});
+
+test("Grok refusing the interject leaves the message to run after the turn; a card waiting holds it too; Stop of a joined message cancels the work it took over", async () => {
+  await withFakeGrok(async (start) => {
+    const { entry, log } = start({ ...access("default"), sessionId: "known-session" });
+    const controller = new AbortController();
+    const first = (await grokWorking(entry, "SLOW HOLD", controller.signal)).reply;
+    assert.equal(await steerGrok(entry, "REFUSE this"), undefined, "not taken: the caller runs it after the turn");
+    const stop = new AbortController();
+    const taken = joined(steerGrok(entry, "Take this now", stop.signal));
+    assert.equal((await first).turnContinues, true);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    stop.abort();
+    await assert.rejects(taken, /grok turn was cancelled/);
+    assert.equal((await log()).filter((message) => message.method === "session/cancel").length, 1);
+    // A turn waiting on a card: the message runs after it.
+    let shown!: () => void;
+    const cardShown = new Promise<void>((resolve) => { shown = resolve; });
+    let answer!: (value: unknown) => void;
+    const writing = entry.run("WRITE", undefined, undefined, undefined, undefined, undefined, () => { shown(); return new Promise((resolve) => { answer = resolve; }) as never; }, undefined, undefined);
+    await cardShown;
+    assert.equal(await steerGrok(entry, "Take this now"), "after-turn");
+    answer({ outcome: { outcome: "selected", optionId: "allow-once" } });
+    assert.equal((await writing).ok, true);
   });
 });
