@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { defaultTaskBoard, type HubTasksRequest, type TaskListValue, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
+import { BoardColumns } from "./board-columns";
 import { taskStartMessage } from "./start-task";
 import { TasksBoardApp } from "./tasks-board-app";
 import { boardTargetFromHash, boardTaskLive, isTasksBoardPage } from "./use-board";
@@ -128,5 +129,59 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();
+  }
+});
+
+test("a task opened in the drawer comes into sight on the board, and stays there as the board narrows, never against the User's scrolling", async () => {
+  assert.equal((globalThis as { ACCORD_RENDERER_JSDOM?: boolean }).ACCORD_RENDERER_JSDOM, true, "run with scripts/renderer-jsdom-setup.mjs");
+  let resized = noop;
+  let width = 600;
+  const KeptObserver = globalThis.ResizeObserver;
+  const keptScroll = HTMLElement.prototype.scrollIntoView;
+  const keptWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true,
+    get(this: HTMLElement) { return this.dataset.testid === "tasks-board-columns" ? width : 0; } });
+  globalThis.ResizeObserver = class { constructor(callback: () => void) { resized = callback; } observe = noop; unobserve = noop; disconnect = noop; } as unknown as typeof ResizeObserver;
+  const revealed: string[] = [];
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { revealed.push(`${this.closest<HTMLElement>("[data-column-id]")?.dataset.columnId}:${this.dataset.taskId}`); };
+  const task = (column: string) => summary("t", { column, labels: { column, columnKind: column === "done" ? "done" : "backlog" } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (openTaskId: string | undefined, tasks: TaskSummary[], columns = board.columns) => act(async () => {
+    root.render(<BoardColumns board={{ ...board, columns }} tasks={tasks} doneTotals={{}} live={() => undefined} chatTitle={() => undefined}
+      openTaskId={openTaskId} onOpenTask={noop} onShowMore={noop} />);
+  });
+  try {
+    await render(undefined, [task("done")]);
+    await render("t", [task("done")]);
+    assert.deepEqual(revealed, ["done:t"], "opened: its Done row into sight");
+    resized();
+    assert.equal(revealed.length, 1, "the board's width unchanged (a scrollbar, a height change): no scroll");
+    width = 400; resized();
+    resized();
+    assert.deepEqual(revealed, ["done:t", "done:t"], "the drawer dragged wider: follows it, once");
+    await render("t", [task("done")]);
+    assert.equal(revealed.length, 2, "a re-read leaves the User's scrolling alone");
+    await render("t", []);
+    await render("t", [task("done")]);
+    assert.equal(revealed.length, 3, "hidden by a filter or a search and shown again: into sight");
+    await render("t", [task("backlog")]);
+    assert.deepEqual(revealed.at(-1), "backlog:t", "moved to another column: there");
+    // The Column filter: the server leaves the task out with its column.
+    await render("t", [], board.columns.filter((column) => column.id !== "done"));
+    width = 500; resized();
+    assert.equal(revealed.length, 4, "nothing on the board to show");
+    await render("t", [task("done")]);
+    assert.deepEqual(revealed.at(-1), "done:t", "its column shown again: into sight");
+    await render(undefined, [task("done")]);
+    width = 600; resized();
+    assert.equal(revealed.length, 5, "closed: nothing followed");
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+    globalThis.ResizeObserver = KeptObserver;
+    HTMLElement.prototype.scrollIntoView = keptScroll;
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", keptWidth);
   }
 });
