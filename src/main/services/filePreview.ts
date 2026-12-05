@@ -3,6 +3,7 @@ import { createReadStream, watch as fsWatch, type FSWatcher, type Stats } from "
 import { access, constants as fsConstants, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { refuseWhenDataGone } from "./databaseFileGuard";
 
 import {
   FILE_PREVIEW_PDF_LIMIT,
@@ -540,6 +541,9 @@ export class FilePreviewService {
       updatedAt: new Date().toISOString()
     };
     return this.queueUnsaved(edit.realPath, async () => {
+      // The User's unsaved text is kept while the profile is there, whatever
+      // happens to a database in it; a deleted profile gets nothing back.
+      await refuseWhenDataGone(this.unsavedDir, { folderOnly: true });
       await mkdir(this.unsavedDir, { recursive: true });
       const file = this.unsavedFile(edit.realPath);
       const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;

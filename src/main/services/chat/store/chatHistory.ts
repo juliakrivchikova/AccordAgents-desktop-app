@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { userDataPath } from "../../../platform";
+import { refuseWhenDataGone } from "../../databaseFileGuard";
 import type { Conversation } from "../../../../shared/types";
 import { conversationForMembers } from "../members/identity";
 import { historyMarkdown } from "./historyText";
@@ -9,6 +10,7 @@ import { historyMarkdown } from "./historyText";
 export class ChatHistory {
   async ensureHistoryFiles(conversation: Conversation): Promise<string> {
     const dir = path.join(userDataPath(), "chats", conversation.id);
+    await refuseWhenDataGone(dir);
     await mkdir(dir, { recursive: true });
     const markdown = historyMarkdown(conversation);
     await Promise.all([

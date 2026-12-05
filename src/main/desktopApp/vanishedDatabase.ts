@@ -1,8 +1,9 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, dialog } from "electron";
-import { onDatabaseVanished, stillVanished, type DatabaseVanishedError } from "../services/databaseFileGuard";
+import { noteDataFolder, onDatabaseVanished, stillVanished, type DatabaseVanishedError } from "../services/databaseFileGuard";
 import { stopCrashReporting } from "../services/crashReporting";
+import { backgroundTestCopy, showWindow } from "../services/backgroundTestCopy";
 import type { DesktopApp } from "./desktopApp";
 import { exitWithDataGone } from "./quit";
 
@@ -39,6 +40,12 @@ const LOOK_AT_MOST_MS = 1_000;
  * The next launch starts fresh.
  */
 export function quitWhenDataVanishes(desktopApp: DesktopApp): void {
+  // The profile folder itself: the app's timers write files there too while
+  // it waits to quit, and none may bring the folder back. A new profile's
+  // folder is there once the app is ready (Chromium makes it).
+  const userData = app.getPath("userData");
+  noteDataFolder(userData);
+  void app.whenReady().then(() => noteDataFolder(userData));
   onDatabaseVanished((error) => {
     if (desktopApp.dataVanished) return;
     desktopApp.debugLogService?.writeNow("storage.database-vanished", { how: error.how, file: error.dbPath });
@@ -109,12 +116,18 @@ async function tell(window: BrowserWindow, profileWasDeleted: boolean): Promise<
   try {
     // Closed meanwhile: the app quits with no message, as with no window.
     if (window.isDestroyed()) return;
-    if (process.platform === "darwin" && app.isHidden()) app.show();
-    if (window.isMinimized()) window.restore();
-    if (!window.isVisible()) window.show();
+    if (backgroundTestCopy()) {
+      // A test copy shows it behind the User's windows and never takes the
+      // focus (backgroundTestCopy.ts).
+      showWindow(window);
+    } else {
+      if (process.platform === "darwin" && app.isHidden()) app.show();
+      if (window.isMinimized()) window.restore();
+      if (!window.isVisible()) window.show();
+    }
     // Behind another app the message would go unseen: the Dock icon bounces
     // (the taskbar button flashes) as for any alert, without taking the focus.
-    if (!window.isFocused()) {
+    if (!window.isFocused() && !backgroundTestCopy()) {
       if (process.platform === "darwin") app.dock?.bounce("informational");
       else window.flashFrame(true);
     }
