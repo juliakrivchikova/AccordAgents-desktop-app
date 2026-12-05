@@ -64,12 +64,12 @@ export function leaseProcessesGone(lease: NativeProcessLease, host: NativeHostId
  * prompts or output. SQLite arbitrates competing processes; timeouts never
  * release ownership. The supervisor is responsible for proving termination. */
 export class NativeProcessRegistry {
-  /** `readOnly` with a `timeoutMs` reads another deployment's registry:
-   *  nothing is written to it, and a stalled file cannot hold the reader. */
   /** Once the registry existed, a deleted one is never made again empty
    *  (databaseFileGuard.ts); another deployment's, read only, is not guarded. */
   private readonly fileGuard?: DatabaseFileGuard;
 
+  /** `readOnly` with a `timeoutMs` reads another deployment's registry:
+   *  nothing is written to it, and a stalled file cannot hold the reader. */
   constructor(readonly dbPath: string, readonly sqliteExecutable = "sqlite3",
     private readonly access: { readOnly?: boolean; timeoutMs?: number } = {}) {
     if (!access.readOnly) this.fileGuard = new DatabaseFileGuard(dbPath);
