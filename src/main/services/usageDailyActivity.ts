@@ -13,16 +13,28 @@ export const USAGE_TURN_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
  *  earlier day of use, and nothing is used between days of use. */
 export const USAGE_DAILY_PERIOD_MAX_MS = 30 * 24 * 60 * 60_000;
 
+/** How long before the daily signal goes its period ends: a reply that ended
+ *  just before is saved (or comes from the User's server) after the period is
+ *  read, and so counts in the next period rather than in none. */
+export const USAGE_DAILY_SETTLE_MS = 10 * 60_000;
+
+/** How long a reply swept as still running (by the quit, a start, or as its
+ *  run was gone) waits for its run's own result, which replaces it when it
+ *  does come (chat/runs/interruptions.ts); after that the turn was
+ *  interrupted. */
+export const USAGE_SWEPT_TURN_GRACE_MS = 10 * 60_000;
+
 function moment(value: unknown): number {
   return typeof value === "string" ? Date.parse(value) : Number.NaN;
 }
 
-/** When a reply's turn ended: its start and how long it worked; one the quit
- *  or the next start ended, then; otherwise when its bubble was made. */
+/** When a reply's turn ended: its start and how long it worked; one swept as
+ *  still running, once its run's own result could no longer replace it;
+ *  otherwise when its bubble was made. */
 function turnEndedAt(row: ChatActivityRow): number {
   if (row.recovered) {
     const recovered = moment(row.recoveredAt);
-    if (Number.isFinite(recovered)) return recovered;
+    if (Number.isFinite(recovered)) return recovered + USAGE_SWEPT_TURN_GRACE_MS;
   }
   const worked = typeof row.workedMs === "number" ? row.workedMs : Number.NaN;
   const started = Number.isFinite(moment(row.turnStartedAt)) ? moment(row.turnStartedAt) : moment(row.createdAt);

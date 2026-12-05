@@ -15,7 +15,8 @@ export const DESKTOP_LINK_STARTUP_GRACE_MS = 60_000;
 export const USAGE_SNAPSHOT_CHECK_MS = 6 * 60 * 60 * 1000;
 
 /** How often an open app looks whether a new day of use began with its
- *  window in front, and notes that a first turn still runs. */
+ *  window in front, notes that a first turn still runs, and tells a swept
+ *  first turn whose run's own result never came. */
 export const USAGE_DAILY_CHECK_MS = 10 * 60 * 1000;
 
 /** How long the usage history waits for the server to say whether alerts

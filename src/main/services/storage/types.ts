@@ -23,9 +23,6 @@ export interface StorageServiceOptions {
   sqliteExecutable?: string;
 }
 
-/** One chat member's fields the usage signals read: its provider, role and
- *  saved member, and how many behavior rules it has. Nothing here is sent;
- *  the signals reduce it to families, counts and the app's own role ids. */
 /** A User message or a member's reply written since a moment, as the daily
  *  usage signal counts it (StorageService.listChatActivitySince). A reply's
  *  text is there only when it failed or was stopped, to tell the class of the
@@ -51,6 +48,9 @@ export interface ChatActivityRow {
   memberHostVendor?: unknown;
 }
 
+/** One chat member's fields the usage signals read: its provider, role and
+ *  saved member, and how many behavior rules it has. Nothing here is sent;
+ *  the signals reduce it to families, counts and the app's own role ids. */
 export interface ChatMemberProviderRow {
   kind?: unknown;
   hostId?: unknown;

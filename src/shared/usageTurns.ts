@@ -36,7 +36,7 @@ export const USAGE_FIRST_TURN_ATTEMPTS = 3;
 
 /** What a reply ended by the app's quit, or found still running by the next
  *  start, says when the member wrote nothing (chat/runs/interruptions.ts
- *  INTERRUPTED_REPLY_TEXT, kept equal by usageMilestones.test.ts). */
+ *  INTERRUPTED_REPLY_TEXT, kept equal by usageDailySignals.test.ts). */
 export const USAGE_INTERRUPTED_REPLY_TEXT = "Interrupted before completion.";
 
 const FAILURE_PATTERNS: ReadonlyArray<readonly [UsageFailureKind, RegExp]> = [

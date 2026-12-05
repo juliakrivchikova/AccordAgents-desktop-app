@@ -402,7 +402,7 @@ export class UsageMilestones {
     if (!this.state.historyChecked || (this.state.featureHistoryVersion ?? 0) < USAGE_FEATURE_HISTORY_VERSION) {
       await this.checkHistory();
     }
-    this.daily.reportTurnsTheAppClosedUnder();
+    this.daily.reportEndedTurns(true);
     await this.sendWeeklySnapshotIfDue();
     // A launch is a use of the app.
     await this.daily.noteUse();
@@ -414,7 +414,8 @@ export class UsageMilestones {
     return this.daily.noteUse();
   }
 
-  /** The app still runs: a first turn not ended yet keeps the moment. */
+  /** The app still runs: a first turn not ended yet keeps the moment, and
+   *  a reply swept as still running whose result never came is told. */
   noteTurnsAlive(): void {
     this.daily.noteTurnsAlive();
   }

@@ -9,7 +9,8 @@ import type { UsageDailyActivity, UsageSignalAttributes, UsageSignalName } from 
 import { USAGE_INTERRUPTED_REPLY_TEXT } from "../../shared/usageTurns";
 import { INTERRUPTED_REPLY_TEXT } from "./chat/runs/interruptions";
 import { StorageService } from "./storage";
-import { usageDailyActivity } from "./usageDailyActivity";
+import { USAGE_SWEPT_TURN_GRACE_MS, usageDailyActivity } from "./usageDailyActivity";
+import { USAGE_DAILY_RETRY_MS } from "./usageDailySignals";
 import { USAGE_MILESTONES_FILE, UsageMilestones, type UsageMilestonesOptions } from "./usageMilestones";
 
 interface Sent {
@@ -128,7 +129,9 @@ test("daily: one signal per UTC day of use, counting what happened since the one
     assert.equal(dailies.length, 2);
     assert.equal(dailies[1].attributes.day, "2026-12-05");
     assert.equal(dailies[1].attributes.days_since_last_active, "1");
-    assert.deepEqual(reads[1], { since: INSTALL, until: "2026-12-05T08:00:00.000Z" }, "since the one before, to now");
+    // The first counted nothing (it ended before counting began): from where
+    // counting began (a minute before the first launch), to a little before now.
+    assert.deepEqual(reads[1], { since: "2026-12-04T12:58:57.000Z", until: "2026-12-05T07:50:00.000Z" });
 
     // Back after a week, in a new launch: the record says when the last went.
     clock.now = new Date("2026-12-12T10:00:00.000Z");
@@ -136,7 +139,7 @@ test("daily: one signal per UTC day of use, counting what happened since the one
     await again.milestones.start();
     assert.equal(again.dailies.length, 1);
     assert.equal(again.dailies[0].attributes.days_since_last_active, "6-10");
-    assert.equal(again.reads[0].since, "2026-12-05T08:00:00.000Z");
+    assert.equal(again.reads[0].since, "2026-12-05T07:50:00.000Z", "where the one before stopped counting");
     const record = JSON.parse(await readFile(path.join(dir, USAGE_MILESTONES_FILE), "utf8"));
     assert.equal(record.dailyDay, "2026-12-12");
   });
@@ -180,6 +183,37 @@ test("daily: with reports off nothing is sent or recorded, and nothing from whil
     await third.milestones.start();
     assert.equal(third.dailies.length, 1);
     assert.equal(third.reads[0].since, "2026-12-06T10:00:00.000Z", "counted from when reports came back on");
+  });
+});
+
+test("daily: a period that cannot be read is tried again after a pause, not on every chat update", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date(INSTALL) };
+    let reads = 0;
+    let failing = true;
+    const { milestones, dailies } = harness(dir, clock, {
+      readDailyActivity: async () => {
+        reads += 1;
+        if (failing) throw new Error("sqlite3 timed out after 10000ms");
+        return EMPTY_DAILY;
+      }
+    });
+    await milestones.start();
+    assert.equal(reads, 1);
+    assert.equal(dailies.length, 0);
+    // A member streams its reply: an update every moment, each with the
+    // User's message of today.
+    for (let second = 1; second <= 20; second += 1) {
+      clock.now = new Date(Date.parse(INSTALL) + second * 1000);
+      observe(milestones, [userMessage("u-1", INSTALL)]);
+      await milestones.noteUse();
+    }
+    assert.equal(reads, 1, "no read again during the pause");
+    failing = false;
+    clock.now = new Date(Date.parse(INSTALL) + USAGE_DAILY_RETRY_MS);
+    await milestones.noteUse();
+    assert.equal(reads, 2);
+    assert.equal(dailies.length, 1);
   });
 });
 
@@ -292,6 +326,82 @@ test("first turns: a crash leaves only the last moment the app was seen running"
   });
 });
 
+test("first turns: a reply swept as still running waits for its run's own result", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date("2026-12-04T13:21:44.000Z") };
+    const { milestones, turns } = harness(dir, clock);
+    await milestones.start();
+    const members = [MAIN, ON_MACHINE];
+    const hello = userMessage("u-1", "2026-12-04T13:21:44.000Z");
+    const swept = (id: string, at: string) => reply(id, "u-1", { participantId: "cloud-1", status: "error", content: "Interrupted before completion." }, { staleRunRecovery: { at } });
+    // Swept, and its run's own result never comes.
+    observe(milestones, [hello, swept("m-1", "2026-12-04T13:22:00.000Z")], members);
+    clock.now = new Date("2026-12-04T13:25:00.000Z");
+    milestones.noteTurnsAlive();
+    assert.equal(turns.length, 0, "its result may still come");
+    clock.now = new Date(Date.parse("2026-12-04T13:22:00.000Z") + USAGE_SWEPT_TURN_GRACE_MS);
+    milestones.noteTurnsAlive();
+    assert.deepEqual([turns[0]?.attributes.turn_outcome, turns[0]?.attributes.turn_duration, turns[0]?.attributes.provider_family], ["interrupted", "10-60s", "codex"]);
+
+    // Swept, then its run's reply replaces the sweep.
+    observe(milestones, [hello, swept("m-2", "2026-12-04T13:40:00.000Z")], members);
+    clock.now = new Date("2026-12-04T13:41:00.000Z");
+    observe(milestones, [hello, reply("m-2", "u-1", { participantId: "cloud-1", status: "done", content: "Done." }, { workedMs: 90_000 })], members);
+    clock.now = new Date("2026-12-04T14:41:00.000Z");
+    milestones.noteTurnsAlive();
+    assert.deepEqual(turns.map((turn) => [turn.attributes.attempt, turn.attributes.turn_outcome]), [[1, "interrupted"], [2, "replied"]], "told once, as it ended");
+  });
+});
+
+test("first turns: a turn that ends as the app quits is told at the next start as it ended", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date("2026-12-04T13:21:44.000Z") };
+    const first = harness(dir, clock);
+    await first.milestones.start();
+    const members = [ASSISTANT, MAIN];
+    const hello = userMessage("u-1", "2026-12-04T13:21:44.000Z");
+    const assistant = (patch: Partial<ChatMessage> = {}, metadata: Record<string, unknown> = {}) => reply("a-1", "u-1", { participantId: "assistant-1", ...patch }, metadata);
+    observe(first.milestones, [hello, assistant(), reply("r-1", "u-1")], members);
+    first.setQuitting(true);
+    clock.now = new Date("2026-12-04T13:25:00.000Z");
+    // The quit sweeps both; the main session's run ends with its reply after all.
+    const sweep = { staleRunRecovery: { at: "2026-12-04T13:25:00.000Z" }, terminalReason: "user-stopped" };
+    observe(first.milestones, [hello, assistant({ status: "error", content: "Interrupted before completion." }, sweep), reply("r-1", "u-1", { status: "error", content: "Interrupted before completion." }, sweep)], members);
+    observe(first.milestones, [hello, reply("r-1", "u-1", { status: "done", content: "Here it is." }, { workedMs: 3 * 60_000 })], members);
+    assert.equal(first.turns.length, 0, "nothing goes while the app quits");
+
+    clock.now = new Date("2026-12-05T09:00:00.000Z");
+    const second = harness(dir, clock);
+    await second.milestones.start();
+    assert.deepEqual(second.turns.map((turn) => [turn.attributes.attempt, turn.attributes.turn_outcome, turn.attributes.turn_duration]), [
+      [1, "interrupted", "1-5m"], [2, "replied", "1-5m"]
+    ]);
+  });
+});
+
+test("first turns: the first reply ends the list, and turns still running then are dropped", async () => {
+  await withDir(async (dir) => {
+    const clock = { now: new Date("2026-12-04T13:21:44.000Z") };
+    const { milestones, turns } = harness(dir, clock);
+    await milestones.start();
+    const members = [MAIN, ASSISTANT];
+    const hello = userMessage("u-1", "2026-12-04T13:21:44.000Z");
+    const other = (patch: Partial<ChatMessage> = {}) => reply("a-1", "u-1", { participantId: "assistant-1", ...patch });
+    const third = (patch: Partial<ChatMessage> = {}) => reply("r-2", "u-1", { createdAt: "2026-12-04T13:21:46.000Z", ...patch });
+    observe(milestones, [hello, reply("r-1", "u-1"), other(), third()], members);
+    clock.now = new Date("2026-12-04T13:22:00.000Z");
+    // Two end in one update (copied from the server): the first reply ends it.
+    observe(milestones, [hello, reply("r-1", "u-1", { status: "done", content: "Hi!" }), other({ status: "error", content: "rate limit" })], members);
+    assert.deepEqual(turns.map((turn) => turn.attributes.turn_outcome), ["replied"]);
+    const record = async () => JSON.parse(await readFile(path.join(dir, USAGE_MILESTONES_FILE), "utf8"));
+    assert.deepEqual((await record()).firstTurns.pending, [], "the one still running is no first turn");
+    const before = await record();
+    clock.now = new Date("2026-12-04T15:00:00.000Z");
+    milestones.noteTurnsAlive();
+    assert.deepEqual(await record(), before, "nothing is written while the app stays open");
+  });
+});
+
 test("first turns: an installation that had replies before sends none", async () => {
   await withDir(async (dir) => {
     const clock = { now: new Date("2026-12-04T13:21:44.000Z") };
@@ -330,6 +440,9 @@ test("the period's activity is read from the chats, each turn counted in the per
         reply("timeout", "u-2", { participantId: "codex-1", status: "error", content: "@codex timed out after 1 hour.", createdAt: at("10:00:02") }, { workedMs: 1_000 }),
         reply("stopped", "u-2", { status: "error", content: "@main stopped by user.", createdAt: at("10:01:00") }, { terminalReason: "user-stopped", workedMs: 1_000 }),
         reply("swept", "u-2", { status: "error", content: "Interrupted before completion.", createdAt: at("10:02:00") }, { staleRunRecovery: { at: at("11:00:00") } }),
+        // Swept before the period, and its run's own result could still come
+        // then: interrupted in this period.
+        reply("swept-early", "before", { status: "error", content: "Interrupted before completion.", createdAt: "2026-12-04T20:00:02.000Z" }, { staleRunRecovery: { at: "2026-12-05T07:55:00.000Z" } }),
         // Not counted: still running, a request, hidden, ended after the period.
         reply("running", "u-2", { createdAt: at("10:03:00") }),
         reply("request", "u-2", { status: "done", content: "@codex look", createdAt: at("10:04:00") }, { participantRequest: { id: "b", items: [] } }),
@@ -351,7 +464,7 @@ test("the period's activity is read from the chats, each turn counted in the per
       replies: "3-5",
       turns_failed: "2",
       turns_stopped: "1",
-      turns_interrupted: "1",
+      turns_interrupted: "2",
       failure_kinds: "cli_exit,timeout",
       providers_replied: "claude-code,codex"
     });

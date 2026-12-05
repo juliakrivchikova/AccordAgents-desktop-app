@@ -1,5 +1,5 @@
 import { chatParticipantHome } from "../../shared/chatParticipantHome";
-import type { ChatMessage, Conversation } from "../../shared/types";
+import type { ChatMessage, ChatParticipant, Conversation } from "../../shared/types";
 import {
   USAGE_DAILY_ACTIVE,
   USAGE_FIRST_TURN_OUTCOME,
@@ -14,6 +14,7 @@ import {
   type UsageSignalName
 } from "../../shared/usageSignals";
 import {
+  USAGE_FAILURE_KINDS,
   USAGE_FIRST_TURN_ATTEMPTS,
   isUsageDay,
   usageDaysSinceBucket,
@@ -22,10 +23,16 @@ import {
   usageUtcDay,
   type UsageTurnResult
 } from "../../shared/usageTurns";
-import { USAGE_DAILY_PERIOD_MAX_MS, USAGE_TURN_LOOKBACK_MS } from "./usageDailyActivity";
+import {
+  USAGE_DAILY_PERIOD_MAX_MS, USAGE_DAILY_SETTLE_MS, USAGE_SWEPT_TURN_GRACE_MS, USAGE_TURN_LOOKBACK_MS
+} from "./usageDailyActivity";
 
-/** A turn answering the User, before the first reply, not ended when last
- *  seen. */
+/** How long the day's signal waits after an attempt that could not read the
+ *  period or send, before the next use tries again (a chat update is a use,
+ *  and comes many times a second while a member streams). */
+export const USAGE_DAILY_RETRY_MS = 10 * 60_000;
+
+/** A turn answering the User, before the first reply, not told yet. */
 interface UsageFirstTurnPending {
   /** Its reply's message id. */
   id: string;
@@ -34,8 +41,11 @@ interface UsageFirstTurnPending {
   /** It runs on this computer: a start that finds it still listed knows the
    *  app closed under it (a machine's turn goes on without the app). */
   local: boolean;
-  /** The app quit while it ran. */
+  /** When it ended as the app quit, or was swept as still running (its run's
+   *  own result may still replace the sweep). */
   endedAt?: string;
+  /** How it ended, as seen while the app quit: told at the next start. */
+  outcome?: UsageTurnResult;
   /** The app still ran with it then (all a crash leaves). */
   aliveAt?: string;
 }
@@ -50,10 +60,10 @@ interface UsageFirstTurns {
 /** What this part keeps in the installation's usage record
  *  (usage-milestones.json). */
 export interface UsageDailyRecord {
-  /** The UTC day the last daily signal went for, and when it went: the next
-   *  one counts what happened since then. */
+  /** The UTC day the last daily signal went for, and where the period it
+   *  counted ended: the next one counts from there. */
   dailyDay?: string;
-  dailySentAt?: string;
+  dailyCountedTo?: string;
   /** The turns answering the User before the first reply. */
   firstTurns?: UsageFirstTurns;
 }
@@ -87,6 +97,8 @@ export interface UsageDailyHost {
  */
 export class UsageDailySignals {
   private dailyReading = false;
+  /** No new attempt at the day's signal before then (ms). */
+  private dailyRetryAt = 0;
 
   constructor(private readonly host: UsageDailyHost) {}
 
@@ -97,37 +109,49 @@ export class UsageDailySignals {
     if (!record || this.host.historyPending() || this.dailyReading) return;
     const now = this.host.now();
     const day = usageUtcDay(now);
-    if (record.dailyDay === day) return;
+    if (record.dailyDay === day || now.getTime() < this.dailyRetryAt) return;
     this.dailyReading = true;
+    let failed = true;
     try {
-      const until = now.toISOString();
+      // The period ends a little before now, so a reply that ended just
+      // before and is saved after the read counts next time.
+      const until = new Date(now.getTime() - USAGE_DAILY_SETTLE_MS).toISOString();
       // Nothing from while reports were off, and at most one period.
-      const since = latestMoment([record.dailySentAt, this.host.countingSince(), new Date(now.getTime() - USAGE_DAILY_PERIOD_MAX_MS).toISOString()]);
+      const since = latestMoment([record.dailyCountedTo, this.host.countingSince(), new Date(now.getTime() - USAGE_DAILY_PERIOD_MAX_MS).toISOString()]);
       const activity = await this.host.readDailyActivity(since, until);
       // Turned off, or the day's signal went, while it was read.
-      if (this.host.record() !== record || record.dailyDay === day) return;
+      if (this.host.record() !== record || record.dailyDay === day) {
+        failed = false;
+        return;
+      }
       if (!this.host.send(USAGE_DAILY_ACTIVE, usageDailyActiveAttributes(this.host.context(), {
         day,
         days_since_last_active: usageDaysSinceBucket(record.dailyDay, day),
         ...activity
       }))) return;
+      failed = false;
       record.dailyDay = day;
-      record.dailySentAt = until;
+      record.dailyCountedTo = until;
       this.host.save();
     } catch (error) {
       this.host.log("usage.daily.read-failed", { message: error instanceof Error ? error.message : String(error) });
     } finally {
       this.dailyReading = false;
+      if (failed) this.dailyRetryAt = now.getTime() + USAGE_DAILY_RETRY_MS;
     }
   }
 
-  /** The app still runs with a first turn not ended: kept, so a crash that
-   *  follows still tells how long the turn had run. */
+  /** The app still runs (a check every few minutes): a reply swept as still
+   *  running whose run's own result never came is told, and a first turn of
+   *  this computer's still running keeps the moment, so a crash that follows
+   *  still tells how long the turn had run. */
   noteTurnsAlive(): void {
-    const pending = this.host.record()?.firstTurns?.pending;
-    if (!pending || pending.length === 0) return;
+    this.reportEndedTurns(false);
+    const record = this.host.record();
+    const running = record?.firstTurns?.pending.filter((turn) => turn.local && !turn.endedAt) ?? [];
+    if (running.length === 0 || this.host.historyPending() || this.host.quitting()) return;
     const stamp = this.host.now().toISOString();
-    for (const turn of pending) turn.aliveAt = stamp;
+    for (const turn of running) turn.aliveAt = stamp;
     this.host.save();
   }
 
@@ -140,29 +164,34 @@ export class UsageDailySignals {
     this.observeFirstTurns(conversation, messages);
   }
 
-  /** A start that finds a first turn of this computer's still listed: the app
-   *  closed (quit, crashed, the computer went off) before it ended. */
-  reportTurnsTheAppClosedUnder(): void {
+  /** Tells the first turns that ended where no reply of theirs could tell
+   *  it: at a start, those the app closed under (quit, crashed, the computer
+   *  went off) and how the quit saw them end; and a reply swept as still
+   *  running whose run's own result did not come in time. Turns still
+   *  listed once the first reply came are no first turns. */
+  reportEndedTurns(atStart: boolean): void {
     const record = this.host.record();
     const turns = record?.firstTurns;
-    if (!record || !turns || this.host.historyPending() || this.host.firstReplyReached()) return;
-    let changed = false;
+    if (!record || !turns || turns.pending.length === 0 || this.host.historyPending() || this.host.quitting()) return;
+    const replyReached = this.host.firstReplyReached();
+    const now = this.host.now().getTime();
     // A machine's turn whose end never came (its machine went away) stops
     // taking a place once no turn could still run.
-    const expired = this.host.now().getTime() - USAGE_TURN_LOOKBACK_MS;
-    const live = turns.pending.filter((turn) => turn.local || Date.parse(turn.startedAt) >= expired);
-    if (live.length !== turns.pending.length) {
-      turns.pending = live;
-      changed = true;
-    }
-    for (const turn of turns.pending.filter((pending) => pending.local)) {
-      if (turns.reported.length >= USAGE_FIRST_TURN_ATTEMPTS || turns.reported.includes(turn.id)) {
+    const expired = now - USAGE_TURN_LOOKBACK_MS;
+    let changed = false;
+    for (const turn of [...turns.pending]) {
+      if (!turns.pending.includes(turn)) continue;
+      if (turns.reported.length >= USAGE_FIRST_TURN_ATTEMPTS || turns.reported.includes(turn.id) || (replyReached && !turn.outcome) ||
+          (!turn.local && !turn.endedAt && !turn.outcome && Date.parse(turn.startedAt) < expired)) {
         turns.pending = turns.pending.filter((pending) => pending !== turn);
         changed = true;
         continue;
       }
+      const sweptLongAgo = turn.endedAt !== undefined && now - Date.parse(turn.endedAt) >= USAGE_SWEPT_TURN_GRACE_MS;
+      if (!turn.outcome && !sweptLongAgo && !(atStart && turn.local)) continue;
+      const result = turn.outcome ?? { outcome: "interrupted" as const };
       const ended = Date.parse(turn.endedAt ?? turn.aliveAt ?? "");
-      if (!this.sendFirstTurn(turns, turn.id, { outcome: "interrupted" }, turn.family, ended - Date.parse(turn.startedAt))) break;
+      if (!this.sendFirstTurn(turns, turn.id, result, turn.family, ended - Date.parse(turn.startedAt))) break;
       changed = true;
     }
     if (changed) this.host.save();
@@ -171,8 +200,9 @@ export class UsageDailySignals {
   private observeUserMessages(messages: ReadonlyArray<ChatMessage>): void {
     const record = this.host.record();
     if (!record) return;
-    const day = usageUtcDay(this.host.now());
-    if (record.dailyDay === day) return;
+    const now = this.host.now();
+    const day = usageUtcDay(now);
+    if (record.dailyDay === day || now.getTime() < this.dailyRetryAt) return;
     const dayStart = Date.parse(`${day}T00:00:00.000Z`);
     if (messages.some((message) => message.role === "user" && Date.parse(message.createdAt) >= dayStart)) {
       void this.noteUse();
@@ -188,31 +218,20 @@ export class UsageDailySignals {
     const sinceMs = since ? Date.parse(since) : Number.NaN;
     const participants = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants : [];
     const memberOf = (message: ChatMessage) => participants.find((member) => member?.id === message.participantId);
+    const now = this.host.now().getTime();
     let changed = false;
     for (const message of messages) {
       if (message.role !== "participant" || turns.reported.includes(message.id)) continue;
       // A reply copied from the User's server (made before this installation
       // reported) is not a first turn here.
       if (!(Date.parse(message.createdAt) >= sinceMs) || !answersUser(message, messages, conversation.messages)) continue;
-      const known = turns.pending.find((turn) => turn.id === message.id);
+      let known = turns.pending.find((turn) => turn.id === message.id);
       if (message.status === "pending") {
-        if (!known && turns.pending.length < USAGE_FIRST_TURN_ATTEMPTS && message.metadata?.hiddenFromTimeline !== true) {
-          const member = memberOf(message);
-          const family = member ? usageProviderFamily(member) : undefined;
-          turns.pending.push({
-            id: message.id,
-            startedAt: message.metadata?.turnStartedAt ?? message.createdAt,
-            ...(family ? { family } : {}),
-            local: !member || chatParticipantHome(member).kind === "this-machine"
-          });
-          changed = true;
-        }
+        if (!known && message.metadata?.hiddenFromTimeline !== true && trackTurn(turns, message, memberOf(message))) changed = true;
         continue;
       }
       const read = usageTurnResult(usageTurnMessage(message));
-      // One the quit ended is interrupted, whatever its reply kept.
-      const result: UsageTurnResult | undefined = read && known?.endedAt ? { outcome: "interrupted" } : read;
-      if (!result) {
+      if (!read) {
         // Not an end: it goes on in another reply, or waits for its
         // background work.
         if (known) {
@@ -221,24 +240,37 @@ export class UsageDailySignals {
         }
         continue;
       }
-      if (this.host.quitting()) {
-        // Ended by the quit: told at the next start, not while the app goes.
-        if (known && !known.endedAt) {
-          known.endedAt = this.host.now().toISOString();
-          changed = true;
+      const swept = message.metadata?.staleRunRecovery;
+      const quitting = this.host.quitting();
+      if (quitting || swept) {
+        known ??= trackTurn(turns, message, memberOf(message));
+        if (!known) continue;
+        if (quitting) {
+          // Seen as the app quits: told at the next start, not while the app
+          // goes. A reply or a failure as it is; a turn the quit cut short
+          // (its reply keeps what the member wrote, as after a Stop) as
+          // interrupted.
+          known.outcome = read.outcome === "replied" || read.outcome === "failed" ? read : { outcome: "interrupted" };
+          known.endedAt = new Date(turnEndedAt(known.startedAt, message, known.endedAt ? Date.parse(known.endedAt) : now)).toISOString();
+        } else if (!known.endedAt) {
+          // Swept as still running: its run's own result may still replace
+          // the sweep; interrupted if it does not come in time
+          // (reportEndedTurns).
+          const sweptAt = swept?.at;
+          known.endedAt = sweptAt && Number.isFinite(Date.parse(sweptAt)) ? sweptAt : new Date(now).toISOString();
         }
+        changed = true;
         continue;
       }
-      const member = memberOf(message);
+      const result = known?.outcome ?? read;
       const startedAt = known?.startedAt ?? message.metadata?.turnStartedAt ?? message.createdAt;
-      const worked = message.metadata?.workedMs;
-      const endedMs = result.outcome === "interrupted"
-        ? Date.parse(known?.endedAt ?? known?.aliveAt ?? "")
-        : typeof worked === "number" ? Date.parse(startedAt) + worked : this.host.now().getTime();
+      const fallback = known?.endedAt ? Date.parse(known.endedAt) : result.outcome === "interrupted" ? Date.parse(known?.aliveAt ?? "") : now;
+      const member = memberOf(message);
       const family = (member ? usageProviderFamily(member) : undefined) ?? known?.family;
-      if (!this.sendFirstTurn(turns, message.id, result, family, endedMs - Date.parse(startedAt))) break;
+      if (!this.sendFirstTurn(turns, message.id, result, family, turnEndedAt(startedAt, message, fallback) - Date.parse(startedAt))) break;
       changed = true;
-      if (turns.reported.length >= USAGE_FIRST_TURN_ATTEMPTS) break;
+      // After the first reply the turns still running are no first turns.
+      if (result.outcome === "replied" || turns.reported.length >= USAGE_FIRST_TURN_ATTEMPTS) break;
     }
     if (changed && this.host.record() === record) {
       record.firstTurns = turns;
@@ -246,7 +278,8 @@ export class UsageDailySignals {
     }
   }
 
-  /** Sends one first turn's outcome; false when reports are off. */
+  /** Sends one first turn's outcome; false when reports are off. The first
+   *  reply ends the list: the turns still running end after it. */
   private sendFirstTurn(turns: UsageFirstTurns, id: string, result: UsageTurnResult, family: UsageProviderFamily | undefined, durationMs: number): boolean {
     const duration = usageTurnDuration(durationMs);
     if (!this.host.send(USAGE_FIRST_TURN_OUTCOME, usageFirstTurnOutcomeAttributes(this.host.context(), {
@@ -257,9 +290,31 @@ export class UsageDailySignals {
       attempt: turns.reported.length + 1
     }))) return false;
     turns.reported.push(id);
-    turns.pending = turns.pending.filter((turn) => turn.id !== id);
+    turns.pending = result.outcome === "replied" ? [] : turns.pending.filter((turn) => turn.id !== id);
     return true;
   }
+}
+
+/** Lists a turn answering the User (while fewer than
+ *  USAGE_FIRST_TURN_ATTEMPTS are); undefined when there is no room. */
+function trackTurn(turns: UsageFirstTurns, message: ChatMessage, member: ChatParticipant | undefined): UsageFirstTurnPending | undefined {
+  if (turns.pending.length >= USAGE_FIRST_TURN_ATTEMPTS) return undefined;
+  const family = member ? usageProviderFamily(member) : undefined;
+  const turn: UsageFirstTurnPending = {
+    id: message.id,
+    startedAt: message.metadata?.turnStartedAt ?? message.createdAt,
+    ...(family ? { family } : {}),
+    local: !member || chatParticipantHome(member).kind === "this-machine"
+  };
+  turns.pending.push(turn);
+  return turn;
+}
+
+/** When a turn ended: from its start and how long it worked, as its reply
+ *  says; otherwise the moment given. */
+function turnEndedAt(startedAt: string, message: ChatMessage, fallback: number): number {
+  const worked = message.metadata?.workedMs;
+  return typeof worked === "number" && worked >= 0 ? Date.parse(startedAt) + worked : fallback;
 }
 
 /** Whether a member's reply answers a message the User wrote (looked up in
@@ -300,13 +355,24 @@ function latestMoment(moments: ReadonlyArray<string | undefined>): string {
   return new Date(latest).toISOString();
 }
 
+/** A stored outcome of a turn the quit saw end; undefined when malformed. */
+function readTurnResult(value: unknown): UsageTurnResult | undefined {
+  const stored = value as Partial<UsageTurnResult> | null | undefined;
+  if (!stored || typeof stored !== "object") return undefined;
+  if (stored.outcome === "failed") {
+    const kind = USAGE_FAILURE_KINDS.find((known) => known === stored.failureKind) ?? "other";
+    return { outcome: "failed", failureKind: kind };
+  }
+  return stored.outcome === "replied" || stored.outcome === "interrupted" ? { outcome: stored.outcome } : undefined;
+}
+
 /** This part's fields of a stored record; anything malformed is dropped. */
-export function readUsageDailyRecord(parsed: { dailyDay?: unknown; dailySentAt?: unknown; firstTurns?: unknown }): UsageDailyRecord {
+export function readUsageDailyRecord(parsed: { dailyDay?: unknown; dailyCountedTo?: unknown; firstTurns?: unknown }): UsageDailyRecord {
   const moment = (at: unknown) => (typeof at === "string" && Number.isFinite(Date.parse(at)) ? at : undefined);
   const record: UsageDailyRecord = {};
   if (isUsageDay(parsed.dailyDay)) record.dailyDay = parsed.dailyDay;
-  const sentAt = moment(parsed.dailySentAt);
-  if (sentAt) record.dailySentAt = sentAt;
+  const countedTo = moment(parsed.dailyCountedTo);
+  if (countedTo) record.dailyCountedTo = countedTo;
   const stored = parsed.firstTurns as { reported?: unknown; pending?: unknown } | null | undefined;
   if (stored && typeof stored === "object") {
     const reported = Array.isArray(stored.reported)
@@ -318,6 +384,7 @@ export function readUsageDailyRecord(parsed: { dailyDay?: unknown; dailySentAt?:
       const startedAt = moment(turn?.startedAt);
       if (!turn || typeof turn.id !== "string" || !startedAt) continue;
       const endedAt = moment(turn.endedAt);
+      const outcome = readTurnResult(turn.outcome);
       const aliveAt = moment(turn.aliveAt);
       pending.push({
         id: turn.id,
@@ -325,6 +392,7 @@ export function readUsageDailyRecord(parsed: { dailyDay?: unknown; dailySentAt?:
         ...((USAGE_PROVIDER_FAMILIES as readonly unknown[]).includes(turn.family) ? { family: turn.family } : {}),
         local: turn.local !== false,
         ...(endedAt ? { endedAt } : {}),
+        ...(outcome ? { outcome } : {}),
         ...(aliveAt ? { aliveAt } : {})
       });
     }
