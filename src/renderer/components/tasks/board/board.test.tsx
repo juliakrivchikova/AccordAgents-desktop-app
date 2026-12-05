@@ -138,6 +138,9 @@ test("a task opened in the drawer comes into sight on the board, and stays there
   let width = 600;
   const KeptObserver = globalThis.ResizeObserver;
   const keptScroll = HTMLElement.prototype.scrollIntoView;
+  const keptWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true,
+    get(this: HTMLElement) { return this.dataset.testid === "tasks-board-columns" ? width : 0; } });
   globalThis.ResizeObserver = class { constructor(callback: () => void) { resized = callback; } observe = noop; unobserve = noop; disconnect = noop; } as unknown as typeof ResizeObserver;
   const revealed: string[] = [];
   HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { revealed.push(`${this.closest<HTMLElement>("[data-column-id]")?.dataset.columnId}:${this.dataset.taskId}`); };
@@ -151,12 +154,13 @@ test("a task opened in the drawer comes into sight on the board, and stays there
   });
   try {
     await render(undefined, [task("done")]);
-    Object.defineProperty(host.querySelector("[data-testid=tasks-board-columns]"), "offsetWidth", { get: () => width });
     await render("t", [task("done")]);
     assert.deepEqual(revealed, ["done:t"], "opened: its Done row into sight");
+    resized();
+    assert.equal(revealed.length, 1, "the board's width unchanged (a scrollbar, a height change): no scroll");
     width = 400; resized();
     resized();
-    assert.deepEqual(revealed, ["done:t", "done:t"], "the drawer dragged wider follows it once; a scrollbar or height change (same outer width) does not scroll");
+    assert.deepEqual(revealed, ["done:t", "done:t"], "the drawer dragged wider: follows it, once");
     await render("t", [task("done")]);
     await render("t", [], board.columns);
     await render("t", [task("done")]);
@@ -168,13 +172,17 @@ test("a task opened in the drawer comes into sight on the board, and stays there
     assert.equal(revealed.length, 3, "its column hidden by a filter: nothing to show");
     await render("t", [task("done")]);
     assert.deepEqual(revealed.at(-1), "done:t", "its column shown again: into sight");
+    await render("t", [task("done")], board.columns.filter((column) => column.id !== "done"));
+    await render("t", [task("done")]);
+    assert.equal(revealed.length, 5, "hidden and shown again in the same column: into sight again");
     await render(undefined, [task("done")]);
     width = 600; resized();
-    assert.equal(revealed.length, 4, "closed: nothing followed");
+    assert.equal(revealed.length, 5, "closed: nothing followed");
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();
     globalThis.ResizeObserver = KeptObserver;
     HTMLElement.prototype.scrollIntoView = keptScroll;
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", keptWidth);
   }
 });
