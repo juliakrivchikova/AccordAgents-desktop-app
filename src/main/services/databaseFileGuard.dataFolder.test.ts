@@ -110,3 +110,41 @@ test("the profile's contents deleted with the folder kept: a database not yet re
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a check begun before a new profile's database was made never counts that database as deleted", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "accord-data-folder-race-"));
+  const profile = path.join(root, "profile");
+  const dbPath = path.join(profile, "accordagents.sqlite3");
+  await mkdir(profile, { recursive: true });
+  const fsPromises = require("node:fs/promises") as { stat: typeof import("node:fs/promises").stat };
+  const realStat = fsPromises.stat;
+  const told: string[] = [];
+  const stopListening = onDatabaseVanished((error) => { told.push(path.basename(error.dbPath)); });
+  try {
+    noteDataFolder(profile);
+    await refuseWhenDataGone(path.join(profile, "settings.json"));
+    const guard = new DatabaseFileGuard(dbPath);
+    await guard.run(async () => undefined); // a new profile: no database yet
+    // The folder's next stat answers late, so the write's checks are judged
+    // after the database's own first operation made and saw its file.
+    let slow = true;
+    fsPromises.stat = (async (file: Parameters<typeof realStat>[0], options?: Parameters<typeof realStat>[1]) => {
+      const result = await realStat(file, options);
+      if (slow && path.resolve(String(file)) === profile) {
+        slow = false;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      return result;
+    }) as typeof realStat;
+    const write = refuseWhenDataGone(path.join(profile, "settings.json"));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await writeFile(dbPath, "");
+    await guard.run(async () => undefined);
+    await write;
+    assert.deepEqual(told, [], "nothing told as deleted");
+  } finally {
+    fsPromises.stat = realStat;
+    stopListening();
+    await rm(root, { recursive: true, force: true });
+  }
+});

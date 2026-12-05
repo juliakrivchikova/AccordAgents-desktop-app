@@ -541,7 +541,9 @@ export class FilePreviewService {
       updatedAt: new Date().toISOString()
     };
     return this.queueUnsaved(edit.realPath, async () => {
-      await refuseWhenDataGone(this.unsavedDir);
+      // The User's unsaved text is kept while the profile is there, whatever
+      // happens to a database in it; a deleted profile gets nothing back.
+      await refuseWhenDataGone(this.unsavedDir, { folderOnly: true });
       await mkdir(this.unsavedDir, { recursive: true });
       const file = this.unsavedFile(edit.realPath);
       const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;

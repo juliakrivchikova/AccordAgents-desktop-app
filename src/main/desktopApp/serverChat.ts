@@ -2,7 +2,6 @@ import path from "node:path";
 import { app } from "electron";
 import { ServerChatLink } from "../services/serverChatLink";
 import { backgroundFailures } from "../services/crashReporting";
-import { refuseWhenDataGone } from "../services/databaseFileGuard";
 import { MemoryMirror } from "../services/memoryMirror";
 import { CliMemorySync } from "../services/cliMemorySync";
 import { projectsOfChats } from "../services/cliMemorySync/projects";
@@ -32,11 +31,8 @@ export function createServerChat(desktopApp: DesktopApp): void {
     },
     startEmbedded: async (owner) => {
       const { startEmbeddedHub } = await import("../../hub/embeddedHub");
-      const dataDir = path.join(app.getPath("userData"), "embedded-server");
-      // Its folder is made by its start: not again in a deleted profile.
-      await refuseWhenDataGone(dataDir);
       return startEmbeddedHub({
-        dataDir,
+        dataDir: path.join(app.getPath("userData"), "embedded-server"),
         owner,
         version: app.getVersion(),
         sqliteExecutable: desktopApp.sqliteExecutable,

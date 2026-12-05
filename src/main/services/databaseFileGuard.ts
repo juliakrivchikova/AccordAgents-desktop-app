@@ -66,7 +66,7 @@ export function anyDatabaseVanished(): boolean {
 export async function stillVanished(dbPath: string): Promise<boolean> {
   const state = stateOf(dbPath);
   if (!state.seen) return false;
-  const current = await look(dbPath, state, performance.now());
+  const current = (await look(dbPath, state, performance.now())).identity;
   if (current && sameFile(current, state.seen)) {
     state.told = false;
     return false;
@@ -111,6 +111,9 @@ interface Look {
  *  file again; the listeners hear of a path once. */
 interface PathState {
   seen?: FileIdentity;
+  /** When the check that saw it began: a check begun earlier, which found no
+   *  file, says nothing about this one (the file may have been made since). */
+  seenAt?: number;
   told: boolean;
   /** How it went, while told. */
   how?: "missing" | "replaced";
@@ -151,7 +154,8 @@ export class DatabaseFileGuard {
   private readonly state: PathState;
 
   constructor(private readonly dbPath: string) {
-    this.state = stateOf(dbPath);
+    // An in-memory or URI database has no file to keep: nothing is shared.
+    this.state = guarded(dbPath) ? stateOf(dbPath) : { told: false };
   }
 
   /** Runs one operation between the checks: before it, and after it when it
@@ -173,7 +177,7 @@ export class DatabaseFileGuard {
     // it started would be left without its handle); the next one is.
     if (!this.state.seen && guarded(this.dbPath)) {
       const made = await look(this.dbPath, this.state);
-      if (made && !this.state.seen) this.state.seen = made;
+      if (made.identity && !this.state.seen) see(this.state, made.identity, made.startedAt);
     }
     return result;
   }
@@ -188,10 +192,11 @@ export class DatabaseFileGuard {
 /** What a check found means for the path: its identity recorded the first
  *  time, or the vanish (told to the listeners once) when another file or none
  *  is there. Cannot tell (null) is nothing. */
-function judge(dbPath: string, state: PathState, current: FileIdentity | undefined | null, cause?: unknown): DatabaseVanishedError | undefined {
+function judge(dbPath: string, state: PathState, found: Found, cause?: unknown): DatabaseVanishedError | undefined {
+  const current = found.identity;
   if (current === null) return undefined;
   if (!state.seen) {
-    if (current) state.seen = current;
+    if (current) see(state, current, found.startedAt);
     return undefined;
   }
   if (current && sameFile(current, state.seen)) {
@@ -199,6 +204,9 @@ function judge(dbPath: string, state: PathState, current: FileIdentity | undefin
     state.told = false;
     return undefined;
   }
+  // Begun before the file was seen (another operation made it meanwhile, on
+  // a new profile): it cannot tell that file went.
+  if (found.startedAt < (state.seenAt ?? 0)) return undefined;
   const error = new DatabaseVanishedError(dbPath, current ? "replaced" : "missing",
     { ...(cause === undefined ? {} : { cause }), folder: dbPath === dataFolder });
   state.how = error.how;
@@ -219,6 +227,11 @@ function judge(dbPath: string, state: PathState, current: FileIdentity | undefin
  *  Not set in a process that keeps no profile (a machine, a guardian, tests),
  *  where the write checks below do nothing. */
 let dataFolder: string | undefined;
+
+function see(state: PathState, identity: FileIdentity, at: number): void {
+  state.seen = identity;
+  state.seenAt = at;
+}
 
 /**
  * The folder the app keeps its data in (the desktop's profile). Files written
@@ -242,22 +255,26 @@ export function noteDataFolder(folder: string): void {
 
 /** Refuses (DatabaseVanishedError) a write of `file` into the data folder
  *  while the folder or a database in it is gone, by checks begun now (one
- *  stat each, side by side). A folder not made yet (a new profile) may be
- *  made; a file elsewhere is not checked. */
-export async function refuseWhenDataGone(file: string): Promise<void> {
+ *  stat each, side by side; one already under way is waited out first, each
+ *  within LOOK_AT_MOST_MS). A folder not made yet (a new profile) may be
+ *  made; a file elsewhere is not checked. `folderOnly`: only the folder
+ *  itself counts (a write that makes nothing again while the folder is
+ *  there, and must not be lost for a database that may come back). */
+export async function refuseWhenDataGone(file: string, options: { folderOnly?: boolean } = {}): Promise<void> {
   if (!dataFolder || !inDataFolder(file)) return;
-  const watched = watchedInDataFolder();
+  const watched = options.folderOnly ? [dataFolder] : watchedInDataFolder();
   const now = performance.now();
   const found = await Promise.all(watched.map((watchedFile) => look(watchedFile, stateOf(watchedFile), now)));
-  refuseFor(watched, found);
+  refuseFor(watched, found, options.folderOnly ? [dataFolder] : watchedInDataFolder());
 }
 
-/** The same for a writer that writes synchronously: its stats, on the thread
- *  its write would hold anyway. */
+/** The same for a writer that writes synchronously: one stat of the folder,
+ *  on the thread its write would hold anyway; its databases as they were
+ *  last told. */
 export function refuseWhenDataGoneSync(file: string): void {
   if (!dataFolder || !inDataFolder(file)) return;
-  const watched = watchedInDataFolder();
-  refuseFor(watched, watched.map(identityOfSync));
+  const startedAt = performance.now();
+  refuseFor([dataFolder], [{ identity: identityOfSync(dataFolder), startedAt }], watchedInDataFolder());
 }
 
 /** The folder first, then each database of this process in it. */
@@ -266,13 +283,13 @@ function watchedInDataFolder(): string[] {
   return [dataFolder, ...[...paths.keys()].filter((file) => file !== dataFolder && inDataFolder(file))];
 }
 
-function refuseFor(watched: string[], found: Array<FileIdentity | undefined | null>): void {
-  for (const [index, file] of watched.entries()) {
+function refuseFor(looked: string[], found: Found[], told: string[]): void {
+  for (const [index, file] of looked.entries()) {
     const vanished = judge(file, stateOf(file), found[index]);
     if (vanished) throw vanished;
   }
-  // One that could not be looked at now counts as it was last told.
-  for (const file of watched) {
+  // One not looked at now, or that could not be, counts as it was last told.
+  for (const file of told) {
     const state = stateOf(file);
     if (state.told) throw new DatabaseVanishedError(file, state.how ?? "missing", { folder: file === dataFolder });
   }
@@ -291,14 +308,21 @@ function guarded(dbPath: string): boolean {
 /** The file's identity as a check begun at `notBefore` or later saw it. A
  *  check under way that began earlier is waited out first (within its time),
  *  then one begins. */
-async function look(dbPath: string, state: PathState, notBefore = 0): Promise<FileIdentity | undefined | null> {
+/** What a check found (null: it could not tell), and when it began. */
+interface Found {
+  identity: FileIdentity | undefined | null;
+  startedAt: number;
+}
+
+async function look(dbPath: string, state: PathState, notBefore = 0): Promise<Found> {
   let current = state.looking;
   if (current && current.startedAt < notBefore) {
-    if (!(await settled(current))) return null;
+    if (!(await settled(current))) return { identity: null, startedAt: current.startedAt };
     current = state.looking;
   }
-  const seen = await settled(current ?? begin(dbPath, state));
-  return seen ? seen.identity : null;
+  const used = current ?? begin(dbPath, state);
+  const seen = await settled(used);
+  return { identity: seen ? seen.identity : null, startedAt: used.startedAt };
 }
 
 function begin(dbPath: string, state: PathState): Look {
