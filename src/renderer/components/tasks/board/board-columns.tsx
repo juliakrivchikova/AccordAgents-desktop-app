@@ -25,8 +25,10 @@ export interface BoardColumnsProps {
 export const BoardColumns = (props: BoardColumnsProps): JSX.Element => {
   const now = Date.now();
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const openListed = props.openTaskId !== undefined && props.tasks.some((task) => task.id === props.openTaskId);
-  useOpenTaskInSight(scrollerRef, openListed ? props.openTaskId : undefined);
+  const open = props.openTaskId === undefined ? undefined : props.tasks.find((task) => task.id === props.openTaskId);
+  // Its card's column, when the board shows one (not one the filters hide).
+  const openColumn = open && props.board.columns.some((column) => column.id === open.column) ? open.column : undefined;
+  useOpenTaskInSight(scrollerRef, props.openTaskId, openColumn);
   return (
     <div ref={scrollerRef} className="tasks-board-columns" data-testid="tasks-board-columns">
       {props.board.columns.map((column) => {
@@ -138,51 +140,42 @@ const DoneRows = (props: {
 
 /** Keeps the task open in the drawer in sight on the board (the User,
  *  2026-12-05): the drawer narrows the board, which would otherwise leave a
- *  task of a right-hand column (Done) under it. Once as the task opens (or
- *  its card first shows, the board read after a chat opened it), and again
- *  whenever the board narrows or widens: the drawer opening or dragged, the
- *  window resized. The User's own scrolling is left alone. */
-function useOpenTaskInSight(scrollerRef: RefObject<HTMLElement>, taskId: string | undefined): void {
-  const taskIdRef = useRef(taskId);
+ *  task of a right-hand column (Done) under it. Brought into sight once as
+ *  its card shows (opened, read after a chat opened it, its column shown
+ *  again) or moves to another column, and again whenever the board's width
+ *  changes (the drawer opened or dragged, the window resized). The User's
+ *  own scrolling is left alone otherwise: a re-read, a search or a height
+ *  change do not scroll. */
+function useOpenTaskInSight(scrollerRef: RefObject<HTMLElement>, openTaskId: string | undefined, column: string | undefined): void {
+  // The open task while its card is on the board, for the width watch.
+  const shownRef = useRef<string>();
+  const revealedRef = useRef<{ taskId?: string; column?: string }>({});
   useLayoutEffect(() => {
-    taskIdRef.current = taskId;
-    if (taskId !== undefined && scrollerRef.current) revealTask(scrollerRef.current, taskId);
-  }, [scrollerRef, taskId]);
+    if (revealedRef.current.taskId !== openTaskId) revealedRef.current = { taskId: openTaskId };
+    shownRef.current = column === undefined ? undefined : openTaskId;
+    const scroller = scrollerRef.current;
+    if (openTaskId === undefined || column === undefined || revealedRef.current.column === column || !scroller) return;
+    if (revealTask(scroller, openTaskId)) revealedRef.current = { taskId: openTaskId, column };
+  }, [scrollerRef, openTaskId, column]);
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller || typeof ResizeObserver === "undefined") return undefined;
+    let width = scroller.clientWidth;
     // Called after layout and before paint: the board never shows the card hidden.
     const observer = new ResizeObserver(() => {
-      if (taskIdRef.current !== undefined) revealTask(scroller, taskIdRef.current);
+      if (scroller.clientWidth === width) return;
+      width = scroller.clientWidth;
+      if (shownRef.current !== undefined) revealTask(scroller, shownRef.current);
     });
     observer.observe(scroller);
     return () => observer.disconnect();
   }, [scrollerRef]);
 }
 
-function revealTask(scroller: HTMLElement, taskId: string): void {
+/** The least scroll that shows the card whole; the board's scroll-padding
+ *  keeps its margin. */
+function revealTask(scroller: HTMLElement, taskId: string): boolean {
   const item = [...scroller.querySelectorAll<HTMLElement>("[data-task-id]")].find((element) => element.dataset.taskId === taskId);
-  if (item) revealInScroller(scroller, item);
-}
-
-/** Scrolls `scroller` the least that shows `item` whole, with the
- *  scroller's own padding around it, as `scrollIntoView` "nearest" would,
- *  but without scrolling anything around the board. An item wider or taller
- *  than the board shows its start. */
-export function revealInScroller(scroller: HTMLElement, item: HTMLElement): void {
-  const style = getComputedStyle(scroller);
-  const view = scroller.getBoundingClientRect();
-  const box = item.getBoundingClientRect();
-  const viewLeft = view.left + scroller.clientLeft;
-  const viewTop = view.top + scroller.clientTop;
-  const dx = nearestShift(box.left, box.right, viewLeft, viewLeft + scroller.clientWidth, parseFloat(style.paddingLeft) || 0, parseFloat(style.paddingRight) || 0);
-  const dy = nearestShift(box.top, box.bottom, viewTop, viewTop + scroller.clientHeight, parseFloat(style.paddingTop) || 0, parseFloat(style.paddingBottom) || 0);
-  if (dx !== 0) scroller.scrollLeft += dx;
-  if (dy !== 0) scroller.scrollTop += dy;
-}
-
-function nearestShift(start: number, end: number, viewStart: number, viewEnd: number, padStart: number, padEnd: number): number {
-  if (start - padStart < viewStart) return start - padStart - viewStart;
-  if (end + padEnd > viewEnd) return Math.min(end + padEnd - viewEnd, start - padStart - viewStart);
-  return 0;
+  item?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  return item !== undefined;
 }

@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { defaultTaskBoard, type HubTasksRequest, type TaskListValue, type TaskRecord, type TaskSummary } from "../../../../shared/tasks";
 import type { ConversationSummary } from "../../../../shared/types";
-import { BoardColumns, revealInScroller } from "./board-columns";
+import { BoardColumns } from "./board-columns";
 import { taskStartMessage } from "./start-task";
 import { TasksBoardApp } from "./tasks-board-app";
 import { boardTargetFromHash, boardTaskLive, isTasksBoardPage } from "./use-board";
@@ -132,111 +132,49 @@ test("the board shows a project's columns; Start makes a chat, gives it the task
   }
 });
 
-/** A scroller and an item laid out by hand (jsdom lays nothing out): the
- *  item's box follows the scroller's scroll, as a real one does, whenever
- *  it is mounted. */
-function laidOut(scroller: HTMLElement, size: { width: number; height: number }, isItem: (element: HTMLElement) => boolean,
-  at: { left: number; top: number; width: number; height: number }) {
-  const view = { width: size.width, height: size.height };
-  let scrollLeft = 0;
-  let scrollTop = 0;
-  const rect = (left: number, top: number, width: number, height: number): DOMRect =>
-    ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
-  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => view.width });
-  Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => view.height });
-  Object.defineProperty(scroller, "scrollLeft", { configurable: true, get: () => scrollLeft, set: (value: number) => { scrollLeft = Math.max(0, value); } });
-  Object.defineProperty(scroller, "scrollTop", { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = Math.max(0, value); } });
-  const kept = HTMLElement.prototype.getBoundingClientRect;
-  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement): DOMRect {
-    if (this === scroller) return rect(0, 0, view.width, view.height);
-    if (isItem(this)) return rect(at.left - scrollLeft, at.top - scrollTop, at.width, at.height);
-    return kept.call(this);
-  };
-  return {
-    view,
-    scroll: () => ({ left: scrollLeft, top: scrollTop }),
-    scrollTo: (left: number) => { scrollLeft = left; },
-    restore: () => { HTMLElement.prototype.getBoundingClientRect = kept; }
-  };
-}
-
-test("a task opened in the drawer stays in sight on the board: once as it opens and as the board narrows, never against the User's scrolling", async () => {
+test("a task opened in the drawer comes into sight on the board, and stays there as the board narrows, never against the User's scrolling", async () => {
   assert.equal((globalThis as { ACCORD_RENDERER_JSDOM?: boolean }).ACCORD_RENDERER_JSDOM, true, "run with scripts/renderer-jsdom-setup.mjs");
-  const observers: Array<() => void> = [];
+  let resized = noop;
+  let width = 600;
   const KeptObserver = globalThis.ResizeObserver;
-  globalThis.ResizeObserver = class {
-    constructor(callback: () => void) { observers.push(callback); }
-    observe(): void {}
-    unobserve(): void {}
-    disconnect(): void {}
-  } as unknown as typeof ResizeObserver;
-  const tasks = [
-    summary("backlog-1"),
-    summary("done-1", { column: "done", labels: { column: "Done", columnKind: "done", type: "Bug" } })
-  ];
+  const keptScroll = HTMLElement.prototype.scrollIntoView;
+  globalThis.ResizeObserver = class { constructor(callback: () => void) { resized = callback; } observe = noop; unobserve = noop; disconnect = noop; } as unknown as typeof ResizeObserver;
+  const revealed: string[] = [];
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { revealed.push(`${this.closest<HTMLElement>("[data-column-id]")?.dataset.columnId}:${this.dataset.taskId}`); };
+  const task = (column: string) => summary("t", { column, labels: { column, columnKind: column === "done" ? "done" : "backlog" } });
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  let layout: ReturnType<typeof laidOut> | undefined;
-  const render = (openTaskId?: string, list: TaskSummary[] = tasks): Promise<void> => act(async () => {
-    root.render(<BoardColumns board={board} tasks={list} doneTotals={{ done: 1 }} live={() => undefined} chatTitle={() => undefined}
+  const render = (openTaskId: string | undefined, tasks: TaskSummary[], columns = board.columns) => act(async () => {
+    root.render(<BoardColumns board={{ ...board, columns }} tasks={tasks} doneTotals={{}} live={() => undefined} chatTitle={() => undefined}
       openTaskId={openTaskId} onOpenTask={noop} onShowMore={noop} />);
   });
   try {
-    await render();
-    const scroller = host.querySelector<HTMLElement>("[data-testid=tasks-board-columns]")!;
-    scroller.style.padding = "14px 16px 16px";
-    // The Done column past the board's right edge once the drawer took its room.
-    layout = laidOut(scroller, { width: 600, height: 400 }, (element) => element.dataset.taskId === "done-1", { left: 700, top: 60, width: 214, height: 40 });
-    await render("done-1");
-    assert.deepEqual(layout.scroll(), { left: 700 + 214 + 16 - 600, top: 0 }, "scrolled just enough to show it whole, with the board's own margin");
-    // The drawer dragged wider: the board follows the card.
-    layout.view.width = 500;
-    for (const observer of observers) observer();
-    assert.equal(layout.scroll().left, 700 + 214 + 16 - 500);
-    // The User scrolls the board back; the board read again, or another
-    // render, leaves her scrolling alone.
-    layout.scrollTo(0);
-    await render("done-1", tasks.map((task) => ({ ...task })));
-    assert.equal(layout.scroll().left, 0, "a re-read does not scroll");
-    // Closed: the board no longer follows anything.
-    await render(undefined);
-    for (const observer of observers) observer();
-    assert.equal(layout.scroll().left, 0);
-    // A task the board has not read yet (opened from a chat): it comes into sight once its card shows.
-    await render("done-1", [tasks[0]!]);
-    assert.equal(layout.scroll().left, 0);
-    await render("done-1");
-    assert.equal(layout.scroll().left, 700 + 214 + 16 - 500);
+    await render(undefined, [task("done")]);
+    Object.defineProperty(host.querySelector("[data-testid=tasks-board-columns]"), "clientWidth", { get: () => width });
+    await render("t", [task("done")]);
+    assert.deepEqual(revealed, ["done:t"], "opened: its Done row into sight");
+    width = 400; resized();
+    resized();
+    assert.deepEqual(revealed, ["done:t", "done:t"], "the drawer dragged wider follows it once; a height change does not scroll");
+    await render("t", [task("done")]);
+    await render("t", [], board.columns);
+    await render("t", [task("done")]);
+    assert.equal(revealed.length, 2, "a re-read, or a search that hides it and shows it again, leaves the User's scrolling alone");
+    await render("t", [task("backlog")]);
+    assert.deepEqual(revealed.at(-1), "backlog:t", "moved to another column: there");
+    await render("t", [task("done")], board.columns.filter((column) => column.id !== "done"));
+    width = 500; resized();
+    assert.equal(revealed.length, 3, "its column hidden by a filter: nothing to show");
+    await render("t", [task("done")]);
+    assert.deepEqual(revealed.at(-1), "done:t", "its column shown again: into sight");
+    await render(undefined, [task("done")]);
+    width = 600; resized();
+    assert.equal(revealed.length, 4, "closed: nothing followed");
   } finally {
-    layout?.restore();
     await act(async () => { root.unmount(); });
     host.remove();
     globalThis.ResizeObserver = KeptObserver;
-  }
-});
-
-test("revealing scrolls the least: back to a card left of the board, and a card wider than the board shows its start", () => {
-  const scroller = document.createElement("div");
-  const item = document.createElement("div");
-  scroller.append(item);
-  document.body.append(scroller);
-  const layout = laidOut(scroller, { width: 600, height: 400 }, (element) => element === item, { left: 40, top: 500, width: 214, height: 40 });
-  try {
-    layout.scrollTo(200);
-    revealInScroller(scroller, item);
-    assert.deepEqual(layout.scroll(), { left: 40, top: 140 }, "left edge to the board's start; the bottom row up into sight");
-  } finally {
-    layout.restore();
-  }
-  const wide = laidOut(scroller, { width: 100, height: 400 }, (element) => element === item, { left: 300, top: 0, width: 214, height: 40 });
-  try {
-    revealInScroller(scroller, item);
-    assert.equal(wide.scroll().left, 300, "its start, not its end");
-    revealInScroller(scroller, item);
-    assert.equal(wide.scroll().left, 300, "in sight already: no scroll");
-  } finally {
-    wide.restore();
-    scroller.remove();
+    HTMLElement.prototype.scrollIntoView = keptScroll;
   }
 });
