@@ -1,14 +1,19 @@
+import { stat } from "node:fs/promises";
+import path from "node:path";
 import { app, BrowserWindow, dialog } from "electron";
 import { onDatabaseVanished } from "../services/databaseFileGuard";
 import { stopCrashReporting } from "../services/crashReporting";
-import { discardCrashReportData } from "../services/crashReportPreferences";
 import type { DesktopApp } from "./desktopApp";
+import { exitWithDataGone } from "./quit";
 
-/** How long after the data went the app may still be there: long enough to
- *  quit by its own steps, or to read the message when a window is open.
- *  Nothing the quit or a window could still hold it for is worth keeping. */
+/** How long the app may still be there once it starts to quit (with no
+ *  window, from the moment the data went): long enough to quit by its own
+ *  steps (5 s, then 5 s to notice a quit that did not happen, quit.ts).
+ *  How long a message may wait for its answer. Nothing the quit or a window
+ *  could still hold the app for is worth keeping. */
 const QUIT_AT_MOST_MS = 15_000;
-const QUIT_AFTER_MESSAGE_AT_MOST_MS = 60_000;
+const MESSAGE_AT_MOST_MS = 60_000;
+const LOOK_AT_MOST_MS = 1_000;
 
 /**
  * The app's data deleted while it runs (an uninstaller, the profile folder
@@ -21,9 +26,9 @@ const QUIT_AFTER_MESSAGE_AT_MOST_MS = 60_000;
  * reports of this launch stop first: what fails meanwhile is not a fault of
  * the app's (Sentry ACCORDAGENTS-DESKTOP-M). The quit is not asked about
  * again (the terminal's question), a quit that does not happen ends the app
- * (quit.ts), and from the moment the data went the app is gone within a set
- * time whatever holds it, the message or another one waiting before it
- * included. The next launch starts fresh.
+ * (quit.ts), and the app is gone within a set time whatever holds it, the
+ * message or another one waiting before it included. The next launch starts
+ * fresh.
  */
 export function quitWhenDataVanishes(desktopApp: DesktopApp): void {
   onDatabaseVanished((error) => {
@@ -32,42 +37,57 @@ export function quitWhenDataVanishes(desktopApp: DesktopApp): void {
     desktopApp.debugLogService?.writeNow("storage.database-vanished", { how: error.how, file: error.dbPath });
     const reportsStopped = stopCrashReporting(app.getPath("userData")).catch(() => undefined);
     const window = openWindow(desktopApp);
-    setTimeout(() => exitWithDataGone(desktopApp, "time limit"), window ? QUIT_AFTER_MESSAGE_AT_MOST_MS : QUIT_AT_MOST_MS).unref();
-    const told = window ? tell(window) : Promise.resolve();
+    let limit = endWithin(desktopApp, window ? MESSAGE_AT_MOST_MS : QUIT_AT_MOST_MS);
+    const told = window ? profileGone().then((gone) => tell(window, gone)) : Promise.resolve();
     void Promise.all([reportsStopped, told]).finally(() => {
+      // Answered: the quit's own steps get their full time from now.
+      if (window) {
+        clearTimeout(limit);
+        limit = endWithin(desktopApp, QUIT_AT_MOST_MS);
+      }
       desktopApp.quitConfirmation?.allow();
       app.quit();
     });
   });
 }
 
-/**
- * Ends the app at once, without the quit's steps. The error reporter clears
- * the session file it keeps writing (every minute, into the deleted folder
- * too) only in a quit's last step: left, the next launch would send it as a
- * session that ended abnormally, so it goes first.
- */
-export function exitWithDataGone(desktopApp: DesktopApp, reason: string): void {
-  desktopApp.debugLogService?.writeNow("storage.database-vanished.exit", { reason, quitStarted: desktopApp.quitCleanupStarted ?? false });
-  try {
-    discardCrashReportData(app.getPath("userData"));
-  } catch {
-    // The app ends either way.
-  }
-  app.exit(0);
+function endWithin(desktopApp: DesktopApp, ms: number): NodeJS.Timeout {
+  const timer = setTimeout(() => exitWithDataGone(desktopApp, "time limit"), ms);
+  timer.unref();
+  return timer;
 }
 
-function tell(window: BrowserWindow): Promise<void> {
+/** Whether the profile's own database went (the folder with the chats and
+ *  settings), not only another store's file (the local server's), or one
+ *  put back from a copy. Unknown counts as not. */
+async function profileGone(): Promise<boolean> {
+  const mainDatabase = path.join(app.getPath("userData"), "accordagents.sqlite3");
+  const looked = stat(mainDatabase).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT" || error.code === "ENOTDIR");
+  const late = new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), LOOK_AT_MOST_MS).unref(); });
+  return Promise.race([looked, late]);
+}
+
+function tell(window: BrowserWindow, profileWasDeleted: boolean): Promise<void> {
   if (process.platform === "darwin" && app.isHidden()) app.show();
   if (window.isMinimized()) window.restore();
   if (!window.isVisible()) window.show();
-  return dialog.showMessageBox(window, {
-    type: "warning",
-    buttons: ["Quit"],
-    defaultId: 0,
-    message: "AccordAgents' data was deleted",
-    detail: "The folder with AccordAgents' chats and settings was removed while the app was running. AccordAgents will quit; it starts fresh the next time you open it."
-  }).then(() => undefined, () => undefined);
+  // Behind another app the message would go unseen: the Dock icon bounces
+  // (the taskbar button flashes) as for any alert, without taking the focus.
+  if (!window.isFocused()) {
+    if (process.platform === "darwin") app.dock?.bounce("informational");
+    else window.flashFrame(true);
+  }
+  const words = profileWasDeleted
+    ? {
+      message: "AccordAgents' data was deleted",
+      detail: "The folder with AccordAgents' chats and settings was removed while the app was running. AccordAgents will quit; it starts fresh the next time you open it."
+    }
+    : {
+      message: "Some of AccordAgents' data was removed or replaced",
+      detail: "A file AccordAgents keeps its data in was removed or replaced by another program while the app was running. AccordAgents will quit; open it again to go on."
+    };
+  return dialog.showMessageBox(window, { type: "warning", buttons: ["Quit"], defaultId: 0, ...words })
+    .then(() => undefined, () => undefined);
 }
 
 /** The window the User has open, if any: the app's window (a closed one is

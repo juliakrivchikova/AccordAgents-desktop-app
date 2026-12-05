@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { mkdir } from "node:fs/promises";
 import { DatabaseFileGuard } from "./databaseFileGuard";
 import path from "node:path";
 import { hasLiveCapturedPosixProcesses, type CapturedPosixProcess, type PosixProcessRow } from "./processTermination";
@@ -73,6 +74,13 @@ export class NativeProcessRegistry {
   constructor(readonly dbPath: string, readonly sqliteExecutable = "sqlite3",
     private readonly access: { readOnly?: boolean; timeoutMs?: number } = {}) {
     if (!access.readOnly) this.fileGuard = new DatabaseFileGuard(dbPath);
+  }
+
+  /** Makes the registry's folder, unless the registry was there and went
+   *  (with the app's data): that folder is not made again. */
+  async makeFolder(mode: number): Promise<void> {
+    const make = async (): Promise<void> => { await mkdir(path.dirname(this.dbPath), { recursive: true, mode }); };
+    await (this.fileGuard ? this.fileGuard.run(make) : make());
   }
 
   init(): Promise<void> {

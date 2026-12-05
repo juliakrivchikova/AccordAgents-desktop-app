@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
+import { DatabaseFileGuard } from "./databaseFileGuard";
 import type { CapturedPosixProcess } from "./processTermination";
 import type { NativeSupervisorStart } from "./nativeProcessSupervisor";
 
@@ -208,7 +209,11 @@ export async function spawnNativeProcess(options: {
   const key = path.resolve(options.dbPath);
   let guardian = guardians.get(key);
   if (!guardian) { guardian = new NativeProcessGuardian(key); guardians.set(key, guardian); }
-  return guardian.start({ ...options, sqliteExecutable: options.sqliteExecutable ?? "sqlite3", electronRunAsNode: options.env.ELECTRON_RUN_AS_NODE });
+  const start = guardian.start.bind(guardian);
+  // The guardian is another process: what this one saw of the registry keeps
+  // a guardian from making it again after the app's data was deleted.
+  return new DatabaseFileGuard(options.dbPath).run(() =>
+    start({ ...options, sqliteExecutable: options.sqliteExecutable ?? "sqlite3", electronRunAsNode: options.env.ELECTRON_RUN_AS_NODE }));
 }
 
 export async function confirmNativeProcessClosed(child: ChildProcessWithoutNullStreams): Promise<void> {

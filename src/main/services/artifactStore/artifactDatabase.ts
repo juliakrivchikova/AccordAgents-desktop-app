@@ -41,7 +41,9 @@ export class ArtifactDatabase {
   }
 
   private async initialize(): Promise<void> {
-    await mkdir(path.dirname(this.deps.dbPath), { recursive: true });
+    // Through the guard: the folder of a database that was there and went is
+    // not made again (the store may first open after the profile was deleted).
+    await this.fileGuard.run(() => mkdir(path.dirname(this.deps.dbPath), { recursive: true }));
     await this.runSql(`
       create table if not exists artifacts (
         id text primary key,

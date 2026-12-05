@@ -61,14 +61,15 @@ export class StartupRepairs {
       await this.storage.sqlite.runSql(`drop table if exists ${table};`);
       dropped.push(table);
     }
+    // Told before the clean-up below, which can fail on its own.
+    if (dropped.length > 0) {
+      options.log?.("storage.legacy-tables.dropped", { tables: dropped, rows, ms: Date.now() - started });
+    }
     // What this device kept about where it stood in the old order. The
     // device's place with the server is HubStorage's table: asked through it,
     // so it exists first (a new profile has none until HubStorage sets it up).
     await this.storage.sqlite.runSql(`delete from schema_meta where key in ${sqlStringList(LEGACY_META_KEYS)};`);
     await this.storage.relatedStores.hub().deleteClientState(LEGACY_CLIENT_STATE_KEYS);
-    if (dropped.length > 0) {
-      options.log?.("storage.legacy-tables.dropped", { tables: dropped, rows, ms: Date.now() - started });
-    }
     return { tables: dropped, rows, done: true };
   }
 

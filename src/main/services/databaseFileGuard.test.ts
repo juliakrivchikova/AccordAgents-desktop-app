@@ -8,6 +8,7 @@ import { BackgroundFailureSeries } from "./backgroundFailures";
 import { DatabaseFileGuard, DatabaseVanishedError, isDatabaseVanished, onDatabaseVanished } from "./databaseFileGuard";
 import { SqliteSession } from "./sqliteSession";
 import { ArtifactStore } from "./artifactStore";
+import { NativeProcessRegistry } from "./nativeProcessRegistry";
 import { StorageService } from "./storage";
 
 async function tempDir(name: string): Promise<string> {
@@ -112,6 +113,30 @@ test("the documents store refuses a deleted database too, and does not make an e
     const error = await store.listByConversation("c1").then(() => undefined, (failure: unknown) => failure);
     assert.ok(isDatabaseVanished(error), `expected a vanished database, got ${String(error)}`);
     assert.equal(existsSync(dbPath), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("a store that first opens after the database went makes neither the file nor its folder again", async () => {
+  const root = await tempDir("late");
+  const profile = path.join(root, "profile");
+  const dbPath = path.join(profile, "accordagents.sqlite3");
+  await mkdir(profile, { recursive: true });
+  const db = new SqliteSession("sqlite3", dbPath, 1000);
+  try {
+    await db.run("create table kept(id integer);", 5000);
+    await rm(profile, { recursive: true });
+    // The documents store opens on its first use; the native registry is made
+    // again by each new guardian session.
+    await assert.rejects(new ArtifactStore(dbPath, "sqlite3").init(), DatabaseVanishedError);
+    assert.equal(existsSync(profile), false, "the documents store does not make the profile folder again");
+    const registryPath = path.join(profile, "native-processes.sqlite3");
+    const registry = new NativeProcessRegistry(registryPath);
+    await mkdir(profile, { recursive: true });
+    await registry.makeFolder(0o700);
+    await registry.init();
+    await rm(profile, { recursive: true });
+    await assert.rejects(new NativeProcessRegistry(registryPath).makeFolder(0o700), DatabaseVanishedError);
+    assert.equal(existsSync(profile), false, "a new registry session does not make the folder again");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

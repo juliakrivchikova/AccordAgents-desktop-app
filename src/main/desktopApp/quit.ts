@@ -1,7 +1,7 @@
 import { app, BrowserWindow } from "electron";
+import { discardCrashReportData } from "../services/crashReportPreferences";
 import { flushRendererFileEdits } from "./coreServices";
 import type { DesktopApp } from "./desktopApp";
-import { exitWithDataGone } from "./vanishedDatabase";
 
 /** How long a quit may clean up before the app goes anyway. */
 const QUIT_CLEANUP_MS = 5_000;
@@ -87,21 +87,54 @@ export function listenToQuit(desktopApp: DesktopApp): void {
     desktopApp.debugLogService.writeNow("app-quit.will-quit", { forUpdate: desktopApp.quittingForUpdate });
     if (desktopApp.quitCancelTimer) clearTimeout(desktopApp.quitCancelTimer);
     desktopApp.quitCancelTimer = undefined;
-    // Here and not in before-quit, which an update's restart skips: every
-    // shell in the terminal panel gets its hangup on any kind of quit.
-    desktopApp.terminalService.shutdown();
-    // The speech model leaves memory with the app (its engine would also stop
-    // on its own once the app is gone).
-    void desktopApp.speechToTextService.shutdown();
-    desktopApp.localCliSignInService.shutdown();
-    // Its live link to the server and its timers end with the app.
-    desktopApp.planUsageLink.stop();
-    void desktopApp.cliMemorySync?.stop();
+    stopWhatEndsWithTheApp(desktopApp);
   });
 
   app.on("quit", (_event, exitCode) => {
     desktopApp.debugLogService.writeNow("app-quit.quit", { exitCode, forUpdate: desktopApp.quittingForUpdate });
   });
+}
+
+let endedWithTheApp = false;
+
+/** What ends with the app on any kind of quit: in will-quit (not in
+ *  before-quit, which an update's restart skips), and before an app that
+ *  must go ends without its quit (exitWithDataGone). */
+function stopWhatEndsWithTheApp(desktopApp: DesktopApp): void {
+  if (endedWithTheApp) return;
+  endedWithTheApp = true;
+  // Every shell in the terminal panel gets its hangup.
+  desktopApp.terminalService.shutdown();
+  // The speech model leaves memory with the app (its engine would also stop
+  // on its own once the app is gone).
+  void desktopApp.speechToTextService.shutdown();
+  desktopApp.localCliSignInService.shutdown();
+  // Its live link to the server and its timers end with the app.
+  desktopApp.planUsageLink.stop();
+  void desktopApp.cliMemorySync?.stop();
+}
+
+/**
+ * The app's data was deleted and its quit did not end it (vanishedDatabase.ts):
+ * it ends at once, without the rest of the quit's steps. What ends with the
+ * app ends first (app.exit skips will-quit). The error reporter clears the
+ * session file it keeps writing (every minute, into the deleted folder too)
+ * only in a quit's last step: left, the next launch would send it as a
+ * session that ended abnormally, so it goes too.
+ */
+export function exitWithDataGone(desktopApp: DesktopApp, reason: string): void {
+  desktopApp.debugLogService?.writeNow("storage.database-vanished.exit", { reason, quitStarted: desktopApp.quitCleanupStarted ?? false });
+  try {
+    stopWhatEndsWithTheApp(desktopApp);
+  } catch {
+    // The app ends either way.
+  }
+  try {
+    discardCrashReportData(app.getPath("userData"));
+  } catch {
+    // The app ends either way.
+  }
+  app.exit(0);
 }
 
 /**
