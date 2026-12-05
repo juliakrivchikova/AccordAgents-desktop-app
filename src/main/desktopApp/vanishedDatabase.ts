@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, dialog } from "electron";
-import { onDatabaseVanished, stillVanished, type DatabaseVanishedError } from "../services/databaseFileGuard";
+import { noteDataFolder, onDatabaseVanished, stillVanished, type DatabaseVanishedError } from "../services/databaseFileGuard";
 import { stopCrashReporting } from "../services/crashReporting";
 import type { DesktopApp } from "./desktopApp";
 import { exitWithDataGone } from "./quit";
@@ -39,6 +39,9 @@ const LOOK_AT_MOST_MS = 1_000;
  * The next launch starts fresh.
  */
 export function quitWhenDataVanishes(desktopApp: DesktopApp): void {
+  // The profile folder itself: the app's timers write files there too while
+  // it waits to quit, and none may bring the folder back.
+  noteDataFolder(app.getPath("userData"));
   onDatabaseVanished((error) => {
     if (desktopApp.dataVanished) return;
     desktopApp.debugLogService?.writeNow("storage.database-vanished", { how: error.how, file: error.dbPath });

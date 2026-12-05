@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -172,31 +173,72 @@ export class DatabaseFileGuard {
 
   private async check(notBefore = 0, cause?: unknown): Promise<void> {
     if (!guarded(this.dbPath)) return;
-    const state = this.state;
-    const current = await look(this.dbPath, state, notBefore);
-    if (current === null) return;
-    if (!state.seen) {
-      if (current) state.seen = current;
-      return;
-    }
-    if (current && sameFile(current, state.seen)) {
-      // Back as the same file: a later vanish is told again.
-      state.told = false;
-      return;
-    }
-    const error = new DatabaseVanishedError(this.dbPath, current ? "replaced" : "missing", cause === undefined ? undefined : { cause });
-    if (!state.told) {
-      state.told = true;
-      for (const listener of vanishedListeners) {
-        try {
-          listener(error);
-        } catch {
-          // A listener never changes what the operation is told.
-        }
+    const vanished = judge(this.dbPath, this.state, await look(this.dbPath, this.state, notBefore), cause);
+    if (vanished) throw vanished;
+  }
+}
+
+/** What a check found means for the path: its identity recorded the first
+ *  time, or the vanish (told to the listeners once) when another file or none
+ *  is there. Cannot tell (null) is nothing. */
+function judge(dbPath: string, state: PathState, current: FileIdentity | undefined | null, cause?: unknown): DatabaseVanishedError | undefined {
+  if (current === null) return undefined;
+  if (!state.seen) {
+    if (current) state.seen = current;
+    return undefined;
+  }
+  if (current && sameFile(current, state.seen)) {
+    // Back as the same file: a later vanish is told again.
+    state.told = false;
+    return undefined;
+  }
+  const error = new DatabaseVanishedError(dbPath, current ? "replaced" : "missing", cause === undefined ? undefined : { cause });
+  if (!state.told) {
+    state.told = true;
+    for (const listener of vanishedListeners) {
+      try {
+        listener(error);
+      } catch {
+        // A listener never changes what the operation is told.
       }
     }
-    throw error;
   }
+  return error;
+}
+
+let dataFolder: string | undefined;
+
+/**
+ * The folder the app keeps its data in (the desktop's profile). Files written
+ * there outside the databases (settings.json, the usage file, scheduled
+ * tasks' files, chats' history files) ask refuseWhenDataGone() first, because
+ * the app's own timers write them while it waits to quit (settings.json came
+ * back a minute after its profile was deleted, 2026-12-05): a folder deleted
+ * while the app runs is not made again by a write, nor written into once
+ * something else made it again, and nothing is written while one of its
+ * databases is gone — the next launch starts fresh. The folder's identity is
+ * kept like a database file's, and its vanish is told the same way.
+ */
+export function noteDataFolder(folder: string): void {
+  dataFolder = path.resolve(folder);
+  void new DatabaseFileGuard(dataFolder).run(async () => undefined).catch(() => undefined);
+}
+
+/** Refuses (DatabaseVanishedError) a write into the data folder while the
+ *  app's data is gone. A folder not made yet (a new profile) may be made. */
+export async function refuseWhenDataGone(file: string): Promise<void> {
+  if (dataFolder) await new DatabaseFileGuard(dataFolder).run(async () => undefined);
+  if (anyDatabaseVanished()) throw new DatabaseVanishedError(file, "missing");
+}
+
+/** The same for a writer that writes synchronously: its stat, on the thread
+ *  its write would hold anyway. */
+export function refuseWhenDataGoneSync(file: string): void {
+  if (dataFolder) {
+    const vanished = judge(dataFolder, stateOf(dataFolder), identityOfSync(dataFolder));
+    if (vanished) throw vanished;
+  }
+  if (anyDatabaseVanished()) throw new DatabaseVanishedError(file, "missing");
 }
 
 function guarded(dbPath: string): boolean {
@@ -247,6 +289,16 @@ async function settled(look: Look): Promise<{ identity: FileIdentity | undefined
 async function identityOf(dbPath: string): Promise<FileIdentity | undefined | null> {
   try {
     const info = await stat(dbPath, { bigint: true });
+    return { dev: info.dev, ino: info.ino };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? undefined : null;
+  }
+}
+
+function identityOfSync(file: string): FileIdentity | undefined | null {
+  try {
+    const info = statSync(file, { bigint: true });
     return { dev: info.dev, ino: info.ino };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;

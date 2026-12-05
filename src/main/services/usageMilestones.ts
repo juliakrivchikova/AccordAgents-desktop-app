@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { refuseWhenDataGoneSync } from "./databaseFileGuard";
 import { deriveAgentReadiness } from "../../shared/cliReadiness";
 import type { AgentHealth, ChatMessage, Conversation } from "../../shared/types";
 import { chatViewFor, isChatViewMode } from "../../shared/mainSession";
@@ -743,6 +744,7 @@ export class UsageMilestones {
     const file = this.file();
     const temporary = `${file}.${process.pid}.tmp`;
     try {
+      refuseWhenDataGoneSync(file);
       mkdirSync(this.options.userDataDir, { recursive: true });
       writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
       renameSync(temporary, file);

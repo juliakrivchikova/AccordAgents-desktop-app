@@ -1,6 +1,7 @@
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { refuseWhenDataGone } from "../../databaseFileGuard";
 import { DEFAULT_PROVIDERS } from "../providers/defaultProviders";
 import { hasLegacyProviderData, mergeDefaults } from "./storedDefaults";
 import type { StoredSettings } from "../types";
@@ -62,6 +63,8 @@ export class SettingsStore {
     this.storedState = settings;
     const serialized = `${JSON.stringify(settings, null, 2)}\n`;
     const write = this.storedWriteQueue.then(async () => {
+      // A profile deleted while the app runs gets no settings.json back.
+      await refuseWhenDataGone(this.deps.settingsPath);
       await mkdir(path.dirname(this.deps.settingsPath), { recursive: true });
       const temporary = `${this.deps.settingsPath}.${randomUUID()}.tmp`;
       try {
