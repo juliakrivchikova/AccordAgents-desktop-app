@@ -20,11 +20,13 @@ import { createQuitPrompt } from "./desktopApp/windows";
 import { startWhenReady } from "./desktopApp/startup";
 import { listenToAppEvents } from "./desktopApp/appEvents";
 import { listenToQuit } from "./desktopApp/quit";
+import { quitWhenDataVanishes } from "./desktopApp/vanishedDatabase";
 
 // The order matters: each step builds on what the ones before it put into the app.
 const desktopApp = createDesktopApp();
 startWindowState(desktopApp);
 prepareProfile(desktopApp);
+quitWhenDataVanishes(desktopApp);
 createCoreServices(desktopApp);
 createUsageSignals(desktopApp);
 createChatServices(desktopApp);
