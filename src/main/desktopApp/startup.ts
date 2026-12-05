@@ -166,6 +166,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     }
     await desktopApp.appMcpService.start();
     await desktopApp.storageService.init();
+    await desktopApp.storageService.keepFileCompact();
     void desktopApp.cliAgentRunner.rememberPlanUsageEnvironment();
     // A scheduled script wakes members by writing into a chat: with the server
     // being updated first, it starts once the chats go through the server.

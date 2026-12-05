@@ -181,8 +181,8 @@ How far it is built, so the two are not confused:
   of the chats a new machine or a new server was given over SSH, and the
   "given up" and "has not read" lines in Settings → Your server. What a
   device kept for that order is dropped once, in the background, without
-  holding the database (no VACUUM: the space is reused, the file does not
-  shrink): on the computer after its chats are on the server, on a machine
+  holding the database (its space goes back to the disk in the background):
+  on the computer after its chats are on the server, on a machine
   after it has read the server, on the server at its first start of this
   version. Settings → Your server says whether this computer reaches the
   server and, while it does not (or its chats are still moving), how many of

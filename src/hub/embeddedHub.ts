@@ -45,6 +45,7 @@ export async function startEmbeddedHub(options: {
   if (!owner) {
     await storage.hub().setOwner({ deviceId: options.owner.deviceId, publicKeyDerBase64: options.owner.publicKeyDerBase64, name: options.owner.name || "Desktop", addedAt: new Date().toISOString() });
   }
+  await storage.keepFileCompact();
   const id = hubId(options.dataDir);
   const hub = composeHub({ storage, hubId: id, version: options.version, keys: loadOrCreateVapidKeys(path.join(options.dataDir, "vapid.json")), log: options.log, embedded: true });
   // The whole API over plain HTTP, on loopback only: nothing leaves the computer.
@@ -57,6 +58,7 @@ export async function startEmbeddedHub(options: {
     url,
     hubId: id,
     close: async () => {
+      storage.stopKeepingFileCompact();
       await retention.close();
       await hub.close();
     }
