@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -11,6 +11,7 @@ import {
   claudeAllowedToolsArgs, claudeLaunchArgs, claudeMcpArgs, claudePermissionPromptArgs, claudeToolConfig, claudeToolsArgs,
   redactedClaudeArgs
 } from "./cliAgents/claude/launch";
+import { claudeInstructionsGoInFile, writeClaudeInstructionsFile } from "./cliAgents/claude/instructionsFile";
 import { claudePermissionDenials } from "./cliAgents/claude/output";
 import { agentRunEnv } from "./cliAgents/runs/runEnvironment";
 import { warmAgentKey } from "./cliAgents/warm/warmKeys";
@@ -118,6 +119,34 @@ test("a Claude member's session is named after its handle and chat, so the main 
   const warm = { conversationId: "c1", participantId: "claude-1", contextKey: "k" };
   assert.notEqual(warmAgentKey(participant as never, "/r", "chat", { warm, claudeSessionName: "old-1a2b3c4d" } as never),
     warmAgentKey(participant as never, "/r", "chat", { warm, claudeSessionName: "new-1a2b3c4d" } as never), "a renamed member starts under its new name");
+});
+
+test("on Windows a Claude member's instructions go in a file, so a long one still fits the command line", async () => {
+  // A main session's instructions were 33,672 characters in 1.11.18: on the
+  // command line Windows refused to start Claude Code (spawn ENAMETOOLONG).
+  assert.equal(claudeInstructionsGoInFile("win32"), true);
+  assert.equal(claudeInstructionsGoInFile("darwin"), false);
+  assert.equal(claudeInstructionsGoInFile("linux"), false);
+  const instructions = `You are @child.\n${"Rule. ".repeat(8_000)}`;
+  const file = await writeClaudeInstructionsFile(instructions);
+  try {
+    assert.equal(await readFile(file.path, "utf8"), instructions);
+    const options = {
+      ...chatOptions({ agentMode: "default", workspaceWrite: false }),
+      role: { name: "accordagents-child", description: "Child", instructions, promptFallbackPrompt: "" },
+      sessionId: "child-session"
+    };
+    const args = claudeLaunchArgs(
+      { id: "child", kind: "claude-code", label: "@child" }, "chat", options, claudeToolConfig("chat", "/repo", [], options), [], "warm", undefined, false, file.path
+    ) as string[];
+    assert.equal(args[args.indexOf("--append-system-prompt-file") + 1], file.path);
+    assert.equal(args.includes("--append-system-prompt"), false);
+    assert.ok(args.join(" ").length < 32_767 - 1_000, `${args.join(" ").length} characters`);
+  } finally {
+    await file.remove();
+    await file.remove();
+  }
+  await assert.rejects(readFile(file.path, "utf8"), { code: "ENOENT" });
 });
 
 function claudeAllowedToolsFromArgs(args: string[]): string[] {

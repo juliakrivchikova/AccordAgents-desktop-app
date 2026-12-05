@@ -1,3 +1,4 @@
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { buildAgentContextUsage } from "../../../../shared/agentContext";
@@ -8,6 +9,7 @@ import {
 import type { ParticipantRunResult } from "../../providers";
 import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
 import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
+import { claudeInstructionsGoInFile, writeClaudeInstructionsFile } from "./instructionsFile";
 import { claudeLaunchArgs, claudeToolConfig, claudeWarmUserMessage } from "./launch";
 import { claudeWarmStreamError } from "./output";
 import { ClaudeControlError, isClaudePermissionMode } from "./permissionModes";
@@ -75,6 +77,9 @@ export class ClaudeProcess {
     if (promptSuggestionsRequested && !promptSuggestions) {
       void this.cli.cliRuns.writeDebugLog("cli.claude.prompt-suggestions-unsupported", { participantId: participant.id });
     }
+    const instructionsFile = options.role && claudeInstructionsGoInFile()
+      ? await writeClaudeInstructionsFile(options.role.instructions)
+      : undefined;
     const args = claudeLaunchArgs(
       participant,
       kind,
@@ -83,15 +88,28 @@ export class ClaudeProcess {
       extraReadableDirs,
       "warm",
       newSessionId,
-      promptSuggestions
+      promptSuggestions,
+      instructionsFile?.path
     );
     this.cli.claudeSettings.logClaudeLaunch(participant, repoPath, kind, options, args, toolConfig, extraReadableDirs, "warm");
 
-    const child = await this.cli.warmAgents.spawnResidentProcess(scopeKey, claudeExecutable, args, {
-      cwd: repoPath,
-      env: commandEnvironment(agentRunEnv(options), claudeCodeMemberEnvOptions(options.claudeEnvDefaults)),
-      detached: process.platform !== "win32",
-      stdio: ["pipe", "pipe", "pipe"]
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = await this.cli.warmAgents.spawnResidentProcess(scopeKey, claudeExecutable, args, {
+        cwd: repoPath,
+        env: commandEnvironment(agentRunEnv(options), claudeCodeMemberEnvOptions(options.claudeEnvDefaults)),
+        detached: process.platform !== "win32",
+        stdio: ["pipe", "pipe", "pipe"]
+      });
+    } catch (error) {
+      await instructionsFile?.remove();
+      throw error;
+    }
+    // The file stays while the process runs; a process that never started
+    // ("error" without a pid) reports no "close".
+    child.once("close", () => void instructionsFile?.remove());
+    child.once("error", () => {
+      if (child.pid === undefined) void instructionsFile?.remove();
     });
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
