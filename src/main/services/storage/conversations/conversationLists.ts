@@ -4,8 +4,13 @@ import { LAST_MESSAGE_WINDOW } from "../../../../shared/chatLastMessage";
 import { pendingReplyRowHintSql } from "../constants";
 import { sqlString } from "../database/sqlText";
 import { chatsWorkWaitingForUser } from "./chatsWaitingForUser";
-import type { ChatMemberProviderRow } from "../types";
+import type { ChatActivityRow, ChatMemberProviderRow } from "../types";
 import type { StorageModules } from "../modules";
+
+/** How many of a chat's newest messages the daily usage signal looks at. */
+const CHAT_ACTIVITY_ROWS_PER_CHAT = 2000;
+/** How much of a failed reply's text is read to tell why it failed. */
+const CHAT_ACTIVITY_TEXT_CHARS = 2000;
 
 /** Lists conversations and finds those in a given state. */
 export class ConversationLists {
@@ -229,6 +234,52 @@ export class ConversationLists {
       ...(typeof row.mainId === "string" && row.mainId && row.isMember === 1 ? { mainSessionParticipantId: row.mainId } : {}),
       ...(typeof row.view === "string" ? { chatView: row.view } : {})
     }));
+  }
+
+  /** The User's messages and members' replies in chats written since
+   *  `since` (the daily usage signal). Only chats changed since then are
+   *  looked at, and in each only its newest CHAT_ACTIVITY_ROWS_PER_CHAT
+   *  messages, through the chat's own index: the query never walks the whole
+   *  history of a large profile. A reply's text is read only when it failed
+   *  or was stopped, and only its start. */
+  async listChatActivitySince(since: string): Promise<ChatActivityRow[]> {
+    await this.storage.schema.init();
+    const rows = await this.storage.sqlite.queryJson<Omit<ChatActivityRow, "recovered" | "hasContent"> & { recovered?: unknown; hasContent?: unknown }>(
+      `select m.conversation_id as conversationId,
+              m.created_at as createdAt,
+              json_extract(m.payload_json, '$.role') as role,
+              json_extract(m.payload_json, '$.status') as status,
+              json_extract(m.payload_json, '$.metadata.hiddenFromTimeline') as hidden,
+              json_type(m.payload_json, '$.metadata.participantRequest') as request,
+              json_extract(m.payload_json, '$.metadata.turnContinues') as turnContinues,
+              json_extract(m.payload_json, '$.metadata.terminalReason') as terminalReason,
+              json_type(m.payload_json, '$.metadata.staleRunRecovery') as recovered,
+              json_extract(m.payload_json, '$.metadata.staleRunRecovery.at') as recoveredAt,
+              json_extract(m.payload_json, '$.metadata.turnStartedAt') as turnStartedAt,
+              json_extract(m.payload_json, '$.metadata.workedMs') as workedMs,
+              case when json_extract(m.payload_json, '$.status') = 'error'
+                then substr(json_extract(m.payload_json, '$.content'), 1, ${CHAT_ACTIVITY_TEXT_CHARS}) end as content,
+              length(trim(coalesce(json_extract(m.payload_json, '$.content'), ''))) > 0 as hasContent,
+              json_extract(p.value, '$.kind') as memberKind,
+              json_extract(p.value, '$.hostId') as memberHostId,
+              json_extract(p.value, '$.hostVendor') as memberHostVendor
+       from (
+         select id, coalesce(nullif(body_json, ''), payload_json) as body
+         from conversations
+         where kind = 'chat' and updated_at >= ${sqlString(since)}
+           and json_valid(coalesce(nullif(body_json, ''), payload_json))
+       ) c
+       join conversation_messages m on m.conversation_id = c.id
+         and m.sequence > (select coalesce(max(last.sequence), 0) from conversation_messages last where last.conversation_id = c.id) - ${CHAT_ACTIVITY_ROWS_PER_CHAT}
+       left join json_each(
+         case when json_type(c.body, '$.metadata.participants') = 'array' then c.body else '{"metadata":{"participants":[]}}' end,
+         '$.metadata.participants'
+       ) p on json_extract(p.value, '$.id') = json_extract(m.payload_json, '$.participantId')
+       where m.created_at >= ${sqlString(since)}
+         and json_valid(m.payload_json)
+         and json_extract(m.payload_json, '$.role') in ('user', 'participant');`
+    );
+    return rows.map((row) => ({ ...row, recovered: row.recovered === "object", hasContent: row.hasContent === 1 || row.hasContent === true }));
   }
 
   /** Chats holding an approved roster change that had not been applied yet

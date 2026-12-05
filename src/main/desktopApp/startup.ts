@@ -33,7 +33,7 @@ import { removeRelayEra } from "./machines";
 import { broadcastScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
 import { installMediaPermissionGate } from "./speech";
-import { USAGE_SNAPSHOT_CHECK_MS } from "./usageSignals";
+import { USAGE_DAILY_CHECK_MS, USAGE_SNAPSHOT_CHECK_MS } from "./usageSignals";
 import { sendToMainWindow } from "./windowState";
 import { createWindow, updatePromptWindow } from "./windows";
 import { MAIN_DIRECTORY } from "../mainDirectory";
@@ -52,6 +52,13 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     if (usageMilestones) {
       // An app left open across a week boundary still sends that week's numbers.
       setInterval(() => void usageMilestones.sendWeeklySnapshotIfDue(), USAGE_SNAPSHOT_CHECK_MS).unref();
+      // An app left open for days: a day of use begins when its window comes
+      // to the front (or stays there across midnight UTC), or the User writes.
+      app.on("browser-window-focus", () => void usageMilestones.noteUse());
+      setInterval(() => {
+        usageMilestones.noteTurnsAlive();
+        if (BrowserWindow.getFocusedWindow()) void usageMilestones.noteUse();
+      }, USAGE_DAILY_CHECK_MS).unref();
     }
     protocol.handle(FILE_PREVIEW_PROTOCOL, (request) => desktopApp.filePreviewService.handleProtocolRequest(request));
     registerIpc(desktopApp);
