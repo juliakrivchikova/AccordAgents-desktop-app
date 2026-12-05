@@ -151,12 +151,12 @@ test("a task opened in the drawer comes into sight on the board, and stays there
   });
   try {
     await render(undefined, [task("done")]);
-    Object.defineProperty(host.querySelector("[data-testid=tasks-board-columns]"), "clientWidth", { get: () => width });
+    Object.defineProperty(host.querySelector("[data-testid=tasks-board-columns]"), "offsetWidth", { get: () => width });
     await render("t", [task("done")]);
     assert.deepEqual(revealed, ["done:t"], "opened: its Done row into sight");
     width = 400; resized();
     resized();
-    assert.deepEqual(revealed, ["done:t", "done:t"], "the drawer dragged wider follows it once; a height change does not scroll");
+    assert.deepEqual(revealed, ["done:t", "done:t"], "the drawer dragged wider follows it once; a scrollbar or height change (same outer width) does not scroll");
     await render("t", [task("done")]);
     await render("t", [], board.columns);
     await render("t", [task("done")]);

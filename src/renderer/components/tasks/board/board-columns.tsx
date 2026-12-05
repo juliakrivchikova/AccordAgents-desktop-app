@@ -142,10 +142,10 @@ const DoneRows = (props: {
  *  2026-12-05): the drawer narrows the board, which would otherwise leave a
  *  task of a right-hand column (Done) under it. Brought into sight once as
  *  its card shows (opened, read after a chat opened it, its column shown
- *  again) or moves to another column, and again whenever the board's width
+ *  again) or moves to another column, and again whenever the board's outer width
  *  changes (the drawer opened or dragged, the window resized). The User's
- *  own scrolling is left alone otherwise: a re-read, a search or a height
- *  change do not scroll. */
+ *  own scrolling is left alone otherwise: a re-read, a search, a scrollbar
+ *  showing or a height change do not scroll. */
 function useOpenTaskInSight(scrollerRef: RefObject<HTMLElement>, openTaskId: string | undefined, column: string | undefined): void {
   // The open task while its card is on the board, for the width watch.
   const shownRef = useRef<string>();
@@ -160,11 +160,13 @@ function useOpenTaskInSight(scrollerRef: RefObject<HTMLElement>, openTaskId: str
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller || typeof ResizeObserver === "undefined") return undefined;
-    let width = scroller.clientWidth;
+    // Its outer width: a scrollbar showing (a task added) or a height change
+    // is not the board narrowing.
+    let width = scroller.offsetWidth;
     // Called after layout and before paint: the board never shows the card hidden.
     const observer = new ResizeObserver(() => {
-      if (scroller.clientWidth === width) return;
-      width = scroller.clientWidth;
+      if (scroller.offsetWidth === width) return;
+      width = scroller.offsetWidth;
       if (shownRef.current !== undefined) revealTask(scroller, shownRef.current);
     });
     observer.observe(scroller);
