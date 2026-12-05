@@ -5,6 +5,7 @@ import { access as fileAccess, copyFile, lstat, mkdir, mkdtemp, readFile, realpa
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { userDataPath } from "../../../platform";
+import { refuseWhenDataGone } from "../../databaseFileGuard";
 import type { HubOp } from "../../../../shared/hubOps";
 import { blobReferenceOf } from "../../hubClient";
 import type {
@@ -313,8 +314,9 @@ export class ChatAttachments {
     // Written beside its final name and renamed into place, so a parallel read
     // (a member issues tool calls concurrently) never sees a half-written file.
     const partialPath = `${filePath}.${randomUUID()}.part`;
-    await mkdir(path.dirname(filePath), { recursive: true }).catch(() => undefined);
-    await writeFile(partialPath, Buffer.from(dataBase64, "base64"), { mode: 0o600 })
+    await refuseWhenDataGone(filePath)
+      .then(() => mkdir(path.dirname(filePath), { recursive: true }).catch(() => undefined))
+      .then(() => writeFile(partialPath, Buffer.from(dataBase64, "base64"), { mode: 0o600 }))
       .then(() => rename(partialPath, filePath))
       .catch(async (error) => {
         // Not fatal: the member gets its picture even when this machine cannot
@@ -457,6 +459,7 @@ export class ChatAttachments {
     const storageKey = `attachments/${attachmentId}.${extension}`;
     const filePath = this.attachmentPath(conversationId, storageKey);
     const tempPath = `${filePath}.${randomUUID()}.tmp`;
+    await refuseWhenDataGone(filePath);
     await mkdir(path.dirname(filePath), { recursive: true });
     try {
       await writeFile(tempPath, bytes);

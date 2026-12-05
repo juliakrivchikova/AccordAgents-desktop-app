@@ -16,10 +16,15 @@ import { performance } from "node:perf_hooks";
 export class DatabaseVanishedError extends Error {
   override readonly name = "DatabaseVanishedError";
 
-  constructor(readonly dbPath: string, readonly how: "missing" | "replaced", options?: { cause?: unknown }) {
-    super(how === "missing"
-      ? "The app's database file was deleted while the app was running."
-      : "The app's database file was replaced by another file while the app was running.", options);
+  /** `folder`: the app's data folder itself went (noteDataFolder). */
+  constructor(readonly dbPath: string, readonly how: "missing" | "replaced", options?: { cause?: unknown; folder?: boolean }) {
+    super(options?.folder
+      ? how === "missing"
+        ? "The app's data folder was deleted while the app was running."
+        : "The app's data folder was deleted and made again while the app was running."
+      : how === "missing"
+        ? "The app's database file was deleted while the app was running."
+        : "The app's database file was replaced by another file while the app was running.", options);
   }
 }
 
@@ -107,6 +112,8 @@ interface Look {
 interface PathState {
   seen?: FileIdentity;
   told: boolean;
+  /** How it went, while told. */
+  how?: "missing" | "replaced";
   /** The check under way: one at a time per path, so a stalled disk holds
    *  one thread of the pool, not one per operation waiting on it. */
   looking?: Look;
@@ -192,7 +199,9 @@ function judge(dbPath: string, state: PathState, current: FileIdentity | undefin
     state.told = false;
     return undefined;
   }
-  const error = new DatabaseVanishedError(dbPath, current ? "replaced" : "missing", cause === undefined ? undefined : { cause });
+  const error = new DatabaseVanishedError(dbPath, current ? "replaced" : "missing",
+    { ...(cause === undefined ? {} : { cause }), folder: dbPath === dataFolder });
+  state.how = error.how;
   if (!state.told) {
     state.told = true;
     for (const listener of vanishedListeners) {
@@ -206,6 +215,9 @@ function judge(dbPath: string, state: PathState, current: FileIdentity | undefin
   return error;
 }
 
+/** The noted data folder (noteDataFolder), resolved: the desktop's profile.
+ *  Not set in a process that keeps no profile (a machine, a guardian, tests),
+ *  where the write checks below do nothing. */
 let dataFolder: string | undefined;
 
 /**
@@ -221,24 +233,43 @@ let dataFolder: string | undefined;
  */
 export function noteDataFolder(folder: string): void {
   dataFolder = path.resolve(folder);
+  // Seen now when it is there; a new profile's is seen by the first check
+  // after something made it.
   void new DatabaseFileGuard(dataFolder).run(async () => undefined).catch(() => undefined);
 }
 
-/** Refuses (DatabaseVanishedError) a write into the data folder while the
- *  app's data is gone. A folder not made yet (a new profile) may be made. */
+/** Refuses (DatabaseVanishedError) a write of `file` into the data folder
+ *  while the folder or a database in it is gone. A folder not made yet (a
+ *  new profile) may be made; a file elsewhere is not checked. */
 export async function refuseWhenDataGone(file: string): Promise<void> {
-  if (dataFolder) await new DatabaseFileGuard(dataFolder).run(async () => undefined);
-  if (anyDatabaseVanished()) throw new DatabaseVanishedError(file, "missing");
+  if (!dataFolder || !inDataFolder(file)) return;
+  await new DatabaseFileGuard(dataFolder).run(async () => undefined);
+  refuseForDatabaseInDataFolder();
 }
 
 /** The same for a writer that writes synchronously: its stat, on the thread
  *  its write would hold anyway. */
 export function refuseWhenDataGoneSync(file: string): void {
-  if (dataFolder) {
-    const vanished = judge(dataFolder, stateOf(dataFolder), identityOfSync(dataFolder));
-    if (vanished) throw vanished;
+  if (!dataFolder || !inDataFolder(file)) return;
+  const vanished = judge(dataFolder, stateOf(dataFolder), identityOfSync(dataFolder));
+  if (vanished) throw vanished;
+  refuseForDatabaseInDataFolder();
+}
+
+function inDataFolder(file: string): boolean {
+  if (!dataFolder) return false;
+  const resolved = path.resolve(file);
+  return resolved === dataFolder || resolved.startsWith(dataFolder + path.sep);
+}
+
+/** A database in the data folder told gone and not seen back: the app quits
+ *  for it (or finds it back within seconds), and writes nothing meanwhile.
+ *  Databases elsewhere (another profile's, read only) are not the app's. */
+function refuseForDatabaseInDataFolder(): void {
+  if (!dataFolder) return;
+  for (const [file, state] of paths) {
+    if (state.told && file !== dataFolder && inDataFolder(file)) throw new DatabaseVanishedError(file, state.how ?? "missing");
   }
-  if (anyDatabaseVanished()) throw new DatabaseVanishedError(file, "missing");
 }
 
 function guarded(dbPath: string): boolean {

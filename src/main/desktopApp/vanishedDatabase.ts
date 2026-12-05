@@ -40,8 +40,11 @@ const LOOK_AT_MOST_MS = 1_000;
  */
 export function quitWhenDataVanishes(desktopApp: DesktopApp): void {
   // The profile folder itself: the app's timers write files there too while
-  // it waits to quit, and none may bring the folder back.
-  noteDataFolder(app.getPath("userData"));
+  // it waits to quit, and none may bring the folder back. A new profile's
+  // folder is there once the app is ready (Chromium makes it).
+  const userData = app.getPath("userData");
+  noteDataFolder(userData);
+  void app.whenReady().then(() => noteDataFolder(userData));
   onDatabaseVanished((error) => {
     if (desktopApp.dataVanished) return;
     desktopApp.debugLogService?.writeNow("storage.database-vanished", { how: error.how, file: error.dbPath });
