@@ -162,19 +162,18 @@ test("a task opened in the drawer comes into sight on the board, and stays there
     resized();
     assert.deepEqual(revealed, ["done:t", "done:t"], "the drawer dragged wider: follows it, once");
     await render("t", [task("done")]);
-    await render("t", [], board.columns);
+    assert.equal(revealed.length, 2, "a re-read leaves the User's scrolling alone");
+    await render("t", []);
     await render("t", [task("done")]);
-    assert.equal(revealed.length, 2, "a re-read, or a search that hides it and shows it again, leaves the User's scrolling alone");
+    assert.equal(revealed.length, 3, "hidden by a filter or a search and shown again: into sight");
     await render("t", [task("backlog")]);
     assert.deepEqual(revealed.at(-1), "backlog:t", "moved to another column: there");
-    await render("t", [task("done")], board.columns.filter((column) => column.id !== "done"));
+    // The Column filter: the server leaves the task out with its column.
+    await render("t", [], board.columns.filter((column) => column.id !== "done"));
     width = 500; resized();
-    assert.equal(revealed.length, 3, "its column hidden by a filter: nothing to show");
+    assert.equal(revealed.length, 4, "nothing on the board to show");
     await render("t", [task("done")]);
     assert.deepEqual(revealed.at(-1), "done:t", "its column shown again: into sight");
-    await render("t", [task("done")], board.columns.filter((column) => column.id !== "done"));
-    await render("t", [task("done")]);
-    assert.equal(revealed.length, 5, "hidden and shown again in the same column: into sight again");
     await render(undefined, [task("done")]);
     width = 600; resized();
     assert.equal(revealed.length, 5, "closed: nothing followed");
