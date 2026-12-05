@@ -1,8 +1,8 @@
-import { TASK_CHECKLIST_ITEM_MAX_CHARS, TASK_CHECKLIST_MAX } from "../taskChecklist";
+import { TASK_CHECKLIST_MAX } from "../taskChecklist";
 import {
   APP_CHAT_ANSWER_APPROVAL_TOOL, APP_CHAT_COMPACT_PARTICIPANT_TOOL, APP_CHAT_DELEGATE_TASK_TOOL, APP_CHAT_START_ACCORD_TOOL, APP_CHAT_STOP_PARTICIPANT_TOOL
 } from "./toolNames";
-import { CHECKLIST_ITEMS } from "./taskTools";
+import { CHECKLIST_ITEMS, CHECKLIST_ITEM_TEXT } from "./taskTools";
 import type { AppMcpToolContract } from "./types";
 
 /** New members, Accords, other members' compaction, their approval cards and their Stop. */
@@ -114,7 +114,7 @@ export const DELEGATION_TOOLS: readonly AppMcpToolContract[] = [
             "description": "Required for a new task on the board: what and why in 2 to 3 lines, in User's language, as the task's description on the board (at most 1,000 characters). The full brief goes in task, only to the member."
           },
           "checklist": CHECKLIST_ITEMS("Optional: what must be done before the task can go to a done column, as User or a skill names it (e.g. \"Close the Jira ticket\", \"Remove the worktree\"); " +
-            `at most ${TASK_CHECKLIST_MAX} items of ${TASK_CHECKLIST_ITEM_MAX_CHARS} characters. A new task gets them as its checklist; a task given again (taskId) gets those it does not have yet. ` +
+            `at most ${TASK_CHECKLIST_MAX} items, ${CHECKLIST_ITEM_TEXT}. A new task gets them as its checklist; a task given again (taskId) gets those it does not have yet. ` +
             "Its members tick them with app_tasks_update as they do them: a task with an item open is never moved to a done column.")
         },
         "required": ["title", "task"]

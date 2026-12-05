@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  TASK_CHECKLIST_ITEM_MAX_CHARS, TASK_CHECKLIST_MAX, checklistItem, checklistItemWithText, checklistText, movesIntoDone, openChecklistLabel, parsedChecklist,
+  TASK_CHECKLIST_MAX, checklistItem, checklistItemWithText, checklistShownText, checklistText, checklistTextRefusal, movesIntoDone, openChecklistLabel, parsedChecklist,
   type TaskChecklistItem
 } from "../shared/taskChecklist";
 import type { TaskBoard, TaskError } from "../shared/tasks";
@@ -42,7 +42,7 @@ export function checklistApplied(row: TaskRow, current: TaskRow, change: { check
   const from = board.columns.find((column) => column.id === current.columnId);
   const open = items.filter((item) => !item.done);
   if (!to || !movesIntoDone(current.version ? from?.kind : undefined, to.kind) || !open.length) return undefined;
-  const named = open.slice(0, NAMED_MAX).map((item) => `“${item.text}”`).join(", ");
+  const named = open.slice(0, NAMED_MAX).map((item) => `“${checklistShownText(item.text)}”`).join(", ");
   const more = open.length > NAMED_MAX ? ` and ${open.length - NAMED_MAX} more` : "";
   const how = asker.kind === "member" ? "Do them and tick them (checklist.check of app_tasks_update)" : "Tick them once they are done";
   return bad(`${openChecklistLabel(open.length)}: ${named}${more}. ${how}, then move the task to ${to.name}.`);
@@ -67,11 +67,11 @@ function changedChecklist(before: readonly TaskChecklistItem[], raw: unknown, no
     return `checklist.rename is a list of { item, text }, at most ${TASK_CHECKLIST_MAX}.`;
   }
   const items = before.map((item) => ({ ...item }));
-  const missing = (asked: string) => `The checklist has no item “${checklistText(asked).slice(0, 80)}”. Its items: ${items.map((item) => `“${item.text}” (${item.id})`).join(", ") || "none"}.`;
+  const missing = (asked: string) => `The checklist has no item “${checklistText(asked).slice(0, 80)}”. Its items: ${items.map((item) => `“${checklistShownText(item.text)}” (${item.id})`).join(", ") || "none"}.`;
   const text = (value: string): string | { error: string } => {
     const flat = checklistText(value);
-    if (!flat) return { error: "A checklist item has text." };
-    return flat.length > TASK_CHECKLIST_ITEM_MAX_CHARS ? { error: `A checklist item is at most ${TASK_CHECKLIST_ITEM_MAX_CHARS} characters.` } : flat;
+    const refusal = checklistTextRefusal(flat);
+    return refusal ? { error: refusal } : flat;
   };
   const added: string[] = [];
   for (const asked of lists.add) {
@@ -84,6 +84,7 @@ function changedChecklist(before: readonly TaskChecklistItem[], raw: unknown, no
   }
   if (added.length) note(`Checklist: added ${quoted(added)}`);
   const renamed: string[] = [];
+  const relinked: string[] = [];
   for (const { item: asked, text: wanted } of renames as Array<{ item: string; text: string }>) {
     const item = checklistItem(items, asked);
     if (!item) return missing(asked);
@@ -91,11 +92,14 @@ function changedChecklist(before: readonly TaskChecklistItem[], raw: unknown, no
     if (typeof flat !== "string") return flat.error;
     if (flat === item.text) continue;
     const same = checklistItemWithText(items, flat);
-    if (same && same !== item) return `The checklist has “${same.text}” already.`;
-    renamed.push(`${quoted([item.text])} to ${quoted([flat])}`);
+    if (same && same !== item) return `The checklist has “${checklistShownText(same.text)}” already.`;
+    // Only a link's address changed: the names as they show would read the same.
+    if (checklistShownText(item.text) === checklistShownText(flat)) relinked.push(flat);
+    else renamed.push(`${quoted([item.text])} to ${quoted([flat])}`);
     item.text = flat;
   }
   if (renamed.length) note(`Checklist: renamed ${renamed.join(", ")}`);
+  if (relinked.length) note(`Checklist: new link in ${quoted(relinked)}`);
   for (const [key, done] of [["check", true], ["uncheck", false]] as const) {
     const ticked: string[] = [];
     for (const asked of lists[key]) {
@@ -126,6 +130,8 @@ function newItemId(items: readonly TaskChecklistItem[]): string {
   return id;
 }
 
+/** Items as the task's history names them: as they show (a link by its
+ *  text), each cut at 80 characters. */
 function quoted(texts: readonly string[]): string {
-  return texts.map((text) => `“${text.length > 80 ? `${text.slice(0, 79)}…` : text}”`).join(", ");
+  return texts.map(checklistShownText).map((text) => `“${text.length > 80 ? `${text.slice(0, 79)}…` : text}”`).join(", ");
 }
