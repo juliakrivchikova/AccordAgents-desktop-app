@@ -49,7 +49,10 @@ export function claudeLaunchArgs(
   extraReadableDirs: string[],
   transport: "one-shot" | "one-shot-stream" | "warm",
   newSessionId?: string,
-  promptSuggestions = false
+  promptSuggestions = false,
+  /** Where the member's instructions were written instead of the command
+   *  line (claudeInstructionsGoInFile). */
+  instructionsFile?: string
 ): string[] {
   const args = transport === "warm"
     ? [
@@ -135,7 +138,9 @@ export function claudeLaunchArgs(
   // (A main-thread `--agent` replaced Claude Code's own system prompt, and a
   // resume without its definition dropped the member's instructions.)
   if (options.role) {
-    args.push("--append-system-prompt", options.role.instructions);
+    args.push(...(instructionsFile
+      ? ["--append-system-prompt-file", instructionsFile]
+      : ["--append-system-prompt", options.role.instructions]));
   }
   args.push(...claudeMcpArgs(kind, options));
   args.push(...claudePermissionPromptArgs(kind, options));

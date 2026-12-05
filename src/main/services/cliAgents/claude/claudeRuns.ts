@@ -11,6 +11,7 @@ import { CommandError, ensureLoginShellEnvPrimed, runCommand } from "../../comma
 import type { ParticipantRunResult } from "../../providers";
 import { CLAUDE_CODE_COMMAND_ENV_OPTIONS, claudeCodeMemberEnvOptions } from "./commandEnvironment";
 import { CLAUDE_WARM_CANCELLED_MESSAGE, COMPACTION_CANCELLED } from "./constants";
+import { claudeInstructionsGoInFile, writeClaudeInstructionsFile, type ClaudeInstructionsFile } from "./instructionsFile";
 import {
   claudeLaunchArgs, claudeOwnMode, claudePermissionMode, claudeToolConfig, isClaudeAgentFlagUnsupported,
   isClaudePermissionModeUnsupported, withClaudePermissionMode
@@ -260,7 +261,11 @@ export class ClaudeRuns {
     const newSessionId = options.persistSession && !options.sessionId ? randomUUID() : undefined;
     const extraReadableDirs = normalizedExtraReadableDirs(options.extraReadableDirs);
     const toolConfig = claudeToolConfig(kind, repoPath, extraReadableDirs, options);
+    let instructionsFile: ClaudeInstructionsFile | undefined;
     try {
+      if (options.role && claudeInstructionsGoInFile()) {
+        instructionsFile = await writeClaudeInstructionsFile(options.role.instructions);
+      }
       const args = claudeLaunchArgs(
         participant,
         kind,
@@ -268,7 +273,9 @@ export class ClaudeRuns {
         toolConfig,
         extraReadableDirs,
         options.nativeGoal ? "one-shot-stream" : "one-shot",
-        newSessionId
+        newSessionId,
+        false,
+        instructionsFile?.path
       );
       this.cli.claudeSettings.logClaudeLaunch(
         participant,
@@ -437,6 +444,8 @@ export class ClaudeRuns {
         participant,
         "one-shot"
       );
+    } finally {
+      await instructionsFile?.remove();
     }
   }
 
