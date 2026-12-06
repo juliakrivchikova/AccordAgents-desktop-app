@@ -3,11 +3,25 @@ import { MEMORY_PICKS_OFF_MS, memoryAccessNow, memoryIndex, memoryPicks } from "
 import { memoryIndexKey } from "../members/roleRuntime";
 import type { MemberSessions } from "../sessions/memberSessions";
 
+/** What one turn carries of members' memory: the list of every note the
+ *  member sees (when it is due) and the notes picked for this message. */
+export interface TurnMemoryNotes {
+  list?: string;
+  picks?: string;
+}
+
+/** The memory a message carries itself, the list first. */
+export function memoryNotesBlock(notes: TurnMemoryNotes, listElsewhere = false): string | undefined {
+  return [listElsewhere ? undefined : notes.list, notes.picks].filter(Boolean).join("\n\n") || undefined;
+}
+
 /** Members' memory for one turn: the list of notes goes with a session's
  *  first turn and after the context was compacted; instructions given again
  *  do not bring it again (the session has it). It is asked as the turn
  *  starts, while the rest of the turn is prepared (it never fails), and
- *  `block()` waits for it where the prompt is built. */
+ *  `block()` waits for it where the prompt is built: the list and the notes
+ *  picked for this message apart, as the list of a new session goes with its
+ *  instructions where its CLI has a way for them (participantTurn). */
 export function startTurnMemoryNotes(
   sessions: Pick<MemberSessions, "memoryAccess" | "memoryIndexDue" | "memoryPicksOffUntil" | "memoryPicksShown">,
   turn: {
@@ -22,7 +36,7 @@ export function startTurnMemoryNotes(
      *  runs in has it): not listed or picked for it. */
     ownCliMemory: () => Promise<string[]>;
   }
-): { block: () => Promise<string | undefined> } {
+): { block: () => Promise<TurnMemoryNotes> } {
   const { conversation, participant, session, ownCliMemory } = turn;
   const memoryKey = memoryIndexKey(conversation.id, participant.id);
   // Picks off for a while (no key, the server not picking now): a session
@@ -59,7 +73,7 @@ export function startTurnMemoryNotes(
         for (const note of memoryPicksResult.notes) shown.set(note.id, note.version);
         sessions.memoryPicksShown.set(memoryKey, shown);
       }
-      const memoryIndexBlock = [memoryIndexResult?.text, memoryPicksResult?.text].filter(Boolean).join("\n\n") || undefined;
+
       // Shown again after a compaction until the server's list was given.
       if (memoryIndexResult?.delivered) {
         sessions.memoryIndexDue.delete(memoryKey);
@@ -69,7 +83,7 @@ export function startTurnMemoryNotes(
       // Told that notes come with each message, and the server did not answer
       // for picks: the list goes with the next turn (it waits for nobody now).
       if (memoryPicksResult?.off && session.memoryNotesPicked) sessions.memoryIndexDue.add(memoryKey);
-      return memoryIndexBlock;
+      return { list: memoryIndexResult?.text || undefined, picks: memoryPicksResult?.text || undefined };
     }
   };
 }

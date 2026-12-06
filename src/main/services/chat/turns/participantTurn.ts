@@ -46,7 +46,7 @@ import {
   mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart
 } from "./replyMessages";
 import { takenBackMark } from "./takenBackMessages";
-import { startTurnMemoryNotes } from "./turnMemoryNotes";
+import { memoryNotesBlock, startTurnMemoryNotes } from "./turnMemoryNotes";
 import type { MessageWriteGate } from "./types";
 import type { ChatAppMcpTokenGrant, ChatMemberAccess, ChatPromptContextScope, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
@@ -202,7 +202,15 @@ export class ParticipantTurn {
     const usePromptRole = session.roleRuntime === "prompt-fallback";
     const includeRefreshedRoleInstructions = isResumingSession && sessionState.instructionsRefreshed;
     const primaryIncludeRoleInstructions = (usePromptRole && !isResumingSession) || includeRefreshedRoleInstructions || importNotTold;
-    const memoryIndexBlock = await memoryNotes.block();
+    const memoryNotesNow = await memoryNotes.block();
+    // A new session of Claude Code or Codex gets the list with its
+    // instructions (appended system prompt, developer instructions), so its
+    // first message starts with what was asked, as the CLI names the session
+    // by it; any other turn, and the prompt that carries the instructions
+    // itself, gets it in the message, after the message's own text.
+    const memoryListInInstructions = !usePromptRole && !isResumingSession && Boolean(memoryNotesNow.list);
+    const memoryIndexBlock = memoryNotesBlock(memoryNotesNow, memoryListInInstructions);
+    const fullMemoryBlock = memoryNotesBlock(memoryNotesNow);
     // It moved here with its session: told once where it is now (until a
     // turn of it succeeded, below).
     const moveNoteKey = session.movedHere ? `${conversation.id}:${participant.id}:${session.movedHere.at}` : undefined;
@@ -255,7 +263,7 @@ export class ParticipantTurn {
       turnNonce,
       ...access,
       promptContextBlock: preparedPromptContext.block,
-      memoryIndexBlock,
+      memoryIndexBlock: fullMemoryBlock,
       moveNoteBlock,
       ...imageOptions
     });
@@ -268,7 +276,7 @@ export class ParticipantTurn {
           turnNonce,
           ...access,
           promptContextBlock: preparedPromptContext.resumeFallbackBlock,
-          memoryIndexBlock,
+          memoryIndexBlock: fullMemoryBlock,
           moveNoteBlock,
           ...imageOptions,
           ...(forkSource ? { identityNoteBlock: forkStartedCleanIdentityNote(conversation, participant, session) } : {})
@@ -284,7 +292,8 @@ export class ParticipantTurn {
     const combinedRequestMessageIds = imageOptions.combinedTriggers?.map((message) => message.id);
     if (combinedRequestMessageIds) void this.deps.debugLogs.write("chat.requests.combined", { conversationId: conversation.id, participantId: participant.id, runId, triggerMessageId: triggerMessage.id, combinedRequestMessageIds });
     const prompt = primary.prompt;
-    const role = usePromptRole ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, access, workspacePath, promptFallbackPrompt);
+    const role = usePromptRole ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, access, workspacePath, promptFallbackPrompt,
+      memoryListInInstructions ? memoryNotesNow.list : undefined);
     void this.deps.debugLogs.write("chat.prompt.size", {
       conversationId: conversation.id,
       participantId: participant.id,
@@ -296,7 +305,8 @@ export class ParticipantTurn {
       sections: primary.sections,
       promptFallbackSize: promptFallbackPrompt.length,
       resumeFallbackSize: resumeFallbackPrompt?.length ?? 0,
-      roleInstructionsSize: role?.instructions.length ?? 0
+      roleInstructionsSize: role?.instructions.length ?? 0,
+      memoryListInInstructionsSize: memoryListInInstructions ? memoryNotesNow.list?.length ?? 0 : 0
     });
     const runPath = runPathForParticipant(conversation, participant, workspacePath, agentMode, permissions);
     let cliParticipant = cliParticipantForSession(participant, session);

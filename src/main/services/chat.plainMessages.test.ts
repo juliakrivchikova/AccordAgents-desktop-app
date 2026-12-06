@@ -502,7 +502,8 @@ test("an Antigravity member (no instruction mechanism of its own) gets its instr
   // Over ACP (agy's own sign-in) pictures come as images; only print mode (a Gemini API key) names them.
   assert.match(first.prompt, /AccordAgents session instructions[\s\S]*How messages reach you:\n- What User writes to you arrives as plain text, exactly as she typed it, with the pictures she attached as images\./);
   assert.match(messageDeliveryInstructions({ kind: "gemini-cli", hostId: "host-google" })[1] ?? "", /pictures she attached are listed after it with their attachment IDs/);
-  assert.ok(first.prompt.endsWith("\n\nHello."));
+  // Her words follow the instructions; the memory list (the session's first turn) comes after them.
+  assert.match(first.prompt, /<<<END APP ([0-9a-f]{8})>>>\n\nHello\.\n\n<<<MEMORY \1>>>\nLong-term memory \(notes members keep[^\n]*\n[^\n]*\n<<<END MEMORY \1>>>$/);
   await waitFor(() => (storage.current.metadata.participantSessions as ChatParticipantSession[] | undefined)?.some((session) => session.sessionId === "agy-conversation") === true);
   assert.equal((await send(service, storage, runs, "Next.")).prompt, "Next.");
 });
