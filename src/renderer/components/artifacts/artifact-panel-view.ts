@@ -7,7 +7,7 @@ import type { ArtifactListStatus } from "./artifact-list-tabs";
 import type { PanelMode } from "./use-artifact-mutations";
 
 /** What the panel shows, worked out from what it holds: permissions, the list, the draft and the title. */
-export function deriveArtifactPanelView(input: {
+export function deriveArtifactPanelView(props: {
   detail: ArtifactReadResult | undefined;
   selectedSummary: ArtifactSummary | undefined;
   artifacts: ArtifactSummary[];
@@ -18,16 +18,16 @@ export function deriveArtifactPanelView(input: {
   selectedDraftId: string | undefined;
   showDiff: boolean;
 }) {
-  const { detail, selectedSummary, listStatus, mode, drafts, selectedDraftId, showDiff } = input;
+  const { detail, selectedSummary, listStatus, mode, drafts, selectedDraftId, showDiff } = props;
   const me = ARTIFACT_USER_MEMBER;
   const isArchived = Boolean(detail?.summary.archivedAt);
   const canManageArtifact = detail ? me === ARTIFACT_USER_MEMBER || detail.summary.owner === me : false;
   const canEdit = detail && !isArchived ? me === ARTIFACT_USER_MEMBER || detail.summary.owner === me || detail.summary.contributors.includes(me) : false;
   const detailTitle = detail?.summary.name ?? selectedSummary?.name ?? "Artifact";
-  const activeArtifacts = input.artifacts.filter((artifact) => !artifact.archivedAt);
-  const archivedArtifacts = input.artifacts.filter((artifact) => artifact.archivedAt);
+  const activeArtifacts = props.artifacts.filter((artifact) => !artifact.archivedAt);
+  const archivedArtifacts = props.artifacts.filter((artifact) => artifact.archivedAt);
   const visibleArtifacts = listStatus === "archived" ? archivedArtifacts : activeArtifacts;
-  const isListMode = !input.selectedId && mode !== "create";
+  const isListMode = !props.selectedId && mode !== "create";
   const publishedDetail = detail?.lifecycle === "published" ? detail : undefined;
   const selectedDraft = !detail
     ? undefined
