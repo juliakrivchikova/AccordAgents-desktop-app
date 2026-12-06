@@ -176,7 +176,7 @@ test("in a chat with a main session the member tool adds no one, for the main se
   for (const actor of [mainActor(["participants.manage"]), childActor()]) {
     await assert.rejects(() => service.requestParticipantChangeFromTool(actor, {
       operations: [{ type: "add_new_participant_to_chat", saveAsPreset: false, participant: { handle: "web", roleConfigId: GENERIC_ROLE.id, kind: "codex-cli", permissions: permissions() } }]
-    }), /Roles and saved members are not used in a chat with a main session/);
+    }), /Operation 1 \(add_new_participant_to_chat\) adds a member, which this tool does not do here\. In a chat with a main session this tool only removes members/);
     await assert.rejects(() => service.requestRoleChangeFromTool(actor, { operations: [{ type: "create_role", role: { label: "Reviewer", instructions: "Review." } }] }),
       /Roles and saved members are not used/);
   }
@@ -214,9 +214,9 @@ test("in a chat with a main session a malformed member change is told what is wr
   await said({ operations: [{ handle: "manager" }] }, /^Operation 1 has no type\./);
   await said({ operations: [{ type: "remove_participant_from_chat", handle: "manager" }, { type: "add_new_participant_to_chat", participant: { handle: "web" } }] },
     /^Operation 2 \(add_new_participant_to_chat\) adds a member, which this tool does not do here\./);
-  // Additions alone still get the answer about roles.
-  await assert.rejects(() => service.requestParticipantChangeFromTool(actor, { operations: [{ type: "add_existing_participant_to_chat", participantConfigId: "x" }] }),
-    /Roles and saved members are not used in a chat with a main session/);
+  // Additions alone get the same answer: that chat has no roles to speak of (the User, 2026-12-06).
+  await said({ operations: [{ type: "add_existing_participant_to_chat", participantConfigId: "x" }] },
+    /^Operation 1 \(add_existing_participant_to_chat\) adds a member, which this tool does not do here\./);
   assert.equal(participantsOf(storage.current).length, 2, "nobody added or removed");
 });
 

@@ -1,6 +1,6 @@
 import { open as openFile } from "node:fs/promises";
 import { isKnownBinaryChatAttachment } from "../../../../shared/chatAttachments";
-import { isMainSessionParticipant } from "../../../../shared/mainSession";
+import { isMainSessionChat, isMainSessionParticipant } from "../../../../shared/mainSession";
 import type { AgentHealth, ChatParticipantActivitySnapshot, ChatProviderKind } from "../../../../shared/types";
 import { reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
 import { normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
@@ -23,7 +23,7 @@ import { rosterParticipantSummary } from "../members/rosterRequests";
 import { chatMessageForTool, historyFilePaths } from "../store/historyText";
 import { CHAT_CONTEXT_READ_MAX_LIMIT } from "./constants";
 import { normalizeChatMessageReadRequest } from "./toolInputs";
-import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy } from "../turns/promptSections";
+import { appMcpToolNamesFor, appToolCapabilitiesForRolePolicy, memberToolCapabilities } from "../turns/promptSections";
 import { accordFromAnySessionOn, compactWithoutAskingOn } from "../../../../shared/newChatDefaults";
 import { memberCompactionRightNow } from "../compaction/compactionRight";
 import type { ChatAppMcpActor } from "../types";
@@ -125,6 +125,9 @@ export class ChatReadTools {
     });
     const providerByKind = new Map(providers.map((provider) => [provider.kind, provider]));
     const roleById = new Map(settings.chatRoleConfigs.map((role) => [role.id, role]));
+    // A chat with a main session has no roles and no saved members (the
+    // User, 2026-12-06): its members are told neither.
+    const mainSessionChat = isMainSessionChat(conversation.metadata);
 
     return {
       conversationId: conversation.id,
@@ -132,23 +135,26 @@ export class ChatReadTools {
       participants: participants.map((participant) => {
         const role = roleById.get(participant.roleConfigId);
         const provider = providerByKind.get(participant.kind);
+        const isMainSession = isMainSessionParticipant(conversation.metadata, participant.id);
         return {
           id: participant.id,
-          participantConfigId: participant.participantConfigId,
+          ...(mainSessionChat ? {} : { participantConfigId: participant.participantConfigId }),
           handle: participant.handle,
           isRequester: participant.id === requester.id,
-          roleConfigId: participant.roleConfigId,
-          roleLabel: roleLabelForParticipant(conversation, participant),
-          roleVersion: role?.version ?? participant.roleConfigVersion,
-          behaviorRuleIds: normalizeBehaviorRuleIds(participant.behaviorRuleIds),
-          appToolCapabilities: appToolCapabilitiesForRolePolicy(
+          ...(mainSessionChat ? { isMainSession } : {
+            roleConfigId: participant.roleConfigId,
+            roleLabel: roleLabelForParticipant(conversation, participant),
+            roleVersion: role?.version ?? participant.roleConfigVersion,
+            behaviorRuleIds: normalizeBehaviorRuleIds(participant.behaviorRuleIds)
+          }),
+          appToolCapabilities: memberToolCapabilities(appToolCapabilitiesForRolePolicy(
             role?.appToolCapabilities,
             role?.participantDefaults,
             // Its tools as its turns get them: compaction by the User's switch now.
             { ...normalizeChatAgentPermissions(participant.permissions), requestCompaction: memberCompactionRightNow(conversation, participant, compactSwitchOn) },
-            isMainSessionParticipant(conversation.metadata, participant.id),
+            isMainSession,
             accordFromAnySessionOn(settings.newChatDefaults) && participant.roleConfigId !== CHAT_ADMINISTRATOR_ROLE_ID
-          ),
+          ), { kind: participant.kind, mainSessionChat, isMainSession }),
           kind: participant.kind,
           model: participant.model,
           reasoningEffort: participant.reasoningEffort,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
 import { normalizeAutoChatTitle, sanitizeAutoChatTitleSuggestion } from "../../shared/chatTitles";
-import type { ChatParticipant, Conversation } from "../../shared/types";
+import type { ChatAppToolCapability, ChatParticipant, Conversation } from "../../shared/types";
 import {
   chatConversation, chatParticipant, cloneConversation, holdChatRunLock, NOW, ROLE, testService
 } from "./chat/test/conversationFixtures";
@@ -482,7 +482,7 @@ function autoTitleActor(participant: ChatParticipant): {
   participantId: string;
   roleConfigId: string;
   roleConfigVersion: number;
-  capabilities: [];
+  capabilities: ChatAppToolCapability[];
   triggerMessageId: string;
   runId: string;
 } {
@@ -491,7 +491,8 @@ function autoTitleActor(participant: ChatParticipant): {
     participantId: participant.id,
     roleConfigId: ROLE.id,
     roleConfigVersion: ROLE.version,
-    capabilities: [],
+    // A member of a chat without a main session names it (memberToolCapabilities).
+    capabilities: ["chat.title"],
     triggerMessageId: "user-message-1",
     runId: "run-1"
   };

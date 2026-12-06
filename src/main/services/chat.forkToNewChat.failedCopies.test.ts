@@ -408,7 +408,7 @@ test("Claude Code starting the copy clean (its source gone) still tells it it is
   const { id } = await forkAndSend(service, storage);
   const fallback = String(runs[0]!.options.resumeFallbackPrompt);
   assert.match(fallback, /^<<<APP [0-9a-f]{8}>>>\nYou were to start from a copy of @reviewer's session in the chat "Old chat", but it could not be copied/);
-  assert.match(fallback, /You are @main, role: Main session: the main session of this chat\./);
+  assert.match(fallback, /You are @main: the main session of this chat\. User talks to you here; you create members and give them tasks as your instructions say\./);
   assert.match(fallback, /You are the main session\./, "its role's instructions");
   const notice = "@main could not start from a copy of @reviewer's session in the chat \"Old chat\", so it started a clean session from the saved chat context.";
   await assertLineOnce(storage, id, notice, notice, [service]);

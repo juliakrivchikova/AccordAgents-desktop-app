@@ -610,6 +610,22 @@ the rest); `app_roles_*`, `app_roster_request_change` and additions through
 models and members only. Roles, rules and saved members are kept for the
 chats made before; Settings no longer shows them.
 
+Its members are not told of roles at all (the User, 2026-12-06): no member
+gets `app_roles_*` or `app_roster_*` (capability `roles.manage`, given only
+with `participants.manage` in a chat without a main session); the session's
+instructions start with the member's own text, without "Role:" or its front
+matter, and so do a fork's notes; the member tools, the memory tools and
+`app_chat_get_participants` are described and answer without roles, role
+scope or saved members (`AppMcpToolContract.withoutRoles`, chosen by the
+grant's `mainSessionChat`); `app_participants_request_change` there offers
+only `remove_participant_from_chat`. The main session and its members still
+get different texts. Only the main session names such a chat
+(`app_chat_set_title`, capability `chat.title`; in a chat without a main
+session every member has it), and only a Claude Code member gets
+`app_tool_permission` (capability `permissions.prompt`), whatever the chat.
+A rule the main session's text and the chat's instructions both said is said
+once, in the main session's text, which every CLI's main session gets.
+
 - `classic`: today's timeline: avatars, every member's reply on it.
 - `sessions` (like T3 Code / Claude desktop):
   - no avatars, author names or handles anywhere: a member is its

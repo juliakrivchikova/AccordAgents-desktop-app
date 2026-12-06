@@ -738,7 +738,7 @@ test("the list stays a bounded part of a session's first message, counted in byt
 test("a current server with no note to list and picks on says there are none; a write whose answer was lost says which requestId to send again", async () => {
   const actor = { conversationId: CHAT_A, participantId: taylor.id };
   const empty = { memory: async <T>() => ({ ok: true, value: { notes: [], more: 0, picks: true, full: true } }) as unknown as MemoryResult<T> };
-  assert.match(await memoryIndexBlock(empty, actor), /No notes yet for this chat, its project or your role/);
+  assert.match(await memoryIndexBlock(empty, actor), /No notes yet that you can see/);
   const lost = { memory: async <T>() => ({ ok: false, error: { code: "server_unavailable", message: "Your server did not confirm this change." } }) as unknown as MemoryResult<T> };
   const write = await callMemoryTool(lost, actor, APP_MEMORY_WRITE_TOOL, { noteId: "n1", baseVersion: 1, scope: "project", project: "other" }) as { requestId: string; note: string };
   assert.match(write.note, new RegExp(`send the same call with requestId "${write.requestId}"`));

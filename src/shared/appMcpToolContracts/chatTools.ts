@@ -60,6 +60,21 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
         "openWorldHint": false
       }
     },
+    withoutRoles: {
+      "title": "Get Chat Members",
+      "description": "Return this chat's members (which one is the main session), provider details, and safe member capabilities. This is read-only.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
     worker: {
       order: 2,
       handler: "chat-get-participants",
@@ -526,6 +541,7 @@ export const CHAT_TOOLS: readonly AppMcpToolContract[] = [
     name: APP_CHAT_SET_TITLE_TOOL,
     policyOrder: 10,
     effect: "app-managed",
+    capability: "chat.title",
     desktop: {
       "title": "Set Chat Title",
       "description": "Set a concise title for this chat. Intended for the first eligible member turn only; the backend validates eligibility, sanitizes the title, applies the first accepted title, and ignores later or ineligible calls.",

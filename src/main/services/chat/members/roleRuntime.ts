@@ -68,8 +68,13 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  loadFullContent whole at its start; Antigravity and Grok take them at
  *  session/new (acp-session-instructions); "a review" is no longer among
  *  the board's examples of a task (MEMBER_MEMORY_INSTRUCTIONS,
+ *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). 40: a chat with a main session has
+ *  no roles: its members are told what they do, not a role, and no role
+ *  scope of memory; rules said twice in the main session's text and the
+ *  chat's instructions are said once (sessionInstructions,
+ *  memberMemoryInstructions, claudeMemberSessionsInstructions,
  *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 39;
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 40;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
@@ -274,6 +279,14 @@ export function behaviorRuleSnapshotsForParticipant(
     }));
 }
 
+/** A member's instructions without the name and description they are kept
+ *  under (their YAML front matter): in a chat with a main session they are
+ *  not given as a role. */
+export function instructionsWithoutFrontmatter(instructions: string): string {
+  const match = /^---\n[\s\S]*?\n---\n+/.exec(instructions);
+  return match ? instructions.slice(match[0].length) : instructions;
+}
+
 export function roleInstructionsWithBehaviorRules(roleInstructions: string, behaviorRules: ChatBehaviorRuleSnapshot[]): string {
   if (behaviorRules.length === 0) {
     return roleInstructions;
@@ -283,7 +296,7 @@ export function roleInstructionsWithBehaviorRules(roleInstructions: string, beha
     "",
     "## Participant Behavior Rules",
     "",
-    "Apply these reusable behavior rules in addition to the role above. If a behavior rule conflicts with the user's current explicit request or higher-priority system/developer instructions, follow the higher-priority instruction.",
+    "Apply these reusable behavior rules in addition to the instructions above. If a behavior rule conflicts with the user's current explicit request or higher-priority system/developer instructions, follow the higher-priority instruction.",
     "",
     ...behaviorRules.flatMap((rule) => [
       `### ${rule.label}`,

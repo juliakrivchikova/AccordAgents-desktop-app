@@ -17,7 +17,17 @@ export const CHAT_APP_TOOL_CAPABILITIES: ChatAppToolCapability[] = [
   "participants.control",
   // A member whose CLI has no question tool of its own in this run asks the
   // User with the app's (app_chat_ask_user; the User, 2026-12-01).
-  "questions.ask"
+  "questions.ask",
+  // Roles and saved members (app_roles_*, app_roster_*): only where the
+  // member manages members in a chat without a main session; a chat with a
+  // main session has no roles at all (the User, 2026-12-06).
+  "roles.manage",
+  // Claude Code's permission prompt (app_tool_permission): only a Claude
+  // Code member's CLI calls it (the User, 2026-12-06).
+  "permissions.prompt",
+  // Naming the chat (app_chat_set_title): in a chat with a main session only
+  // the main session names it (the User, 2026-12-06).
+  "chat.title"
 ];
 
 export function normalizeChatAppToolCapabilities(value: unknown): ChatAppToolCapability[] {

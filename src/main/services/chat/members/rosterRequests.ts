@@ -107,9 +107,9 @@ const MEMBER_ADDITION_TYPES = new Set(["add_new_participant_to_chat", "add_exist
 /** What is wrong with a member change request in a chat with a main session,
  *  where it only removes members, said by field (a main session that sent
  *  `operations` as text was told only that roles are not used here;
- *  2026-12-01). Undefined when it only asks to add members: that answer is
- *  the caller's. */
-export function sessionsChatMemberChangeProblem(raw: unknown): string | undefined {
+ *  2026-12-01). An addition is answered the same way: that chat has no
+ *  roles to speak of (the User, 2026-12-06). */
+export function sessionsChatMemberChangeProblem(raw: unknown): string {
   const shape = "In a chat with a main session this tool only removes members (a new member gets its work with app_chat_delegate_task): send operations as an array, for example [{ \"type\": \"remove_participant_from_chat\", \"handle\": \"<member>\" }] (participantId instead of handle works too).";
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return `The request is not an object. ${shape}`;
   const record = raw as Record<string, unknown>;
@@ -123,7 +123,6 @@ export function sessionsChatMemberChangeProblem(raw: unknown): string | undefine
   }
   if (operations.length === 0) return `operations is empty. ${shape}`;
   const types = operations.map((operation) => operation && typeof operation === "object" && !Array.isArray(operation) ? (operation as { type?: unknown }).type : undefined);
-  if (types.every((type) => typeof type === "string" && MEMBER_ADDITION_TYPES.has(type))) return undefined;
   const problems = operations.flatMap((operation, index) => {
     const number = index + 1;
     const type = types[index];
@@ -134,7 +133,7 @@ export function sessionsChatMemberChangeProblem(raw: unknown): string | undefine
     return [`operation ${number} has type ${JSON.stringify(type)}, not remove_participant_from_chat`];
   });
   const said = problems.join("; ");
-  return `${said.charAt(0).toUpperCase()}${said.slice(1)}. ${shape}`;
+  return said ? `${said.charAt(0).toUpperCase()}${said.slice(1)}. ${shape}` : shape;
 }
 
 export function rosterParticipantSummary(conversation: Conversation, participant: ChatParticipant): ChatRosterCurrentParticipant {

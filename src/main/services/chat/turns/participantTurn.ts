@@ -4,7 +4,7 @@ import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import path from "node:path";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
-import { mainSessionParticipantId } from "../../../../shared/mainSession";
+import { isMainSessionChat, mainSessionParticipantId } from "../../../../shared/mainSession";
 import type {
   ChatAgentPermissions, ChatMessage, ChatExecutionLeaseMetadata, ChatParticipant, ChatPendingMention, Conversation
 } from "../../../../shared/types";
@@ -394,6 +394,7 @@ export class ParticipantTurn {
       roleConfigId: session.roleConfigId,
       roleConfigVersion: session.roleConfigVersion,
       capabilities: appToolCapabilities,
+      ...(isMainSessionChat(conversation.metadata) ? { mainSessionChat: true } : {}),
       clientGenerationId: appMcpClientGenerationId,
       expectedToolNames: appMcpToolNames,
       triggerMessageId: triggerMessage.id,

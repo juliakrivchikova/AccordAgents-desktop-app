@@ -13,6 +13,7 @@ export function actorFromGrant(grant: AppMcpTokenGrant): AppMcpActor {
     roleConfigId: grant.roleConfigId,
     roleConfigVersion: grant.roleConfigVersion,
     capabilities: [...grant.capabilities],
+    ...(grant.mainSessionChat ? { mainSessionChat: true } : {}),
     clientGenerationId: grant.clientGenerationId,
     expectedToolNames: Array.from(new Set(grant.expectedToolNames ?? [])).sort(),
     triggerMessageId: grant.triggerMessageId,
@@ -68,7 +69,7 @@ export function initializeResult(): unknown {
 }
 
 export function toolsForActor(actor: AppMcpActor): unknown[] {
-  return appMcpToolDefinitionsForCapabilities(actor.capabilities);
+  return appMcpToolDefinitionsForCapabilities(actor.capabilities, { withoutRoles: actor.mainSessionChat === true });
 }
 
 export function readJsonBody(request: http.IncomingMessage): Promise<unknown> {

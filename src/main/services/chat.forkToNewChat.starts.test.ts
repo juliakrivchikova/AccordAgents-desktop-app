@@ -28,8 +28,9 @@ test("the new chat's first message forks the member's CLI session; the copy is t
   assert.deepEqual(first.options.forkCut, { finishedBy: REPLY_FINISHED }, "only up to the reply she saw, by its finish");
   assert.equal(first.options.sessionId || undefined, undefined);
   assert.match(first.prompt, /^<<<APP [0-9a-f]{8}>>>\nYou were forked from @reviewer's session in the chat "Old chat": you keep everything it knew, but from now on you are the main session of a new chat, "Old chat \(fork\)"\./);
-  assert.match(first.prompt, /You are @main, role: Main session\. The instructions this session started with for @reviewer no longer apply to you/);
-  assert.match(first.prompt, /Your role instructions:\nYou are the main session\./, "the main session's role, not the member's");
+  assert.match(first.prompt, /You are @main\. The instructions this session started with for @reviewer no longer apply to you; yours are below\./);
+  assert.match(first.prompt, /Your instructions:\nYou are the main session\./, "the main session's, not the member's");
+  assert.doesNotMatch(first.prompt, /\brole\b/i, "a chat with a main session has no roles (the User, 2026-12-06)");
   assert.doesNotMatch(first.prompt, /You are not the main session/);
   assert.doesNotMatch(first.prompt, /Do only the task/, "not a delegated member");
   assert.match(first.prompt, /Carry on from here\./);

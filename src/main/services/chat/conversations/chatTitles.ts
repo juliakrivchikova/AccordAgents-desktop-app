@@ -3,6 +3,7 @@ import { sessionsTaskTitle } from "../../../../shared/mainSessionView";
 import { hubTurnRunId } from "../../../../shared/hubOps";
 import type { ChatMessage, ChatParticipant, ChatParticipantRequestItem, Conversation } from "../../../../shared/types";
 import { sanitizeAutoChatTitleSuggestion } from "../../../../shared/chatTitles";
+import { hasChatAppToolCapability } from "../../../../shared/appTools";
 import { chatParticipants } from "../members/identity";
 import {
   actorMatchesAutoTitleEligibility, chatAutoTitleEligibility, chatAutoTitleMetadata, initialAutoTitleEligibility,
@@ -103,7 +104,9 @@ export class ChatTitles {
         return;
       }
       const eligibility = chatAutoTitleEligibility(conversation);
-      if (!actorMatchesAutoTitleEligibility(actor, eligibility)) {
+      // In a chat with a main session only it names the chat (the User,
+      // 2026-12-06): its members are not given the tool.
+      if (!hasChatAppToolCapability(actor.capabilities, "chat.title") || !actorMatchesAutoTitleEligibility(actor, eligibility)) {
         result = {
           ok: false,
           status: "ignored",
