@@ -281,7 +281,7 @@ process.stdin.on("data", (chunk) => {
     if (!line.trim()) continue;
     const message = JSON.parse(line);
     note(message);
-    if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, _meta: { modelState: { currentModelId: "grok-4.7", availableModels: [{ modelId: "grok-4.7", _meta: { totalContextTokens: 256000 } }] } } } });
+    if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, _meta: { ...(process.env.FAKE_GROK_VERSION ? { agentVersion: process.env.FAKE_GROK_VERSION } : {}), modelState: { currentModelId: "grok-4.7", availableModels: [{ modelId: "grok-4.7", _meta: { totalContextTokens: 256000 } }] } } } });
     else if (message.method === "session/new") { knownSessions.add("new-session"); send({ id: message.id, result: { sessionId: "new-session", configOptions: [{ id: "model", currentValue: "grok-4.7" }, { id: "reasoning_effort", currentValue: "high" }] } }); }
     else if (message.method === "session/resume") {
       if (knownSessions.has(message.params.sessionId)) send({ id: message.id, result: { configOptions: [{ id: "model", currentValue: "grok-4.7" }, { id: "reasoning_effort", currentValue: "high" }] } });
@@ -569,6 +569,22 @@ test("a new Grok session hears the member's instructions with its first message"
     assert.equal(result.roleRuntime, "prompt-fallback");
     const prompt = (await log()).find((message) => message.method === "session/prompt");
     assert.equal(prompt?.params.prompt[0].text, "ROLE + hi");
+  });
+});
+
+test("Grok Build 1.0.104 and later takes the member's instructions as _meta.rules at session/new, next to its mode; an older one hears them with its first message", async () => {
+  await withFakeGrok(async (start) => {
+    const role = { name: "r", description: "d", instructions: "MEMBER INSTRUCTIONS", promptFallbackPrompt: "ROLE + hi" };
+    const took = start({ ...access("auto-review"), role }, { FAKE_GROK_VERSION: "1.0.104" });
+    assert.equal((await took.entry.run("hi", undefined, undefined, undefined, undefined, undefined, undefined)).roleRuntime, undefined);
+    const sent = await took.log();
+    assert.deepEqual(sent.find((message) => message.method === "session/new")?.params._meta, { yoloMode: false, autoMode: true, rules: "MEMBER INSTRUCTIONS" });
+    assert.equal(sent.find((message) => message.method === "session/prompt")?.params.prompt[0].text, "hi");
+    const older = start({ ...access("default"), role }, { FAKE_GROK_VERSION: "1.0.103" });
+    assert.equal((await older.entry.run("hi", undefined, undefined, undefined, undefined, undefined, undefined)).roleRuntime, "prompt-fallback");
+    const olderSent = await older.log();
+    assert.equal(olderSent.find((message) => message.method === "session/new")?.params._meta.rules, undefined);
+    assert.equal(olderSent.find((message) => message.method === "session/prompt")?.params.prompt[0].text, "ROLE + hi");
   });
 });
 

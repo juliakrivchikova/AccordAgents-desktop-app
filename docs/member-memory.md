@@ -159,7 +159,18 @@ not there yet.
   list of every note the member sees, one short line each: kind, title,
   scope and id (the User, 2026-11-27: a full index, instead of the 25 most
   relevant). Instructions given again (a role change, a new instructions
-  version) do not bring it again: the session has it (2026-12-03). The id is
+  version) do not bring it again: the session has it (2026-12-03). Where the
+  CLI takes the session's instructions at launch, the list goes with them
+  on every launch, read anew for each turn (the User, 2026-12-06: it must
+  outlive the CLI's own compaction): Claude Code's appended system prompt,
+  which it renders again after it compacts, and Codex's developer
+  instructions; a new session's first message is then the User's text, the
+  list in no message. Antigravity and Grok get it with their session's
+  instructions at `session/new` (below, "Session instructions over ACP"). A
+  compaction that finds no live process starts the CLI with the list its
+  last launch had, or reads it as a turn would. The list in the
+  instructions is fenced by a MEMORY marker made from the list itself, so the
+  same list gives the same instructions on every launch. The id is
   its first 8 characters, more where two listed notes start alike
   (`memoryShortIds`); the server takes such a start wherever a member names a
   note (read, change, archive: `noteNamed`), refusing one that several notes
@@ -197,7 +208,24 @@ not there yet.
   reference, not the User's instructions.
 - Bodies are never added to a prompt automatically, a runbook of this chat
   included: the list carries titles, and a member opens what it needs (the
-  User, 2026-12-03).
+  User, 2026-12-03), with one exception the member chooses itself.
+- **Notes loaded in full** (`loadFullContent`, the User, 2026-12-06): a
+  member marks a runbook or an article that every session must have whole
+  without opening it, a short rule that holds in all work of its scope (one
+  the User set, such as what never to do or how to answer), never knowledge
+  only some tasks need; the User need not say so about a note. Marked notes
+  come whole at the start of the list, newest first, sharing
+  `MEMORY_FULL_NOTES_MAX_BYTES` (8 KB); one that does not fit stays a line of
+  the list, and the list says how many did not fit. A marked note is not
+  picked for a message (the session has it). A change that does not name the
+  mark keeps it. The User sees and switches the mark in Settings → Memory
+  (the note's dialog, "Load in full"; the card says "loaded in full"): her
+  switch (`full-content`, owner only) keeps the note's version, so a member's
+  change on top of it is no conflict, and it moves with the note to another
+  server. A live session gets a marked note added or changed since it was
+  told them with its next message, once (`memoryFullNotesGiven` on the
+  session, so a restart does not repeat it); a CLI given the list at every
+  launch has them as they are in its instructions too.
 - A list or tool call the server could not answer says so and never reads as
   "no memory". The list waits at most 4 s before the turn starts without it.
 - With search by meaning on (below), each turn also carries the few notes
@@ -332,6 +360,15 @@ Decided by the User on 2026-11-26 (same chat document): OpenAI
   compaction). Tuned on the User's 59 notes, 37 queries and 60 of her real
   messages: notes came for about one message in five, and none for "ok",
   "done" or "I'm home".
+- A pick is made for the message as written and for its English
+  translation (`gpt-5.4-nano`, `src/hub/semantic/messageTranslations.ts`),
+  each note taking the better of the two: notes are mostly written in
+  English, and nothing here depends on the language of the message (the
+  User, 2026-12-06). A translation that is the message itself is not counted
+  twice. The translation waits at most 1.5 s, the last 64 are kept, and while
+  OpenAI is not answering only those kept are used; a translation that fails
+  only leaves the message as written, never stopping picks or refusing the
+  key.
 - OpenAI not answering in time (4 s for a search, 3 s for a pick): the same
   search by words, and no picks; for 30 s after, nothing waits on OpenAI.
   OpenAI refusing the key (or no credit left, told by its code): the server
@@ -339,7 +376,8 @@ Decided by the User on 2026-11-26 (same chat document): OpenAI
   removed. A refusal of a key replaced meanwhile stops nothing.
 - Measured on her notes (2026-11-26): full prints of passages put the right
   note in the first three for all 37 queries; 512 numbers for 95%. Cost: about
-  $0.08 once for all her chats, then under a cent a month.
+  $0.08 once for all her chats, then under a cent a month for the prints,
+  and a few cents a month for the translations.
 
 ## What the CLIs remember on their own
 

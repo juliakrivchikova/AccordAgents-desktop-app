@@ -17,7 +17,7 @@ import {
   runtimeConfigVersionFor, shortHash
 } from "../members/roleRuntime";
 import {
-  claudeExecutionModelInstructions, claudeMemberSessionsInstructions, mainSessionMemberRules, messageDeliveryInstructions, newMessageNonce, selectedSkillInstructions
+  claudeExecutionModelInstructions, claudeMemberSessionsInstructions, mainSessionMemberRules, messageDeliveryInstructions, selectedSkillInstructions
 } from "../turns/promptSections";
 import type { ChatMemberAccess, ResolvedChatParticipantRole } from "../types";
 import type { ChatModules } from "../modules";
@@ -163,7 +163,9 @@ export class MemberSessions {
     workspacePath: string,
     memoryList?: string
   ): string {
-    const memoryNonce = memoryList ? newMessageNonce() : "";
+    // From the list itself: the same list gives the same instructions on
+    // every launch, and no note can name it (it would have to hash itself).
+    const memoryNonce = memoryList ? shortHash(memoryList).slice(0, 8) : "";
     return [
       `You are @${participant.handle} in AccordAgents Chat.`,
       `Role: ${session.roleLabel}.`,

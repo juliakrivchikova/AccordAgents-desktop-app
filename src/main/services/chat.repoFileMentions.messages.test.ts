@@ -169,8 +169,10 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
     // a member keeps its task on the board current, and chat search covers
     // this chat too (1.11.18-beta.2); 16,000 (measured up to 15,927): an
     // assignee moves its own task, In progress only while it works on it, and
-    // the TASK COMMENT block is named with the others (2026-12-02).
-    assert.ok(parts.sections.staticEnvelope < 16000, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
+    // the TASK COMMENT block is named with the others (2026-12-02); 17,250
+    // (measured 17,015; 16,691 before it, over the old bound already): a
+    // note marked to load in full, when and how (2026-12-06).
+    assert.ok(parts.sections.staticEnvelope < 17250, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
   }
   assert.match(fullRepoRead.prompt, /Repository: \/repo \(repoRead allowed\)/);
   assert.match(fullNoRepoRead.prompt, /Repository: \/repo \(repoRead blocked\)/);

@@ -428,6 +428,12 @@ export interface MemoryNoteIdRequest {
   noteId: string;
 }
 
+/** The User's switch in Settings → Memory: every session gets the note in
+ *  full, or as a line of its list (MemoryNoteSummary.loadFullContent). */
+export interface MemoryFullContentRequest extends MemoryNoteIdRequest {
+  loadFullContent: boolean;
+}
+
 export function isMemoryNoteKind(value: unknown): value is MemoryNoteKind {
   return typeof value === "string" && (MEMORY_NOTE_KINDS as readonly string[]).includes(value);
 }

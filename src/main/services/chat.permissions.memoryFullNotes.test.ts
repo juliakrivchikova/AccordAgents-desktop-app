@@ -92,9 +92,13 @@ test("notes loaded in full without instructions at launch: the first message has
   const prompts: string[] = [];
   const { service, storage, tempRoot } = testService({
     conversation,
-    run: async (runParticipant, prompt) => {
-      prompts.push(prompt);
-      return { participant: runParticipant, ok: true, content: `Answer ${prompts.length}.`, durationMs: 1, sessionId: "gemini-full-notes" };
+    run: async (runParticipant, prompt, _repoPath, _diffMode, _kind, _signal, options) => {
+      // An agy that takes no instructions with its session: its first
+      // message carries them, and the run says so.
+      const tookNone = Boolean(options?.role) && !options?.sessionId;
+      prompts.push(tookNone ? options!.role!.promptFallbackPrompt : prompt);
+      return { participant: runParticipant, ok: true, content: `Answer ${prompts.length}.`, durationMs: 1, sessionId: "gemini-full-notes",
+        ...(tookNone ? { roleRuntime: "prompt-fallback" as const } : {}) };
     }
   });
   chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;

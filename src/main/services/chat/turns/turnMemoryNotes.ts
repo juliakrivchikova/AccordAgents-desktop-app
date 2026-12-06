@@ -25,6 +25,24 @@ export function memoryNotesBlock(notes: TurnMemoryNotes, listElsewhere = false):
   return [listElsewhere ? undefined : notes.list, notes.fullNotes, notes.picks].filter(Boolean).join("\n\n") || undefined;
 }
 
+/** The list for the instructions of a CLI launched with no turn of its own
+ *  (a compaction that finds no live process): the one the last launch had,
+ *  else read now as a turn reads it, so the CLI starts as its next turn
+ *  would start it. */
+export async function launchMemoryList(
+  sessions: Pick<MemberSessions, "memoryAccess" | "memoryPicksOffUntil" | "memoryInstructionsList">,
+  actor: { conversationId: string; participantId: string },
+  ownCliMemory: () => Promise<string[]>
+): Promise<string | undefined> {
+  const memoryKey = memoryIndexKey(actor.conversationId, actor.participantId);
+  const last = sessions.memoryInstructionsList.get(memoryKey);
+  if (last) return last;
+  const read = await memoryIndex(memoryAccessNow(sessions.memoryAccess), actor, undefined, Date.now() >= sessions.memoryPicksOffUntil, await ownCliMemory());
+  const list = read.text || undefined;
+  if (list) sessions.memoryInstructionsList.set(memoryKey, list);
+  return list;
+}
+
 /** Members' memory for one turn: the list of notes goes with a session's
  *  first turn and after the context was compacted; instructions given again
  *  do not bring it again (the session has it). A CLI that takes instructions
@@ -96,10 +114,14 @@ export function startTurnMemoryNotes(
         for (const note of memoryPicksResult.notes) shown.set(note.id, note.version);
         sessions.memoryPicksShown.set(memoryKey, shown);
       }
-      if (memoryIndexResult?.delivered) sessions.memoryInstructionsList.set(memoryKey, memoryIndexResult.text);
+      // The last list given when this one failed; with none, what the
+      // failure says (the session learns memory is not reachable now). Kept
+      // for a launch with no turn of its own (a compaction), which then
+      // starts the CLI exactly as this turn did.
       const instructionsList = turn.instructionsTakeList
-        ? (memoryIndexResult?.delivered ? memoryIndexResult.text : sessions.memoryInstructionsList.get(memoryKey))
+        ? (memoryIndexResult?.delivered ? memoryIndexResult.text : sessions.memoryInstructionsList.get(memoryKey) ?? (memoryIndexResult?.text || undefined))
         : undefined;
+      if (instructionsList) sessions.memoryInstructionsList.set(memoryKey, instructionsList);
 
       let list: string | undefined;
       let fullNotes: string | undefined;

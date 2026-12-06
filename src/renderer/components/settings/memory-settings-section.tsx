@@ -125,6 +125,7 @@ export function MemorySettingsSection(): JSX.Element {
           setOpen(undefined);
           setReload((value) => value + 1);
         }}
+        onChanged={() => setReload((value) => value + 1)}
       />
     </section>
   );
