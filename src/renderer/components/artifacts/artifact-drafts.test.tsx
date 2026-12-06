@@ -7,11 +7,11 @@ import { artifactPickerEntries, selectArtifactPickerEntry } from "./artifact-ver
 import { ArtifactDetailView } from "./artifact-detail";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { styleSource } from "../../lib/style-source-fixtures.test";
-import { NOW, publishedDetail, publishedDraft } from "./artifact-drafts.test-helpers";
+import { NOW, artifactsPanelSource, publishedDetail, publishedDraft } from "./artifact-drafts.test-helpers";
 
 test("collecting artifact renders one selector and one draft body", () => {
   const inboxSource = readFileSync(resolve("src/renderer/components/artifacts/draft-inbox.tsx"), "utf8");
-  const panelSource = readFileSync(resolve("src/renderer/components/artifacts/artifacts-panel.tsx"), "utf8");
+  const panelSource = artifactsPanelSource();
   // The draft picker is the Version entry of the title menu and lists the collected drafts.
   assert.match(panelSource, /<ArtifactVersionSubmenu/);
   assert.match(panelSource, /drafts=\{detail\.lifecycle === "collecting_drafts" \? detail\.drafts : drafts\}/);
@@ -54,7 +54,7 @@ test("selector marks the head version current while viewing history", () => {
 
 test("published artifact selector keeps initial draft content available", () => {
   const detailSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail.tsx"), "utf8");
-  const panelSource = readFileSync(resolve("src/renderer/components/artifacts/artifacts-panel.tsx"), "utf8");
+  const panelSource = artifactsPanelSource();
   const loaderSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail-loader.ts"), "utf8");
   assert.match(detailSource, /selectedDraft \?/);
   // The draft's author is named once, in the selector option, not repeated below it.
@@ -71,7 +71,7 @@ test("published artifact selector keeps initial draft content available", () => 
 });
 
 test("artifact archive tab is backed by archived state and a restore path", () => {
-  const panelSource = readFileSync(resolve("src/renderer/components/artifacts/artifacts-panel.tsx"), "utf8");
+  const panelSource = artifactsPanelSource();
   const listSource = readFileSync(resolve("src/renderer/components/artifacts/artifacts-list.tsx"), "utf8");
 
   assert.match(panelSource, /setArtifactArchived/);
@@ -99,7 +99,7 @@ test("the detail surface renders one selected version or one selected draft", ()
 
 test("show diff toggle replaces version content instead of adding a comparison panel", () => {
   const detailSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-detail.tsx"), "utf8");
-  const panelSource = readFileSync(resolve("src/renderer/components/artifacts/artifacts-panel.tsx"), "utf8");
+  const panelSource = artifactsPanelSource();
   const menuSource = readFileSync(resolve("src/renderer/components/artifacts/artifact-actions-menu.tsx"), "utf8");
   // Content / Changes is chosen in the title menu; the diff offers its own way back.
   assert.match(menuSource, /data-testid="artifact-show-diff-toggle"/);
