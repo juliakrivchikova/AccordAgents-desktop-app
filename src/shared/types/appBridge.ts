@@ -359,6 +359,7 @@ export interface AppBridge {
   readMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
   setMemoryNoteScope(request: import("../memory").MemorySetScopeRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
   deleteMemoryNote(request: import("../memory").MemoryNoteIdRequest): Promise<import("../memory").MemoryResult<{ deleted: boolean }>>;
+  setMemoryNoteFullContent(request: import("../memory").MemoryFullContentRequest): Promise<import("../memory").MemoryResult<import("../memory").MemoryNote>>;
   // Tasks and boards on the User's server (shared/tasks.ts), as the User.
   tasksRequest<T>(request: import("../tasks").HubTasksRequest): Promise<import("../tasks").TaskResult<T>>;
   getTasksState(): Promise<import("../tasks").TasksUpdatedEvent>;

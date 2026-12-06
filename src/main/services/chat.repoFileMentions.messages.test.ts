@@ -173,8 +173,9 @@ test("buildPromptParts: a resumed session's message is User's text alone; its in
     // to 14,652 (2026-12-03); 17,000 (measured up to 16,775): a task's
     // checklist and plan of steps on the board, provider reviews go through
     // chat members, and memory keeps only the rules User sets, never one-off
-    // instructions (2026-12-03 to 2026-12-06).
-    assert.ok(parts.sections.staticEnvelope < 17000, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
+    // instructions (2026-12-03 to 2026-12-06); 17,250 (measured 17,015): a
+    // note marked to load in full, when and how (2026-12-06).
+    assert.ok(parts.sections.staticEnvelope < 17250, `staticEnvelope too large: ${parts.sections.staticEnvelope}`);
   }
   assert.match(fullRepoRead.prompt, /Repository: \/repo \(repoRead allowed\)/);
   assert.match(fullNoRepoRead.prompt, /Repository: \/repo \(repoRead blocked\)/);

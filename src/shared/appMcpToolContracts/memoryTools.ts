@@ -77,6 +77,7 @@ export const MEMORY_TOOLS: readonly AppMcpToolContract[] = [
           "project": { "type": "string", "description": "With scope project: the project the note concerns when it is not this chat's, by its folder name or path (one of the User's projects; a name she has not is refused with the list of hers). Omit for this chat's project." },
           "source": { "type": "string", "description": "Where the knowledge comes from (link, commit, document)." },
           "awaitingRepository": { "type": "boolean" },
+          "loadFullContent": { "type": "boolean", "description": "Every session of the members who see the note gets it whole with its instructions, not one line of the list. Mark a short rule that must hold in all work of its scope without anyone opening it (one the User set, such as what never to do or how to answer); not knowledge only some tasks need. All marked notes share 8 KB: keep them short; past that a note stays one line of the list. The User sees and switches it in Settings → Memory." },
           "verified": { "type": "boolean", "description": "You checked the note still holds." },
           "requestId": { "type": "string", "description": "Optional; send the same value again when retrying the same write." }
         }

@@ -8,8 +8,10 @@ import type {
 } from "../../../shared/types";
 import {
   isUnknownMemoryAction,
+  type MemoryFullContentRequest,
   type MemoryNote,
   type MemoryNoteIdRequest,
+  type MemoryResult,
   type MemorySetScopeRequest,
   type MemorySettingsListRequest,
   type SemanticSettingsResult,
@@ -219,6 +221,17 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
       scope: request?.scope,
       ...(typeof request?.projectPath === "string" ? { projectPath: request.projectPath } : {})
     }));
+
+  // The User's switch: the server keeps the note's version, so a member's
+  // change on top of it is no conflict.
+  ipcMain.handle("memory:full-content", async (_event, request: MemoryFullContentRequest): Promise<MemoryResult<MemoryNote>> => {
+    const result = await desktopApp.serverChatLink.memory<MemoryNote>({
+      action: "full-content", noteId: String(request?.noteId ?? ""), loadFullContent: request?.loadFullContent === true
+    });
+    return isUnknownMemoryAction(result)
+      ? { ok: false, error: { code: "invalid_request", message: "Your server is older than this app; it loads notes in full once it updates." } }
+      : result;
+  });
 
   // Search by meaning: the key goes to the User's server and stays there;
   // only whether one is set comes back (SemanticSettingsView).

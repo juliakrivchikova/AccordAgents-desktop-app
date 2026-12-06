@@ -487,6 +487,7 @@ const bridge: AppBridge = {
   readMemoryNote: (request) => ipcRenderer.invoke("memory:read", request),
   setMemoryNoteScope: (request) => ipcRenderer.invoke("memory:set-scope", request),
   deleteMemoryNote: (request) => ipcRenderer.invoke("memory:delete", request),
+  setMemoryNoteFullContent: (request) => ipcRenderer.invoke("memory:full-content", request),
   tasksRequest: (request) => ipcRenderer.invoke("tasks:request", request),
   getTasksState: () => ipcRenderer.invoke("tasks:state"),
   watchTasks: (watching) => ipcRenderer.invoke("tasks:watch", watching),

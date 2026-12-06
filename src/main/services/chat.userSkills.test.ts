@@ -248,8 +248,10 @@ test("inline selected skill text is preserved in storage and prompt", async () =
     const saved = storage.current as Conversation;
     const userMessage = saved.messages.find((message) => message.role === "user");
     assert.equal(userMessage?.content, "@admin /qa please");
-    // Her words as typed, the inline `/qa` kept where she wrote it, then the selected skill.
-    assert.match(capturedPrompt, /\n\n@admin \/qa please\n\n<<<APP ([0-9a-f]{8})>>>\nSelected skill: \/qa \(skill name: qa; [^\n]*\n<<<END APP \1>>>$/);
+    // Her words as typed first (the CLI names a new session by them), the
+    // inline `/qa` kept where she wrote it, then the selected skill and the
+    // app's notes.
+    assert.match(capturedPrompt, /^@admin \/qa please\n\n<<<APP ([0-9a-f]{8})>>>\nSelected skill: \/qa \(skill name: qa; [^\n]*\n\nThis chat has no title yet[^\n]*\n<<<END APP \1>>>$/);
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }

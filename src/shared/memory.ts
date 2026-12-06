@@ -54,6 +54,11 @@ export const MEMORY_SEARCH_MAX_LIMIT = 100;
  *  message (a Gemini member gets its message as one command-line argument,
  *  128 KB at most on Linux). */
 export const MEMORY_INDEX_MAX_BYTES = 32 * 1024;
+/** At most this many bytes (UTF-8) of the notes loaded in full
+ *  (loadFullContent) go with a session's instructions, on top of the list:
+ *  the instructions are one command-line argument for Claude Code and Codex
+ *  (128 KB at most on Linux). Past them a note stays one line of the list. */
+export const MEMORY_FULL_NOTES_MAX_BYTES = 8 * 1024;
 /** At most this many tags are named at the start of a session. */
 export const MEMORY_INDEX_MAX_TAGS = 12;
 /** At most this many tags are given when a member asks for them. */
@@ -112,7 +117,26 @@ export interface MemoryNoteSummary {
   /** Project knowledge that belongs in the repository and waits for the
    *  next task in this project to be moved there. */
   awaitingRepository: boolean;
+  /** Every session of a member that sees the note gets it in full with its
+   *  instructions, not one line of the list: a rule that must hold whenever
+   *  the member works (a member decides; the User sees and switches it in
+   *  Settings → Memory). Absent: false. */
+  loadFullContent?: boolean;
   archivedAt?: string;
+}
+
+/** A note a session gets in full (loadFullContent), within
+ *  MEMORY_FULL_NOTES_MAX_BYTES. */
+export interface MemoryFullNote extends MemoryNoteSummary {
+  body: string;
+}
+
+/** The notes a member's sessions get in full, as they are now: a session
+ *  compares their versions with what it was given (memberSessions). */
+export interface MemoryFullNotesValue {
+  notes: MemoryFullNote[];
+  /** Notes marked to load in full that did not fit the bytes. */
+  more: number;
 }
 
 export interface MemoryNote extends MemoryNoteSummary {
@@ -156,6 +180,8 @@ export interface MemoryWriteRequest {
   project?: string;
   source?: string;
   awaitingRepository?: boolean;
+  /** Every session gets the note in full (MemoryNoteSummary.loadFullContent). */
+  loadFullContent?: boolean;
   /** The member checked the note still holds. */
   verified?: boolean;
   /** The same request sent again (a retry) changes nothing twice. */
@@ -194,6 +220,9 @@ export type HubMemoryRequest =
   // loads by itself on this device (MemoryOwnCliPlaces): the notes copied
   // from there are not listed or picked again (an older server ignores it).
   | ({ action: "index"; picks?: boolean; full?: boolean; ownCliMemory?: string[] } & MemoryMemberRef)
+  // The notes the member's sessions get in full, as they are now (a
+  // session told of a change to one in its next message).
+  | ({ action: "full-notes"; ownCliMemory?: string[] } & MemoryMemberRef)
   | ({ action: "tags" } & MemoryMemberRef)
   | ({ action: "search" } & MemoryMemberRef & MemorySearchQuery)
   | ({ action: "read"; noteId: string } & MemoryMemberRef)
@@ -211,6 +240,8 @@ export type HubMemoryRequest =
   | { action: "owner-read"; noteId: string }
   | ({ action: "owner-set-scope" } & MemorySetScopeRequest)
   | { action: "delete"; noteId: string }
+  // Whether every session gets the note in full (her switch in Settings).
+  | { action: "full-content"; noteId: string; loadFullContent: boolean }
   // The owner's copy of every note (so they move with the chats to another
   // server): what changed after a place, and putting a copy on a new server.
   | { action: "export"; after?: MemoryExportPlace }
@@ -284,6 +315,12 @@ export interface MemoryIndexValue {
    *  member names a note, and leaves out the notes the member's own CLI has
    *  (ownCliMemory); absent from an older server, whose list keeps whole ids. */
   shortIds?: boolean;
+  /** The notes marked to load in full that fit MEMORY_FULL_NOTES_MAX_BYTES,
+   *  in the list's order (they are in `notes` too); absent from an older
+   *  server, which knows no such mark. */
+  fullNotes?: MemoryFullNote[];
+  /** Notes marked to load in full that did not fit the bytes. */
+  fullNotesMore?: number;
 }
 
 /** A tag in use, with how many notes (not archived) carry it. */
@@ -421,6 +458,12 @@ export interface MemorySetScopeRequest {
   projectPath?: string;
 }
 
+/** The User's switch in Settings → Memory: every session gets the note in
+ *  full, or as a line of its list (MemoryNoteSummary.loadFullContent). */
+export interface MemoryFullContentRequest extends MemoryNoteIdRequest {
+  loadFullContent: boolean;
+}
+
 export function isMemoryNoteKind(value: unknown): value is MemoryNoteKind {
   return typeof value === "string" && (MEMORY_NOTE_KINDS as readonly string[]).includes(value);
 }
@@ -485,7 +528,7 @@ export function memoryProjectsNamed(asked: string, projects: readonly string[]):
 }
 
 /** The memory actions that change notes (sent as POST); the rest only read. */
-export const MEMORY_CHANGE_ACTIONS = ["write", "archive", "delete", "owner-set-scope", "import", "cli-sync", "cli-sync-unmatched"] as const;
+export const MEMORY_CHANGE_ACTIONS = ["write", "archive", "delete", "owner-set-scope", "import", "cli-sync", "cli-sync-unmatched", "full-content"] as const;
 
 export function isMemoryChangeAction(action: string): boolean {
   return (MEMORY_CHANGE_ACTIONS as readonly string[]).includes(action);
@@ -514,6 +557,12 @@ export function memoryIndexLine(note: Pick<MemoryNoteSummary, "id" | "kind" | "t
     : note.scope === "chat" ? "this chat"
     : note.sourceFolder ? `global, ${oneLineText(note.sourceFolder, 60)}` : "global";
   return `- [${oneLineText(note.kind, 20)}] ${oneLineText(note.title, 160)} (${where}${note.awaitingRepository ? ", waits for the repository" : ""} · ${id})`;
+}
+
+/** A note given in full with a session's instructions: its list line as a
+ *  heading, then its body (the server and the app count it alike). */
+export function memoryFullNoteText(note: Pick<MemoryFullNote, "id" | "kind" | "title" | "scope" | "awaitingRepository" | "body">, id = note.id): string {
+  return `${memoryIndexLine(note, id).replace(/^- /, "### ")}\n${note.body.trim()}`;
 }
 
 /** Each note's short id: its first MEMORY_SHORT_ID_LENGTH characters, or as

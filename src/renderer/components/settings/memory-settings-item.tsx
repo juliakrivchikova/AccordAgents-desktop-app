@@ -44,7 +44,7 @@ export function MemoryNoteCard(props: {
   onOpen: () => void;
 }): JSX.Element {
   const { note } = props;
-  const state = note.archivedAt ? `archived ${memoryDate(note.archivedAt)}` : note.awaitingRepository ? "waits for the repository" : "";
+  const state = note.archivedAt ? `archived ${memoryDate(note.archivedAt)}` : note.awaitingRepository ? "waits for the repository" : note.loadFullContent ? "loaded in full" : "";
   return (
     <button type="button" className="roles-card memory-card" data-testid="memory-note" data-note-id={note.id} onClick={props.onOpen}>
       <span className="roles-card-head">

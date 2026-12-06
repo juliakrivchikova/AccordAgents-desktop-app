@@ -46,7 +46,7 @@ import {
   mobileEventIdFromChatTrigger, processingTranscriptWithTerminalMessage, withCliStartedReplyStart
 } from "./replyMessages";
 import { takenBackMark } from "./takenBackMessages";
-import { startTurnMemoryNotes } from "./turnMemoryNotes";
+import { memoryNotesBlock, startTurnMemoryNotes } from "./turnMemoryNotes";
 import type { MessageWriteGate } from "./types";
 import type { ChatAppMcpTokenGrant, ChatMemberAccess, ChatPromptContextScope, ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
@@ -144,7 +144,8 @@ export class ParticipantTurn {
       workspacePath, agentModeForSession(session, participant), this.chat.permissionRequests.participantPermissionsForRun(conversation, participant)));
     // Members' memory, asked now while the rest of the turn is prepared.
     const memoryNotes = startTurnMemoryNotes(this.chat.memberSessions, {
-      conversation, participant, session, isResumingSession, importNotTold, continuation: options.continuation, triggerContent: promptTriggerMessage.content, ownCliMemory
+      conversation, participant, session, isResumingSession, importNotTold, continuation: options.continuation, triggerContent: promptTriggerMessage.content, ownCliMemory,
+      instructionsTakeList: session.roleRuntime !== "prompt-fallback"
     });
     // A Claude Code member may take this message while an earlier one is
     // still waiting in its CLI; context counts as delivered only once the CLI
@@ -202,7 +203,18 @@ export class ParticipantTurn {
     const usePromptRole = session.roleRuntime === "prompt-fallback";
     const includeRefreshedRoleInstructions = isResumingSession && sessionState.instructionsRefreshed;
     const primaryIncludeRoleInstructions = (usePromptRole && !isResumingSession) || includeRefreshedRoleInstructions || importNotTold;
-    const memoryIndexBlock = await memoryNotes.block();
+    const memoryNotesNow = await memoryNotes.block();
+    // Claude Code and Codex get the list with their instructions (appended
+    // system prompt, developer instructions) on every launch, so a CLI that
+    // renders them again after it compacts has it; a new session needs it in
+    // no message then, and its first message starts with what was asked, as
+    // the CLI names the session by it. Any other turn that is to be told the
+    // list, and the prompt that carries the instructions itself, gets it in
+    // the message, after the message's own text.
+    const memoryListInInstructions = !usePromptRole && !isResumingSession && Boolean(memoryNotesNow.list) &&
+      memoryNotesNow.instructionsList === memoryNotesNow.list;
+    const memoryIndexBlock = memoryNotesBlock(memoryNotesNow, memoryListInInstructions);
+    const fullMemoryBlock = memoryNotesBlock(memoryNotesNow);
     // It moved here with its session: told once where it is now (until a
     // turn of it succeeded, below).
     const moveNoteKey = session.movedHere ? `${conversation.id}:${participant.id}:${session.movedHere.at}` : undefined;
@@ -255,7 +267,7 @@ export class ParticipantTurn {
       turnNonce,
       ...access,
       promptContextBlock: preparedPromptContext.block,
-      memoryIndexBlock,
+      memoryIndexBlock: fullMemoryBlock,
       moveNoteBlock,
       ...imageOptions
     });
@@ -264,11 +276,13 @@ export class ParticipantTurn {
     // role's instructions, as the fork would have been.
     const buildResumeFallback = () => isResumingSession
       ? this.chat.turnPrompt.buildPrompt(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
-          includeRoleInstructions: usePromptRole || includeRefreshedRoleInstructions || Boolean(forkSource),
+          // An Antigravity or Grok session made again may not take its
+          // instructions (acpSystemPrompt): they go with what it held.
+          includeRoleInstructions: usePromptRole || session.roleRuntime === "acp-session-instructions" || includeRefreshedRoleInstructions || Boolean(forkSource),
           turnNonce,
           ...access,
           promptContextBlock: preparedPromptContext.resumeFallbackBlock,
-          memoryIndexBlock,
+          memoryIndexBlock: fullMemoryBlock,
           moveNoteBlock,
           ...imageOptions,
           ...(forkSource ? { identityNoteBlock: forkStartedCleanIdentityNote(conversation, participant, session) } : {})
@@ -284,7 +298,8 @@ export class ParticipantTurn {
     const combinedRequestMessageIds = imageOptions.combinedTriggers?.map((message) => message.id);
     if (combinedRequestMessageIds) void this.deps.debugLogs.write("chat.requests.combined", { conversationId: conversation.id, participantId: participant.id, runId, triggerMessageId: triggerMessage.id, combinedRequestMessageIds });
     const prompt = primary.prompt;
-    const role = usePromptRole ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, access, workspacePath, promptFallbackPrompt);
+    const role = usePromptRole ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, access, workspacePath, promptFallbackPrompt,
+      memoryNotesNow.instructionsList);
     void this.deps.debugLogs.write("chat.prompt.size", {
       conversationId: conversation.id,
       participantId: participant.id,
@@ -296,7 +311,10 @@ export class ParticipantTurn {
       sections: primary.sections,
       promptFallbackSize: promptFallbackPrompt.length,
       resumeFallbackSize: resumeFallbackPrompt?.length ?? 0,
-      roleInstructionsSize: role?.instructions.length ?? 0
+      roleInstructionsSize: role?.instructions.length ?? 0,
+      memoryListInInstructionsSize: role ? memoryNotesNow.instructionsList?.length ?? 0 : 0,
+      memoryListInMessage: Boolean(memoryNotesNow.list) && !memoryListInInstructions,
+      memoryFullNotesChangedSize: memoryNotesNow.fullNotes?.length ?? 0
     });
     const runPath = runPathForParticipant(conversation, participant, workspacePath, agentMode, permissions);
     let cliParticipant = cliParticipantForSession(participant, session);
@@ -869,6 +887,7 @@ export class ParticipantTurn {
       // on) makes the next turn say it again, unless this turn said it after.
       const told = promptRead;
       if (told) delete session.importIntroPending;
+      if (told && memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;
       const compactedNow = this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant);
       if (told && carriesCurrentAccess && !compactedNow) this.chat.memberSessions.accessRestateDue.delete(restateKey);
       if (this.chat.memberSessions.accessRestateDue.has(restateKey)) {

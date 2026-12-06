@@ -491,20 +491,43 @@ test("Claude Code gets pictures as image blocks of the user message; Codex as lo
   assert.equal(promptWithImageFallback("Look.", undefined), "Look.");
 });
 
-test("an Antigravity member (no instruction mechanism of its own) gets its instructions with its first message, then her words alone", async () => {
+test("an Antigravity member gets its instructions with its session (agy takes them at session/new), its first message is her words alone", async () => {
   const main = mainSession("gemini-cli");
   const { service, storage, runs } = testService(chat([main]), async (participant, _prompt, runOptions) => {
     runOptions.onSessionId?.("agy-conversation");
     return { participant, ok: true, content: `Done by ${participant.id}.`, durationMs: 1, sessionId: "agy-conversation" };
   });
   const first = await send(service, storage, runs, "Hello.");
-  assert.equal(first.options.role, undefined);
-  // Over ACP (agy's own sign-in) pictures come as images; only print mode (a Gemini API key) names them.
-  assert.match(first.prompt, /AccordAgents session instructions[\s\S]*How messages reach you:\n- What User writes to you arrives as plain text, exactly as she typed it, with the pictures she attached as images\./);
-  assert.match(messageDeliveryInstructions({ kind: "gemini-cli", hostId: "host-google" })[1] ?? "", /pictures she attached are listed after it with their attachment IDs/);
-  assert.ok(first.prompt.endsWith("\n\nHello."));
+  // The instructions go to the CLI; the prompt that carries them is there for a CLI that takes none.
+  assert.match(String(first.options.role?.instructions), /How messages reach you:\n- What User writes to you arrives as plain text, exactly as she typed it, with the pictures she attached as images\./);
+  assert.match(String(first.options.role?.instructions), /Long-term memory \(notes members keep/);
+  assert.match(String(first.options.role?.promptFallbackPrompt), /AccordAgents session instructions[\s\S]*\n\nHello\.\n\n<<<MEMORY ([0-9a-f]{8})>>>\nLong-term memory/);
+  assert.equal(first.prompt, "Hello.");
   await waitFor(() => (storage.current.metadata.participantSessions as ChatParticipantSession[] | undefined)?.some((session) => session.sessionId === "agy-conversation") === true);
-  assert.equal((await send(service, storage, runs, "Next.")).prompt, "Next.");
+  const next = await send(service, storage, runs, "Next.");
+  assert.equal(next.prompt, "Next.");
+  assert.match(String(next.options.role?.instructions), /Long-term memory \(notes members keep/, "every launch has them, as Claude Code and Codex do");
+});
+
+test("an Antigravity member that takes no instructions with its session (Antigravity in print mode, an older CLI) gets them with its first message, then her words alone", async () => {
+  const main = mainSession("gemini-cli");
+  const { service, storage, runs } = testService(chat([main]), async (participant, _prompt, runOptions) => {
+    runOptions.onSessionId?.("agy-conversation");
+    // What agy's run does when it took none: the prompt with the instructions, reported.
+    const tookNone = Boolean(runOptions.role) && !runOptions.sessionId;
+    return { participant, ok: true, content: `Done by ${participant.id}.`, durationMs: 1, sessionId: "agy-conversation",
+      ...(tookNone ? { roleRuntime: "prompt-fallback" } : {}) };
+  });
+  const first = await send(service, storage, runs, "Hello.");
+  // Over ACP (agy's own sign-in) pictures come as images; only print mode (a Gemini API key) names them.
+  assert.match(String(first.options.role?.promptFallbackPrompt), /AccordAgents session instructions[\s\S]*How messages reach you:\n- What User writes to you arrives as plain text, exactly as she typed it, with the pictures she attached as images\./);
+  assert.match(messageDeliveryInstructions({ kind: "gemini-cli", hostId: "host-google" })[1] ?? "", /pictures she attached are listed after it with their attachment IDs/);
+  // Her words follow the instructions; the memory list (the session's first turn) comes after them.
+  assert.match(String(first.options.role?.promptFallbackPrompt), /<<<END APP ([0-9a-f]{8})>>>\n\nHello\.\n\n<<<MEMORY \1>>>\nLong-term memory \(notes members keep[^\n]*\n[^\n]*\n<<<END MEMORY \1>>>$/);
+  await waitFor(() => (storage.current.metadata.participantSessions as ChatParticipantSession[] | undefined)?.some((session) => session.sessionId === "agy-conversation" && session.roleRuntime === "prompt-fallback") === true);
+  const next = await send(service, storage, runs, "Next.");
+  assert.equal(next.prompt, "Next.");
+  assert.equal(next.options.role, undefined, "the session has them from its first message");
 });
 
 test("/compact with no handle compacts each member it goes to through the app, as `@handle /compact` does; her text does not reach a CLI as its own command", async () => {

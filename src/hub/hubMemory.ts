@@ -5,6 +5,7 @@ import type { HubDevice } from "../shared/hubProtocol";
 import type { ChatParticipant, Conversation } from "../shared/types";
 import {
   MEMORY_EXPORT_PAGE,
+  MEMORY_FULL_NOTES_MAX_BYTES,
   MEMORY_INDEX_MAX_BYTES,
   MEMORY_INDEX_MAX_TAGS,
   MEMORY_LIST_MAX,
@@ -19,6 +20,7 @@ import {
   isMemoryMemberScope,
   isMemoryScope,
   isMemoryWrittenKind,
+  memoryFullNoteText,
   memoryIndexLine,
   memoryOwnCliPlaces,
   memoryProjectName,
@@ -29,6 +31,8 @@ import {
   type HubMemoryRequest,
   type MemoryError,
   type MemoryExportValue,
+  type MemoryFullNote,
+  type MemoryFullNotesValue,
   type MemoryImportValue,
   type MemoryIndexValue,
   type MemoryMemberRef,
@@ -51,17 +55,13 @@ import {
   QUERY_RULE,
   clampLimit,
   denied,
-  importableNote,
   invalid,
   normalizeHandle,
-  requestHash,
-  requestKey,
   searchWords,
-  validFields,
   validQuery,
-  type MemberContext,
-  type ValidFields
+  type MemberContext
 } from "./memoryValidation";
+import { importableNote, isTime, requestHash, requestKey, validFields, type ValidFields } from "./memoryFields";
 import { candidateAnchors, rankCounted, searchWords as wordsAsked, snippetOf, wordCounts, type SearchWord } from "./memoryWordSearch";
 import type { HubSemantic, PrintableNote } from "./semantic/hubSemantic";
 import { searchProjectChats } from "./semantic/projectChatSearch";
@@ -87,6 +87,8 @@ const SCHEMA_SQL = `
     verified_at text,
     last_read_at text,
     awaiting_repository integer not null default 0,
+    -- Every session gets the note in full (loadFullContent).
+    load_full_content integer not null default 0,
     archived_at text,
     -- The order of changes, for the owner's copy (export).
     change_seq integer not null default 0,
@@ -104,7 +106,8 @@ const SCHEMA_SQL = `
 `;
 /** Columns added after the table was first made (a server from an earlier build). */
 const ADDED_COLUMNS: Array<{ column: string; definition: string }> = [
-  { column: "change_seq", definition: "integer not null default 0" }
+  { column: "change_seq", definition: "integer not null default 0" },
+  { column: "load_full_content", definition: "integer not null default 0" }
 ];
 const CHANGE_INDEX_SQL = "create index if not exists member_memory_notes_changes on member_memory_notes(change_seq, id);";
 /** The order of changes only goes up (a delete never frees a number), and a
@@ -134,6 +137,12 @@ const PICK_GAP = 0.07;
  *  still come for a word it holds). */
 const SEARCH_MEANING_MIN = 0.15;
 const PICK_PRINT_TIMEOUT_MS = 3_000;
+/** The message put into English for picking: within the time above, a
+ *  late translation leaves the message as written. */
+const PICK_TRANSLATE_TIMEOUT_MS = 1_500;
+/** Less time than this left of the pick's: its English is not printed (the
+ *  device waits 4 s for the whole pick). */
+const PICK_ENGLISH_PRINT_MIN_MS = 800;
 const SEARCH_PRINT_TIMEOUT_MS = 4_000;
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 /** Notes copied from a CLI's own memory (the CLI memory sync) carry it:
@@ -258,9 +267,11 @@ export class HubMemory {
       case "owner-read":
       case "owner-set-scope":
       case "delete":
+      case "full-content":
       case "export":
       case "import":
         if (device.role !== "owner") return denied("Only the computer that set up this server looks at every note.");
+        if (request.action === "full-content") return this.serialize(() => this.setFullContent(request.noteId, request.loadFullContent, device));
         if (request.action === "list") return this.ownerList(request);
         if (request.action === "owner-read") return this.readNote(request.noteId, undefined);
         if (request.action === "owner-set-scope") return this.serialize(() => this.ownerSetScope(request, device));
@@ -273,6 +284,7 @@ export class HubMemory {
         // moved on by a change in between.
         return this.serialize(() => this.cliMemory.sync(device, request.entries));
       case "index":
+      case "full-notes":
       case "tags":
       case "search":
       case "pick":
@@ -286,6 +298,7 @@ export class HubMemory {
         // moved on by an archive in between.
         await this.serialize(() => this.sweepIfDue());
         if (request.action === "index") return this.index(member, request);
+        if (request.action === "full-notes") return this.fullNotes(member, request);
         if (request.action === "pick") return this.pick(member, request);
         if (request.action === "chat-search") {
           return searchProjectChats({ storage: this.storage, semantic: this.semantic, chatSearch: this.chatSearch, log: this.log }, member, request);
@@ -381,22 +394,8 @@ export class HubMemory {
     // without `full` and gets the list it knows how to show.
     if (request.full !== true) return this.shortIndex(member, request.picks === true);
     const picks = request.picks === true && Boolean(this.semantic?.ready());
-    // Not what the member's own CLI gives it by itself.
-    const own = await this.cliMemory.notesFromPlaces(member.deviceId, memoryOwnCliPlaces(request.ownCliMemory));
-    // Deterministic order: independent of last_read_at so reading a note never shuffles the startup index.
-    const rows = (await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${this.visibleSql(member)}
-      order by case when awaiting_repository = 1 then 0 else 1 end, updated_at desc, id;`)).filter((row) => !own.has(row.id));
-    const group = (row: Row): number => {
-      const tags = parseTags(row.tagsJson);
-      if (tags.includes(CLI_MEMORY_TAG)) return isNear(row) ? 3 : 4;
-      if (tags.includes("preference")) return 0;
-      return isNear(row) ? 1 : 2;
-    };
-    const ordered = rows.map((row, index) => ({ row, index, group: group(row) }))
-      .sort((left, right) => left.group - right.group || left.index - right.index)
-      .map((entry) => entry.row);
+    const { rows, ordered, shortIds } = await this.listed(member, request.ownCliMemory);
     // Cut as the app writes it, so a server never sends far more than fits.
-    const shortIds = memoryShortIds(ordered.map((row) => row.id));
     const notes: Row[] = [];
     let bytes = 0;
     for (const row of ordered) {
@@ -406,7 +405,72 @@ export class HubMemory {
       bytes += size;
     }
     const tags = await this.tagsInUse(member, MEMORY_INDEX_MAX_TAGS);
-    return { ok: true, value: { notes: notes.map(summaryOf), more: rows.length - notes.length, ...(tags.length ? { tags } : {}), ...(picks ? { picks: true } : {}), full: true, shortIds: true } };
+    const full = await this.fullNotesOf(ordered, shortIds);
+    return { ok: true, value: { notes: notes.map(summaryOf), more: rows.length - notes.length, ...(tags.length ? { tags } : {}), ...(picks ? { picks: true } : {}), full: true, shortIds: true,
+      fullNotes: full.notes, fullNotesMore: full.more } };
+  }
+
+  /** Every note the member sees but task statuses and its own CLI's memory,
+   *  in the list's order, with the short ids the list gives them. */
+  private async listed(member: MemberContext, ownCliMemory: unknown): Promise<{ rows: Row[]; ordered: Row[]; shortIds: Map<string, string> }> {
+    // Not what the member's own CLI gives it by itself.
+    const own = await this.cliMemory.notesFromPlaces(member.deviceId, memoryOwnCliPlaces(ownCliMemory));
+    // Deterministic order: independent of last_read_at so reading a note never shuffles the startup index.
+    const rows = (await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${this.visibleSql(member)}
+      order by case when awaiting_repository = 1 then 0 else 1 end, updated_at desc, id;`)).filter((row) => !own.has(row.id));
+    const ordered = rows.map((row, index) => ({ row, index, group: listGroup(row) }))
+      .sort((left, right) => left.group - right.group || left.index - right.index)
+      .map((entry) => entry.row);
+    return { rows, ordered, shortIds: memoryShortIds(ordered.map((row) => row.id)) };
+  }
+
+  /** The notes marked to load in full, as many as fit
+   *  MEMORY_FULL_NOTES_MAX_BYTES (counted as the app writes them); a note
+   *  that does not fit leaves room for a smaller one after it. By the list's
+   *  groups (the User's preferences first), then the last changed first: not
+   *  by reads, so reading a note does not push another out and bring it back
+   *  to every session again. */
+  private async fullNotesOf(ordered: Row[], shortIds: Map<string, string>): Promise<MemoryFullNotesValue> {
+    const marked = ordered.filter((row) => Number(row.loadFullContent) === 1)
+      .sort((left, right) => listGroup(left) - listGroup(right) || (left.updatedAt < right.updatedAt ? 1 : left.updatedAt > right.updatedAt ? -1 : 0) ||
+        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+    if (!marked.length) return { notes: [], more: 0 };
+    const bodies = new Map((await this.query<{ id: string; body: string }>(
+      `select id, body from member_memory_notes where id in (${marked.map((row) => quote(row.id)).join(", ")});`)).map((row) => [row.id, row.body]));
+    const notes: MemoryFullNote[] = [];
+    let bytes = 0;
+    for (const row of marked) {
+      const body = bodies.get(row.id);
+      if (body === undefined) continue;
+      const note: MemoryFullNote = { ...summaryOf(row), body };
+      const size = Buffer.byteLength(memoryFullNoteText(note, shortIds.get(row.id))) + 2;
+      if (bytes + size > MEMORY_FULL_NOTES_MAX_BYTES) continue;
+      notes.push(note);
+      bytes += size;
+    }
+    return { notes, more: marked.length - notes.length };
+  }
+
+  /** The notes the member's sessions get in full, as they are now. */
+  private async fullNotes(member: MemberContext, request: { ownCliMemory?: unknown }): Promise<MemoryResult<MemoryFullNotesValue>> {
+    const { ordered, shortIds } = await this.listed(member, request.ownCliMemory);
+    return { ok: true, value: await this.fullNotesOf(ordered, shortIds) };
+  }
+
+  /** The owner's switch (Settings → Memory): whether every session gets the
+   *  note in full. Not a member's change: the version stays (a member's
+   *  change on top of it is no conflict, and a note copied from a CLI's
+   *  memory keeps following it); the order of changes moves, so the owner's
+   *  copy takes it. */
+  private async setFullContent(noteId: unknown, loadFullContent: unknown, device: HubDevice): Promise<MemoryResult<MemoryNote>> {
+    if (typeof noteId !== "string" || !NOTE_ID.test(noteId)) return invalid(noteIdMissing("to switch"));
+    if (typeof loadFullContent !== "boolean") return invalid("loadFullContent is true or false.");
+    const rows = await this.query<{ id: string }>(`select id from member_memory_notes where id = ${quote(noteId)};`);
+    if (!rows[0]) return { ok: false, error: { code: "not_found", message: "There is no such note." } };
+    await this.run(`${BUMP_SQL} update member_memory_notes set load_full_content = ${loadFullContent ? 1 : 0}, change_seq = ${SEQ_SQL}
+      where id = ${quote(noteId)};`);
+    this.log("hub.memory.full-content", { noteId, loadFullContent, deviceId: device.deviceId });
+    return this.readNote(noteId, undefined);
   }
 
   /** The list as apps before 2026-11-27 ask for it: the 25 most relevant
@@ -529,16 +593,32 @@ export class HubMemory {
       if (!Array.isArray(request.shown) || request.shown.length > MEMORY_LIVE_NOTES_MAX) return invalid("shown lists the notes given already, by id and version.");
       for (const item of request.shown) if (item && typeof item.id === "string" && Number.isSafeInteger(item.version)) shown.set(item.id, item.version);
     }
+    // As written and in English, whatever the language (notes are mostly in
+    // English, some in the User's own): each note is as close as the closer.
+    // Both asked at once; a message with no print does not wait for its English.
+    // The English one only within the time the pick has (the device waits
+    // for it), and its failure stops nothing (no back-off for search).
+    const started = Date.now();
+    const translating = this.semantic.inEnglish(request.text, PICK_TRANSLATE_TIMEOUT_MS);
     const print = await this.semantic.printQuery(request.text.slice(0, QUERY_MAX_CHARS), PICK_PRINT_TIMEOUT_MS);
     if (!print) return { ok: true, value: { enabled: false, notes: [] } };
-    // Every turn asks: only ids and versions are read for all, summaries for
-    // the few picked. Not the member's own CLI memory (index).
-    const own = await this.cliMemory.notesFromPlaces(member.deviceId, memoryOwnCliPlaces(request.ownCliMemory));
-    const visible = (await this.query<{ id: string; version: number; scope: string }>(`select id, version, scope from member_memory_notes
-      where ${this.visibleSql(member)};`)).filter((row) => !own.has(row.id));
+    const english = await translating;
+    const left = PICK_PRINT_TIMEOUT_MS - (Date.now() - started);
+    const englishPrint = english && english !== request.text.trim() && left >= PICK_ENGLISH_PRINT_MIN_MS
+      ? await this.semantic.printQuery(english, left, { optional: true })
+      : undefined;
+    // Not the member's own CLI memory (the list's notes), nor a note its
+    // sessions have in full already (one marked that does not fit is a line
+    // of the list, and can be picked).
+    const { ordered, shortIds } = await this.listed(member, request.ownCliMemory);
+    const whole = new Set((await this.fullNotesOf(ordered, shortIds)).notes.map((note) => note.id));
+    const visible = ordered.filter((row) => !whole.has(row.id));
     const scores = this.semantic.noteCloseness(print, visible.map((row) => row.id));
+    const englishScores = englishPrint ? this.semantic.noteCloseness(englishPrint, visible.map((row) => row.id)) : undefined;
     const scored = visible.flatMap((row) => {
-      const score = scores.get(row.id)?.score;
+      const asWritten = scores.get(row.id)?.score;
+      const inEnglish = englishScores?.get(row.id)?.score;
+      const score = asWritten === undefined ? inEnglish : inEnglish === undefined ? asWritten : Math.max(asWritten, inEnglish);
       return score === undefined ? [] : [{ item: row, score, near: isNear(row) }];
     });
     const closest = scored.reduce((best, entry) => Math.max(best, entry.score), 0);
@@ -553,7 +633,7 @@ export class HubMemory {
       const row = byId.get(entry.item.id);
       return row ? [summaryOf(row)] : [];
     });
-    this.log("hub.memory.pick", { conversationId: member.conversationId, picked: notes.length, closest: Math.round(closest * 1000) / 1000 });
+    this.log("hub.memory.pick", { conversationId: member.conversationId, picked: notes.length, closest: Math.round(closest * 1000) / 1000, translated: Boolean(englishPrint) });
     return { ok: true, value: { enabled: true, notes, shortIds: true } };
   }
 
@@ -634,7 +714,7 @@ export class HubMemory {
     if (typeof project === "object") return { ok: false, error: project };
     const fields = validFields({
       kind: request.kind, scope: request.scope, title: request.title, body: request.body, tags: request.tags ?? [],
-      source: request.source, awaitingRepository: request.awaitingRepository ?? false,
+      source: request.source, awaitingRepository: request.awaitingRepository ?? false, loadFullContent: request.loadFullContent ?? false,
       ...(project !== undefined ? { scopeKey: project } : {})
     }, member);
     if ("code" in fields) return { ok: false, error: fields };
@@ -648,10 +728,10 @@ export class HubMemory {
     const id = randomUUID();
     const now = this.now().toISOString();
     await this.run(`${BUMP_SQL} insert into member_memory_notes(id, kind, title, title_key, tags_json, scope, scope_key, source, author, updated_by,
-      version, created_at, updated_at, verified_at, awaiting_repository, create_request_key, create_request_hash, last_request, change_seq, body, search_text) values (
+      version, created_at, updated_at, verified_at, awaiting_repository, load_full_content, create_request_key, create_request_hash, last_request, change_seq, body, search_text) values (
       ${quote(id)}, ${quote(fields.kind)}, ${quote(fields.title)}, ${quote(memoryTitleKey(fields.title))}, ${quote(JSON.stringify(fields.tags))},
       ${quote(fields.scope)}, ${quote(fields.scopeKey)}, ${fields.source ? quote(fields.source) : "null"}, ${quote(member.handle)}, ${quote(member.handle)},
-      1, ${quote(now)}, ${quote(now)}, ${quote(now)}, ${fields.awaitingRepository ? 1 : 0}, ${quote(key)}, ${quote(hash)}, ${quote(`${key}:${hash}`)},
+      1, ${quote(now)}, ${quote(now)}, ${quote(now)}, ${fields.awaitingRepository ? 1 : 0}, ${fields.loadFullContent ? 1 : 0}, ${quote(key)}, ${quote(hash)}, ${quote(`${key}:${hash}`)},
       ${SEQ_SQL}, ${quote(fields.body)}, ${quote(searchText(fields))});`);
     this.log("hub.memory.created", { noteId: id, kind: fields.kind, scope: fields.scope, deviceId: device.deviceId, conversationId: member.conversationId });
     this.semantic?.noteChanged({ id, title: fields.title, tags: fields.tags, body: fields.body });
@@ -688,6 +768,7 @@ export class HubMemory {
       tags: request.tags ?? current.tags,
       source: request.source !== undefined ? request.source : current.source,
       awaitingRepository: request.awaitingRepository ?? current.awaitingRepository,
+      loadFullContent: request.loadFullContent ?? current.loadFullContent === true,
       ...(scopeKey !== undefined ? { scopeKey } : {})
     }, member);
     if ("code" in fields) return { ok: false, error: fields };
@@ -697,7 +778,7 @@ export class HubMemory {
     await this.run(`${BUMP_SQL} update member_memory_notes set kind = ${quote(fields.kind)}, title = ${quote(fields.title)}, title_key = ${quote(memoryTitleKey(fields.title))},
       body = ${quote(fields.body)}, tags_json = ${quote(JSON.stringify(fields.tags))}, search_text = ${quote(searchText(fields))},
       scope = ${quote(fields.scope)}, scope_key = ${quote(fields.scopeKey)}, source = ${fields.source ? quote(fields.source) : "null"},
-      awaiting_repository = ${fields.awaitingRepository ? 1 : 0}, updated_by = ${quote(member.handle)}, version = version + 1,
+      awaiting_repository = ${fields.awaitingRepository ? 1 : 0}, load_full_content = ${fields.loadFullContent ? 1 : 0}, updated_by = ${quote(member.handle)}, version = version + 1,
       updated_at = ${quote(now)}${request.verified === true ? `, verified_at = ${quote(now)}` : ""}, last_request = ${quote(done)},
       change_seq = ${SEQ_SQL} where id = ${quote(row.id)} and version = ${row.version};`);
     const after = await this.query<Row>(`select ${SUMMARY_COLUMNS}, body, last_request as lastRequest from member_memory_notes where id = ${quote(row.id)};`);
@@ -900,12 +981,12 @@ export class HubMemory {
       const effectiveScope = legacyUnmatched ? "unmatched" : note.scope;
       const effectiveScopeKey = legacyUnmatched ?? note.scopeKey;
       await this.run(`${BUMP_SQL} insert into member_memory_notes(id, kind, title, title_key, tags_json, scope, scope_key, source, author, updated_by,
-        version, created_at, updated_at, verified_at, last_read_at, awaiting_repository, archived_at, change_seq, body, search_text) values (
+        version, created_at, updated_at, verified_at, last_read_at, awaiting_repository, load_full_content, archived_at, change_seq, body, search_text) values (
         ${quote(note.id)}, ${quote(note.kind)}, ${quote(note.title)}, ${quote(memoryTitleKey(note.title))}, ${quote(JSON.stringify(note.tags))},
         ${quote(effectiveScope)}, ${quote(effectiveScopeKey)}, ${note.source ? quote(note.source) : "null"}, ${quote(note.author)}, ${quote(note.updatedBy)},
         ${note.version}, ${quote(note.createdAt)}, ${quote(note.updatedAt)}, ${note.verifiedAt ? quote(note.verifiedAt) : "null"},
         ${note.lastReadAt ? quote(note.lastReadAt) : "null"},
-        ${note.awaitingRepository && effectiveScope === "project" ? 1 : 0}, ${note.archivedAt ? quote(note.archivedAt) : "null"}, ${SEQ_SQL},
+        ${note.awaitingRepository && effectiveScope === "project" ? 1 : 0}, ${note.loadFullContent ? 1 : 0}, ${note.archivedAt ? quote(note.archivedAt) : "null"}, ${SEQ_SQL},
         ${quote(note.body)}, ${quote(searchText(note))});`);
       // Clear any stale "deleted before move" tombstone if a deferred unmatched
       // import arrives after a cli-sync probe already checked for this note id.
@@ -944,5 +1025,14 @@ function passageOf(body: string, part: number | undefined): string {
  *  note it sees that is not global is its own. */
 function isNear(row: { scope: string }): boolean {
   return row.scope !== "global";
+}
+
+/** A note's group in the list: the User's preferences, the chat's own notes,
+ *  global ones, then copies of the CLIs' own memory (the chat's first). */
+function listGroup(row: Row): number {
+  const tags = parseTags(row.tagsJson);
+  if (tags.includes(CLI_MEMORY_TAG)) return isNear(row) ? 3 : 4;
+  if (tags.includes("preference")) return 0;
+  return isNear(row) ? 1 : 2;
 }
 

@@ -8,6 +8,7 @@ import { MarkdownText } from "../content/markdown-text";
 import { AppSelect, IconButton, type AppSelectOption } from "../primitives";
 import { errorText } from "../review/review-conversation-data";
 import { DeleteConfirmationDialog } from "./delete-confirmation-dialog";
+import { MemoryFullContentRow } from "./memory-full-content-row";
 import { memoryDate, memoryKindLabel, memoryScopeLabel } from "./memory-settings-item";
 import { Delayed } from "@/components/ui/delayed";
 
@@ -45,6 +46,7 @@ export function MemoryNoteDialog(props: {
   onClose: () => void;
   onUpdated: (note: MemoryNote) => void;
   onDeleted: () => void;
+  onChanged: () => void;
 }): JSX.Element {
   const { note } = props;
   const [full, setFull] = useState<MemoryNote | undefined>();
@@ -170,6 +172,11 @@ export function MemoryNoteDialog(props: {
               {full ? <MarkdownText content={full.body} /> : <span className="memory-note-meta">{error ? "" : <Delayed>Loading</Delayed>}</span>}
             </div>
             {full?.source && <div className="memory-note-meta memory-note-source">Source: {full.source}</div>}
+            <MemoryFullContentRow key={note?.id} note={full} onChanged={(changed) => {
+              // A late answer for a note no longer open changes only the list.
+              setFull((current) => current?.id === changed.id ? changed : current);
+              props.onChanged();
+            }} />
             {error && <div className="inline-error roles-editor-error">{error}</div>}
           </div>
           <DialogFooter className="roles-editor-footer">
