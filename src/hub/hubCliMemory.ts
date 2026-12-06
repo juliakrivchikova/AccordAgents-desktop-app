@@ -342,7 +342,7 @@ export class HubCliMemory {
       } else if (row.author === CLI_MEMORY_AUTHORS.codex && row.kind === "runbook") {
         provider = "codex";
         unmatchedFolder = codexCwdFromBody(row.body);
-        entryName = codexGroupNameFromText(row.file ?? "") ?? codexGroupNameFromText(row.source ?? "");
+        entryName = codexGroupNameFromText(row.file ?? "", false) ?? codexGroupNameFromText(row.source ?? "", true);
       }
       if (!unmatchedFolder || !provider) continue;
       const updatedIdentity = entryName
@@ -359,11 +359,16 @@ export class HubCliMemory {
     return migrated;
   }
 
-  /** Removes a stale "deleted before move" mark (`synced_version = 0`) when a
-   *  deferred mirror import subsequently restores the note. */
-  async clearDeletedMark(noteId: string): Promise<void> {
+  /** A deferred mirror import brought back a note a cli-sync had marked as
+   *  deleted before the move (`synced_version = 0`): when only the sync wrote
+   *  the note, the mark tracks it again at the version imported, so later
+   *  changes of the entry keep updating it; when someone else changed it, the
+   *  mark goes and the note stays theirs. */
+  async restoreDeletedMark(noteId: string, version: number, onlySync: boolean): Promise<void> {
     await this.init();
-    await this.deps.run(`delete from member_memory_cli_notes where note_id = ${quote(noteId)} and synced_version = 0;`);
+    await this.deps.run(onlySync
+      ? `update member_memory_cli_notes set synced_version = ${Number(version)} where note_id = ${quote(noteId)} and synced_version = 0;`
+      : `delete from member_memory_cli_notes where note_id = ${quote(noteId)} and synced_version = 0;`);
   }
 
   /** Whether a cloud machine's members could write a note where this one is
@@ -592,9 +597,17 @@ function claudeFileNameFromText(text: string): string | undefined {
   return file ? file : undefined;
 }
 
-/** Extracts `MEMORY.md#<group>` from a Codex task group file path or source string. */
-function codexGroupNameFromText(text: string): string | undefined {
-  const match = /(MEMORY\.md#[^\n]+?)(?:\s+on\s+.+)?$/i.exec(text.trim());
+/** Extracts `MEMORY.md#<group>` from a Codex task group file path or, with
+ *  `deviceSuffix`, from a source string ending in " on <device>". A group's
+ *  name may hold " on " itself: only the source's last one is the device's. */
+function codexGroupNameFromText(text: string, deviceSuffix: boolean): string | undefined {
+  let rest = text.trim();
+  if (deviceSuffix) {
+    const at = rest.lastIndexOf(" on ");
+    if (at < 0) return undefined;
+    rest = rest.slice(0, at);
+  }
+  const match = /(MEMORY\.md#[^\n]+)$/i.exec(rest);
   const group = match?.[1]?.trim();
   return group ? group : undefined;
 }

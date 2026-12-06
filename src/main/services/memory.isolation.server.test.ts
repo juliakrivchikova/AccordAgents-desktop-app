@@ -414,3 +414,58 @@ test("Codex migration memories/ -> memories_v2/ updates summary in place and sym
   const restored = ok<MemoryNote>(await hub.handle(ownerDevice, { action: "owner-read", noteId: list.notes[0].id }));
   assert.match(restored.body, /Old summary/);
 });
+
+test("a deferred unmatched import after a cli-sync marked its note deleted keeps taking the entry's later changes", async (t) => {
+  const { hub } = await setupHub(t);
+  const noteId = "dddddddd-1111-4111-8111-000000000001";
+  const entry = (body: string) => ({
+    provider: "claude-code", file: "~/.claude/projects/-Users-x-late/memory/late.md", name: "-Users-x-late/late.md",
+    kind: "article", title: "Late note", body, tags: [], unmatchedFolder: "-Users-x-late", knownNoteId: noteId
+  });
+  // The sync runs before the older server took the unmatched notes: the note is not there yet.
+  const first = ok<CliMemorySyncValue>(await hub.handle(ownerDevice, { action: "cli-sync", entries: [entry("First.")] }));
+  assert.equal(first.results[0].outcome, "deleted");
+  const at = "2026-12-04T08:30:00.000Z";
+  const imported = ok<MemoryImportValue>(await hub.handle(ownerDevice, { action: "import", notes: [{
+    id: noteId, kind: "article", title: "Late note", body: "First.", tags: ["cli-memory", "claude-code"], scope: "unmatched",
+    unmatchedFolder: "-Users-x-late", source: "Claude Code memory: ~/.claude/projects/-Users-x-late/memory/late.md on Mac",
+    author: "claude-code-memory", updatedBy: "claude-code-memory", version: 1, createdAt: at, updatedAt: at, awaitingRepository: false
+  } as MemoryNote] }));
+  assert.equal(imported.imported, 1);
+  // The entry changes in the CLI's memory: the restored note follows it.
+  const later = ok<CliMemorySyncValue>(await hub.handle(ownerDevice, { action: "cli-sync", entries: [entry("Second.")] }));
+  assert.deepEqual([later.results[0].outcome, later.results[0].noteId], ["updated", noteId]);
+  const read = ok<MemoryNote>(await hub.handle(ownerDevice, { action: "owner-read", noteId }));
+  assert.equal(read.body, "Second.");
+});
+
+test("migrating a legacy global Codex task group whose name holds \" on \" keeps its whole name", async (t) => {
+  const { hubStorage } = await setupHub(t);
+  const hub = new HubMemory(hubStorage);
+  const at = "2026-11-27T10:00:00.000Z";
+  const body = "applies_to: cwd=/Users/x/elsewhere\n\nWork notes.";
+  const note: MemoryNote = {
+    id: "eeeeeeee-1111-4111-8111-000000000001", kind: "runbook", title: "Work on the release", body,
+    tags: ["cli-memory", "codex"], scope: "global",
+    source: "Codex memory: ~/.codex/memories/MEMORY.md#Work on the release on Mac",
+    author: "codex-memory", updatedBy: "codex-memory", version: 1, createdAt: at, updatedAt: at, awaitingRepository: false
+  };
+  ok<MemoryImportValue>(await hub.handle(ownerDevice, { action: "import", notes: [note] }));
+  // Tracked as the legacy global entry, then migrated by a restart.
+  await hubStorage.sqlExecutor().runSql(`
+    update member_memory_notes set scope = 'global', scope_key = '' where id = '${note.id}';
+    insert or replace into member_memory_cli_notes(note_id, identity_key, synced_version) values ('${note.id}', 'old-global-identity', 1);
+  `);
+  const restarted = new HubMemory(hubStorage);
+  // The same task group from another device fills the same note, no copy beside it.
+  const boxSync = ok<CliMemorySyncValue>(await restarted.handle(boxDevice, {
+    action: "cli-sync",
+    entries: [{
+      provider: "codex", file: "~/.codex/memories/MEMORY.md#Work on the release", name: "MEMORY.md#Work on the release",
+      kind: "runbook", title: "Work on the release", body, tags: [], unmatchedFolder: "/Users/x/elsewhere"
+    }]
+  }));
+  assert.deepEqual([boxSync.results[0].outcome, boxSync.results[0].noteId], ["unchanged", note.id]);
+  const all = ok<MemoryOwnerListValue>(await restarted.handle(ownerDevice, { action: "list" }));
+  assert.equal(all.notes.length, 1);
+});

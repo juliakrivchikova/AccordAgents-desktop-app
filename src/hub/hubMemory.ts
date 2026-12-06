@@ -948,9 +948,9 @@ export class HubMemory {
         ${note.lastReadAt ? quote(note.lastReadAt) : "null"},
         ${note.awaitingRepository && effectiveScope === "project" ? 1 : 0}, ${note.loadFullContent ? 1 : 0}, ${note.archivedAt ? quote(note.archivedAt) : "null"}, ${SEQ_SQL},
         ${quote(note.body)}, ${quote(searchText(note))});`);
-      // Clear any stale "deleted before move" tombstone if a deferred unmatched
-      // import arrives after a cli-sync probe already checked for this note id.
-      await this.cliMemory.clearDeletedMark(note.id);
+      // A deferred unmatched import may arrive after a cli-sync already marked
+      // this note as deleted before the move: the mark tracks it again.
+      await this.cliMemory.restoreDeletedMark(note.id, note.version, note.updatedBy === note.author || note.updatedBy === "server");
       if (!note.archivedAt && effectiveScope !== "unmatched") this.semantic?.noteChanged({ id: note.id, title: note.title, tags: note.tags, body: note.body });
       imported += 1;
     }
