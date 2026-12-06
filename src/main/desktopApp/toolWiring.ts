@@ -112,15 +112,14 @@ export async function listMemoryNotesForSettings(desktopApp: DesktopApp, request
   const roleLabels = Object.fromEntries(settings.chatRoleConfigs.map((role) => [role.id, role.label]));
   // One read for the titles of the notes' chats; a chat missing here was deleted.
   const chatIds = [...new Set(result.value.notes.flatMap((note) => note.conversationId ? [note.conversationId] : []))];
-  const [chatTitles, projectRows] = await Promise.all([
+  // The projects a note can be moved to; without them the list still opens.
+  const [chatTitles, projectPaths] = await Promise.all([
     desktopApp.storageService.conversationTitles(chatIds),
-    desktopApp.storageService.sqlExecutor().queryJson<{ path: string }>(
-      "select distinct repo_path as path from conversations where kind = 'chat' and repo_path is not null and trim(repo_path) <> '';"
-    ).catch(() => [] as Array<{ path: string }>)
+    desktopApp.storageService.chatProjectPaths().catch(() => [] as string[])
   ]);
   const projects = [...new Map(
-    projectRows.filter((row) => typeof row.path === "string" && row.path.trim())
-      .map((row) => [row.path.trim().replace(/[\\/]+$/, ""), row.path.trim()])
+    projectPaths.filter((projectPath) => projectPath.trim())
+      .map((projectPath) => [projectPath.trim().replace(/[\\/]+$/, ""), projectPath.trim()])
   ).values()].sort((left, right) => memoryProjectName(left).localeCompare(memoryProjectName(right)) || left.localeCompare(right));
   // No task status is shown (an older server still lists them).
   return { status: "ok", notes: result.value.notes.filter((note) => note.kind !== "status"), truncated: result.value.truncated, roleLabels, chatTitles, projects };
