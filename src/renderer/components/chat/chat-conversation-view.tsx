@@ -57,7 +57,7 @@ import { ChatAccordDockSlot } from "./chat-accord-dock";
 import { useDockedAccord } from "./use-accord-progress";
 import { AccordLinesContext } from "./chat-accord-closed-line";
 import { ARTIFACT_NOTE_MESSAGE_SOURCE } from "../../../shared/artifacts";
-import { AttachmentPanelContext } from "../files/file-panel-context";
+import { AttachmentPanelContext, FileChangesPanelContext } from "../files/file-panel-context";
 import { ChatSidePanel, useChatSidePanel } from "./chat-side-panel";
 import { ChatConversationTimeline } from "./chat-conversation-timeline";
 import type { ChatConversationViewProps } from "./chat-conversation-types";
@@ -591,7 +591,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
       <AccordLinesContext.Provider value={accordLines}>
       <LocalFileLinkContext.Provider value={localFileOpen.localFileLinkContext}>
-      <AttachmentPanelContext.Provider value={sidePanel.attachmentContext}>
+      <AttachmentPanelContext.Provider value={sidePanel.attachmentContext}><FileChangesPanelContext.Provider value={sidePanel.changesContext}>
         <div
           className={`chat-view ${hasInlineTopBar ? "with-inline-topbar" : ""} ${hasThread ? "thread-open" : ""} ${showArtifactsPanel ? "artifacts-open" : ""} ${panelWidth.isResizing ? "resizing-thread" : ""} ${sessions ? "is-sessions-view" : ""}`}
           data-testid="chat-view"
@@ -716,7 +716,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
             onOpenChange={localFileOpen.handleLocalFileChooserOpenChange}
           />
         </div>
-      </AttachmentPanelContext.Provider>
+      </FileChangesPanelContext.Provider></AttachmentPanelContext.Provider>
       </LocalFileLinkContext.Provider>
       </AccordLinesContext.Provider>
       </ArtifactNoteProgressContext.Provider>

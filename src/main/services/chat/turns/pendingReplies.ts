@@ -1,5 +1,5 @@
 import type {
-  ChatAgentActivityEvent, ChatMessage, ChatMessageMetadata, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
+  ChatAgentActivityEvent, ChatFileChanges, ChatMessage, ChatMessageMetadata, ChatParticipant, ChatParticipantRequestBatch, ChatParticipantSession,
   ChatProcessingTranscript, Conversation, ParticipantConfig
 } from "../../../../shared/types";
 import { applyPlanOp, planSteps, type PlanStep } from "../../../../shared/taskPlan";
@@ -16,6 +16,7 @@ import {
   appendChatActivity, emitProgress, failedPrecreatedPendingMessageContent, processingTranscriptFromContent,
   withCliStartedReplyStart
 } from "./replyMessages";
+import { TurnFileEdits } from "./turnFileEdits";
 import type { ChatActivityAccumulator } from "./types";
 import type { ProgressCallback } from "../types";
 import type { ChatModules } from "../modules";
@@ -23,11 +24,17 @@ import type { ChatDependencies } from "../dependencies";
 
 const CHAT_PROGRESS_FLUSH_INTERVAL_MS = 100;
 
+/** How many turns that go on in another reply keep their edits for it. */
+const CONTINUING_TURN_EDITS_KEPT = 50;
+
 /** The reply bubble of a running turn: made, filled while the member works, finished. */
 export class PendingReplies {
   /** Where each live run's streamed text and activity stand now, so a post
    *  made during the turn is placed in order with them (interimPosts.ts). */
   readonly liveRunPositions = new Map<string, () => { contentLength: number; activitySequence: number }>();
+  /** The edits of replies whose turn goes on in another reply (turnContinues),
+   *  by their run: the reply that ends the turn takes them (TurnFileEdits.continueFrom). */
+  private readonly continuingTurnEdits = new Map<string, TurnFileEdits>();
 
   constructor(
     private readonly chat: Pick<
@@ -274,6 +281,14 @@ export class PendingReplies {
     activityEvents: () => ChatAgentActivityEvent[];
     /** A reply's metadata with the run's tool rows and plan. */
     withActivity: (metadata: ChatMessage["metadata"]) => ChatMessage["metadata"];
+    /** Reads the files the run's edits changed, for fileChanges (at the turn's end; paths are shown relative to
+     *  `baseDir`), with those of the earlier parts of its turn (`continues`:
+     *  their runs). Once per run, like passFileEditsOn. */
+    readFileChanges: (baseDir: string | undefined, options?: { continues?: readonly string[]; machine?: ChatFileChanges["machine"] }) => Promise<void>;
+    /** The run's reply ends a part of a turn that goes on in another reply:
+     *  its edits go to the reply that ends the turn, not on a card of its own. */
+    passFileEditsOn: (continues?: readonly string[]) => void;
+    fileChanges: () => ChatFileChanges | undefined;
     processingTranscript: (capturedAt: string) => ChatProcessingTranscript | undefined;
   } {
     const participantLabel = `@${participant.handle}`;
@@ -289,6 +304,19 @@ export class PendingReplies {
     let dirty = false;
     let plan: PlanStep[] | undefined;
     let planAt: string | undefined;
+    // Kept across a retry's new attempt: an edit made before it is on disk.
+    const fileEdits = new TurnFileEdits();
+    let fileChanges: ChatFileChanges | undefined;
+    let fileEditsSettled = false;
+    // The edits of the earlier parts of this run's turn (runs whose reply went on in this one).
+    const takeEarlierParts = (continues: readonly string[] | undefined): void => {
+      for (const earlierRunId of continues ?? []) {
+        const earlier = this.continuingTurnEdits.get(earlierRunId);
+        if (!earlier) continue;
+        this.continuingTurnEdits.delete(earlierRunId);
+        fileEdits.continueFrom(earlier);
+      }
+    };
     const position = (): { contentLength: number; activitySequence: number } => ({
       contentLength: cumulative.length,
       activitySequence: activity.sequence
@@ -342,6 +370,10 @@ export class PendingReplies {
     const emitNow = (event: CliAgentOutputEvent): void => {
       if (finished) {
         return;
+      }
+      if (event.fileEdit) {
+        fileEdits.add(event.fileEdit);
+        if (!event.text.trim()) return;
       }
       if (event.planOp) {
         plan = applyPlanOp(plan ?? seedPlan ?? [], event.planOp);
@@ -427,6 +459,27 @@ export class PendingReplies {
         ...(activity.events.length > 0 ? { activityEvents: activity.events } : {}),
         ...(plan ? { plan } : {})
       }),
+      readFileChanges: async (baseDir, options) => {
+        if (fileEditsSettled) return;
+        fileEditsSettled = true;
+        takeEarlierParts(options?.continues);
+        if (fileEdits.size === 0) return;
+        const read = await fileEdits.read(baseDir).catch(() => undefined);
+        fileChanges = read && options?.machine ? { ...read, machine: options.machine } : read;
+      },
+      passFileEditsOn: (continues) => {
+        if (fileEditsSettled) return;
+        fileEditsSettled = true;
+        takeEarlierParts(continues);
+        if (fileEdits.size === 0) return;
+        this.continuingTurnEdits.set(runId, fileEdits);
+        // A turn whose last part never came (its message failed to start) leaves its entry: the oldest go.
+        for (const key of this.continuingTurnEdits.keys()) {
+          if (this.continuingTurnEdits.size <= CONTINUING_TURN_EDITS_KEPT) break;
+          this.continuingTurnEdits.delete(key);
+        }
+      },
+      fileChanges: () => fileChanges,
       processingTranscript: (capturedAt: string) => processingTranscriptFromContent(cumulative, capturedAt, {
         omittedActivityEventCount: activity.omittedCount
       })
@@ -448,4 +501,29 @@ export function latestMemberPlan(messages: readonly ChatMessage[], participantId
     if (message.participantId === participantId && message.metadata?.plan) return message.metadata.plan;
   }
   return undefined;
+}
+
+/** A reply's changed files at its end (settleReplyFileChanges' sink). */
+type FileChangesSink = Pick<ReturnType<PendingReplies["createAgentProgressSink"]>, "readFileChanges" | "passFileEditsOn" | "fileChanges">;
+
+/**
+ * The files a reply changed, once it has ended: read and kept with it
+ * (metadata.fileChanges, with those of the earlier parts of its turn), or,
+ * when its turn goes on in another reply (turnContinues), passed on to the
+ * reply that ends the turn. Called where a turn ends, however it ended (a
+ * failed or stopped turn's edits are on disk too); the first call settles it.
+ */
+export async function settleReplyFileChanges(
+  sink: FileChangesSink,
+  message: ChatMessage,
+  baseDir: string | undefined,
+  options: { continues?: readonly string[]; machine?: ChatFileChanges["machine"] }
+): Promise<void> {
+  if (message.metadata?.turnContinues) {
+    sink.passFileEditsOn(options.continues);
+    return;
+  }
+  await sink.readFileChanges(baseDir, options);
+  const fileChanges = sink.fileChanges();
+  if (fileChanges && !message.metadata?.fileChanges) message.metadata = { ...message.metadata, fileChanges };
 }

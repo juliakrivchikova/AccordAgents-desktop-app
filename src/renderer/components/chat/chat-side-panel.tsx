@@ -5,8 +5,11 @@ import { artifactMembersForConversation } from "../../../shared/artifacts";
 import { ArtifactsPanel } from "../artifacts/artifacts-panel";
 import type { ArtifactsState } from "../artifacts/use-artifacts";
 import type { FileLinkRef } from "../content/local-file-link";
-import { AttachmentPanel, FilePanel } from "../files/file-panel";
-import { AttachmentPanelContext } from "../files/file-panel-context";
+import { FileChangesReviewPanel, RecordedFilePanel } from "../files/file-changes-panel";
+import { AttachmentPanel, FilePanel, PanelFrame } from "../files/file-panel";
+import { AttachmentPanelContext, FileChangesPanelContext } from "../files/file-panel-context";
+import type { FileChangeStep } from "../files/file-panel-toolbar";
+import { fileChangeAt, replyFileChanges } from "../files/reply-file-changes";
 import type { SharedSidePanelResize } from "../primitives";
 
 /**
@@ -23,6 +26,7 @@ export function useChatSidePanel(props: {
 }): {
   openInPanel: (ref: FileLinkRef) => void;
   attachmentContext: React.ContextType<typeof AttachmentPanelContext>;
+  changesContext: React.ContextType<typeof FileChangesPanelContext>;
   backToThread?: () => void;
 } {
   const { artifacts, root, selectThread } = props;
@@ -56,6 +60,17 @@ export function useChatSidePanel(props: {
     }
   }), [artifacts.beginFileOpen, artifacts.openAttachment, artifacts.openFile, rememberThread]);
 
+  const changesContext = useMemo(() => ({
+    openFileChange: (target: { messageId: string; path: string; returnThreadRootId?: string }) => {
+      rememberThread(target.returnThreadRootId);
+      artifacts.openFile({ path: target.path, changesOf: target.messageId, returnThreadRootId: target.returnThreadRootId });
+    },
+    openChangesReview: (target: { messageId: string; returnThreadRootId?: string }) => {
+      rememberThread(target.returnThreadRootId);
+      artifacts.openChanges(target);
+    }
+  }), [artifacts.openChanges, artifacts.openFile, rememberThread]);
+
   const returnThreadRootId = artifacts.fileTarget?.returnThreadRootId;
   const backToThread = returnThreadRootId ? () => {
     const saved = threadScroll.current?.rootId === returnThreadRootId ? threadScroll.current.scrollTop : undefined;
@@ -70,7 +85,7 @@ export function useChatSidePanel(props: {
     }
   } : undefined;
 
-  return { openInPanel, attachmentContext, backToThread };
+  return { openInPanel, attachmentContext, changesContext, backToThread };
 }
 
 export function ChatSidePanel(props: {
@@ -89,11 +104,45 @@ export function ChatSidePanel(props: {
     : props.backToSidePanel
       ? { label: "Back to side panel", onClick: props.backToSidePanel }
       : undefined;
+  if (target?.kind === "changes") {
+    const reply = replyFileChanges(props.conversation.messages, target.messageId);
+    if (!reply) {
+      return (
+        <PanelFrame title="Changes" back={back} sharedResize={props.sharedResize} onClose={artifacts.closePanel}>
+          <p className="file-panel-message">This reply is not loaded. Scroll the chat back to it and open its changes again.</p>
+        </PanelFrame>
+      );
+    }
+    return (
+      <FileChangesReviewPanel
+        changes={reply.changes}
+        onOpenFile={(path) => artifacts.openFile({ path, changesOf: target.messageId, returnThreadRootId: target.returnThreadRootId })}
+        onClose={artifacts.closePanel}
+        back={back}
+        sharedResize={props.sharedResize}
+      />
+    );
+  }
+  const changesOf = target?.kind === "file" ? target.changesOf : undefined;
+  const reply = changesOf ? replyFileChanges(props.conversation.messages, changesOf) : undefined;
+  const at = reply && target?.kind === "file" ? fileChangeAt(reply.changes, target.path) : undefined;
+  const change: FileChangeStep | undefined = reply && at ? {
+    ...at,
+    count: reply.changes.files.length,
+    step: (delta) => {
+      const next = reply.changes.files[at.index + delta];
+      if (next && target?.kind === "file") artifacts.openFile({ path: next.path, changesOf, returnThreadRootId: target.returnThreadRootId });
+    }
+  } : undefined;
+  if (target?.kind === "file" && change && reply?.cloud) {
+    return <RecordedFilePanel key={`${target.path}:${changesOf}`} change={change} onClose={artifacts.closePanel} back={back} sharedResize={props.sharedResize} />;
+  }
   if (target?.kind === "file") {
     return (
       <FilePanel
         // One panel per file: another line of the same file moves the editor, it does not reload.
-        key={target.path}
+        // Another reply's change of it (or none) is another panel: the file before differs.
+        key={`${target.path}:${change ? changesOf : ""}`}
         conversationId={props.conversation.id}
         target={target}
         externalAction={props.settings.repoFileExternalOpenAction}
@@ -101,6 +150,7 @@ export function ChatSidePanel(props: {
         back={back}
         sharedResize={props.sharedResize}
         openOutside={props.openFileOutside}
+        change={change}
       />
     );
   }

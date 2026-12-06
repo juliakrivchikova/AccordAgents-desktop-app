@@ -125,6 +125,9 @@ export interface CliAgentOutputEvent {
   activityItemId?: string;
   /** A change of the member's own plan, as its CLI reports it (shared/taskPlan.ts). */
   planOp?: import("../../../shared/taskPlan").PlanOp;
+  /** An edit of a file, as its CLI reports it (shared/fileChanges.ts): the
+   *  reply's "files changed" card is made of them at the turn's end. */
+  fileEdit?: import("../../../shared/fileChanges").ReportedFileEdit;
 }
 
 export type CliAgentOutputCallback = (event: CliAgentOutputEvent) => void;

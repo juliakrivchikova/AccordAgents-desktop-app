@@ -20,7 +20,9 @@ export type PersistedChatSlotPanel =
   | { kind: "task"; taskId: string }
   | { kind: "thread"; rootId: string }
   | { kind: "artifacts"; selectedId?: string }
-  | { kind: "file"; path: string; displayTitle?: string; line?: number; column?: number; returnThreadRootId?: string };
+  | { kind: "file"; path: string; displayTitle?: string; line?: number; column?: number; returnThreadRootId?: string; changesOf?: string }
+  /** The files a member's reply changed, one under another (its card's Review). */
+  | { kind: "changes"; messageId: string; returnThreadRootId?: string };
 
 export type StoredChatSlotPanel =
   | PersistedChatSlotPanel
@@ -43,8 +45,8 @@ export function isChatRightPanelKind(panel: StoredChatSlotPanel): panel is Persi
 
 export function isArtifactsSlotKind(
   panel: StoredChatSlotPanel
-): panel is Extract<StoredChatSlotPanel, { kind: "artifacts" | "file" | "attachment" }> {
-  return panel.kind === "artifacts" || panel.kind === "file" || panel.kind === "attachment";
+): panel is Extract<StoredChatSlotPanel, { kind: "artifacts" | "file" | "attachment" | "changes" }> {
+  return panel.kind === "artifacts" || panel.kind === "file" || panel.kind === "attachment" || panel.kind === "changes";
 }
 
 function nonEmptyString(value: unknown): string | undefined {
@@ -88,14 +90,21 @@ function parsePersistedPanel(value: unknown): PersistedChatSlotPanel | undefined
       const line = positiveInt(record.line);
       const column = positiveInt(record.column);
       const returnThreadRootId = nonEmptyString(record.returnThreadRootId);
+      const changesOf = nonEmptyString(record.changesOf);
       return {
         kind: "file",
         path,
         ...(displayTitle ? { displayTitle } : {}),
         ...(line !== undefined ? { line } : {}),
         ...(column !== undefined ? { column } : {}),
-        ...(returnThreadRootId ? { returnThreadRootId } : {})
+        ...(returnThreadRootId ? { returnThreadRootId } : {}),
+        ...(changesOf ? { changesOf } : {})
       };
+    }
+    case "changes": {
+      const messageId = nonEmptyString(record.messageId);
+      const returnThreadRootId = nonEmptyString(record.returnThreadRootId);
+      return messageId ? { kind: "changes", messageId, ...(returnThreadRootId ? { returnThreadRootId } : {}) } : undefined;
     }
     default:
       return undefined;
@@ -162,8 +171,11 @@ function samePersistedPanel(left: PersistedChatSlotPanel | undefined, right: Per
         left.displayTitle === right.displayTitle &&
         left.line === right.line &&
         left.column === right.column &&
-        left.returnThreadRootId === right.returnThreadRootId
+        left.returnThreadRootId === right.returnThreadRootId &&
+        left.changesOf === right.changesOf
       );
+    case "changes":
+      return right.kind === "changes" && left.messageId === right.messageId && left.returnThreadRootId === right.returnThreadRootId;
   }
 }
 

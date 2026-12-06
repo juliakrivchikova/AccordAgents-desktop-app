@@ -22,6 +22,16 @@ export interface PanelFileTarget {
   column?: number;
   /** Opened from this thread: the panel offers to go back to it. */
   returnThreadRootId?: string;
+  /** Opened from the changes of this reply: the panel shows them (Changes)
+   *  and steps through the reply's other files. */
+  changesOf?: string;
+}
+
+/** The files a member's reply changed, one under another (its card's Review). */
+export interface PanelChangesTarget {
+  kind: "changes";
+  messageId: string;
+  returnThreadRootId?: string;
 }
 
 /** An image attached to a message. */
@@ -44,7 +54,7 @@ export interface ArtifactFocusRequest {
 }
 
 /** What the side panel shows instead of artifacts. One thing at a time. */
-export type PanelFileLikeTarget = PanelFileTarget | PanelAttachmentTarget;
+export type PanelFileLikeTarget = PanelFileTarget | PanelAttachmentTarget | PanelChangesTarget;
 
 export interface ArtifactsState {
   artifacts: ArtifactSummary[];
@@ -69,6 +79,7 @@ export interface ArtifactsState {
   beginFileOpen: () => number;
   openFile: (target: Omit<PanelFileTarget, "kind"> & { conversationId?: string; requestToken?: number }) => void;
   openAttachment: (target: Omit<PanelAttachmentTarget, "kind"> & { conversationId?: string; requestToken?: number }) => void;
+  openChanges: (target: Omit<PanelChangesTarget, "kind">) => void;
   selectArtifact: (artifactId: string | undefined) => void;
   refresh: () => Promise<void>;
 }
@@ -106,9 +117,11 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
         ...(slot.displayTitle ? { displayTitle: slot.displayTitle } : {}),
         ...(slot.line !== undefined ? { line: slot.line } : {}),
         ...(slot.column !== undefined ? { column: slot.column } : {}),
-        ...(slot.returnThreadRootId ? { returnThreadRootId: slot.returnThreadRootId } : {})
+        ...(slot.returnThreadRootId ? { returnThreadRootId: slot.returnThreadRootId } : {}),
+        ...(slot.changesOf ? { changesOf: slot.changesOf } : {})
       };
     }
+    if (slot?.kind === "changes") return slot;
     if (slot?.kind === "attachment") {
       return slot.target;
     }
@@ -220,6 +233,21 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
       ...(target.displayTitle ? { displayTitle: target.displayTitle } : {}),
       ...(target.line !== undefined ? { line: target.line } : {}),
       ...(target.column !== undefined ? { column: target.column } : {}),
+      ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {}),
+      ...(target.changesOf ? { changesOf: target.changesOf } : {})
+    });
+  }, [rememberCurrentArtifact]);
+
+  const openChanges = useCallback((target: Omit<PanelChangesTarget, "kind">) => {
+    const id = conversationIdRef.current;
+    if (!id) return;
+    openFileSeq.current += 1;
+    rememberCurrentArtifact(id);
+    setCreateState({ conversationId: id });
+    setFocusState({ conversationId: id });
+    setChatSlotPanel(id, {
+      kind: "changes",
+      messageId: target.messageId,
       ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {})
     });
   }, [rememberCurrentArtifact]);
@@ -306,6 +334,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     beginFileOpen,
     openFile,
     openAttachment,
+    openChanges,
     selectArtifact,
     refresh
   };

@@ -38,8 +38,9 @@ const WINDOW_SCREEN_VIEWS: ReadonlySet<string> = new Set<string>([
 /** The terminal, open under any view. */
 export type WindowScreenTerminal = "terminal";
 /** What a chat shows beside its timeline: a thread, the members (sessions
- *  view), the Accord, a task, the documents, a file or an attachment. */
-export const WINDOW_SCREEN_CHAT_PANELS = ["thread", "members", "member", "accord", "task", "documents", "file", "attachment"] as const;
+ *  view), the Accord, a task, the documents, a file, an attachment or a
+ *  reply's changed files. */
+export const WINDOW_SCREEN_CHAT_PANELS = ["thread", "members", "member", "accord", "task", "documents", "file", "attachment", "changes"] as const;
 export type WindowScreenChatPanel = typeof WINDOW_SCREEN_CHAT_PANELS[number];
 export type WindowScreenPanel = WindowScreenTerminal | WindowScreenChatPanel;
 export const WINDOW_SCREEN_PANELS: readonly WindowScreenPanel[] = ["terminal", ...WINDOW_SCREEN_CHAT_PANELS];

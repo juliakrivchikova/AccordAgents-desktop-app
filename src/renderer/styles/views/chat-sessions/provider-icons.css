@@ -227,3 +227,27 @@
   align-content: start;
   padding: 0 8px 12px;
 }
+
+/* A member's finished turn that changed files (ChatSessionsChangesRow). */
+
+.chat-sessions-changes .file-changes-card {
+  margin: 0;
+}
+
+/* One line at any width: the task's title gives way, the state and time stay whole. */
+.chat-sessions-changes .chat-sessions-choice-from > .chat-sessions-changes-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-sessions-changes-when {
+  flex-shrink: 0;
+  color: var(--ui-text-3);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.chat-sessions-changes .chat-sessions-choice-from > svg {
+  flex-shrink: 0;
+}

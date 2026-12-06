@@ -170,18 +170,34 @@
   font-size: 12px;
 }
 
-.file-mode-switch {
+/* The row under the path: how the file shows, a reply's change counts, its other files. */
+.file-panel-toolbar {
+  flex: none;
   display: flex;
-  gap: 2px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--app-border-subtle);
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
-.file-split-view {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+.file-mode-switch {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.file-panel-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ui-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.file-panel-stepper-count {
+  padding: 0 2px;
 }
 
 /* Images. */

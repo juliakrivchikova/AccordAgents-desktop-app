@@ -1,0 +1,270 @@
+/* The files a member's turn changed (files/file-changes-card.tsx), the
+   panel's recorded change (recorded-patch-view.tsx) and Review
+   (file-changes-panel.tsx). */
+
+.file-change-counts {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.file-change-added {
+  color: var(--ui-success);
+}
+
+.file-change-removed {
+  color: var(--ui-danger);
+}
+
+.file-change-icon {
+  flex: none;
+  color: var(--ui-text-3);
+}
+
+.file-change-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-6);
+  color: var(--ui-text-3);
+  font-size: 11px;
+}
+
+/* The card under a reply. */
+
+.file-changes-card {
+  margin: 10px 0 2px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-panel);
+  overflow: hidden;
+  transition: border-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.file-changes-card:hover {
+  border-color: var(--ui-card-hover-border);
+}
+
+.file-changes-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 0;
+}
+
+.file-changes-card[data-open="true"] .file-changes-head {
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.file-changes-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.file-changes-toggle:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--ui-radius-8);
+}
+
+.file-changes-label {
+  color: var(--ui-text-2);
+  font-weight: 500;
+}
+
+.file-changes-caret {
+  flex: none;
+  color: var(--ui-text-3);
+  transition: transform var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.file-changes-toggle[aria-expanded="true"] .file-changes-caret {
+  transform: rotate(90deg);
+}
+
+.file-changes-list {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+
+.file-changes-row,
+.file-review-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+button.file-changes-row,
+button.file-review-head {
+  cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+button.file-changes-row:hover,
+button.file-review-head:hover {
+  background: var(--ui-row-hover);
+}
+
+button.file-changes-row:hover .file-changes-name,
+button.file-review-head:hover .file-changes-name {
+  text-decoration: underline;
+  text-decoration-color: var(--ui-text-3);
+  text-underline-offset: 3px;
+}
+
+button.file-changes-row:focus-visible,
+button.file-review-head:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+}
+
+.file-changes-name {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-changes-name[data-status="deleted"] {
+  color: var(--ui-text-3);
+  text-decoration: line-through;
+}
+
+/* The end of a long folder stays visible. */
+.file-changes-folder {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.file-changes-more {
+  padding: 4px 12px;
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+
+/* A change as the reply recorded it. */
+
+.file-recorded-change {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.file-patch {
+  padding: 4px 0 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.file-patch-hunk + .file-patch-hunk {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--ui-border-subtle);
+}
+
+.file-patch-line {
+  display: grid;
+  grid-template-columns: 3.5em 3.5em 1.5em 1fr;
+}
+
+.file-patch-line[data-kind="add"] {
+  background: var(--ui-diff-added-bg);
+}
+
+.file-patch-line[data-kind="del"] {
+  background: var(--ui-diff-removed-bg);
+}
+
+.file-patch-number {
+  padding-right: 8px;
+  color: var(--ui-text-3);
+  text-align: right;
+  user-select: none;
+}
+
+.file-patch-sign {
+  color: var(--ui-text-3);
+  text-align: center;
+  user-select: none;
+}
+
+.file-patch-line[data-kind="add"] .file-patch-sign {
+  color: var(--ui-success);
+}
+
+.file-patch-line[data-kind="del"] .file-patch-sign {
+  color: var(--ui-danger);
+}
+
+.file-patch-text {
+  min-width: 0;
+  padding-right: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Review: every file of a reply, one under another. */
+
+.file-review {
+  overflow: hidden;
+}
+
+.file-review-files {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.file-review-file + .file-review-file {
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.file-review-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+  background: var(--ui-bg-panel);
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.file-review-file .file-recorded-change {
+  overflow: visible;
+}

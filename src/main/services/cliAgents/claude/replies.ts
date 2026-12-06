@@ -8,6 +8,8 @@ import { CLAUDE_WARM_CANCELLED_MESSAGE } from "./constants";
 import type { ClaudeWarmProcessHooks, ClaudeWarmProcessState } from "./types";
 import { emitLiveOutput, reportSessionId } from "../runs/outputText";
 import { claudeToolPlanOp, claudeToolResultPlanOp, type PlanOp } from "../../../../shared/taskPlan";
+import type { ReportedFileEdit } from "../../../../shared/fileChanges";
+import type { StructuredPatchHunk } from "diff";
 import { asRecord, stringField } from "../runs/records";
 import type { ClaudeWarmReply, CliAgentOutputCallback, CliAgentReplyStart, CliAgentWarmOptions } from "../types";
 import {
@@ -239,6 +241,7 @@ export function claudeWarmTextBlockStarted(event: unknown): boolean {
  *  the call's id. */
 export function emitClaudeToolRows(onOutput: CliAgentOutputCallback | undefined, event: unknown, toolContext: ClaudeToolActivityContext): void {
   for (const planOp of claudePlanOps(event)) onOutput?.({ kind: "tool", text: "", planOp });
+  for (const fileEdit of claudeFileEdits(event)) onOutput?.({ kind: "tool", text: "", fileEdit });
   for (const call of claudeToolCalls(event, toolContext)) {
     emitLiveOutput(onOutput, "tool", `${call.label}\n`, undefined, {
       activityKind: call.kind,
@@ -267,6 +270,31 @@ function claudePlanOps(event: unknown): PlanOp[] {
     if (op) ops.push(op);
   }
   return ops;
+}
+
+/** The file an Edit, MultiEdit or Write changed, from its result as Claude
+ *  Code reports it (`tool_use_result`: `filePath`, `type` "create" for a new
+ *  file, `structuredPatch`). A subagent's edits count too: they are the
+ *  turn's changes as much as the member's own. A failed edit has no such
+ *  result. */
+export function claudeFileEdits(event: unknown): ReportedFileEdit[] {
+  const record = asRecord(event);
+  if (!record || stringField(record, "type") !== "user") return [];
+  const result = asRecord(record.tool_use_result) ?? asRecord(record.toolUseResult);
+  const filePath = result ? stringField(result, "filePath") : undefined;
+  if (!result || !filePath) return [];
+  if (stringField(result, "type") === "create") return [{ path: filePath, edit: { kind: "create" } }];
+  if (!Array.isArray(result.structuredPatch)) return [];
+  const hunks = result.structuredPatch.filter(isPatchHunk);
+  return hunks.length === result.structuredPatch.length ? [{ path: filePath, edit: { kind: "hunks", hunks } }] : [];
+}
+
+function isPatchHunk(value: unknown): value is StructuredPatchHunk {
+  const hunk = asRecord(value);
+  return Boolean(hunk)
+    && typeof hunk!.oldStart === "number" && typeof hunk!.oldLines === "number"
+    && typeof hunk!.newStart === "number" && typeof hunk!.newLines === "number"
+    && Array.isArray(hunk!.lines) && hunk!.lines.every((line) => typeof line === "string");
 }
 
 /** Top-level Claude Code task-list tools that feed `claudePlanOps` and the

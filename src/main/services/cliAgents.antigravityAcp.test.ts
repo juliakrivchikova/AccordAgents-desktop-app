@@ -253,9 +253,11 @@ test("in its Default mode agy asks the User for a write on a card, and the turn 
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" }, { ...participant, model: "gemini-4-carbon-low\tGemini 4 Carbon (Low)" });
     const rows: string[] = [];
+    const edited: string[] = [];
     let asked: string | undefined;
     const result = await entry.run("please WRITE", undefined, (event) => {
-      if (event.kind === "tool") rows.push(`${event.activityStatus}:${event.text.trim()}`);
+      if (event.fileEdit) edited.push(`${event.fileEdit.edit.kind}:${event.fileEdit.path}`);
+      else if (event.kind === "tool") rows.push(`${event.activityStatus}:${event.text.trim()}`);
     }, undefined, undefined, undefined, async (request) => {
       asked = request.method;
       return { outcome: { outcome: "selected", optionId: "allow" } };
@@ -265,6 +267,9 @@ test("in its Default mode agy asks the User for a write on a card, and the turn 
     assert.equal(result.content, "Hello\n\nDone.");
     assert.equal(result.sessionId, "known-session");
     assert.deepEqual(rows, ["started:Writing hello.txt", "completed:Writing hello.txt"]);
+    // The write it asked about counts as the reply's change once it completed.
+    assert.equal(edited.length, 1);
+    assert.match(edited[0]!, /^create:.*hello\.txt$/);
     // The context agy counted, against its window.
     assert.deepEqual([result.contextUsage?.usedTokens, result.contextUsage?.contextWindowTokens, result.contextUsage?.source], [20702, 1048576, "gemini-cli"]);
     const sent = await log();

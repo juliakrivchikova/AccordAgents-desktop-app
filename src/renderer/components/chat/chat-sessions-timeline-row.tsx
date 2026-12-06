@@ -6,11 +6,13 @@ import { isMainSessionTaskMessage } from "../../../shared/mainSession";
 import { machineAnswerPendingText } from "../../../shared/machineWaitingText";
 import type { SessionsReplyEntry, SessionsTaskEntry } from "../../../shared/mainSessionView";
 import type { ChatMessage, ChatParticipant } from "../../../shared/types";
+import { FileChangesCard } from "../files/file-changes-card";
 import { ChatChoiceCard } from "./chat-choice-card";
 import { ChatDelegationRows } from "./chat-delegation-fold";
 import { ChatProviderMark } from "./chat-member-mark";
 import { ChatMessageItem } from "./chat-message-item";
 import { chatMessageCards } from "./chat-server-card";
+import { formatWorkedDuration } from "./chat-worked-row";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
 
 type ChatMessageItemProps = ComponentProps<typeof ChatMessageItem>;
@@ -46,6 +48,16 @@ export function ChatSessionsTimelineRow(props: {
     );
   }
   const title = message.participantId ? sessions.memberTitle(message.participantId) : "A session";
+  if (sessions.changesMessageIds.has(message.id)) {
+    return (
+      <ChatSessionsChangesRow
+        message={message}
+        title={title}
+        participant={itemProps.participants?.find((participant) => participant.id === message.participantId)}
+        onOpenMember={context.onOpenMember}
+      />
+    );
+  }
   if (sessions.openCardMessageIds.has(message.id) && !isWaitingChoice(message)) {
     // A mention approval: the member's message with its card, named.
     return <ChatMessageItem {...itemProps} presentation="sessions" authorLabel={title} onOpenThread={undefined} />;
@@ -111,6 +123,37 @@ export function ChatSessionsChoiceRow(props: {
         onConfirm={(response) => props.onRespondToChoice(message.id, choice.id, response)}
       />
       {choiceAnswered && <div className="chat-queued-badge"><span>{machineAnswerPendingText(choiceAnswered.machineName)}</span></div>}
+    </div>
+  );
+}
+
+/** A member's finished turn that changed files, on the main timeline: who
+ *  made the changes (its task's title; opens its session at the reply),
+ *  how long the turn worked, and the reply's "files changed" card. */
+export function ChatSessionsChangesRow(props: {
+  message: ChatMessage;
+  title: string;
+  participant?: ChatParticipant;
+  onOpenMember: (participantId: string, focusMessageId?: string) => void;
+}): JSX.Element | null {
+  const { message, participant } = props;
+  const changes = message.metadata?.fileChanges;
+  if (!changes) return null;
+  const workedMs = message.metadata?.workedMs;
+  return (
+    <div className="chat-sessions-choice chat-sessions-changes" data-message-id={message.id} data-participant-id={message.participantId} data-testid="chat-sessions-member-changes">
+      <button
+        type="button"
+        className="chat-sessions-choice-from"
+        onClick={() => message.participantId && props.onOpenMember(message.participantId, message.id)}
+      >
+        {participant && <ChatProviderMark member={participant} />}
+        <span className="chat-sessions-changes-title">{props.title}</span>
+        <span className="chat-sessions-changes-when">{message.status === "error" ? "Turn failed" : "Turn finished"}</span>
+        {workedMs !== undefined && <span className="chat-sessions-changes-when">Worked for {formatWorkedDuration(workedMs)}</span>}
+        <CaretRightIcon size={14} aria-hidden />
+      </button>
+      <FileChangesCard messageId={message.id} changes={changes} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { claudeMemberSessionName } from "./promptSections";
-import { memberPlanSeed } from "./pendingReplies";
+import { memberPlanSeed, settleReplyFileChanges } from "./pendingReplies";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import path from "node:path";
@@ -829,6 +829,7 @@ export class ParticipantTurn {
         }
       }
       recordReplySessionCut(pendingMessage, result);
+      await settleReplyFileChanges(progressSink, pendingMessage, runPath, { continues: options.continuesRunIds, machine: this.chat.host.fileChangesMachine() });
       pendingMessage.metadata = progressSink.withActivity(pendingMessage.metadata);
       let processingTranscript = progressSink.processingTranscript(now);
       if (processingTranscript && signal?.aborted && !sentNow) {
@@ -921,6 +922,9 @@ export class ParticipantTurn {
           pendingMessage.content = `@${participant.handle} run was interrupted before a response was produced.`;
         }
       }
+      // A turn that failed or was stopped: what it changed is on disk all the same.
+      await settleReplyFileChanges(progressSink, pendingMessage, runPath, { continues: options.continuesRunIds, machine: this.chat.host.fileChangesMachine() })
+        .catch(() => undefined);
       const selfCompaction = this.chat.selfCompactionResumes.selfCompactionMarkFor(conversation.id, participant.id, runId,
         Boolean(signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId));
       if (selfCompaction) pendingMessage.metadata = { ...pendingMessage.metadata, selfCompaction };

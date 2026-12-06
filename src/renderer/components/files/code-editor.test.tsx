@@ -15,20 +15,20 @@ const emptyRects = (): DOMRectList => Object.assign([], { item: () => null }) as
 Range.prototype.getClientRects ??= emptyRects;
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
-async function mount(text: string) {
+async function mount(text: string, diff?: { original: string; changes: "inline" | "gutter" }) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const reported: string[] = [];
   const render = (next: string) => act(async () => {
-    root.render(<CodeEditor text={next} filename="notes.txt" readOnly={false} onChange={(value) => reported.push(value)} />);
+    root.render(<CodeEditor text={next} filename="notes.txt" readOnly={false} onChange={(value) => reported.push(value)} {...diff} />);
   });
   await render(text);
   const view = (): EditorView => EditorView.findFromDOM(host.querySelector(".cm-editor") as HTMLElement)!;
   const type = (lineNumber: number, insert: string) => act(async () => {
     view().dispatch({ changes: { from: view().state.doc.line(lineNumber).to, insert }, userEvent: "input.type" });
   });
-  return { reported, render, type, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
+  return { host, reported, render, type, unmount: () => act(async () => { root.unmount(); host.remove(); }) };
 }
 
 test("typing in a CRLF file reports CRLF text", async () => {
@@ -51,5 +51,28 @@ test("a mixed file keeps the endings of lines the User did not touch", async () 
   const editor = await mount("a\r\nb\nc\r\n");
   await editor.type(3, "!");
   assert.equal(editor.reported.at(-1), "a\r\nb\nc!\r\n");
+  await editor.unmount();
+});
+
+test("Changes shows the removed lines without making them the file's text", async () => {
+  const editor = await mount("one\nnew\nthree\n", { original: "one\nold\nthree\n", changes: "inline" });
+  assert.ok(editor.host.querySelector(".cm-deletedChunk"), "the removed line is shown");
+  await editor.type(1, "!");
+  assert.equal(editor.reported.at(-1), "one!\nnew\nthree\n");
+  await editor.unmount();
+});
+
+test("Edit marks the changed line beside it", async () => {
+  const editor = await mount("one\nnew\nthree\n", { original: "one\nold\nthree\n", changes: "gutter" });
+  assert.equal(editor.host.querySelectorAll(".cm-change-modified").length, 1);
+  assert.equal(editor.host.querySelector(".cm-deletedChunk"), null, "no removed lines in Edit");
+  await editor.unmount();
+});
+
+test("Edit marks a line added beside a changed one as added, not changed", async () => {
+  // The diff takes the new lines as one insertion inside the changed line: one chunk.
+  const editor = await mount("  return a * b; // checked\n}\n\nexport const c = 1;\n}\n", { original: "  return a * b;\n}\n", changes: "gutter" });
+  assert.equal(editor.host.querySelectorAll(".cm-change-modified").length, 1);
+  assert.equal(editor.host.querySelectorAll(".cm-change-added").length, 3);
   await editor.unmount();
 });

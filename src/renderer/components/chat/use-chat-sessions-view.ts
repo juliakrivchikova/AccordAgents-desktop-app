@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 
 import {
   buildSessionsViewIndex,
+  isMainTimelineMemberChanges,
   isMainTimelineMessage,
   mainSessionParticipantId,
   sessionsAnsweredMemberOf,
@@ -62,6 +63,8 @@ export interface ChatSessionsView {
   mainMessages: ChatMessage[];
   /** Members' messages on the main timeline only for their open card. */
   openCardMessageIds: ReadonlySet<string>;
+  /** Members' finished turns on the main timeline only for the files they changed. */
+  changesMessageIds: ReadonlySet<string>;
   /** The main session's answers to members' requests, each shown on the main
    *  timeline as a "Replied" row in place of its text, by the answer's id. */
   repliedByMessageId: ReadonlyMap<string, SessionsReplyEntry>;
@@ -143,8 +146,13 @@ export function useChatSessionsView(input: {
     const shown = (message: ChatMessage): boolean => !isChatMessageHiddenInSessions(conversation, message) && !isWaitingReply(message);
     const openCards = openMemberCardMessages(messages, index).filter(shown);
     const openCardMessageIds = new Set(openCards.map((message) => message.id));
-    // A member's urgent alert and the main session's "Replied" rows stand here too (isMainTimelineMessage).
-    const lane = messages.filter((message) => openCardMessageIds.has(message.id) || (isMainTimelineMessage(message, index) && shown(message)));
+    // A member's urgent alert and the main session's "Replied" rows stand here too (isMainTimelineMessage),
+    // and a member's finished turn that changed files, as its card.
+    // A card still waiting for the User, or an alert, wins: it is what she has to answer.
+    const changesMessageIds = new Set(messages
+      .filter((message) => isMainTimelineMemberChanges(message, index) && shown(message) && !openCardMessageIds.has(message.id) && !isMainTimelineMessage(message, index))
+      .map((message) => message.id));
+    const lane = messages.filter((message) => openCardMessageIds.has(message.id) || changesMessageIds.has(message.id) || (isMainTimelineMessage(message, index) && shown(message)));
     const tasks = sessionsTaskPlacement(lane, index);
     const mainMessages = lane.filter((message) => !tasks.placedTaskIds.has(message.id));
     const answeredMemberById = new Map<string, string>();
@@ -157,6 +165,7 @@ export function useChatSessionsView(input: {
       mainMessages,
       tasks,
       openCardMessageIds,
+      changesMessageIds,
       answeredMemberById,
       waiting: waitingMessages(messages, mainId),
       messagesById: new Map(messages.map((message) => [message.id, message])),
@@ -235,6 +244,7 @@ export function useChatSessionsView(input: {
       index,
       mainMessages: placement.mainMessages,
       openCardMessageIds: placement.openCardMessageIds,
+      changesMessageIds: placement.changesMessageIds,
       repliedByMessageId,
       waiting: placement.waiting,
       messagesById: placement.messagesById,

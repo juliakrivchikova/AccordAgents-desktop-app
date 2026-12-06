@@ -10,6 +10,7 @@ import type {
   CliAgentSessionIdCallback, WarmAgentEntry
 } from "../types";
 import type { AcpAutoAnswer } from "./acpRights";
+import { noteAcpFileEdits } from "./acpFileEdits";
 import { acpErrorText, acpOptionId, acpPermissionRefusal, acpPromptBlocks } from "./acpProtocol";
 
 /** How long the CLI has to answer the start of a session (initialize, new, resume). */
@@ -383,6 +384,7 @@ export abstract class AcpAgentProcess {
     if (kind === "tool_call" || kind === "tool_call_update") {
       const id = stringField(update, "toolCallId");
       if (!id) return;
+      noteAcpFileEdits(turn, update);
       const previous = turn.activity.get(id);
       const activity = this.toolActivity(update, previous);
       if (!activity) return;
@@ -406,6 +408,7 @@ export abstract class AcpAgentProcess {
     if (method === "session/request_permission") {
       // A prompt about a tool: the CLI took the message.
       this.turn?.onTaken?.();
+      noteAcpFileEdits(this.turn, asRecord(params.toolCall));
       if (this.answerByRights(id, params)) return;
       void this.askUser(id, this.names.permissionMethod, params, () => acpPermissionRefusal(params));
       return;

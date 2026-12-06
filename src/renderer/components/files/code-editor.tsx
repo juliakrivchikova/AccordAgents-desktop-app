@@ -14,6 +14,7 @@ import {
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
+import { editorChanges, editorChangesTheme, type EditorChangesMode } from "./editor-changes";
 import { editorLineEndings, editorText, replaceLineEndings } from "./editor-text";
 
 /** Marks a change that came from the disk, not from typing. */
@@ -72,7 +73,8 @@ const highlightStyle = HighlightStyle.define([
  * The panel's text editor: line numbers, syntax highlighting chosen by the file
  * name, search (Cmd+F), Cmd+S to save at once, and the line a link points at.
  * The document is owned outside: `text` replaces it only when it is not the
- * text the editor itself last reported (the file changed on disk).
+ * text the editor itself last reported (the file changed on disk). Given the
+ * file before a reply's change (`original`), it marks the change (`changes`).
  */
 export default function CodeEditor(props: {
   text: string;
@@ -82,11 +84,14 @@ export default function CodeEditor(props: {
   column?: number;
   onChange?: (text: string) => void;
   onSave?: () => void;
+  original?: string;
+  changes?: EditorChangesMode;
 }): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const languageSlot = useRef(new Compartment());
   const readOnlySlot = useRef(new Compartment());
+  const changesSlot = useRef(new Compartment());
   const lastEmitted = useRef(props.text);
   const handlers = useRef({ onChange: props.onChange, onSave: props.onSave });
   handlers.current = { onChange: props.onChange, onSave: props.onSave };
@@ -111,6 +116,7 @@ export default function CodeEditor(props: {
         editorLineEndings(props.text),
         languageSlot.current.of([]),
         readOnlySlot.current.of([EditorState.readOnly.of(props.readOnly), EditorView.editable.of(!props.readOnly)]),
+        changesSlot.current.of(editorChanges(props.original, props.changes)),
         keymap.of([
           { key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave?.(); return true; } },
           ...searchKeymap,
@@ -124,7 +130,8 @@ export default function CodeEditor(props: {
             handlers.current.onChange?.(text);
           }
         }),
-        editorTheme
+        editorTheme,
+        editorChangesTheme
       ]
     });
     const view = new EditorView({ state, parent: host });
@@ -153,6 +160,10 @@ export default function CodeEditor(props: {
       effects: readOnlySlot.current.reconfigure([EditorState.readOnly.of(props.readOnly), EditorView.editable.of(!props.readOnly)])
     });
   }, [props.readOnly]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: changesSlot.current.reconfigure(editorChanges(props.original, props.changes)) });
+  }, [props.original, props.changes]);
 
   // The file changed on disk (or was taken from the disk): show it, keeping the
   // scroll. Not an undoable step: Cmd+Z must not bring back what the disk replaced.

@@ -286,6 +286,9 @@ export interface ChatMessageMetadata {
   turnFinishedNote?: ChatTurnFinishedNoteMetadata;
   /** A member's reply: what it posted during its turn, oldest first. */
   interimPosts?: ChatInterimPost[];
+  /** A member's reply that ended a turn: the files that turn changed, as
+   *  its CLI reported its edits (shared/fileChanges.ts). */
+  fileChanges?: import("./fileChanges").ChatFileChanges;
   activityEvents?: ChatAgentActivityEvent[];
   processingTranscript?: ChatProcessingTranscript;
   remoteRunStatus?: ChatRemoteRunStatus;

@@ -7,15 +7,17 @@ import type { PanelAttachmentTarget, PanelFileTarget } from "../artifacts/use-ar
 import { useArtifactsPanelResize } from "../artifacts/use-artifacts-panel-resize";
 import { CopyButton, IconButton, type SharedSidePanelResize } from "../primitives";
 import { FilePanelBody } from "./file-panel-body";
+import { FilePanelToolbar, type FileChangeStep } from "./file-panel-toolbar";
 import { ImageViewer } from "./image-viewer";
 import { useFileDocument, type FileDocument } from "./use-file-document";
+import { useFilePanelMode } from "./use-file-panel-mode";
 
 export interface PanelBackAction {
   label: string;
   onClick: () => void;
 }
 
-function PanelFrame(props: {
+export function PanelFrame(props: {
   title: string;
   subtitle?: string;
   copyText?: string;
@@ -152,8 +154,11 @@ export function FilePanel(props: {
   sharedResize?: SharedSidePanelResize;
   /** Opens the file the OS way (the same as a link click with an OS choice). */
   openOutside: (target: { path: string; line?: number; column?: number }, action: LocalFileOpenAction) => void;
+  /** Opened from a reply's changes: which of them, and the way to the others. */
+  change?: FileChangeStep;
 }): JSX.Element {
   const document = useFileDocument(props.conversationId, props.target.path);
+  const view = useFilePanelMode(document, props.target.line, props.change?.file);
   const preview = document.preview;
   const outsideTarget = { path: preview?.absolutePath ?? props.target.path, line: props.target.line, column: props.target.column };
   const externalAction = props.externalAction ?? "open";
@@ -185,8 +190,18 @@ export function FilePanel(props: {
       )}
     >
       <div className="file-panel-content">
-        <FileNotices document={document} isAttachment={Boolean(props.target.displayTitle)} />
-        <FilePanelBody document={document} line={props.target.line} column={props.target.column} externalLabel={externalLabel} />
+        <FilePanelToolbar modes={view.modes} mode={view.mode} onMode={view.setMode} change={props.change} />
+        {/* A file the change deleted is not on disk: that is the change, not a problem to report. */}
+        {props.change?.file.status !== "deleted" && <FileNotices document={document} isAttachment={Boolean(props.target.displayTitle)} />}
+        <FilePanelBody
+          document={document}
+          mode={view.mode}
+          line={props.target.line}
+          column={props.target.column}
+          externalLabel={externalLabel}
+          change={props.change?.file}
+          original={view.original}
+        />
       </div>
     </PanelFrame>
   );

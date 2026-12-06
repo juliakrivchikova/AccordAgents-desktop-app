@@ -26,3 +26,10 @@ export const AttachmentPanelContext = createContext<{
   beginFileAttachmentOpen?: () => number;
   openFileAttachment?: (target: { path: string; displayTitle?: string; returnThreadRootId?: string; conversationId?: string; requestToken?: number }) => void;
 }>({});
+
+/** Opens the files a member's reply changed in the side panel (its card's
+ *  rows and Review); absent where there is no panel. */
+export const FileChangesPanelContext = createContext<{
+  openFileChange?: (target: { messageId: string; path: string; returnThreadRootId?: string }) => void;
+  openChangesReview?: (target: { messageId: string; returnThreadRootId?: string }) => void;
+}>({});

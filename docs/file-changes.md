@@ -1,0 +1,83 @@
+# Files a reply changed
+
+A member's reply that changed files ends with a card: "N files changed",
+the +/− counts, Review, and a list of the files (folded by default). Every
+file opens in the chat's side panel at its change and can be edited there.
+The User asked for it on 2026-12-06, after Antigravity's card; the main
+timeline row for a member's turn and the View/Edit split follow Orca.
+
+## Where the changes come from
+
+From each CLI's own edits, never from git: a task can span several
+repositories under one folder, and a member may work in a worktree it
+removes later (`docs/parity-requirements.md`: the app does not manage
+worktrees). What the CLI did not report as an edit (a file a shell command
+wrote) is not on the card, as in the CLIs' own change lists.
+
+- Claude Code: the `tool_use_result` of its Edit, MultiEdit and Write in the
+  stream (`structuredPatch`, `type: "create"`), subagents' included
+  (`claudeFileEdits`, `cliAgents/claude/replies.ts`).
+- Codex: each completed `fileChange` item (`add` with the new text, `delete`
+  with the old one, `update` with a unified diff and `move_path`), not
+  `turn/diff/updated`, because a steered Codex turn is several replies here
+  (`cliAgents/codex/codexFileEdits.ts`).
+- Antigravity over ACP and Grok: the `diff` content of a tool call
+  (`oldText` absent means a new file), from `session/update` and from the
+  permission prompt, kept once the call completes
+  (`cliAgents/acp/acpFileEdits.ts`).
+- Antigravity on a Gemini API key (`agy --print`) reports no edits, so its
+  replies have no card.
+
+## What a reply keeps
+
+At the turn's end (`TurnFileEdits.read`, called by `participantTurn` and
+`selfResumedTurns`) each touched file is read from disk and its reported
+edits are undone, last first, to get the file as it was before the turn. The
+reply keeps one unified diff per file and the counts in
+`metadata.fileChanges` (`ChatFileChanges`), so the card survives a removed
+worktree and travels to the phone and other devices with the message. A
+cloud member's turn does the same on its machine, and its reply says so
+(`fileChanges.machine`), so the panel knows the files are not on the
+computer even after the member is removed.
+
+- A turn that went on in another reply (a message delivered now, Send now)
+  has its card on the reply that ends it, listing the whole turn's files:
+  the earlier part passes its edits on (`settleReplyFileChanges`,
+  `TurnFileEdits.continueFrom`), as a CLI's turn shows one list at its end.
+- A turn that failed or was stopped keeps its card: its edits are on disk.
+
+- A file made and removed in the same turn, or put back as it was, is not
+  listed.
+- A file something else changed after the edit, so that the edits no longer
+  fit it, keeps the edits' counts without lines (`patchOmitted: "unknown"`).
+- Limits (`src/shared/fileChanges.ts`): 200 files, 60,000 characters of diff
+  per file and 200,000 per reply; a file over 2 MB or binary keeps no lines,
+  nor one whose diff takes over 2 seconds (made in steps, so the app does
+  not freeze). The rest is counted ("and N more").
+- An ACP replace whose new text occurs more than once in the file is not
+  guessed: the file keeps the edit's counts without lines.
+
+## The side panel
+
+- Changes: the file as it is now, editable, with the removed lines shown
+  inline (`@codemirror/merge`). The file before the change is worked out
+  once, when the panel opens, by undoing the kept diff on the current text,
+  so later edits (the User's own included) show as changes too.
+- View for what reads as something else (Markdown, HTML, CSV, a picture, a
+  PDF); Edit for text, with a change mark beside each changed line. Text
+  kinds that have no view of their own have Changes and Edit only.
+- ‹ n of N › steps through the reply's files; Review shows all of them, one
+  under another, as the reply kept them.
+- When the file no longer fits the kept diff (changed in the same places,
+  deleted) the panel shows the kept diff read-only and says why.
+- A cloud member's file is on its machine: the panel shows the kept diff
+  read-only (an open defect in `docs/parity-requirements.md`).
+
+## Not yet
+
+- The phone shows neither the card nor the main timeline row:
+  `mobileTimeline.ts` does not carry `fileChanges`, and the phone keeps
+  `isMainTimelineMessage`.
+- Whether agy sends whole files or fragments as `oldText`/`newText` on an
+  update is not checked against a live agy; a fragment that no longer fits
+  the file falls back to counts without lines.
