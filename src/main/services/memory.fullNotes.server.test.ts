@@ -107,7 +107,7 @@ test("notes moved to another server keep their mark", async (t) => {
   });
   const marked = randomUUID();
   const plain = randomUUID();
-  assert.deepEqual(ok(await desktopLink.memory({ action: "import", notes: [note(marked, "Marked", true), note(plain, "Plain")] })), { imported: 2, skipped: 0 });
+  assert.deepEqual(ok(await desktopLink.memory({ action: "import", notes: [note(marked, "Marked", true), note(plain, "Plain")] })), { imported: 2, skipped: 0, unmatchedSupported: true });
   const index = ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true }));
   assert.deepEqual(index.fullNotes?.map((item) => [item.id, item.version]), [[marked, 4]]);
 });

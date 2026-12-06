@@ -6,6 +6,7 @@ import {
   MEMORY_TAG_MAX_CHARS,
   MEMORY_TAGS_MAX,
   MEMORY_TITLE_MAX_CHARS,
+  isMemoryMemberScope,
   isMemoryNoteKind,
   isMemoryScope,
   isMemoryWrittenKind,
@@ -39,7 +40,7 @@ export function validFields(
   // Checked on every path (a change as well as a new note): a tool's schema
   // is not enforced before it reaches the server.
   if (!isMemoryWrittenKind(input.kind)) return { code: "invalid_request", message: input.kind === "status" ? MEMORY_NO_STATUS_NOTES : "kind is runbook or article." };
-  if (!isMemoryScope(input.scope)) return { code: "invalid_request", message: "scope is global, project, role or chat." };
+  if (!isMemoryMemberScope(input.scope)) return { code: "invalid_request", message: "scope is global, project, role or chat." };
   if (typeof input.title !== "string" || typeof input.body !== "string") return { code: "invalid_request", message: "title and body are text." };
   if (typeof input.awaitingRepository !== "boolean") return { code: "invalid_request", message: "awaitingRepository is true or false." };
   if (typeof input.loadFullContent !== "boolean") return { code: "invalid_request", message: "loadFullContent is true or false." };
@@ -89,13 +90,21 @@ export function importableNote(item: Partial<MemoryNote> | undefined): (MemoryNo
   if (typeof item.author !== "string" || typeof item.updatedBy !== "string" || !item.author || item.author.length > 64 || item.updatedBy.length > 64) return undefined;
   if (!Number.isSafeInteger(item.version) || Number(item.version) < 1) return undefined;
   if (!isTime(item.createdAt) || !isTime(item.updatedAt) || (item.verifiedAt !== undefined && !isTime(item.verifiedAt)) ||
+      (item.lastReadAt !== undefined && !isTime(item.lastReadAt)) ||
       (item.archivedAt !== undefined && !isTime(item.archivedAt))) return undefined;
   const tags = normalizeMemoryTags(Array.isArray(item.tags) ? item.tags : []);
   if (tags.length > MEMORY_TAGS_MAX || tags.some((tag) => [...tag].length > MEMORY_TAG_MAX_CHARS)) return undefined;
   if (item.source !== undefined && (typeof item.source !== "string" || [...item.source].length > MEMORY_SOURCE_MAX_CHARS)) return undefined;
-  const scopeKey = item.scope === "project" ? item.projectPath : item.scope === "role" ? item.roleId : item.scope === "chat" ? item.conversationId : "";
+  const scopeKey = item.scope === "project" ? item.projectPath
+    : item.scope === "role" ? item.roleId
+    : item.scope === "chat" ? item.conversationId
+    : item.scope === "unmatched" ? item.unmatchedFolder
+    : "";
   if (typeof scopeKey !== "string" || (item.scope !== "global" && !scopeKey)) return undefined;
-  const texts = [item.id, item.title, item.body, item.author, item.updatedBy, item.createdAt, item.updatedAt, scopeKey, item.source ?? "", item.verifiedAt ?? "", item.archivedAt ?? "", ...tags];
+  const texts = [
+    item.id, item.title, item.body, item.author, item.updatedBy, item.createdAt, item.updatedAt, scopeKey,
+    item.source ?? "", item.verifiedAt ?? "", item.lastReadAt ?? "", item.archivedAt ?? "", ...tags
+  ];
   if (texts.some((text) => typeof text !== "string" || text.includes("\u0000"))) return undefined;
   return {
     id: item.id, kind: item.kind, scope: item.scope, scopeKey, title: item.title.replace(/\s+/g, " ").trim(), body: item.body, tags,
@@ -104,6 +113,7 @@ export function importableNote(item: Partial<MemoryNote> | undefined): (MemoryNo
     ...(item.loadFullContent === true ? { loadFullContent: true } : {}),
     ...(typeof item.source === "string" && item.source ? { source: item.source } : {}),
     ...(typeof item.verifiedAt === "string" ? { verifiedAt: item.verifiedAt } : {}),
+    ...(typeof item.lastReadAt === "string" ? { lastReadAt: item.lastReadAt } : {}),
     ...(typeof item.archivedAt === "string" ? { archivedAt: item.archivedAt } : {})
   };
 }

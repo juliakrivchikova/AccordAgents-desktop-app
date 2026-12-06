@@ -37,7 +37,10 @@ Decided by the User on 2026-11-04 (chat design "Память участнико�
   option is named only in the search tool's own schema, never in the
   session instructions.
 - **Scopes:** `global` (every member), `project` (chats of the same project
-  folder), `role` (members of the same role), `chat` (one chat).
+  folder), `role` (members of the same role), `chat` (one chat), plus
+  `unmatched` (owner-only scope for CLI memory imports whose source folder
+  matches no project on the server: visible in Settings -> Memory, hidden
+  from members until matched to a project or moved by the owner; 2026-12-04).
 - **Filed under another project** (the User, 2026-11-27): a project note is
   the chat's project unless the member names another with `project` (its
   folder's name, any case, or its path). Only the User's projects count: the
@@ -52,7 +55,10 @@ Decided by the User on 2026-11-04 (chat design "Память участнико�
   `MEMBER_MEMORY_INSTRUCTIONS`) that knowledge about one project is never
   global, and that a global note they see that belongs to the project they
   work in (one copied from a CLI's memory, tag `cli-memory`, too) is moved
-  there the same way (the User, 2026-11-27). A server older than the app ignores `project` and keeps the note
+  there the same way (the User, 2026-11-27). Unmatched CLI imports stay
+  hidden in `unmatched` until matched automatically or moved by the owner in
+  Settings -> Memory (2026-12-04). A server older than the app ignores
+  `project` and keeps the note
   under the chat's project; the tool says so.
 - Title, Markdown body (16 KB at most), up to 12 tags, optional source, author,
   last writer, version, created / updated / last confirmed, archived.
@@ -393,9 +399,10 @@ CLIs remember in members' memory too, one note per entry
   Claude Code's auto memory, `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<folder>/memory/*.md`
   (one topic file per memory; `MEMORY.md` is its index, lines
   `- [Title](file.md) — hook`);
-  Codex's memories, `<CODEX_HOME or ~/.codex>/memories/`: each `# Task Group:`
-  block of `MEMORY.md`, and `memory_summary.md` without its list of what is
-  in the handbook. Codex's raw memories, rollout summaries and notes waiting
+  Codex's memories, `<CODEX_HOME or ~/.codex>/memories_v2/` (preferred when it
+  holds `MEMORY.md` or `memory_summary.md`, Codex 0.165+) or `memories/`: each
+  `# Task Group:` block of `MEMORY.md`, and `memory_summary.md` without its
+  list of what is in the handbook. Codex's raw memories, rollout summaries and notes waiting
   to be merged are what Codex itself merges into those two, so they are not
   read. The folders are the ones members' CLIs use: the members' environment
   (Settings → Environment included) decides `CLAUDE_CONFIG_DIR` and
@@ -429,7 +436,16 @@ CLIs remember in members' memory too, one note per entry
   wrote under the old title takes the new one at the next look, unless a
   member changed it.
   The scope is `project` when the memory belongs to one of the User's
-  projects as this device has them, otherwise `global`. Claude Code names
+  projects as this device has them; otherwise `unmatched` when the entry
+  belongs to a specific folder (any Claude Code project folder, or a Codex
+  task group with `applies_to: cwd=...`), or `global` when it is genuinely
+  user-wide (`memory_summary.md` or a cwd-less Codex task group). Decided on
+  2026-12-04 (replacing the 2026-11-27 `global` fallback so unmatched project
+  notes stay isolated from other projects and cloud chats until matched or
+  assigned by the owner in Settings -> Memory). Existing untouched `global`
+  imports from unmatched folders are migrated to `unmatched` on server init
+  without changing their `version`, so auto-move to `project` still works
+  once a chat for that folder appears. Claude Code names
   the folder after the git repository (worktrees share their repository's),
   with every character that is not a letter or a digit written as "-": a
   folder is the project whose folder, or whose repository's folder, gives
@@ -448,19 +464,23 @@ CLIs remember in members' memory too, one note per entry
   found last is kept while the app runs, and a folder never found is held
   back until the disk answers (never sent as of no project for it). Such an entry is named after its place in the project
   (`apps-mctb-playground/x.md`), the same on the computer and on a machine's
-  copy, so both fill one note. A note the sync filed as global before is
-  moved into the project at the next look (also after the notes moved to
-  another server), unless a member changed it. A folder in no project stays
-  global. A Codex task group belongs to the project holding the folder its
-  `applies_to: cwd=` names. On a cloud machine the projects are the copies
-  the computer published for it (read again when its settings arrive). An
-  entry once filed under a project never moves wider: not to global when the
-  project's last chat goes away, nor to a project whose folder holds it (the
-  User's `IdeaProjects`); a deeper project it belongs to is still taken. Kept
-  where it is, the note stays the same entry there (another device sending
-  it from that place still finds it). The server holds a machine to what its members could write
-  themselves: a project note only for a project in which it hosts a member,
-  a global note only while it hosts a member at all; it refuses the entry
+  copy, so both fill one note. A note the sync filed as `unmatched` (or
+  `global` before 2026-12-04) is moved into the project at the next look
+  (also after the notes moved to another server), unless a member or the
+  owner changed it. A folder in no project stays `unmatched` (hidden from
+  members; visible to the owner in Settings -> Memory, where it can be
+  promoted to `global`, assigned to a project, or deleted). A Codex task
+  group belongs to the project holding the folder its `applies_to: cwd=`
+  names, or `unmatched` if no project matches that folder. On a cloud machine
+  the projects are the copies the computer published for it (read again when
+  its settings arrive). An entry once filed under a project never moves wider:
+  not to `global` or `unmatched` when the project's last chat goes away, nor
+  to a project whose folder holds it (the User's `IdeaProjects`); a deeper
+  project it belongs to is still taken. Kept where it is, the note stays the
+  same entry there (another device sending it from that place still finds it).
+  The server holds a machine to what its members could write themselves: a
+  project note only for a project in which it hosts a member, a `global` or
+  `unmatched` note only while it hosts a member at all; it refuses the entry
   otherwise.
 - **When:** every 30 s the device looks at the stores (a stat per file; a
   folder whose files did not change is not read again; the User's projects
@@ -522,7 +542,8 @@ CLIs remember in members' memory too, one note per entry
   git stays. A secret written in plain words ("the password is …") is not
   recognised. A body over 16 KB is cut at a line and says where the rest is.
   A link (symlink) in a memory folder is never followed, so an agent cannot
-  point one at a file it may not read itself.
+  point one at a file it may not read itself; skipped symlinks are logged once
+  per run (`cli-memory.symlink-skipped`).
 - **QA:** `ACCORDAGENTS_CLI_MEMORY_HOME=<folder>` makes the desktop or machine
   read `<folder>/.claude` and `<folder>/.codex` instead, so a test instance
   reads a copy and not the User's own memory.

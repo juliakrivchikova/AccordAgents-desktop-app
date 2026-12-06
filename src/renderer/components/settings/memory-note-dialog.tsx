@@ -1,24 +1,50 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TrashIcon, XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { MemoryNote, MemoryNoteSummary } from "../../../shared/memory";
+import { memoryProjectName, type MemoryNote, type MemoryNoteSummary, type MemorySetScopeRequest } from "../../../shared/memory";
 import { MarkdownText } from "../content/markdown-text";
-import { IconButton } from "../primitives";
+import { AppSelect, IconButton, type AppSelectOption } from "../primitives";
 import { errorText } from "../review/review-conversation-data";
 import { DeleteConfirmationDialog } from "./delete-confirmation-dialog";
 import { MemoryFullContentRow } from "./memory-full-content-row";
 import { memoryDate, memoryKindLabel, memoryScopeLabel } from "./memory-settings-item";
 import { Delayed } from "@/components/ui/delayed";
 
-/** A note opened from Settings → Memory: read it whole, or delete it. Laid
- *  out like the role editor; nothing here edits a note (members do). */
+const PROJECT_OPTION_PREFIX = "project:";
+
+function buildScopeOptions(note: MemoryNoteSummary, projects: readonly string[]): AppSelectOption[] {
+  const allProjects = note.scope === "project" && note.projectPath && !projects.includes(note.projectPath)
+    ? [...projects, note.projectPath]
+    : [...projects];
+  const nameCounts = new Map<string, number>();
+  for (const projectPath of allProjects) {
+    const name = memoryProjectName(projectPath).toLowerCase();
+    nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  }
+  const options: AppSelectOption[] = [];
+  if (note.scope === "unmatched" || note.tags.includes("cli-memory")) {
+    options.push({ value: "unmatched", label: "Unmatched (hidden from members)" });
+  }
+  options.push({ value: "global", label: "Global (every member)" });
+  for (const projectPath of allProjects) {
+    const name = memoryProjectName(projectPath);
+    const duplicate = (nameCounts.get(name.toLowerCase()) ?? 0) > 1;
+    options.push({ value: `${PROJECT_OPTION_PREFIX}${projectPath}`, label: duplicate ? `Project: ${name} (${projectPath})` : `Project: ${name}` });
+  }
+  return options;
+}
+
+/** A note opened from Settings → Memory: read it whole, change its visibility
+ *  scope when applicable, or delete it. */
 export function MemoryNoteDialog(props: {
   note: MemoryNoteSummary | undefined;
   roleLabels: Record<string, string>;
   chatTitles: Record<string, string>;
+  projects: readonly string[];
   onClose: () => void;
+  onUpdated: (note: MemoryNote) => void;
   onDeleted: () => void;
   onChanged: () => void;
 }): JSX.Element {
@@ -27,10 +53,14 @@ export function MemoryNoteDialog(props: {
   const [error, setError] = useState<string | undefined>();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [savingScope, setSavingScope] = useState(false);
+  const activeNoteIdRef = useRef<string | undefined>(note?.id);
+  activeNoteIdRef.current = note?.id;
 
   useEffect(() => {
     setFull(undefined);
     setError(undefined);
+    setSavingScope(false);
     if (!note) return;
     let cancelled = false;
     void window.consensus.readMemoryNote({ noteId: note.id })
@@ -66,12 +96,41 @@ export function MemoryNoteDialog(props: {
     }
   }
 
+  async function changeScope(value: string): Promise<void> {
+    if (!note) return;
+    const targetId = note.id;
+    const request: MemorySetScopeRequest = value.startsWith(PROJECT_OPTION_PREFIX)
+      ? { noteId: targetId, scope: "project", projectPath: value.slice(PROJECT_OPTION_PREFIX.length) }
+      : { noteId: targetId, scope: value === "unmatched" ? "unmatched" : "global" };
+    setSavingScope(true);
+    setError(undefined);
+    try {
+      const result = await window.consensus.setMemoryNoteScope(request);
+      if (!result.ok) {
+        if (activeNoteIdRef.current === targetId) setError(result.error.message);
+        return;
+      }
+      if (activeNoteIdRef.current === targetId) setFull(result.value);
+      props.onUpdated(result.value);
+    } catch (caught: unknown) {
+      if (activeNoteIdRef.current === targetId) setError(errorText(caught));
+    } finally {
+      if (activeNoteIdRef.current === targetId) setSavingScope(false);
+    }
+  }
+
   // What was read just now wins over the list's summary of it.
   const shown: MemoryNoteSummary | undefined = full ?? note;
+  const canMoveScope = Boolean(shown && !shown.archivedAt && (shown.scope === "unmatched" || shown.scope === "global" || shown.scope === "project"));
+  const scopeValue = shown?.scope === "project" && shown.projectPath
+    ? `${PROJECT_OPTION_PREFIX}${shown.projectPath}`
+    : shown?.scope === "unmatched" ? "unmatched" : "global";
+  const scopeOptions = shown && canMoveScope ? buildScopeOptions(shown, props.projects) : [];
   const meta = shown ? [
     memoryScopeLabel(shown, props.roleLabels, props.chatTitles),
     `@${shown.author}${shown.updatedBy !== shown.author && shown.updatedBy !== "server" ? `, changed by @${shown.updatedBy}` : ""}`,
     `updated ${memoryDate(shown.updatedAt)}`,
+    ...(shown.lastReadAt ? [`last read ${memoryDate(shown.lastReadAt)}`] : []),
     ...(shown.verifiedAt ? [`checked ${memoryDate(shown.verifiedAt)}`] : []),
     ...(shown.awaitingRepository ? ["waits for the repository"] : []),
     ...(shown.archivedAt ? [`archived ${memoryDate(shown.archivedAt)}`] : [])
@@ -92,8 +151,23 @@ export function MemoryNoteDialog(props: {
             </div>
           </DialogHeader>
           <div className="roles-editor-body">
-            <div className="memory-note-meta">{meta.join(" · ")}</div>
+            <div className="memory-note-meta">{meta.join(", ")}</div>
             {shown && shown.tags.length > 0 && <div className="memory-note-meta">{shown.tags.map((tag) => `#${tag}`).join(" ")}</div>}
+            {canMoveScope && (
+              <div className="memory-note-scope-row">
+                <AppSelect
+                  value={scopeValue}
+                  options={scopeOptions}
+                  placeholder="Visibility"
+                  prefix="Visibility:"
+                  size="sm"
+                  disabled={savingScope || deleting}
+                  ariaLabel="Note visibility scope"
+                  testId="memory-note-scope-select"
+                  onValueChange={(nextValue) => { void changeScope(nextValue); }}
+                />
+              </div>
+            )}
             <div className="roles-preview-box markdown-preview is-readonly memory-note-body" data-testid="memory-note-body">
               {full ? <MarkdownText content={full.body} /> : <span className="memory-note-meta">{error ? "" : <Delayed>Loading</Delayed>}</span>}
             </div>

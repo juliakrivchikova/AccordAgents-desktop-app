@@ -24,6 +24,7 @@ export interface Row {
   createdAt: string;
   updatedAt: string;
   verifiedAt: string | null;
+  lastReadAt: string | null;
   awaitingRepository: number;
   loadFullContent?: number;
   archivedAt: string | null;
@@ -32,11 +33,12 @@ export interface Row {
 }
 
 export const SUMMARY_COLUMNS = `id, kind, title, tags_json as tagsJson, scope, scope_key as scopeKey, source, author, updated_by as updatedBy, version,
-  created_at as createdAt, updated_at as updatedAt, verified_at as verifiedAt, awaiting_repository as awaitingRepository,
+  created_at as createdAt, updated_at as updatedAt, verified_at as verifiedAt, last_read_at as lastReadAt, awaiting_repository as awaitingRepository,
   load_full_content as loadFullContent, archived_at as archivedAt`;
 
 export function summaryOf(row: Row): MemoryNoteSummary {
   const scope = row.scope as MemoryScope;
+  const sourceFolder = scope === "global" ? globalCliSourceFolder(row.source) : undefined;
   return {
     id: row.id,
     kind: row.kind as MemoryNoteKind,
@@ -46,16 +48,31 @@ export function summaryOf(row: Row): MemoryNoteSummary {
     ...(scope === "project" ? { projectPath: row.scopeKey } : {}),
     ...(scope === "role" ? { roleId: row.scopeKey } : {}),
     ...(scope === "chat" ? { conversationId: row.scopeKey } : {}),
+    ...(scope === "unmatched" ? { unmatchedFolder: row.scopeKey } : {}),
+    ...(sourceFolder ? { sourceFolder } : {}),
     author: row.author,
     updatedBy: row.updatedBy,
     version: Number(row.version),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     ...(row.verifiedAt ? { verifiedAt: row.verifiedAt } : {}),
+    ...(row.lastReadAt ? { lastReadAt: row.lastReadAt } : {}),
     awaitingRepository: Number(row.awaitingRepository) === 1,
     ...(Number(row.loadFullContent) === 1 ? { loadFullContent: true } : {}),
     ...(row.archivedAt ? { archivedAt: row.archivedAt } : {})
   };
+}
+
+/** Short folder name for a Claude Code CLI import that remains global (e.g.
+ *  edited by a member or explicitly promoted by the owner), so models can
+ *  tell which project it originally came from. */
+function globalCliSourceFolder(source: string | null): string | undefined {
+  if (!source) return undefined;
+  const match = /[\\/]projects[\\/]([^\\/]+)[\\/]memory[\\/]/i.exec(source);
+  const raw = match?.[1]?.trim();
+  if (!raw) return undefined;
+  const trimmed = raw.replace(/^-(?:Users|home)-[^-]+-/i, "").replace(/^-+/, "");
+  return trimmed || raw;
 }
 
 export function noteOf(row: Row): MemoryNote {

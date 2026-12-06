@@ -6,7 +6,17 @@ import type {
   SetChatPinnedRequest, ChatPinState, ChatTitleState, SendChatMessageRequest, StartChatAccordRequest,
   UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, RemoveChatParticipantRequest, StopWaitingTaskRequest
 } from "../../../shared/types";
-import { isUnknownMemoryAction, type MemoryFullContentRequest, type MemoryNote, type MemoryNoteIdRequest, type MemoryResult, type MemorySettingsListRequest, type SemanticSettingsResult, type SemanticSettingsView } from "../../../shared/memory";
+import {
+  isUnknownMemoryAction,
+  type MemoryFullContentRequest,
+  type MemoryNote,
+  type MemoryNoteIdRequest,
+  type MemoryResult,
+  type MemorySetScopeRequest,
+  type MemorySettingsListRequest,
+  type SemanticSettingsResult,
+  type SemanticSettingsView
+} from "../../../shared/memory";
 import { emitReviewProgress } from "../chatServices";
 import { listMemoryNotesForSettings } from "../toolWiring";
 import { observeAddedMember } from "../usageSignals";
@@ -203,6 +213,14 @@ export function registerChatIpc(desktopApp: DesktopApp): void {
 
   ipcMain.handle("memory:read", (_event, request: MemoryNoteIdRequest) =>
     desktopApp.serverChatLink.memory<MemoryNote>({ action: "owner-read", noteId: String(request?.noteId ?? "") }));
+
+  ipcMain.handle("memory:set-scope", (_event, request: MemorySetScopeRequest) =>
+    desktopApp.serverChatLink.memory<MemoryNote>({
+      action: "owner-set-scope",
+      noteId: String(request?.noteId ?? ""),
+      scope: request?.scope,
+      ...(typeof request?.projectPath === "string" ? { projectPath: request.projectPath } : {})
+    }));
 
   // The User's switch: the server keeps the note's version, so a member's
   // change on top of it is no conflict.

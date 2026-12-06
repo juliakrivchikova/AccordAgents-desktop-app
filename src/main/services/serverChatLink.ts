@@ -37,7 +37,7 @@ const MEMBER_MEMORY_ACTIONS = new Set<string>(["index", "tags", "search", "read"
 /** What waits while the computer's copy of the notes is put on a server:
  *  members' requests, and what the CLIs remember (which would stand beside a
  *  note about to arrive). */
-const WAITS_FOR_MEMORY_MOVE = new Set<string>([...MEMBER_MEMORY_ACTIONS, "cli-sync"]);
+const WAITS_FOR_MEMORY_MOVE = new Set<string>([...MEMBER_MEMORY_ACTIONS, "cli-sync", "cli-sync-unmatched"]);
 
 /**
  * The computer's (or a machine's) link to the User's server, which owns every

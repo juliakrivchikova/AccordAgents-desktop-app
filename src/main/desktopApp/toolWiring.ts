@@ -6,7 +6,7 @@ import { quitStep } from "../terminal/quitConfirmation";
 import { createArtifactToolDispatcher, urgentAlertOutboxStore, wireArtifactToolHandler, wireMemoryToolHandler, wireTaskToolHandler, wireUrgentAlertToolHandler } from "../appToolWiring";
 import { DesktopTasks } from "../services/desktopTasks";
 import { TaskSync } from "../services/taskSync";
-import type { MemoryOwnerListValue, MemorySettingsListRequest, MemorySettingsListResult } from "../../shared/memory";
+import { memoryProjectName, type MemoryOwnerListValue, type MemorySettingsListRequest, type MemorySettingsListResult } from "../../shared/memory";
 import { MachineApprovalExecutor } from "../services/machineApprovalExecutor";
 import { readOwnProcessIdentity } from "../services/processTermination";
 import { MachineChoiceExecutor, MachineMentionExecutor } from "../services/chatActionNativeClaims";
@@ -112,9 +112,17 @@ export async function listMemoryNotesForSettings(desktopApp: DesktopApp, request
   const roleLabels = Object.fromEntries(settings.chatRoleConfigs.map((role) => [role.id, role.label]));
   // One read for the titles of the notes' chats; a chat missing here was deleted.
   const chatIds = [...new Set(result.value.notes.flatMap((note) => note.conversationId ? [note.conversationId] : []))];
-  const chatTitles = await desktopApp.storageService.conversationTitles(chatIds);
+  // The projects a note can be moved to; without them the list still opens.
+  const [chatTitles, projectPaths] = await Promise.all([
+    desktopApp.storageService.conversationTitles(chatIds),
+    desktopApp.storageService.chatProjectPaths().catch(() => [] as string[])
+  ]);
+  const projects = [...new Map(
+    projectPaths.filter((projectPath) => projectPath.trim())
+      .map((projectPath) => [projectPath.trim().replace(/[\\/]+$/, ""), projectPath.trim()])
+  ).values()].sort((left, right) => memoryProjectName(left).localeCompare(memoryProjectName(right)) || left.localeCompare(right));
   // No task status is shown (an older server still lists them).
-  return { status: "ok", notes: result.value.notes.filter((note) => note.kind !== "status"), truncated: result.value.truncated, roleLabels, chatTitles };
+  return { status: "ok", notes: result.value.notes.filter((note) => note.kind !== "status"), truncated: result.value.truncated, roleLabels, chatTitles, projects };
 }
 
 /** This process, named the way a durable claim names its owner: one identity
