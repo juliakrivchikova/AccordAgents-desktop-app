@@ -349,7 +349,7 @@ export function mainSessionMemberRules(mainSessionHandle: string, askUser?: stri
 
 /** Decided by the member's chat and CLI (memberToolCapabilities), never by
  *  its role. */
-const MEMBER_TOOL_CAPABILITIES: ReadonlySet<ChatAppToolCapability> = new Set(["roles.manage", "permissions.prompt", "chat.title"]);
+const MEMBER_TOOL_CAPABILITIES: ReadonlySet<ChatAppToolCapability> = new Set(["roles.manage", "permissions.prompt", "chat.title", "connectors.sign-in"]);
 
 export function appToolCapabilitiesForRun(
   conversation: Conversation,
@@ -392,7 +392,8 @@ export function memberToolCapabilities(
     ...capabilities,
     ...(!member.mainSessionChat && capabilities.includes("participants.manage") ? ["roles.manage" as const] : []),
     ...(member.kind === "claude-code" ? ["permissions.prompt" as const] : []),
-    ...(!member.mainSessionChat || member.isMainSession ? ["chat.title" as const] : [])
+    ...(!member.mainSessionChat || member.isMainSession ? ["chat.title" as const] : []),
+    ...((member.kind === "claude-code" || member.kind === "codex-cli") && capabilities.includes("permissions.request") ? ["connectors.sign-in" as const] : [])
   ]);
 }
 

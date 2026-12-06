@@ -4,17 +4,21 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { ChatAppToolApproval, ChatParticipant, ChatRoleConfig, Conversation } from "../../shared/types";
 import { defaultChatAgentPermissions, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { DEFAULT_CHAT_PROMPT_CONTEXT } from "../../shared/chatPromptContext";
-import { connectorSignInHost, matchMcpServer, parseConnectorSignInInput } from "../../shared/connectorSignIn";
+import { connectorSignInHost, matchMcpServer, parseConnectorSignInInput, signInReturnsToMemberComputer } from "../../shared/connectorSignIn";
+import type { CodexMcpSignIn } from "./cliAgents/types";
 import { approvalHasCard, controlCardFromApproval } from "../../shared/mobileControlCards";
 import { wantedHubCards } from "../../shared/hubCards";
 import { APP_CONNECTOR_SIGN_IN_TOOL } from "../../shared/appMcpToolContracts";
 import { ChatService } from "./chat";
 import { chatParts } from "./chat/test/chatParts";
 import { isChatAppToolApproval } from "./chat/approvals/approvalRecords";
+import { appMcpToolNamesFor, appToolCapabilitiesForRun } from "./chat/turns/promptSections";
+import { GENERIC_ROLE, mainSessionChat, member, sessionRecord } from "./chat/test/mainSessionFixtures";
 
 const NOW = "2026-01-01T00:00:00.000Z";
 const ROLE: ChatRoleConfig = { id: "engineer", label: "Engineer", instructions: "Answer directly.", version: 1, updatedAt: NOW };
 const AUTH_URL = "https://claude.ai/api/organizations/org/mcp/start-auth/sentry?state=abc";
+const CODEX_AUTH_URL = "https://mcp.notion.com/authorize?response_type=code&client_id=c1&redirect_uri=http%3A%2F%2F127.0.0.1%3A53123%2Fcallback&state=s1";
 
 test("a connector already connected answers at once, with no card", async () => {
   const { service, storage, cli } = testService({ "claude.ai Sentry": "connected" });
@@ -202,12 +206,137 @@ test("a sign-in address that is not a web page is never put on a card", async ()
   assert.equal(approvals(storage).length, 0);
 });
 
-test("only Claude Code members sign in from the chat; others are told how", async () => {
-  const { service, storage, cli } = testService({ "claude.ai Sentry": "needs-auth" }, { kind: "codex-cli" });
-  const result = await service.requestConnectorSignInFromTool(actor(), { connector: "claude.ai Sentry" });
-  assert.equal(result.status, "unsupported");
-  assert.equal(cli.sent.length, 0);
+test("only Claude Code and Codex members sign in from the chat; others are told how", async () => {
+  for (const kind of ["gemini-cli", "grok-cli"] as const) {
+    const { service, storage, cli, codex } = testService({ "claude.ai Sentry": "needs-auth" }, { kind });
+    const result = await service.requestConnectorSignInFromTool(actor(), { connector: "claude.ai Sentry" });
+    assert.equal(result.status, "unsupported", kind);
+    assert.equal(cli.sent.length + codex.logins.length, 0);
+    assert.equal(approvals(storage).length, 0);
+  }
+});
+
+test("Codex: the card carries the address Codex gave, and Done finds the server started again in the member's thread", async () => {
+  const { service, storage, codex } = testService({ notion: "needs-auth" }, { kind: "codex-cli" });
+  let signedIn = 0;
+  service.setConnectorSignedInObserver(() => { signedIn += 1; });
+  const asking = service.requestConnectorSignInFromTool(actor(), { connector: "notion", reason: "To read the spec page." });
+  const card = await waitForCard(storage);
+  assert.deepEqual(card.request, {
+    kind: "connectorSignIn", connector: "notion", action: "sign-in", authUrl: CODEX_AUTH_URL, callbackOnMemberComputer: true, reason: "To read the spec page."
+  });
+  assert.deepEqual(codex.logins, [{ name: "notion", timeoutSecs: 1800 }], "Codex listens for the browser as long as the card waits");
+
+  // The browser came back to Codex, which starts the server again by itself.
+  codex.complete("notion", true);
+  codex.servers.notion = "connected";
+  await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true });
+  const result = await asking;
+  assert.equal(result.status, "connected");
+  assert.match(String(result.message), /available now, in this same reply/);
+  assert.equal(signedIn, 1);
+  assert.equal(approvals(storage)[0].error, undefined);
+  assert.equal(typeof approvals(storage)[0].consumedAt, "string");
+});
+
+test("Codex: Done before the browser came back, and a sign-in Codex reports as failed, each reach the member", async () => {
+  const notBack = testService({ notion: "needs-auth" }, { kind: "codex-cli" });
+  notBack.codex.resultWait = 0;
+  const asking = notBack.service.requestConnectorSignInFromTool(actor(), { connector: "notion" });
+  const card = await waitForCard(notBack.storage);
+  await notBack.service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true });
+  const result = await asking;
+  assert.equal(result.status, "needs-auth");
+  assert.match(String(result.message), /no sign-in to notion came back to Codex/);
+  assert.match(String(approvals(notBack.storage)[0].error), /no sign-in to notion came back/);
+
+  const failed = testService({ notion: "needs-auth" }, { kind: "codex-cli" });
+  const failing = failed.service.requestConnectorSignInFromTool(actor(), { connector: "notion" });
+  const failedCard = await waitForCard(failed.storage);
+  failed.codex.complete("notion", false, "invalid_grant");
+  await failed.service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: failedCard.id, approve: true });
+  const failure = await failing;
+  assert.equal(failure.status, "error");
+  assert.match(String(failure.message), /Codex could not sign in to notion: invalid_grant/);
+});
+
+test("Codex: a sign-in from before this card does not count", async () => {
+  const { service, storage, codex } = testService({ notion: "needs-auth" }, { kind: "codex-cli" });
+  codex.resultWait = 0;
+  codex.complete("notion", true, undefined, Date.now() - 60_000);
+  const asking = service.requestConnectorSignInFromTool(actor(), { connector: "notion" });
+  const card = await waitForCard(storage);
+  await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true });
+  assert.equal((await asking).status, "needs-auth");
+});
+
+test("Codex: a server that failed for another reason gets no card, since signing in does not fix it", async () => {
+  const { service, storage, codex } = testService({ "local-db": "failed", notion: "connected", off: "disabled" }, { kind: "codex-cli" });
+  const failed = await service.requestConnectorSignInFromTool(actor(), { connector: "local-db" });
+  assert.equal(failed.status, "failed");
+  assert.match(String(failed.message), /Codex reports failed for local-db/);
+  assert.equal((await service.requestConnectorSignInFromTool(actor(), { connector: "notion" })).status, "connected");
+  const off = await service.requestConnectorSignInFromTool(actor(), { connector: "off" });
+  assert.equal(off.status, "disabled");
+  assert.match(String(off.message), /enabled = false/);
   assert.equal(approvals(storage).length, 0);
+  assert.equal(codex.logins.length, 0);
+});
+
+test("Codex: right after the sign-in its old state is not taken for the result", async () => {
+  const { service, storage, codex } = testService({ notion: "needs-auth" }, { kind: "codex-cli" });
+  const asking = service.requestConnectorSignInFromTool(actor(), { connector: "notion" });
+  const card = await waitForCard(storage);
+  codex.complete("notion", true);
+  // Codex reports the state from before the sign-in a moment longer.
+  let asked = 0;
+  codex.statusOf = (name) => (++asked < 3 ? "failed" : name === "notion" ? "connected" : undefined);
+  await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true });
+  assert.equal((await asking).status, "connected");
+});
+
+test("Codex: a server still starting is told as such, not as a failure", async () => {
+  const { service } = testService({ notion: "pending" }, { kind: "codex-cli" });
+  // The member's CLI gives up on the call before the 15 s Codex is given.
+  const result = await service.requestConnectorSignInFromTool(actor(), { connector: "notion" }, AbortSignal.timeout(30));
+  assert.equal(result.status, "pending");
+  assert.match(String(result.message), /still starting notion/);
+});
+
+test("Codex: a member with no live Codex process here says so, and what to do instead", async () => {
+  const { service, codex } = testService({ notion: "needs-auth" }, { kind: "codex-cli" });
+  codex.live = false;
+  const result = await service.requestConnectorSignInFromTool(actor(), { connector: "notion" });
+  assert.equal(result.status, "unavailable");
+  assert.match(String(result.message), /no live Codex process.*codex mcp login/);
+});
+
+test("Codex: the member's process replaced before Done, the process the sign-in started in tells how it went", async () => {
+  const { service, storage, codex } = testService({ notion: "needs-auth" }, { kind: "codex-cli" });
+  const asking = service.requestConnectorSignInFromTool(actor(), { connector: "notion" });
+  const card = await waitForCard(storage);
+  codex.complete("notion", true);
+  codex.generation += 1;
+  // The new process is still starting the server it now has a sign-in for.
+  let asked = 0;
+  codex.statusOf = () => (++asked < 3 ? "failed" : "connected");
+  await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true });
+  assert.equal((await asking).status, "connected");
+});
+
+test("Codex: the member's turn stopping while Done waits for Codex closes it as stopped, not as a failed sign-in", async () => {
+  const { service, storage, codex } = testService({ notion: "needs-auth" }, { kind: "codex-cli" });
+  codex.resultWait = 60_000;
+  const controller = new AbortController();
+  chatParts(service).activeRuns.chatRunControllers.set("run-3", new Set([controller]));
+  const asking = service.requestConnectorSignInFromTool(actor({ runId: "run-3" }), { connector: "notion" });
+  const card = await waitForCard(storage);
+  await service.respondToAppToolApproval({ conversationId: CHAT_ID, approvalId: card.id, approve: true });
+  await delay(20);
+  controller.abort();
+  const result = await asking;
+  assert.equal(result.status, "cancelled");
+  assert.match(String(approvals(storage)[0].error), /turn stopped before Codex confirmed/);
 });
 
 test("a member with no live process here says so", async () => {
@@ -293,6 +422,22 @@ test("the member's words: its connector, matched as the CLI names it", () => {
   assert.deepEqual(parseConnectorSignInInput({ connector: " late ", reason: " why " }), { connector: "late", reason: "why" });
   assert.equal(connectorSignInHost("javascript:alert(1)"), undefined);
   assert.equal(connectorSignInHost(AUTH_URL), "claude.ai");
+  assert.equal(signInReturnsToMemberComputer(CODEX_AUTH_URL), true);
+  assert.equal(signInReturnsToMemberComputer("https://x.test/a?redirect_uri=http%3A%2F%2Flocalhost%3A9%2Fcb"), true);
+  assert.equal(signInReturnsToMemberComputer("https://x.test/a?redirect_uri=http%3A%2F%2F%5B%3A%3A1%5D%3A9%2Fcb"), true);
+  assert.equal(signInReturnsToMemberComputer("https://x.test/a?redirect_uri=https%3A%2F%2Fclaude.ai%2Fcb"), false);
+  assert.equal(signInReturnsToMemberComputer(AUTH_URL), false);
+  assert.equal(signInReturnsToMemberComputer("not a url"), false);
+});
+
+test("the sign-in tool goes only to members whose CLI signs its live process in, and no role gives it to another", () => {
+  for (const kind of ["claude-code", "codex-cli", "gemini-cli", "grok-cli"] as const) {
+    const participant = member(`${kind}-id`, kind.split("-")[0], { kind });
+    const conversation = { ...mainSessionChat([participant]), metadata: { participants: [participant] } } as Conversation;
+    const session = { ...sessionRecord(participant, "s", GENERIC_ROLE), roleAppToolCapabilities: ["connectors.sign-in" as const] };
+    const tools = appMcpToolNamesFor(appToolCapabilitiesForRun(conversation, participant, session, normalizeChatAgentPermissions(participant.permissions)));
+    assert.equal(tools.includes(APP_CONNECTOR_SIGN_IN_TOOL), kind === "claude-code" || kind === "codex-cli", kind);
+  }
 });
 
 // --- helpers ------------------------------------------------------------------
@@ -351,6 +496,49 @@ function fakeCli(servers: Record<string, string>) {
   return cli;
 }
 
+/** The member's live Codex app-server, as its MCP sign-in requests see it. */
+function fakeCodex(servers: Record<string, string>) {
+  const completions: Array<{ name: string; success: boolean; error?: string; at: number; generation: number }> = [];
+  const codex = {
+    servers,
+    logins: [] as Array<{ name: string; timeoutSecs: number }>,
+    live: true,
+    resultWait: 200,
+    /** Bumped when the member's process is replaced: each process hears only its own sign-ins. */
+    generation: 0,
+    statusOf: undefined as ((name: string) => string | undefined) | undefined,
+    complete(name: string, success: boolean, error?: string, at = Date.now()): void {
+      completions.push({ name, success, ...(error ? { error } : {}), at, generation: codex.generation });
+    },
+    memberCodexMcp(): CodexMcpSignIn | undefined {
+      if (!codex.live) return undefined;
+      const generation = codex.generation;
+      return {
+        // Codex lists the servers its thread started; one turned off only by its name.
+        servers: async () => Object.entries(codex.servers).filter(([, status]) => status !== "disabled").map(([name, status]) => ({ name, status })),
+        server: async (name) => {
+          const status = codex.statusOf?.(name) ?? codex.servers[name];
+          return status ? { name, status } : undefined;
+        },
+        login: async (name, timeoutSecs) => {
+          codex.logins.push({ name, timeoutSecs });
+          return { authUrl: CODEX_AUTH_URL, loginId: "l1" };
+        },
+        loginResult: async (name, since, waitMs, signal) => {
+          const deadline = Date.now() + Math.min(waitMs, codex.resultWait);
+          for (;;) {
+            const mine = completions.filter((item) => item.name === name && item.at >= since && item.generation === generation);
+            const found = mine.find((item) => item.success) ?? mine.at(-1);
+            if (found || Date.now() >= deadline || signal?.aborted) return found ? { success: found.success, ...(found.error ? { error: found.error } : {}) } : undefined;
+            await delay(5);
+          }
+        }
+      };
+    }
+  };
+  return codex;
+}
+
 function testService(servers: Record<string, string>, participantPatch: Partial<ChatParticipant> = {}) {
   const participant: ChatParticipant = {
     id: "claude-admin", handle: "admin", roleConfigId: ROLE.id, kind: "claude-code", agentMode: "default",
@@ -379,13 +567,15 @@ function testService(servers: Record<string, string>, participantPatch: Partial<
     }
   };
   const cli = fakeCli(servers);
+  const codex = fakeCodex(servers);
   const cliRunner: any = {
     async detectAgents(): Promise<[]> { return []; },
     memberClaudeControl: cli.memberClaudeControl,
+    memberCodexMcp: codex.memberCodexMcp,
     async run(): Promise<Record<string, unknown>> { throw new Error("No turn expected in this test."); }
   };
   const debugLogs = { async write(): Promise<void> { return undefined; } };
-  return { service: new ChatService(storage as never, settings as never, cliRunner as never, debugLogs as never), storage, cli };
+  return { service: new ChatService(storage as never, settings as never, cliRunner as never, debugLogs as never), storage, cli, codex };
 }
 
 function clone<T>(value: T): T {

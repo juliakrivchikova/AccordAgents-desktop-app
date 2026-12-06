@@ -6,7 +6,7 @@ import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissio
 import { codexPlanModeOn, withCodexPlanMode } from "../../../../shared/chatAccessModes";
 import { agentEnvironmentKeyValidationError } from "../../../../shared/agentEnvironment";
 import { chatReasoningEffortLabel, normalizeChatReasoningEffort } from "../../../../shared/reasoningEffort";
-import { CODEX_APP_SERVER_MCP_TOKEN_ENV } from "../constants";
+import { CODEX_APP_MCP_TOOL_TIMEOUT_SEC, CODEX_APP_SERVER_MCP_TOKEN_ENV } from "../constants";
 import { errorText } from "../runs/outputText";
 import { asRecord, stringField } from "../runs/records";
 import { agentModeForRun, permissionsForRun } from "../runs/runEnvironment";
@@ -167,6 +167,7 @@ export function codexAppServerConfig(
   if (options.appMcp) {
     config["mcp_servers.accord_agents.url"] = options.appMcp.url;
     config["mcp_servers.accord_agents.bearer_token_env_var"] = CODEX_APP_SERVER_MCP_TOKEN_ENV;
+    config["mcp_servers.accord_agents.tool_timeout_sec"] = CODEX_APP_MCP_TOOL_TIMEOUT_SEC;
   }
   if (options.compactInstructions?.trim()) {
     config.compact_prompt = codexCompactPrompt(options.compactInstructions);

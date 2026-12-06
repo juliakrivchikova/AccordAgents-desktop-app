@@ -40,7 +40,7 @@ export class AppServerTurns {
   pendingCompact?: CodexAppServerPendingCompact;
 
   constructor(
-    private readonly server: Pick<AppServerModules, "approvals" | "connection" | "guardian" | "thread" | "tools">,
+    private readonly server: Pick<AppServerModules, "approvals" | "connection" | "guardian" | "mcpSignIn" | "thread" | "tools">,
     private readonly launch: Pick<
       AppServerLaunch,
       | "child" | "cli" | "debugLogs" | "diffMode" | "key" | "kind" | "options" | "participant" | "repoPath" | "scopeKey"
@@ -165,6 +165,10 @@ export class AppServerTurns {
       get readCodexAccount() {
         return server.thread.initialized ? (method: string, params: object) => server.connection.sendRequest(method, params, 15_000) : undefined;
       },
+      get codexMcp() {
+        return server.thread.initialized ? server.mcpSignIn : undefined;
+      },
+      codexReplying: () => Boolean(this.pendingTurn),
       get ownSignIn() {
         return server.connection.accountEpoch === launch.cli.planUsage.codexEpoch && runsOnOwnSignIn(launch.participant, launch.options.agentEnv);
       },
