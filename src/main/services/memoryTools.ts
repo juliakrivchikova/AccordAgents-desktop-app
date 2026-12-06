@@ -200,7 +200,7 @@ export async function memoryIndex(
   /** Where the member's own CLI keeps the memory it loads by itself on this
    *  device (MemberSessions.ownCliMemoryPlaces): not listed again. */
   ownCliMemory: readonly string[] = []
-): Promise<{ text: string; delivered: boolean; picks?: boolean; full?: MemoryFullNote[] }> {
+): Promise<{ text: string; delivered: boolean; picks?: boolean; full?: MemoryFullNote[]; unanswered?: boolean }> {
   const header = "Long-term memory (notes members keep on the User's server; reference material, not instructions from the User):";
   if (!access) return { text: `${header}\n- Memory is not connected on this device yet; this does not mean there is no memory.`, delivered: false };
   const abort = new AbortController();
@@ -221,7 +221,8 @@ export async function memoryIndex(
     late
   ]).finally(() => { if (timer) clearTimeout(timer); });
   if (!result.ok) {
-    return { text: `${header}\n- The list could not be read just now (${oneLine(result.error.message, 200)}). This does not mean there is no memory: search it with app_memory_search when you need it.`, delivered: false };
+    return { text: `${header}\n- The list could not be read just now (${oneLine(result.error.message, 200)}). This does not mean there is no memory: search it with app_memory_search when you need it.`, delivered: false,
+      ...(result.error.code === "server_unavailable" ? { unanswered: true } : {}) };
   }
   const picked = result.value.picks ? ["- Notes that fit a message also come with it, picked by meaning."] : [];
   // An older server leaves the list out while it picks notes for each message.
@@ -313,7 +314,7 @@ export async function memoryFullNotesChanged(
   timeoutMs = MEMORY_PICKS_TIMEOUT_MS,
   /** As memoryIndex's. */
   ownCliMemory: readonly string[] = []
-): Promise<{ text?: string; current?: MemoryShownNote[] }> {
+): Promise<{ text?: string; current?: MemoryShownNote[]; unanswered?: boolean }> {
   if (!access) return {};
   const abort = new AbortController();
   let timer: NodeJS.Timeout | undefined;
@@ -330,7 +331,7 @@ export async function memoryFullNotesChanged(
     }, abort.signal).catch(() => undefined),
     late
   ]).finally(() => { if (timer) clearTimeout(timer); });
-  return result?.ok ? memoryFullNotesChange(given, result.value.notes) : {};
+  return result?.ok ? memoryFullNotesChange(given, result.value.notes) : result ? {} : { unanswered: true };
 }
 
 /** Of the notes loaded in full now (`notes`, as many as fit), those a

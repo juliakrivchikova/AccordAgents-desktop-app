@@ -418,7 +418,9 @@ export class HubSemantic {
   // --- finding -----------------------------------------------------------------
 
   /** A text's print, or nothing (no key, OpenAI did not answer in time). */
-  async printQuery(text: string, timeoutMs: number): Promise<number[] | undefined> {
+  /** `optional`: a print the caller can do without (a pick's English): its
+   *  failure leaves search on, a refused key still stops it. */
+  async printQuery(text: string, timeoutMs: number, options: { optional?: boolean } = {}): Promise<number[] | undefined> {
     const client = this.client;
     if (!client) return undefined;
     // The key this query is printed with: a refusal of it stops only it.
@@ -438,7 +440,7 @@ export class HubSemantic {
       return print;
     } catch (error) {
       if (error instanceof EmbeddingError && error.kind === "key") await this.keyRefused(error, generation);
-      else if (generation === this.generation) this.queryBackoffUntil = this.now().getTime() + QUERY_BACKOFF_MS;
+      else if (generation === this.generation && !options.optional) this.queryBackoffUntil = this.now().getTime() + QUERY_BACKOFF_MS;
       this.log("hub.semantic.query-failed", { message: messageOf(error) });
       return undefined;
     }

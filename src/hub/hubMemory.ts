@@ -136,6 +136,9 @@ const PICK_PRINT_TIMEOUT_MS = 3_000;
 /** The message put into English for picking: within the time above, a
  *  late translation leaves the message as written. */
 const PICK_TRANSLATE_TIMEOUT_MS = 1_500;
+/** Less time than this left of the pick's: its English is not printed (the
+ *  device waits 4 s for the whole pick). */
+const PICK_ENGLISH_PRINT_MIN_MS = 800;
 const SEARCH_PRINT_TIMEOUT_MS = 4_000;
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 /** Notes copied from a CLI's own memory (the CLI memory sync) carry it:
@@ -417,23 +420,22 @@ export class HubMemory {
     const own = await this.cliMemory.notesFromPlaces(member.deviceId, memoryOwnCliPlaces(ownCliMemory));
     const rows = (await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${this.visibleSql(member)}
       order by case when awaiting_repository = 1 then 0 else 1 end, ${activity} desc, id;`)).filter((row) => !own.has(row.id));
-    const group = (row: Row): number => {
-      const tags = parseTags(row.tagsJson);
-      if (tags.includes(CLI_MEMORY_TAG)) return isNear(row) ? 3 : 4;
-      if (tags.includes("preference")) return 0;
-      return isNear(row) ? 1 : 2;
-    };
-    const ordered = rows.map((row, index) => ({ row, index, group: group(row) }))
+    const ordered = rows.map((row, index) => ({ row, index, group: listGroup(row) }))
       .sort((left, right) => left.group - right.group || left.index - right.index)
       .map((entry) => entry.row);
     return { rows, ordered, shortIds: memoryShortIds(ordered.map((row) => row.id)) };
   }
 
-  /** The notes marked to load in full, in the list's order, as many as fit
+  /** The notes marked to load in full, as many as fit
    *  MEMORY_FULL_NOTES_MAX_BYTES (counted as the app writes them); a note
-   *  that does not fit leaves room for a smaller one after it. */
+   *  that does not fit leaves room for a smaller one after it. By the list's
+   *  groups (the User's preferences first), then the last changed first: not
+   *  by reads, so reading a note does not push another out and bring it back
+   *  to every session again. */
   private async fullNotesOf(ordered: Row[], shortIds: Map<string, string>): Promise<MemoryFullNotesValue> {
-    const marked = ordered.filter((row) => Number(row.loadFullContent) === 1);
+    const marked = ordered.filter((row) => Number(row.loadFullContent) === 1)
+      .sort((left, right) => listGroup(left) - listGroup(right) || (left.updatedAt < right.updatedAt ? 1 : left.updatedAt > right.updatedAt ? -1 : 0) ||
+        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
     if (!marked.length) return { notes: [], more: 0 };
     const bodies = new Map((await this.query<{ id: string; body: string }>(
       `select id, body from member_memory_notes where id in (${marked.map((row) => quote(row.id)).join(", ")});`)).map((row) => [row.id, row.body]));
@@ -595,20 +597,23 @@ export class HubMemory {
     // As written and in English, whatever the language (notes are mostly in
     // English, some in the User's own): each note is as close as the closer.
     // Both asked at once; a message with no print does not wait for its English.
+    // The English one only within the time the pick has (the device waits
+    // for it), and its failure stops nothing (no back-off for search).
     const started = Date.now();
     const translating = this.semantic.inEnglish(request.text, PICK_TRANSLATE_TIMEOUT_MS);
     const print = await this.semantic.printQuery(request.text.slice(0, QUERY_MAX_CHARS), PICK_PRINT_TIMEOUT_MS);
     if (!print) return { ok: true, value: { enabled: false, notes: [] } };
     const english = await translating;
-    const englishPrint = english && english !== request.text.trim()
-      ? await this.semantic.printQuery(english, Math.max(PICK_PRINT_TIMEOUT_MS - (Date.now() - started), 500))
+    const left = PICK_PRINT_TIMEOUT_MS - (Date.now() - started);
+    const englishPrint = english && english !== request.text.trim() && left >= PICK_ENGLISH_PRINT_MIN_MS
+      ? await this.semantic.printQuery(english, left, { optional: true })
       : undefined;
-    // Every turn asks: only ids and versions are read for all, summaries for
-    // the few picked. Not the member's own CLI memory (index).
-    const own = await this.cliMemory.notesFromPlaces(member.deviceId, memoryOwnCliPlaces(request.ownCliMemory));
-    // Nor a note every session has in full already.
-    const visible = (await this.query<{ id: string; version: number; scope: string }>(`select id, version, scope from member_memory_notes
-      where ${this.visibleSql(member)} and load_full_content = 0;`)).filter((row) => !own.has(row.id));
+    // Not the member's own CLI memory (the list's notes), nor a note its
+    // sessions have in full already (one marked that does not fit is a line
+    // of the list, and can be picked).
+    const { ordered, shortIds } = await this.listed(member, request.ownCliMemory);
+    const whole = new Set((await this.fullNotesOf(ordered, shortIds)).notes.map((note) => note.id));
+    const visible = ordered.filter((row) => !whole.has(row.id));
     const scores = this.semantic.noteCloseness(print, visible.map((row) => row.id));
     const englishScores = englishPrint ? this.semantic.noteCloseness(englishPrint, visible.map((row) => row.id)) : undefined;
     const scored = visible.flatMap((row) => {
@@ -944,6 +949,15 @@ function passageOf(body: string, part: number | undefined): string {
  *  note it sees that is not global is its own. */
 function isNear(row: { scope: string }): boolean {
   return row.scope !== "global";
+}
+
+/** A note's group in the list: the User's preferences, the chat's own notes,
+ *  global ones, then copies of the CLIs' own memory (the chat's first). */
+function listGroup(row: Row): number {
+  const tags = parseTags(row.tagsJson);
+  if (tags.includes(CLI_MEMORY_TAG)) return isNear(row) ? 3 : 4;
+  if (tags.includes("preference")) return 0;
+  return isNear(row) ? 1 : 2;
 }
 
 const QUERY_RULE = `Search by words under ${MEMORY_QUERY_MAX_CHARS} characters.`;

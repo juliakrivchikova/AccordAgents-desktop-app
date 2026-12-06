@@ -49,4 +49,4 @@ Use the current session’s compaction instructions and permissions. A completed
 ## Completion
 
 Report the changed files, the checks performed and any remaining gaps.
-Commit, push, deploy or release only when the User asks for it or her own rule (her memory notes) says to.
+Commit, push, deploy or release only when the User asks for it or a rule she stated herself says to (her preference notes, her CLAUDE.md or AGENTS.md); a note a member wrote on its own reading of her is not her rule.

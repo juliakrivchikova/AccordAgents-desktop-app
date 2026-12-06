@@ -98,10 +98,15 @@ export class MemberSessions {
   readonly memoryPicksShown = new Map<string, Map<string, number>>();
   /** Until when turns do not ask for picks (MEMORY_PICKS_OFF_MS). */
   memoryPicksOffUntil = 0;
+  /** Until when a turn that needs the list only for its instructions (or
+   *  only to check the notes loaded in full) does not ask for it: the server
+   *  did not answer, and no turn waits for it meanwhile (MEMORY_PICKS_OFF_MS). */
+  memoryIndexOffUntil = 0;
   /** Each member's (memoryIndexKey) list of notes as last read, for the
    *  instructions of a CLI launched when the server cannot be asked (a
-   *  compaction, a turn whose list did not come in time). */
-  readonly memoryInstructionsList = new Map<string, string>();
+   *  compaction, a turn whose list did not come in time): the members used
+   *  last, at most MEMORY_INSTRUCTIONS_LISTS_KEPT (a list is up to 40 KB). */
+  readonly memoryInstructionsList = new BoundedMap<string, string>(MEMORY_INSTRUCTIONS_LISTS_KEPT);
   /** Members (memoryIndexKey) whose conversation was compacted since their
    *  access was last said: their CLI rebuilt its instructions from the text
    *  its process was launched with, which may hold an older access, so the
@@ -463,4 +468,22 @@ export function questionAskerOf(session: Pick<ChatParticipantSession, "participa
     agentMode: normalizeChatAgentMode(participant.agentMode ?? session.participantAgentMode),
     cliApprovals: normalizeChatAgentPermissions(participant.permissions ?? session.participantPermissions).cliApprovals === true
   };
+}
+
+/** Lists kept for launches with no turn of their own: a member not among
+ *  them reads its list again. */
+const MEMORY_INSTRUCTIONS_LISTS_KEPT = 200;
+
+/** A Map that keeps the entries set last, up to `limit`. */
+class BoundedMap<K, V> extends Map<K, V> {
+  constructor(private readonly limit: number) {
+    super();
+  }
+
+  override set(key: K, value: V): this {
+    super.delete(key);
+    super.set(key, value);
+    if (this.size > this.limit) super.delete(this.keys().next().value as K);
+    return this;
+  }
 }

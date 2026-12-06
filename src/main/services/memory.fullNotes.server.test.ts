@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { MEMORY_FULL_NOTES_MAX_BYTES, type MemoryFullNotesValue, type MemoryIndexValue, type MemoryNote, type MemoryOwnerListValue, type MemoryPickValue } from "../../shared/memory";
-import { APP_MEMORY_WRITE_TOOL } from "./appMcp";
+import { APP_MEMORY_READ_TOOL, APP_MEMORY_WRITE_TOOL } from "./appMcp";
 import { CHAT_A, CHAT_C, SemanticStub, ok, refused, setup, taylor } from "./memory/test/memoryServerFixtures";
 
 /**
@@ -57,8 +57,9 @@ test("a marked note comes whole with the list and alone on request; a change kee
   assert.equal(exported.find((note) => note.id === plain.id)?.loadFullContent, undefined);
 });
 
-test("marked notes share their bytes in the list's order: one that does not fit is a line of the list, a smaller one after it still comes whole", async (t) => {
-  const { tool, desktopLink, clock } = await setup(t);
+test("marked notes share their bytes, the last changed first: one that does not fit is a line of the list and can be picked, a smaller one after it still comes whole; reading one changes nothing", async (t) => {
+  const semantic = new SemanticStub();
+  const { tool, desktopLink, clock } = await setup(t, { semantic });
   const write = async (title: string, body: string) => {
     clock.now = new Date(clock.now.getTime() + 60_000);
     return ok<MemoryNote>(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title, body, scope: "project", loadFullContent: true }));
@@ -73,6 +74,17 @@ test("marked notes share their bytes in the list's order: one that does not fit 
   assert.deepEqual(index.fullNotes?.map((note) => note.title), ["Big three", "Big two", "Small rule"]);
   assert.equal(index.fullNotesMore, 1);
   assert.ok(index.notes.some((note) => note.title === "Big one"));
+
+  // Read since: the same notes come whole (no session gets one again).
+  clock.now = new Date(clock.now.getTime() + 60_000);
+  const bigOne = index.notes.find((note) => note.title === "Big one")!;
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_READ_TOOL, { noteId: bigOne.id }));
+  const again = ok<MemoryIndexValue>(await desktopLink.memory({ action: "index", conversationId: CHAT_A, participantId: taylor.id, full: true }));
+  assert.deepEqual(again.fullNotes?.map((note) => note.title), ["Big three", "Big two", "Small rule"]);
+  // The one that did not fit is picked for a message that needs it; one that came whole is not.
+  semantic.closeness.set("Big one", 0.9).set("Big three", 0.9);
+  const picked = ok<MemoryPickValue>(await desktopLink.memory({ action: "pick", conversationId: CHAT_A, participantId: taylor.id, text: "the big one" }));
+  assert.deepEqual(picked.notes.map((note) => note.title), ["Big one"]);
 });
 
 test("a note every session has whole is not picked for a message again", async (t) => {

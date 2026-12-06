@@ -276,7 +276,9 @@ export class ParticipantTurn {
     // role's instructions, as the fork would have been.
     const buildResumeFallback = () => isResumingSession
       ? this.chat.turnPrompt.buildPrompt(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
-          includeRoleInstructions: usePromptRole || includeRefreshedRoleInstructions || Boolean(forkSource),
+          // An Antigravity or Grok session made again may not take its
+          // instructions (acpSystemPrompt): they go with what it held.
+          includeRoleInstructions: usePromptRole || session.roleRuntime === "acp-session-instructions" || includeRefreshedRoleInstructions || Boolean(forkSource),
           turnNonce,
           ...access,
           promptContextBlock: preparedPromptContext.resumeFallbackBlock,
@@ -885,6 +887,7 @@ export class ParticipantTurn {
       // on) makes the next turn say it again, unless this turn said it after.
       const told = promptRead;
       if (told) delete session.importIntroPending;
+      if (told && memoryNotesNow.fullNotesGiven) session.memoryFullNotesGiven = memoryNotesNow.fullNotesGiven;
       const compactedNow = this.chat.turnPrompt.noteMemberCompactions(conversation.id, participant);
       if (told && carriesCurrentAccess && !compactedNow) this.chat.memberSessions.accessRestateDue.delete(restateKey);
       if (this.chat.memberSessions.accessRestateDue.has(restateKey)) {

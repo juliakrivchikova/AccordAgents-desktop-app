@@ -25,7 +25,10 @@ const TOPICS = [
   ["alert", "тревог", "telegram", "звон", "phone"]
 ];
 /** What the stand-in translator says; any other text comes back as it is. */
-const TRANSLATIONS: Record<string, string> = { "давай опубликуем новую сборку": "let's put out the new beta build" };
+const TRANSLATIONS: Record<string, string> = {
+  "давай опубликуем новую сборку": "let's put out the new beta build",
+  "давай опубликуем свежую сборку": "let's put out the fresh beta build"
+};
 const GOOD_KEY = `sk-proj-${"a".repeat(40)}`;
 const REFUSED_KEY = `sk-proj-${"r".repeat(40)}`;
 
@@ -41,7 +44,7 @@ function fakePrint(text: string): number[] {
 }
 
 function openAi() {
-  const state = { calls: 0, inputs: 0, translated: 0, down: false, translateDown: false, refuseAll: false, keys: new Set<string>() };
+  const state = { calls: 0, inputs: 0, translated: 0, down: false, translateDown: false, englishPrintDown: false, refuseAll: false, keys: new Set<string>() };
   const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
     const text = String(url);
     if (!text.startsWith("https://api.openai.com/")) return new Response("{}", { status: 200 });
@@ -61,6 +64,7 @@ function openAi() {
     const body = JSON.parse(String(init?.body)) as { input: string[]; model: string; dimensions: number };
     assert.equal(body.model, "text-embedding-3-small");
     if (body.input.some((input) => input.includes("UNPRINTABLE"))) return new Response(JSON.stringify({ error: { message: "Invalid input" } }), { status: 400 });
+    if (state.englishPrintDown && body.input.some((input) => input.includes("fresh beta build"))) return new Response(JSON.stringify({ error: { message: "Server error" } }), { status: 500 });
     state.inputs += body.input.length;
     return new Response(JSON.stringify({ data: body.input.map((input, index) => ({ index, embedding: fakePrint(input) })) }), { status: 200 });
   }) as typeof fetch;
@@ -222,6 +226,12 @@ test("with the User's key the server finds notes and messages by meaning and pic
   assert.deepEqual(await titlesOf("давай выпустим бету завтра"), ["Shipping the beta"]);
   h.ai.state.translateDown = false;
   assert.equal((await h.ok<SemanticSettingsView>({ action: "semantic-settings" })).keyError, undefined);
+  // Its English not printed: that message is searched as written, and
+  // search by meaning goes on for the next one (no back-off for it).
+  h.ai.state.englishPrintDown = true;
+  assert.deepEqual(await titlesOf("давай опубликуем свежую сборку"), []);
+  assert.deepEqual(await titlesOf("давай выпустим бету послезавтра"), ["Shipping the beta"]);
+  h.ai.state.englishPrintDown = false;
   // The list at a session's start gives way to the picks, for an app that adds them.
   const index = await h.ok<MemoryIndexValue>({ action: "index", ...h.member, picks: true });
   assert.deepEqual(index.notes, []);

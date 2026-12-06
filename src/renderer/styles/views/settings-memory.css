@@ -58,37 +58,3 @@
 .memory-card .roles-kind-badge {
   margin-top: 2px;
 }
-
-/* The switch for a note loaded in full, under the note's text. */
-.memory-note-full {
-  margin-top: 14px;
-}
-
-.memory-note-full-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.memory-note-full-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.memory-note-full-title {
-  color: var(--ui-text);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 18px;
-}
-
-.memory-note-full-desc {
-  margin-top: 2px;
-  color: var(--ui-text-3);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.memory-note-full-error {
-  margin-top: 8px;
-}

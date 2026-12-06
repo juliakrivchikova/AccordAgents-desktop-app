@@ -34,11 +34,11 @@ export const MemoryFullContentRow = ({ note, onChanged }: MemoryFullContentRowPr
   }
 
   return (
-    <div className="memory-note-full">
-      <div className="memory-note-full-row">
-        <div className="memory-note-full-text">
-          <div className="memory-note-full-title">Load in full</div>
-          <div className="memory-note-full-desc">
+    <div className="mt-3.5">
+      <div className="flex items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="text-ui-13 font-medium text-ui-text">Load in full</div>
+          <div className="mt-0.5 text-ui-12 text-ui-text-3">
             Every session gets the whole note with its instructions, not only its title in the list. Notes loaded in full share 8 KB.
           </div>
         </div>
@@ -50,7 +50,7 @@ export const MemoryFullContentRow = ({ note, onChanged }: MemoryFullContentRowPr
           onChange={(event) => void change(event.target.checked)}
         />
       </div>
-      {error && <div className="inline-error memory-note-full-error">{error}</div>}
+      {error && <div className="inline-error mt-2">{error}</div>}
     </div>
   );
 };

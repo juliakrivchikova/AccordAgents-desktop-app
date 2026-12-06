@@ -603,12 +603,12 @@ export abstract class AcpAgentProcess {
     // for: sent once, never again for a later message.
     const restarted = this.sessionRestarted;
     this.sessionRestarted = false;
-    // A new session that did not take the member's instructions when it was
-    // made (acpSystemPrompt) hears them with its first message.
+    // A session made now that did not take the member's instructions
+    // (acpSystemPrompt) hears them with its first message: what a lost one
+    // held carries them for an ACP-instructed member (participantTurn).
     const usesRolePrompt = Boolean(role && (freshSession || restarted) && !this.sessionTookInstructions);
-    const text = usesRolePrompt && role
-      ? role.promptFallbackPrompt
-      : restarted && this.launch.options.resumeFallbackPrompt ? this.launch.options.resumeFallbackPrompt : prompt;
+    const resumeFallback = restarted ? this.turnOptions.resumeFallbackPrompt : undefined;
+    const text = resumeFallback || (usesRolePrompt && role ? role.promptFallbackPrompt : prompt);
     const timeoutMs = timeoutMsOverride ?? this.launch.cli.cliRuns.runTimeoutMs;
     // A new session is the member's once the CLI took its first message.
     let taken = !this.unreportedSession;

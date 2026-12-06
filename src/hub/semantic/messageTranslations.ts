@@ -8,6 +8,8 @@ const CACHE_SIZE = 64;
  *  search by meaning: a translation that failed or came late is none. */
 export class MessageTranslations {
   private readonly cache = new Map<string, string>();
+  /** Asked now: members asked with one message at once wait for one request. */
+  private readonly asking = new Map<string, Promise<string | undefined>>();
 
   constructor(private readonly fetchImpl?: typeof fetch, private readonly baseUrl?: string) {}
 
@@ -17,10 +19,16 @@ export class MessageTranslations {
     const cacheKey = createHash("sha256").update(`${createHash("sha256").update(key).digest("hex")}\n${input}`).digest("hex");
     const cached = this.cache.get(cacheKey);
     if (cached !== undefined || cachedOnly) return cached;
-    const english = await new OpenAiTranslation(key, this.fetchImpl, this.baseUrl).toEnglish(input, timeoutMs, cancel);
-    if (english === undefined) return undefined;
-    this.cache.set(cacheKey, english);
-    if (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value as string);
-    return english;
+    const asked = this.asking.get(cacheKey);
+    if (asked) return asked;
+    const asking = new OpenAiTranslation(key, this.fetchImpl, this.baseUrl).toEnglish(input, timeoutMs, cancel).then((english) => {
+      if (english !== undefined) {
+        this.cache.set(cacheKey, english);
+        if (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value as string);
+      }
+      return english;
+    }).finally(() => this.asking.delete(cacheKey));
+    this.asking.set(cacheKey, asking);
+    return asking;
   }
 }

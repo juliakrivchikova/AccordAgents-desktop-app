@@ -12,7 +12,7 @@ import { chatConversation, chatParticipant, NOW, testService, waitFor } from "./
  */
 
 function memoryServer() {
-  const state = { ruleVersion: 1, secondRule: false, asked: [] as any[] };
+  const state = { ruleVersion: 1, secondRule: false, down: false, asked: [] as any[] };
   const summary = (id: string, kind: string, title: string, scope: string, version: number, loadFullContent = false) => ({
     id, kind, title, tags: [], scope, author: "taylor", updatedBy: "taylor", version, createdAt: NOW, updatedAt: NOW, awaitingRepository: false,
     ...(loadFullContent ? { loadFullContent: true } : {})
@@ -25,6 +25,7 @@ function memoryServer() {
     async memory(request: any) {
       state.asked.push(request);
       if (request.action === "pick") return { ok: true, value: { enabled: false, notes: [] } };
+      if (state.down) return { ok: false, error: { code: "server_unavailable", message: "Your server did not answer." } };
       if (request.action === "full-notes") return { ok: true, value: { notes: full(), more: 0 } };
       const notes = [summary("note-release", "runbook", "Release the beta", "project", 1), ...full().map(({ body: _body, ...rest }) => rest)];
       return { ok: true, value: { notes, more: 0, full: true, shortIds: true, fullNotes: full(), fullNotesMore: 0 } };
@@ -121,4 +122,49 @@ test("notes loaded in full without instructions at launch: the first message has
   assert.match(prompts[2], /added or changed since this session got them[^\n]*\n### \[article\] Never push to main \(global · rule-mai\)\nBranch from main, never push to it \(v3\)\./);
   await send(4);
   assert.doesNotMatch(prompts[3], /Never push to main/);
+});
+
+test("a change of a note loaded in full whose turn never reached the CLI comes again with the next message; a server not answering is not waited for again for a while", async () => {
+  const codex = chatParticipant("codex-cli");
+  const conversation = chatConversation([codex]);
+  const prompts: string[] = [];
+  let fail = false;
+  const { service, storage, tempRoot } = testService({
+    conversation,
+    run: async (runParticipant, prompt) => {
+      prompts.push(prompt);
+      return fail
+        ? { participant: runParticipant, ok: false, content: "", error: "codex exited with code 1", durationMs: 1 }
+        : { participant: runParticipant, ok: true, content: `Answer ${prompts.length}.`, durationMs: 1, sessionId: "codex-full-notes" };
+    }
+  });
+  chatParts(service).chatHistory.ensureHistoryFiles = async () => tempRoot;
+  const server = memoryServer();
+  service.setMemoryAccess(server.access);
+  const settled = () => storage.current.messages.filter((message: ChatMessage) => message.role === "participant" && (message.status === "done" || message.status === "error")).length;
+  const send = async (count: number) => {
+    const before = settled();
+    await service.sendMessage({ conversationId: conversation.id, runId: `again-${count}`, content: `@codex Task ${count}.` });
+    await waitFor(() => prompts.length === count && settled() > before && storage.current.metadata.running !== true);
+  };
+
+  await send(1);
+  server.state.ruleVersion = 2;
+  fail = true;
+  await send(2);
+  assert.match(prompts[1], /never push to it \(v2\)/);
+  fail = false;
+  await send(3);
+  assert.match(prompts[2], /added or changed since this session got them[^\n]*\n### \[article\] Never push to main \(global · rule-mai\)\nBranch from main, never push to it \(v2\)\./);
+  await send(4);
+  assert.doesNotMatch(prompts[3], /Never push to main/);
+
+  // Not answering: one turn asks, the next ones go on with the last list.
+  server.state.down = true;
+  const asked = () => server.state.asked.filter((request) => request.action === "index" || request.action === "full-notes").length;
+  const before = asked();
+  await send(5);
+  assert.equal(asked() - before, 1);
+  await send(6);
+  assert.equal(asked() - before, 1);
 });

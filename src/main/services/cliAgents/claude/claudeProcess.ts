@@ -77,7 +77,7 @@ export class ClaudeProcess {
     if (promptSuggestionsRequested && !promptSuggestions) {
       void this.cli.cliRuns.writeDebugLog("cli.claude.prompt-suggestions-unsupported", { participantId: participant.id });
     }
-    const instructionsFile = options.role && claudeInstructionsGoInFile()
+    const instructionsFile = options.role && claudeInstructionsGoInFile(options.role.instructions)
       ? await writeClaudeInstructionsFile(options.role.instructions)
       : undefined;
     const args = claudeLaunchArgs(

@@ -16,6 +16,10 @@ export interface TurnMemoryNotes {
   instructionsList?: string;
   /** Notes loaded in full added or changed since the session got them. */
   fullNotes?: string;
+  /** The notes loaded in full the session has once its CLI read this turn's
+   *  message (ChatParticipantSession.memoryFullNotesGiven): kept only then,
+   *  so a turn that never reached the CLI gives them again. */
+  fullNotesGiven?: MemoryShownNote[];
   /** The notes picked by meaning for this message. */
   picks?: string;
 }
@@ -38,9 +42,8 @@ export async function launchMemoryList(
   const last = sessions.memoryInstructionsList.get(memoryKey);
   if (last) return last;
   const read = await memoryIndex(memoryAccessNow(sessions.memoryAccess), actor, undefined, Date.now() >= sessions.memoryPicksOffUntil, await ownCliMemory());
-  const list = read.text || undefined;
-  if (list) sessions.memoryInstructionsList.set(memoryKey, list);
-  return list;
+  if (read.delivered) sessions.memoryInstructionsList.set(memoryKey, read.text);
+  return read.text || undefined;
 }
 
 /** Members' memory for one turn: the list of notes goes with a session's
@@ -52,7 +55,7 @@ export async function launchMemoryList(
  *  is asked as the turn starts, while the rest of the turn is prepared (it
  *  never fails), and `block()` waits for it where the prompt is built. */
 export function startTurnMemoryNotes(
-  sessions: Pick<MemberSessions, "memoryAccess" | "memoryIndexDue" | "memoryPicksOffUntil" | "memoryPicksShown" | "memoryInstructionsList">,
+  sessions: Pick<MemberSessions, "memoryAccess" | "memoryIndexDue" | "memoryPicksOffUntil" | "memoryPicksShown" | "memoryInstructionsList" | "memoryIndexOffUntil">,
   turn: {
     conversation: Conversation;
     participant: ChatParticipant;
@@ -77,14 +80,16 @@ export function startTurnMemoryNotes(
   const memoryIndexIsDue = !turn.isResumingSession || turn.importNotTold || sessions.memoryIndexDue.has(memoryKey) ||
     (memoryPicksOff && Boolean(session.memoryNotesPicked));
   // Read for the instructions too, but for replies coming back (their CLI
-  // keeps running; the last list read serves one launched for them).
-  const readList = memoryIndexIsDue || (turn.instructionsTakeList && !turn.continuation);
+  // keeps running; the last list read serves one launched for them), and
+  // while the server is not answering (the last list serves then).
+  const memoryIndexOff = Date.now() < sessions.memoryIndexOffUntil;
+  const readList = memoryIndexIsDue || (turn.instructionsTakeList && !turn.continuation && !memoryIndexOff);
   const memoryActor = { conversationId: conversation.id, participantId: participant.id };
   const memoryIndexPending = readList
     ? ownCliMemory().then((places) => memoryIndex(memoryAccessNow(sessions.memoryAccess), memoryActor, undefined, !memoryPicksOff, places))
     : undefined;
   // The notes loaded in full, asked alone when no list is read.
-  const fullNotesPending = !readList && !turn.continuation && turn.isResumingSession
+  const fullNotesPending = !readList && !turn.continuation && turn.isResumingSession && !memoryIndexOff
     ? ownCliMemory().then((places) => memoryFullNotesChanged(memoryAccessNow(sessions.memoryAccess), memoryActor, session.memoryFullNotesGiven ?? [], undefined, places))
     : undefined;
   // The notes that fit this message, by meaning (only with the User's
@@ -114,14 +119,14 @@ export function startTurnMemoryNotes(
         for (const note of memoryPicksResult.notes) shown.set(note.id, note.version);
         sessions.memoryPicksShown.set(memoryKey, shown);
       }
-      // The last list given when this one failed; with none, what the
-      // failure says (the session learns memory is not reachable now). Kept
-      // for a launch with no turn of its own (a compaction), which then
-      // starts the CLI exactly as this turn did.
+      // Kept for a launch with no turn of its own (a compaction), which
+      // then starts the CLI as this turn did. The last list given when this
+      // one failed; with none, what the failure says (the session learns
+      // memory is not reachable now).
+      if (memoryIndexResult?.delivered) sessions.memoryInstructionsList.set(memoryKey, memoryIndexResult.text);
       const instructionsList = turn.instructionsTakeList
         ? (memoryIndexResult?.delivered ? memoryIndexResult.text : sessions.memoryInstructionsList.get(memoryKey) ?? (memoryIndexResult?.text || undefined))
         : undefined;
-      if (instructionsList) sessions.memoryInstructionsList.set(memoryKey, instructionsList);
 
       let list: string | undefined;
       let fullNotes: string | undefined;
@@ -143,12 +148,14 @@ export function startTurnMemoryNotes(
           : await fullNotesPending;
         fullNotes = change?.text;
         given = change?.current;
+        if (change && "unanswered" in change && change.unanswered) sessions.memoryIndexOffUntil = Date.now() + MEMORY_PICKS_OFF_MS;
       }
-      if (given) session.memoryFullNotesGiven = given;
+      // The server did not answer for the list: turns stop waiting for it a while.
+      if (memoryIndexResult?.unanswered) sessions.memoryIndexOffUntil = Date.now() + MEMORY_PICKS_OFF_MS;
       // Told that notes come with each message, and the server did not answer
       // for picks: the list goes with the next turn (it waits for nobody now).
       if (memoryPicksResult?.off && session.memoryNotesPicked) sessions.memoryIndexDue.add(memoryKey);
-      return { list, instructionsList, fullNotes, picks: memoryPicksResult?.text || undefined };
+      return { list, instructionsList, fullNotes, ...(given ? { fullNotesGiven: given } : {}), picks: memoryPicksResult?.text || undefined };
     }
   };
 }

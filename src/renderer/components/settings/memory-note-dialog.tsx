@@ -98,7 +98,11 @@ export function MemoryNoteDialog(props: {
               {full ? <MarkdownText content={full.body} /> : <span className="memory-note-meta">{error ? "" : <Delayed>Loading</Delayed>}</span>}
             </div>
             {full?.source && <div className="memory-note-meta memory-note-source">Source: {full.source}</div>}
-            <MemoryFullContentRow key={note?.id} note={full} onChanged={(changed) => { setFull(changed); props.onChanged(); }} />
+            <MemoryFullContentRow key={note?.id} note={full} onChanged={(changed) => {
+              // A late answer for a note no longer open changes only the list.
+              setFull((current) => current?.id === changed.id ? changed : current);
+              props.onChanged();
+            }} />
             {error && <div className="inline-error roles-editor-error">{error}</div>}
           </div>
           <DialogFooter className="roles-editor-footer">

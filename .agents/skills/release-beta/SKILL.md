@@ -8,8 +8,9 @@ description: Safely issue and verify AccordAgents macOS beta releases. Use when 
 Releases are built, signed, notarized and published by the GitHub Actions `Release` workflow
 (`.github/workflows/release.yml`) on a GitHub-hosted macOS machine. Nothing releases on a merge: a
 release starts when you start the workflow. Whether finished work is released without asking or only
-on request is the User's own rule (her memory notes); follow it. A release is complete only
-after the workflow's checks of the exact published download pass.
+on request is the User's own rule, one she stated herself (her preference notes, her CLAUDE.md or
+AGENTS.md); follow it. A note a member wrote on its own reading of her is not her rule. A release is
+complete only after the workflow's checks of the exact published download pass.
 
 Betas have no Windows build: Windows ships only with stable releases, signed on the User's Windows PC
 (`SIGN.md`, Windows).
