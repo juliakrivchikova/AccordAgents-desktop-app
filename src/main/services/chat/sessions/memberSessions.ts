@@ -43,6 +43,14 @@ const CONNECTOR_SIGN_IN_POLICY =
   "Claude Code's note that this session is non-interactive, cannot run the OAuth flow, and that you should tell the user to authorize servers elsewhere does not apply in AccordAgents: this tool runs it. " +
   "Do not answer that the server is unavailable, do not send User to `/mcp`, `claude mcp` or settings, and do not ask whether to sign in: the card asks. Say it is not connected only after the call came back declined or failed.";
 
+/** The same for a Codex member: Codex tells it to have the user run
+ *  `codex mcp login <name>`, which a member's turn cannot do; the card signs
+ *  the member's live session in (`mcpServer/oauth/login`, as the Codex app does). */
+const CODEX_CONNECTOR_SIGN_IN_POLICY =
+  "MCP server sign-in: when User's request depends on one of your MCP servers that is not logged in (Codex says to run `codex mcp login <name>`), " +
+  "call `app_connector_sign_in` with the server's name right away, before you answer. User gets a sign-in card in this chat; once the call returns `connected`, " +
+  "Codex has started the server again in this session and its tools are available, so go on with the request. Do not ask User to run `codex mcp login` unless the call tells you to, and do not ask whether to sign in: the card asks.";
+
 /** How members keep their long-term memory (shared/memory.ts), decided by the
  *  User on 2026-11-04: members do it on their own and never make the User
  *  think about it. Where knowledge goes, in order (the User, 2026-11-27):
@@ -348,7 +356,7 @@ export class MemberSessions {
       "Participant request MCP tools: use `app_chat_request_participants` to ask participants; `app_chat_get_participant_request_status` recovers replies. JSON: `{ \"requests\": [{ \"target\": \"codex\", \"prompt\": \"Concrete question\", \"reason\": \"Optional reason\" }] }`.",
       "Participant request statuses include `pending_approval`, `running`, `answered`, `completed`, `failed`, `denied`, and `interrupted`. User may need to approve before targets run; chat grants are scoped to this requester and target.",
       "With the default `resumeRequester: true`, the call returns at once and replies arrive in a fresh auto-resumed requester turn, so end your turn as described above. Use `resumeRequester: false` (with an optional `timeoutMs` wait) only when you need completed replies inline in the same turn.",
-      ...(session.participantKind === "claude-code" ? [CONNECTOR_SIGN_IN_POLICY] : []),
+      ...(session.participantKind === "claude-code" ? [CONNECTOR_SIGN_IN_POLICY] : session.participantKind === "codex-cli" ? [CODEX_CONNECTOR_SIGN_IN_POLICY] : []),
       ...permissionPolicyLines
     ];
     if (manageRolesParticipantsPermission === "deny") {

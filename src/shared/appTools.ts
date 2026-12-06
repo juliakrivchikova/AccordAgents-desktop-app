@@ -27,7 +27,11 @@ export const CHAT_APP_TOOL_CAPABILITIES: ChatAppToolCapability[] = [
   "permissions.prompt",
   // Naming the chat (app_chat_set_title): in a chat with a main session only
   // the main session names it (the User, 2026-12-06).
-  "chat.title"
+  "chat.title",
+  // Signing in to an MCP server from the chat (app_connector_sign_in): only
+  // where the member's CLI can sign its live process in, Claude Code and
+  // Codex (src/shared/connectorSignIn.ts; the User, 2026-12-06).
+  "connectors.sign-in"
 ];
 
 export function normalizeChatAppToolCapabilities(value: unknown): ChatAppToolCapability[] {

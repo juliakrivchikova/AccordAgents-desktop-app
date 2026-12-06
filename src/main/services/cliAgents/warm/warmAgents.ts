@@ -5,7 +5,7 @@ import { spawnNativeProcess } from "../../nativeProcess";
 import { usesNativeProcessRegistry } from "../../nativeProcessRegistry";
 import { terminateCapturedPosixProcesses } from "../../processTermination";
 import { type ClaudePermissionMode, isClaudePermissionMode } from "../claude/permissionModes";
-import type { CliAgentOutputCallback, CliAgentRunOptions, WarmAgentEntry } from "../types";
+import type { CliAgentOutputCallback, CliAgentRunOptions, CodexMcpSignIn, WarmAgentEntry } from "../types";
 import { claudeBypassKey, warmAgentKey, warmAgentScopeKey, warmConversationId, warmKeyAgentEnvKey } from "./warmKeys";
 import { WarmEnvironment } from "./warmEnvironment";
 import type { CliModules } from "../modules";
@@ -267,6 +267,17 @@ export class WarmAgents {
       .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && entry.process.exitCode === null && entry.control);
     const entry = live.find((item) => item.isReplyIdle?.() === false) ?? live[0];
     return entry?.control ? entry.control(request, timeoutMs, signal) : undefined;
+  }
+
+  /** The member's live Codex app-server, for signing its thread in to an MCP
+   *  server: the one whose reply is in progress (an older process may still
+   *  finish one), as memberClaudeControl picks. Undefined when the member has
+   *  no live Codex process on this device, or its thread has not started yet. */
+  memberCodexMcp(conversationId: string, participantId: string): CodexMcpSignIn | undefined {
+    const scopeKey = warmAgentScopeKey({ conversationId, participantId, contextKey: "", idleTimeoutMs: 0 });
+    const live = Array.from(this.entries.values())
+      .filter((entry) => entry.scopeKey === scopeKey && !entry.closed && entry.process.exitCode === null && entry.codexMcp);
+    return (live.find((entry) => entry.codexReplying?.() === true) ?? live[0])?.codexMcp;
   }
 
   /** A changed agent environment waits for a busy member process (answering,

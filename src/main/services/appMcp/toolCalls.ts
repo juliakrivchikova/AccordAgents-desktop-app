@@ -174,7 +174,8 @@ export class ToolCalls {
       return toolTextResult(await this.mcp.toolHandlers.toolPermissionHandler(actor, record.arguments, signal));
     }
     if (record.name === APP_CONNECTOR_SIGN_IN_TOOL) {
-      if (!hasChatAppToolCapability(actor.capabilities, "permissions.request")) {
+      // Only CLIs that sign their live process in (connectors.sign-in).
+      if (!hasChatAppToolCapability(actor.capabilities, "permissions.request") || !hasChatAppToolCapability(actor.capabilities, "connectors.sign-in")) {
         throw new Error("This member is not allowed to ask for sign-ins.");
       }
       if (!this.mcp.toolHandlers.connectorSignInHandler) {

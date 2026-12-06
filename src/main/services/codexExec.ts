@@ -11,6 +11,7 @@ import type {
 } from "../../shared/types";
 import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { codexCommandActivity, codexFileChangeActivity, codexMcpActivity, codexWebSearchActivity, type CliToolActivity } from "./cliToolActivity";
+import { CODEX_APP_MCP_TOOL_TIMEOUT_SEC } from "./cliAgents/constants";
 
 export const CODEX_APP_SERVER_MCP_TOKEN_ENV = "ACCORD_AGENTS_MCP_TOKEN";
 export type CodexLiveOutputKind = "tool" | "text";
@@ -175,7 +176,9 @@ export function buildCodexExecInvocation(request: BuildCodexExecInvocationReques
       "-c",
       `mcp_servers.accord_agents.url=${tomlString(options.appMcp.url)}`,
       "-c",
-      `mcp_servers.accord_agents.bearer_token_env_var=${tomlString(CODEX_APP_SERVER_MCP_TOKEN_ENV)}`
+      `mcp_servers.accord_agents.bearer_token_env_var=${tomlString(CODEX_APP_SERVER_MCP_TOKEN_ENV)}`,
+      "-c",
+      `mcp_servers.accord_agents.tool_timeout_sec=${CODEX_APP_MCP_TOOL_TIMEOUT_SEC}`
     );
   }
   if (permissions.webAccess) {

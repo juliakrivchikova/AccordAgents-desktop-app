@@ -1,5 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ForkCutRequest } from "../forkCut";
+import type { McpServerStatus } from "../../../shared/connectorSignIn";
 import type {
   AgentContextUsage, ChatAgentActivityEvent, ChatAgentActivityKind, ChatAgentMode, ChatAgentPermissions, ParticipantConfig
 } from "../../../shared/types";
@@ -272,6 +273,20 @@ export type ClaudePermissionDenialLayer =
   | "provider-sandbox-settings-or-os"
   | "unknown-provider-runtime";
 
+/** Codex only: signing the member's live app-server in to one of its MCP
+ *  servers, as the Codex app does (codex/appServer/appServerMcpSignIn.ts). */
+export interface CodexMcpSignIn {
+  /** The thread's MCP servers with their state; undefined before it started. */
+  servers(): Promise<McpServerStatus[] | undefined>;
+  /** One server by its exact name, also one the thread never started
+   *  (turned off with `enabled = false`); undefined when Codex has none. */
+  server(name: string): Promise<McpServerStatus | undefined>;
+  /** Starts a sign-in: the address to open, Codex listening for its return. */
+  login(name: string, timeoutSecs: number): Promise<{ authUrl: string; loginId?: string }>;
+  /** How a sign-in started at or after `since` went, waiting up to `waitMs`. */
+  loginResult(name: string, since: number, waitMs: number, signal?: AbortSignal): Promise<{ success: boolean; error?: string } | undefined>;
+}
+
 export interface WarmAgentEntry {
   key: string;
   scopeKey: string;
@@ -345,6 +360,11 @@ export interface WarmAgentEntry {
    *  `mcp_authenticate`, `mcp_reconnect`), answered while a reply runs too.
    *  Its response, or an error with the CLI's words. */
   control?: (request: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) => Promise<Record<string, unknown>>;
+  /** Codex only: signs the member's thread in to one of its MCP servers
+   *  (none until its thread is initialized). */
+  codexMcp?: CodexMcpSignIn;
+  /** Codex only: a reply of this process is in progress (its turn). */
+  codexReplying?: () => boolean;
   /** Codex only: asks the member's app-server for its account or its plan
    *  usage (none until its thread is initialized). */
   readCodexAccount?: (method: "account/read" | "account/rateLimits/read", params: object) => Promise<unknown>;
