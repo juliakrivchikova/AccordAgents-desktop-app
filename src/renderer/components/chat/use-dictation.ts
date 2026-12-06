@@ -13,6 +13,12 @@ import { startSpeechRecorder, type SpeechRecorder } from "./speech-recorder";
 
 export type DictationPhase = "idle" | "starting" | "recording" | "recognizing";
 
+export interface DictationStopResult {
+  text: string;
+  failed: boolean;
+  cancelled: boolean;
+}
+
 /** An error stays until she dismisses it or dictates again; a hint fades. */
 export interface DictationNotice {
   text: string;
@@ -64,7 +70,7 @@ export function useDictation(options: { session?: string; onText: (text: string)
   notice?: DictationNotice;
   dismissNotice: () => void;
   start: () => Promise<void>;
-  stop: () => Promise<void>;
+  stop: (options?: { suppressOnText?: boolean }) => Promise<DictationStopResult>;
   /** Drops the recording without recognizing it, and stops recognizing one
    *  that has stopped. */
   cancel: () => void;
@@ -77,6 +83,9 @@ export function useDictation(options: { session?: string; onText: (text: string)
   const recordingRef = useRef<Recording>();
   /** The recording being recognized after it stopped. */
   const stoppingRef = useRef<Recording>();
+  const stopPromiseRef = useRef<Promise<DictationStopResult>>();
+  const cancelStopRef = useRef<() => void>();
+  const suppressOnTextRef = useRef(false);
   const generationRef = useRef(0);
   const ownerRef = useRef(Symbol("dictation"));
   const onTextRef = useRef(options.onText);
@@ -98,6 +107,7 @@ export function useDictation(options: { session?: string; onText: (text: string)
     // What is still waiting to be recognized is not sent.
     if (stoppingRef.current) stoppingRef.current.cancelled = true;
     stoppingRef.current = undefined;
+    cancelStopRef.current?.();
     release();
     setPhase("idle");
     setSeconds(0);
@@ -111,39 +121,90 @@ export function useDictation(options: { session?: string; onText: (text: string)
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const stop = useCallback(async () => {
+  const stop = useCallback((stopOptions?: { suppressOnText?: boolean }): Promise<DictationStopResult> => {
+    if (stopPromiseRef.current) {
+      if (stopOptions?.suppressOnText) suppressOnTextRef.current = true;
+      return stopPromiseRef.current;
+    }
     const recording = recordingRef.current;
-    if (!recording) return;
+    if (!recording) return Promise.resolve({ text: "", failed: false, cancelled: true });
     const generation = generationRef.current;
     recordingRef.current = undefined;
     stoppingRef.current = recording;
+    suppressOnTextRef.current = Boolean(stopOptions?.suppressOnText);
     setPhase("recognizing");
-    try {
-      await recording.recorder?.stop();
-      stopTracks(recording.stream);
-      // Only what was said since the last piece is still to recognize.
-      const rest = recording.pieces.finish();
-      if (rest.length) recognizePiece(recording, rest);
-      await recording.queue;
-      if (generation !== generationRef.current) return;
-      const text = joinTranscripts(recording.texts);
-      if (text) onTextRef.current(text);
-      if (recording.failure) {
-        setNotice({ text: text ? "Part of the recording could not be recognized." : recording.failure, kind: "error" });
-      } else if (!text) {
-        setNotice({ text: NOTHING_HEARD, kind: "hint" });
+
+    let finish!: (result: DictationStopResult) => void;
+    let settled = false;
+    const settle = (result: DictationStopResult): void => {
+      if (settled) return;
+      settled = true;
+      finish(result);
+    };
+    const promise = new Promise<DictationStopResult>((resolve) => {
+      finish = resolve;
+    });
+    stopPromiseRef.current = promise;
+    cancelStopRef.current = () => {
+      if (stopPromiseRef.current === promise) stopPromiseRef.current = undefined;
+      cancelStopRef.current = undefined;
+      suppressOnTextRef.current = false;
+      settle({ text: "", failed: false, cancelled: true });
+    };
+
+    void (async () => {
+      let result: DictationStopResult = { text: "", failed: false, cancelled: false };
+      try {
+        try {
+          await recording.recorder?.stop();
+        } finally {
+          stopTracks(recording.stream);
+        }
+        if (generation !== generationRef.current) {
+          result = { text: "", failed: false, cancelled: true };
+          return;
+        }
+        // Only what was said since the last piece is still to recognize.
+        const rest = recording.pieces.finish();
+        if (rest.length) recognizePiece(recording, rest);
+        await recording.queue;
+        if (generation !== generationRef.current) {
+          result = { text: "", failed: false, cancelled: true };
+          return;
+        }
+        const text = joinTranscripts(recording.texts);
+        const failed = Boolean(recording.failure);
+        if (text && !suppressOnTextRef.current) onTextRef.current(text);
+        if (recording.failure) {
+          setNotice({ text: text ? "Part of the recording could not be recognized." : recording.failure, kind: "error" });
+        } else if (!text) {
+          setNotice({ text: NOTHING_HEARD, kind: "hint" });
+        }
+        result = { text, failed, cancelled: false };
+      } catch (error) {
+        if (generation !== generationRef.current) {
+          result = { text: "", failed: false, cancelled: true };
+          return;
+        }
+        setNotice({ text: cleanIpcError(error) || NOT_RECOGNIZED, kind: "error" });
+        result = { text: "", failed: true, cancelled: false };
+      } finally {
+        if (stoppingRef.current === recording) stoppingRef.current = undefined;
+        if (stopPromiseRef.current === promise) {
+          stopPromiseRef.current = undefined;
+          cancelStopRef.current = undefined;
+          suppressOnTextRef.current = false;
+        }
+        if (generation === generationRef.current) {
+          release();
+          setPhase("idle");
+          setSeconds(0);
+        }
+        settle(result);
       }
-    } catch (error) {
-      if (generation !== generationRef.current) return;
-      setNotice({ text: cleanIpcError(error) || NOT_RECOGNIZED, kind: "error" });
-    } finally {
-      if (stoppingRef.current === recording) stoppingRef.current = undefined;
-      if (generation === generationRef.current) {
-        release();
-        setPhase("idle");
-        setSeconds(0);
-      }
-    }
+    })();
+
+    return promise;
   }, [release]);
 
   // The time shown while recording; at the limit the recording stops and is

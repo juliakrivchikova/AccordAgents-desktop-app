@@ -590,6 +590,92 @@ test("existing chat send clears immediately and restores the composer draft on f
 
   assert.equal(sent, false);
   assert.equal(draft, "new text typed while sending", "a failed send must not overwrite a newer draft");
+
+  // After async dictation, the draft store already holds the merged text even
+  // though state.chatMessageDraft in the closure is still the pre-dictation text.
+  draft = "stale prefix dictated tail";
+  state.chatMessageDraft = "stale prefix";
+  act(() => {
+    sendPromise = actions?.sendChatMessage({ content: "stale prefix dictated tail", fromMainComposer: true });
+  });
+  assert.equal(draft, "");
+  rejectSend?.(new Error("Claude Code was not detected."));
+  await act(async () => {
+    sent = await sendPromise;
+  });
+  assert.equal(sent, false);
+  assert.equal(draft, "stale prefix dictated tail");
+  renderer.unmount();
+});
+
+test("startChat uses content override when provided and restores it if creation fails", async () => {
+  let createdTitle: string | undefined;
+  let sentContent: string | undefined;
+  (globalThis as any).window = {
+    consensus: {
+      createChatConversation: async (request: { title: string }) => {
+        createdTitle = request.title;
+        return {
+          conversation: {
+            id: "created-1", title: request.title, kind: "chat",
+            createdAt: "2026-07-13T00:00:00.000Z", updatedAt: "2026-07-13T00:00:00.000Z",
+            messages: [], findings: [], metadata: {}
+          },
+          warnings: []
+        };
+      },
+      sendChatMessage: async (request: { content: string }) => {
+        sentContent = request.content;
+        throw new Error("send failed");
+      },
+      setChatArchived: async () => ({
+        id: "created-1", title: "x", kind: "chat",
+        createdAt: "2026-07-13T00:00:00.000Z", updatedAt: "2026-07-13T00:00:00.000Z",
+        messages: [], findings: [], metadata: { archived: true }
+      })
+    }
+  };
+  let question = "";
+  const state = {
+    question,
+    agents: [readyAgent("claude-code")],
+    settings: settings(),
+    selectedChatParticipantConfigIds: new Set<string>(),
+    selectedChatParticipantRuntimeOverrides: {},
+    startingChatRef: { current: false },
+    chatCreationRef: { current: undefined },
+    openConversationRequestRef: { current: 0 },
+    openConversationTargetRef: { current: undefined },
+    optimisticMessagesRef: { current: new Map() },
+    progressLogRef: { current: [] },
+    lastViewedAtRef: { current: {} },
+    railViewRef: { current: "chats" },
+    repoPath: "",
+    setQuestion: (value: string) => { question = value; },
+    setConversation: () => undefined,
+    setUnreadConversationIds: () => undefined,
+    setError: () => undefined,
+    setWarnings: () => undefined,
+    setCurrentRunId: () => undefined,
+    setBusy: () => undefined
+  } as unknown as AppState;
+  let actions: ChatActions | undefined;
+  function Harness(): null {
+    actions = useChatActions(state, {
+      refreshAgents: async () => [readyAgent("claude-code")],
+      refreshConversations: async () => undefined
+    } as unknown as ConversationActions);
+    return null;
+  }
+  const renderer = create(<Harness />);
+  let started: boolean | undefined;
+  await act(async () => {
+    started = await actions?.startChat({ content: "Voice prompt for new chat" });
+  });
+  assert.equal(started, false);
+  assert.equal(createdTitle, "Voice prompt for new chat");
+  assert.equal(sentContent, "Voice prompt for new chat");
+  assert.equal(question, "Voice prompt for new chat");
   renderer.unmount();
 });
 

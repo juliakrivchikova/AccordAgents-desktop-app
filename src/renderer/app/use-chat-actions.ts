@@ -112,6 +112,7 @@ export interface SendChatMessageOptions extends ChatRunScopeOptions {
 }
 
 export interface StartChatOptions {
+  content?: string;
   skillMentions?: ChatSkillMention[];
   repoFileMentions?: RepoFileMention[];
   imageAttachments?: ChatImageInput[];
@@ -135,7 +136,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
   async function startChat(options: StartChatOptions = {}): Promise<boolean> {
     state.setError(undefined);
     state.setWarnings([]);
-    const draftMessage = state.question.trim();
+    const draftMessage = (options.content ?? state.question).trim();
     const initialMessage = serializeComposerDraft(draftMessage).trim();
     const imageAttachments = options.imageAttachments ?? [];
     const fileAttachments = options.fileAttachments ?? [];
@@ -408,7 +409,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     // The draft belongs to the chat it was typed in; by the time the send
     // settles the User may have opened another chat.
     const conversationId = state.conversation.id;
-    const draftBeforeSend = state.chatMessageDraft;
+    let draftBeforeSend = state.chatMessageDraft || (options.content ?? "");
     const content = (options.content ?? state.chatMessageDraft).trim();
     const imageAttachments = options.imageAttachments ?? [];
     const fileAttachments = options.fileAttachments ?? [];
@@ -429,7 +430,10 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     state.setError(undefined);
     state.setWarnings([]);
     if (ownsMainDraft) {
-      state.setChatMessageDraftForConversation(conversationId, "");
+      state.setChatMessageDraftForConversation(conversationId, (current) => {
+        if (current) draftBeforeSend = current;
+        return "";
+      });
     }
     const optimisticMessage = isOptimisticSendContent(
       content,

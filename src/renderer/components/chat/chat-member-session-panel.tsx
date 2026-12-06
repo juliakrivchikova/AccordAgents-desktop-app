@@ -191,14 +191,17 @@ export function ChatMemberSessionPanel(props: {
     contentOverride?: string,
     fileAttachments: ChatFileInput[] = []
   ): Promise<boolean> {
+    let typed = draft || (contentOverride ?? "");
     const content = (contentOverride ?? draft).trim();
     if (!content && imageAttachments.length === 0 && fileAttachments.length === 0 && skillMentions.length === 0) {
       return false;
     }
     // Cleared as it goes, as the main composer's is: what is typed while it
     // is being sent stays, and a failed send gives the text back.
-    const typed = draft;
-    setDraft("");
+    setDraft((current) => {
+      if (current) typed = current;
+      return "";
+    });
     const sent = await props.onSend({
       content,
       repoFileMentions,

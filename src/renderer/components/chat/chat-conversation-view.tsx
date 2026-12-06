@@ -367,7 +367,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     fileAttachments: ChatFileInput[] = []
   ): Promise<boolean> {
     const key = threadTextKey(rootMessage.id);
-    const typed = storedDraft(key, "");
+    const typed = storedDraft(key, "") || (contentOverride ?? "");
     const content = (contentOverride ?? typed).trim();
     if (!content && imageAttachments.length === 0 && fileAttachments.length === 0 && skillMentions.length === 0) {
       return false;

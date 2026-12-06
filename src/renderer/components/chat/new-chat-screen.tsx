@@ -57,7 +57,7 @@ import {
   draftStartsWithPluginMention
 } from "./chat-composer-draft-utils";
 import { renderSlashHighlightedDraft } from "./chat-composer-draft-highlights";
-import { SpeechToTextButton } from "./speech-to-text-button";
+import { SpeechToTextButton, useComposerDictation } from "./speech-to-text-button";
 import { DICTATION_SESSION_ATTRIBUTE } from "./dictation-target";
 import { extractDroppedFiles, useChatComposerImages } from "./use-chat-composer-images";
 import { useChatComposerMentions } from "./use-chat-composer-mentions";
@@ -142,7 +142,7 @@ export function NewChatScreen(props: {
   onOpenChat?: (conversationId: string) => void;
   onOpenProviderSettings: () => void;
   onRefreshAgents: () => Promise<AgentHealth[]>;
-  onStart: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[], fileAttachments?: ChatFileInput[]) => boolean | void | Promise<boolean | void>;
+  onStart: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[], fileAttachments?: ChatFileInput[], content?: string) => boolean | void | Promise<boolean | void>;
   onStartAccord?: (accord: NewChatAccordStart) => Promise<boolean>;
 }): JSX.Element {
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -358,8 +358,31 @@ export function NewChatScreen(props: {
     props.settings.providers,
     props.settings.cliProviderHosts
   );
+  const dictation = useComposerDictation({
+    session: "new-chat",
+    getTextarea: () => promptRef.current,
+    draft: props.prompt,
+    onDraftChange: props.onPromptChange
+  });
+  const startSnapshot = {
+    onStart: props.onStart,
+    fileMentions: mentions.selectedFileMentions,
+    skillMentions: mentions.selectedSkillMentions,
+    readyImageInputs: images.readyImageInputs,
+    readyFileInputs: images.readyFileInputs,
+    hasInvalidImages: images.hasInvalidImages,
+    busy: props.busy,
+    validation,
+    mainKind,
+    mainProviderKey,
+    prompt: props.prompt,
+    repoPath: props.repoPath,
+    selectedParticipantIds: props.selectedParticipantIds
+  };
+  const latestStartRef = useRef(startSnapshot);
+  latestStartRef.current = startSnapshot;
   const hasPrompt = props.prompt.trim().length > 0;
-  const canSubmit = Boolean(mainKind) && (hasPrompt || images.readyImages.length > 0 || mentions.selectedSkillMentions.length > 0) && !images.hasInvalidImages && !props.busy && !validation;
+  const canSubmit = Boolean(mainKind) && (hasPrompt || dictation.hasPendingSpeech || images.readyImages.length > 0 || mentions.selectedSkillMentions.length > 0) && !images.hasInvalidImages && !props.busy && !dictation.sending && !validation;
   const hasLeadingPluginToken = draftStartsWithPluginMention(props.prompt, mentions.selectedPluginMentions);
   const needsProviderSetup = readyKinds.length === 0;
 
@@ -443,9 +466,26 @@ export function NewChatScreen(props: {
 
   async function startChat(): Promise<void> {
     if (!canSubmit) return;
-    const fileMentionsToSend = mentions.selectedFileMentions;
-    const skillMentionsToSend = mentions.selectedSkillMentions;
-    const started = await props.onStart(fileMentionsToSend, images.readyImageInputs, skillMentionsToSend, images.readyFileInputs);
+    if (dictation.phase === "starting") dictation.cancel();
+    let contentOverride: string | undefined;
+    if (dictation.hasPendingSpeech) {
+      const repoPathAtStart = latestStartRef.current.repoPath;
+      const participantsAtStart = latestStartRef.current.selectedParticipantIds;
+      const providerKeyAtStart = latestStartRef.current.mainProviderKey;
+      const resolved = await dictation.resolveForSend();
+      if (!resolved.proceed) return;
+      if (
+        latestStartRef.current.repoPath !== repoPathAtStart ||
+        latestStartRef.current.mainProviderKey !== providerKeyAtStart ||
+        !sameStringSet(latestStartRef.current.selectedParticipantIds, participantsAtStart)
+      ) return;
+      contentOverride = resolved.draft;
+    }
+    const current = latestStartRef.current;
+    if (!current.mainKind || current.hasInvalidImages || current.busy || current.validation) return;
+    const effectiveDraft = (contentOverride ?? current.prompt).trim();
+    if (!effectiveDraft && current.readyImageInputs.length === 0 && current.readyFileInputs.length === 0 && current.skillMentions.length === 0) return;
+    const started = await current.onStart(current.fileMentions, current.readyImageInputs, current.skillMentions, current.readyFileInputs, contentOverride);
     if (started === false) return;
   }
 
@@ -654,6 +694,7 @@ export function NewChatScreen(props: {
               }
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
+                if (event.repeat) return;
                 void startChat();
               }
             }}
@@ -695,11 +736,7 @@ export function NewChatScreen(props: {
           </div>
           <div className="chat-composer-actions">
           <span ref={setFooterSlot} className="chat-composer-footer-slot" />
-          <SpeechToTextButton
-            getTextarea={() => promptRef.current}
-            draft={props.prompt}
-            onDraftChange={props.onPromptChange}
-          />
+          <SpeechToTextButton dictation={dictation} />
           {props.busy && props.onStopStart ? (
             // While the chat is being made: Stop, where the chat keeps it.
             <button type="button" className="composer-send-button is-stop" aria-label="Stop" data-testid="new-chat-stop" onClick={props.onStopStart}>
@@ -714,7 +751,7 @@ export function NewChatScreen(props: {
               data-testid="new-chat-start"
               onClick={() => void startChat()}
             >
-              {props.busy ? <Spinner size={14} /> : <ArrowUpIcon size={14} weight="bold" aria-hidden />}
+              {props.busy || dictation.sending ? <Spinner size={14} /> : <ArrowUpIcon size={14} weight="bold" aria-hidden />}
             </button>
           )}
           </div>
@@ -725,6 +762,13 @@ export function NewChatScreen(props: {
 
     </div>
   );
+}
+
+function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  if (left === right) return true;
+  if (left.size !== right.size) return false;
+  for (const value of left) if (!right.has(value)) return false;
+  return true;
 }
 
 function resizeNewChatPrompt(textarea: HTMLTextAreaElement | null): void {

@@ -31,7 +31,7 @@ import {
 import { useChatComposerMentions } from "./use-chat-composer-mentions";
 import { useChatComposerSuggestions, type ChatComposerSuggestion } from "./use-chat-composer-suggestions";
 import { useComposerNoticeClearance } from "./use-composer-notice-clearance";
-import { SpeechToTextButton } from "./speech-to-text-button";
+import { SpeechToTextButton, useComposerDictation } from "./speech-to-text-button";
 import { DICTATION_SESSION_ATTRIBUTE } from "./dictation-target";
 import { ComposerContextStrip, ComposerFooterSlot } from "./composer-context";
 import { onComposerFocusRequest, takeComposerFocusRequest } from "../../app/composer-focus-request";
@@ -183,14 +183,47 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   });
   const images = useChatComposerImages(props.draftKey);
   const suggestions = useChatComposerSuggestions(props.suggestions, props.draft);
-  const canSend = !images.hasInvalidImages && (
+  const dictationSession = props.dictationSession ?? props.conversationId;
+  const dictation = useComposerDictation({
+    session: dictationSession,
+    getTextarea: () => textareaRef.current ?? rootRef.current?.querySelector("textarea") ?? null,
+    draft: props.draft,
+    onDraftChange: props.onDraftChange
+  });
+  const latestOnSendRef = useRef(props.onSend);
+  latestOnSendRef.current = props.onSend;
+  const latestDraftKeyRef = useRef(props.draftKey);
+  latestDraftKeyRef.current = props.draftKey;
+  const latestSessionRef = useRef(dictationSession);
+  latestSessionRef.current = dictationSession;
+  const picksSnapshot = {
+    fileMentions: mentions.selectedFileMentions,
+    skillMentions: mentions.selectedSkillMentions,
+    pluginMentions: mentions.selectedPluginMentions,
+    pendingImages: images.pendingImages,
+    readyImageInputs: images.readyImageInputs,
+    readyFileInputs: images.readyFileInputs,
+    hasInvalidImages: images.hasInvalidImages,
+    setSelectedFileMentions: mentions.setSelectedFileMentions,
+    setSelectedSkillMentions: mentions.setSelectedSkillMentions,
+    setSelectedPluginMentions: mentions.setSelectedPluginMentions,
+    setPendingImages: images.setPendingImages
+  };
+  const latestPicksRef = useRef(picksSnapshot);
+  latestPicksRef.current = picksSnapshot;
+  const canSend = !dictation.sending && !images.hasInvalidImages && (
     Boolean(props.draft.trim()) ||
+    dictation.hasPendingSpeech ||
     images.readyImages.length > 0 ||
     mentions.selectedSkillMentions.length > 0
   );
   // Stop takes the button's place only for a truly empty draft: a picture
-  // still loading is something to send.
-  const draftEmpty = !props.draft.trim() && images.pendingImages.length === 0 && mentions.selectedSkillMentions.length === 0;
+  // still loading or active voice dictation is something to send.
+  const draftEmpty = !props.draft.trim() &&
+    !dictation.hasPendingSpeech &&
+    !dictation.sending &&
+    images.pendingImages.length === 0 &&
+    mentions.selectedSkillMentions.length === 0;
   const hasLeadingPluginToken = draftStartsWithPluginMention(props.draft, mentions.selectedPluginMentions);
   const accordTooltip = props.accordDisabledReason ?? props.accordHint ?? "Start an Accord: reach agreement among chat members";
   const activeRunCount = props.activeRunCount ?? 0;
@@ -230,11 +263,12 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   }
 
   async function submit(now: boolean, held: boolean): Promise<void> {
+    if (held) return;
     // The reply written when the key was pressed is the one that makes way,
     // if it is still being written.
     const sendNow = props.sendNow;
-    // The key held, or pressed again as a message goes, sends nothing more.
-    const pressedOnPurpose = !held && Date.now() - sentAtRef.current > SEND_AGAIN_MS;
+    // The key pressed again as a message goes sends nothing more.
+    const pressedOnPurpose = Date.now() - sentAtRef.current > SEND_AGAIN_MS;
     if (canSend) sentAtRef.current = Date.now();
     const sent = await sendDraft();
     if (sent) sentAtRef.current = Date.now();
@@ -246,21 +280,49 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     if (!canSend) {
       return false;
     }
-    const fileMentionsToSend = mentions.selectedFileMentions;
-    const skillMentionsToSend = mentions.selectedSkillMentions;
-    const pluginMentionsToRestore = mentions.selectedPluginMentions;
-    const pendingImagesToSend = images.pendingImages;
-    const imageInputs = images.readyImageInputs;
-    const fileInputs = images.readyFileInputs;
-    mentions.setSelectedFileMentions([]);
-    mentions.setSelectedSkillMentions([]);
-    images.setPendingImages([]);
-    const sent = await props.onSend(fileMentionsToSend, imageInputs, skillMentionsToSend, serializeComposerDraft(props.draft), fileInputs);
+    if (dictation.phase === "starting") {
+      dictation.cancel();
+    }
+    let draftToSend = props.draft;
+    if (dictation.hasPendingSpeech) {
+      const draftKeyAtStart = latestDraftKeyRef.current;
+      const sessionAtStart = latestSessionRef.current;
+      const resolved = await dictation.resolveForSend();
+      if (!resolved.proceed) {
+        return false;
+      }
+      if (latestDraftKeyRef.current !== draftKeyAtStart || latestSessionRef.current !== sessionAtStart) {
+        return false;
+      }
+      draftToSend = resolved.draft;
+    }
+    const current = latestPicksRef.current;
+    if (current.hasInvalidImages) {
+      return false;
+    }
+    const serialized = serializeComposerDraft(draftToSend);
+    const hasContent = Boolean(serialized.trim()) ||
+      current.readyImageInputs.length > 0 ||
+      current.readyFileInputs.length > 0 ||
+      current.skillMentions.length > 0;
+    if (!hasContent) {
+      return false;
+    }
+    const fileMentionsToSend = current.fileMentions;
+    const skillMentionsToSend = current.skillMentions;
+    const pluginMentionsToRestore = current.pluginMentions;
+    const pendingImagesToSend = current.pendingImages;
+    const imageInputs = current.readyImageInputs;
+    const fileInputs = current.readyFileInputs;
+    current.setSelectedFileMentions([]);
+    current.setSelectedSkillMentions([]);
+    current.setPendingImages([]);
+    const sent = await latestOnSendRef.current(fileMentionsToSend, imageInputs, skillMentionsToSend, serialized, fileInputs);
     if (sent === false) {
-      mentions.setSelectedFileMentions(fileMentionsToSend);
-      mentions.setSelectedSkillMentions(skillMentionsToSend);
-      mentions.setSelectedPluginMentions(pluginMentionsToRestore);
-      images.setPendingImages(pendingImagesToSend);
+      current.setSelectedFileMentions(fileMentionsToSend);
+      current.setSelectedSkillMentions(skillMentionsToSend);
+      current.setSelectedPluginMentions(pluginMentionsToRestore);
+      current.setPendingImages(pendingImagesToSend);
       return false;
     }
     revokePendingImageUrls(pendingImagesToSend);
@@ -480,13 +542,8 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
               </span>
             )}
             <span ref={setFooterSlot} className="chat-composer-footer-slot" />
-            <SpeechToTextButton
-              session={props.dictationSession ?? props.conversationId}
-              getTextarea={() => rootRef.current?.querySelector("textarea") ?? null}
-              draft={props.draft}
-              onDraftChange={props.onDraftChange}
-            />
-            <ChatComposerSendButton canSend={canSend} draftEmpty={draftEmpty} isRunning={props.isRunning} onSend={() => void sendDraft()} stop={props.stop} />
+            <SpeechToTextButton dictation={dictation} />
+            <ChatComposerSendButton canSend={canSend} draftEmpty={draftEmpty} isRunning={props.isRunning || dictation.sending} onSend={() => void sendDraft()} stop={props.stop} />
           </div>
         </div>
       </div>
