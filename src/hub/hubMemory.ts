@@ -46,6 +46,7 @@ import {
   type MemoryTagCount,
   type MemoryTagsValue
 } from "../shared/memory";
+import { isMainSessionChat } from "../shared/mainSession";
 import { homeDeviceId } from "./hubOps";
 import { HubCliMemory, legacyUnmatchedFolder } from "./hubCliMemory";
 import { nearFirst, pickedNearFirst, placedScore } from "./memoryRanking";
@@ -354,7 +355,9 @@ export class HubMemory {
       participantId: participant.id,
       deviceId: device.deviceId,
       handle: normalizeHandle(participant.handle),
-      roleId: participant.roleConfigId || "",
+      // A chat with a main session has no roles (the User, 2026-12-06): its
+      // members see no role notes and cannot write one.
+      roleId: isMainSessionChat({ participants, mainSessionParticipantId: chat.mainSessionParticipantId }) ? "" : participant.roleConfigId || "",
       ...(projectPath ? { projectPath } : {})
     };
   }

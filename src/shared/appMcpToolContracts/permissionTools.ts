@@ -10,6 +10,7 @@ export const PERMISSION_TOOLS: readonly AppMcpToolContract[] = [
     name: APP_TOOL_PERMISSION_TOOL,
     policyOrder: 11,
     effect: "permission-bridge",
+    capability: "permissions.prompt",
     desktop: {
       "title": "Handle CLI Tool Permission",
       "description": "Claude Code permission-prompt bridge. Claude Code calls this MCP tool when a CLI tool request needs approval in a non-interactive chat run. The app shows the request to the User and returns a permission decision.",

@@ -1,4 +1,5 @@
 import { firstTextLine } from "../../../../shared/mainSessionView";
+import { isMainSessionChat, isMainSessionParticipant } from "../../../../shared/mainSession";
 import path from "node:path";
 import { userDataPath } from "../../../platform";
 import type { ChatMessage, Conversation } from "../../../../shared/types";
@@ -31,7 +32,10 @@ export function historyMarkdown(conversation: Conversation): string {
     "",
     "## Members",
     "- User: human conversation owner, requirements authority, and clarification source",
-    ...participants.map((participant) => `- @${participant.handle}: ${roleLabelForParticipant(conversation, participant)} (${participant.kind})`),
+    // A chat with a main session has no roles (the User, 2026-12-06).
+    ...participants.map((participant) => isMainSessionChat(conversation.metadata)
+      ? `- @${participant.handle}: ${isMainSessionParticipant(conversation.metadata, participant.id) ? "main session" : "member"} (${participant.kind})`
+      : `- @${participant.handle}: ${roleLabelForParticipant(conversation, participant)} (${participant.kind})`),
     "",
     "## Messages",
     // A turn-finished note only points back at a reply that is here in

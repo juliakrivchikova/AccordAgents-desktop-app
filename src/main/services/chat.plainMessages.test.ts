@@ -242,7 +242,8 @@ test("User's message reaches a resumed main session exactly as she typed it; its
   assert.equal(first.prompt, "Fix the login bug, please.");
   assert.equal(first.options.sessionId, "main-cli");
   const instructions = String(first.options.role?.instructions);
-  assert.match(instructions, /^You are @main in AccordAgents Chat\.\nRole: Main session\./);
+  // No role in a chat with a main session (the User, 2026-12-06): its own text follows.
+  assert.match(instructions, /^You are @main in AccordAgents Chat\.\n(?!Role:)/);
   assert.match(instructions, /How messages reach you:/);
   assert.match(instructions, /Writing another participant's handle:/);
   assert.match(instructions, /Claude Code in AccordAgents Chat runs as in its CLI:/);

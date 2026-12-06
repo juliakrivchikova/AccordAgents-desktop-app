@@ -1,4 +1,4 @@
-import { MAIN_SESSION_ROLE_ID } from "../../../../shared/mainSession";
+import { isMainSessionChat, MAIN_SESSION_ROLE_ID } from "../../../../shared/mainSession";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { ChatParticipant, ChatParticipantSession, Conversation } from "../../../../shared/types";
@@ -13,7 +13,7 @@ import type { CliMemoryProvider } from "../../../../shared/cliMemory";
 import { INSTRUCTIONS_ACCESS_RESTATE } from "../constants";
 import { chatSessions, isAdministratorSession, mainSessionHandleForMember, participantForRun, upsertSession } from "../members/identity";
 import {
-  manageRolesParticipantsPermissionForSession, preferredRoleRuntimeFor, refreshExistingSessionForParticipant, roleSnapshotChanged,
+  instructionsWithoutFrontmatter, manageRolesParticipantsPermissionForSession, preferredRoleRuntimeFor, refreshExistingSessionForParticipant, roleSnapshotChanged,
   runtimeConfigVersionFor, shortHash
 } from "../members/roleRuntime";
 import {
@@ -77,6 +77,14 @@ const MEMBER_TASK_BOARD_INSTRUCTIONS = [
 const URGENT_ALERT_INSTRUCTIONS = [
   "Urgent alert (app_urgent_alert) is for emergencies only: something is broken or about to cause real harm right now and the User has to act within minutes, and a chat message could be missed. Examples: production is down or failing for its users, data is being lost or corrupted, a security incident, money is being lost, something she told you she must not miss. Never use it for progress, finished work, questions, choices, a failed test or build, or anything that can wait an hour; when in doubt, write in the chat instead. One alert per incident, then put the details in a chat message to her."
 ] as const;
+
+/** The memory rules as a member is told them: in a chat with a main session,
+ *  which has no roles (the User, 2026-12-06), without the role scope. */
+function memberMemoryInstructions(mainSessionChat: boolean): readonly string[] {
+  return mainSessionChat
+    ? MEMBER_MEMORY_INSTRUCTIONS.map((line) => line.replace("Scopes: global, project, role, chat;", "Scopes: global, project, chat;"))
+    : MEMBER_MEMORY_INSTRUCTIONS;
+}
 
 /** How long a turn waits to learn where the member's CLI keeps its own memory. */
 const OWN_CLI_MEMORY_WAIT_MS = 1_500;
@@ -172,17 +180,24 @@ export class MemberSessions {
     const memoryNonce = memoryList ? shortHash(memoryList).slice(0, 8) : "";
     return [
       `You are @${participant.handle} in AccordAgents Chat.`,
-      `Role: ${session.roleLabel}.`,
-      "Use this role for the whole CLI session.",
-      "",
-      "Role instructions:",
-      session.roleInstructions,
+      // A chat with a main session has no roles (the User, 2026-12-06): its
+      // main session and its members are told what they do, not a role.
+      ...(isMainSessionChat(conversation.metadata)
+        ? [instructionsWithoutFrontmatter(session.roleInstructions)]
+        : [
+            `Role: ${session.roleLabel}.`,
+            "Use this role for the whole CLI session.",
+            "",
+            "Role instructions:",
+            session.roleInstructions
+          ]),
       "",
       this.staticChatInstructions(
         session,
         participant,
         preservedRemoteExecution(participant.remoteExecution) !== "remote",
-        mainSessionHandleForMember(conversation, participant)
+        mainSessionHandleForMember(conversation, participant),
+        isMainSessionChat(conversation.metadata)
       ),
       "",
       "Your access now (a change later comes as a short note):",
@@ -224,7 +239,9 @@ export class MemberSessions {
     includeParticipantActivityTool = true,
     /** Set for a member of a chat with a main session other than the main
      *  session itself. */
-    mainSessionHandle?: string
+    mainSessionHandle?: string,
+    /** The chat has a main session, so no roles (the User, 2026-12-06). */
+    mainSessionChat = false
   ): string {
     const asker = questionAskerOf(session, participant);
     return [
@@ -253,7 +270,7 @@ export class MemberSessions {
       "App MCP policy:",
       this.appToolPromptPolicy(session, includeParticipantActivityTool, mainSessionHandle),
       "",
-      ...MEMBER_MEMORY_INSTRUCTIONS,
+      ...memberMemoryInstructions(mainSessionChat),
       "",
       ...MEMBER_TASK_BOARD_INSTRUCTIONS,
       "",
@@ -329,12 +346,11 @@ export class MemberSessions {
       ].join("\n");
     }
     // A chat with a main session uses no roles and no saved members (the
-    // User, 2026-11-29): its main session gives tasks to the chat's agents.
+    // User, 2026-11-29): its main session gives tasks to the chat's agents,
+    // as its own text says (said once, there: the User, 2026-12-06).
     if (session.roleConfigId === MAIN_SESSION_ROLE_ID || mainSessionHandle) {
       return [
         ...lines,
-        "App tools: `app_participants_describe_options` lists this chat's agents (`chatSubagents`: the CLI, model and effort a task given with `app_chat_delegate_task` runs on), the providers and their models, and the current members.",
-        "Give a task with `app_chat_delegate_task` rather than adding a member.",
         "To take a member out of this chat when User asks, call `app_participants_request_change` with `remove_participant_from_chat` and that member's `participantId` or `handle`. It takes effect only after your turn ends and no member is running; the outcome is posted to the chat. The main session and the last member cannot be removed."
       ].join("\n");
     }

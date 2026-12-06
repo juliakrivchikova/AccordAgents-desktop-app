@@ -477,7 +477,8 @@ test("app MCP role request tool is not provider-destructive because app approval
     participantId: "participant-1",
     roleConfigId: ADMIN_ROLE.id,
     roleConfigVersion: ADMIN_ROLE.version,
-    capabilities: ["participants.manage"]
+    // A member that manages members in a chat without a main session.
+    capabilities: ["participants.manage", "roles.manage"]
   }) as Array<{
     name: string;
     annotations?: { destructiveHint?: boolean };

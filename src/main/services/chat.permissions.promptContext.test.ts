@@ -8,6 +8,7 @@ import {
   autoPreauthorizedAppMcpToolNames, AppMcpService
 } from "./appMcp";
 import { toolsForActor } from "./appMcp/protocol";
+import { DEFAULT_MAIN_SESSION_INSTRUCTIONS } from "./settings/roles/texts/administrator";
 import { chatParts } from "./chat/test/chatParts";
 import {
   rebuildLastMessagesByParticipant, rebuildLastMessagesByParticipantIfChanged, recordLastMessageByParticipant,
@@ -181,7 +182,7 @@ test("Claude's background-work execution model is said once, in its session's in
       roleConfigId,
       roleConfigVersion: ROLE.version,
       roleLabel: ROLE.label,
-      roleInstructions: ROLE.instructions,
+      roleInstructions: roleConfigId === "main-session" ? DEFAULT_MAIN_SESSION_INSTRUCTIONS : ROLE.instructions,
       roleAppToolCapabilities: ROLE.appToolCapabilities,
       participantKind: kind,
       participantAgentMode: "default",
@@ -214,12 +215,15 @@ test("Claude's background-work execution model is said once, in its session's in
   assert.doesNotMatch(main, /For each requested reviewer/);
   assert.match(main, /session named `<handle>-<first 8 characters of this chat's id>`/);
   assert.match(main, /find it with `ListAgents` and send with `SendMessage`/);
-  assert.match(main, /use `app_chat_request_participants` with `deliver: "now"` first: it reaches every member, local or on a cloud machine/,
+  assert.match(main, /Only when `deliver: "now"` cannot reach such a member in time \(the tool fails or you do not have it\), write to its live session directly/,
     "deliver now comes before writing into a live session (the User, 2026-11-30)");
   assert.ok(main.indexOf("deliver: \"now\"") < main.indexOf("ListAgents"));
   assert.doesNotMatch(main, /a request would only queue/);
+  // Said once, in the main session's own text that every CLI's main session gets (the User, 2026-12-06).
+  assert.equal(main.match(/ask with `deliver: "now"` in `app_chat_request_participants`/g)?.length, 1);
   // The main session stops members itself, never through User's Stop (the User, 2026-11-30).
-  assert.match(main, /To stop any member, local or on a cloud machine, use `app_chat_stop_participant` \(again with `force: true` when it did not stop\), never User's Stop/);
+  assert.equal(main.match(/To stop a member, local or on a cloud machine, call `app_chat_stop_participant`, never User's Stop/g)?.length, 1);
+  assert.doesNotMatch(main, /To stop any member/);
   assert.doesNotMatch(main, /ask User to press Stop/);
   assert.doesNotMatch(claude.prompt, /Claude Code in AccordAgents Chat/, "a resumed message is User's text");
   // A session told its instructions again gets them with the model once.
@@ -692,7 +696,9 @@ test("appMcpToolNames exposes request tools only with their capabilities", () =>
   assert.equal(defaultTools.includes(APP_CHAT_REQUEST_COMPACTION_TOOL), false);
   assert.ok(defaultTools.includes(APP_CHAT_LIST_ATTACHMENTS_TOOL));
   assert.ok(defaultTools.includes(APP_CHAT_READ_ATTACHMENT_TOOL));
-  assert.ok(defaultTools.includes(APP_CHAT_SET_TITLE_TOOL));
+  // Naming the chat goes with its own capability (memberToolCapabilities).
+  assert.equal(defaultTools.includes(APP_CHAT_SET_TITLE_TOOL), false);
+  assert.ok(appMcpToolNamesFor(["chat.title"]).includes(APP_CHAT_SET_TITLE_TOOL));
   assert.ok(defaultTools.includes(APP_CHAT_GET_PARTICIPANT_REQUEST_STATUS_TOOL));
   assert.ok(defaultTools.includes(APP_CHAT_GET_PARTICIPANT_ACTIVITY_TOOL));
   assert.ok(requestTools.includes(APP_CHAT_REQUEST_PARTICIPANTS_TOOL));

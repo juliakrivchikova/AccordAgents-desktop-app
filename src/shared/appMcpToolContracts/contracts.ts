@@ -52,11 +52,13 @@ export function autoPreauthorizedAppMcpToolNames(toolNames: string[]): string[] 
 }
 
 export function appMcpToolDefinitionsForCapabilities(
-  capabilities: ChatAppToolCapability[]
+  capabilities: ChatAppToolCapability[],
+  /** A member of a chat with a main session: no roles there. */
+  options: { withoutRoles?: boolean } = {}
 ): AppMcpToolDefinition[] {
   return APP_MCP_TOOL_CONTRACTS
     .filter((contract) => !contract.capability || hasChatAppToolCapability(capabilities, contract.capability))
-    .map((contract) => ({ name: contract.name, ...contract.desktop }));
+    .map((contract) => ({ name: contract.name, ...(options.withoutRoles && contract.withoutRoles ? contract.withoutRoles : contract.desktop) }));
 }
 
 export function artifactToolDefinitions(): AppMcpToolDefinition[] {

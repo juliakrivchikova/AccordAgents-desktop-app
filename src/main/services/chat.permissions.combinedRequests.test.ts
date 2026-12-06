@@ -408,23 +408,18 @@ async function longWaitingRequests(member: Partial<import("../../shared/types").
   return { chat, prompts: adminPrompts(chat) };
 }
 
-test("an Antigravity prompt in print mode (a Gemini API key) that would pass its argument limit with the joined requests goes out without them; they run on their own", async () => {
-  const { chat, prompts } = await longWaitingRequests({ kind: "gemini-cli", hostId: "host-google" });
-  assert.equal(prompts.length, 3, "the second request had a turn of its own");
-  assert.deepEqual([...prompts[1].matchAll(/Question from (asker\d)/g)].map((match) => match[1]), ["asker1"]);
-  assert.ok(Buffer.byteLength(prompts[1]) < 1024 * 1024);
-  assert.deepEqual([...prompts[2].matchAll(/Question from (asker\d)/g)].map((match) => match[1]), ["asker2"]);
-  assert.equal(chat.debugEvents.some(({ event }) => event === "chat.requests.combined"), false);
-  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
-});
-
-test("over ACP (agy's own sign-in) an Antigravity prompt has no argument limit: the long joined requests go out together", async () => {
-  const { chat, prompts } = await longWaitingRequests({ kind: "gemini-cli" });
-  assert.equal(prompts.length, 2, "one turn answered both");
-  assert.deepEqual([...prompts[1].matchAll(/Question from (asker\d)/g)].map((match) => match[1]), ["asker1", "asker2"]);
-  assert.ok(Buffer.byteLength(prompts[1]) > 600 * 1024);
-  await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
-});
+// Neither way of running agy takes the prompt in argv: print mode (a Gemini
+// API key) reads it from stdin, ACP (agy's own sign-in) in a message on its stdin.
+for (const [way, member] of [["in print mode (a Gemini API key)", { kind: "gemini-cli" as const, hostId: "host-google" }], ["over ACP (agy's own sign-in)", { kind: "gemini-cli" as const }]] as const) {
+  test(`${way} an Antigravity prompt has no argument limit: the long joined requests go out together`, async () => {
+    const { chat, prompts } = await longWaitingRequests(member);
+    assert.equal(prompts.length, 2, "one turn answered both");
+    assert.deepEqual([...prompts[1].matchAll(/Question from (asker\d)/g)].map((match) => match[1]), ["asker1", "asker2"]);
+    assert.ok(Buffer.byteLength(prompts[1]) > 600 * 1024);
+    assert.equal(chat.debugEvents.some(({ event }) => event === "chat.requests.combined"), true);
+    await waitFor(() => chat.storage.current.metadata.running === false, 8_000);
+  });
+}
 
 test("a turn whose reply ends in an error fails every request that went out with it, with that error", async () => {
   const askers = ["asker1", "asker2"].map((id) => chatParticipant({ id, handle: id, ...ASKS }));

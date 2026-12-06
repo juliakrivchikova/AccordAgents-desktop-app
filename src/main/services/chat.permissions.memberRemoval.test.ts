@@ -789,7 +789,7 @@ test("member tools describe the removal operation", async () => {
   assert.doesNotMatch(options.participantChange.removalPolicy, /on their own|always approves/);
 
   const appMcp = new AppMcpService();
-  const tools = toolsForActor({ ...actor, roleConfigVersion: 1 }) as Array<{ name: string; description: string; inputSchema: any }>;
+  const tools = toolsForActor({ ...actor, roleConfigVersion: 1, capabilities: [...actor.capabilities, "roles.manage"] }) as Array<{ name: string; description: string; inputSchema: any }>;
   const tool = tools.find((item) => item.name === APP_PARTICIPANTS_REQUEST_CHANGE_TOOL);
   assert.ok(tool);
   assert.ok(tool.inputSchema.properties.operations.items.properties.type.enum.includes("remove_participant_from_chat"));

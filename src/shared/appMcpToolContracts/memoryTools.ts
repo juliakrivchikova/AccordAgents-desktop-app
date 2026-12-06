@@ -2,10 +2,10 @@ import {
   APP_CHAT_SEARCH_TOOL, APP_MEMORY_ARCHIVE_TOOL, APP_MEMORY_READ_TOOL, APP_MEMORY_SEARCH_TOOL, APP_MEMORY_TAGS_TOOL, APP_MEMORY_WRITE_TOOL,
   APP_URGENT_ALERT_TOOL
 } from "./toolNames";
-import type { AppMcpToolContract } from "./types";
+import type { AppMcpToolContract, AppMcpToolDefinition } from "./types";
 
 /** Long-term memory and urgent alerts. */
-export const MEMORY_TOOLS: readonly AppMcpToolContract[] = [
+const MEMORY_TOOL_CONTRACTS: readonly AppMcpToolContract[] = [
   {
     name: APP_MEMORY_SEARCH_TOOL,
     policyOrder: 41,
@@ -183,3 +183,31 @@ export const MEMORY_TOOLS: readonly AppMcpToolContract[] = [
     },
   }
 ];
+
+/** What a tool says of the role scope, and what it says without it. */
+const ROLE_SCOPE_WORDING: ReadonlyArray<readonly [string, string]> = [
+  ["global ones, this chat's project, your role and this chat; at similar relevance this chat's project, role and chat notes", "global ones, this chat's project and this chat; at similar relevance this chat's project and chat notes"],
+  ["role (members of your role), ", ""],
+  ["(global, this chat's project, your role, this chat)", "(global, this chat's project, this chat)"]
+];
+
+/** The tool as a member of a chat with a main session gets it: that chat
+ *  has no roles (the User, 2026-12-06), so no role scope is offered there. */
+function withoutRoleScope(desktop: Omit<AppMcpToolDefinition, "name">): Omit<AppMcpToolDefinition, "name"> | undefined {
+  const description = ROLE_SCOPE_WORDING.reduce((text, [withRole, without]) => text.replace(withRole, without), desktop.description);
+  const schema = desktop.inputSchema as { properties?: Record<string, unknown> };
+  const scope = schema.properties?.scope as { enum?: string[] } | undefined;
+  if (description === desktop.description && !scope?.enum?.includes("role")) return undefined;
+  return {
+    ...desktop,
+    description,
+    inputSchema: scope?.enum
+      ? { ...schema, properties: { ...schema.properties, scope: { ...scope, enum: scope.enum.filter((value) => value !== "role") } } }
+      : desktop.inputSchema
+  };
+}
+
+export const MEMORY_TOOLS: readonly AppMcpToolContract[] = MEMORY_TOOL_CONTRACTS.map((contract) => {
+  const withoutRoles = withoutRoleScope(contract.desktop);
+  return withoutRoles ? { ...contract, withoutRoles } : contract;
+});

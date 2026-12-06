@@ -25,6 +25,10 @@ export interface AppMcpToolContract {
   capability?: ChatAppToolCapability;
   effect: AppMcpToolEffect;
   desktop: Omit<AppMcpToolDefinition, "name">;
+  /** The tool as a member of a chat with a main session gets it: that chat
+   *  has no roles and no saved members (the User, 2026-12-06), so their
+   *  mention is left out. Omitted when the desktop one names neither. */
+  withoutRoles?: Omit<AppMcpToolDefinition, "name">;
   worker?: {
     order: number;
     handler: RemoteAppMcpToolHandler;

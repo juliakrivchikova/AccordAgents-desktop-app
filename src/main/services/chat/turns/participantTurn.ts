@@ -4,7 +4,7 @@ import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import path from "node:path";
 import { memberMovedNote } from "../../../../shared/memberSessionMove";
-import { mainSessionParticipantId } from "../../../../shared/mainSession";
+import { isMainSessionChat, mainSessionParticipantId } from "../../../../shared/mainSession";
 import type {
   ChatAgentPermissions, ChatMessage, ChatExecutionLeaseMetadata, ChatParticipant, ChatPendingMention, Conversation
 } from "../../../../shared/types";
@@ -38,7 +38,7 @@ import {
   commitPromptContextPointerAdvance, forgetPromptContextPointers, promptContextScopeForTrigger, waitForEarlierMessages
 } from "./promptContextRecords";
 import {
-  antigravityPrintMode, appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, COMBINED_ARGUMENT_PROMPT_MAX_BYTES, combinedChainRootIds,
+  appMcpToolInventoryKeyFor, appMcpToolNamesFor, appToolCapabilitiesForRun, combinedChainRootIds,
   combinedRequestDepth, newMessageNonce, preauthorizedAppMcpToolNamesFor
 } from "./promptSections";
 import {
@@ -288,13 +288,7 @@ export class ParticipantTurn {
           ...(forkSource ? { identityNoteBlock: forkStartedCleanIdentityNote(conversation, participant, session) } : {})
         })
       : undefined;
-    let [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()];
-    // Too large an argument for Antigravity in print mode with them (any prompt its CLI may get): they run on their own.
-    if (imageOptions.combinedTriggers && antigravityPrintMode(participant) &&
-      [primary.prompt, promptFallbackPrompt, resumeFallbackPrompt ?? ""].some((text) => Buffer.byteLength(text) > COMBINED_ARGUMENT_PROMPT_MAX_BYTES)) {
-      imageOptions.combinedTriggers = undefined;
-      [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()];
-    }
+    const [primary, promptFallbackPrompt, resumeFallbackPrompt] = [buildPrimary(), buildFallback(), buildResumeFallback()];
     const combinedRequestMessageIds = imageOptions.combinedTriggers?.map((message) => message.id);
     if (combinedRequestMessageIds) void this.deps.debugLogs.write("chat.requests.combined", { conversationId: conversation.id, participantId: participant.id, runId, triggerMessageId: triggerMessage.id, combinedRequestMessageIds });
     const prompt = primary.prompt;
@@ -378,12 +372,12 @@ export class ParticipantTurn {
     );
     const unregisterRunProgressCallback = this.chat.activeRuns.registerRunProgressCallback(runId, progress);
     // `permissions.request` is force-added to every run's grant (independent of the
-    // role's configured capabilities). The Default/Auto tool-permission bridge depends
-    // on this: `requestToolPermissionFromTool` and the appMcp `app_tool_permission`
-    // handler both gate on `permissions.request`, so if this force-add is ever removed
-    // or scoped back to role config, native escalation silently denies every
-    // un-pre-approved tool call. Keep it always-on (or give the bridge its own
-    // capability) if you change this.
+    // role's configured capabilities), and a Claude Code member's grant also has
+    // `permissions.prompt` (memberToolCapabilities). The Default/Auto tool-permission
+    // bridge depends on both: `requestToolPermissionFromTool` gates on
+    // `permissions.request` and the appMcp `app_tool_permission` handler on both,
+    // so if either is ever removed or scoped back to role config, native
+    // escalation silently denies every un-pre-approved tool call.
     const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, await this.chat.accord.accordFromAnySession());
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
     const appMcpToolInventoryKey = appMcpToolInventoryKeyFor(appMcpToolNames);
@@ -394,6 +388,7 @@ export class ParticipantTurn {
       roleConfigId: session.roleConfigId,
       roleConfigVersion: session.roleConfigVersion,
       capabilities: appToolCapabilities,
+      ...(isMainSessionChat(conversation.metadata) ? { mainSessionChat: true } : {}),
       clientGenerationId: appMcpClientGenerationId,
       expectedToolNames: appMcpToolNames,
       triggerMessageId: triggerMessage.id,

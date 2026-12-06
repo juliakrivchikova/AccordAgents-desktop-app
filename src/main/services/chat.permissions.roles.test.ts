@@ -769,7 +769,8 @@ test("app MCP participant permissions schema exposes visible role management ove
     participantId: "participant-1",
     roleConfigId: ADMIN_ROLE.id,
     roleConfigVersion: ADMIN_ROLE.version,
-    capabilities: ["participants.manage"]
+    // A member that manages members in a chat without a main session.
+    capabilities: ["participants.manage", "roles.manage"]
   }) as Array<{
     name: string;
     inputSchema?: any;

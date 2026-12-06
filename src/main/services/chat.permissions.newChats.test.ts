@@ -246,10 +246,15 @@ test("members' tools are not offered the main session's or the Workflow Manager'
   const sessions = testService({ conversation: sessionsChat, agents: installedChatAgents(), settings: { chatRoleConfigs: [ROLE, workflowManager] } });
   const mainActor = participantManagerActor(sessionsChat.id, main);
   await assert.rejects(() => sessions.service.describeRoleOptionsForTool(mainActor), /Roles and saved members are not used/);
-  const described = await sessions.service.describeParticipantOptionsForTool(mainActor) as { roles: unknown[]; savedParticipants?: unknown; currentParticipants: Array<{ roleConfigId: string }> };
-  assert.deepEqual(described.roles, []);
-  assert.equal(described.savedParticipants, undefined, "no saved members");
-  assert.equal(described.currentParticipants[0].roleConfigId, MAIN_SESSION_ROLE_ID, "the main session itself is still described");
+  // No roles, saved members or ways to add a member there at all (the User, 2026-12-06).
+  const described = await sessions.service.describeParticipantOptionsForTool(mainActor) as Record<string, unknown> & { currentParticipants: Array<Record<string, unknown>> };
+  for (const key of ["roles", "savedParticipants", "rosterChange", "handleRules", "defaults", "agentModes"]) assert.equal(key in described, false, key);
+  assert.equal(described.currentParticipants[0].handle, "main", "the main session itself is still described");
+  assert.equal(described.currentParticipants[0].isMainSession, true);
+  for (const key of ["roleConfigId", "roleLabel", "participantConfigId", "behaviorRuleIds", "manageRolesParticipants"]) {
+    assert.equal(key in described.currentParticipants[0], false, key);
+  }
+  assert.doesNotMatch(JSON.stringify(described), /\brole/i);
 });
 
 test("a chat with a main session is shown in the sessions view, whatever view it saved; a chat without one in the classic view", () => {
