@@ -4,6 +4,7 @@ import { toolsForActor } from "./appMcp/protocol";
 import { chatParts } from "./chat/test/chatParts";
 import { appMcpToolNamesFor, appToolCapabilitiesForRun } from "./chat/turns/promptSections";
 import { forkedMemberIdentityNote } from "./chat/sessions/forkNotes";
+import { historyMarkdown } from "./chat/store/historyText";
 import { DEFAULT_GENERIC_PARTICIPANT_INSTRUCTIONS, DEFAULT_MAIN_SESSION_INSTRUCTIONS } from "./settings/roles/texts/administrator";
 import { normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { CHAT_APP_TOOL_CAPABILITIES } from "../../shared/appTools";
@@ -136,4 +137,21 @@ test("in a chat with a main session the member list carries no roles or saved me
   const applied = await service.setChatTitleFromTool(mainActor(["chat.title"], { runId: "run-main" }), { title: "Review the change" });
   assert.equal(applied.status, "applied");
   assert.equal(storage.current.title, "Review the change");
+});
+
+test("in a chat with a main session the current context and the history file name no roles", async () => {
+  const main = mainSession("claude-code");
+  const manager = delegatedManager({ participantConfigId: "saved-1" });
+  const conversation = mainSessionChat([main, manager]);
+  const { service } = testService({ conversation });
+
+  const context = await service.describeChatContextForTool(childActor(["participants.request"])) as { requester: Record<string, unknown> };
+  for (const key of ["roleConfigId", "roleLabel", "behaviorRuleIds", "participantConfigId", "manageRolesParticipants"]) assert.equal(key in context.requester, false, key);
+  assert.equal(context.requester.isMainSession, false);
+  assert.deepEqual(roleWords(JSON.stringify(context.requester, null, 1)), []);
+
+  const members = historyMarkdown(conversation).split("## Messages")[0];
+  assert.match(members, /- @main: main session \(claude-code\)/);
+  assert.match(members, new RegExp(`- @${manager.handle}: member \\(${manager.kind}\\)`));
+  assert.deepEqual(roleWords(members), []);
 });

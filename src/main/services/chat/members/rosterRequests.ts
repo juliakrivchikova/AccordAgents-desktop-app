@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
-  ChatAgentPermissions, ChatAppToolApproval, ChatExistingParticipantOverrides, ChatParticipant, ChatParticipantChangeOperation,
+  ChatAgentPermissions, ChatAppToolApproval, ChatExistingParticipantOverrides, ChatParticipant, ChatParticipantChangeOperation, ChatParticipantRequestPermission,
   ChatParticipantChangeRequest, ChatProviderKind, ChatRoleChangeOperation, ChatRoleChangeRequest, ChatRoleConfig,
   ChatRoleParticipantChangeRequest, ChatRosterChangeRequest, ChatRosterCurrentParticipant, Conversation
 } from "../../../../shared/types";
@@ -11,6 +11,7 @@ import {
 } from "../../../../shared/agentPermissions";
 import { normalizeChatAppToolCapabilities } from "../../../../shared/appTools";
 import { preservedRemoteExecution } from "../../../../shared/chatParticipantHome";
+import { isMainSessionParticipant } from "../../../../shared/mainSession";
 import { APP_ROLES_REQUEST_CHANGE_TOOL } from "../../appMcp";
 import { chatAppToolApprovals, isRoleChangeRequest, isRoleParticipantChangeRequest } from "../approvals/approvalRecords";
 import { GENERIC_PARTICIPANT_ROLE_ID } from "../constants";
@@ -154,6 +155,19 @@ export function rosterParticipantSummary(conversation: Conversation, participant
     cloudRun: participant.cloudRun,
     skipToolchainPreflight: participant.skipToolchainPreflight === true,
     autoWatch: participant.autoWatch === true
+  };
+}
+
+/** A member as a chat with a main session shows it: that chat has no roles
+ *  or saved members (the User, 2026-12-06), so their fields are left out. */
+export function rosterParticipantWithoutRoles(
+  conversation: Conversation,
+  { participantConfigId: _saved, roleConfigId: _role, roleLabel: _label, behaviorRuleIds: _rules, manageRolesParticipants, ...rest }: ChatRosterCurrentParticipant
+): Omit<ChatRosterCurrentParticipant, "participantConfigId" | "roleConfigId" | "roleLabel" | "behaviorRuleIds" | "manageRolesParticipants"> & { isMainSession: boolean; manageMembers?: ChatParticipantRequestPermission } {
+  return {
+    ...rest,
+    isMainSession: isMainSessionParticipant(conversation.metadata, rest.id),
+    ...(manageRolesParticipants ? { manageMembers: manageRolesParticipants.effective } : {})
   };
 }
 

@@ -19,7 +19,7 @@ import {
 } from "../attachments/fileRecords";
 import { CHAT_ADMINISTRATOR_ROLE_ID, CHAT_CONTEXT_READ_DEFAULT_LIMIT } from "../constants";
 import { chatParticipants, isUserOnlyMessage, messageAuthor, normalizeBehaviorRuleIds, roleLabelForParticipant } from "../members/identity";
-import { rosterParticipantSummary } from "../members/rosterRequests";
+import { rosterParticipantSummary, rosterParticipantWithoutRoles } from "../members/rosterRequests";
 import { chatMessageForTool, historyFilePaths } from "../store/historyText";
 import { CHAT_CONTEXT_READ_MAX_LIMIT } from "./constants";
 import { normalizeChatMessageReadRequest } from "./toolInputs";
@@ -61,7 +61,10 @@ export class ChatReadTools {
         repoPath: conversation.repoPath
       },
       requester: {
-        ...rosterParticipantSummary(conversation, requester),
+        // A chat with a main session has no roles (the User, 2026-12-06).
+        ...(isMainSessionChat(conversation.metadata)
+          ? rosterParticipantWithoutRoles(conversation, rosterParticipantSummary(conversation, requester))
+          : rosterParticipantSummary(conversation, requester)),
         appToolCapabilities: normalizeChatAppToolCapabilities(actor.capabilities)
       },
       activeTurn: {

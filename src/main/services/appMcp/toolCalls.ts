@@ -34,6 +34,18 @@ function withinAppToolLimit<T>(call: Promise<T>, toolName: string, onLimit: () =
   return Promise.race([call, limit]).finally(() => clearTimeout(timer));
 }
 
+/** The role and saved-member tools: for a member that manages members in a
+ *  chat without a main session (roles.manage); a chat with one has no roles
+ *  (the User, 2026-12-06). */
+function requireRoles(actor: AppMcpActor): void {
+  if (!hasChatAppToolCapability(actor.capabilities, "participants.manage")) {
+    throw new Error("This member is not allowed to manage chat members.");
+  }
+  if (!hasChatAppToolCapability(actor.capabilities, "roles.manage")) {
+    throw new Error("Roles and saved members are not used in this chat: a new member comes in with a task (app_chat_delegate_task).");
+  }
+}
+
 /** Calls the tool a member asked for. */
 export class ToolCalls {
   constructor(
@@ -152,7 +164,8 @@ export class ToolCalls {
       throw new Error(`Unknown app tool: ${String(record.name ?? "")}.`);
     }
     if (record.name === APP_TOOL_PERMISSION_TOOL) {
-      if (!hasChatAppToolCapability(actor.capabilities, "permissions.request")) {
+      // Only Claude Code's CLI calls it (permissions.prompt).
+      if (!hasChatAppToolCapability(actor.capabilities, "permissions.request") || !hasChatAppToolCapability(actor.capabilities, "permissions.prompt")) {
         throw new Error("This member is not allowed to request tool permissions.");
       }
       if (!this.mcp.toolHandlers.toolPermissionHandler) {
@@ -320,27 +333,21 @@ export class ToolCalls {
       return toolTextResult(await this.mcp.toolHandlers.permissionChangeHandler(actor, record.arguments));
     }
     if (record.name === APP_ROSTER_DESCRIBE_OPTIONS_TOOL) {
-      if (!hasChatAppToolCapability(actor.capabilities, "participants.manage")) {
-        throw new Error("This member is not allowed to manage chat members.");
-      }
+      requireRoles(actor);
       if (!this.mcp.toolHandlers.rosterOptionsHandler) {
         throw new Error("Roster option discovery is not available.");
       }
       return toolTextResult(await this.mcp.toolHandlers.rosterOptionsHandler(actor));
     }
     if (record.name === APP_ROLES_DESCRIBE_OPTIONS_TOOL) {
-      if (!hasChatAppToolCapability(actor.capabilities, "participants.manage")) {
-        throw new Error("This member is not allowed to manage chat members.");
-      }
+      requireRoles(actor);
       if (!this.mcp.toolHandlers.roleOptionsHandler) {
         throw new Error("Role option discovery is not available.");
       }
       return toolTextResult(await this.mcp.toolHandlers.roleOptionsHandler(actor));
     }
     if (record.name === APP_ROLES_REQUEST_CHANGE_TOOL) {
-      if (!hasChatAppToolCapability(actor.capabilities, "participants.manage")) {
-        throw new Error("This member is not allowed to manage chat members.");
-      }
+      requireRoles(actor);
       if (!this.mcp.toolHandlers.roleChangeHandler) {
         throw new Error("Role management is not available.");
       }
@@ -364,9 +371,7 @@ export class ToolCalls {
       }
       return toolTextResult(await this.mcp.toolHandlers.participantChangeHandler(actor, record.arguments));
     }
-    if (!hasChatAppToolCapability(actor.capabilities, "participants.manage")) {
-      throw new Error("This member is not allowed to manage chat members.");
-    }
+    requireRoles(actor);
     if (!this.mcp.toolHandlers.rosterChangeHandler) {
       throw new Error("Roster management is not available.");
     }

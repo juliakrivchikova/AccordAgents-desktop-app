@@ -21,7 +21,8 @@ import { markAddedWithoutCard, prepareParticipantRemoval } from "./removalRules"
 import { manageRolesParticipantsResolutionForRole } from "./roleRuntime";
 import {
   normalizeParticipantChangeRequest, normalizeRoleChangeRequest, normalizeRosterChangeRequest,
-  pendingRoleApprovalForParticipantRequest, rosterParticipantSummary, sessionsChatMemberChangeProblem, splitParticipantRemovalInput
+  pendingRoleApprovalForParticipantRequest, rosterParticipantSummary, rosterParticipantWithoutRoles, sessionsChatMemberChangeProblem,
+  splitParticipantRemovalInput
 } from "./rosterRequests";
 import type { ParticipantRemovalInput } from "./types";
 import { createChatMessage } from "../store/messages";
@@ -314,12 +315,7 @@ export class RosterTools {
     if (isSessionsChat(conversation)) {
       // No roles, saved members or ways to add a member here (the User,
       // 2026-12-06): a new member comes in with a task.
-      const mainId = mainSessionParticipantId(conversation.metadata);
-      const member = ({ participantConfigId: _saved, roleConfigId: _role, roleLabel: _label, behaviorRuleIds: _rules, manageRolesParticipants, ...rest }: ChatRosterCurrentParticipant) => ({
-        ...rest,
-        isMainSession: rest.id === mainId,
-        ...(manageRolesParticipants ? { manageMembers: manageRolesParticipants.effective } : {})
-      });
+      const member = (participant: ChatRosterCurrentParticipant) => rosterParticipantWithoutRoles(conversation, participant);
       return {
         conversationId: roster.conversationId,
         requester: { ...member(roster.requester), appToolCapabilities: roster.requester.appToolCapabilities },

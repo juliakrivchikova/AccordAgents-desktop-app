@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { MEMORY_NO_STATUS_NOTES, MEMORY_SWEEP_INTERVAL_MS, type MemoryIndexValue, type MemoryNote, type MemoryNoteSummary, type MemoryOwnerListValue, type MemoryPickValue, type MemoryResult, type MemorySearchValue } from "../../shared/memory";
+import { MAIN_SESSION_ROLE_ID } from "../../shared/mainSession";
 import type { ChatParticipant } from "../../shared/types";
 import { HubMemory } from "../../hub/hubMemory";
 import { HubOps } from "../../hub/hubOps";
@@ -347,6 +348,21 @@ test("a chat without a project keeps no project notes, and sees none", async (t)
   ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "Accord fact", body: "y", scope: "project" }));
   refused(await tool("desktop", CHAT_D, taylor, APP_MEMORY_WRITE_TOOL, { kind: "article", title: "x", body: "y", scope: "project" }), "invalid_request");
   assert.deepEqual(await titles("desktop", CHAT_D, taylor), []);
+});
+
+const CHAT_SESSIONS = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+
+test("a member of a chat with a main session sees no role notes and cannot write one: that chat has no roles (2026-12-06)", async (t) => {
+  // The server takes a main session only of the main session's role.
+  const main: ChatParticipant = { ...sam, id: "44444444-4444-4444-8444-444444444444", handle: "main", roleConfigId: MAIN_SESSION_ROLE_ID };
+  const sessions = chat(CHAT_SESSIONS, "/work/accord", [main, taylor], "Sessions");
+  sessions.metadata.mainSessionParticipantId = main.id;
+  const { tool, titles } = await setup(t, { extraChats: [sessions] });
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Engineer review checklist", body: "x", scope: "role" }));
+  ok(await tool("desktop", CHAT_A, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Release the beta", body: "x", scope: "project" }));
+  assert.deepEqual(await titles("desktop", CHAT_A, taylor), ["Engineer review checklist", "Release the beta"]);
+  assert.deepEqual(await titles("desktop", CHAT_SESSIONS, taylor), ["Release the beta"]);
+  refused(await tool("desktop", CHAT_SESSIONS, taylor, APP_MEMORY_WRITE_TOOL, { kind: "runbook", title: "Main role note", body: "x", scope: "role" }), "invalid_request");
 });
 
 /** Two servers of the User's and her computer moving from one to the other

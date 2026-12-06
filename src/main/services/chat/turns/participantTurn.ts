@@ -378,12 +378,12 @@ export class ParticipantTurn {
     );
     const unregisterRunProgressCallback = this.chat.activeRuns.registerRunProgressCallback(runId, progress);
     // `permissions.request` is force-added to every run's grant (independent of the
-    // role's configured capabilities). The Default/Auto tool-permission bridge depends
-    // on this: `requestToolPermissionFromTool` and the appMcp `app_tool_permission`
-    // handler both gate on `permissions.request`, so if this force-add is ever removed
-    // or scoped back to role config, native escalation silently denies every
-    // un-pre-approved tool call. Keep it always-on (or give the bridge its own
-    // capability) if you change this.
+    // role's configured capabilities), and a Claude Code member's grant also has
+    // `permissions.prompt` (memberToolCapabilities). The Default/Auto tool-permission
+    // bridge depends on both: `requestToolPermissionFromTool` gates on
+    // `permissions.request` and the appMcp `app_tool_permission` handler on both,
+    // so if either is ever removed or scoped back to role config, native
+    // escalation silently denies every un-pre-approved tool call.
     const appToolCapabilities = appToolCapabilitiesForRun(conversation, participant, session, permissions, await this.chat.accord.accordFromAnySession());
     const appMcpToolNames = appMcpToolNamesFor(appToolCapabilities);
     const appMcpToolInventoryKey = appMcpToolInventoryKeyFor(appMcpToolNames);
