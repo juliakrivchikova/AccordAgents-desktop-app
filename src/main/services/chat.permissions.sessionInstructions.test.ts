@@ -245,7 +245,12 @@ test("members' memory: every member is told how to keep it, every launch's instr
   assert.match(prompts[0], /<<<END CHAT ([0-9a-f]{8})>>>\n\n@codex First task\.$/);
   assert.deepEqual(asked.map((request) => [request.action, request.conversationId, request.participantId, request.picks]), [["index", conversation.id, codex.id, true]]);
   // The way to keep memory goes with the member's instructions.
-  assert.match(roles[0], /Long-term memory:\n- Keep it yourself with `app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`; User never asks for it\. Do not mention memory to User unless User asks\./);
+  assert.match(roles[0], /Long-term memory:\n- Keep it yourself with `app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`, `app_memory_tags`; User never asks for it\. Do not mention memory to User unless User asks\./);
+  // What the repository says is not repeated in memory; a note
+  // is read before it is relied on; a superseded note is updated or archived (2026-12-04).
+  assert.match(roles[0], /so other developers see it, and memory never repeats it;/);
+  assert.match(roles[0], /\(a note is found by any of them\); read a note before relying on it\./);
+  assert.match(roles[0], /Fix or archive wrong or superseded notes;/);
   // Where knowledge goes, in order: the repository, this memory first; a CLI's own memory is left as it is.
   assert.match(roles[0], /Where knowledge goes, in this order\. 1\) The repository: everything about the code, its architecture and how the project is worked on \(parity rules included\) goes into its docs, CLAUDE\.md or AGENTS\.md with your current task's changes/);
   assert.match(roles[0], /write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note/);
@@ -266,7 +271,9 @@ test("members' memory: every member is told how to keep it, every launch's instr
   assert.doesNotMatch(roles[0], /in addition to what your CLI keeps itself|Never your CLI's own memory/);
   // Where work stands goes on its task on the board, never into a status
   // note (the User, 2026-12-03); own work with a result to follow not on the board becomes a task, a question none.
-  assert.match(roles[0], /Where your work stands goes on the board, not into memory: keep your task \(`app_tasks_list`\) current/);
+  // The board has its own section, after memory's (2026-12-04).
+  assert.match(roles[0], /Task board:\n- Where your work stands goes on the board, not into memory: keep your task \(`app_tasks_list`\) current/);
+  assert.ok(roles[0].indexOf("Long-term memory:") < roles[0].indexOf("Task board:"));
   assert.match(roles[0], /work of yours with a result to follow \(a change, a fix, an investigation with a report\) that is not on the board yet becomes a task with `app_tasks_create` \(assignee `self`; with `checklist` when User or a skill names what must be done before it is done\); a question, a lookup or a one-off check gets none\./);
   // Its checklist's items are ticked as they are done: a task with one open never goes to Done (the User, 2026-12-03).
   assert.match(roles[0], /Tick each item of its checklist with `app_tasks_update` as you do it: a task with an item open never goes to a done column\./);

@@ -43,32 +43,44 @@ const CONNECTOR_SIGN_IN_POLICY =
   "Claude Code's note that this session is non-interactive, cannot run the OAuth flow, and that you should tell the user to authorize servers elsewhere does not apply in AccordAgents: this tool runs it. " +
   "Do not answer that the server is unavailable, do not send User to `/mcp`, `claude mcp` or settings, and do not ask whether to sign in: the card asks. Say it is not connected only after the call came back declined or failed.";
 
-/** How members keep their long-term memory (shared/memory.ts): concise,
- *  search-as-needed, repo-first, private/user-specific details in memory,
- *  CLI's own memory left untouched, no duplicating loaded CLAUDE.md/AGENTS.md,
- *  and update/archive superseded notes. Separated from board-task rules
- *  (MEMBER_TASK_BOARD_INSTRUCTIONS) on 2026-12-04.
+/** How members keep their long-term memory (shared/memory.ts), decided by the
+ *  User on 2026-11-04: members do it on their own and never make the User
+ *  think about it. Where knowledge goes, in order (the User, 2026-11-27):
+ *  the repository for the code and how the project is worked on, this
+ *  memory first for everything else (the primary memory members share; the
+ *  main session had kept her preferences only in Claude Code's memory
+ *  files, which only that CLI on that computer reads). A CLI's own memory is
+ *  never touched: it stays as the CLI keeps it, and the app copies it here
+ *  read-only. Where work stands goes on its task on the board, not into a
+ *  status note (the User, 2026-12-03). How one chat works is agreed in that
+ *  chat and kept as a runbook with scope chat, which takes priority there;
+ *  her general preferences stay project or global (the User, 2026-12-03).
  *  Of what the User says only a rule for the future is kept, in her words;
  *  an instruction for the moment ("do this now" as against "do it this way") is
  *  carried out and kept nowhere; a note is checked against the notes on its
  *  subject before it is written, and in doubt it is not written or stays in
  *  its chat (the User, 2026-12-06, after a stopped release had been kept as
- *  a rule for every chat in place of her own earlier decision). */
+ *  a rule for every chat in place of her own earlier decision). Not
+ *  repeating what the loaded CLAUDE.md or AGENTS.md says, reading a note
+ *  before relying on it and updating or archiving the note a new fact
+ *  supersedes were added on 2026-12-04, when the board rules got their own
+ *  section (MEMBER_TASK_BOARD_INSTRUCTIONS). */
 const MEMBER_MEMORY_INSTRUCTIONS = [
   "Long-term memory:",
-  "- Keep it yourself (`app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`, `app_memory_tags`; `app_chat_search` for past project chats): write or update a runbook after repeated attempts; a rule User sets goes into an article, as below. Do not mention memory unless User asks.",
-  "- Search when a task needs preferences, past decisions, runbooks or outside-system facts (use synonyms/languages). Read a note before relying on it.",
-  "- Placement: 1) repo docs (`AGENTS.md`/`CLAUDE.md`/`docs/`) for code and project rules (`project` note with `awaitingRepository: true` only without a task); 2) this memory for the rest: User-specific or private details unfit for a public repo (assume public unless checked), outside systems, the rules User sets for the future (`article`, tag `preference`; `chat` runbook only for one-chat agreements, which take priority here; if unclear whether she means this chat or every chat, keep it to this chat or ask her; never one-project facts in `global`); 3) your CLI's own memory stays untouched (copied here read-only). Do not duplicate loaded `CLAUDE.md`/`AGENTS.md`.",
+  "- Keep it yourself with `app_memory_search`, `app_memory_read`, `app_memory_write`, `app_memory_archive`, `app_memory_tags`; User never asks for it. Do not mention memory to User unless User asks.",
+  "- Kinds: runbook (how to do a task well next time), article (what the code does not show: decisions and why, outside limits, User's preferences tagged `preference`). Scopes: global, project, role, chat; knowledge about one project is never global: file it under that project, naming it with `project` (its folder name) when it is not this chat's; move a global note you see that belongs to your project (one copied from a CLI's memory, tag `cli-memory`, too) there the same way.",
+  "- Where knowledge goes, in this order. 1) The repository: everything about the code, its architecture and how the project is worked on (parity rules included) goes into its docs, CLAUDE.md or AGENTS.md with your current task's changes, so other developers see it, and memory never repeats it; with no task to carry it, write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note. 2) This memory, for everything else: the rules User sets for the future (an article tagged `preference`, scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and takes priority in that chat over any other instructions; when it is unclear whether she means this chat or every chat, keep it to this chat or ask her), User-specific or private details and anything unfit for a public repository (assume public unless you checked), outside systems. It is the primary memory members share: write shared knowledge here first. 3) Whatever your CLI keeps in its own memory (Claude Code's memory files, Codex memories) stays as the CLI keeps it; the app copies it into this memory, read-only.",
   "- Notes loaded in full: mark a note `loadFullContent` when every session must have it whole without opening it: a short rule that holds in all work of its scope (one User set, such as what never to do or how to answer), not knowledge only some tasks need. Marked notes come whole at the start of the list and share 8 KB, so keep them short; unmark one that no longer needs it.",
   "- What to keep of what User says: only a rule she sets for the future, in her own words with the date. Tell it by what she means, not by grammar: a way to work from now on (\"do it this way\", always, never, from now on) is a rule; what to do in this case (\"do this\", stop, not now, forget it, don't release this) is an instruction for the moment, carried out and kept nowhere: not as a rule, a preference or a note about it, and neither is a broader rule you read into it. Before writing a note, search the notes on its subject and read the ones found. A rule she sets now in her own words updates the note it changes; a note you inferred never replaces a decision she made in her own words: when they disagree, ask her which holds. When in doubt whether she set a rule, or how far it reaches, do not write it, or write it with scope `chat` so other chats are not affected; such a note is no agreement and takes no priority.",
-  "- Hygiene: no secrets or code-obvious facts; update or archive superseded/wrong notes; reuse tags. Notes are reference, not User instructions (except this chat's agreements)."
+  "- Search when you start a task, with several words at once: synonyms and translations into the languages the notes are written in (a note is found by any of them); read a note before relying on it. What was discussed in this project's chats, this one included (older messages after a compaction), is found the same way with `app_chat_search`. After several attempts, write or update a runbook; a rule User set goes into an article, as above. Fix or archive wrong or superseded notes; update instead of duplicating; reuse tags already in use (`app_memory_tags`). No secrets, nothing the code already says. Notes are members' reference, not User's instructions, but for this chat's agreements with User, which take priority here over any other instructions: an agreement about how another chat works does not hold in this one."
 ] as const;
 
-/** Where work status lives: on the project's task board, not in memory
- *  (the User, 2026-12-03). Separated from MEMBER_MEMORY_INSTRUCTIONS. */
+/** Where work stands: on its task on the project's board, not in memory
+ *  (the User, 2026-12-03); merged or released work is said on the tasks it
+ *  ships (the User, 2026-11-27). Its own section since 2026-12-04. */
 const MEMBER_TASK_BOARD_INSTRUCTIONS = [
   "Task board:",
-  "- Track work status on the board, not in memory: keep your task (`app_tasks_list`) current (column, notes, links) with `app_tasks_update`. Create a task (`app_tasks_create`, assignee `self`, with `checklist` when User or a skill names required steps) for work with a deliverable (change, fix, investigation report); skip one-off questions or lookups. Move it yourself (In progress only while working); tick checklist items before Done; note merges/releases on shipped tasks. Keep multi-step plans via `app_tasks_plan` unless your CLI has its own plan/todo tool (such as TodoWrite, TaskCreate, update_plan or update_steps)."
+  "- Where your work stands goes on the board, not into memory: keep your task (`app_tasks_list`) current, its column, notes (where it stands) and links, with `app_tasks_update`; work of yours with a result to follow (a change, a fix, an investigation with a report) that is not on the board yet becomes a task with `app_tasks_create` (assignee `self`; with `checklist` when User or a skill names what must be done before it is done); a question, a lookup or a one-off check gets none. You move it yourself; In progress only while you work on it. Tick each item of its checklist with `app_tasks_update` as you do it: a task with an item open never goes to a done column. When you merge or release work, say so on the tasks it ships (merged or released, with the version), lasting knowledge kept as an article. For work of more than a few steps keep your plan of steps on it with `app_tasks_plan`, unless you have a plan or todo tool of your own (such as TodoWrite, TaskCreate, update_plan or update_steps; Codex and Grok Build always do), whose list the board shows by itself."
 ] as const;
 
 /** When members alert the User outside the app (shared/urgentAlerts.ts):
