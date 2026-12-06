@@ -343,10 +343,18 @@ machines and members reach them through it; nothing keeps a copy.
   task-bearing request asked for shows on all of the member's tasks.
 - **Plans** are the CLI's own where it keeps one: Claude Code
   `TaskCreate`/`TaskUpdate` or `TodoWrite` (and its list on disk after a
-  restart), Codex `turn/plan/updated`, Grok's ACP `plan`. Claude Code offers
-  its list only on older models (Opus 4.7 and before, Sonnet 4.6 and before,
-  Haiku 4.5, the 3.x family): on Opus, Sonnet and Haiku 5.5, Fable 5.2 and any
-  model id it does not know, none of these tools exists, in every entrypoint
+  restart), Codex `turn/plan/updated`, Grok's ACP `plan`, Antigravity's
+  `update_steps` (agy 1.5.16 and later; probed on 1.5.25, 2026-12-06: the
+  whole list each call, steps with `title` and `status` pending,
+  in_progress or done; over ACP a `tool_call`, in print mode a transcript
+  tool call with the steps as JSON text). The list counts once its call
+  completed (the completing `tool_call_update`, or its executed step), so a
+  call agy refused changes nothing; it is never a tool row, as agy shows it
+  as its checklist; a step agy marks skipped or failed shows as not done, as
+  agy's own "N/M steps" counts it.
+  Claude Code offers its list only on older models (Opus 4.7 and before,
+  Sonnet 4.6 and before, Haiku 4.5, the 3.x family): on Opus, Sonnet and
+  Haiku 5.5, Fable 5.2 and any model id it does not know, none of these tools exists, in every entrypoint
   (the dedicated CLI, Claude desktop, `-p`), by the CLI's design since about
   2.1.233 (probed on 2.1.333 and 2.1.335, 2026-12-03). They come back with
   `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` (env, or `env` in Claude Code settings,
@@ -354,7 +362,7 @@ machines and members reach them through it; nothing keeps a copy.
   or `--allowedTools`; the app sets none of these. The `system/init` event's
   `tools` list, or the `deferred_tools_delta` attachment of a transcript,
   shows whether a session has them (QA on claude-haiku-4-5 showed plans;
-  a 5.x member showed none). Antigravity keeps none either.
+  a 5.x member showed none).
 - **A member's own plan** (the User, 2026-12-03: progress on long runs for
   every member, whatever its CLI and model; `src/hub/taskPlans.ts`). A member
   whose CLI keeps no list writes its plan of steps with `app_tasks_plan`

@@ -9,6 +9,7 @@ import type {
 } from "../../shared/types";
 import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { geminiModelId } from "../../shared/geminiModels";
+import { ANTIGRAVITY_STEPS_TOOL, antigravityStepsPlanOp, type PlanOp } from "../../shared/taskPlan";
 import { antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "./cliToolActivity";
 
 // Antigravity CLI (`agy`) discovers MCP servers from the global
@@ -438,6 +439,11 @@ export interface GeminiTranscriptStep {
   status?: "completed" | "failed";
 }
 
+/** agy's own step list (its `update_steps` call): the plan, not a row. */
+export interface GeminiTranscriptPlan {
+  planOp: PlanOp;
+}
+
 // Lines that are not a tool call's executed step: they answer no call.
 const GEMINI_TRANSCRIPT_NOT_STEPS = new Set([
   "PLANNER_RESPONSE", "USER_INPUT", "SYSTEM_MESSAGE", "CHECKPOINT", "CONVERSATION_HISTORY", "EPHEMERAL_MESSAGE", "ERROR_MESSAGE"
@@ -450,6 +456,8 @@ const GEMINI_TASK_FINISHED_PATTERN = /Task id "[^"]*\/task-(\d+)" finished/;
 interface GeminiTranscriptCall {
   step?: GeminiTranscriptStep;
   command?: string;
+  /** agy's step list (its update_steps call): the plan once it ran. */
+  planOp?: PlanOp;
 }
 
 /** The reason agy gives for a step that failed, on one line. */
@@ -471,7 +479,7 @@ function geminiStepError(record: Record<string, unknown>): string | undefined {
  * An executed step no call was read for keeps its type's words. `cwd` lists
  * the run's folder (and its real path): paths in it read relative to it.
  */
-export function geminiTranscriptStepReader(conversationId: string, cwd?: string | readonly string[]): (line: string) => GeminiTranscriptStep[] {
+export function geminiTranscriptStepReader(conversationId: string, cwd?: string | readonly string[]): (line: string) => Array<GeminiTranscriptStep | GeminiTranscriptPlan> {
   let unanswered: GeminiTranscriptCall[] = [];
   const background = new Map<number, GeminiTranscriptCall>();
   const ran = (call: GeminiTranscriptCall): GeminiTranscriptStep[] =>
@@ -492,6 +500,11 @@ export function geminiTranscriptStepReader(conversationId: string, cwd?: string 
         const { name, args } = call as { name?: unknown; args?: unknown };
         if (typeof name !== "string" || !name.trim()) return {};
         const argRecord = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : undefined;
+        // Its step list is never a row: the plan, once its executed step says it ran.
+        if (name === ANTIGRAVITY_STEPS_TOOL) {
+          const planOp = antigravityStepsPlanOp(name, argRecord);
+          return planOp ? { planOp } : {};
+        }
         const activity = antigravityToolActivity(name, argRecord, cwd);
         const command = name === "run_command" ? antigravityCommandLine(argRecord) : undefined;
         return {
@@ -522,7 +535,8 @@ export function geminiTranscriptStepReader(conversationId: string, cwd?: string 
         if (typeof record.step_index === "number") background.set(record.step_index, call);
         return [];
       }
-      return status === "DONE" ? ran(call) : [];
+      if (status !== "DONE") return [];
+      return call.planOp ? [{ planOp: call.planOp }] : ran(call);
     }
     const activity = GEMINI_TRANSCRIPT_TYPE_ACTIVITY[type];
     return activity ? [{ ...activity }] : [];
