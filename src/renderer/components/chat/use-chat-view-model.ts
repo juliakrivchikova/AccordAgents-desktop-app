@@ -176,11 +176,16 @@ export function useChatViewModel(props: ChatConversationViewProps) {
   const localFileOpen = useChatLocalFileOpen({
     conversationId: props.conversation.id,
     repoFileOpenAction: props.settings.repoFileOpenAction,
-    repoFileExternalOpenAction: props.settings.repoFileExternalOpenAction,
-    setRepoFileOpenPreference: props.setRepoFileOpenPreference,
-    setRepoFileExternalOpenPreference: props.setRepoFileExternalOpenPreference,
-    openInPanel: sidePanel.openInPanel
+    openInPanel: sidePanel.openInPanel,
+    beginFileAttachmentOpen: sidePanel.attachmentContext.beginFileAttachmentOpen,
+    openFileAttachmentInPanel: sidePanel.attachmentContext.openFileAttachment,
+    openImageAttachmentInPanel: sidePanel.attachmentContext.openAttachment
   });
+  const attachmentPanelContext = useMemo(() => ({
+    ...sidePanel.attachmentContext,
+    defaultFileOpenAction: props.settings.repoFileOpenAction ?? null,
+    requestOpenAttachment: localFileOpen.requestOpenAttachment
+  }), [localFileOpen.requestOpenAttachment, props.settings.repoFileOpenAction, sidePanel.attachmentContext]);
   const latestProgress = props.progress[props.progress.length - 1];
   // The latest step of work going on: of a live run, not one that waits for her card.
   const latestComposerProgress = useMemo(() => latestNonMessageProgress(props.progress, (item) => !held.liveRuns.has(item.runId) ||
@@ -289,7 +294,7 @@ export function useChatViewModel(props: ChatConversationViewProps) {
     contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts, artifactNoteProgress,
     dockedAccord, latestAccord, accordLines, rightPanel, selectedThreadRootId, setSelectedThreadRootId,
     threadTextKey, selectedThreadDraft, setSelectedThreadDraft, approvalSubmission, choiceSubmission, activityDisclosure,
-    chatMessageActions, chatRoot, sidePanel, localFileOpen, latestComposerProgress, hasPendingParticipantMessage,
+    chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext, latestComposerProgress, hasPendingParticipantMessage,
     liveProgressById, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, panel, sessionsPanelOpen,
     sideFiles, hasThread, approvalPlacement, chatTimelineRows, sessionsChrome, openAgentsToAdd,
     sessionsNames, headerState, viewport

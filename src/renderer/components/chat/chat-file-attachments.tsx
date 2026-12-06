@@ -14,8 +14,7 @@ interface ChatFileAttachmentStripProps {
 
 export const ChatFileAttachmentStrip = ({ conversationId, attachments }: ChatFileAttachmentStripProps): JSX.Element => {
   const [openingId, setOpeningId] = useState<string | undefined>();
-  const [errorById, setErrorById] = useState<Record<string, string>>({});
-  const { beginFileAttachmentOpen, openFileAttachment } = useContext(AttachmentPanelContext);
+  const { requestOpenAttachment } = useContext(AttachmentPanelContext);
   const { threadRootId } = useContext(FilePanelOriginContext);
   const mountedRef = useRef(true);
   const activeConversationIdRef = useRef(conversationId);
@@ -26,43 +25,18 @@ export const ChatFileAttachmentStrip = ({ conversationId, attachments }: ChatFil
   }, []);
 
   const openAttachment = async (attachment: ChatFileAttachment): Promise<void> => {
-    if (openingId === attachment.id) return;
+    if (!requestOpenAttachment || openingId === attachment.id) return;
     const targetConversationId = conversationId;
-    const requestToken = beginFileAttachmentOpen?.();
     setOpeningId(attachment.id);
-    setErrorById((current) => {
-      if (!current[attachment.id]) return current;
-      const next = { ...current };
-      delete next[attachment.id];
-      return next;
-    });
     try {
-      const resolved = await window.consensus.resolveChatAttachmentPath({
-        conversationId: targetConversationId,
-        attachmentId: attachment.id
+      await requestOpenAttachment({
+        attachmentId: attachment.id,
+        kind: "file",
+        filename: attachment.filename,
+        returnThreadRootId: threadRootId
       });
-      if (!mountedRef.current || activeConversationIdRef.current !== targetConversationId) return;
-      if (openFileAttachment) {
-        openFileAttachment({
-          path: resolved.localPath,
-          displayTitle: attachment.filename,
-          returnThreadRootId: threadRootId,
-          conversationId: targetConversationId,
-          requestToken
-        });
-      } else {
-        await window.consensus.openLocalFile({
-          conversationId: targetConversationId,
-          path: resolved.localPath,
-          action: "open"
-        });
-      }
-    } catch (error) {
-      if (!mountedRef.current || activeConversationIdRef.current !== targetConversationId) return;
-      const message = error instanceof Error ? error.message : String(error);
-      setErrorById((current) => ({ ...current, [attachment.id]: message }));
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeConversationIdRef.current === targetConversationId) {
         setOpeningId((current) => (current === attachment.id ? undefined : current));
       }
     }
@@ -71,15 +45,14 @@ export const ChatFileAttachmentStrip = ({ conversationId, attachments }: ChatFil
   return (
     <div className="chat-file-attachments" aria-label="Attached files">
       {attachments.map((attachment) => {
-        const error = errorById[attachment.id];
         const extLabel = formatFileExtensionLabel(attachment.filename, attachment.mimeType);
-        const detail = error ? "Unavailable" : `${extLabel}, ${formatBytes(attachment.sizeBytes)}`;
+        const detail = `${extLabel}, ${formatBytes(attachment.sizeBytes)}`;
         return (
           <Tooltip key={attachment.id}>
             <TooltipTrigger asChild>
               <button
                 type="button"
-                className={`chat-file-attachment${error ? " error" : ""}`}
+                className="chat-file-attachment"
                 disabled={openingId === attachment.id}
                 onClick={() => void openAttachment(attachment)}
                 aria-label={`Open ${attachment.filename}`}
@@ -93,7 +66,7 @@ export const ChatFileAttachmentStrip = ({ conversationId, attachments }: ChatFil
                 </span>
               </button>
             </TooltipTrigger>
-            <TooltipContent side="top">{error ?? attachment.filename}</TooltipContent>
+            <TooltipContent side="top">{attachment.filename}</TooltipContent>
           </Tooltip>
         );
       })}

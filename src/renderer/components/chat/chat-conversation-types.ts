@@ -10,8 +10,6 @@ import type {
   ChatSkillMention,
   Conversation,
   RepoFileMention,
-  RepoFileExternalOpenAction,
-  RepoFileOpenAction,
   ReviewProgress
 } from "../../../shared/types";
 import type { ParticipantCompactHandler } from "../content/participant-hover-card";
@@ -98,8 +96,6 @@ export interface ChatConversationViewProps {
     planDecision?: ChatClaudePlanDecision,
     questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
-  setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
-  setRepoFileExternalOpenPreference: (action: RepoFileExternalOpenAction | null) => Promise<void>;
   onCompactParticipant: ParticipantCompactHandler;
   onStopRun?: (runId: string) => void;
   /** Send now on a message waiting behind the running reply `runId` (the

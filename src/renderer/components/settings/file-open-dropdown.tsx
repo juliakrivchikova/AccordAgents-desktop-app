@@ -1,53 +1,75 @@
 import type { ComponentType } from "react";
-import { CodeIcon, ArrowSquareOutIcon, FolderOpenIcon, QuestionIcon, type IconProps } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CodeIcon, FolderOpenIcon, QuestionIcon, type IconProps } from "@phosphor-icons/react";
 
-import type { RepoFileOpenAction } from "../../../shared/types";
+import { FILE_EDITOR_LABELS, isFileEditorId } from "../../../shared/fileEditors";
+import type { FileOpenTargets, RepoFileOpenAction } from "../../../shared/types";
+import { useFileOpenTargets } from "../files/use-file-open-targets";
 import { AppSelect, SidePanelIcon } from "../primitives";
 
-// The file-open choices in General settings: what a click on a file link does,
-// and what the side panel's Open button does.
 export interface FileOpenOption {
-  key: "panel" | "open" | "reveal" | "intellij-idea" | "ask";
+  key: RepoFileOpenAction | "ask";
   value: RepoFileOpenAction | null;
   label: string;
   icon: ComponentType<IconProps>;
 }
 
-export const EXTERNAL_OPEN_OPTIONS: FileOpenOption[] = [
-  { key: "open", value: "open", label: "Open with default app", icon: ArrowSquareOutIcon },
-  { key: "intellij-idea", value: "intellij-idea", label: "Open in IntelliJ IDEA", icon: CodeIcon },
-  { key: "ask", value: null, label: "Ask every time", icon: QuestionIcon }
-];
+export const buildFileOpenOptions = (
+  targets: FileOpenTargets,
+  savedAction: RepoFileOpenAction | null
+): FileOpenOption[] => {
+  const options: FileOpenOption[] = [
+    { key: "panel", value: "panel", label: "Open in side panel", icon: SidePanelIcon },
+    { key: "open", value: "open", label: "Open with default app", icon: ArrowSquareOutIcon },
+    { key: "reveal", value: "reveal", label: targets.revealLabel, icon: FolderOpenIcon }
+  ];
 
-export const FILE_OPEN_OPTIONS: FileOpenOption[] = [
-  { key: "panel", value: "panel", label: "Open in side panel", icon: SidePanelIcon },
-  { key: "open", value: "open", label: "Open with default app", icon: ArrowSquareOutIcon },
-  { key: "reveal", value: "reveal", label: "Reveal in file manager", icon: FolderOpenIcon },
-  { key: "intellij-idea", value: "intellij-idea", label: "Open in IntelliJ IDEA", icon: CodeIcon },
-  { key: "ask", value: null, label: "Ask every time", icon: QuestionIcon }
-];
+  for (const editorId of targets.editors) {
+    options.push({
+      key: editorId,
+      value: editorId,
+      label: `Open in ${FILE_EDITOR_LABELS[editorId]}`,
+      icon: CodeIcon
+    });
+  }
 
-/** The same select as every other settings row, with each choice's icon. */
-export function FileOpenDropdown(props: {
-  options: FileOpenOption[];
+  // Keep an unavailable saved editor selected in Settings until the user changes it.
+  if (savedAction && isFileEditorId(savedAction) && !targets.editors.includes(savedAction)) {
+    options.push({
+      key: savedAction,
+      value: savedAction,
+      label: `Open in ${FILE_EDITOR_LABELS[savedAction]} (not found)`,
+      icon: CodeIcon
+    });
+  }
+
+  options.push({ key: "ask", value: null, label: "Ask every time", icon: QuestionIcon });
+  return options;
+};
+
+interface FileOpenDropdownProps {
   action: RepoFileOpenAction | null;
   ariaLabel: string;
   onChange: (action: RepoFileOpenAction | null) => Promise<void>;
-}): JSX.Element {
-  const current = props.options.find((option) => option.value === props.action)
-    ?? props.options.find((option) => option.key === "ask")
-    ?? props.options[0];
+}
+
+/** The same select as every other settings row, populated with detected local editors. */
+export const FileOpenDropdown = ({ action, ariaLabel, onChange }: FileOpenDropdownProps): JSX.Element => {
+  const targets = useFileOpenTargets(true);
+  const options = buildFileOpenOptions(targets, action);
+  const current = options.find((option) => option.value === action)
+    ?? options.find((option) => option.key === "ask")
+    ?? options[0];
   return (
     <AppSelect
       size="sm"
       value={current.key}
       placeholder={current.label}
-      ariaLabel={props.ariaLabel}
-      options={props.options.map(({ key, label, icon: Icon }) => ({ value: key, label, icon: <Icon size={14} /> }))}
+      ariaLabel={ariaLabel}
+      options={options.map(({ key, label, icon: Icon }) => ({ value: key, label, icon: <Icon size={14} /> }))}
       onValueChange={(key) => {
-        const chosen = props.options.find((option) => option.key === key);
-        if (chosen) void props.onChange(chosen.value);
+        const chosen = options.find((option) => option.key === key);
+        if (chosen) void onChange(chosen.value);
       }}
     />
   );
-}
+};

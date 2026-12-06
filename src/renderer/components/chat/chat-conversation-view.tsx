@@ -37,7 +37,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     threadSummaries, inferredParticipantRequestsByTrigger, continuedMentionRequestIds,
     contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts,
     artifactNoteProgress, dockedAccord, accordLines, rightPanel, setSelectedThreadRootId, approvalSubmission,
-    choiceSubmission, activityDisclosure, chatMessageActions, chatRoot, sidePanel, localFileOpen,
+    choiceSubmission, activityDisclosure, chatMessageActions, chatRoot, sidePanel, localFileOpen, attachmentPanelContext,
     liveProgressById, selectedThreadRoot, panel, sessionsPanelOpen, hasThread, approvalPlacement,
     chatTimelineRows, sessionsChrome, sessionsNames, headerState, viewport
   } = model;
@@ -149,7 +149,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
       <AccordLinesContext.Provider value={accordLines}>
       <LocalFileLinkContext.Provider value={localFileOpen.localFileLinkContext}>
-      <AttachmentPanelContext.Provider value={sidePanel.attachmentContext}><FileChangesPanelContext.Provider value={sidePanel.changesContext}>
+      <AttachmentPanelContext.Provider value={attachmentPanelContext}><FileChangesPanelContext.Provider value={sidePanel.changesContext}>
         <div
           className={`chat-view ${hasInlineTopBar ? "with-inline-topbar" : ""} ${hasThread ? "thread-open" : ""} ${showArtifactsPanel ? "artifacts-open" : ""} ${panelWidth.isResizing ? "resizing-thread" : ""} ${sessions ? "is-sessions-view" : ""}`}
           data-testid="chat-view"

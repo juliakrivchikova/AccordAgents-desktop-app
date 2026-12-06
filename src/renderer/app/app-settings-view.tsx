@@ -24,7 +24,6 @@ export function AppSettingsView({ state, settingsActions, onTryPluginInChat, onE
           saveCliProviderHost={settingsActions.saveCliProviderHost}
           deleteCliProviderHost={settingsActions.deleteCliProviderHost}
           setRepoFileOpenPreference={settingsActions.setRepoFileOpenPreference}
-          setRepoFileExternalOpenPreference={settingsActions.setRepoFileExternalOpenPreference}
           setBetaUpdates={settingsActions.setBetaUpdates}
           setCrashReports={settingsActions.setCrashReports}
           setCliAgentRunTimeoutMs={settingsActions.setCliAgentRunTimeoutMs}

@@ -45,7 +45,6 @@ test("FilePanel renders a distinct truncation warning for truncated attached tex
             <FilePanel
               conversationId="c1"
               target={{ kind: "file", path: `/tmp/open-copies/${truncated ? "trunc" : "full"}/app.md`, displayTitle: "app.md" }}
-              externalAction="open"
               onClose={noop}
               openOutside={noop}
             />

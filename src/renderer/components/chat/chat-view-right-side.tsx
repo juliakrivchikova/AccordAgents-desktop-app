@@ -79,6 +79,7 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
           } : undefined}
           sharedResize={sessions ? panelWidth : undefined}
           openFileOutside={(ref, action) => void localFileOpen.openFileOutside(ref, action)}
+          openAttachmentOutside={(item, action) => void localFileOpen.requestOpenAttachment(item, action)}
         />
       )}
     </>

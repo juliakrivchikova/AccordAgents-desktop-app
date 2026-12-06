@@ -1,11 +1,12 @@
 import type { CSSProperties } from "react";
-import { ArrowLeftIcon, CodeIcon, ArrowSquareOutIcon, FolderOpenIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
 
 import { fileBasename } from "../../../shared/filePreview";
-import type { LocalFileOpenAction, RepoFileExternalOpenAction } from "../../../shared/types";
+import type { LocalFileOpenAction } from "../../../shared/types";
 import type { PanelAttachmentTarget, PanelFileTarget } from "../artifacts/use-artifacts";
 import { useArtifactsPanelResize } from "../artifacts/use-artifacts-panel-resize";
 import { CopyButton, IconButton, type SharedSidePanelResize } from "../primitives";
+import { FileOpenMenu } from "./file-open-menu";
 import { FilePanelBody } from "./file-panel-body";
 import { FilePanelToolbar, type FileChangeStep } from "./file-panel-toolbar";
 import { ImageViewer } from "./image-viewer";
@@ -139,16 +140,10 @@ function FileNotices(props: { document: FileDocument; isAttachment?: boolean }):
   return notices.length ? <div className="file-panel-notices">{notices}</div> : null;
 }
 
-export function externalOpenLabel(action: RepoFileExternalOpenAction | undefined): string {
-  return action === "intellij-idea" ? "Open in IntelliJ IDEA" : "Open with default app";
-}
-
 /** A local file in the side panel. */
 export function FilePanel(props: {
   conversationId: string;
   target: PanelFileTarget;
-  /** What the Open button does; unset until the User chose, then the default app. */
-  externalAction: RepoFileExternalOpenAction | undefined;
   onClose: () => void;
   back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
@@ -161,11 +156,10 @@ export function FilePanel(props: {
   const view = useFilePanelMode(document, props.target.line, props.change?.file);
   const preview = document.preview;
   const outsideTarget = { path: preview?.absolutePath ?? props.target.path, line: props.target.line, column: props.target.column };
-  const externalAction = props.externalAction ?? "open";
-  const externalLabel = externalOpenLabel(props.externalAction);
+  const title = props.target.displayTitle ?? fileBasename(preview?.realPath ?? props.target.path);
   return (
     <PanelFrame
-      title={props.target.displayTitle ?? fileBasename(preview?.realPath ?? props.target.path)}
+      title={title}
       subtitle={props.target.displayTitle ? undefined : (preview?.absolutePath ?? props.target.path)}
       copyText={props.target.displayTitle ? undefined : (preview?.absolutePath ?? props.target.path)}
       status={saveStatus(document)}
@@ -173,20 +167,13 @@ export function FilePanel(props: {
       sharedResize={props.sharedResize}
       onClose={props.onClose}
       actions={(
-        <>
-          <IconButton
-            label={externalLabel}
-            tooltip={externalLabel}
-            icon={externalAction === "intellij-idea" ? CodeIcon : ArrowSquareOutIcon}
-            onClick={() => props.openOutside(outsideTarget, externalAction)}
-          />
-          <IconButton
-            label="Reveal in file manager"
-            tooltip="Reveal in file manager"
-            icon={FolderOpenIcon}
-            onClick={() => props.openOutside(outsideTarget, "reveal")}
-          />
-        </>
+        <FileOpenMenu
+          label={`Open ${title} in…`}
+          testId="file-panel-open-in"
+          onSelect={(action) => {
+            if (action !== "panel") props.openOutside(outsideTarget, action);
+          }}
+        />
       )}
     >
       <div className="file-panel-content">
@@ -198,7 +185,6 @@ export function FilePanel(props: {
           mode={view.mode}
           line={props.target.line}
           column={props.target.column}
-          externalLabel={externalLabel}
           change={props.change?.file}
           original={view.original}
         />
@@ -210,6 +196,7 @@ export function FilePanel(props: {
 /** An image attached to a message, in the side panel. */
 export function AttachmentPanel(props: {
   target: PanelAttachmentTarget;
+  onOpenOutside?: (action: LocalFileOpenAction) => void;
   onClose: () => void;
   back?: PanelBackAction;
   sharedResize?: SharedSidePanelResize;
@@ -221,6 +208,15 @@ export function AttachmentPanel(props: {
       back={props.back}
       sharedResize={props.sharedResize}
       onClose={props.onClose}
+      actions={props.onOpenOutside ? (
+        <FileOpenMenu
+          label={`Open ${props.target.filename} in…`}
+          testId="attachment-panel-open-in"
+          onSelect={(action) => {
+            if (action !== "panel") props.onOpenOutside?.(action);
+          }}
+        />
+      ) : undefined}
     >
       <ImageViewer src={props.target.dataUrl} alt={props.target.filename} />
     </PanelFrame>

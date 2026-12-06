@@ -520,7 +520,7 @@ button.aa-icon-button > svg.chat-agent-stop-icon {
 
 .chat-side-file-row:hover .chat-side-file-main,
 .chat-side-file-row:focus-within .chat-side-file-main {
-  padding-right: 56px;
+  padding-right: 34px;
 }
 
 .chat-side-file-icon {
@@ -557,7 +557,7 @@ button.aa-icon-button > svg.chat-agent-stop-icon {
 
 @media (hover: none) {
   .chat-side-file-main {
-    padding-right: 56px;
+    padding-right: 34px;
   }
 
   .chat-side-file-actions {

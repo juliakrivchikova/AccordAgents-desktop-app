@@ -18,6 +18,7 @@ export function registerAppIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("app:open-terminal", () => openTerminal());
   ipcMain.handle("app:inspect-local-file", (_event, request: InspectLocalFileRequest) => desktopApp.localFileOpenerService.inspectLocalFile(request));
   ipcMain.handle("app:open-local-file", (_event, request: OpenLocalFileRequest) => desktopApp.localFileOpenerService.openLocalFile(request));
+  ipcMain.handle("app:list-file-open-targets", () => desktopApp.localFileOpenerService.listAvailableTargets());
   // What a crash report says about the window; kept only while reports are on.
   ipcMain.on(WINDOW_STATE_CHANNEL, (event, report: unknown) => windowCrashWatch.report(event.sender.id, report));
   ipcMain.on("app:window-appearance", (_event, raw: unknown) => {

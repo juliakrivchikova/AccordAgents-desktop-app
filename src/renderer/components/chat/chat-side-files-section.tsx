@@ -1,11 +1,12 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { ArrowSquareOutIcon, CaretRightIcon, FolderOpenIcon, ImageIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, ImageIcon } from "@phosphor-icons/react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatFileExtensionLabel } from "../../../shared/chatAttachments";
-import type { LocalFileOpenAction } from "../../../shared/types";
-import { AttachmentPanelContext } from "../files/file-panel-context";
-import { IconButton } from "../primitives";
+import { filePreviewKindForPath } from "../../../shared/filePreview";
+import type { RepoFileOpenAction } from "../../../shared/types";
+import { FileOpenMenu } from "../files/file-open-menu";
+import { AttachmentPanelContext, type ChatAttachmentOpenItem } from "../files/file-panel-context";
 import { ChatAttachmentIcon } from "./chat-attachment-icon";
 import { formatBytes } from "./chat-format";
 import type { ChatSideFileItem } from "./use-chat-side-files";
@@ -18,6 +19,13 @@ const sideFileDetail = (item: ChatSideFileItem): string => {
   }
   return `${formatFileExtensionLabel(item.filename, item.mimeType)}, ${formatBytes(item.sizeBytes)}`;
 };
+
+const toAttachmentOpenItem = (item: ChatSideFileItem): ChatAttachmentOpenItem => ({
+  attachmentId: item.id,
+  kind: item.kind,
+  filename: item.filename,
+  description: sideFileDetail(item)
+});
 
 export interface ChatSideFilesSectionProps {
   conversationId: string;
@@ -32,9 +40,8 @@ export const ChatSideFilesSection = ({
   listError,
   fold
 }: ChatSideFilesSectionProps): JSX.Element | null => {
-  const { beginFileAttachmentOpen, openFileAttachment, openAttachment } = useContext(AttachmentPanelContext);
+  const { defaultFileOpenAction, requestOpenAttachment } = useContext(AttachmentPanelContext);
   const [busyKey, setBusyKey] = useState<string | undefined>();
-  const [errorById, setErrorById] = useState<Record<string, string>>({});
   const mountedRef = useRef(true);
   const conversationIdRef = useRef(conversationId);
   conversationIdRef.current = conversationId;
@@ -50,87 +57,16 @@ export const ChatSideFilesSection = ({
     return null;
   }
 
-  const clearError = (id: string): void => {
-    setErrorById((current) => {
-      if (!current[id]) return current;
-      const next = { ...current };
-      delete next[id];
-      return next;
-    });
-  };
-
-  const recordError = (id: string, error: unknown): void => {
-    const message = error instanceof Error ? error.message : String(error);
-    setErrorById((current) => ({ ...current, [id]: message }));
-  };
-
-  const previewItem = async (item: ChatSideFileItem): Promise<void> => {
-    const key = `preview:${item.id}`;
-    if (busyKey === key) return;
-    const targetConversationId = conversationId;
-    const requestToken = beginFileAttachmentOpen?.();
-    setBusyKey(key);
-    clearError(item.id);
-    try {
-      if (item.kind === "image" && openAttachment) {
-        const result = await window.consensus.readChatAttachment({
-          conversationId: targetConversationId,
-          attachmentId: item.id
-        });
-        if (!mountedRef.current || conversationIdRef.current !== targetConversationId) return;
-        openAttachment({
-          attachmentId: item.id,
-          filename: item.filename,
-          dataUrl: `data:${result.attachment.mimeType};base64,${result.dataBase64}`,
-          description: sideFileDetail(item),
-          conversationId: targetConversationId,
-          requestToken
-        });
-        return;
-      }
-      const resolved = await window.consensus.resolveChatAttachmentPath({
-        conversationId: targetConversationId,
-        attachmentId: item.id
-      });
-      if (!mountedRef.current || conversationIdRef.current !== targetConversationId) return;
-      openFileAttachment?.({
-        path: resolved.localPath,
-        displayTitle: item.filename,
-        conversationId: targetConversationId,
-        requestToken
-      });
-    } catch (error) {
-      if (!mountedRef.current || conversationIdRef.current !== targetConversationId) return;
-      recordError(item.id, error);
-    } finally {
-      if (mountedRef.current) {
-        setBusyKey((current) => (current === key ? undefined : current));
-      }
-    }
-  };
-
-  const openExternal = async (item: ChatSideFileItem, action: LocalFileOpenAction): Promise<void> => {
-    const key = `${action}:${item.id}`;
+  const openItem = async (item: ChatSideFileItem, explicitAction?: RepoFileOpenAction): Promise<void> => {
+    if (!requestOpenAttachment) return;
+    const key = `${explicitAction ?? "default"}:${item.id}`;
     if (busyKey === key) return;
     const targetConversationId = conversationId;
     setBusyKey(key);
-    clearError(item.id);
     try {
-      const resolved = await window.consensus.resolveChatAttachmentPath({
-        conversationId: targetConversationId,
-        attachmentId: item.id
-      });
-      if (!mountedRef.current || conversationIdRef.current !== targetConversationId) return;
-      await window.consensus.openLocalFile({
-        conversationId: targetConversationId,
-        path: resolved.localPath,
-        action
-      });
-    } catch (error) {
-      if (!mountedRef.current || conversationIdRef.current !== targetConversationId) return;
-      recordError(item.id, error);
+      await requestOpenAttachment(toAttachmentOpenItem(item), explicitAction);
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && conversationIdRef.current === targetConversationId) {
         setBusyKey((current) => (current === key ? undefined : current));
       }
     }
@@ -156,8 +92,8 @@ export const ChatSideFilesSection = ({
           {items.length > 0 && (
             <ul className="chat-side-list">
               {items.map((item) => {
-                const error = errorById[item.id];
-                const detail = error ? "Unavailable" : sideFileDetail(item);
+                const detail = sideFileDetail(item);
+                const canPreviewInPanel = item.kind === "image" || filePreviewKindForPath(item.filename) !== "unsupported";
                 return (
                   <li
                     key={item.id}
@@ -171,8 +107,8 @@ export const ChatSideFilesSection = ({
                         <button
                           type="button"
                           className="chat-side-file-main"
-                          disabled={busyKey === `preview:${item.id}`}
-                          onClick={() => void previewItem(item)}
+                          disabled={busyKey === `default:${item.id}`}
+                          onClick={() => void openItem(item)}
                           aria-label={`Open ${item.filename}`}
                         >
                           <span className="chat-side-file-icon" aria-hidden>
@@ -184,30 +120,19 @@ export const ChatSideFilesSection = ({
                           </span>
                           <span className="chat-side-row-body">
                             <span className="chat-side-row-title">{item.filename}</span>
-                            <span className={`chat-side-row-meta${error ? " is-error" : ""}`}>{detail}</span>
+                            <span className="chat-side-row-meta">{detail}</span>
                           </span>
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent side="left">{error ?? item.filename}</TooltipContent>
+                      <TooltipContent side="left">{item.filename}</TooltipContent>
                     </Tooltip>
                     <div className="chat-side-file-actions">
-                      <IconButton
+                      <FileOpenMenu
                         size="xs"
-                        icon={ArrowSquareOutIcon}
-                        label={`Open ${item.filename} with default app`}
-                        tooltip="Open with default app"
-                        disabled={busyKey === `open:${item.id}`}
-                        data-testid="chat-side-file-open"
-                        onClick={() => void openExternal(item, "open")}
-                      />
-                      <IconButton
-                        size="xs"
-                        icon={FolderOpenIcon}
-                        label={`Reveal ${item.filename} in file manager`}
-                        tooltip="Reveal in file manager"
-                        disabled={busyKey === `reveal:${item.id}`}
-                        data-testid="chat-side-file-reveal"
-                        onClick={() => void openExternal(item, "reveal")}
+                        label={`Open ${item.filename} in…`}
+                        includePanel={defaultFileOpenAction !== "panel" && canPreviewInPanel}
+                        testId="chat-side-file-open-in"
+                        onSelect={(action) => void openItem(item, action)}
                       />
                     </div>
                   </li>
