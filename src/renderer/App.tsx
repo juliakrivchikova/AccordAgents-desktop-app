@@ -69,6 +69,7 @@ import { restartingMembers } from "../shared/memberRestart";
 import { TerminalPanel } from "./components/terminal/terminal-panel";
 import { useTerminalPanel } from "./components/terminal/use-terminal-panel";
 import { useWindowScreenReport, windowScreenView } from "./app/window-screen";
+import { TopBarPlanUsage } from "./components/chat/plan-usage/top-bar-plan-usage";
 import "./styles/app.css";
 function App(): JSX.Element {
   const state = useAppState();
@@ -288,8 +289,17 @@ function App(): JSX.Element {
   // The sessions view's settings of one member: controls under its composer,
   // its … actions in its session's header, the main session's in the title's menu.
   const sessionsMember = sessionsMemberSettings({ view, progressLog: state.progressLog, chatActions, forkToNewChat, forkToNewChatReason });
-  const topBarActions = isNewChatScreen ? terminalToggle : (
+  const topBarPlanUsage = (
+    <TopBarPlanUsage agents={state.agents} providers={state.settings.providers} />
+  );
+  const topBarActions = isNewChatScreen ? (
     <>
+      {topBarPlanUsage}
+      {terminalToggle}
+    </>
+  ) : (
+    <>
+      {topBarPlanUsage}
       {/* The open chat's view switch and members button (its chat view provides them). */}
       <ChatViewHeaderControls />
       {terminalToggle}

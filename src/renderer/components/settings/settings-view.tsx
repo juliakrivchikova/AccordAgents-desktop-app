@@ -18,6 +18,7 @@ import type {
   SaveAgentEnvironmentVariableRequest
 } from "../../../shared/types";
 import { IconButton } from "../primitives";
+import { TopBarPlanUsage } from "../chat/plan-usage/top-bar-plan-usage";
 import { SidebarToggleButton } from "../shell/sidebar-toggle-button";
 import { GeneralSettingsSection } from "./general-settings-section";
 import { SavedPromptsSettingsSection } from "./saved-prompts-settings-section";
@@ -87,6 +88,7 @@ export function SettingsView(props: {
           </div>
           <div className="settings-view-head-actions">
             {(props.section === "plugins" || props.section === "environment") && headerAction}
+            <TopBarPlanUsage agents={props.agents} providers={props.settings.providers} />
             <IconButton
               size="sm"
               icon={XIcon}
