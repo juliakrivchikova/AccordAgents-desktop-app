@@ -1,6 +1,8 @@
 import { Chunk, unifiedMergeView } from "@codemirror/merge";
 import { RangeSetBuilder, StateField, Text, type Extension } from "@codemirror/state";
-import { EditorView, GutterMarker, gutter } from "@codemirror/view";
+import { EditorView, GutterMarker, gutter, lineNumbers } from "@codemirror/view";
+
+import { DELETED_LINES_SHOWN, diffGutter, diffGutterTheme } from "./editor-diff-gutter";
 
 /** How the editor marks a reply's change against the file before it:
  *  inline (Changes: removed lines shown between the lines, unchanged runs
@@ -116,29 +118,75 @@ function changeGutter(original: string): Extension {
   ];
 }
 
+/** Where a reply's change to the text starts (the start of its first
+ *  changed line) and how many lines it removed there (shown above that
+ *  line in Changes), or undefined when the text is as it was. */
+export function firstChange(original: string, doc: Text): { pos: number; removedLines: number } | undefined {
+  const originalDoc = Text.of(original.split(/\r\n|\r|\n/));
+  const chunk = Chunk.build(originalDoc, doc)[0];
+  if (chunk === undefined) return undefined;
+  const removedLines = chunk.fromA < chunk.toA
+    ? originalDoc.lineAt(Math.min(chunk.endA, originalDoc.length)).number - originalDoc.lineAt(chunk.fromA).number + 1
+    : 0;
+  return { pos: doc.lineAt(Math.min(chunk.fromB, doc.length)).from, removedLines: Math.min(removedLines, DELETED_LINES_SHOWN) };
+}
+
+/** A file shown with a reply's change keeps each line on one row, cut
+ *  with "…" at the panel's edge, and its numbers, marks and text in the
+ *  columns the approved mockups draw (2026-12-06). */
+const oneRowLines = EditorView.theme({
+  ".cm-scroller": { overflowX: "hidden" },
+  ".cm-content": { flex: "1 1 0", minWidth: "0" },
+  ".cm-line, .cm-deletedLine": { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "pre", paddingLeft: "0" },
+  ".cm-deletedChunk": { paddingLeft: "0" },
+  ".cm-gutters": { backgroundColor: "var(--app-surface)", borderRight: "none" },
+  ".cm-lineNumbers .cm-gutterElement": { boxSizing: "border-box", minWidth: "40px", padding: "0 8px 0 0", fontSize: "11.5px" }
+});
+
+/** The extensions that depend on how the editor marks a change: line
+ *  numbers, wrapping, and the change itself. Without a change, a file is
+ *  edited as before: one column of numbers, long lines wrapped. */
 export function editorChanges(original: string | undefined, mode: EditorChangesMode | undefined): Extension {
-  if (original === undefined || !mode) return [];
-  if (mode === "gutter") return changeGutter(original);
-  return unifiedMergeView({
-    original,
-    gutter: true,
-    // Whole lines, as the approved mockup and the desktop apps show a change (2026-12-06).
-    highlightChanges: false,
-    syntaxHighlightDeletions: true,
-    mergeControls: false,
-    collapseUnchanged: { margin: 3, minSize: 4 }
-  });
+  if (original === undefined || !mode) return [lineNumbers(), EditorView.lineWrapping];
+  if (mode === "gutter") return [lineNumbers(), changeGutter(original), oneRowLines];
+  return [
+    unifiedMergeView({
+      original,
+      gutter: false,
+      // Whole lines, as the approved mockup and the desktop apps show a change (2026-12-06).
+      highlightChanges: false,
+      syntaxHighlightDeletions: true,
+      mergeControls: false,
+      deletedChunkMaxLines: DELETED_LINES_SHOWN,
+      collapseUnchanged: { margin: 3, minSize: 4 }
+    }),
+    diffGutter(),
+    diffGutterTheme,
+    oneRowLines
+  ];
 }
 
 /** The change marks in the app's colors, light and dark. */
 export const editorChangesTheme = EditorView.theme({
   ".cm-changedLine, .cm-inlineChangedLine": { backgroundColor: "var(--ui-diff-added-bg)" },
-  ".cm-deletedChunk": { backgroundColor: "var(--ui-diff-removed-bg)" },
-  ".cm-changedLineGutter, .cm-change-added, .cm-change-modified": { backgroundColor: "var(--ui-success)" },
-  ".cm-deletedLineGutter": { backgroundColor: "var(--ui-danger)" },
-  ".cm-change-gutter": { width: "3px", paddingLeft: "1px" },
+  ".cm-deletedChunk": { backgroundColor: "var(--ui-diff-removed-bg)", color: "var(--ui-text-2)" },
+  ".cm-change-gutter": { width: "3px", marginRight: "6px" },
+  ".cm-change-gutter .cm-gutterElement": { overflow: "visible" },
   ".cm-change-mark": { width: "3px", height: "100%" },
-  ".cm-change-modified": { backgroundColor: "var(--ui-info)" },
-  ".cm-change-deleted": { height: "3px", backgroundColor: "var(--ui-danger)" },
-  ".cm-collapsedLines": { color: "var(--ui-text-3)", background: "var(--ui-bg-subtle)", fontFamily: "var(--font-sans)", fontSize: "12px" }
+  ".cm-change-added": { backgroundColor: "var(--ui-success)" },
+  // Yellow for a changed line, as the approved mockup marks it (2026-12-06).
+  ".cm-change-modified": { backgroundColor: "var(--ui-warning)" },
+  // A red corner on the edge where lines were removed.
+  ".cm-change-deleted": {
+    width: "0",
+    height: "0",
+    marginTop: "-4px",
+    border: "4px solid transparent",
+    borderLeftColor: "var(--ui-danger)"
+  },
+  // The fold's label is drawn by the diff gutter (editor-diff-gutter.ts); the
+  // row itself only keeps its color. A long removed run keeps its own label.
+  ".cm-collapsedLines": { color: "transparent", background: "var(--ui-bg-subtle)", fontSize: "12px" },
+  ".cm-collapsedLines::before, .cm-collapsedLines::after": { content: "none" },
+  ".cm-deletedChunk .cm-collapsedLines": { color: "var(--ui-text-3)", fontFamily: "var(--font-sans)" }
 });

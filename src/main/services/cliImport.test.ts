@@ -185,7 +185,9 @@ test("Claude Code: the history is her prompts and its replies in order, her comm
   const claude = madeBy("claude", t);
   if (!claude) return;
   const history = await service.readHistory({ kind: "claude-code", sessionId: claude.sessionId });
-  assert.deepEqual({ folder: history.folder, title: history.title }, { folder: claude.folder, title: "Import probe" });
+  // The app lists it, so it is imported under the app's title, not the one
+  // its transcript holds (the /rename below).
+  assert.deepEqual({ folder: history.folder, title: history.title }, { folder: claude.folder, title: "Import probe from the app" });
   assert.match(history.model ?? "", /haiku/);
   assert.deepEqual(history.entries.map((entry) => [entry.role, entry.role === "user" ? entry.text : "reply"]), [
     ["user", "Reply with: ok"], ["assistant", "reply"], ["user", "Reply with: two"], ["assistant", "reply"], ["user", "/rename Import probe"]

@@ -479,7 +479,7 @@ export class SettingsService {
   }
 
   /** What a machine needs to run participants exactly like this desktop:
-   *  roles, rules, saved prompts, participant presets, prompt-context and
+   *  roles, rules, saved prompts, member presets, prompt-context and
    *  limit settings, and the manually configured agent environment values.
    *  Dedicated provider/AWS credentials and machine records are excluded;
    *  secrets explicitly configured in agent environment variables travel. */

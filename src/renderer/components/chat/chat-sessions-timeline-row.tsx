@@ -149,8 +149,10 @@ export function ChatSessionsChangesRow(props: {
       >
         {participant && <ChatProviderMark member={participant} />}
         <span className="chat-sessions-changes-title">{props.title}</span>
-        <span className="chat-sessions-changes-when">{message.status === "error" ? "Turn failed" : "Turn finished"}</span>
-        {workedMs !== undefined && <span className="chat-sessions-changes-when">Worked for {formatWorkedDuration(workedMs)}</span>}
+        <span className="chat-sessions-changes-when">
+          {message.status === "error" ? "Turn failed" : "Turn finished"}
+          {workedMs !== undefined && ` · Worked for ${formatWorkedDuration(workedMs)}`}
+        </span>
         <CaretRightIcon size={14} aria-hidden />
       </button>
       <FileChangesCard messageId={message.id} changes={changes} />

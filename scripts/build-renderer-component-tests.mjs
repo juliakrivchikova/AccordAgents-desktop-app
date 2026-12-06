@@ -15,6 +15,7 @@ await build({
     "renderer/components/files/file-edit-buffers.test.ts",
     "renderer/components/files/editor-text.test.ts",
     "renderer/components/files/code-editor.test.tsx",
+    "renderer/components/files/review-rows.test.ts",
     "renderer/components/cloud-provider-auth.test.tsx",
     "renderer/components/avatar/avatar-studio-dialog.test.tsx",
     "renderer/components/chat/chat-artifact-note-card.test.tsx",

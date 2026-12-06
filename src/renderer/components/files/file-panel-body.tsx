@@ -59,13 +59,13 @@ function recordedChangeNote(change: ChatFileChange, document: FileDocument): str
 }
 
 /** A change the file itself cannot show: the reply's record of it, read-only. */
-export const RecordedChange = (props: { change: ChatFileChange; note?: string }): JSX.Element => {
+export const RecordedChange = (props: { change: ChatFileChange; note?: string; rowLimit?: number }): JSX.Element => {
   const { change } = props;
   return (
     <div className="file-recorded-change">
       {props.note && <p className="file-panel-note">{props.note}</p>}
       {change.patch
-        ? <RecordedPatchView patch={change.patch} />
+        ? <RecordedPatchView patch={change.patch} filename={change.displayPath} rowLimit={props.rowLimit} />
         : <p className="file-panel-message">{change.patchOmitted === "too-large" ? "This change is too large to keep with the reply." : "This change has no lines to show."}</p>}
     </div>
   );

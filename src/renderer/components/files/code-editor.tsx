@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { HighlightStyle, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
+import { LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { Annotation, Compartment, EditorSelection, EditorState, Transaction } from "@codemirror/state";
@@ -9,16 +9,18 @@ import {
   drawSelection,
   highlightActiveLine,
   highlightActiveLineGutter,
-  keymap,
-  lineNumbers
+  keymap
 } from "@codemirror/view";
-import { tags } from "@lezer/highlight";
 
-import { editorChanges, editorChangesTheme, type EditorChangesMode } from "./editor-changes";
+import { codeHighlighter } from "./code-highlight";
+import { editorChanges, editorChangesTheme, firstChange, type EditorChangesMode } from "./editor-changes";
 import { editorLineEndings, editorText, replaceLineEndings } from "./editor-text";
 
 /** Marks a change that came from the disk, not from typing. */
 const externalUpdate = Annotation.define<boolean>();
+
+/** Rows of the file left above a reply's change when the editor goes to it, as the mockup shows it (2026-12-06). */
+const ROWS_ABOVE_CHANGE = 10;
 
 /**
  * Colors come from the app's theme variables, so light and dark both read
@@ -26,7 +28,8 @@ const externalUpdate = Annotation.define<boolean>();
  */
 const editorTheme = EditorView.theme({
   "&": { height: "100%", fontSize: "var(--ui-code-font-size)", backgroundColor: "var(--app-surface)", color: "var(--app-text)" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.55" },
+  // 20px rows at the default 12.5px, as the approved mockups draw them (2026-12-06); they grow with Appearance's text size.
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
   ".cm-content": { caretColor: "var(--app-code-cursor)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--app-code-cursor)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "var(--app-code-selection)" },
@@ -52,22 +55,6 @@ const editorTheme = EditorView.theme({
   },
   ".cm-panel button[name=close]": { color: "var(--app-muted)" }
 });
-
-const highlightStyle = HighlightStyle.define([
-  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.controlKeyword], color: "var(--app-code-keyword)" },
-  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: "var(--app-code-string)" },
-  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: "var(--app-code-number)" },
-  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: "var(--app-code-comment)", fontStyle: "italic" },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.macroName], color: "var(--app-code-function)" },
-  { tag: [tags.typeName, tags.className, tags.namespace], color: "var(--app-code-type)" },
-  { tag: [tags.propertyName, tags.attributeName, tags.labelName], color: "var(--app-code-property)" },
-  { tag: [tags.meta, tags.processingInstruction, tags.tagName], color: "var(--app-code-meta)" },
-  { tag: [tags.heading], color: "var(--app-text-strong)", fontWeight: "600" },
-  { tag: [tags.link, tags.url], color: "var(--ui-link)", textDecoration: "underline" },
-  { tag: [tags.emphasis], fontStyle: "italic" },
-  { tag: [tags.strong], fontWeight: "600" },
-  { tag: [tags.invalid], color: "var(--app-code-invalid)" }
-]);
 
 /**
  * The panel's text editor: line numbers, syntax highlighting chosen by the file
@@ -95,23 +82,27 @@ export default function CodeEditor(props: {
   const lastEmitted = useRef(props.text);
   const handlers = useRef({ onChange: props.onChange, onSave: props.onSave });
   handlers.current = { onChange: props.onChange, onSave: props.onSave };
+  // The User (or a link) has put the cursor somewhere: switching between
+  // Changes and Edit keeps it in view instead of going to the change.
+  const cursorPlaced = useRef(false);
+  const shownChange = useRef({ original: props.original, changes: props.changes });
+  shownChange.current = { original: props.original, changes: props.changes };
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
     lastEmitted.current = props.text;
+    cursorPlaced.current = false;
     const state = EditorState.create({
       doc: props.text,
       extensions: [
-        lineNumbers(),
         highlightActiveLineGutter(),
         highlightActiveLine(),
         drawSelection(),
         history(),
         search({ top: true }),
         highlightSelectionMatches(),
-        syntaxHighlighting(highlightStyle),
-        EditorView.lineWrapping,
+        syntaxHighlighting(codeHighlighter),
         // Saves write back each line's own ending: a CRLF file stays CRLF.
         editorLineEndings(props.text),
         languageSlot.current.of([]),
@@ -124,6 +115,9 @@ export default function CodeEditor(props: {
           ...defaultKeymap
         ]),
         EditorView.updateListener.of((update) => {
+          if (update.transactions.some((transaction) => transaction.selection && !transaction.annotation(externalUpdate))) {
+            cursorPlaced.current = true;
+          }
           if (update.docChanged && update.transactions.some((transaction) => !transaction.annotation(externalUpdate))) {
             const text = editorText(update.state);
             lastEmitted.current = text;
@@ -149,8 +143,19 @@ export default function CodeEditor(props: {
     const description = LanguageDescription.matchFilename(languages, props.filename);
     if (!description) return undefined;
     void description.load().then((support) => {
-      if (cancelled || !viewRef.current) return;
-      viewRef.current.dispatch({ effects: languageSlot.current.reconfigure(support) });
+      const view = viewRef.current;
+      if (cancelled || !view) return;
+      const { original, changes } = shownChange.current;
+      if (changes !== "inline" || original === undefined) {
+        view.dispatch({ effects: languageSlot.current.reconfigure(support) });
+        return;
+      }
+      // The merge view draws removed lines once, in the colors known then:
+      // build it again so they come in the file's language too.
+      const scrollTop = view.scrollDOM.scrollTop;
+      view.dispatch({ effects: [languageSlot.current.reconfigure(support), changesSlot.current.reconfigure([])] });
+      view.dispatch({ effects: changesSlot.current.reconfigure(editorChanges(original, changes)) });
+      view.scrollDOM.scrollTop = scrollTop;
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [props.filename]);
@@ -162,7 +167,24 @@ export default function CodeEditor(props: {
   }, [props.readOnly]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: changesSlot.current.reconfigure(editorChanges(props.original, props.changes)) });
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({ effects: changesSlot.current.reconfigure(editorChanges(props.original, props.changes)) });
+    // A reply's change opens at it, in Changes and in Edit; once the User
+    // has put the cursor somewhere, switching keeps that place. A link's line wins.
+    if (!props.changes || props.original === undefined || props.line) return;
+    if (cursorPlaced.current) {
+      view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "center" }) });
+      return;
+    }
+    const change = firstChange(props.original, view.state.doc);
+    if (!change) return;
+    // Changes shows the removed lines above the change's first line: they
+    // come into view first, then as many rows above them as fit.
+    const removedRows = props.changes === "inline" ? change.removedLines : 0;
+    const pageRows = Math.floor(view.scrollDOM.clientHeight / view.defaultLineHeight);
+    const rowsAbove = removedRows + Math.max(0, Math.min(ROWS_ABOVE_CHANGE, pageRows - removedRows - 3));
+    view.dispatch({ effects: EditorView.scrollIntoView(change.pos, { y: "start", yMargin: rowsAbove * view.defaultLineHeight }) });
   }, [props.original, props.changes]);
 
   // The file changed on disk (or was taken from the disk): show it, keeping the
