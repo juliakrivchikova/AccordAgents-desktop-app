@@ -195,8 +195,7 @@ not there yet.
   members' global notes; then notes
   copied from the CLIs' own memory (tagged `cli-memory`, the project's first);
   each group most recently active first. Then a line with the most used tags
-  (up to 12). The only bound is 32 KB of the list (UTF-8; a Gemini member
-  gets its message as one command-line argument, 128 KB at most on Linux):
+  (up to 12). The only bound is 32 KB of the list (UTF-8):
   past it the list is cut from its end and says how many notes are left out
   and that `app_memory_search` finds them. The server cuts the same way, so
   it never sends far more than fits. On the User's notes with the CLI memory

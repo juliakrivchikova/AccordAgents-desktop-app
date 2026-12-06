@@ -43,8 +43,7 @@ export const MEMORY_SEARCH_MAX_LIMIT = 100;
  *  (tag `cli-memory`; the project's first). Only the bytes below bound it:
  *  past them the list is cut from the end and says how many are left out. */
 /** At most this many bytes (UTF-8) of the list go into a session's first
- *  message (a Gemini member gets its message as one command-line argument,
- *  128 KB at most on Linux). */
+ *  message. */
 export const MEMORY_INDEX_MAX_BYTES = 32 * 1024;
 /** At most this many bytes (UTF-8) of the notes loaded in full
  *  (loadFullContent) go with a session's instructions, on top of the list:

@@ -5,7 +5,7 @@ import { access, mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentContextUsage, ConversationKind, ParticipantConfig } from "../../../../shared/types";
-import { commandEnvironment, resolveCommandPath, runCommand, spawnCommand } from "../../command";
+import { commandEnvironment, runCommand, spawnCommand } from "../../command";
 import {
   buildGeminiExecInvocation, buildGeminiInteractiveGoalInvocation, geminiHeadlessDenial, geminiPrompt, geminiTranscriptPathForConversation,
   isGeminiResumeMissText, parseGeminiExecResult
@@ -407,9 +407,10 @@ export class GeminiRuns {
         : undefined;
       let result: Awaited<ReturnType<typeof runCommand>>;
       try {
-        const agyExecutable = await resolveCommandPath("agy", commandEnvironment(invocation.env));
+        const agyExecutable = await this.cli.cliRuns.providerExecutableForRun("agy", options);
         result = await runCommand(agyExecutable, invocation.args, {
           cwd: repoPath,
+          input: invocation.stdin,
           timeoutMs: options.timeoutMs ?? this.cli.cliRuns.runTimeoutMs,
           env: invocation.env,
           killProcessGroup: true,
