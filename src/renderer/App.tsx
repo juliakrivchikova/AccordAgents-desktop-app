@@ -300,7 +300,8 @@ function App(): JSX.Element {
         </Button>
       )}
       {view.activeChatConversation && (
-        <>
+        // The sessions view unifies Artifacts and Files inside its Side panel.
+        <ChatClassicOnly>
           <IconButton
             label="Artifacts"
             icon={FilesIcon}
@@ -308,11 +309,10 @@ function App(): JSX.Element {
             pressed={artifacts.panelOpen && !artifacts.fileTarget}
             // While a file is shown, the button switches the panel to artifacts.
             onClick={() => (artifacts.panelOpen && !artifacts.fileTarget ? artifacts.closePanel() : artifacts.openPanel())}
-            tooltip="Artifacts — durable shared documents (plans, QA cases, decisions) with versions and sign-off"
+            tooltip="Artifacts: durable shared documents (plans, QA cases, decisions) with versions and sign-off"
           />
-          {/* The sessions view has one side panel instead (its own control). */}
-          <ChatClassicOnly>{rosterMenu()}</ChatClassicOnly>
-        </>
+          {rosterMenu()}
+        </ChatClassicOnly>
       )}
     </>
   );

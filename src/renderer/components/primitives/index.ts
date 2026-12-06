@@ -7,6 +7,7 @@ export type { SeverityBadgeProps } from "./severity-badge";
 export { IconButton } from "./icon-button";
 export { SidePanelIcon } from "./side-panel-icon";
 export { SidePanelResizer, useSidePanelWidth } from "./side-panel-resizer";
+export type { SharedSidePanelResize } from "./side-panel-resizer";
 export type { IconButtonIcon, IconButtonProps, IconButtonSize, IconButtonTone } from "./icon-button";
 
 export { CopyButton } from "./copy-button";

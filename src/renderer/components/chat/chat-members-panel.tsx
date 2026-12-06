@@ -6,17 +6,20 @@ import {
   SESSIONS_REMOVED_MEMBER_DETAIL, sessionsOwnRequestWaitLabel, type SessionsMemberActivity, type SessionsMemberRow, type SessionsMemberTask, type SessionsOwnRequestWait
 } from "../../../shared/mainSessionView";
 import { addableSubagentProviders } from "../../../shared/subagentProviders";
-import type { ChatParticipant, ChatSubagentProviders, SubagentProviderEntry } from "../../../shared/types";
+import type { ArtifactSummary, ChatParticipant, ChatSubagentProviders, SubagentProviderEntry } from "../../../shared/types";
 import { IconButton } from "../primitives";
 import { ChatAccordRow } from "./chat-accord-dock";
 import { ChatAgentRow, type ChatAgentDetail } from "./chat-agent-row";
 import { ChatProviderMark, ChatProviderMarkSlot } from "./chat-member-mark";
+import { ChatSideArtifactsSection } from "./chat-side-artifacts-section";
+import { ChatSideFilesSection } from "./chat-side-files-section";
+import type { ChatSideFileItem } from "./use-chat-side-files";
 import { ChatSubagentsSection, type SubagentAddRequest, type SubagentMainSession } from "./chat-subagents-section";
 import { subagentPanelProviders, subagentReadiness } from "./subagent-panel";
 import { useSubagentProvidersActions } from "./subagent-providers-context";
 import { useMachineList } from "./use-cli-start-defaults";
 import { WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
-import { useAgentsFold, useTasksFold } from "../tasks/side-panel-folds";
+import { useAgentsFold, useArtifactsArchivedFold, useArtifactsFold, useFilesFold, useTasksFold } from "../tasks/side-panel-folds";
 import { ChatTasksSection, type ChatTasksSectionProps } from "../tasks/chat-tasks-section";
 import type { SessionsFormerRow } from "./use-chat-sessions-view";
 
@@ -57,6 +60,19 @@ export interface ChatMembersPanelProps {
   onStopWaitingTask?: (participantId: string) => void;
   /** Members whose Stop of such a task is on its way: "Stopping…", no Stop. */
   stoppingWaits?: ReadonlySet<string>;
+  /** Shared chat artifacts listed directly in the unified side panel. */
+  artifacts?: {
+    items: readonly ArtifactSummary[];
+    loading?: boolean;
+    onOpenArtifact: (artifactId: string) => void;
+    onCreateArtifact: () => void;
+  };
+  /** Attached files and images for this chat (hidden when empty and no load error). */
+  files?: {
+    conversationId: string;
+    items: readonly ChatSideFileItem[];
+    listError?: boolean;
+  };
   onClose: () => void;
 }
 
@@ -78,6 +94,9 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
   const providers = subagentPanelProviders(list, props.rows.current);
   const agentsFold = useAgentsFold(props.conversationId ?? "");
   const tasksFold = useTasksFold(props.conversationId ?? "");
+  const artifactsFold = useArtifactsFold(props.conversationId ?? "");
+  const artifactsArchivedFold = useArtifactsArchivedFold(props.conversationId ?? "");
+  const filesFold = useFilesFold(props.conversationId ?? "");
   const renderRow = (row: SessionsMemberRow): JSX.Element => {
     const { participant, status } = row;
     const runIds = props.runIdsByParticipantId.get(participant.id) ?? [];
@@ -170,6 +189,24 @@ export function ChatMembersPanel(props: ChatMembersPanelProps): JSX.Element {
             </div>
           )}
         </ChatAgentsGroup>
+        {props.artifacts && (
+          <ChatSideArtifactsSection
+            artifacts={props.artifacts.items}
+            loading={props.artifacts.loading}
+            fold={artifactsFold}
+            archivedFold={artifactsArchivedFold}
+            onOpenArtifact={props.artifacts.onOpenArtifact}
+            onCreateArtifact={props.artifacts.onCreateArtifact}
+          />
+        )}
+        {props.files && (
+          <ChatSideFilesSection
+            conversationId={props.files.conversationId}
+            items={props.files.items}
+            listError={props.files.listError}
+            fold={filesFold}
+          />
+        )}
       </div>
     </section>
   );

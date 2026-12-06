@@ -10,11 +10,11 @@ import type { HubOp } from "../../../../shared/hubOps";
 import { blobReferenceOf } from "../../hubClient";
 import type {
   ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput, ChatImageMimeType, ChatMessage, ChatParticipant,
-  Conversation, ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest
+  Conversation, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest
 } from "../../../../shared/types";
 import {
   CHAT_ATTACHMENT_STORAGE_KEY_RE, CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS, CHAT_FILE_MAX_BYTES,
-  inferChatAttachmentMimeType, normalizeChatFileFilename, sanitizeChatAttachmentExtension
+  inferChatAttachmentMimeType, normalizeChatFileFilename, orderChatListedAttachments, sanitizeChatAttachmentExtension
 } from "../../../../shared/chatAttachments";
 import { chatInterimPostAttachmentIds } from "../../../../shared/interimPosts";
 import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
@@ -106,6 +106,23 @@ export class ChatAttachments {
       attachment: record.attachment,
       localPath
     };
+  }
+
+  async listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult> {
+    const conversationId = typeof request?.conversationId === "string" ? request.conversationId.trim() : "";
+    if (!conversationId) {
+      throw new Error("Attachment request is invalid.");
+    }
+    await this.chat.store.waitForQueuedSave(conversationId);
+    const rows = await this.chat.store.listChatAttachmentMetadata(conversationId);
+    const groups = rows.map((row) => {
+      const fakeMessage = { metadata: row } as ChatMessage;
+      return {
+        files: fileAttachments(fakeMessage),
+        images: imageAttachments(fakeMessage)
+      };
+    });
+    return { attachments: orderChatListedAttachments(groups) };
   }
 
   /** Returns a persistent working copy inside the chat's readable workspace for

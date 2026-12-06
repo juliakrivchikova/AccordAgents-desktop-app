@@ -1,4 +1,5 @@
-import type { ChatImageMimeType } from "./types/messages";
+import type { ChatFileAttachment, ChatImageAttachment, ChatImageMimeType } from "./types/messages";
+import type { ChatListedAttachment } from "./types/chatRequests";
 
 export const CHAT_IMAGE_MAX_ATTACHMENTS = 5;
 export const CHAT_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
@@ -355,4 +356,49 @@ export function chatAttachmentCategory(filename: string, mimeType: string): Chat
 export function formatFileExtensionLabel(filename: string, mimeType?: string): string {
   const ext = sanitizeChatAttachmentExtension(filename, mimeType);
   return ext ? ext.toUpperCase() : "FILE";
+}
+
+/** Shared newest-first ordering and deduplication for chat attachments (used by
+ *  both main `listChatAttachments` and renderer `collectChatSideFiles`). Expects
+ *  `groups` ordered newest message first. */
+export function orderChatListedAttachments(
+  groups: ReadonlyArray<{ files: readonly ChatFileAttachment[]; images: readonly ChatImageAttachment[] }>
+): ChatListedAttachment[] {
+  const byId = new Map<string, { item: ChatListedAttachment; createdAtMs: number; order: number }>();
+  let order = 0;
+  const push = (item: ChatListedAttachment, createdAt: string | undefined): void => {
+    const parsed = typeof createdAt === "string" ? Date.parse(createdAt) : Number.NaN;
+    const createdAtMs = Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+    const existing = byId.get(item.id);
+    if (!existing || createdAtMs > existing.createdAtMs) {
+      byId.set(item.id, { item, createdAtMs, order: order++ });
+    }
+  };
+  for (const group of groups) {
+    for (const file of group.files) {
+      push({ kind: "file", id: file.id, filename: file.filename, mimeType: file.mimeType, sizeBytes: file.sizeBytes }, file.createdAt);
+    }
+    for (let index = group.images.length - 1; index >= 0; index -= 1) {
+      const image = group.images[index]!;
+      const width = typeof image.width === "number" && Number.isFinite(image.width) && image.width > 0 ? image.width : undefined;
+      const height = typeof image.height === "number" && Number.isFinite(image.height) && image.height > 0 ? image.height : undefined;
+      push(
+        {
+          kind: "image",
+          id: image.id,
+          filename: image.filename,
+          mimeType: image.mimeType,
+          sizeBytes: image.sizeBytes,
+          ...(width !== undefined && height !== undefined ? { width, height } : {})
+        },
+        image.createdAt
+      );
+    }
+  }
+  return Array.from(byId.values())
+    .sort((left, right) => {
+      if (left.createdAtMs !== right.createdAtMs) return right.createdAtMs - left.createdAtMs;
+      return left.order - right.order;
+    })
+    .map((entry) => entry.item);
 }

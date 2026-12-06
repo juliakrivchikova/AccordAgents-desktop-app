@@ -316,6 +316,16 @@ export function testService(options: {
     async getConversation(id: string): Promise<Conversation | undefined> {
       return this.current?.id === id ? clone(this.current) : undefined;
     },
+    async conversationAttachmentMetadata(id: string): Promise<{ kind: Conversation["kind"]; rows: Array<{ fileAttachments?: unknown; imageAttachments?: unknown }> } | undefined> {
+      if (this.current?.id !== id) return undefined;
+      return {
+        kind: this.current.kind,
+        rows: [...this.current.messages].reverse().map((message) => ({
+          ...(message.metadata?.fileAttachments !== undefined ? { fileAttachments: clone(message.metadata.fileAttachments) } : {}),
+          ...(message.metadata?.imageAttachments !== undefined ? { imageAttachments: clone(message.metadata.imageAttachments) } : {})
+        }))
+      };
+    },
     async saveConversation(conversation: Conversation): Promise<void> {
       this.current = clone(conversation);
     },

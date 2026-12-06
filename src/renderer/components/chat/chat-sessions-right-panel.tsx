@@ -6,7 +6,7 @@ import { memberSessionMessages } from "../../../shared/mainSession";
 import { SESSIONS_REMOVED_MEMBER_DETAIL, sessionsMemberDetail, sessionsMemberStatus, sessionsOwnRequestWaitLabel, sessionsTaskDurationMs, type SessionsMemberRow } from "../../../shared/mainSessionView";
 import { sessionsActivityRow } from "../../../shared/sessionsActivity";
 import { memberLiveKey } from "../../../shared/taskLive";
-import type { ChatParticipant, Conversation } from "../../../shared/types";
+import type { ArtifactSummary, ChatParticipant, Conversation } from "../../../shared/types";
 import { AccordLinesContext } from "./chat-accord-closed-line";
 import { ChatAccordPanel } from "./chat-accord-panel";
 import type { ChatAgentDetail } from "./chat-agent-row";
@@ -19,6 +19,7 @@ import { isChatMessageHiddenInSessions } from "./chat-thread-data";
 import { composerSendNow } from "./chat-waiting-message";
 import type { ChatRightPanelState } from "./use-chat-right-panel";
 import type { ChatSessionsView } from "./use-chat-sessions-view";
+import type { ChatSideFilesState } from "./use-chat-side-files";
 import { useMachineList } from "./use-cli-start-defaults";
 import { useMemberModelSummary, type MemberModelSummary } from "./use-member-model-summary";
 import { WAITING_TASK_STOPPING_LABEL } from "./use-waiting-task-stops";
@@ -85,6 +86,17 @@ export function ChatSessionsRightPanel(props: {
   renderMemberSettings?: (participantId: string) => ReactNode;
   /** Its controls under its session's composer. */
   renderMemberChip?: (participantId: string) => ReactNode;
+  /** Shared chat artifacts shown inside the unified side panel. */
+  artifacts?: {
+    items: readonly ArtifactSummary[];
+    loading?: boolean;
+    onOpenArtifact: (artifactId: string) => void;
+    onCreateArtifact: () => void;
+  };
+  /** Whole-chat attached files & images kept on the conversation view. */
+  files?: ChatSideFilesState;
+  /** Closes the side panel while invalidating any in-flight file preview open. */
+  onCloseSidePanel?: () => void;
 }): JSX.Element | null {
   const { rightPanel, sessions, conversation, messageContext } = props;
   const settings = messageContext.settings;
@@ -194,7 +206,9 @@ export function ChatSessionsRightPanel(props: {
         ownRequestWaits={sessions.ownRequestWaits}
         onStopWaitingTask={props.onStopWaitingTask}
         stoppingWaits={props.stoppingWaits}
-        onClose={rightPanel.close}
+        artifacts={props.artifacts}
+        files={props.files ? { conversationId: conversation.id, items: props.files.items, listError: props.files.listError } : undefined}
+        onClose={props.onCloseSidePanel ?? rightPanel.close}
       />
     );
   }

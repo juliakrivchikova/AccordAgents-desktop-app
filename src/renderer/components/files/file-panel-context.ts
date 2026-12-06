@@ -14,7 +14,15 @@ export const CLOUD_FILE_LINK_TITLE = "This file is on the member's cloud machine
 
 /** Opens an attached image or file in the side panel; absent where there is no panel. */
 export const AttachmentPanelContext = createContext<{
-  openAttachment?: (target: { attachmentId: string; filename: string; dataUrl: string; description?: string; returnThreadRootId?: string }) => void;
+  openAttachment?: (target: {
+    attachmentId: string;
+    filename: string;
+    dataUrl: string;
+    description?: string;
+    returnThreadRootId?: string;
+    conversationId?: string;
+    requestToken?: number;
+  }) => void;
   beginFileAttachmentOpen?: () => number;
   openFileAttachment?: (target: { path: string; displayTitle?: string; returnThreadRootId?: string; conversationId?: string; requestToken?: number }) => void;
 }>({});

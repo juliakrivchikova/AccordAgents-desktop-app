@@ -490,14 +490,6 @@ export function NewChatScreen(props: {
         {!needsProviderSetup && !chosenProviderGone && assistantNote && !chosenProviderInEffect && (
           <p className="new-chat-assistant-note" data-testid="new-chat-assistant-note">{assistantNote}</p>
         )}
-        <ChatComposerAttachmentChips
-          pendingImages={images.pendingImages}
-          removeFileMention={mentions.removeFileMention}
-          removePendingImage={images.removePendingImage}
-          removeSkillMention={mentions.removeSkillMention}
-          selectedFileMentions={mentions.selectedFileMentions}
-          selectedSkillMentions={mentions.selectedSkillMentions}
-        />
         <ComposerFooterSlot.Provider value={footerSlot}>
         <div
           className="chat-composer-shell"
@@ -560,6 +552,14 @@ export function NewChatScreen(props: {
             onSelectedParticipantRuntimeOverridesChange={props.onSelectedParticipantRuntimeOverridesChange}
           />}
         </ComposerContextStrip>
+        <ChatComposerAttachmentChips
+          pendingImages={images.pendingImages}
+          removeFileMention={mentions.removeFileMention}
+          removePendingImage={images.removePendingImage}
+          removeSkillMention={mentions.removeSkillMention}
+          selectedFileMentions={mentions.selectedFileMentions}
+          selectedSkillMentions={mentions.selectedSkillMentions}
+        />
         <div className={["chat-input-wrap", "new-chat-input-wrap", mentions.showSkillHighlights ? "has-skill-highlights" : ""].filter(Boolean).join(" ")} {...{ [DICTATION_SESSION_ATTRIBUTE]: "new-chat" }}>
           <ChatComposerMenus
             fileIndex={mentions.fileIndex}

@@ -159,6 +159,7 @@ function samePersistedPanel(left: PersistedChatSlotPanel | undefined, right: Per
       return (
         right.kind === "file" &&
         left.path === right.path &&
+        left.displayTitle === right.displayTitle &&
         left.line === right.line &&
         left.column === right.column &&
         left.returnThreadRootId === right.returnThreadRootId

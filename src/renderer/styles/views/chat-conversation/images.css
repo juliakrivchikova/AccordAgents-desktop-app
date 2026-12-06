@@ -32,18 +32,18 @@
 .chat-file-attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   margin-top: 8px;
 }
 
 .chat-file-attachment {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: 30px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
-  max-width: 280px;
-  min-width: 170px;
-  padding: 6px 10px 6px 8px;
+  max-width: 248px;
+  min-width: 156px;
+  padding: 6px 10px 6px 7px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-8);
   background: var(--ui-bg-subtle);
@@ -78,18 +78,18 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--ui-radius-6);
   background: var(--ui-bg);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-subtle);
   color: var(--ui-text-3);
 }
 
 .chat-file-attachment-meta {
   min-width: 0;
   display: grid;
-  gap: 2px;
+  gap: 1px;
 }
 
 .chat-file-attachment-meta strong,
@@ -103,11 +103,13 @@
 .chat-file-attachment-meta strong {
   font-size: 12px;
   font-weight: 500;
+  line-height: 15px;
 }
 
 .chat-file-attachment-meta small {
   color: var(--ui-text-3);
   font-size: 11px;
+  line-height: 14px;
 }
 
 .chat-image-preview-dialog {

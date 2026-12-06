@@ -179,6 +179,12 @@ export class StorageService {
     return this.modules.conversationReads.listConversationMessages(request);
   }
 
+  conversationAttachmentMetadata(
+    id: string
+  ): Promise<{ kind: Conversation["kind"]; rows: Array<{ fileAttachments?: unknown; imageAttachments?: unknown }> } | undefined> {
+    return this.modules.conversationReads.conversationAttachmentMetadata(id);
+  }
+
   /** Whether a member has a finished reply in a chat (the rule of
    *  isFinishedMemberReply): it ran there, so its device holds a session to
    *  fork (Fork to new chat from the phone). Read newest first, stopping at

@@ -71,6 +71,7 @@ import { useChatPromptSuggestions } from "./use-chat-prompt-suggestions";
 import { sessionsComposerSuggestions } from "./use-chat-composer-suggestions";
 import { CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY } from "../../lib/chat-split-sizing";
 import { useChatRightPanel } from "./use-chat-right-panel";
+import { useChatSideFiles } from "./use-chat-side-files";
 import { useSidePanelMotion } from "./use-side-panel-motion";
 import { useChatSessionsChrome, useChatSessionsView } from "./use-chat-sessions-view";
 import { ChatMembersWaitingForUserContext, useChatWorkHeld } from "./use-chat-work-held";
@@ -267,6 +268,11 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     panel?.kind === "members" || panel?.kind === "accord" || panel?.kind === "task" ||
     (panel?.kind === "member" && (participantsById.has(panel.participantId) || sessions?.isFormerMember(panel.participantId) === true || props.hasOlderMessages))
   );
+  const sideFiles = useChatSideFiles(
+    props.conversation.id,
+    props.conversation.messages,
+    Boolean(sessions) && (sessionsPanelOpen || artifacts.panelOpen)
+  );
   const hasThread = Boolean(selectedThreadRoot) || loadingRestoredThread || sessionsPanelOpen;
   const visibleApprovalMessages = useMemo(
     () => [...topLevelMessages, ...(selectedThreadSummary?.replies ?? [])],
@@ -286,7 +292,14 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     thinkingRows
   }), [props.conversation.messages, props.hasOlderMessages, props.isRunning, props.olderMessagesLoading, resolvedTimelineApprovals, sessions, thinkingRows, topLevelMessages]);
   const sessionsChrome = useChatSessionsChrome({
-    sessions, view, rightPanel, participantsById, closeArtifacts: artifacts.closePanel, accordOpen: Boolean(dockedAccord), hasOlderMessages: props.hasOlderMessages
+    sessions,
+    view,
+    rightPanel,
+    participantsById,
+    artifactsOpen: artifacts.panelOpen,
+    closeArtifacts: artifacts.closePanel,
+    accordOpen: Boolean(dockedAccord),
+    hasOlderMessages: props.hasOlderMessages
   });
   // Accord needs one more agent (accordLaunch): the side panel opens on its
   // Agents list with Add open, in the place of any file or artifact there.
@@ -382,7 +395,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     );
   }
 
-  const panelWidth = useSidePanelWidth(chatRoot, hasThread, undefined, CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY);
+  const panelWidth = useSidePanelWidth(chatRoot, hasThread || Boolean(sessions && artifacts.panelOpen), undefined, CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY);
 
   useLayoutEffect(() => {
     // Reset before descendant focus effects consume a target for the newly mounted conversation.
@@ -444,6 +457,16 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       rightPanel.close();
     }
   }, [artifacts.panelOpen, panel, rightPanel.close]);
+
+  // Sessions view unifies Artifacts inside the Side Panel: an unselected persisted
+  // artifacts slot with no live create request (after restart or upgrade) routes
+  // back to the unified Side Panel instead of the legacy Active/Archived list.
+  useEffect(() => {
+    if (sessions && artifacts.panelOpen && !artifacts.fileTarget && !artifacts.selectedId && artifacts.createRequest === undefined) {
+      artifacts.closePanel();
+      rightPanel.openMembers();
+    }
+  }, [sessions, artifacts.panelOpen, artifacts.fileTarget, artifacts.selectedId, artifacts.createRequest, artifacts.closePanel, rightPanel.openMembers]);
 
   const hasInlineTopBar = Boolean(props.topBar);
   const showArtifactsPanel = artifacts.panelOpen && !hasThread;
@@ -527,7 +550,18 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
           stoppingWaits: waitingStops.stopping,
           latestAccord,
           onOpenAccord: sessionsChrome.openAccord ?? rightPanel.openAccord,
-          accordNeedsAgent: props.accordNeedsAgent
+          accordNeedsAgent: props.accordNeedsAgent,
+          artifacts: {
+            items: artifacts.artifacts,
+            loading: artifacts.loading,
+            onOpenArtifact: artifacts.openArtifact,
+            onCreateArtifact: artifacts.openCreateArtifact
+          },
+          files: sideFiles,
+          onCloseSidePanel: () => {
+            artifacts.closePanel();
+            rightPanel.close();
+          }
         } : undefined}
       />
       {showArtifactsPanel && (
@@ -536,6 +570,11 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
           settings={props.settings}
           artifacts={artifacts}
           backToThread={sidePanel.backToThread}
+          backToSidePanel={sessions ? () => {
+            artifacts.closePanel();
+            rightPanel.openMembers();
+          } : undefined}
+          sharedResize={sessions ? panelWidth : undefined}
           openFileOutside={(ref, action) => void localFileOpen.openFileOutside(ref, action)}
         />
       )}

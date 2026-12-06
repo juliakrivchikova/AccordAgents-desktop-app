@@ -733,6 +733,88 @@ test("open-copies resist attachment.id traversal, CLI/MCP use isolated working c
     // TypeScript .ts file reported with OS MIME video/mp2t must still read as UTF-8 text via MCP
     const readTs = await service.readChatAttachmentForTool(actor, { attachmentId: prepared.attachments[2].id });
     assert.equal(readTs.textContent, "export const x = 1;\n");
+
+    // listChatAttachments returns all conversation attachments newest-first, even across older messages
+    const newerPrepared = await chatParts(service).attachments.prepareFileAttachments(conversation.id, [
+      { filename: "newer.txt", mimeType: "text/plain", dataBase64: Buffer.from("hi").toString("base64") }
+    ]);
+    storage.current.messages.push(
+      ...Array.from({ length: 85 }, (_, index) => ({
+        id: `filler-${index}`,
+        role: "user" as const,
+        content: `filler ${index}`,
+        createdAt: new Date(Date.now() + index).toISOString(),
+        status: "done" as const
+      })),
+      {
+        id: "newest-with-file",
+        role: "user" as const,
+        content: "latest file",
+        createdAt: new Date(Date.now() + 1000).toISOString(),
+        status: "done" as const,
+        metadata: { fileAttachments: newerPrepared.attachments }
+      }
+    );
+    const listed = await service.listChatAttachments({ conversationId: conversation.id });
+    assert.equal(listed.attachments[0]?.filename, "newer.txt", "newest attachment comes first");
+    assert.ok(listed.attachments.some((item) => item.id === csvAtt.id), "older attachment beyond 80 messages is still listed");
+    assert.equal(listed.attachments.length, 4, "returns all valid attachments across older and newer messages");
+
+    // Real SQLite StorageService.conversationAttachmentMetadata projects only attachment arrays newest-first
+    const { StorageService } = await import("./storage");
+    const realDb = new StorageService({ dbPath: path.join(tempRoot, "attachments-list.db") });
+    await realDb.init();
+    await realDb.saveConversation({
+      ...conversation,
+      id: "conv-sql-list",
+      messages: [
+        {
+          id: "sql-m1",
+          role: "user",
+          content: "earlier reply",
+          createdAt: "2026-12-06T10:00:00.000Z",
+          status: "done",
+          metadata: {
+            imageAttachments: [{
+              id: "img-later",
+              filename: "later-shot.png",
+              mimeType: "image/png",
+              sizeBytes: 68,
+              width: 1,
+              height: 1,
+              storageKey: "attachments/img-later.png",
+              createdAt: "2026-12-06T10:02:00.000Z"
+            }]
+          }
+        },
+        {
+          id: "sql-m2",
+          role: "user",
+          content: "text only filler",
+          createdAt: "2026-12-06T10:00:30.000Z",
+          status: "done"
+        },
+        {
+          id: "sql-m3",
+          role: "user",
+          content: "pdf msg",
+          createdAt: "2026-12-06T10:01:00.000Z",
+          status: "done",
+          metadata: { fileAttachments: [{ ...csvAtt, id: "pdf-mid", filename: "mid.pdf", createdAt: "2026-12-06T10:01:00.000Z" }] }
+        }
+      ]
+    });
+    const sqlMeta = await realDb.conversationAttachmentMetadata("conv-sql-list");
+    assert.equal(sqlMeta?.kind, "chat");
+    assert.equal(sqlMeta?.rows.length, 2, "text-only filler row skipped by SQL filter");
+    const { orderChatListedAttachments } = await import("../../shared/chatAttachments");
+    const { fileAttachments: parseFiles } = await import("./chat/attachments/fileRecords");
+    const { imageAttachments: parseImages } = await import("./chat/attachments/imageRecords");
+    const ordered = orderChatListedAttachments(sqlMeta!.rows.map((row) => ({
+      files: parseFiles({ metadata: row } as never),
+      images: parseImages({ metadata: row } as never)
+    })));
+    assert.deepEqual(ordered.map((item) => item.id), ["img-later", "pdf-mid"], "10:02 screenshot sorts ahead of 10:01 PDF");
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }

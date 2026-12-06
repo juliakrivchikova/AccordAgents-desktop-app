@@ -65,10 +65,14 @@ export const ChatComposerAttachmentChips = ({
           return (
             <div className={`pending-image-item ${item.status}${isImage ? "" : " is-file"}`} key={item.id}>
               {isImage ? (
-                previewSrc ? <img src={previewSrc} alt="" /> : <ImageIcon size={18} aria-hidden />
+                previewSrc ? <img src={previewSrc} alt="" /> : (
+                  <span className="pending-file-icon" aria-hidden>
+                    <ImageIcon size={14} />
+                  </span>
+                )
               ) : (
-                <span className="pending-file-icon">
-                  <ChatAttachmentIcon filename={item.filename} mimeType={item.mimeType} size={18} />
+                <span className="pending-file-icon" aria-hidden>
+                  <ChatAttachmentIcon filename={item.filename} mimeType={item.mimeType} size={14} />
                 </span>
               )}
               <div>

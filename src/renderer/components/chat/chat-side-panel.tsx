@@ -7,6 +7,7 @@ import type { ArtifactsState } from "../artifacts/use-artifacts";
 import type { FileLinkRef } from "../content/local-file-link";
 import { AttachmentPanel, FilePanel } from "../files/file-panel";
 import { AttachmentPanelContext } from "../files/file-panel-context";
+import type { SharedSidePanelResize } from "../primitives";
 
 /**
  * What the chat's side panel shows (artifacts, a local file or an attached
@@ -77,10 +78,17 @@ export function ChatSidePanel(props: {
   settings: AppSettings;
   artifacts: ArtifactsState;
   backToThread?: () => void;
+  backToSidePanel?: () => void;
+  sharedResize?: SharedSidePanelResize;
   openFileOutside: (ref: FileLinkRef, action: LocalFileOpenAction) => void;
 }): JSX.Element {
   const { artifacts } = props;
   const target = artifacts.fileTarget;
+  const back = props.backToThread
+    ? { label: "Back to thread", onClick: props.backToThread }
+    : props.backToSidePanel
+      ? { label: "Back to side panel", onClick: props.backToSidePanel }
+      : undefined;
   if (target?.kind === "file") {
     return (
       <FilePanel
@@ -90,13 +98,22 @@ export function ChatSidePanel(props: {
         target={target}
         externalAction={props.settings.repoFileExternalOpenAction}
         onClose={artifacts.closePanel}
-        onBackToThread={props.backToThread}
+        back={back}
+        sharedResize={props.sharedResize}
         openOutside={props.openFileOutside}
       />
     );
   }
   if (target?.kind === "attachment") {
-    return <AttachmentPanel key={target.attachmentId} target={target} onClose={artifacts.closePanel} onBackToThread={props.backToThread} />;
+    return (
+      <AttachmentPanel
+        key={target.attachmentId}
+        target={target}
+        onClose={artifacts.closePanel}
+        back={back}
+        sharedResize={props.sharedResize}
+      />
+    );
   }
   return (
     <ArtifactsPanel
@@ -106,8 +123,11 @@ export function ChatSidePanel(props: {
       loading={artifacts.loading}
       selectedId={artifacts.selectedId}
       focus={artifacts.focus}
+      createRequest={artifacts.createRequest}
       takeFocus={artifacts.takeFocus}
       onSelect={artifacts.selectArtifact}
+      onBack={props.backToSidePanel}
+      sharedResize={props.sharedResize}
       onClose={artifacts.closePanel}
     />
   );

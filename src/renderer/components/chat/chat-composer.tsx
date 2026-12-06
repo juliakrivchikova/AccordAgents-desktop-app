@@ -275,14 +275,6 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       {...{ [DICTATION_SESSION_ATTRIBUTE]: props.dictationSession ?? props.conversationId ?? "" }}
     >
       {props.status && <div className="chat-composer-status">{props.status}</div>}
-      <ChatComposerAttachmentChips
-        pendingImages={images.pendingImages}
-        removeFileMention={mentions.removeFileMention}
-        removePendingImage={images.removePendingImage}
-        removeSkillMention={mentions.removeSkillMention}
-        selectedFileMentions={mentions.selectedFileMentions}
-        selectedSkillMentions={mentions.selectedSkillMentions}
-      />
       <ComposerFooterSlot.Provider value={footerSlot}>
       <div
         className="chat-composer-shell"
@@ -308,6 +300,14 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
         }}
       >
         {props.footerChip && <ComposerContextStrip lead={props.contextLead}>{props.footerChip}</ComposerContextStrip>}
+        <ChatComposerAttachmentChips
+          pendingImages={images.pendingImages}
+          removeFileMention={mentions.removeFileMention}
+          removePendingImage={images.removePendingImage}
+          removeSkillMention={mentions.removeSkillMention}
+          selectedFileMentions={mentions.selectedFileMentions}
+          selectedSkillMentions={mentions.selectedSkillMentions}
+        />
         <div className={["chat-input-wrap", mentions.showSkillHighlights ? "has-skill-highlights" : ""].filter(Boolean).join(" ")}>
         <ChatComposerMenus
           artifactOptions={mentions.visibleArtifactOptions}

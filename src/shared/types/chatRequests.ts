@@ -209,6 +209,32 @@ export interface ResolveChatAttachmentPathResult {
   localPath: string;
 }
 
+export type ChatListedAttachment =
+  | {
+      kind: "file";
+      id: string;
+      filename: string;
+      mimeType: string;
+      sizeBytes: number;
+    }
+  | {
+      kind: "image";
+      id: string;
+      filename: string;
+      mimeType: string;
+      sizeBytes: number;
+      width?: number;
+      height?: number;
+    };
+
+export interface ListChatAttachmentsRequest {
+  conversationId: string;
+}
+
+export interface ListChatAttachmentsResult {
+  attachments: ChatListedAttachment[];
+}
+
 export interface ExportChatAttachmentRequest {
   attachmentId: string;
   targetPath: string;

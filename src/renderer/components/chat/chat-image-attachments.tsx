@@ -82,7 +82,7 @@ export function ChatImageAttachmentStrip(props: {
                     attachmentId: attachment.id,
                     filename: attachment.filename,
                     dataUrl,
-                    description: `${attachment.width}x${attachment.height} · ${formatBytes(attachment.sizeBytes)}`,
+                    description: `${attachment.width}x${attachment.height}, ${formatBytes(attachment.sizeBytes)}`,
                     returnThreadRootId: threadRootId
                   });
                   return;
@@ -101,7 +101,7 @@ export function ChatImageAttachmentStrip(props: {
               <small>
                 {imageData?.error
                   ? "Unavailable"
-                  : `${attachment.width}x${attachment.height} · ${formatBytes(attachment.sizeBytes)}`}
+                  : `${attachment.width}x${attachment.height}, ${formatBytes(attachment.sizeBytes)}`}
               </small>
             </button>
           );
@@ -116,7 +116,7 @@ export function ChatImageAttachmentStrip(props: {
           <DialogHeader>
             <DialogTitle>{selectedAttachment?.filename ?? "Image"}</DialogTitle>
             <DialogDescription>
-              {selectedAttachment ? `${selectedAttachment.width}x${selectedAttachment.height} · ${formatBytes(selectedAttachment.sizeBytes)}` : ""}
+              {selectedAttachment ? `${selectedAttachment.width}x${selectedAttachment.height}, ${formatBytes(selectedAttachment.sizeBytes)}` : ""}
             </DialogDescription>
           </DialogHeader>
           {selectedAttachment && selectedData && (

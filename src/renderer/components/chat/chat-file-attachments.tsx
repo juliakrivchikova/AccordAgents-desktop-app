@@ -85,7 +85,7 @@ export const ChatFileAttachmentStrip = ({ conversationId, attachments }: ChatFil
                 aria-label={`Open ${attachment.filename}`}
               >
                 <span className="chat-file-attachment-icon">
-                  <ChatAttachmentIcon filename={attachment.filename} mimeType={attachment.mimeType} size={18} />
+                  <ChatAttachmentIcon filename={attachment.filename} mimeType={attachment.mimeType} size={16} />
                 </span>
                 <span className="chat-file-attachment-meta">
                   <strong>{attachment.filename}</strong>

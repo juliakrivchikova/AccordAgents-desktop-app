@@ -192,6 +192,16 @@ export class ChatStore {
     await this.saveQueues.get(conversationId)?.catch(() => undefined);
   }
 
+  async listChatAttachmentMetadata(
+    conversationId: string
+  ): Promise<Array<{ fileAttachments?: unknown; imageAttachments?: unknown }>> {
+    const result = await this.deps.storage.conversationAttachmentMetadata(conversationId);
+    if (!result || result.kind !== "chat") {
+      throw new Error("Chat conversation was not found.");
+    }
+    return result.rows;
+  }
+
   /** Resolves with whether the latest queued save of this conversation
    *  reached SQLite. A failed write is a false, never an exception. */
   async waitForQueuedSaveResult(conversationId: string): Promise<boolean> {

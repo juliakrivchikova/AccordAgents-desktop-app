@@ -9,7 +9,7 @@ import type {
   ArtifactSummary,
   ArtifactVersionContent
 } from "../../../shared/types";
-import { IconButton } from "../primitives";
+import { IconButton, type SharedSidePanelResize } from "../primitives";
 import { ArtifactDetailView, formatArtifactRelativeTimestamp, type ArtifactCompareState } from "./artifact-detail";
 import { ArtifactActionsMenu } from "./artifact-actions-menu";
 import { ArtifactVersionSubmenu, artifactSubtitleParts } from "./artifact-version-selector";
@@ -34,12 +34,24 @@ export function ArtifactsPanel(props: {
   selectedId?: string;
   /** The last open of the selected document, and taking it once. */
   focus?: ArtifactFocusRequest;
+  /** Nonce incremented when opened from the side panel's + New artifact button. */
+  createRequest?: number;
   takeFocus?: (seq: number) => boolean;
   onSelect: (artifactId: string | undefined) => void;
+  /** Returns to the unified side panel (sessions view) instead of the legacy artifact list. */
+  onBack?: () => void;
+  /** Shared side panel width controller in sessions view so drill-down never jumps width. */
+  sharedResize?: SharedSidePanelResize;
   onClose: () => void;
 }): JSX.Element {
   const selectedSummary = props.artifacts.find((artifact) => artifact.id === props.selectedId);
-  const panelResize = useArtifactsPanelResize();
+  const ownResize = useArtifactsPanelResize();
+  const panelWidth = props.sharedResize?.width ?? ownResize.panelWidth;
+  const resizing = props.sharedResize?.isResizing ?? ownResize.resizing;
+  const resizeLimits = props.sharedResize?.limits ?? ownResize.limits;
+  const startResize = props.sharedResize?.startResize ?? ownResize.startResize;
+  const resizeWithKeyboard = props.sharedResize?.resizeWithKeyboard ?? ownResize.resizeWithKeyboard;
+  const resetWidth = props.sharedResize?.resetWidth ?? ownResize.resetWidth;
   const [mode, setMode] = useState<PanelMode>("view");
   const [detail, setDetail] = useState<ArtifactReadResult | undefined>(undefined);
   const [drafts, setDrafts] = useState<ArtifactDraftView[]>([]);
@@ -67,7 +79,6 @@ export function ArtifactsPanel(props: {
   const mountedRef = useRef(true);
   const conversationIdRef = useRef(props.conversationId);
   conversationIdRef.current = props.conversationId;
-  const resizeLimits = panelResize.limits;
   const clearTransient = useCallback(() => {
     setError(undefined);
     setStaleCurrent(undefined);
@@ -117,7 +128,7 @@ export function ArtifactsPanel(props: {
       if (!(target instanceof Node)) {
         return;
       }
-      const popover = panelResize.panelRef.current?.querySelector(".artifact-access-popover");
+      const popover = ownResize.panelRef.current?.querySelector(".artifact-access-popover");
       if (popover?.contains(target) || accessButtonRef.current?.contains(target)) {
         return;
       }
@@ -146,7 +157,7 @@ export function ArtifactsPanel(props: {
       window.removeEventListener("resize", closeAccess);
       window.removeEventListener("scroll", onScroll, true);
     };
-  }, [accessOpen, panelResize.panelRef]);
+  }, [accessOpen, ownResize.panelRef]);
   useEffect(() => {
     setAccessOpen(false);
   }, [props.selectedId]);
@@ -171,6 +182,13 @@ export function ArtifactsPanel(props: {
       setDetail(undefined);
     }
   }, [props.selectedId, clearTransient, loadDetail]);
+  useEffect(() => {
+    if (props.createRequest !== undefined && !props.selectedId) {
+      setAccessOpen(false);
+      clearTransient();
+      setMode("create");
+    }
+  }, [props.createRequest, props.selectedId, clearTransient]);
   // Keep the open detail in sync when the list refreshes after a change.
   useEffect(() => {
     if (props.selectedId && selectedSummary) {
@@ -474,8 +492,8 @@ export function ArtifactsPanel(props: {
     `${artifactSummaryStatusLabel(detail.summary)} · Updated ${formatArtifactRelativeTimestamp(detail.summary.updatedAt)}`
   ] : [];
   return (
-    <div ref={panelResize.panelRef} className="artifacts-panel" data-resizing={panelResize.resizing ? "true" : undefined}
-      data-testid="artifacts-panel" style={{ width: `${panelResize.panelWidth}px` } as CSSProperties}>
+    <div ref={ownResize.panelRef} className="artifacts-panel" data-resizing={resizing ? "true" : undefined}
+      data-testid="artifacts-panel" style={{ width: `${panelWidth}px` } as CSSProperties}>
       <div
         className="artifacts-panel-resizer"
         role="separator"
@@ -484,21 +502,26 @@ export function ArtifactsPanel(props: {
         aria-orientation="vertical"
         aria-valuemin={resizeLimits.min}
         aria-valuemax={resizeLimits.max}
-        aria-valuenow={panelResize.panelWidth}
+        aria-valuenow={panelWidth}
         title="Resize artifacts panel"
-        onPointerDown={panelResize.startResize}
-        onKeyDown={panelResize.resizeWithKeyboard}
-        onDoubleClick={panelResize.resetWidth}
+        onPointerDown={startResize}
+        onKeyDown={resizeWithKeyboard}
+        onDoubleClick={resetWidth}
       />
       <div data-titlebar className={`artifacts-panel-header${props.selectedId ? " is-detail" : ""}${isListMode ? " is-list" : ""}`}>
-        {props.selectedId || mode === "create" ? (
+        {props.selectedId || mode === "create" || props.onBack ? (
           <IconButton
-            label="Back to artifact list"
+            label={props.onBack ? "Back to side panel" : "Back to artifact list"}
+            tooltip={props.onBack ? "Back to side panel" : undefined}
             icon={ArrowLeftIcon}
             onClick={() => {
               setMode("view");
               setAccessOpen(false);
               clearTransient();
+              if (props.onBack) {
+                props.onBack();
+                return;
+              }
               props.onSelect(undefined);
             }}
           />
@@ -628,7 +651,13 @@ export function ArtifactsPanel(props: {
       {mode === "create" ? (
         <CreateArtifactForm
           busy={busy}
-          onCancel={() => { setMode("view"); clearTransient(); }}
+          onCancel={() => {
+            setMode("view");
+            clearTransient();
+            if (props.onBack && !props.selectedId) {
+              props.onBack();
+            }
+          }}
           onSubmit={(values) => {
             const startedConversationId = props.conversationId;
             void run(() => window.consensus.createArtifact({ conversationId: startedConversationId, ...values }))
