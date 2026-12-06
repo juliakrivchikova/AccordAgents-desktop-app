@@ -1,0 +1,102 @@
+import { CheckCircleIcon, CaretDownIcon, CaretUpIcon, CopyIcon, ArrowBendUpLeftIcon, SmileyIcon, XIcon } from "@phosphor-icons/react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { CHAT_REACTION_EMOJIS } from "../../../shared/chatReactions";
+import { ChatMessageHoverWhen } from "./chat-message-meta";
+import { IconButton } from "../primitives";
+import { ChatWaitingMessageActions } from "./chat-waiting-message";
+import type { ChatMessageItemProps } from "./chat-message-item-props";
+import type { ChatMessageDerived } from "./chat-message-derived";
+
+export function ChatMessageActionsBar({ props, d, copied, copyMessage, reactionPickerOpen, setReactionPickerOpen, toggleReaction }: {
+  props: ChatMessageItemProps;
+  d: ChatMessageDerived;
+  copied: boolean;
+  copyMessage: () => Promise<void>;
+  reactionPickerOpen: boolean;
+  setReactionPickerOpen: (open: boolean) => void;
+  toggleReaction: (emoji: string) => void;
+}): JSX.Element {
+  const { message } = props;
+  const { accordLaunch, processingTranscriptOpen, isStreaming, repliedRows, showThreadActions, canCopy, canReact, hasProcessingTranscript, sessionsFoldActivity, sessions } = d;
+  const reactAndReplyActions = (
+    <>
+      {canReact && (
+        <Popover open={reactionPickerOpen} onOpenChange={setReactionPickerOpen}>
+          <PopoverTrigger asChild>
+            <IconButton
+              size="xs"
+              icon={SmileyIcon}
+              label="Add reaction"
+              tooltip="Add reaction"
+            />
+          </PopoverTrigger>
+          <PopoverContent align="end" className="chat-reaction-popover">
+            <div className="chat-reaction-picker" aria-label="Choose reaction">
+              {CHAT_REACTION_EMOJIS.map((emoji) => (
+                <button type="button" className="chat-reaction-option" onClick={() => toggleReaction(emoji)} key={emoji}>
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </PopoverContent>
+        </Popover>
+      )}
+      {showThreadActions && (
+        <IconButton
+          size="xs"
+          icon={ArrowBendUpLeftIcon}
+          label="Reply in thread"
+          tooltip="Reply in thread"
+          onClick={() => props.onOpenThread?.(message.id)}
+        />
+      )}
+    </>
+  );
+
+  return (
+          <div className={props.waitingRunId ? "message-actions is-waiting" : "message-actions"}>
+            {sessions && !isStreaming && <ChatMessageHoverWhen createdAt={message.createdAt} />}
+            {isStreaming && message.metadata?.runId && props.onStopRun && (
+              <IconButton
+                className="message-action-stop"
+                size="xs"
+                tone="danger"
+                icon={XIcon}
+                label="Stop response"
+                tooltip="Stop response"
+                onClick={() => props.onStopRun?.(message.metadata!.runId!)}
+              />
+            )}
+            {hasProcessingTranscript && !sessionsFoldActivity && !repliedRows && (
+              <IconButton
+                size="xs"
+                icon={processingTranscriptOpen ? CaretUpIcon : CaretDownIcon}
+                label={processingTranscriptOpen ? "Hide full stream" : "Show full stream"}
+                tooltip={processingTranscriptOpen ? "Hide full stream" : "Show full stream"}
+                pressed={processingTranscriptOpen}
+                onClick={() => props.activityDisclosure.toggleProcessingTranscript(message.id)}
+              />
+            )}
+            {/* An Accord launch's text is the prompt for its lead, not hers to copy. */}
+            {!accordLaunch && (
+              <IconButton
+                size="xs"
+                icon={copied ? CheckCircleIcon : CopyIcon}
+                label={copied ? "Copied" : "Copy message"}
+                tooltip={copied ? "Copied" : "Copy message"}
+                disabled={!canCopy}
+                onClick={() => void copyMessage()}
+              />
+            )}
+            {reactAndReplyActions}
+            {props.waitingRunId && props.onStopRun && (
+              <ChatWaitingMessageActions
+                runId={props.waitingRunId}
+                behindRunId={props.waitingBehindRunId}
+                onTakeBack={props.onStopRun}
+                onSendNow={props.onSendNow}
+              />
+            )}
+          </div>
+  );
+}
