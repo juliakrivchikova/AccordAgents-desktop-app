@@ -96,7 +96,7 @@ export const RecordedPatchView = (props: { patch?: string; filename?: string; ro
     </div>
     {shown.hidden > 0 && (
       <button type="button" className="file-patch-more" onClick={() => setShowAll(true)}>
-        <CaretRightIcon size={11} aria-hidden />
+        <CaretRightIcon size={12} aria-hidden />
         {shown.hidden === 1 ? "1 more line" : `${shown.hidden} more lines`}
       </button>
     )}

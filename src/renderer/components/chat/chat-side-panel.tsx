@@ -126,6 +126,7 @@ export function ChatSidePanel(props: {
     }
     return (
       <FileChangesReviewPanel
+        key={target.messageId}
         changes={reply.changes}
         byline={replyByline(reply.message, props.conversation, viewLabel)}
         onOpenFile={(path) => artifacts.openFile({ path, changesOf: target.messageId, returnThreadRootId: target.returnThreadRootId })}

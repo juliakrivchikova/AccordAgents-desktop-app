@@ -93,3 +93,15 @@ test("Changes colors the removed lines in the file's language once it has loaded
   assert.ok(editor.host.querySelector(".cm-deletedLine .code-tok-keyword"), "the removed line's keyword is colored");
   await editor.unmount();
 });
+
+test("Changes labels a fold of unchanged lines with their count, and a click on it opens them", async () => {
+  const lines = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`);
+  const editor = await mount([...lines.slice(0, 19), "changed"].join("\n") + "\n", { original: lines.join("\n") + "\n", changes: "inline" });
+  const label = editor.host.querySelector(".cm-diff-fold");
+  assert.equal(label?.textContent, "16 unchanged lines");
+  await act(async () => {
+    label?.closest(".cm-gutterElement")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+  });
+  assert.equal(editor.host.querySelector(".cm-diff-fold"), null, "the fold opened");
+  await editor.unmount();
+});

@@ -1,6 +1,6 @@
 import { getChunks, getOriginalDoc, uncollapseUnchanged } from "@codemirror/merge";
 import type { EditorState, Extension } from "@codemirror/state";
-import { BlockType, EditorView, GutterMarker, gutter, type BlockInfo, type WidgetType } from "@codemirror/view";
+import { BlockType, EditorView, GutterMarker, gutter, type BlockInfo } from "@codemirror/view";
 
 /** Removed lines a chunk shows in full; past it, the merge view shows its
  *  ends around a fold, and so do the numbers beside them. */
@@ -126,10 +126,10 @@ function removedAt(state: EditorState, pos: number): RemovedCells | null {
   return new RemovedCells(original.lineAt(chunk.fromA).number, original.lineAt(chunk.endA).number, digitsOf(state));
 }
 
-/** The merge view's fold of unchanged lines carries their count. */
-function foldedLines(widget: WidgetType): number | undefined {
-  const lines = (widget as WidgetType & { lines?: unknown }).lines;
-  return typeof lines === "number" ? lines : undefined;
+/** How many lines a fold of unchanged lines (the merge view's only
+ *  replacing block here) hides, counted from the lines it covers. */
+function foldedLines(state: EditorState, block: BlockInfo): number {
+  return state.doc.lineAt(block.to).number - state.doc.lineAt(block.from).number + 1;
 }
 
 /**
@@ -141,10 +141,9 @@ export function diffGutter(): Extension {
   return gutter({
     class: "cm-diff-gutter",
     lineMarker: (view, line) => new LineCells(rowAt(view.state, line.from), digitsOf(view.state)),
-    widgetMarker: (view, widget, block) => {
+    widgetMarker: (view, _widget, block) => {
       if (block.type === BlockType.WidgetBefore) return removedAt(view.state, block.from);
-      const lines = foldedLines(widget);
-      return lines === undefined ? null : new FoldLabel(lines);
+      return block.type === BlockType.WidgetRange ? new FoldLabel(foldedLines(view.state, block)) : null;
     },
     lineMarkerChange: (update) => update.docChanged || getChunks(update.state)?.chunks !== getChunks(update.startState)?.chunks,
     initialSpacer: (view) => new LineCells({ kind: "same", old: 0, new: 0 }, digitsOf(view.state)),

@@ -13,7 +13,7 @@ import {
 } from "@codemirror/view";
 
 import { codeHighlighter } from "./code-highlight";
-import { editorChanges, editorChangesTheme, firstChangePos, type EditorChangesMode } from "./editor-changes";
+import { editorChanges, editorChangesTheme, firstChange, type EditorChangesMode } from "./editor-changes";
 import { editorLineEndings, editorText, replaceLineEndings } from "./editor-text";
 
 /** Marks a change that came from the disk, not from typing. */
@@ -81,6 +81,9 @@ export default function CodeEditor(props: {
   const lastEmitted = useRef(props.text);
   const handlers = useRef({ onChange: props.onChange, onSave: props.onSave });
   handlers.current = { onChange: props.onChange, onSave: props.onSave };
+  // The User (or a link) has put the cursor somewhere: switching between
+  // Changes and Edit keeps it in view instead of going to the change.
+  const cursorPlaced = useRef(false);
   const shownChange = useRef({ original: props.original, changes: props.changes });
   shownChange.current = { original: props.original, changes: props.changes };
 
@@ -88,6 +91,7 @@ export default function CodeEditor(props: {
     const host = hostRef.current;
     if (!host) return undefined;
     lastEmitted.current = props.text;
+    cursorPlaced.current = false;
     const state = EditorState.create({
       doc: props.text,
       extensions: [
@@ -110,6 +114,9 @@ export default function CodeEditor(props: {
           ...defaultKeymap
         ]),
         EditorView.updateListener.of((update) => {
+          if (update.transactions.some((transaction) => transaction.selection && !transaction.annotation(externalUpdate))) {
+            cursorPlaced.current = true;
+          }
           if (update.docChanged && update.transactions.some((transaction) => !transaction.annotation(externalUpdate))) {
             const text = editorText(update.state);
             lastEmitted.current = text;
@@ -165,10 +172,18 @@ export default function CodeEditor(props: {
     // A reply's change opens at it, in Changes and in Edit; once the User
     // has put the cursor somewhere, switching keeps that place. A link's line wins.
     if (!props.changes || props.original === undefined || props.line) return;
-    const head = view.state.selection.main.head;
-    const at = head === 0 ? firstChangePos(props.original, view.state.doc) : head;
-    if (at === undefined) return;
-    view.dispatch({ effects: EditorView.scrollIntoView(at, head === 0 ? { y: "start", yMargin: ROWS_ABOVE_CHANGE * view.defaultLineHeight } : { y: "center" }) });
+    if (cursorPlaced.current) {
+      view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "center" }) });
+      return;
+    }
+    const change = firstChange(props.original, view.state.doc);
+    if (!change) return;
+    // Changes shows the removed lines above the change's first line: they
+    // come into view first, then as many rows above them as fit.
+    const removedRows = props.changes === "inline" ? change.removedLines : 0;
+    const pageRows = Math.floor(view.scrollDOM.clientHeight / view.defaultLineHeight);
+    const rowsAbove = removedRows + Math.max(0, Math.min(ROWS_ABOVE_CHANGE, pageRows - removedRows - 3));
+    view.dispatch({ effects: EditorView.scrollIntoView(change.pos, { y: "start", yMargin: rowsAbove * view.defaultLineHeight }) });
   }, [props.original, props.changes]);
 
   // The file changed on disk (or was taken from the disk): show it, keeping the

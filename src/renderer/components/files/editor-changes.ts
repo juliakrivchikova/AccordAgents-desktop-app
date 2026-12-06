@@ -119,10 +119,16 @@ function changeGutter(original: string): Extension {
 }
 
 /** Where a reply's change to the text starts (the start of its first
- *  changed line), or undefined when the text is as it was. */
-export function firstChangePos(original: string, doc: Text): number | undefined {
-  const chunk = Chunk.build(Text.of(original.split(/\r\n|\r|\n/)), doc)[0];
-  return chunk === undefined ? undefined : doc.lineAt(Math.min(chunk.fromB, doc.length)).from;
+ *  changed line) and how many lines it removed there (shown above that
+ *  line in Changes), or undefined when the text is as it was. */
+export function firstChange(original: string, doc: Text): { pos: number; removedLines: number } | undefined {
+  const originalDoc = Text.of(original.split(/\r\n|\r|\n/));
+  const chunk = Chunk.build(originalDoc, doc)[0];
+  if (chunk === undefined) return undefined;
+  const removedLines = chunk.fromA < chunk.toA
+    ? originalDoc.lineAt(Math.min(chunk.endA, originalDoc.length)).number - originalDoc.lineAt(chunk.fromA).number + 1
+    : 0;
+  return { pos: doc.lineAt(Math.min(chunk.fromB, doc.length)).from, removedLines: Math.min(removedLines, DELETED_LINES_SHOWN) };
 }
 
 /** A file shown with a reply's change keeps each line on one row, cut
