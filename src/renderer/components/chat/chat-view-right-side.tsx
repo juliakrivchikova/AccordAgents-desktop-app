@@ -1,0 +1,82 @@
+import { useSidePanelWidth } from "../primitives";
+import type { ChatPanelMessageContext } from "./chat-sessions-right-panel";
+import { ChatSidePanel } from "./chat-side-panel";
+import { ChatViewRightPanels } from "./chat-view-right-panels";
+import type { ChatConversationViewProps } from "./chat-conversation-types";
+import type { ChatViewModel } from "./use-chat-view-model";
+import type { createChatViewSends } from "./chat-view-sends";
+
+export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, panelWidth, panelMessageContext, stopRuns, sendThreadDraft }: {
+  chat: ChatConversationViewProps;
+  model: ChatViewModel;
+  showArtifactsPanel: boolean;
+  panelWidth: ReturnType<typeof useSidePanelWidth>;
+  panelMessageContext: ChatPanelMessageContext;
+  stopRuns: (runIds: readonly string[]) => void;
+  sendThreadDraft: ReturnType<typeof createChatViewSends>["sendThreadDraft"];
+}): JSX.Element {
+  const { activeRunSummary, waitingStops, sessions, artifacts, latestAccord, rightPanel, selectedThreadDraft, setSelectedThreadDraft, sidePanel, localFileOpen, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, sessionsPanelOpen, sideFiles, hasThread, approvalPlacement, sessionsChrome } = model;
+  return (
+    <>
+      <ChatViewRightPanels
+        shown={hasThread}
+        onStartResize={panelWidth.startResize}
+        context={panelMessageContext}
+        conversation={props.conversation}
+        thread={selectedThreadRoot ? {
+          root: selectedThreadRoot,
+          summary: selectedThreadSummary,
+          draft: selectedThreadDraft,
+          approvalsByMessageId: approvalPlacement.byMessageId,
+          onDraftChange: setSelectedThreadDraft,
+          onSend: (repoFileMentions, imageAttachments, skillMentions, content, fileAttachments) =>
+            sendThreadDraft(selectedThreadRoot, repoFileMentions, imageAttachments, skillMentions, content, fileAttachments),
+          onClose: rightPanel.close
+        } : undefined}
+        loadingThread={loadingRestoredThread ? { onClose: rightPanel.close } : undefined}
+        sessions={sessions && sessionsPanelOpen ? {
+          view: sessions,
+          rightPanel,
+          runIdsByParticipantId: activeRunSummary.runIdsByParticipantId,
+          hasOlderMessages: props.hasOlderMessages,
+          olderMessagesLoading: props.olderMessagesLoading,
+          onLoadOlderMessages: props.onLoadOlderMessages,
+          onSendToMember: props.onSendToMember ?? (async () => false),
+          renderMemberSettings: props.renderMemberSettings,
+          renderMemberChip: props.renderMemberChip,
+          onStopRuns: props.onStopRun ? stopRuns : undefined,
+          onStopWaitingTask: props.onStopRun ? (participantId) => waitingStops.stop({ participantId }) : undefined,
+          stoppingWaits: waitingStops.stopping,
+          latestAccord,
+          onOpenAccord: sessionsChrome.openAccord ?? rightPanel.openAccord,
+          accordNeedsAgent: props.accordNeedsAgent,
+          artifacts: {
+            items: artifacts.artifacts,
+            loading: artifacts.loading,
+            onOpenArtifact: artifacts.openArtifact,
+            onCreateArtifact: artifacts.openCreateArtifact
+          },
+          files: sideFiles,
+          onCloseSidePanel: () => {
+            artifacts.closePanel();
+            rightPanel.close();
+          }
+        } : undefined}
+      />
+      {showArtifactsPanel && (
+        <ChatSidePanel
+          conversation={props.conversation}
+          settings={props.settings}
+          artifacts={artifacts}
+          backToThread={sidePanel.backToThread}
+          backToSidePanel={sessions ? () => {
+            artifacts.closePanel();
+            rightPanel.openMembers();
+          } : undefined}
+          sharedResize={sessions ? panelWidth : undefined}
+          openFileOutside={(ref, action) => void localFileOpen.openFileOutside(ref, action)}
+        />
+      )}
+    </>
+  );
+}
