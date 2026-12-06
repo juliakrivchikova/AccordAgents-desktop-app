@@ -237,7 +237,7 @@ export async function memoryIndex(
   // No task status is listed (an older server still sends them).
   const listed = result.value.notes.filter((note) => note.kind !== "status");
   if (!listed.length && !result.value.more) {
-    return { text: `${header}\n- No notes yet for this chat, its project or your role. Write one with app_memory_write when you learn something worth keeping.`, delivered: true };
+    return { text: `${header}\n- No notes yet that you can see. Write one with app_memory_write when you learn something worth keeping.`, delivered: true };
   }
   // A server that takes short ids gets them; an older one, whole ids.
   const shortIds = result.value.shortIds ? memoryShortIds(listed.map((note) => note.id)) : undefined;

@@ -388,7 +388,7 @@ export class Delegation {
     // member it gives a task to is a generic member, its task says the rest.
     const role = settings.chatRoleConfigs.find((item) => item.id === GENERIC_PARTICIPANT_ROLE_ID && !item.archivedAt);
     if (!role) {
-      return refuse("invalid_role", "The generic member's role is missing from the app's settings. Restart the app and try again.");
+      return refuse("invalid_role", "What a new member is given is missing from the app's settings. Restart the app and try again.");
     }
 
     // What the main session really has now is the ceiling (its mode's
@@ -440,7 +440,7 @@ export class Delegation {
     const agentMode = access.agentMode;
     const permissions = access.permissions;
     if (participantManagementChangeEscalates(role, permissions)) {
-      return refuse("not_allowed", `Managing members beyond what the ${role.label} role gives needs User's approval. Ask User, or add the member with app_participants_request_change.`);
+      return refuse("not_allowed", "A new member given the right to manage members needs User's approval: give the task without that right, or ask User.");
     }
 
     if (input.start === "fork") {

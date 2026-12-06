@@ -64,8 +64,9 @@ test("a fork starts from a copy of the main session's CLI session and then keeps
   assert.equal(childRun.options.sessionId || undefined, undefined);
   // Both CLIs keep the source's instructions in a fork: the member is told who it is.
   assert.match(childRun.prompt, /^<<<APP [0-9a-f]{8}>>>\nYou were forked from @main's session/);
-  assert.match(childRun.prompt, /You are @refactor, role: Generic Member\. You are not the main session/);
-  assert.match(childRun.prompt, /Answer directly\./, "its role's instructions");
+  assert.match(childRun.prompt, /You are @refactor\. You are not the main session; the instructions this session started with for @main no longer apply to you, yours are below\./);
+  assert.match(childRun.prompt, /Your instructions:\nAnswer directly\./, "its own instructions");
+  assert.doesNotMatch(childRun.prompt, /\brole\b/i, "a chat with a main session has no roles (the User, 2026-12-06)");
 
   await waitFor(() => {
     const session = (storage.current.metadata.participantSessions as ChatParticipantSession[]).find((item) => item.participantId === child.id);
@@ -204,7 +205,7 @@ test("a fork the CLI starts clean (its source is gone) is still told who it is, 
   await waitFor(() => runs.some((run) => run.participant.id === result.participantId));
   const fallback = String(runs.find((run) => run.participant.id === result.participantId)!.options.resumeFallbackPrompt);
   assert.match(fallback, /^<<<APP [0-9a-f]{8}>>>\nYou were to start from a copy of @main's session, but it could not be copied/);
-  assert.match(fallback, /You are @refactor, role: Generic Member\. You are not the main session\./);
+  assert.match(fallback, /You are @refactor\. You are not the main session\./);
   assert.match(fallback, /Do only the task in the request below/);
   assert.match(fallback, /Answer directly\./, "its role's instructions");
   assert.match(fallback, /Continue the refactor\./, "and its task");

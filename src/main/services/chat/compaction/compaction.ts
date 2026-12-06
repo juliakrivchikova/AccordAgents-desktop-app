@@ -9,6 +9,7 @@ import type {
   StartReviewResult
 } from "../../../../shared/types";
 import { isMachineCompactionLine } from "../../../../shared/machineLink";
+import { isMainSessionChat } from "../../../../shared/mainSession";
 import { machineStopPendingText, machineWaitingText } from "../../../../shared/machineWaitingText";
 import { effectiveChatAgentPermissionsForProvider, normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { COMPACTION_CANCELLED_BEFORE_START, type CliAgentCompactResult, type CliAgentRunOptions } from "../../cliAgents";
@@ -342,6 +343,7 @@ export class Compaction {
       roleConfigId: session.roleConfigId,
       roleConfigVersion: session.roleConfigVersion,
       capabilities: appToolCapabilities,
+      ...(isMainSessionChat(conversation.metadata) ? { mainSessionChat: true } : {}),
       clientGenerationId: appMcpClientGenerationId,
       expectedToolNames: appMcpToolNames,
       triggerMessageId: request.parentMessageId,

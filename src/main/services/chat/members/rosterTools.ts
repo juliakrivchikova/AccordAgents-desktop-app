@@ -1,7 +1,7 @@
 import { isRoleOfferedForNewMembers, mainSessionParticipantId } from "../../../../shared/mainSession";
 import type {
   AgentHealth, AppSettings, ChatAppToolApproval, ChatParticipant, ChatParticipantRequestPermission, ChatProviderKind,
-  ChatRosterAvailableOptions, ChatRosterAvailableProvider, Conversation
+  ChatRosterAvailableOptions, ChatRosterAvailableProvider, ChatRosterCurrentParticipant, Conversation
 } from "../../../../shared/types";
 import { reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
 import {
@@ -21,7 +21,8 @@ import { markAddedWithoutCard, prepareParticipantRemoval } from "./removalRules"
 import { manageRolesParticipantsResolutionForRole } from "./roleRuntime";
 import {
   normalizeParticipantChangeRequest, normalizeRoleChangeRequest, normalizeRosterChangeRequest,
-  pendingRoleApprovalForParticipantRequest, rosterParticipantSummary, sessionsChatMemberChangeProblem, splitParticipantRemovalInput
+  pendingRoleApprovalForParticipantRequest, rosterParticipantSummary, rosterParticipantWithoutRoles, sessionsChatMemberChangeProblem,
+  splitParticipantRemovalInput
 } from "./rosterRequests";
 import type { ParticipantRemovalInput } from "./types";
 import { createChatMessage } from "../store/messages";
@@ -310,13 +311,20 @@ export class RosterTools {
 
   async describeParticipantOptionsForTool(actor: ChatAppMcpActor): Promise<Record<string, unknown>> {
     const roster = await this.describeRosterOptionsForTool(actor);
-    if (isSessionsChat(await this.chat.store.requireChat(actor.conversationId))) {
+    const conversation = await this.chat.store.requireChat(actor.conversationId);
+    if (isSessionsChat(conversation)) {
+      // No roles, saved members or ways to add a member here (the User,
+      // 2026-12-06): a new member comes in with a task.
+      const member = (participant: ChatRosterCurrentParticipant) => rosterParticipantWithoutRoles(conversation, participant);
       return {
-        ...roster,
+        conversationId: roster.conversationId,
+        requester: { ...member(roster.requester), appToolCapabilities: roster.requester.appToolCapabilities },
+        currentParticipants: roster.currentParticipants.map(member),
+        providers: roster.providers,
+        ...(roster.chatSubagents ? { chatSubagents: roster.chatSubagents } : {}),
         participantChange: {
           supportedOperations: ["remove_participant_from_chat"],
-          sessionsPolicy: NO_ROLES_IN_SESSIONS_CHAT,
-          removalPolicy: "remove_participant_from_chat takes a current member's participantId or handle and takes that member out of this chat. It follows your Manage members setting: with allow it needs no User approval (status auto_approved: decided, made after your turn), with ask the User approves it on a card. A removal takes effect after your turn ends and no member is running. The main session and the last member cannot be removed."
+          removalPolicy: "remove_participant_from_chat takes a current member's participantId or handle and takes that member out of this chat. It follows your Manage members setting (manageMembers): with allow it needs no User approval (status auto_approved: decided, made after your turn), with ask the User approves it on a card. A removal takes effect after your turn ends and no member is running. The main session and the last member cannot be removed."
         }
       };
     }
@@ -432,7 +440,7 @@ export class RosterTools {
     const conversation = await this.chat.store.requireChat(actor.conversationId);
     const { requester, manageRolesParticipants } = await this.requireParticipantManager(conversation, actor);
     const { removal, additions, additionNumbers } = splitParticipantRemovalInput(rawRequest);
-    if (isSessionsChat(conversation) && (!removal || additions)) throw new Error(sessionsChatMemberChangeProblem(rawRequest) ?? NO_ROLES_IN_SESSIONS_CHAT);
+    if (isSessionsChat(conversation) && (!removal || additions)) throw new Error(sessionsChatMemberChangeProblem(rawRequest));
     if (!removal) {
       return this.requestParticipantAdditionFromTool(conversation, requester, manageRolesParticipants, rawRequest);
     }

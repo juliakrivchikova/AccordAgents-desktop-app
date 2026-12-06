@@ -10,7 +10,7 @@ export const ROSTER_TOOLS: readonly AppMcpToolContract[] = [
     name: APP_ROLES_DESCRIBE_OPTIONS_TOOL,
     policyOrder: 32,
     effect: "app-managed",
-    capability: "participants.manage",
+    capability: "roles.manage",
     desktop: {
       "title": "Describe Chat Roles",
       "description": "Return available AccordAgents chat roles, including built-in roles and custom roles. This is read-only.",
@@ -31,7 +31,7 @@ export const ROSTER_TOOLS: readonly AppMcpToolContract[] = [
     name: APP_ROLES_REQUEST_CHANGE_TOOL,
     policyOrder: 33,
     effect: "app-managed",
-    capability: "participants.manage",
+    capability: "roles.manage",
     desktop: {
       "title": "Request Role Change",
       "description": "Request creation, editing, or deletion of AccordAgents chat roles. Roles are reusable definitions separate from members. To delete a custom role, send type \"archive_role\" with role.roleConfigId; built-in roles cannot be deleted and a role still used by saved members cannot be deleted.",
@@ -140,6 +140,21 @@ export const ROSTER_TOOLS: readonly AppMcpToolContract[] = [
     desktop: {
       "title": "Describe Chat Members",
       "description": "Return saved member presets, current chat members, available roles, CLI providers, model options, and validation rules. This is read-only.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    withoutRoles: {
+      "title": "Describe Chat Members",
+      "description": "Return this chat's members, the agents a task given with app_chat_delegate_task runs on (chatSubagents: CLI, model and effort), the CLI providers and their models, and what app_participants_request_change does here. This is read-only.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -354,12 +369,62 @@ export const ROSTER_TOOLS: readonly AppMcpToolContract[] = [
         "openWorldHint": false
       }
     },
+    withoutRoles: {
+      "title": "Remove Chat Member",
+      "description": "Take a member out of this chat; a new member comes in only through app_chat_delegate_task. The removal follows your Manage members setting: with allow it is approved without asking (status auto_approved), with ask the User approves it on a card (status pending_user_approval). Either way it is made after your turn ends and no member is running. The main session and the last member cannot be removed.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "remove_participant_from_chat"
+                  ]
+                },
+                "participantId": {
+                  "type": "string",
+                  "description": "The current chat member's id. Give this or handle."
+                },
+                "handle": {
+                  "type": "string",
+                  "description": "The current chat member's @handle. Give this or participantId."
+                }
+              },
+              "required": [
+                "type"
+              ]
+            }
+          }
+        },
+        "required": [
+          "operations"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
   },
   {
     name: APP_ROSTER_DESCRIBE_OPTIONS_TOOL,
     policyOrder: 36,
     effect: "app-managed",
-    capability: "participants.manage",
+    capability: "roles.manage",
     desktop: {
       "title": "Describe Chat Roster Options",
       "description": "Return the roles, CLI providers, configured models, current roster, and validation rules available for AccordAgents chat roster changes. This is read-only.",
@@ -380,7 +445,7 @@ export const ROSTER_TOOLS: readonly AppMcpToolContract[] = [
     name: APP_ROSTER_REQUEST_CHANGE_TOOL,
     policyOrder: 37,
     effect: "app-managed",
-    capability: "participants.manage",
+    capability: "roles.manage",
     desktop: {
       "title": "Request Chat Roster Change",
       "description": "Request an AccordAgents chat roster change. The app validates the request and asks User to approve it unless this administrator is already trusted for roster changes in this chat.",

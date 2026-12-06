@@ -6,7 +6,7 @@ import { appMcpParts } from "./appMcp/test/appMcpParts";
 import { APP_TOOL_CALL_LIMIT_MS } from "./appMcp/toolCalls";
 
 const GRANT = {
-  conversationId: "c1", participantId: "p1", roleConfigId: "r1", roleConfigVersion: 1, capabilities: ["permissions.request" as const]
+  conversationId: "c1", participantId: "p1", roleConfigId: "r1", roleConfigVersion: 1, capabilities: ["permissions.request" as const, "permissions.prompt" as const]
 };
 
 function post(url: string, token: string, body: unknown, accept: string): Promise<{ response: http.IncomingMessage; request: http.ClientRequest }> {
@@ -143,7 +143,7 @@ test("Claude Code's permission prompt waits as long as a question card; every ot
   const parts = appMcpParts(service) as unknown as { toolCalls: { callTool(actor: unknown, params: unknown): Promise<unknown> } };
   service.setConnectorSignInHandler(() => new Promise(() => undefined));
   service.setToolPermissionHandler(() => new Promise(() => undefined));
-  const actor = { ...GRANT, capabilities: ["permissions.request"] };
+  const actor = { ...GRANT, capabilities: ["permissions.request", "permissions.prompt"] };
   const signIn = parts.toolCalls.callTool(actor, { name: APP_CONNECTOR_SIGN_IN_TOOL, arguments: { connector: "x" } });
   const prompt = parts.toolCalls.callTool(actor, { name: APP_TOOL_PERMISSION_TOOL, arguments: { tool_name: "AskUserQuestion", input: {} } });
   let promptSettled = false;
