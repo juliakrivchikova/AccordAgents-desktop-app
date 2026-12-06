@@ -11,7 +11,6 @@ import type { DesktopApp } from "../desktopApp";
 export function registerSettingsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("settings:get", () => desktopApp.settingsService.getPublicSettings());
   ipcMain.handle("settings:set-repo-file-open-preference", (_event, action: unknown) => desktopApp.localFileOpenerService.setOpenPreference(action));
-  ipcMain.handle("settings:set-repo-file-external-open-preference", (_event, action: unknown) => desktopApp.settingsService.setRepoFileExternalOpenAction(action));
 
   ipcMain.handle("settings:set-beta-updates", async (_event, enabled: boolean) => {
     const settings = await desktopApp.settingsService.setBetaUpdates(enabled);

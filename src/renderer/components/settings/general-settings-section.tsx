@@ -14,7 +14,6 @@ import type {
   MobileControlSettings,
   ProviderKind,
   ProviderSettings,
-  RepoFileExternalOpenAction,
   RepoFileOpenAction
 } from "../../../shared/types";
 import { BetaUpdatesRow } from "./beta-updates-row";
@@ -26,7 +25,7 @@ import { DevicePairingSection } from "./device-pairing-section";
 import { HubServerSection } from "./hub-server-section";
 import { MachinesSection } from "./machines-section";
 import { deriveAgentReadiness } from "../../../shared/cliReadiness";
-import { EXTERNAL_OPEN_OPTIONS, FILE_OPEN_OPTIONS, FileOpenDropdown } from "./file-open-dropdown";
+import { FileOpenDropdown } from "./file-open-dropdown";
 import { ProviderHostEditorDialog, ProviderHostRows, type ProviderHostEditorState } from "./provider-hosts-section";
 import {
   AUTO_WATCH_WAKE_LIMIT_HELP,
@@ -61,7 +60,6 @@ export function GeneralSettingsSection(props: {
   newChatDefaults?: NewChatDefaults;
   subagentDefaults?: SubagentProviderEntry[];
   repoFileOpenAction?: RepoFileOpenAction;
-  repoFileExternalOpenAction?: RepoFileExternalOpenAction;
   betaUpdates: boolean;
   crashReports: boolean;
   cliAgentRunTimeoutMs: number;
@@ -75,7 +73,6 @@ export function GeneralSettingsSection(props: {
   setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void>;
   setSubagentDefault: (update: SubagentDefaultUpdate) => Promise<void>;
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
-  setRepoFileExternalOpenPreference: (action: RepoFileExternalOpenAction | null) => Promise<void>;
   setBetaUpdates: (enabled: boolean) => Promise<void>;
   setCrashReports: (enabled: boolean) => Promise<void>;
   setCliAgentRunTimeoutMs: (timeoutMs: number) => Promise<void>;
@@ -179,27 +176,10 @@ export function GeneralSettingsSection(props: {
             <div className="gen-row-text">
               <div className="gen-row-title">Default file open destination</div>
               <div className="gen-row-desc">
-                What happens when you click a file reference in chat. With the side panel, files outside the workspace open there too, read-only; any other choice, and a kind the panel cannot show, asks first for them.
+                Where files open when you click them in chat or the side panel. With the side panel, files outside the workspace open there read-only; other apps ask first for links outside the workspace.
               </div>
             </div>
-            <FileOpenDropdown options={FILE_OPEN_OPTIONS} action={props.repoFileOpenAction ?? null} ariaLabel="Default file open destination" onChange={props.setRepoFileOpenPreference} />
-          </div>
-          <div className="gen-card-divider" />
-          <div className="gen-row">
-            <div className="gen-row-text">
-              <div className="gen-row-title">Open files outside the side panel</div>
-              <div className="gen-row-desc">
-                The side panel’s Open button, and files the panel does not show (spreadsheets, archives, installers).
-              </div>
-            </div>
-            <FileOpenDropdown
-              options={EXTERNAL_OPEN_OPTIONS}
-              action={props.repoFileExternalOpenAction ?? null}
-              ariaLabel="Open files outside the side panel"
-              onChange={async (action) => {
-                await props.setRepoFileExternalOpenPreference(action === "open" || action === "intellij-idea" ? action : null);
-              }}
-            />
+            <FileOpenDropdown action={props.repoFileOpenAction ?? null} ariaLabel="Default file open destination" onChange={props.setRepoFileOpenPreference} />
           </div>
           <SpeechToTextRow />
           <SemanticSearchRow />

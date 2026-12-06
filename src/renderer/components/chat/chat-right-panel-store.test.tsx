@@ -265,9 +265,6 @@ test("Artifacts button remembers last document on close/reopen, tracks loading s
     const localOpen = useChatLocalFileOpen({
       conversationId: props.conversationId,
       repoFileOpenAction: "panel",
-      repoFileExternalOpenAction: null,
-      setRepoFileOpenPreference: async () => undefined,
-      setRepoFileExternalOpenPreference: async () => undefined,
       openInPanel: (ref) => artifacts.openFile({ path: ref.absolutePath ?? ref.path })
     });
     latestArtifacts = artifacts;

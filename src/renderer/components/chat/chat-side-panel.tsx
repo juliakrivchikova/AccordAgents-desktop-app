@@ -7,7 +7,7 @@ import type { ArtifactsState } from "../artifacts/use-artifacts";
 import type { FileLinkRef } from "../content/local-file-link";
 import { FileChangesReviewPanel, RecordedFilePanel } from "../files/file-changes-panel";
 import { AttachmentPanel, FilePanel, PanelFrame } from "../files/file-panel";
-import { AttachmentPanelContext, FileChangesPanelContext } from "../files/file-panel-context";
+import { AttachmentPanelContext, FileChangesPanelContext, type ChatAttachmentOpenItem } from "../files/file-panel-context";
 import type { FileChangeStep } from "../files/file-panel-toolbar";
 import { fileChangeAt, replyFileChanges } from "../files/reply-file-changes";
 import type { SharedSidePanelResize } from "../primitives";
@@ -106,6 +106,7 @@ export function ChatSidePanel(props: {
   backToSidePanel?: () => void;
   sharedResize?: SharedSidePanelResize;
   openFileOutside: (ref: FileLinkRef, action: LocalFileOpenAction) => void;
+  openAttachmentOutside?: (item: ChatAttachmentOpenItem, action: LocalFileOpenAction) => void;
 }): JSX.Element {
   const { artifacts } = props;
   const viewLabel = useSessionsViewLabel();
@@ -158,7 +159,6 @@ export function ChatSidePanel(props: {
         key={`${target.path}:${change ? changesOf : ""}`}
         conversationId={props.conversation.id}
         target={target}
-        externalAction={props.settings.repoFileExternalOpenAction}
         onClose={artifacts.closePanel}
         back={back}
         sharedResize={props.sharedResize}
@@ -172,6 +172,14 @@ export function ChatSidePanel(props: {
       <AttachmentPanel
         key={target.attachmentId}
         target={target}
+        onOpenOutside={props.openAttachmentOutside ? (action) => props.openAttachmentOutside?.({
+          attachmentId: target.attachmentId,
+          kind: "image",
+          filename: target.filename,
+          dataUrl: target.dataUrl,
+          description: target.description,
+          returnThreadRootId: target.returnThreadRootId
+        }, action) : undefined}
         onClose={artifacts.closePanel}
         back={back}
         sharedResize={props.sharedResize}

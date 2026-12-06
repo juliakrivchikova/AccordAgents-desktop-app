@@ -127,8 +127,6 @@ export function ConversationPanel({
           onToggleReaction={(messageId, emoji) => void chatActions.toggleChatReaction(messageId, emoji)}
           onDismissTurnFinishedNote={(messageId) => void chatActions.dismissTurnFinishedNote(messageId)}
           onRespondToAppToolApproval={chatActions.respondToChatAppToolApproval}
-          setRepoFileOpenPreference={settingsActions.setRepoFileOpenPreference}
-          setRepoFileExternalOpenPreference={settingsActions.setRepoFileExternalOpenPreference}
           onCompactParticipant={(participantId) => chatActions.compactChatParticipant(participantId)}
           onStopRun={(runId) => void window.consensus.cancelReview(runId)}
           onSendNow={(runId, waitingRunId) => void window.consensus.sendNowChatRun(runId, waitingRunId)}

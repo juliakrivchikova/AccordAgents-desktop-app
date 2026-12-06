@@ -234,11 +234,16 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
   const localFileOpen = useChatLocalFileOpen({
     conversationId: props.conversation.id,
     repoFileOpenAction: props.settings.repoFileOpenAction,
-    repoFileExternalOpenAction: props.settings.repoFileExternalOpenAction,
-    setRepoFileOpenPreference: props.setRepoFileOpenPreference,
-    setRepoFileExternalOpenPreference: props.setRepoFileExternalOpenPreference,
-    openInPanel: sidePanel.openInPanel
+    openInPanel: sidePanel.openInPanel,
+    beginFileAttachmentOpen: sidePanel.attachmentContext.beginFileAttachmentOpen,
+    openFileAttachmentInPanel: sidePanel.attachmentContext.openFileAttachment,
+    openImageAttachmentInPanel: sidePanel.attachmentContext.openAttachment
   });
+  const attachmentPanelContext = useMemo(() => ({
+    ...sidePanel.attachmentContext,
+    defaultFileOpenAction: props.settings.repoFileOpenAction ?? null,
+    requestOpenAttachment: localFileOpen.requestOpenAttachment
+  }), [localFileOpen.requestOpenAttachment, props.settings.repoFileOpenAction, sidePanel.attachmentContext]);
   const latestProgress = props.progress[props.progress.length - 1];
   // The latest step of work going on: of a live run, not one that waits for her card.
   const latestComposerProgress = useMemo(() => latestNonMessageProgress(props.progress, (item) => !held.liveRuns.has(item.runId) ||
@@ -576,6 +581,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
           } : undefined}
           sharedResize={sessions ? panelWidth : undefined}
           openFileOutside={(ref, action) => void localFileOpen.openFileOutside(ref, action)}
+          openAttachmentOutside={(item, action) => void localFileOpen.requestOpenAttachment(item, action)}
         />
       )}
     </>
@@ -591,7 +597,7 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
       <ArtifactNoteProgressContext.Provider value={artifactNoteProgress}>
       <AccordLinesContext.Provider value={accordLines}>
       <LocalFileLinkContext.Provider value={localFileOpen.localFileLinkContext}>
-      <AttachmentPanelContext.Provider value={sidePanel.attachmentContext}><FileChangesPanelContext.Provider value={sidePanel.changesContext}>
+      <AttachmentPanelContext.Provider value={attachmentPanelContext}><FileChangesPanelContext.Provider value={sidePanel.changesContext}>
         <div
           className={`chat-view ${hasInlineTopBar ? "with-inline-topbar" : ""} ${hasThread ? "thread-open" : ""} ${showArtifactsPanel ? "artifacts-open" : ""} ${panelWidth.isResizing ? "resizing-thread" : ""} ${sessions ? "is-sessions-view" : ""}`}
           data-testid="chat-view"

@@ -1,5 +1,7 @@
 import { shell } from "electron";
+import { isLocalFileOpenAction, isRepoFileOpenAction } from "../../shared/fileEditors";
 import type {
+  FileOpenTargets,
   InspectLocalFileRequest,
   InspectLocalFileResult,
   LocalFileOpenAction,
@@ -7,8 +9,8 @@ import type {
   OpenLocalFileResult,
   RepoFileOpenAction
 } from "../../shared/types";
+import { FileEditorLauncherService, type FileEditorLauncher } from "./fileEditors";
 import type { FilePreviewChatLookup } from "./filePreview";
-import { IntellijLauncherService, type IntellijLauncher } from "./intellijLauncher";
 import { localFileFailureMessage, type LocalFileResolution } from "./repoFile";
 import { SettingsService } from "./settings";
 import { WorkspaceFileResolver } from "./workspaceFiles";
@@ -20,15 +22,15 @@ interface LocalFileShell {
 
 export interface LocalFileOpenerDependencies {
   shell?: LocalFileShell;
-  intellijLauncher?: IntellijLauncher;
+  editorLauncher?: FileEditorLauncher;
   resolver?: WorkspaceFileResolver;
 }
 
-// Opens a local file reference clicked in chat output. This does not grant agents file-read
-// access, but opening is still a local OS action and outside-workspace targets require consent.
+// Opens a local file reference or chat attachment. This does not grant agents file-read
+// access, and outside-workspace links require user confirmation before OS opens.
 export class LocalFileOpenerService {
   private readonly fileShell: LocalFileShell;
-  private readonly intellijLauncher: IntellijLauncher;
+  private readonly editorLauncher: FileEditorLauncher;
   private readonly resolver: WorkspaceFileResolver;
 
   constructor(
@@ -37,7 +39,7 @@ export class LocalFileOpenerService {
     deps: LocalFileOpenerDependencies = {}
   ) {
     this.fileShell = deps.shell ?? shell;
-    this.intellijLauncher = deps.intellijLauncher ?? new IntellijLauncherService();
+    this.editorLauncher = deps.editorLauncher ?? new FileEditorLauncherService();
     this.resolver = deps.resolver ?? new WorkspaceFileResolver();
   }
 
@@ -56,6 +58,10 @@ export class LocalFileOpenerService {
     return resolution;
   }
 
+  async listAvailableTargets(): Promise<FileOpenTargets> {
+    return this.editorLauncher.listAvailableTargets();
+  }
+
   async inspectLocalFile(request: InspectLocalFileRequest): Promise<InspectLocalFileResult> {
     const { conversationId } = this.normalizeRequestIdentity(request);
     const resolution = await this.resolveFor(conversationId, request.path);
@@ -71,44 +77,34 @@ export class LocalFileOpenerService {
 
   async openLocalFile(request: OpenLocalFileRequest): Promise<OpenLocalFileResult> {
     const { conversationId } = this.normalizeRequestIdentity(request);
-    const explicitAction = this.normalizeAction(request.action);
-
+    const action = this.requireAction(request?.action);
     const resolution = await this.resolveFor(conversationId, request.path);
 
-    const action = explicitAction ?? (await this.defaultAction(resolution.insideWorkspace));
-    let openedAction = action;
-    let fallbackMessage: string | undefined;
     let lineNavigationSupported = false;
 
     if (action === "reveal") {
       this.fileShell.showItemInFolder(resolution.absolutePath);
-    } else if (action === "intellij-idea") {
-      const result = await this.intellijLauncher.openFile({
+    } else if (action === "open") {
+      await this.openWithDefaultApp(resolution.absolutePath);
+    } else {
+      const result = await this.editorLauncher.openFile(action, {
         filePath: resolution.absolutePath,
         line: request.line,
         column: request.column
       });
-      if (result.opened) {
-        lineNavigationSupported = result.lineNavigationSupported;
-      } else if (explicitAction) {
+      if (!result.opened) {
         throw new Error(result.message);
-      } else {
-        await this.openWithDefaultApp(resolution.absolutePath, result.message);
-        openedAction = "open";
-        fallbackMessage = `${result.message} Opened with the default app instead.`;
       }
-    } else {
-      await this.openWithDefaultApp(resolution.absolutePath);
+      lineNavigationSupported = result.lineNavigationSupported;
     }
 
     return {
-      action: openedAction,
+      action,
       path: request.path,
       absolutePath: resolution.absolutePath,
       insideWorkspace: resolution.insideWorkspace,
       line: typeof request.line === "number" ? request.line : undefined,
       column: typeof request.column === "number" ? request.column : undefined,
-      fallbackMessage,
       lineNavigationSupported
     };
   }
@@ -118,7 +114,7 @@ export class LocalFileOpenerService {
   }
 
   private normalizePreference(action: unknown): RepoFileOpenAction | undefined {
-    return action === "panel" ? "panel" : this.normalizeAction(action);
+    return isRepoFileOpenAction(action) ? action : undefined;
   }
 
   private normalizeRequestIdentity(request: InspectLocalFileRequest | OpenLocalFileRequest): { conversationId: string } {
@@ -129,29 +125,17 @@ export class LocalFileOpenerService {
     return { conversationId };
   }
 
-  private normalizeAction(action: unknown): LocalFileOpenAction | undefined {
-    return action === "open" || action === "reveal" || action === "intellij-idea" ? action : undefined;
+  private requireAction(action: unknown): LocalFileOpenAction {
+    if (!isLocalFileOpenAction(action)) {
+      throw new Error("Choose an app or file manager to open this file.");
+    }
+    return action;
   }
 
-  private async defaultAction(insideWorkspace: boolean): Promise<LocalFileOpenAction> {
-    if (!insideWorkspace) {
-      throw new Error("Choose how to open this outside-workspace file first.");
-    }
-    const preference = await this.settings.getRepoFileOpenAction();
-    // "panel" is the renderer's to show; an OS open asked without an action
-    // (an unsupported file type, the panel's own button) uses the panel's
-    // "Open in…" choice.
-    if (preference === "panel" || !preference) {
-      return (await this.settings.getRepoFileExternalOpenAction()) ?? "open";
-    }
-    return preference;
-  }
-
-  private async openWithDefaultApp(filePath: string, fallbackCause?: string): Promise<void> {
+  private async openWithDefaultApp(filePath: string): Promise<void> {
     const error = await this.fileShell.openPath(filePath);
     if (error) {
-      const prefix = fallbackCause ? `${fallbackCause} Also could not open with the default app` : "Could not open the file with the default app";
-      throw new Error(`${prefix}: ${error}`);
+      throw new Error(`Could not open the file with the default app: ${error}`);
     }
   }
 }

@@ -50,8 +50,8 @@ import type {
   ConversationMessagePageRequest, ConversationOpenResult, ConversationSummary, ConversationUpdate
 } from "./conversations";
 import type {
-  FilePreview, FilePreviewChangedEvent, InspectLocalFileRequest, InspectLocalFileResult, OpenLocalFileRequest,
-  OpenLocalFileResult, ReadFilePreviewRequest, RepoFileExternalOpenAction, RepoFileOpenAction, UnsavedFileEdit,
+  FileOpenTargets, FilePreview, FilePreviewChangedEvent, InspectLocalFileRequest, InspectLocalFileResult, OpenLocalFileRequest,
+  OpenLocalFileResult, ReadFilePreviewRequest, RepoFileOpenAction, UnsavedFileEdit,
   WriteFilePreviewRequest, WriteFilePreviewResult
 } from "./files";
 import type { ChatBackgroundTask, ChatBackgroundTasksEvent, ReviewProgress } from "./messages";
@@ -89,9 +89,8 @@ export interface AppBridge {
   openExternal(url: string): Promise<void>;
   inspectLocalFile(request: InspectLocalFileRequest): Promise<InspectLocalFileResult>;
   openLocalFile(request: OpenLocalFileRequest): Promise<OpenLocalFileResult>;
+  listFileOpenTargets(): Promise<FileOpenTargets>;
   setRepoFileOpenPreference(action: RepoFileOpenAction | null): Promise<AppSettings>;
-  /** null: ask every time for a file the side panel does not show. */
-  setRepoFileExternalOpenPreference(action: RepoFileExternalOpenAction | null): Promise<AppSettings>;
   readFilePreview(request: ReadFilePreviewRequest): Promise<FilePreview>;
   writeFilePreview(request: WriteFilePreviewRequest): Promise<WriteFilePreviewResult>;
   watchFilePreview(request: ReadFilePreviewRequest): Promise<void>;

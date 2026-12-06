@@ -1,5 +1,5 @@
 import { userDataPath } from "../../../platform";
-import type { AppSettings, ChatPromptContextSettings, RepoFileExternalOpenAction, RepoFileOpenAction } from "../../../../shared/types";
+import type { AppSettings, ChatPromptContextSettings, RepoFileOpenAction } from "../../../../shared/types";
 import {
   normalizeChatParticipantRequestMaxDepth, normalizeChatParticipantRequestPromptMaxChars
 } from "../../../../shared/chatParticipantRequests";
@@ -7,7 +7,7 @@ import { normalizeChatAutoWatchWakeLimit } from "../../../../shared/chatAutoWatc
 import { normalizeChatPromptContextSettings } from "../../../../shared/chatPromptContext";
 import { normalizeCliAgentRunTimeoutMs } from "../../../../shared/cliAgentRunSettings";
 import { markCrashReportsNoticeSeen, writeCrashReportsChoice } from "../../crashReportPreferences";
-import { normalizeBetaUpdates, normalizeRepoFileExternalOpenAction, normalizeRepoFileOpenAction } from "./storedPreferences";
+import { normalizeBetaUpdates, normalizeRepoFileOpenAction } from "./storedPreferences";
 import type { SettingsModules } from "../modules";
 
 /** Preferences of the app itself. */
@@ -30,22 +30,6 @@ export class AppPreferences {
   async setRepoFileOpenAction(action: RepoFileOpenAction | null): Promise<AppSettings> {
     const stored = await this.settings.settingsStore.readStored();
     stored.repoFileOpenAction = normalizeRepoFileOpenAction(action);
-    stored.repoFileOpenPanelMigrated = true;
-    await this.settings.settingsStore.writeStored(stored);
-    return this.settings.publicSettings.getPublicSettings();
-  }
-
-  /** Undefined until the User chose (or had chosen before the panel): files the panel does not show then ask. */
-  async getRepoFileExternalOpenAction(): Promise<RepoFileExternalOpenAction | undefined> {
-    const stored = await this.settings.settingsStore.readStored();
-    return stored.repoFileExternalOpenAction;
-  }
-
-  async setRepoFileExternalOpenAction(action: unknown): Promise<AppSettings> {
-    const normalized = normalizeRepoFileExternalOpenAction(action);
-    if (!normalized && action !== null) throw new Error("Choose IntelliJ IDEA, the default app, or to be asked.");
-    const stored = await this.settings.settingsStore.readStored();
-    stored.repoFileExternalOpenAction = normalized;
     stored.repoFileOpenPanelMigrated = true;
     await this.settings.settingsStore.writeStored(stored);
     return this.settings.publicSettings.getPublicSettings();

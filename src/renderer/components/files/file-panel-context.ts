@@ -1,4 +1,5 @@
 import { createContext } from "react";
+import type { RepoFileOpenAction } from "../../../shared/types";
 
 /** Set inside a thread, so a file or attachment opened from it can come back to it. */
 export const FilePanelOriginContext = createContext<{ threadRootId?: string }>({});
@@ -12,8 +13,20 @@ export const FileLinkAuthorContext = createContext<{ cloud: boolean }>({ cloud: 
 
 export const CLOUD_FILE_LINK_TITLE = "This file is on the member's cloud machine, not on this computer. Ask them to send it as an artifact or an image.";
 
-/** Opens an attached image or file in the side panel; absent where there is no panel. */
+/** A verified file or image attachment from the current conversation. */
+export interface ChatAttachmentOpenItem {
+  attachmentId: string;
+  kind: "image" | "file";
+  filename: string;
+  description?: string;
+  dataUrl?: string;
+  returnThreadRootId?: string;
+}
+
+/** Opens an attached image or file via the chat's unified file-open flow; absent where there is no chat view. */
 export const AttachmentPanelContext = createContext<{
+  defaultFileOpenAction?: RepoFileOpenAction | null;
+  requestOpenAttachment?: (item: ChatAttachmentOpenItem, explicitAction?: RepoFileOpenAction) => Promise<void>;
   openAttachment?: (target: {
     attachmentId: string;
     filename: string;

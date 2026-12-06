@@ -2,7 +2,7 @@ import type { SubagentProviderEntry } from "./subagentProviders";
 import type { MobileControlSettings } from "../mobilePairing";
 import type { CustomAvatarSummary } from "../avatarStudio";
 import type { CloudRunsSettings } from "./cloudRuns";
-import type { RepoFileExternalOpenAction, RepoFileOpenAction } from "./files";
+import type { RepoFileOpenAction } from "./files";
 import type { ChatReasoningEffort } from "./members";
 import type { ChatProviderKind, CliProviderHost, ProviderSettings } from "./providers";
 import type { ChatBehaviorRuleConfig, ChatParticipantConfig, ChatRoleConfig, ChatSavedPromptConfig } from "./roles";
@@ -57,7 +57,6 @@ export interface AppSettings {
   lastSuccessfulChatProviderKind?: ChatProviderKind;
   lastRepoPath?: string;
   repoFileOpenAction?: RepoFileOpenAction;
-  repoFileExternalOpenAction?: RepoFileExternalOpenAction;
 }
 
 export interface NewChatDefaults {

@@ -13,7 +13,6 @@ import type {
   DeleteAgentEnvironmentVariableRequest,
   PluginCatalogItem,
   ProviderSettings,
-  RepoFileExternalOpenAction,
   RepoFileOpenAction,
   SaveAgentEnvironmentVariableRequest
 } from "../../../shared/types";
@@ -46,7 +45,6 @@ export function SettingsView(props: {
   saveCliProviderHost: (update: CliProviderHostUpdate) => Promise<void>;
   deleteCliProviderHost: (id: string) => Promise<void>;
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
-  setRepoFileExternalOpenPreference: (action: RepoFileExternalOpenAction | null) => Promise<void>;
   setBetaUpdates: (enabled: boolean) => Promise<void>;
   setCrashReports: (enabled: boolean) => Promise<void>;
   setCliAgentRunTimeoutMs: (timeoutMs: number) => Promise<void>;
@@ -139,7 +137,6 @@ export function SettingsView(props: {
             newChatDefaults={props.settings.newChatDefaults}
             subagentDefaults={props.settings.subagentDefaults}
             repoFileOpenAction={props.settings.repoFileOpenAction}
-            repoFileExternalOpenAction={props.settings.repoFileExternalOpenAction}
             betaUpdates={props.settings.betaUpdates}
             crashReports={props.settings.crashReports}
             cliAgentRunTimeoutMs={props.settings.cliAgentRunTimeoutMs}
@@ -153,7 +150,6 @@ export function SettingsView(props: {
             setNewChatDefaults={props.setNewChatDefaults}
             setSubagentDefault={props.setSubagentDefault}
             setRepoFileOpenPreference={props.setRepoFileOpenPreference}
-            setRepoFileExternalOpenPreference={props.setRepoFileExternalOpenPreference}
             setBetaUpdates={props.setBetaUpdates}
             setCrashReports={props.setCrashReports}
             setCliAgentRunTimeoutMs={props.setCliAgentRunTimeoutMs}

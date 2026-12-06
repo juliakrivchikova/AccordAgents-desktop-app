@@ -77,8 +77,6 @@ export function FilePanelBody(props: {
   mode: FilePanelMode;
   line?: number;
   column?: number;
-  /** The name of the panel's Open button, for files it cannot show. */
-  externalLabel: string;
   /** Opened from a reply's changes: the change, and the file before it when the file still fits it. */
   change?: ChatFileChange;
   original?: string;
@@ -96,10 +94,10 @@ export function FilePanelBody(props: {
     return <p className="file-panel-message" role="alert">{document.error ?? "This file could not be opened."}</p>;
   }
   if (preview.kind === "unsupported") {
-    return <p className="file-panel-message">This kind of file is not shown in the panel. Use “{props.externalLabel}” or “Reveal in file manager” at the top.</p>;
+    return <p className="file-panel-message">This kind of file is not shown in the panel. Use “Open in…” at the top.</p>;
   }
   if (preview.tooLarge) {
-    return <p className="file-panel-message">This file is too large to show in the panel ({Math.round(preview.size / 1024 / 1024)} MB). Use “{props.externalLabel}” at the top.</p>;
+    return <p className="file-panel-message">This file is too large to show in the panel ({Math.round(preview.size / 1024 / 1024)} MB). Use “Open in…” at the top.</p>;
   }
 
   const name = fileBasename(preview.realPath);

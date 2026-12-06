@@ -6,7 +6,7 @@ import type {
   AgentEnvironmentValueProtection, ChatBehaviorRuleConfig, ChatSavedPromptConfig, AwsWorkerHandleInfo, AwsWorkerOperationSnapshot,
   AwsWorkerSpec, AwsWorkerVolumeExpansion, CloudRunsSettings, CloudRunWorkerMode, CliProviderHostCli, CliProviderHostVendor,
   ChatParticipantConfig, ChatParticipantSeedState, ChatPromptContextSettings, ChatProviderKind, ChatRoleConfig, ProviderSettings,
-  RepoFileExternalOpenAction, RepoFileOpenAction
+  RepoFileOpenAction
 } from "../../../shared/types";
 import type { CustomAvatarSummary } from "../../../shared/avatarStudio";
 import type { HubLinkConfig } from "../../../shared/hubSetup";
@@ -98,8 +98,6 @@ export interface StoredSettings {
   lastSuccessfulChatProviderKind?: ChatProviderKind;
   lastRepoPath?: string;
   repoFileOpenAction?: RepoFileOpenAction;
-  /** What the file panel's "Open in…" button does; the User's OS choice from before the panel existed. */
-  repoFileExternalOpenAction?: RepoFileExternalOpenAction;
   /** Set once the file panel became the default click (2026-10-30), so the switch happens once. */
   repoFileOpenPanelMigrated?: boolean;
   providers: StoredProviderSettings[];

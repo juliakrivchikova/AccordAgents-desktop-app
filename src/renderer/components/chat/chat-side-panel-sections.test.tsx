@@ -123,7 +123,12 @@ test("useChatSideFiles loads whole-chat attachments, skips text-only refetches, 
     }
   };
 
+  const openedAttachments: Array<{ attachmentId: string; kind: string; explicitAction?: string }> = [];
   const contextValue = {
+    defaultFileOpenAction: "panel" as const,
+    requestOpenAttachment: async (item: { attachmentId: string; kind: string }, explicitAction?: string) => {
+      openedAttachments.push({ attachmentId: item.attachmentId, kind: item.kind, explicitAction });
+    },
     beginFileAttachmentOpen: () => ++tokenCounter,
     openFileAttachment: (target: { path: string; displayTitle?: string; requestToken?: number }) => openedFiles.push(target),
     openAttachment: (target: { attachmentId: string; filename: string; dataUrl: string; requestToken?: number }) => openedImages.push(target)
@@ -170,15 +175,13 @@ test("useChatSideFiles loads whole-chat attachments, skips text-only refetches, 
     await act(async () => {
       await renderer!.root.find(byAriaLabel("Open older-spec.pdf")).props.onClick(click);
       await renderer!.root.find(byAriaLabel("Open older-shot.png")).props.onClick(click);
-      await rows[0]!.find(byTestId("chat-side-file-open")).props.onClick(click);
-      await rows[0]!.find(byTestId("chat-side-file-reveal")).props.onClick(click);
     });
-    assert.equal(openedFiles[0]?.displayTitle, "older-spec.pdf");
-    assert.equal(openedImages[0]?.attachmentId, "i-old");
-    assert.deepEqual(externalCalls, [
-      { conversationId: "c1", path: "/tmp/open-copies/f-old/file", action: "open" },
-      { conversationId: "c1", path: "/tmp/open-copies/f-old/file", action: "reveal" }
+    assert.deepEqual(openedAttachments, [
+      { attachmentId: "f-old", kind: "file", explicitAction: undefined },
+      { attachmentId: "i-old", kind: "image", explicitAction: undefined }
     ]);
+    assert.equal(rows[0]!.findAll(byTestId("chat-side-file-open-in")).length, 1, "each file row offers one Open in… menu");
+    assert.deepEqual(externalCalls, []);
 
     // Removing an off-page message with the chat's only attachments clears and hides Files.
     listedAttachments = [];
@@ -239,7 +242,6 @@ test("FilePanel renders a distinct truncation warning for truncated attached tex
             <FilePanel
               conversationId="c1"
               target={{ kind: "file", path: `/tmp/open-copies/${truncated ? "trunc" : "full"}/app.md`, displayTitle: "app.md" }}
-              externalAction="open"
               onClose={noop}
               openOutside={noop}
             />
