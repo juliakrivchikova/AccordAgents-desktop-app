@@ -434,7 +434,7 @@ export class CodexApprovals {
         const participant = chatParticipants(conversation).find((item) => item.id === approval.requesterParticipantId);
         const trigger = conversation.messages.find((message) => message.id === approval.resumeContext?.triggerMessageId);
         if (!participant) {
-          throw new Error("The participant that requested this decision is no longer in the chat.");
+          throw new Error("The member that requested this decision is no longer in the chat.");
         }
         if (!trigger) {
           throw new Error("The original request for this decision is no longer available.");

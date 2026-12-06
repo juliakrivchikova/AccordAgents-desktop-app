@@ -270,11 +270,8 @@ export async function render(connectionStatus) {
       // it by that until the server's copy says the same.
       ...(entry.hubDelivery && Array.isArray(entry.hubDelivery.targets) && entry.hubDelivery.targets.length
         ? { addressees: entry.hubDelivery.targets } : {}),
-      ...(refused
-        ? { mark: MARK_REFUSED + ": " + (entry.lastError || "No reason was given.") }
-        : notSent && entry.lastError
-          ? { mark: entry.lastError }
-          : {}),
+      // A message on its way says nothing but its time; only a refused one says why (the User, 2026-10-29).
+      ...(refused ? { mark: MARK_REFUSED + ": " + (entry.lastError || "No reason was given.") } : {}),
       onItsWay: notSent,
       refused: refused,
       createdAt: entry.createdAt

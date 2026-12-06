@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { wireMemoryToolHandler } from "./appToolWiring";
+import type { MemoryResult } from "../shared/memory";
 
 type Handler = (actor: { conversationId: string; participantId: string }, toolName: string, request: unknown) => Promise<unknown>;
 
-function wired(answer: { ok: boolean }, onNoteWritten: () => void): Handler {
+function wired(answer: MemoryResult<unknown> | { ok: true }, onNoteWritten: () => void): Handler {
   let handler: Handler | undefined;
   const appMcp = { setMemoryToolHandler: (next: Handler) => { handler = next; } };
   const chat = { setMemoryAccess: () => undefined };
@@ -23,7 +24,8 @@ test("usage: a member's note is told only when a write succeeds, and a failing o
   assert.deepEqual(await ok(actor, "app_memory_write", { title: "t", body: "b", kind: "article", scope: "chat" }), { ok: true });
   assert.equal(written, 1);
 
-  const refused = wired({ ok: false }, () => { written += 1; });
+  // The server refuses with its reason, as every refusal carries one.
+  const refused = wired({ ok: false, error: { code: "access_denied", message: "Not allowed." } }, () => { written += 1; });
   await refused(actor, "app_memory_write", { title: "t", body: "b" });
   assert.equal(written, 1, "a refused write is not a note");
 

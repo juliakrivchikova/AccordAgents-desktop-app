@@ -423,6 +423,7 @@ test("A warm Codex member's account/updated: routing ready changes nothing, a ne
   const connection = new AppServerConnection({
     approvals: { handleServerRequest: noop, handleServerRequestResolved: () => false, handleFileChangePatchUpdated: noop, handleItemCompletedApprovalRetirement: noop },
     guardian: { handleGuardianReviewCompleted: noop, rejectPendingGuardianApprovals: noop },
+    tools: { handleNotification: noop },
     turns: { pendingCompact: undefined, pendingTurn: undefined, cleanupPendingCompact: noop, rejectPendingCompact: noop, cleanupPendingTurn: noop, rejectPendingTurn: noop }
   } as never, {
     child, participant: { id: "codex", kind: "codex-cli" }, options: { agentEnv: {} },

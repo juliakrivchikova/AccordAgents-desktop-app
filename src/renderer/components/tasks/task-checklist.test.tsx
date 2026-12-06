@@ -295,13 +295,13 @@ test("an item's link shows its text and opens in the browser without ticking the
   const page = window as unknown as { consensus?: unknown };
   const bridge = page.consensus;
   page.consensus = { openExternal: async (url: string) => { opened.push(url); } };
-  const view = await mounted(task({ checklist: [{ id: "c1", text: "Review [Cobra #1963](https://github.com/example/cobra/pull/1963) — Artur", done: false }] }));
+  const view = await mounted(task({ checklist: [{ id: "c1", text: "Review [Cobra #42](https://github.com/example/cobra/pull/42) — Artur", done: false }] }));
   try {
     const link = view.rows()[0].querySelector<HTMLAnchorElement>("a[href]");
-    assert.equal(link?.textContent, "Cobra #1963");
-    assert.equal(view.rows()[0].querySelector("input[type=checkbox]")?.getAttribute("aria-label"), "Review Cobra #1963 — Artur");
+    assert.equal(link?.textContent, "Cobra #42");
+    assert.equal(view.rows()[0].querySelector("input[type=checkbox]")?.getAttribute("aria-label"), "Review Cobra #42 — Artur");
     await press(link);
-    assert.deepEqual(opened, ["https://github.com/example/cobra/pull/1963"]);
+    assert.deepEqual(opened, ["https://github.com/example/cobra/pull/42"]);
     assert.deepEqual(view.sent, [], "the item is not ticked");
   } finally {
     page.consensus = bridge;

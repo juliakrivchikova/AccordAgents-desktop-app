@@ -134,10 +134,10 @@ export class ChatActivity {
     const rows = await this.storage.sqlite.queryJson<{ sequence: number; payloadHex: string }>(
       `
         select sequence, hex(payload_json) as payloadHex
-        from conversation_messages
+        from conversation_messages m
         where conversation_id = ${sqlString(conversationId)}
           and sequence >= ${Math.max(0, Math.floor(first.sequence))}
-          and payload_json like '%"status":"pending"%'
+          and m.payload_json like '%"status":"pending"%'
           and json_valid(payload_json)
           and json_extract(payload_json, '$.role') = 'participant'
           and json_extract(payload_json, '$.status') = 'pending'
@@ -195,9 +195,9 @@ export class ChatActivity {
           json_extract(payload_json, '$.metadata.chatThreadRootId') as chatThreadRootId,
           json_extract(payload_json, '$.metadata.hiddenFromTimeline') as hiddenFromTimeline,
           hex(substr(json_extract(payload_json, '$.content'), 1, ${RUNNING_MESSAGE_CONTENT_CHARS})) as contentHex
-        from conversation_messages
+        from conversation_messages m
         where conversation_id = ${sqlString(conversationId)}
-          and payload_json like '%"status":"pending"%'
+          and m.payload_json like '%"status":"pending"%'
           and json_valid(payload_json)
           and json_extract(payload_json, '$.role') = 'participant'
           and json_extract(payload_json, '$.status') = 'pending'
