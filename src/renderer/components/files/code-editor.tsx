@@ -25,7 +25,7 @@ const externalUpdate = Annotation.define<boolean>();
  * well; CodeMirror's own light defaults are not used.
  */
 const editorTheme = EditorView.theme({
-  "&": { height: "100%", fontSize: "12.5px", backgroundColor: "var(--app-surface)", color: "var(--app-text)" },
+  "&": { height: "100%", fontSize: "var(--ui-code-font-size)", backgroundColor: "var(--app-surface)", color: "var(--app-text)" },
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.55" },
   ".cm-content": { caretColor: "var(--app-code-cursor)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--app-code-cursor)" },

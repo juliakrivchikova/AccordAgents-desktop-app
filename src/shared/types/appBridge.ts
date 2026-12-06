@@ -1,3 +1,4 @@
+import type { WindowAppearanceSync } from "../appearance";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
 import type {
   CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineListResult, MachineTrustedDevicesResult,
@@ -117,6 +118,8 @@ export interface AppBridge {
   /** Which screen the window shows (windowScreenName), for a crash report;
    *  sent only while reports are on. */
   reportWindowScreen(screen: string): void;
+  /** Sync Electron nativeTheme and BrowserWindow backgroundColor with the active appearance. */
+  setWindowAppearance(appearance: WindowAppearanceSync): void;
   setCliAgentRunTimeoutMs(timeoutMs: number): Promise<AppSettings>;
   setChatParticipantRequestMaxDepth(maxDepth: number): Promise<AppSettings>;
   setChatParticipantRequestPromptMaxChars(maxChars: number): Promise<AppSettings>;

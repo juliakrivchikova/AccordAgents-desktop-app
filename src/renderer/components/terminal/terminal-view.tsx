@@ -32,9 +32,10 @@ export function TerminalView({ terminalId, shown, focusRequest }: TerminalViewPr
     const container = containerRef.current;
     if (!container) return undefined;
     let dark = isDarkTheme();
+    let appearanceRev = document.documentElement.dataset.appearanceRev ?? "";
     const terminal = new Terminal({
       fontFamily: cssValue("--app-terminal-font") || "Menlo, monospace",
-      fontSize: 12,
+      fontSize: terminalFontSize(),
       lineHeight: 1.2,
       cursorBlink: true,
       scrollback: TERMINAL_SCROLLBACK_LINES,
@@ -75,14 +76,25 @@ export function TerminalView({ terminalId, shown, focusRequest }: TerminalViewPr
 
     const input = terminal.onData((data) => terminalPort.send({ type: "input", terminalId, data }));
     const resize = terminal.onResize(({ cols, rows }) => terminalPort.send({ type: "resize", terminalId, cols, rows }));
-    // The window's class changes on every focus change; only a change of
-    // theme repaints the terminal.
+    // The window's class changes on every focus change; repaint only when the
+    // theme mode or appearance revision actually changed.
     const themeObserver = new MutationObserver(() => {
-      if (isDarkTheme() === dark) return;
-      dark = isDarkTheme();
+      const nextDark = isDarkTheme();
+      const nextRev = document.documentElement.dataset.appearanceRev ?? "";
+      if (nextDark === dark && nextRev === appearanceRev) return;
+      dark = nextDark;
+      appearanceRev = nextRev;
       terminal.options.theme = terminalTheme();
+      const nextFontSize = terminalFontSize();
+      if (terminal.options.fontSize !== nextFontSize) {
+        terminal.options.fontSize = nextFontSize;
+        if (container.getClientRects().length > 0) safeFit(fit);
+      }
     });
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-appearance-rev"]
+    });
 
     return () => {
       disposed = true;
@@ -165,6 +177,12 @@ function isDarkTheme(): boolean {
 
 function cssValue(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function terminalFontSize(): number {
+  const delta = Number.parseFloat(cssValue("--ui-font-delta"));
+  const safeDelta = Number.isFinite(delta) ? delta : 0;
+  return Math.max(10, Math.min(18, Math.round(12 + safeDelta)));
 }
 
 function terminalTheme(): ITheme {

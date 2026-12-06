@@ -50,7 +50,7 @@ export function openTasksBoard(desktopApp: DesktopApp, raw: unknown): void {
     minHeight: 560,
     title: "Tasks",
     show: showOnCreate(),
-    backgroundColor: "#f5f2ec",
+    backgroundColor: desktopApp.windowBackgroundColor ?? "#f7f7f8",
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 16 } } : {}),
     webPreferences: {
       preload: path.join(MAIN_DIRECTORY, "../preload/index.js"),
