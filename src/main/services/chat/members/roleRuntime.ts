@@ -59,8 +59,12 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  a member can use is what its CLI reported (activity `tools`) or what it
  *  says; the main session never states or briefs a limit it has not checked
  *  (DEFAULT_MAIN_SESSION_INSTRUCTIONS). 37: distinguish connected/ready MCP
- *  servers from failed/needs-auth entries in activity `tools`. */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 37;
+ *  servers from failed/needs-auth entries in activity `tools`. 38: of what
+ *  User says only a rule for the future is kept, never an instruction for
+ *  the moment; a note is checked against the notes on its subject first,
+ *  and in doubt is not written or stays in its chat
+ *  (MEMBER_MEMORY_INSTRUCTIONS, DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 38;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
