@@ -57,7 +57,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   договоренности с пользователем фиксируются в runbook со скоупом этого
   конкретного чата и имеют приоритет"). How a chat works (who does its work,
   when members come in, how the main session reports) is agreed in that chat
-  and saved at once as a runbook with scope `chat`; in that chat it takes
+  and saved at once as a runbook with scope `chat` (an agreement is a rule
+  she sets for the chat from now on; an instruction for the moment is carried
+  out and saved nowhere, the User, 2026-12-06); in that chat it takes
   priority over any other instructions, the role's rules and other notes
   included. An agreement about
   another chat is not a rule in this one, while her general preferences

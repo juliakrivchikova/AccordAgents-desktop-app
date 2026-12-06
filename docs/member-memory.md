@@ -69,13 +69,14 @@ Decided by the User on 2026-11-27; members are told it in this order
    without AccordAgents see it. With no task to carry the change, the member
    keeps it as a project note marked `awaitingRepository` and moves it into
    the repository with the next task in that project, then archives the note.
-2. **AccordAgents memory, for everything else:** the User's preferences and
-   corrections (articles tagged `preference`; project or global, so they hold
+2. **AccordAgents memory, for everything else:** the rules the User sets
+   for the future (articles tagged `preference`; project or global, so they hold
    in every chat, except an agreement about how one chat works, such as who
    does its work or when members come in there, which is a runbook with scope
    `chat`, holds in that chat only and takes priority there over any other
    instructions; when it is
-   unclear which she means, the member asks her; the User, 2026-12-03),
+   unclear which she means, the member asks her, the User, 2026-12-03, or
+   keeps it to that chat, the User, 2026-12-06),
    User-specific or private
    details and anything not for a public repository (a member treats a
    repository as public unless it checked it is private), outside systems. It is the primary memory members share: they write
@@ -83,6 +84,26 @@ Decided by the User on 2026-11-27; members are told it in this order
    User's preferences only in Claude Code's memory files, which only that
    CLI on that computer reads, so members on other providers and on cloud
    machines never saw them).
+   **Only a rule is kept, never an instruction for the moment** (the User,
+   2026-12-06: "это конкретное указание в конкретный момент времени, это
+   легко отличить когда я говорю 'делай так' и 'сделай так'"; "его надо
+   просто выполнить"). It is told by what she means, not by grammar (a
+   negative command is imperfective in Russian whether it is a rule or
+   not): a way to work from now on ("делай так", always, never) is written
+   in her words with the date; an instruction for this case ("сделай так",
+   "стой", "не надо ничего выпускать") is carried out and kept nowhere, nor
+   a broader rule read into it. Before writing, a member searches the notes
+   on the same subject and reads them: a rule she sets now in her own words
+   updates the note it changes, while a note the member inferred never
+   replaces a decision she made in her own words, and when they disagree
+   the member asks her. In doubt whether she set a rule, or how far it
+   reaches, the member writes nothing, or writes it with scope `chat` so
+   other chats are not affected; such a note is no agreement and takes no
+   priority in that chat. Why: on 2026-12-03 she stopped one beta
+   release, the main session kept that as a rule "release only on her ask"
+   for every chat, and it replaced her own decision of 2026-11-30 (release
+   finished batches without asking). The text is in the members' memory
+   instructions, the main session's agreements and `app_memory_write`.
 3. **A CLI's own memory is never touched** (the User, 2026-11-27): whatever
    Claude Code or Codex keeps in its own memory stays exactly as the CLI
    keeps it, so working with the CLI directly is as before. Members are not

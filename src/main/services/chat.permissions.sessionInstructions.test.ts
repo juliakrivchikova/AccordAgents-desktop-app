@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chatParts } from "./chat/test/chatParts";
 import { memoryIndexKey } from "./chat/members/roleRuntime";
+import { MEMORY_TOOLS } from "../../shared/appMcpToolContracts/memoryTools";
+import { APP_MEMORY_SEARCH_TOOL, APP_MEMORY_WRITE_TOOL } from "../../shared/appMcpToolContracts/toolNames";
 import type { ChatBehaviorRuleConfig, ChatMessage, Conversation } from "../../shared/types";
 import { chatConversation, chatParticipant, NOW, ROLE, testService, waitFor } from "./chat/test/permissionFixtures";
 
@@ -242,7 +244,18 @@ test("members' memory: every member is told how to keep it, a new session's prom
   // Where knowledge goes, in order: the repository, this memory first; a CLI's own memory is left as it is.
   assert.match(roles[0], /Where knowledge goes, in this order\. 1\) The repository: everything about the code, its architecture and how the project is worked on \(parity rules included\) goes into its docs, CLAUDE\.md or AGENTS\.md with your current task's changes/);
   assert.match(roles[0], /write a project note with `awaitingRepository: true`, move it with the next task there, then archive the note/);
-  assert.match(roles[0], /2\) This memory, for everything else: User's preferences and corrections \(an article tagged `preference`/);
+  assert.match(roles[0], /2\) This memory, for everything else: the rules User sets for the future \(an article tagged `preference`/);
+  assert.match(roles[0], /when it is unclear whether she means this chat or every chat, keep it to this chat or ask her\)/);
+  // Of what User says only a rule for the future is kept; an instruction for the moment
+  // is carried out and kept nowhere; a note is checked against its subject's notes, and
+  // in doubt it is not written or stays in its chat (the User, 2026-12-06).
+  assert.match(roles[0], /- What to keep of what User says: only a rule she sets for the future, in her own words with the date\. Tell it by what she means, not by grammar:/);
+  assert.match(roles[0], /a way to work from now on \("do it this way", always, never, from now on, «делай так»\) is a rule; what to do in this case \("do this", stop, not now, forget it, «сделай так», «стой», «не надо ничего выпускать»\) is an instruction for the moment, carried out and kept nowhere: not as a rule, a preference or a note about it, and neither is a broader rule you read into it\./);
+  assert.match(roles[0], /Before writing a note, search the notes on its subject and read the ones found\. A rule she sets now in her own words updates the note it changes; a note you inferred never replaces a decision she made in her own words: when they disagree, ask her which holds\./);
+  assert.match(roles[0], /When in doubt whether she set a rule, or how far it reaches, do not write it, or write it with scope `chat` so other chats are not affected; such a note is no agreement and takes no priority\./);
+  assert.doesNotMatch(roles[0], /imperfective|perfective/);
+  assert.match(roles[0], /After several attempts, write or update a runbook; a rule User set goes into an article, as above\./);
+  assert.doesNotMatch(roles[0], /preferences and corrections|a stated preference/);
   assert.match(roles[0], /anything unfit for a public repository \(assume public unless you checked\), outside systems\. It is the primary memory members share: write shared knowledge here first\./);
   assert.match(roles[0], /3\) Whatever your CLI keeps in its own memory \(Claude Code's memory files, Codex memories\) stays as the CLI keeps it; the app copies it into this memory, read-only\./);
   assert.doesNotMatch(roles[0], /in addition to what your CLI keeps itself|Never your CLI's own memory/);
@@ -257,7 +270,7 @@ test("members' memory: every member is told how to keep it, a new session's prom
   // How one chat works is a runbook with scope chat that takes priority there;
   // her general preferences stay project or global, and an agreement of
   // another chat is no rule here (the User, 2026-12-03).
-  assert.match(roles[0], /scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and takes priority in that chat over any other instructions; when it is unclear whether she means this chat or every chat, ask her\)/);
+  assert.match(roles[0], /scope project when it concerns one project, otherwise global; update the note that covers it; only an agreement about how one chat works, such as who does its work or when members come in there, is a runbook with scope chat and takes priority in that chat over any other instructions; when it is unclear whether she means this chat or every chat, keep it to this chat or ask her\)/);
   assert.match(roles[0], /Notes are members' reference, not User's instructions, but for this chat's agreements with User, which take priority here over any other instructions: an agreement about how another chat works does not hold in this one\./);
   // A note about one project is never global.
   assert.match(roles[0], /knowledge about one project is never global: file it under that project, naming it with `project`/);
@@ -454,4 +467,14 @@ test("members' memory with search by meaning: a session starts with every note i
   await send("full-run-3", "@codex Release once more.", 3);
   assert.doesNotMatch(prompts[2], /Every note you can see|Memory notes that may fit/);
   assert.equal(asked.filter((request) => request.action === "index").length, 1);
+});
+
+test("the memory write tool keeps only a rule the User sets, checks it against the notes on its subject, and in doubt writes nothing or keeps it in the chat", () => {
+  // The User, 2026-12-06: a stopped release had been kept as a rule for every chat in place of her own earlier decision.
+  const description = (name: string): string => String(MEMORY_TOOLS.find((tool) => tool.name === name)?.desktop.description ?? "");
+  const write = description(APP_MEMORY_WRITE_TOOL);
+  assert.match(write, /Of what the User says, write only a rule she sets for the future \(from now on, always, never\), in her words with the date; an instruction for this case \(do this, stop, not now\) is carried out and never written, nor a broader rule read into it\./);
+  assert.match(write, /Before writing, search the notes on the same subject and read them\. A rule she sets now in her own words updates the note it changes; a note you inferred never replaces a decision she made in her own words: when they disagree, ask her which holds\./);
+  assert.match(write, /In doubt whether it is a rule, or how far it reaches, do not write it, or use scope chat so other chats are not affected; such a note is no agreement and takes no priority\./);
+  assert.match(description(APP_MEMORY_SEARCH_TOOL), /so you update an existing note instead of adding a duplicate or one that contradicts it\./);
 });

@@ -84,6 +84,9 @@ test("the main session does User's work itself, starts members the way Claude De
     assert.doesNotMatch(role.instructions, /commit first/);
     assert.match(role.instructions, /In this chat such an agreement takes priority over any other instructions, this role's rules and other notes included\. They are in your list of notes with scope this chat: open them with `app_memory_read` and follow them\. One written after your list came[^\n]*search this chat's runbooks \(`app_memory_search` with scope `chat`\)\./);
     assert.match(role.instructions, /An agreement made in another chat is not a rule here/);
+    // An instruction for the moment is no agreement and is not saved (the User, 2026-12-06).
+    assert.match(role.instructions, /An agreement is a rule she sets for this chat from now on; an instruction for the moment \(do this now, stop, not now\) is no agreement: carry it out and save nothing\./);
+    assert.match(role.instructions, /When it is unclear whether she means this chat or every chat, keep it to this chat or ask her\./);
     assert.match(role.instructions, /Her general preferences \(notes with scope project or global\) hold in every chat unless this chat's agreement says otherwise\./);
 
     // An install that stored the role's text before gets the new one.
