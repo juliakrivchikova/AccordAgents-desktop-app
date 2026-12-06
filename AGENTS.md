@@ -87,8 +87,6 @@ Report the checks performed, their results and any relevant gap. If a necessary 
 
 ## Commit & Pull Request Guidelines
 
-**Working branch (`beta`):** ongoing work in this repository targets `beta` (stable releases still come from `main`, and `beta` must keep `main` as an ancestor). Local changes land on `beta` either as commits on `beta` (merge `origin/beta` rather than rebasing when it moves) or by merging a local feature/worktree branch or PR targeting `beta`; push `beta` only when the User asks. Cloud participants always deliver code changes by pushing a branch and opening a GitHub pull request targeting `beta` (`docs/parity-requirements.md`, approved cloud code-delivery exception).
-
 Use a short imperative Conventional Commit subject, for example `fix: preserve thread creation order`.
 
 PRs should include a concise description, validation commands run, linked issues when applicable, and screenshots or a short recording when they demonstrate a visible change. Call out changes to stored conversation data, settings, provider configuration, or CLI-agent behavior.
