@@ -303,7 +303,8 @@ function fullNotesText(notes: readonly MemoryFullNote[], idOf: (id: string) => s
 /**
  * The notes loaded in full that a live session does not have as they are
  * now (`given`: what its instructions or messages gave it): added, changed
- * or newly marked since. Nothing when none changed, the server did not
+ * or newly marked since, and those it had that are no longer loaded in full
+ * (named, to be dropped). Nothing when none changed, the server did not
  * answer in time (the next turn asks again), or it is older than this app.
  * `current`: the notes the session has once this text is given.
  */
@@ -341,11 +342,19 @@ export function memoryFullNotesChange(given: readonly MemoryShownNote[], notes: 
   const shortIds = memoryShortIds(notes.map((note) => note.id));
   const full = fullNotesText(notes, (id) => shortIds.get(id) ?? id);
   const current = full.given.map(({ id, version }) => ({ id, version }));
+  const currentIds = new Set(current.map((note) => note.id));
+  // Unmarked, archived or pushed past the shared bytes: the session still
+  // has the text it was given, so it is told once to drop it.
+  const removed = given.filter((note) => !currentIds.has(note.id));
+  const removedIds = memoryShortIds([...notes.map((note) => note.id), ...removed.map((note) => note.id)]);
   const changed = full.given.filter((note) => had.get(note.id) !== note.version);
-  if (!changed.length) return { current };
+  if (!changed.length && !removed.length) return { current };
   return {
-    text: [`${FULL_NOTES_HEADING}, added or changed since this session got them; each replaces what you had of it:`,
-      fullNotesText(changed, (id) => shortIds.get(id) ?? id).text].join("\n"),
+    text: [
+      ...(changed.length ? [`${FULL_NOTES_HEADING}, added or changed since this session got them; each replaces what you had of it:`,
+        fullNotesText(changed, (id) => shortIds.get(id) ?? id).text] : []),
+      ...(removed.length ? [`No longer loaded in full (unmarked, archived, or past the ${MEMORY_FULL_NOTES_MAX_BYTES / 1024} KB they share): ${removed.map((note) => removedIds.get(note.id) ?? note.id).join(", ")}. What you had of ${removed.length === 1 ? "it" : "them"} no longer holds; one still in the list is a note like any other: open it with app_memory_read before relying on it.`] : [])
+    ].join("\n"),
     current
   };
 }

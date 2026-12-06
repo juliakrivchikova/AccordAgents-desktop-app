@@ -14,7 +14,7 @@ export interface TurnMemoryNotes {
    *  turn (Claude Code, Codex): the CLI renders its system prompt from them
    *  again once it compacts, its own compaction included. */
   instructionsList?: string;
-  /** Notes loaded in full added or changed since the session got them. */
+  /** Notes loaded in full added, changed or dropped since the session got them. */
   fullNotes?: string;
   /** The notes loaded in full the session has once its CLI read this turn's
    *  message (ChatParticipantSession.memoryFullNotesGiven): kept only then,

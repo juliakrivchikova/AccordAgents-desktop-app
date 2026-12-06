@@ -12,13 +12,13 @@ import { chatConversation, chatParticipant, NOW, testService, waitFor } from "./
  */
 
 function memoryServer() {
-  const state = { ruleVersion: 1, secondRule: false, down: false, asked: [] as any[] };
+  const state = { ruleVersion: 1, firstRule: true, secondRule: false, down: false, asked: [] as any[] };
   const summary = (id: string, kind: string, title: string, scope: string, version: number, loadFullContent = false) => ({
     id, kind, title, tags: [], scope, author: "taylor", updatedBy: "taylor", version, createdAt: NOW, updatedAt: NOW, awaitingRepository: false,
     ...(loadFullContent ? { loadFullContent: true } : {})
   });
   const full = () => [
-    { ...summary("rule-main", "article", "Never push to main", "global", state.ruleVersion, true), body: `Branch from main, never push to it (v${state.ruleVersion}).` },
+    ...(state.firstRule ? [{ ...summary("rule-main", "article", "Never push to main", "global", state.ruleVersion, true), body: `Branch from main, never push to it (v${state.ruleVersion}).` }] : []),
     ...(state.secondRule ? [{ ...summary("rule-tests", "runbook", "Run the tests before a merge", "project", 1, true), body: "npm test, then merge." }] : [])
   ];
   const access = {
@@ -83,6 +83,13 @@ test("notes loaded in full: a new session has them whole with its instructions, 
   assert.match(prompts[4], /### \[runbook\] Run the tests before a merge \(project · rule-tes\)\nnpm test, then merge\./);
   assert.doesNotMatch(prompts[4], /Never push to main/);
   assert.deepEqual(given(), [{ id: "rule-main", version: 2 }, { id: "rule-tests", version: 1 }]);
+  // Unmarked (or archived): the session is told once to drop what it had.
+  server.state.firstRule = false;
+  await send(6);
+  assert.match(prompts[5], /^@codex Task 6\.\n\n<<<MEMORY ([0-9a-f]{8})>>>\nNo longer loaded in full \(unmarked, archived, or past the 8 KB they share\): rule-mai\. What you had of it no longer holds; [^\n]*\n<<<END MEMORY \1>>>$/);
+  assert.deepEqual(given(), [{ id: "rule-tests", version: 1 }]);
+  await send(7);
+  assert.doesNotMatch(prompts[6], /No longer loaded in full|Never push to main/);
   // One read of the list a turn serves the instructions and the check alike.
   assert.equal(server.state.asked.filter((request) => request.action === "full-notes").length, 0);
 });

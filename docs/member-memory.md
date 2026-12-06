@@ -224,8 +224,10 @@ not there yet.
   change on top of it is no conflict, and it moves with the note to another
   server. A live session gets a marked note added or changed since it was
   told them with its next message, once (`memoryFullNotesGiven` on the
-  session, so a restart does not repeat it); a CLI given the list at every
-  launch has them as they are in its instructions too.
+  session, so a restart does not repeat it), and is told once by id to drop
+  a note it had whole that is no longer loaded in full (unmarked, archived,
+  or past the 8 KB); a CLI given the list at every launch has them as they
+  are in its instructions too.
 - A list or tool call the server could not answer says so and never reads as
   "no memory". The list waits at most 4 s before the turn starts without it.
 - With search by meaning on (below), each turn also carries the few notes
