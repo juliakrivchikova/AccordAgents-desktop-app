@@ -253,7 +253,8 @@ test("renderer-visible copy uses member terminology", async () => {
   const files = await filesForRoots(rendererRoots);
   for (const file of files) {
     const relative = path.relative(repoRoot, file);
-    if (isLegacyImplementationPlanSurface(relative)) {
+    // Tests and their fixtures are not bundled: nothing in them is shown.
+    if (isLegacyImplementationPlanSurface(relative) || isTestFile(relative)) {
       continue;
     }
     const lines = (await readFile(file, "utf8")).split(/\r?\n/);
@@ -342,6 +343,10 @@ async function sourceFiles(directory) {
     }
   }
   return files;
+}
+
+function isTestFile(relative) {
+  return /\.test\.(tsx?|mjs)$/.test(relative);
 }
 
 function isLegacyImplementationPlanSurface(relative) {
