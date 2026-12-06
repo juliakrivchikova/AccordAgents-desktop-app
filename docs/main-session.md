@@ -384,10 +384,7 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   member's CLI takes her messages itself), a request delivered now, an
   inline request (its requester's Stop stops it), a resume or an operation;
   at most 8 requests, and only while their text stays within one request's
-  limit. Antigravity gets its prompt as a command-line argument (1 MB for
-  arguments and environment together): a prompt that would pass 512 KB with
-  them (a long unseen thread, say) goes out without them, and they run on
-  their own. What the turn asks of other members counts from the deepest of
+  limit. What the turn asks of other members counts from the deepest of
   the requests it answers, and within every one's chain limit
   (`combinedChainRootIds` on its grant); each request keeps its own depth and
   chain. A request stopped before its member started ends interrupted, here

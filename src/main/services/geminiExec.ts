@@ -61,6 +61,18 @@ export interface GeminiExecInvocation {
   settings?: Record<string, unknown>;
 }
 
+/** A print-mode run: agy reads its prompt from stdin when no prompt flag is
+ *  given, as `cat prompt | agy` runs in a terminal (its changelog: "a piped
+ *  prompt", and "no longer reading stdin when a prompt is provided via a
+ *  flag"; agy 1.5.25 logs "Print mode: starting (promptLength=...)" with the
+ *  whole piped prompt, 300 KB checked, and resumes with `--conversation`).
+ *  A prompt in argv fails to start past 128 KB on Linux (one argument's
+ *  limit) and past about 1 MB on macOS; stdin has no limit. */
+export interface GeminiPrintInvocation extends GeminiExecInvocation {
+  /** Written to agy's stdin, which is then closed. */
+  stdin: string;
+}
+
 export interface GeminiInteractiveGoalInvocation extends GeminiExecInvocation {
   goalPrompt: string;
 }
@@ -89,7 +101,7 @@ export interface GeminiExecResult {
   usage?: GeminiExecUsage;
 }
 
-export function buildGeminiExecInvocation(request: BuildGeminiExecInvocationRequest): GeminiExecInvocation {
+export function buildGeminiExecInvocation(request: BuildGeminiExecInvocationRequest): GeminiPrintInvocation {
   const options = request.options ?? {};
   const mode = agentModeForRun(request.kind, options);
   const permissions = permissionsForRun("gemini-cli", mode, options);
@@ -98,7 +110,14 @@ export function buildGeminiExecInvocation(request: BuildGeminiExecInvocationRequ
   if (options.sessionId) {
     args.push("--conversation", options.sessionId);
   }
-  args.push("--print", geminiPrompt(request.prompt, request.repoPath, request.kind));
+  // No --print: the prompt goes on stdin (GeminiPrintInvocation). agy takes
+  // an empty piped prompt for none and opens its terminal UI, so an empty one
+  // goes as --print=, which agy answers with its own "empty prompt" error.
+  const prompt = geminiPrompt(request.prompt, request.repoPath, request.kind);
+  const piped = prompt.trim() !== "";
+  if (!piped) {
+    args.push(`--print=${prompt}`);
+  }
   args.push("--output-format", "json");
   if (options.timeoutMs && options.timeoutMs > 0) {
     // Keep agy's own print-mode deadline behind the app-side runCommand timeout
@@ -124,7 +143,8 @@ export function buildGeminiExecInvocation(request: BuildGeminiExecInvocationRequ
   return {
     args,
     env: geminiInvocationEnv(options),
-    ...(permissionArgs.settings ? { settings: permissionArgs.settings } : {})
+    ...(permissionArgs.settings ? { settings: permissionArgs.settings } : {}),
+    stdin: piped ? prompt : ""
   };
 }
 

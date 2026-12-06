@@ -75,9 +75,11 @@ test("buildGeminiExecInvocation: a new read-only chat run gets the catalog model
     .map((arg, index) => (arg === "--add-dir" ? invocation.args[index + 1] : undefined))
     .filter((value): value is string => Boolean(value));
   assert.deepEqual(addDirIndexes, ["/repo/project", "/extra/history"]);
-  const printPrompt = flagValue(invocation.args, "--print");
-  // The member's message as it is: its mode and access are in its instructions.
-  assert.equal(printPrompt, "Say hi");
+  // The member's message as it is, on agy's stdin: its mode and access are
+  // in its instructions; argv has no prompt (one argument is 128 KB at most on Linux).
+  assert.equal(invocation.stdin, "Say hi");
+  assert.equal(invocation.args.includes("--print"), false);
+  assert.equal(invocation.args.includes("Say hi"), false);
   // agy's own print deadline stays behind the app-side timeout.
   assert.equal(flagValue(invocation.args, "--print-timeout"), "180s");
 });
@@ -92,6 +94,13 @@ test("buildGeminiExecInvocation: resume passes --conversation and keeps the conf
   });
   assert.equal(flagValue(invocation.args, "--conversation"), "11111111-2222-4333-8444-555555555555");
   assert.equal(invocation.args.includes("--model"), false);
+  assert.equal(invocation.stdin, "Continue", "a resumed turn reads its prompt from stdin too");
+});
+
+test("buildGeminiExecInvocation: an empty prompt goes as --print= for agy's own empty-prompt error; an empty stdin would open its terminal UI", () => {
+  const invocation = buildGeminiExecInvocation({ participant, prompt: "  ", kind: "chat" });
+  assert.equal(invocation.args.includes("--print=  "), true);
+  assert.equal(invocation.stdin, "");
 });
 
 test("buildGeminiExecInvocation: auto mode and granted write skip tool confirmations", () => {
@@ -124,9 +133,9 @@ test("buildGeminiExecInvocation: auto mode and granted write skip tool confirmat
   assert.equal(write.args.includes("--dangerously-skip-permissions"), true);
   // A chat turn is the member's message as it is; where it may write is said
   // once, in its session's instructions (antigravityAccessLines).
-  assert.equal(flagValue(auto.args, "--print"), "Create exactly /outside/explicit-target.txt with the text parity-proof.");
+  assert.equal(auto.stdin, "Create exactly /outside/explicit-target.txt with the text parity-proof.");
   assert.doesNotMatch(JSON.stringify(auto.args), /writable_roots|sandbox\.filesystem\.allowWrite/);
-  assert.equal(flagValue(write.args, "--print"), "Do work");
+  assert.equal(write.stdin, "Do work");
 });
 
 test("buildGeminiExecInvocation: app MCP url/token travel through the process environment", () => {
@@ -867,7 +876,7 @@ for (const scenario of [
     const settings = JSON.parse(flagValue(invocation.args, "--settings") ?? "{}") as { agentMode?: string; permissions?: { allow?: string[] } };
     assert.equal(settings.agentMode, scenario.agentModeSetting, "agy's Default is its agentMode \"\" (its --mode has no default)");
     assert.ok(settings.permissions?.allow?.some((rule) => rule.includes("app_chat_set_title")), "the app's own tools stay allowed, as print mode cannot ask");
-    assert.equal(flagValue(invocation.args, "--print"), "Do work", "what print mode cannot ask is in its instructions, said once");
+    assert.equal(invocation.stdin, "Do work", "what print mode cannot ask is in its instructions, said once");
   });
 }
 

@@ -158,7 +158,7 @@ export class ChatImports {
       }
     };
     // The session already holds the history: its first turn is not given it
-    // again as chat context (a long thread would not even fit agy's argv).
+    // again as chat context.
     const last = messages[messages.length - 1]!;
     const pointers = {};
     setPromptContextPointerForScope(pointers, mainSession.id, { type: "timeline" }, {
