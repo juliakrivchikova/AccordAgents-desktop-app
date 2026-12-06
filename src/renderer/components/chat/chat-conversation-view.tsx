@@ -32,7 +32,15 @@ export type { ChatMessageFocusRequest } from "./chat-conversation-types";
 
 export function ChatConversationView(props: ChatConversationViewProps): JSX.Element {
   const model = useChatViewModel(props);
-  const { participantStatusById, participants, memberWaitLabels, view, sessions, held, working, topLevelMessages, threadSummaries, inferredParticipantRequestsByTrigger, continuedMentionRequestIds, contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts, artifactNoteProgress, dockedAccord, accordLines, rightPanel, setSelectedThreadRootId, approvalSubmission, choiceSubmission, activityDisclosure, chatMessageActions, chatRoot, sidePanel, localFileOpen, liveProgressById, selectedThreadRoot, panel, sessionsPanelOpen, hasThread, approvalPlacement, chatTimelineRows, sessionsChrome, sessionsNames, headerState, viewport } = model;
+  const {
+    participantStatusById, participants, memberWaitLabels, view, sessions, held, working, topLevelMessages,
+    threadSummaries, inferredParticipantRequestsByTrigger, continuedMentionRequestIds,
+    contextUsageByParticipant, sessionsByParticipant, compactionRight, mentionDirectory, artifacts,
+    artifactNoteProgress, dockedAccord, accordLines, rightPanel, setSelectedThreadRootId, approvalSubmission,
+    choiceSubmission, activityDisclosure, chatMessageActions, chatRoot, sidePanel, localFileOpen,
+    liveProgressById, selectedThreadRoot, panel, sessionsPanelOpen, hasThread, approvalPlacement,
+    chatTimelineRows, sessionsChrome, sessionsNames, headerState, viewport
+  } = model;
   const { sendDraft, sendThreadDraft, handleAppToolApproval } = createChatViewSends(props, model);
 
   const panelWidth = useSidePanelWidth(chatRoot, hasThread || Boolean(sessions && artifacts.panelOpen), undefined, CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY);

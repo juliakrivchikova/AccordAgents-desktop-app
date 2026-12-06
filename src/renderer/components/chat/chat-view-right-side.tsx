@@ -15,7 +15,11 @@ export function ChatViewRightSide({ chat: props, model, showArtifactsPanel, pane
   stopRuns: (runIds: readonly string[]) => void;
   sendThreadDraft: ReturnType<typeof createChatViewSends>["sendThreadDraft"];
 }): JSX.Element {
-  const { activeRunSummary, waitingStops, sessions, artifacts, latestAccord, rightPanel, selectedThreadDraft, setSelectedThreadDraft, sidePanel, localFileOpen, selectedThreadRoot, loadingRestoredThread, selectedThreadSummary, sessionsPanelOpen, sideFiles, hasThread, approvalPlacement, sessionsChrome } = model;
+  const {
+    activeRunSummary, waitingStops, sessions, artifacts, latestAccord, rightPanel, selectedThreadDraft,
+    setSelectedThreadDraft, sidePanel, localFileOpen, selectedThreadRoot, loadingRestoredThread,
+    selectedThreadSummary, sessionsPanelOpen, sideFiles, hasThread, approvalPlacement, sessionsChrome
+  } = model;
   return (
     <>
       <ChatViewRightPanels

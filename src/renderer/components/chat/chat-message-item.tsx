@@ -96,7 +96,13 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: ChatMessageI
     );
   }
   const d = deriveChatMessage(props, membersHeld, sessionsNames);
-  const { processingTranscriptOpen, author, isStreaming, heldForUser, displayContent, repliedRows, streamingStartedAt, participant, participantStatus, choice, choiceAnswered, participantRequest, activityEvents, queuedBehind, workedMs, showWorkedRow, showThreadActions, avatar, replyCount, replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsFoldActivity, continued, delivery, sessions } = d;
+  const {
+    processingTranscriptOpen, author, isStreaming, heldForUser, displayContent, repliedRows,
+    streamingStartedAt, participant, participantStatus, choice, choiceAnswered, participantRequest,
+    activityEvents, queuedBehind, workedMs, showWorkedRow, showThreadActions, avatar, replyCount,
+    replyPreviewAvatars, canCopy, canReact, compactContext, hasProcessingTranscript, sessionsFoldActivity,
+    continued, delivery, sessions
+  } = d;
   if (isEmptyFinishedReply(message) && !props.sessionsWork?.length && !props.replyCount) return null;
 
   async function copyMessage(): Promise<void> {

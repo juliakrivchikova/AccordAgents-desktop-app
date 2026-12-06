@@ -14,7 +14,13 @@ export function ChatMessageContent({ props, d }: {
   d: ChatMessageDerived;
 }): JSX.Element {
   const { message } = props;
-  const { accordLaunch, processingTranscriptOpen, isStreaming, heldForUser, displayContent, streamedRemoteRunStatus, streamedContent, repliedRows, streamingStartedAt, streamedActivity, streamedActivityEvents, livePlan, finishedPlan, interimPosts, allImageAttachments, activityEvents, processingTranscriptView, queuedBehind, hasProcessingTranscript, foldSteps, sessionsFoldActivity, continued, sessions } = d;
+  const {
+    accordLaunch, processingTranscriptOpen, isStreaming, heldForUser, displayContent,
+    streamedRemoteRunStatus, streamedContent, repliedRows, streamingStartedAt, streamedActivity,
+    streamedActivityEvents, livePlan, finishedPlan, interimPosts, allImageAttachments, activityEvents,
+    processingTranscriptView, queuedBehind, hasProcessingTranscript, foldSteps, sessionsFoldActivity,
+    continued, sessions
+  } = d;
   return (
           <div className="message-content">
             {isStreaming && sessions ? (
