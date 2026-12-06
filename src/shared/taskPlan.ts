@@ -103,12 +103,15 @@ export function acpPlanOp(update: unknown): PlanOp | undefined {
   };
 }
 
-/** Antigravity's own step list (agy 1.5.16+): its `update_steps` call, the
+/** Antigravity's own step list tool (agy 1.5.16+). */
+export const ANTIGRAVITY_STEPS_TOOL = "update_steps";
+
+/** Antigravity's own step list: its `update_steps` call, the
  *  whole list (`steps`: `title`, `status` pending, in_progress or done), over
  *  ACP a `tool_call` and in print mode a transcript tool call, whose
  *  arguments agy writes as JSON text. */
 export function antigravityStepsPlanOp(toolName: string, input: unknown): PlanOp | undefined {
-  const raw = toolName === "update_steps" ? record(input)?.steps : undefined;
+  const raw = toolName === ANTIGRAVITY_STEPS_TOOL ? record(input)?.steps : undefined;
   let steps: unknown = raw;
   if (typeof raw === "string") {
     try {
@@ -118,13 +121,13 @@ export function antigravityStepsPlanOp(toolName: string, input: unknown): PlanOp
     }
   }
   if (!Array.isArray(steps)) return undefined;
-  return {
-    replace: steps.flatMap((entry) => {
-      const item = record(entry);
-      const text = typeof item?.title === "string" ? item.title : "";
-      return text.trim() ? [{ text: cut(text), status: status(item?.status) }] : [];
-    })
-  };
+  const replace = steps.flatMap((entry) => {
+    const item = record(entry);
+    const text = typeof item?.title === "string" ? item.title : "";
+    return text.trim() ? [{ text: cut(text), status: status(item?.status) }] : [];
+  });
+  // A list with steps none of which reads is not an empty plan.
+  return steps.length > 0 && replace.length === 0 ? undefined : { replace };
 }
 
 /** The plan as a task keeps it (no CLI ids). */

@@ -204,7 +204,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Write Task Plan",
-      "description": "Keep your plan of steps on a task you work on, for work longer than a few steps: your task's plan as its assignee, or your own part's when the task is split among members. Send the whole plan each time and rewrite it as you go: the step you are on in_progress, finished ones completed, steps added or dropped as the work changes. The User follows it on the board (\"2/6\" on the card, the steps in the task). If you have a plan or todo tool of your own (such as TodoWrite, TaskCreate/TaskUpdate, update_plan or update_steps; Codex, Antigravity and Grok Build always do), keep your plan there instead and do not call this: the board shows its list by itself. The plan is your working steps: it never holds the task back from Done. steps: [] clears it.",
+      "description": "Keep your plan of steps on a task you work on, for work longer than a few steps: your task's plan as its assignee, or your own part's when the task is split among members. Send the whole plan each time and rewrite it as you go: the step you are on in_progress, finished ones completed, steps added or dropped as the work changes. The User follows it on the board (\"2/6\" on the card, the steps in the task). If you have a plan or todo tool of your own (such as TodoWrite, TaskCreate/TaskUpdate, update_plan or update_steps; Codex and Grok Build always do), keep your plan there instead and do not call this: the board shows its list by itself. The plan is your working steps: it never holds the task back from Done. steps: [] clears it.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

@@ -690,19 +690,23 @@ test("an agy turn's steps are named as agy names them, one row per call, from th
   assert.deepEqual(read(finished), [], "once");
 });
 
-test("agy's own step list in its transcript is the plan, not a row; its executed step answers it and not the next call", () => {
-  // Real agy 1.5.25 transcript.jsonl lines (2026-12-05): update_steps keeps its arguments as JSON text.
+test("agy's own step list in its transcript is the plan once its executed step ran, never a row; its executed step answers it and not the next call", () => {
+  // Real agy 1.5.25 transcript.jsonl lines (2026-12-05): update_steps keeps its arguments as JSON text, its executed step says "OK".
   const read = geminiTranscriptStepReader("p", "/repo");
   const steps = JSON.stringify([{ status: "in_progress", title: "List files" }, { status: "pending", title: "Say done" }]);
   assert.deepEqual(read(JSON.stringify({ step_index: 18, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name: "update_steps", args: { steps } }, { name: "run_command", args: { CommandLine: "\"ls\"" } }] })), [
-    { planOp: { replace: [{ text: "List files", status: "in_progress" }, { text: "Say done", status: "pending" }] } },
     { label: "Running ls", kind: "command", detail: "ls", itemId: "p:18:1" }
   ]);
-  // The step list's executed step answers it: the command is not marked as run yet.
-  assert.deepEqual(read(JSON.stringify({ step_index: 19, type: "GENERIC", status: "DONE", content: "Created At: 2026-12-05T17:57:15+02:00\nCompleted At: 2026-12-05T17:57:15+02:00\nOK" })), []);
+  assert.deepEqual(read(JSON.stringify({ step_index: 19, type: "GENERIC", status: "DONE", content: "Created At: 2026-12-05T17:57:15+02:00\nCompleted At: 2026-12-05T17:57:15+02:00\nOK" })), [
+    { planOp: { replace: [{ text: "List files", status: "in_progress" }, { text: "Say done", status: "pending" }] } }
+  ]);
   assert.deepEqual(read(JSON.stringify({ step_index: 20, type: "GENERIC", status: "DONE", content: "Command exited with code 0." })), [
     { label: "Ran ls", kind: "command", detail: "ls", itemId: "p:18:1", status: "completed" }
   ]);
+  // A list agy refused changes nothing; one it cannot read is no row either.
+  assert.deepEqual(read(JSON.stringify({ step_index: 21, type: "PLANNER_RESPONSE", tool_calls: [{ name: "update_steps", args: { steps } }, { name: "update_steps", args: { steps: "[{" } }] })), []);
+  assert.deepEqual(read(JSON.stringify({ step_index: 22, type: "GENERIC", status: "ERROR", error: "invalid steps" })), []);
+  assert.deepEqual(read(JSON.stringify({ step_index: 23, type: "GENERIC", status: "DONE", content: "OK" })), []);
 });
 
 test("a call agy refused or could not run is marked failed with agy's reason, on its own row", () => {

@@ -347,8 +347,11 @@ machines and members reach them through it; nothing keeps a copy.
   `update_steps` (agy 1.5.16 and later; probed on 1.5.25, 2026-12-06: the
   whole list each call, steps with `title` and `status` pending,
   in_progress or done; over ACP a `tool_call`, in print mode a transcript
-  tool call; no tool row, as agy shows it as its checklist; a step agy marks
-  skipped or failed shows as not done, as agy's own "N/M steps" counts it).
+  tool call with the steps as JSON text). The list counts once its call
+  completed (the completing `tool_call_update`, or its executed step), so a
+  call agy refused changes nothing; it is never a tool row, as agy shows it
+  as its checklist; a step agy marks skipped or failed shows as not done, as
+  agy's own "N/M steps" counts it.
   Claude Code offers its list only on older models (Opus 4.7 and before,
   Sonnet 4.6 and before, Haiku 4.5, the 3.x family): on Opus, Sonnet and
   Haiku 5.5, Fable 5.2 and any model id it does not know, none of these tools exists, in every entrypoint

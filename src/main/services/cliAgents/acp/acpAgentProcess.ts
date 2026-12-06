@@ -243,8 +243,8 @@ export abstract class AcpAgentProcess {
 
   protected abstract toolActivity(update: Record<string, unknown>, previous: AcpToolActivity | undefined): AcpToolActivity | undefined;
 
-  /** A tool call that is the CLI's own plan (agy's update_steps), or none. */
-  protected toolPlanOp(_update: Record<string, unknown>): PlanOp | undefined { return undefined; }
+  /** A tool call that is the CLI's own plan (agy's update_steps): no row, and its plan once it applied. */
+  protected toolPlan(_update: Record<string, unknown>): { op?: PlanOp } | undefined { return undefined; }
 
   /** The member's rights' own answer to a permission prompt, or none. */
   protected abstract autoAnswer(params: Record<string, unknown>): AcpAutoAnswer | undefined;
@@ -369,9 +369,9 @@ export abstract class AcpAgentProcess {
     const kind = stringField(update, "sessionUpdate");
     // The agent's own plan, the whole list each time and not a tool row:
     // Grok's ACP plan, or a plan tool call of the CLI's own (agy's update_steps).
-    const planOp = kind === "plan" ? acpPlanOp(update) : this.toolPlanOp(update);
-    if (kind === "plan" || planOp) {
-      if (planOp) turn.onOutput?.({ kind: "tool", text: "", planOp });
+    const plan = kind === "plan" ? { op: acpPlanOp(update) } : this.toolPlan(update);
+    if (plan) {
+      if (plan.op) turn.onOutput?.({ kind: "tool", text: "", planOp: plan.op });
       return;
     }
     if (kind === "agent_message_chunk") {

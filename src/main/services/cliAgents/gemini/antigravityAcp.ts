@@ -1,6 +1,6 @@
 import type { AgentContextUsage, ChatAgentMode, ChatUserQuestionSet, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { antigravityUserQuestionFromInput } from "../../../../shared/userQuestions";
-import { antigravityStepsPlanOp, type PlanOp } from "../../../../shared/taskPlan";
+import { ANTIGRAVITY_STEPS_TOOL, antigravityStepsPlanOp, type PlanOp } from "../../../../shared/taskPlan";
 import type { ParticipantRunResult } from "../../providers";
 
 /** agy's own question tool. */
@@ -181,6 +181,8 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
   protected override readonly takesMessagesMidTurn = true;
   private windowTokens?: number;
   private model?: string;
+  /** agy's update_steps calls not completed yet, by id: the list each gives. */
+  private readonly stepLists = new Map<string, PlanOp | undefined>();
   private currentMode?: AntigravityModeId;
 
   /** "Can't add this prompt to session …: the running prompt is waiting for
@@ -297,13 +299,23 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     return { ...row, label, ...(detail ? { detail } : {}), ...(status ? { status } : {}) };
   }
 
-  /** agy's own step list (`update_steps`, agy 1.5.25 over ACP a `tool_call`
-   *  and its `tool_call_update`, both with the whole list): the plan, no row,
-   *  as agy shows it as its checklist and not as a step. */
-  protected override toolPlanOp(update: Record<string, unknown>): PlanOp | undefined {
+  /** agy's own step list (`update_steps`; agy 1.5.25 sends a `tool_call`,
+   *  then a `tool_call_update` that completes it, both with the whole list):
+   *  never a row, as agy shows it as its checklist; the plan once the call
+   *  completed, so a list agy did not take changes nothing. */
+  protected override toolPlan(update: Record<string, unknown>): { op?: PlanOp } | undefined {
     const kind = stringField(update, "sessionUpdate");
+    const id = stringField(update, "toolCallId") ?? "";
     if (kind !== "tool_call" && kind !== "tool_call_update") return undefined;
-    return antigravityStepsPlanOp(stringField(update, "name") ?? "", asRecord(update.rawInput) ?? asRecord(update.args));
+    if (stringField(update, "name") !== ANTIGRAVITY_STEPS_TOOL && !this.stepLists.has(id)) return undefined;
+    const op = antigravityStepsPlanOp(ANTIGRAVITY_STEPS_TOOL, asRecord(update.rawInput) ?? asRecord(update.args)) ?? this.stepLists.get(id);
+    const status = stringField(update, "status");
+    if (status !== "completed" && status !== "failed") {
+      this.stepLists.set(id, op);
+      return {};
+    }
+    this.stepLists.delete(id);
+    return status === "completed" && op ? { op } : {};
   }
 
   protected autoAnswer(params: Record<string, unknown>): AcpAutoAnswer | undefined {

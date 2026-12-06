@@ -176,17 +176,19 @@ process.stdin.on("data", (chunk) => {
         send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
       }
       if (text.includes("STEPS")) {
-        // agy 1.5.25's update_steps, as it sends it over ACP (probed 2026-12-06).
-        const steps = (list) => ({ toolCallId: "call_s" + list.length, name: "update_steps", kind: "other", title: "Run update_steps", args: { steps: list }, rawInput: { steps: list } });
-        const first = steps([{ status: "in_progress", title: "Read a.txt" }, { status: "pending", title: "Say done" }]);
+        // agy 1.5.25's update_steps over ACP (probed 2026-12-06): a tool_call, then the update that completes it.
+        const steps = (id, list) => ({ toolCallId: id, name: "update_steps", kind: "other", title: "Run update_steps", args: { steps: list }, rawInput: { steps: list } });
+        const first = steps("call_s1", [{ status: "in_progress", title: "Read a.txt" }, { status: "pending", title: "Say done" }]);
         update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...first });
-        update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...first });
+        update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_s1", status: "completed" });
         const read = { toolCallId: "call_r", name: "read_file", kind: "read", title: "File a.txt", rawInput: { Path: "/w/a.txt" } };
         update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...read });
         update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...read });
-        const last = steps([{ status: "done", title: "Read a.txt" }, { status: "done", title: "Say done" }, { status: "skipped", title: "Extra" }]);
-        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...last });
-        update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...last });
+        const refused = steps("call_s2", [{ status: "done", title: "Never taken" }]);
+        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...refused });
+        update(sid, { sessionUpdate: "tool_call_update", status: "failed", ...refused });
+        update(sid, { sessionUpdate: "tool_call", toolCallId: "call_s3", name: "update_steps", kind: "other", title: "Run update_steps", status: "pending", rawInput: {} });
+        update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...steps("call_s3", [{ status: "done", title: "Read a.txt" }, { status: "done", title: "Say done" }, { status: "skipped", title: "Extra" }]) });
         update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } });
         send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
       }
@@ -428,7 +430,7 @@ test("a call agy reports failed keeps agy's reason on its row", async () => {
   });
 });
 
-test("agy's own step list (update_steps) is the member's plan, not a tool row; its other calls keep their rows", async () => {
+test("agy's own step list (update_steps) is the member's plan once its call completed, never a tool row; its other calls keep their rows", async () => {
   await withFakeAgy(async (start) => {
     const { entry } = start({ ...access("default"), sessionId: "known-session" });
     const plans: unknown[] = [];
@@ -438,8 +440,11 @@ test("agy's own step list (update_steps) is the member's plan, not a tool row; i
       else if (event.kind === "tool") rows.push(event.text.trim());
     }, undefined, undefined, undefined, undefined, undefined, undefined);
     assert.equal(result.content.trim(), "Done.");
-    assert.deepEqual(plans[0], { replace: [{ text: "Read a.txt", status: "in_progress" }, { text: "Say done", status: "pending" }] });
-    assert.deepEqual(plans.at(-1), { replace: [{ text: "Read a.txt", status: "completed" }, { text: "Say done", status: "completed" }, { text: "Extra", status: "pending" }] });
+    // Each list once its call completed (the update may carry only the id); a call that failed changes nothing.
+    assert.deepEqual(plans, [
+      { replace: [{ text: "Read a.txt", status: "in_progress" }, { text: "Say done", status: "pending" }] },
+      { replace: [{ text: "Read a.txt", status: "completed" }, { text: "Say done", status: "completed" }, { text: "Extra", status: "pending" }] }
+    ]);
     assert.ok(rows.some((row) => row.includes("a.txt")), `the read keeps its row: ${JSON.stringify(rows)}`);
     assert.ok(!rows.some((row) => /update_steps|Run update/i.test(row)), `no row for the step list: ${JSON.stringify(rows)}`);
   });

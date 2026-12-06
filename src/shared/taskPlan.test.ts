@@ -49,6 +49,9 @@ test("Antigravity's update_steps is its whole step list: over ACP as JSON, in it
     replace: [{ text: "A", status: "pending" }, { text: "B", status: "pending" }]
   });
   assert.equal(antigravityStepsPlanOp("run_command", acp), undefined);
+  // An empty list clears the plan; a list none of whose steps reads is not an empty plan.
+  assert.deepEqual(antigravityStepsPlanOp("update_steps", { steps: [] }), { replace: [] });
+  assert.equal(antigravityStepsPlanOp("update_steps", { steps: [{ description: "x", status: "pending" }] }), undefined);
   assert.equal(antigravityStepsPlanOp("update_steps", { steps: "not json" }), undefined);
   assert.equal(antigravityStepsPlanOp("update_steps", undefined), undefined);
 });
