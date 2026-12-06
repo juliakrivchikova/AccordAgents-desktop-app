@@ -31,6 +31,15 @@ interface Made {
 type Cli = "claude" | "codex" | "agy";
 /** Each CLI's thread, or why it could not be made (none: not installed). */
 const made: Partial<Record<Cli, Made | Error>> = {};
+/** A CLI whose account may run no turn now, in the CLI's own words. */
+const outOfTurns: Partial<Record<Cli, string>> = {};
+
+/** The CLI's own words when its account has used up its plan's turns (a
+ *  usage limit): nothing this code does, so its tests skip, saying so. */
+function usageLimit(error: unknown): string | undefined {
+  const { message, stdout, stderr } = error as { message?: unknown; stdout?: unknown; stderr?: unknown };
+  return /[^"\n]*(usage limit|hit your limit)[^"\n]*/i.exec([message, stdout, stderr].map((part) => String(part ?? "")).join("\n"))?.[0].trim();
+}
 let service: CliImportService;
 let interactive: CliImportListResult;
 
@@ -66,12 +75,26 @@ async function makeClaudeSession(executable: string): Promise<Made> {
   return { executable, folder, sessionId: first.session_id };
 }
 
+/** The Codex thread the test started, removed afterwards even when its turn failed. */
+let codexThread: { executable: string; threadId: string } | undefined;
+
+function startedThread(output: string): string | undefined {
+  return output.split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type?: string; thread_id?: string })
+    .find((event) => event.type === "thread.started")?.thread_id;
+}
+
 async function makeCodexThread(executable: string): Promise<Made> {
   const folder = await throwawayFolder("codex");
   const options = ["exec", "--skip-git-repo-check", "--json", "-c", "model_reasoning_effort=low"];
-  const events = (await run(executable, [...options, "Reply with: ok"], folder)).split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type?: string; thread_id?: string });
-  const sessionId = events.find((event) => event.type === "thread.started")?.thread_id;
+  const output = await run(executable, [...options, "Reply with: ok"], folder).catch((error: unknown) => {
+    // A turn refused (out of turns, say) still started its thread.
+    const threadId = startedThread(String((error as { stdout?: unknown }).stdout ?? ""));
+    if (threadId) codexThread = { executable, threadId };
+    throw error;
+  });
+  const sessionId = startedThread(output);
   assert.ok(sessionId, "codex exec names its thread");
+  codexThread = { executable, threadId: sessionId };
   await run(executable, [...options, "resume", sessionId, "Reply with: two"], folder);
   return { executable, folder, sessionId };
 }
@@ -109,9 +132,20 @@ before(async () => {
   scratch = await realpath(await mkdtemp(path.join(tmpdir(), "aa-cli-import-")));
   await ensureLoginShellEnvPrimed();
   const [claude, codex, agy] = await Promise.all([installed("claude"), installed("codex"), installed("agy")]);
-  const attempt = (executable: string | undefined, make: (executable: string) => Promise<Made>) =>
-    executable ? make(executable).catch((error: unknown) => error instanceof Error ? error : new Error(String(error))) : undefined;
-  [made.claude, made.codex, made.agy] = await Promise.all([attempt(claude, makeClaudeSession), attempt(codex, makeCodexThread), attempt(agy, makeAgyConversation)]);
+  const attempt = (cli: Cli, executable: string | undefined, make: (executable: string) => Promise<Made>) =>
+    executable ? make(executable).catch((error: unknown) => {
+      const limit = usageLimit(error);
+      if (limit) {
+        outOfTurns[cli] = limit;
+        return undefined;
+      }
+      return error instanceof Error ? error : new Error(String(error));
+    }) : undefined;
+  [made.claude, made.codex, made.agy] = await Promise.all([
+    attempt("claude", claude, makeClaudeSession),
+    attempt("codex", codex, makeCodexThread),
+    attempt("agy", agy, makeAgyConversation)
+  ]);
   const claudeMade = made.claude instanceof Error ? undefined : made.claude;
   const appDataDir = await claudeAppData("app-data", claudeMade ? [{
     sessionId: `local_${randomUUID()}`,
@@ -136,9 +170,9 @@ after(async () => {
       await rm(path.dirname(transcript), { recursive: true, force: true });
     }
   }
-  const codex = made.codex instanceof Error ? undefined : made.codex;
+  const codex = codexThread;
   if (codex) {
-    await withCodexAppServerOneOff({ executable: codex.executable, env: commandEnvironment(), purpose: "test cleanup", timeoutMs: 60_000 }, ({ request }) => request("thread/delete", { threadId: codex.sessionId }));
+    await withCodexAppServerOneOff({ executable: codex.executable, env: commandEnvironment(), purpose: "test cleanup", timeoutMs: 60_000 }, ({ request }) => request("thread/delete", { threadId: codex.threadId }));
   }
   const agy = made.agy instanceof Error ? undefined : made.agy;
   if (agy) {
@@ -152,11 +186,12 @@ after(async () => {
 const listed = (result: CliImportListResult, sessionId: string) => result.threads.find((thread) => thread.sessionId === sessionId);
 
 /** The CLI's thread for a test; undefined (the test skips) when the CLI is
- *  not installed. One it could not make fails the test. */
+ *  not installed or its account may run no turn now. One it could not make
+ *  otherwise fails the test. */
 function madeBy(cli: Cli, context: TestContext): Made | undefined {
   const session = made[cli];
   if (session instanceof Error) throw session;
-  if (!session) context.skip(`${cli} is not installed`);
+  if (!session) context.skip(outOfTurns[cli] ? `${cli} may run no turn now: ${outOfTurns[cli]}` : `${cli} is not installed`);
   return session;
 }
 

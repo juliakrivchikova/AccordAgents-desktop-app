@@ -1,7 +1,6 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowDownIcon, ArrowUpIcon, ArrowElbowDownLeftIcon, SparkleIcon } from "@phosphor-icons/react";
+import { SparkleIcon } from "@phosphor-icons/react";
 
-import { Button } from "@/components/ui/button";
 import type {
   ChatAppToolApproval,
   ChatAppToolApprovalRequest,
@@ -32,7 +31,7 @@ import { ChatAppToolRoleChangeOperation } from "./chat-app-tool-role-operation";
 import { ChatAppToolParticipantChangeOperation } from "./chat-app-tool-participant-operation";
 import { ChatCodexApprovalOperation } from "./chat-codex-approval-operation";
 import { ChatScriptApprovalCard } from "./chat-script-approval-card";
-import { chatClaudePlanApprovalRequest, chatConnectorSignInRequest, chatEnvironmentSaveRequest, chatParticipantRemovalRequest, chatScriptChangeRequest, chatToolPermissionAllowsChatScope } from "./chat-app-tool-data";
+import { chatClaudePlanApprovalRequest, chatConnectorSignInRequest, chatEnvironmentSaveRequest, chatParticipantRemovalRequest, chatScriptChangeRequest } from "./chat-app-tool-data";
 import { ChatEnvironmentApprovalCard } from "./chat-environment-approval-card";
 import { ChatClaudePlanApprovalCard } from "./chat-claude-plan-approval-card";
 import { ChatUserQuestionCard } from "./chat-user-question-card";
@@ -40,8 +39,9 @@ import { chatUserQuestionSet } from "../../../shared/userQuestions";
 import { ChatConnectorSignInCard } from "./chat-connector-sign-in-card";
 import { ChatCompactionApprovalCard } from "./chat-compaction-approval-card";
 import { useSessionsViewLabel, useSessionsViewText } from "./chat-sessions-links";
-import { chatToolPermissionScopeSummary } from "../../../shared/toolPermissionScope";
 import { acpApprovalCli } from "../../../shared/codexApproval";
+import { ChatApprovalOptions, type ChatApprovalOption } from "./chat-approval-options";
+import { ChatApprovalScopeNotes } from "./chat-approval-scope-notes";
 import { ChatAppToolMemberRemovalOperation, ChatAppToolMemberRemovalResult, memberRemovalOptions, memberRemovalQuestion } from "./chat-app-tool-member-removal";
 
 /** Scheduled-script proposals, Settings → Environment saves, connector sign-ins, compaction
@@ -125,14 +125,7 @@ function GenericChatAppToolApprovalCard(props: {
   const effectiveParticipantChange = effectiveCombinedRequest?.participantRequest ?? (participantChange ? participantDraft ?? participantChange : undefined);
   const reviewChange = Boolean(effectiveCombinedRequest || effectiveRoleRequest || effectiveParticipantChange);
   const readOnly = props.approval.status !== "pending";
-  const options: Array<{
-    key: string;
-    label: string;
-    detail?: string;
-    approve: boolean;
-    scope?: ChatAppToolApprovalScope;
-    codexDecisionId?: string;
-  }> = codexRequest
+  const options: ChatApprovalOption[] = codexRequest
     ? codexRequest.options.map((option) => ({
         key: option.id,
         label: option.label,
@@ -342,32 +335,15 @@ function GenericChatAppToolApprovalCard(props: {
             </div>
           )}
           {rosterApproval && <ChatAppToolRosterPermissionEnvelope operations={added} />}
-          {permissionRequest && (
-            <p className="chat-app-tool-scope-note">
-              {appText(`Applies only to ${requesterLabel}. Allow once expires after the next run; chat grants stay enabled for this member in this chat.`)}
-            </p>
-          )}
-          {toolPermissionRequest && (
-            <p className="chat-app-tool-scope-note">
-              {appText(toolPermissionRequest.agentMode === "auto"
-                ? `Applies only to ${requesterLabel}. Claude Auto approvals are per occurrence and do not grant future calls.`
-                : toolPermissionRequest.chatScope
-                  ? `Applies only to ${requesterLabel}. Allow once approves this blocked call; the chat grant lets it ${chatToolPermissionScopeSummary(toolPermissionRequest.chatScope)} in this chat without asking.`
-                  : !chatToolPermissionAllowsChatScope(toolPermissionRequest)
-                    ? `Applies only to ${requesterLabel}. Allow once approves this blocked call; the next one asks again.`
-                    : `Applies only to ${requesterLabel}. Allow once approves this blocked call; chat grants apply to future ${toolPermissionRequest.toolName} calls from this member in this chat.`)}
-            </p>
-          )}
-          {participantRequest && (
-            <p className="chat-app-tool-scope-note">
-              {appText(`Approval runs the requested member${participantRequest.requests.length === 1 ? "" : "s"} and then returns to ${requesterLabel} after replies or errors. ${inferredParticipantRequest ? "Inferred requests are approved one time." : "Chat grants apply only to this requester and target set."}`)}
-            </p>
-          )}
-          {codexRequest && (
-            <p className="chat-app-tool-scope-note">
-              This decision applies only to the blocked Codex callback. Session options stay inside this Codex session and do not create a chat-wide grant.
-            </p>
-          )}
+          <ChatApprovalScopeNotes
+            permissionRequest={permissionRequest}
+            toolPermissionRequest={toolPermissionRequest}
+            participantRequest={participantRequest}
+            codexRequest={codexRequest}
+            inferredParticipantRequest={inferredParticipantRequest}
+            requesterLabel={requesterLabel}
+            appText={appText}
+          />
           {readOnly ? null : reviewChange ? (
             <ChatAppToolReviewFooter
               primaryLabel={reviewPrimaryLabel(effectiveRoleRequest, effectiveParticipantChange, effectiveCombinedRequest)}
@@ -377,62 +353,24 @@ function GenericChatAppToolApprovalCard(props: {
               extra={props.footerAction}
             />
           ) : (
-            <>
-              <div
-                className="chat-approval-options"
-                role="listbox"
-                tabIndex={0}
-                aria-label="Approval options"
-                onKeyDown={handleOptionsKeyDown}
-              >
-                {options.map((option, index) => (
-              <button
-                type="button"
-                role="option"
-                aria-selected={index === selectedIndex}
-                className={`chat-approval-option ${index === selectedIndex ? "selected" : ""}`}
-                disabled={props.submitting}
-                onClick={() => setSelectedIndex(index)}
-                key={option.key}
-              >
-                <span className="chat-approval-option-num">{index + 1}.</span>
-                <span className="chat-approval-option-copy">
-                  <span className="chat-approval-option-label">{appText(option.label)}</span>
-                  {option.detail && <span className="chat-approval-option-detail">{option.detail}</span>}
-                </span>
-                {index === selectedIndex && (
-                  <span className="chat-approval-option-keys" aria-hidden>
-                    <ArrowUpIcon size={16} />
-                    <ArrowDownIcon size={16} />
-                  </span>
-                )}
-              </button>
-                ))}
-              </div>
-              <div className="chat-approval-footer">
-                {(showCodexCancel || chatApprovalShowsGenericSkip(codexRequest)) && (
-                  <button
-                    type="button"
-                    className="chat-approval-skip"
-                    disabled={props.submitting}
-                    onClick={() => void props.onRespond(
-                      props.approval.id,
-                      false,
-                      undefined,
-                      undefined,
-                      showCodexCancel ? CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID : undefined
-                    )}
-                  >
-                    {showCodexCancel ? "Cancel" : "Skip"}
-                  </button>
-                )}
-                <Button variant="default" size="sm" className="chat-approval-submit" disabled={props.submitting} onClick={submit}>
-                  <span>Submit</span>
-                  <ArrowElbowDownLeftIcon size={14} aria-hidden />
-                </Button>
-                {props.footerAction}
-              </div>
-            </>
+            <ChatApprovalOptions
+              options={options}
+              selectedIndex={selectedIndex}
+              submitting={props.submitting}
+              appText={appText}
+              skipLabel={showCodexCancel || chatApprovalShowsGenericSkip(codexRequest) ? (showCodexCancel ? "Cancel" : "Skip") : undefined}
+              onSkip={() => void props.onRespond(
+                props.approval.id,
+                false,
+                undefined,
+                undefined,
+                showCodexCancel ? CHAT_CODEX_APPROVAL_CANCEL_DECISION_ID : undefined
+              )}
+              footerAction={props.footerAction}
+              onSelect={setSelectedIndex}
+              onKeyDown={handleOptionsKeyDown}
+              onSubmit={submit}
+            />
           )}
         </div>
       </div>

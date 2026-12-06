@@ -9,6 +9,8 @@ const entries = [
   "src/renderer/components/chat/chat-composer-mention-token.test.ts",
   "src/renderer/components/chat/chat-composer-plugin-token.test.ts",
   "src/renderer/components/artifacts/artifact-drafts.test.tsx",
+  "src/renderer/components/artifacts/artifact-drafts.access.test.tsx",
+  "src/renderer/components/artifacts/artifact-drafts.loading.test.tsx",
   "src/renderer/components/artifacts/artifact-navigation.test.ts",
   "src/renderer/components/chat/chat-progress-rendering.test.tsx",
   "src/renderer/components/chat/cli-readiness-setup-panel.test.tsx",

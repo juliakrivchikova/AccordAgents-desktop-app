@@ -31,5 +31,5 @@
     "src/preload/global.d.ts",
     "src/shared/**/*.ts"
   ],
-  "exclude": ["src/renderer/**/*.test.ts", "src/renderer/**/*.test.tsx"]
+  "exclude": ["src/renderer/**/*.test.ts", "src/renderer/**/*.test.tsx", "src/renderer/**/*.test-helpers.ts", "src/renderer/**/*.test-helpers.tsx"]
 }
