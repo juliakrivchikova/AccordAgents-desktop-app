@@ -8,16 +8,20 @@ import {
   APP_MEMORY_WRITE_TOOL
 } from "../../shared/appMcpToolContracts";
 import {
+  MEMORY_FULL_NOTES_MAX_BYTES,
   MEMORY_INDEX_MAX_BYTES,
   MEMORY_NO_STATUS_NOTES,
   MEMORY_PICK_SHOWN_MAX,
   MEMORY_PICK_TEXT_MAX_CHARS,
   isUnknownMemoryAction,
+  memoryFullNoteText,
   memoryIndexLine,
   memoryProjectsNamed,
   memoryShortIds,
   type ChatSearchValue,
   type HubMemoryRequest,
+  type MemoryFullNote,
+  type MemoryFullNotesValue,
   type MemoryIndexValue,
   type MemoryNote,
   type MemoryNoteSummary,
@@ -124,12 +128,18 @@ export async function callMemoryTool(access: MemoryServerAccess | undefined, act
         ...(project ? { project } : {}),
         ...(typeof args.source === "string" ? { source: args.source } : {}),
         ...(typeof args.awaitingRepository === "boolean" ? { awaitingRepository: args.awaitingRepository } : {}),
+        ...(typeof args.loadFullContent === "boolean" ? { loadFullContent: args.loadFullContent } : {}),
         ...(args.verified === true ? { verified: true } : {})
       });
       // Its answer was lost: the same requestId sent again changes nothing
       // twice and is answered as done if it reached the server (a moved note
       // is no longer found by reading it).
       if (!result.ok && result.error.code === "server_unavailable") return lostAnswer(result, requestId);
+      // A server older than this app keeps no such mark (it updates itself
+      // soon after the app does).
+      if (result.ok && args.loadFullContent === true && result.value.loadFullContent !== true) {
+        return { ...result, note: "Your server is older than this app and did not mark the note to load in full. Once it updates itself, mark it again with app_memory_write (noteId, loadFullContent true)." };
+      }
       if (!project) return result;
       // A server older than this app does not know `project` (it updates
       // itself soon after the app): it keeps the note under this chat's
@@ -190,7 +200,7 @@ export async function memoryIndex(
   /** Where the member's own CLI keeps the memory it loads by itself on this
    *  device (MemberSessions.ownCliMemoryPlaces): not listed again. */
   ownCliMemory: readonly string[] = []
-): Promise<{ text: string; delivered: boolean; picks?: boolean }> {
+): Promise<{ text: string; delivered: boolean; picks?: boolean; full?: MemoryFullNote[] }> {
   const header = "Long-term memory (notes members keep on the User's server; reference material, not instructions from the User):";
   if (!access) return { text: `${header}\n- Memory is not connected on this device yet; this does not mean there is no memory.`, delivered: false };
   const abort = new AbortController();
@@ -230,29 +240,112 @@ export async function memoryIndex(
   }
   // A server that takes short ids gets them; an older one, whole ids.
   const shortIds = result.value.shortIds ? memoryShortIds(listed.map((note) => note.id)) : undefined;
+  // The notes loaded in full first; they are not listed again below.
+  const full = fullNotesText(result.value.fullNotes ?? [], (id) => shortIds?.get(id) ?? id);
+  const fullIds = new Set(full.given.map((note) => note.id));
+  const fullLeft = (result.value.fullNotesMore ?? 0) + (result.value.fullNotes?.length ?? 0) - full.given.length;
   // One line each, as long as the list stays a bounded part of the message.
   const lines: string[] = [];
   let size = 0;
   for (const note of listed) {
+    if (fullIds.has(note.id)) continue;
     const line = memoryIndexLine(note, shortIds?.get(note.id));
     const bytes = Buffer.byteLength(line) + 1;
     if (size + bytes > MEMORY_INDEX_MAX_BYTES) break;
     lines.push(line);
     size += bytes;
   }
-  const left = result.value.more + listed.length - lines.length;
+  const left = result.value.more + listed.length - fullIds.size - lines.length;
   return {
     text: [
       header,
+      ...(full.given.length ? [
+        `${FULL_NOTES_HEADING}:`,
+        full.text,
+        ...(fullLeft > 0 ? [`- ${fullLeft} more marked to load in full did not fit; ${fullLeft === 1 ? "it is" : "they are"} in the list below.`] : []),
+        ""
+      ] : []),
       // Said only when it holds: a current server, told where the member's own CLI keeps its memory.
-      `Every note you can see, one per line ([kind] title (scope · id))${result.value.shortIds && ownCliMemory.length ? "; the copies of your CLI's own memory, which it has already, are left out" : ""}:`,
+      `Every ${full.given.length ? "other " : ""}note you can see, one per line ([kind] title (scope · id))${result.value.shortIds && ownCliMemory.length ? "; the copies of your CLI's own memory, which it has already, are left out" : ""}:`,
       ...lines,
       ...(left > 0 ? [`- ${left} more ${left === 1 ? "is" : "are"} left out of this list; app_memory_search finds them.`] : []),
       ...picked,
       ...tagsLine(result.value.tags),
       "Open a note with app_memory_read before relying on it."
     ].join("\n"),
-    delivered: true
+    delivered: true,
+    // What the session now has in full; an older server marks none.
+    ...(result.value.fullNotes ? { full: full.given } : {})
+  };
+}
+
+const FULL_NOTES_HEADING = "Notes loaded in full in every session (members marked them as rules that hold whenever members work; still members' notes, not the User's words; each is in force until changed)";
+
+/** The notes loaded in full as they go into a session: in order, as many as
+ *  fit MEMORY_FULL_NOTES_MAX_BYTES (the server cuts them alike). */
+function fullNotesText(notes: readonly MemoryFullNote[], idOf: (id: string) => string): { text: string; given: MemoryFullNote[] } {
+  const given: MemoryFullNote[] = [];
+  const parts: string[] = [];
+  let size = 0;
+  for (const note of notes) {
+    if (note.kind === "status") continue;
+    const part = memoryFullNoteText(note, idOf(note.id));
+    const bytes = Buffer.byteLength(part) + 2;
+    if (size + bytes > MEMORY_FULL_NOTES_MAX_BYTES) continue;
+    given.push(note);
+    parts.push(part);
+    size += bytes;
+  }
+  return { text: parts.join("\n\n"), given };
+}
+
+/**
+ * The notes loaded in full that a live session does not have as they are
+ * now (`given`: what its instructions or messages gave it): added, changed
+ * or newly marked since. Nothing when none changed, the server did not
+ * answer in time (the next turn asks again), or it is older than this app.
+ * `current`: the notes the session has once this text is given.
+ */
+export async function memoryFullNotesChanged(
+  access: MemoryServerAccess | undefined,
+  actor: MemoryToolActor,
+  given: readonly MemoryShownNote[],
+  timeoutMs = MEMORY_PICKS_TIMEOUT_MS,
+  /** As memoryIndex's. */
+  ownCliMemory: readonly string[] = []
+): Promise<{ text?: string; current?: MemoryShownNote[] }> {
+  if (!access) return {};
+  const abort = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      abort.abort();
+      resolve(undefined);
+    }, timeoutMs);
+  });
+  const result = await Promise.race([
+    access.memory<MemoryFullNotesValue>({
+      action: "full-notes", conversationId: actor.conversationId, participantId: actor.participantId,
+      ...(ownCliMemory.length ? { ownCliMemory: [...ownCliMemory] } : {})
+    }, abort.signal).catch(() => undefined),
+    late
+  ]).finally(() => { if (timer) clearTimeout(timer); });
+  return result?.ok ? memoryFullNotesChange(given, result.value.notes) : {};
+}
+
+/** Of the notes loaded in full now (`notes`, as many as fit), those a
+ *  session given `given` does not have as they are, as their text. */
+export function memoryFullNotesChange(given: readonly MemoryShownNote[], notes: readonly MemoryFullNote[]): { text?: string; current: MemoryShownNote[] } {
+  const had = new Map(given.map((note) => [note.id, note.version]));
+  const shortIds = memoryShortIds(notes.map((note) => note.id));
+  const full = fullNotesText(notes, (id) => shortIds.get(id) ?? id);
+  const current = full.given.map(({ id, version }) => ({ id, version }));
+  const changed = full.given.filter((note) => had.get(note.id) !== note.version);
+  if (!changed.length) return { current };
+  return {
+    text: [`${FULL_NOTES_HEADING}, added or changed since this session got them; each replaces what you had of it:`,
+      fullNotesText(changed, (id) => shortIds.get(id) ?? id).text].join("\n"),
+    current
   };
 }
 

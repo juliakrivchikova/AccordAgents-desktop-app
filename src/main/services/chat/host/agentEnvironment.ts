@@ -140,7 +140,8 @@ export class AgentEnvironment {
     access: ChatMemberAccess,
     workspacePath: string,
     promptFallbackPrompt: string,
-    /** The list of memory notes, for a new session (participantTurn). */
+    /** The list of memory notes as last read, notes loaded in full first:
+     *  on every launch (participantTurn, compaction). */
     memoryList?: string
   ): CliAgentRoleOptions {
     return {

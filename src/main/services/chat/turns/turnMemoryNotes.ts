@@ -1,29 +1,40 @@
+import type { MemoryShownNote } from "../../../../shared/memory";
 import type { ChatParticipant, ChatParticipantSession, Conversation } from "../../../../shared/types";
-import { MEMORY_PICKS_OFF_MS, memoryAccessNow, memoryIndex, memoryPicks } from "../../memoryTools";
+import { MEMORY_PICKS_OFF_MS, memoryAccessNow, memoryFullNotesChange, memoryFullNotesChanged, memoryIndex, memoryPicks } from "../../memoryTools";
 import { memoryIndexKey } from "../members/roleRuntime";
 import type { MemberSessions } from "../sessions/memberSessions";
 
-/** What one turn carries of members' memory: the list of every note the
- *  member sees (when it is due) and the notes picked for this message. */
+/** What one turn carries of members' memory. */
 export interface TurnMemoryNotes {
+  /** The list of every note the member sees, notes loaded in full first,
+   *  when the session is to be told it now (a new session, after a
+   *  compaction): in a new session's instructions, else in the message. */
   list?: string;
+  /** The list as it is now, for the instructions of a CLI launched for this
+   *  turn (Claude Code, Codex): the CLI renders its system prompt from them
+   *  again once it compacts, its own compaction included. */
+  instructionsList?: string;
+  /** Notes loaded in full added or changed since the session got them. */
+  fullNotes?: string;
+  /** The notes picked by meaning for this message. */
   picks?: string;
 }
 
 /** The memory a message carries itself, the list first. */
 export function memoryNotesBlock(notes: TurnMemoryNotes, listElsewhere = false): string | undefined {
-  return [listElsewhere ? undefined : notes.list, notes.picks].filter(Boolean).join("\n\n") || undefined;
+  return [listElsewhere ? undefined : notes.list, notes.fullNotes, notes.picks].filter(Boolean).join("\n\n") || undefined;
 }
 
 /** Members' memory for one turn: the list of notes goes with a session's
  *  first turn and after the context was compacted; instructions given again
- *  do not bring it again (the session has it). It is asked as the turn
- *  starts, while the rest of the turn is prepared (it never fails), and
- *  `block()` waits for it where the prompt is built: the list and the notes
- *  picked for this message apart, as the list of a new session goes with its
- *  instructions where its CLI has a way for them (participantTurn). */
+ *  do not bring it again (the session has it). A CLI that takes instructions
+ *  at launch (`instructionsTakeList`) gets the list with them on every
+ *  launch, read anew for each turn but replies coming back. The notes loaded
+ *  in full that changed since the session got them go with the message. It
+ *  is asked as the turn starts, while the rest of the turn is prepared (it
+ *  never fails), and `block()` waits for it where the prompt is built. */
 export function startTurnMemoryNotes(
-  sessions: Pick<MemberSessions, "memoryAccess" | "memoryIndexDue" | "memoryPicksOffUntil" | "memoryPicksShown">,
+  sessions: Pick<MemberSessions, "memoryAccess" | "memoryIndexDue" | "memoryPicksOffUntil" | "memoryPicksShown" | "memoryInstructionsList">,
   turn: {
     conversation: Conversation;
     participant: ChatParticipant;
@@ -32,6 +43,9 @@ export function startTurnMemoryNotes(
     importNotTold: boolean;
     continuation?: boolean;
     triggerContent: string;
+    /** Its CLI takes the session's instructions at launch (not the prompt
+     *  fallback): the list goes with them. */
+    instructionsTakeList: boolean;
     /** The notes its own CLI loads by itself (its memory as the folder it
      *  runs in has it): not listed or picked for it. */
     ownCliMemory: () => Promise<string[]>;
@@ -44,9 +58,16 @@ export function startTurnMemoryNotes(
   const memoryPicksOff = Date.now() < sessions.memoryPicksOffUntil;
   const memoryIndexIsDue = !turn.isResumingSession || turn.importNotTold || sessions.memoryIndexDue.has(memoryKey) ||
     (memoryPicksOff && Boolean(session.memoryNotesPicked));
+  // Read for the instructions too, but for replies coming back (their CLI
+  // keeps running; the last list read serves one launched for them).
+  const readList = memoryIndexIsDue || (turn.instructionsTakeList && !turn.continuation);
   const memoryActor = { conversationId: conversation.id, participantId: participant.id };
-  const memoryIndexPending = memoryIndexIsDue
+  const memoryIndexPending = readList
     ? ownCliMemory().then((places) => memoryIndex(memoryAccessNow(sessions.memoryAccess), memoryActor, undefined, !memoryPicksOff, places))
+    : undefined;
+  // The notes loaded in full, asked alone when no list is read.
+  const fullNotesPending = !readList && !turn.continuation && turn.isResumingSession
+    ? ownCliMemory().then((places) => memoryFullNotesChanged(memoryAccessNow(sessions.memoryAccess), memoryActor, session.memoryFullNotesGiven ?? [], undefined, places))
     : undefined;
   // The notes that fit this message, by meaning (only with the User's
   // OpenAI key; none for replies coming back). A note given earlier in the
@@ -62,10 +83,12 @@ export function startTurnMemoryNotes(
     block: async () => {
       let memoryIndexResult = await memoryIndexPending;
       const memoryPicksResult = await memoryPicksPending;
+      let listDue = memoryIndexIsDue;
       // Told (now or before) that notes come with each message, and the server
       // said it picks none now: the list, in this turn.
-      if (memoryPicksResult?.off && memoryPicksResult.answered && (memoryIndexResult ? memoryIndexResult.picks : session.memoryNotesPicked)) {
+      if (memoryPicksResult?.off && memoryPicksResult.answered && (listDue ? memoryIndexResult?.picks : session.memoryNotesPicked)) {
         memoryIndexResult = await memoryIndex(memoryAccessNow(sessions.memoryAccess), memoryActor, undefined, false, await ownCliMemory());
+        listDue = true;
       }
       if (memoryPicksResult?.off) sessions.memoryPicksOffUntil = Date.now() + MEMORY_PICKS_OFF_MS;
       if (memoryPicksResult?.notes.length) {
@@ -73,17 +96,37 @@ export function startTurnMemoryNotes(
         for (const note of memoryPicksResult.notes) shown.set(note.id, note.version);
         sessions.memoryPicksShown.set(memoryKey, shown);
       }
+      if (memoryIndexResult?.delivered) sessions.memoryInstructionsList.set(memoryKey, memoryIndexResult.text);
+      const instructionsList = turn.instructionsTakeList
+        ? (memoryIndexResult?.delivered ? memoryIndexResult.text : sessions.memoryInstructionsList.get(memoryKey))
+        : undefined;
 
-      // Shown again after a compaction until the server's list was given.
-      if (memoryIndexResult?.delivered) {
-        sessions.memoryIndexDue.delete(memoryKey);
-        if (memoryIndexResult.picks) session.memoryNotesPicked = true;
-        else delete session.memoryNotesPicked;
+      let list: string | undefined;
+      let fullNotes: string | undefined;
+      let given: MemoryShownNote[] | undefined;
+      if (listDue) {
+        list = memoryIndexResult?.text || undefined;
+        // Shown again after a compaction until the server's list was given.
+        if (memoryIndexResult?.delivered) {
+          sessions.memoryIndexDue.delete(memoryKey);
+          if (memoryIndexResult.picks) session.memoryNotesPicked = true;
+          else delete session.memoryNotesPicked;
+          given = memoryIndexResult.full?.map(({ id, version }) => ({ id, version }));
+        }
+      } else {
+        // The session keeps the list it was given: only what changed of the
+        // notes loaded in full goes with the message.
+        const change = memoryIndexResult?.full
+          ? memoryFullNotesChange(session.memoryFullNotesGiven ?? [], memoryIndexResult.full)
+          : await fullNotesPending;
+        fullNotes = change?.text;
+        given = change?.current;
       }
+      if (given) session.memoryFullNotesGiven = given;
       // Told that notes come with each message, and the server did not answer
       // for picks: the list goes with the next turn (it waits for nobody now).
       if (memoryPicksResult?.off && session.memoryNotesPicked) sessions.memoryIndexDue.add(memoryKey);
-      return { list: memoryIndexResult?.text || undefined, picks: memoryPicksResult?.text || undefined };
+      return { list, instructionsList, fullNotes, picks: memoryPicksResult?.text || undefined };
     }
   };
 }

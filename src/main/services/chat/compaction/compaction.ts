@@ -375,7 +375,8 @@ export class Compaction {
       // The session's instructions, as its next turn gives them: Claude Code
       // renders its system prompt again from them once it has compacted. The
       // prompt fallback is never sent for a resumed session.
-      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions, saveEnvironmentWithoutAsking }, workspacePath, ""),
+      role: session.roleRuntime === "prompt-fallback" ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, { agentMode, permissions, saveEnvironmentWithoutAsking }, workspacePath, "",
+        this.chat.memberSessions.memoryInstructionsList.get(memoryIndexKey(conversation.id, participant.id))),
       ...(participant.kind === "claude-code" ? { claudeSessionName: claudeMemberSessionName(participant.handle, conversation.id) } : {}),
       appMcp: appMcp
         ? {

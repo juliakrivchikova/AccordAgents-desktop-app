@@ -25,13 +25,15 @@ export interface Row {
   updatedAt: string;
   verifiedAt: string | null;
   awaitingRepository: number;
+  loadFullContent?: number;
   archivedAt: string | null;
   lastRequest?: string | null;
   createRequestHash?: string | null;
 }
 
 export const SUMMARY_COLUMNS = `id, kind, title, tags_json as tagsJson, scope, scope_key as scopeKey, source, author, updated_by as updatedBy, version,
-  created_at as createdAt, updated_at as updatedAt, verified_at as verifiedAt, awaiting_repository as awaitingRepository, archived_at as archivedAt`;
+  created_at as createdAt, updated_at as updatedAt, verified_at as verifiedAt, awaiting_repository as awaitingRepository,
+  load_full_content as loadFullContent, archived_at as archivedAt`;
 
 export function summaryOf(row: Row): MemoryNoteSummary {
   const scope = row.scope as MemoryScope;
@@ -51,6 +53,7 @@ export function summaryOf(row: Row): MemoryNoteSummary {
     updatedAt: row.updatedAt,
     ...(row.verifiedAt ? { verifiedAt: row.verifiedAt } : {}),
     awaitingRepository: Number(row.awaitingRepository) === 1,
+    ...(Number(row.loadFullContent) === 1 ? { loadFullContent: true } : {}),
     ...(row.archivedAt ? { archivedAt: row.archivedAt } : {})
   };
 }

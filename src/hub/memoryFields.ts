@@ -29,10 +29,11 @@ export interface ValidFields {
   tags: string[];
   source?: string;
   awaitingRepository: boolean;
+  loadFullContent: boolean;
 }
 
 export function validFields(
-  input: { kind: unknown; scope: unknown; title: unknown; body: unknown; tags: unknown; source?: unknown; awaitingRepository: unknown; scopeKey?: string },
+  input: { kind: unknown; scope: unknown; title: unknown; body: unknown; tags: unknown; source?: unknown; awaitingRepository: unknown; loadFullContent: unknown; scopeKey?: string },
   member: MemberContext
 ): ValidFields | MemoryError {
   // Checked on every path (a change as well as a new note): a tool's schema
@@ -41,6 +42,7 @@ export function validFields(
   if (!isMemoryScope(input.scope)) return { code: "invalid_request", message: "scope is global, project, role or chat." };
   if (typeof input.title !== "string" || typeof input.body !== "string") return { code: "invalid_request", message: "title and body are text." };
   if (typeof input.awaitingRepository !== "boolean") return { code: "invalid_request", message: "awaitingRepository is true or false." };
+  if (typeof input.loadFullContent !== "boolean") return { code: "invalid_request", message: "loadFullContent is true or false." };
   const title = input.title.replace(/\s+/g, " ").trim();
   if (!title) return { code: "invalid_request", message: "The note needs a title." };
   if ([...title].length > MEMORY_TITLE_MAX_CHARS) return { code: "invalid_request", message: `Keep the title under ${MEMORY_TITLE_MAX_CHARS} characters.` };
@@ -72,7 +74,8 @@ export function validFields(
       scopeKey = member.projectPath;
     }
   }
-  return { kind: input.kind, scope: input.scope, scopeKey, title, body, tags, ...(source ? { source } : {}), awaitingRepository: input.awaitingRepository };
+  return { kind: input.kind, scope: input.scope, scopeKey, title, body, tags, ...(source ? { source } : {}), awaitingRepository: input.awaitingRepository,
+    loadFullContent: input.loadFullContent };
 }
 
 /** A note from the owner's copy, checked as strictly as a member's write
@@ -98,6 +101,7 @@ export function importableNote(item: Partial<MemoryNote> | undefined): (MemoryNo
     id: item.id, kind: item.kind, scope: item.scope, scopeKey, title: item.title.replace(/\s+/g, " ").trim(), body: item.body, tags,
     author: item.author, updatedBy: item.updatedBy, version: Number(item.version), createdAt: item.createdAt, updatedAt: item.updatedAt,
     awaitingRepository: item.awaitingRepository === true && item.scope === "project",
+    ...(item.loadFullContent === true ? { loadFullContent: true } : {}),
     ...(typeof item.source === "string" && item.source ? { source: item.source } : {}),
     ...(typeof item.verifiedAt === "string" ? { verifiedAt: item.verifiedAt } : {}),
     ...(typeof item.archivedAt === "string" ? { archivedAt: item.archivedAt } : {})
@@ -122,5 +126,6 @@ export function requestHash(request: object): string {
     .map((field) => [field, fields[field] ?? null]);
   // Only when named: a request without it keeps the hash it had before.
   if (fields.project !== undefined) asked.push(["project", fields.project]);
+  if (fields.loadFullContent !== undefined) asked.push(["loadFullContent", fields.loadFullContent]);
   return createHash("sha256").update(JSON.stringify(asked)).digest("hex").slice(0, 32);
 }

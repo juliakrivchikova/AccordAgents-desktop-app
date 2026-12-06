@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { StorageService } from "../../main/services/storage";
 import type { SemanticSettingsView } from "../../shared/memory";
 import type { ChatMessage } from "../../shared/types";
+import { MessageTranslations } from "./messageTranslations";
 import { EMBED_BATCH_INPUTS, EmbeddingError, OpenAiEmbeddings } from "./openAiEmbeddings";
 import {
   EMBEDDING_MODEL, MESSAGE_DIMS, NOTE_DIMS, PRINT_SOURCE_CHARS, PRINT_SOURCE_POSTS, PrintArena, QUERY_MAX_CHARS, decodePrint, encodePrint, messagePassages, notePassages,
@@ -143,6 +144,7 @@ export class HubSemantic {
   private lastError?: string;
   private settleTimer?: NodeJS.Timeout;
   private readonly queryCache = new Map<string, number[]>();
+  private translations?: MessageTranslations;
   private queryBackoffUntil = 0;
   private noteSource?: NoteSource;
   private closing = new AbortController();
@@ -440,6 +442,18 @@ export class HubSemantic {
       this.log("hub.semantic.query-failed", { message: messageOf(error) });
       return undefined;
     }
+  }
+
+  /** A message in English (any language; the same text back when it is
+   *  English), with the key search uses; undefined when there is none.
+   *  While queries wait out OpenAI's failure, only one translated before.
+   *  Its own failure never stops search: the message is searched as written. */
+  async inEnglish(text: string, timeoutMs: number): Promise<string | undefined> {
+    const key = this.clientKey;
+    if (!key || !this.client) return undefined;
+    this.translations ??= new MessageTranslations(this.options.fetchImpl, this.options.openAiBaseUrl);
+    const cachedOnly = this.now().getTime() < this.queryBackoffUntil;
+    return this.translations.english(key, text, timeoutMs, this.closing.signal, cachedOnly);
   }
 
   /** How close each named note is to a query: its closest passage. Notes not

@@ -299,6 +299,11 @@ export interface ChatParticipantSession {
    *  (search by meaning picks them): while picks are off it gets the list
    *  instead. Kept with the session, so a restart does not forget it. */
   memoryNotesPicked?: boolean;
+  /** The notes loaded in full (loadFullContent) the session has, by id and
+   *  version: from its list of notes, or a message since. A note added or
+   *  changed after goes with the next message. Absent: none given yet (a
+   *  session from before such notes gets them with its next message). */
+  memoryFullNotesGiven?: Array<{ id: string; version: number }>;
   updatedAt: string;
 }
 

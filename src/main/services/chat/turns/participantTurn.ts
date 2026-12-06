@@ -144,7 +144,8 @@ export class ParticipantTurn {
       workspacePath, agentModeForSession(session, participant), this.chat.permissionRequests.participantPermissionsForRun(conversation, participant)));
     // Members' memory, asked now while the rest of the turn is prepared.
     const memoryNotes = startTurnMemoryNotes(this.chat.memberSessions, {
-      conversation, participant, session, isResumingSession, importNotTold, continuation: options.continuation, triggerContent: promptTriggerMessage.content, ownCliMemory
+      conversation, participant, session, isResumingSession, importNotTold, continuation: options.continuation, triggerContent: promptTriggerMessage.content, ownCliMemory,
+      instructionsTakeList: session.roleRuntime !== "prompt-fallback"
     });
     // A Claude Code member may take this message while an earlier one is
     // still waiting in its CLI; context counts as delivered only once the CLI
@@ -203,12 +204,15 @@ export class ParticipantTurn {
     const includeRefreshedRoleInstructions = isResumingSession && sessionState.instructionsRefreshed;
     const primaryIncludeRoleInstructions = (usePromptRole && !isResumingSession) || includeRefreshedRoleInstructions || importNotTold;
     const memoryNotesNow = await memoryNotes.block();
-    // A new session of Claude Code or Codex gets the list with its
-    // instructions (appended system prompt, developer instructions), so its
-    // first message starts with what was asked, as the CLI names the session
-    // by it; any other turn, and the prompt that carries the instructions
-    // itself, gets it in the message, after the message's own text.
-    const memoryListInInstructions = !usePromptRole && !isResumingSession && Boolean(memoryNotesNow.list);
+    // Claude Code and Codex get the list with their instructions (appended
+    // system prompt, developer instructions) on every launch, so a CLI that
+    // renders them again after it compacts has it; a new session needs it in
+    // no message then, and its first message starts with what was asked, as
+    // the CLI names the session by it. Any other turn that is to be told the
+    // list, and the prompt that carries the instructions itself, gets it in
+    // the message, after the message's own text.
+    const memoryListInInstructions = !usePromptRole && !isResumingSession && Boolean(memoryNotesNow.list) &&
+      memoryNotesNow.instructionsList === memoryNotesNow.list;
     const memoryIndexBlock = memoryNotesBlock(memoryNotesNow, memoryListInInstructions);
     const fullMemoryBlock = memoryNotesBlock(memoryNotesNow);
     // It moved here with its session: told once where it is now (until a
@@ -293,7 +297,7 @@ export class ParticipantTurn {
     if (combinedRequestMessageIds) void this.deps.debugLogs.write("chat.requests.combined", { conversationId: conversation.id, participantId: participant.id, runId, triggerMessageId: triggerMessage.id, combinedRequestMessageIds });
     const prompt = primary.prompt;
     const role = usePromptRole ? undefined : this.chat.agentEnvironment.cliRoleOptions(conversation, participant, session, access, workspacePath, promptFallbackPrompt,
-      memoryListInInstructions ? memoryNotesNow.list : undefined);
+      memoryNotesNow.instructionsList);
     void this.deps.debugLogs.write("chat.prompt.size", {
       conversationId: conversation.id,
       participantId: participant.id,
@@ -306,7 +310,9 @@ export class ParticipantTurn {
       promptFallbackSize: promptFallbackPrompt.length,
       resumeFallbackSize: resumeFallbackPrompt?.length ?? 0,
       roleInstructionsSize: role?.instructions.length ?? 0,
-      memoryListInInstructionsSize: memoryListInInstructions ? memoryNotesNow.list?.length ?? 0 : 0
+      memoryListInInstructionsSize: role ? memoryNotesNow.instructionsList?.length ?? 0 : 0,
+      memoryListInMessage: Boolean(memoryNotesNow.list) && !memoryListInInstructions,
+      memoryFullNotesChangedSize: memoryNotesNow.fullNotes?.length ?? 0
     });
     const runPath = runPathForParticipant(conversation, participant, workspacePath, agentMode, permissions);
     let cliParticipant = cliParticipantForSession(participant, session);

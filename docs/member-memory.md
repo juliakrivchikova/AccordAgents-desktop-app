@@ -17,7 +17,7 @@ Decided by the User on 2026-11-04 (chat design "Память участнико�
 - **No task statuses** (the User, 2026-12-03: statuses and board tasks must
   not coexist): where work stands lives only on its task on the board
   (`docs/tasks-and-board.md`); a member's own work with a result to follow
-  (a change, a fix, a review, an investigation with a report) that is not on
+  (a change, a fix, an investigation with a report) that is not on
   the board yet becomes a task with assignee `self`, while a question, a
   lookup or a one-off check gets none (the User, 2026-12-03: no board clutter).
   The `status` kind is refused on write
