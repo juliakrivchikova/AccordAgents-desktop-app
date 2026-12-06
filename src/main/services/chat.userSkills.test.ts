@@ -445,7 +445,7 @@ test("skill prompt tells Codex to use inline slash invocation and direct selecte
   assert.equal(promptSection, "Selected skill: /qa (skill name: qa; codex-cli personal)");
   const instructions = selectedSkillInstructions({ participantKind: "codex-cli" } as never, { kind: "codex-cli" }).join("\n");
   assert.match(instructions, /makes that skill a mandatory workflow for the turn, not advisory context/);
-  assert.match(instructions, /overrides role brevity or style preferences/);
+  assert.match(instructions, /overrides brevity or style preferences of your instructions/);
   assert.match(instructions, /Read the skill file fully, run its workflow from its first step, and do not answer from general expertise instead/);
   assert.match(instructions, /The `\/skill-name` in her message is the skill's invocation/);
   // Each CLI's own question tool, the app's where it has none (the User, 2026-12-01).
