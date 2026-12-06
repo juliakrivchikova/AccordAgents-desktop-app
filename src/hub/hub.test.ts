@@ -170,6 +170,12 @@ test("Usage snapshot limits apply after normalization and UTF-8 serialization", 
   assert.deepEqual(validPlanUsage(upload)[0], withStatus);
   snapshot.facts[0].label += "x";
   assert.throws(() => validPlanUsage({ snapshots: [snapshot] }));
+  // A device newer than this server reads a CLI it does not know yet: that
+  // snapshot is left out, the others are kept; a malformed one still fails.
+  const newer = validPlanUsage({ snapshots: [{ ...base, provider: "future-cli" }, base] });
+  assert.deepEqual(newer.map((item) => item.provider), ["codex-cli"]);
+  assert.throws(() => validPlanUsage({ snapshots: [{ ...base, provider: { name: "codex-cli" } }, base] }));
+  assert.equal(validPlanUsage({ snapshots: [{ ...base, provider: "grok-cli" }] })[0].provider, "grok-cli");
 });
 
 test("only signed requests from devices on the roster are answered; health is open", async (t) => {

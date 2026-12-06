@@ -26,6 +26,13 @@ import type {
  * Antigravity (agy 1.5): `agy -p "/usage" --output-format json` answers the
  * groups of models and their buckets with the fraction REMAINING; a bucket
  * never used resets at 1970.
+ *
+ * Grok (1.0.104): `x.ai/billing`, asked of `grok agent stdio` (no session,
+ * no model call), answers what its `/usage` "Usage limit" tab shows: the
+ * share of the plan's credits used in the current period
+ * (`config.creditUsagePercent`), the period (`currentPeriod`: its type,
+ * start and end) and the tier (`subscription_tier`). `grok usage` reads the
+ * same only on Grok's daemon route; on the shell route it refuses.
  */
 
 type RecordValue = Record<string, unknown>;
@@ -492,6 +499,50 @@ export function antigravityPlanUsage(output: unknown, observedAt: string): PlanU
   }
   if (windows.length === 0) return undefined;
   return { provider: "gemini-cli", hasPlanLimits: true, windows, groups: named, facts: [], observedAt };
+}
+
+// --- Grok --------------------------------------------------------------------
+
+/** Grok states no warning of its own: from this share the ring warns. */
+export const GROK_WARNING_PERCENT = 75;
+
+/** The period's name as Grok's `/usage` titles it ("Weekly limit"). */
+function grokPeriodLabel(type: string | undefined): string {
+  if (type === "USAGE_PERIOD_TYPE_WEEKLY") return "Weekly limit";
+  if (type === "USAGE_PERIOD_TYPE_MONTHLY") return "Monthly limit";
+  return "Usage limit";
+}
+
+/** Grok's `x.ai/billing` answer. Undefined when it carried no share used
+ *  (Grok's own "No billing data available"). At 100% the plan refuses, as
+ *  Grok says ("You hit your weekly limit"), unless pay-as-you-go or prepaid
+ *  credits go on ("Purchase credits to keep using Grok Build"). */
+export function grokPlanUsage(answer: unknown, observedAt: string): PlanUsageSnapshot | undefined {
+  const response = asRecord(answer);
+  const config = asRecord(response?.config);
+  const used = finiteNumber(config?.creditUsagePercent);
+  if (!config || used === undefined) return undefined;
+  const period = asRecord(config.currentPeriod);
+  const type = text(period?.type);
+  const resetsAt = isoFromText(period?.end) ?? isoFromText(config.billingPeriodEnd);
+  const goesOn = response?.on_demand_enabled === true || (finiteNumber(asRecord(config.prepaidBalance)?.val) ?? 0) > 0;
+  const tone: PlanUsageTone = used >= 100 ? (goesOn ? "warning" : "reached") : used >= GROK_WARNING_PERCENT ? "warning" : "normal";
+  const plan = text(response?.subscription_tier);
+  return {
+    provider: "grok-cli",
+    ...(plan ? { plan } : {}),
+    hasPlanLimits: true,
+    windows: [{
+      id: type?.replace(/^USAGE_PERIOD_TYPE_/, "").toLowerCase() || "limit",
+      label: grokPeriodLabel(type),
+      usedPercent: percent(used),
+      ...(resetsAt ? { resetsAt } : {}),
+      tone
+    }],
+    ...(tone === "reached" ? { refused: true } : {}),
+    facts: [],
+    observedAt
+  };
 }
 
 /** agy on a Gemini API key: `usage` exits with code 2 and says why ("not

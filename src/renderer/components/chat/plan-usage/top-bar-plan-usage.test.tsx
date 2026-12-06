@@ -57,8 +57,8 @@ test("observedTopBarPlanUsageProviders keeps ready and checking-with-snapshot pl
   ];
 
   // Ready providers stay observed even when currently reporting hasPlanLimits: false so sign-in changes re-read.
-  assert.deepEqual(observedTopBarPlanUsageProviders(agents, providersOf(), snapshots), ["gemini-cli", "claude-code", "codex-cli"]);
-  assert.deepEqual(observedTopBarPlanUsageProviders(agents, providersOf(["codex-cli"]), snapshots), ["gemini-cli", "claude-code"]);
+  assert.deepEqual(observedTopBarPlanUsageProviders(agents, providersOf(), snapshots), ["gemini-cli", "claude-code", "codex-cli", "grok-cli"]);
+  assert.deepEqual(observedTopBarPlanUsageProviders(agents, providersOf(["codex-cli", "grok-cli"]), snapshots), ["gemini-cli", "claude-code"]);
 });
 
 test("accountPlanUsage covers named Codex buckets, secondary Antigravity groups, and omits invented blocked percentages", () => {

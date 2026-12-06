@@ -4,7 +4,7 @@ import { PlanUsage } from "./cliAgents/usage/planUsage";
 import test from "node:test";
 
 import {
-  antigravityPlanUsage, claudePlanUsage, codexPlanUsage, codexWindowLabel, mergeClaudeRateLimitEvent, mergeCodexRateLimitsUpdate
+  antigravityPlanUsage, claudePlanUsage, codexPlanUsage, codexWindowLabel, grokPlanUsage, mergeClaudeRateLimitEvent, mergeCodexRateLimitsUpdate
 } from "./cliPlanUsage";
 
 // The shapes below are the CLIs' real answers on 2026-11-27 (ids removed):
@@ -488,4 +488,88 @@ echo '${planJson}'
   assert.equal((await read("old-plan"))?.windows[0]?.usedPercent, 15);
   assert.equal((await read("plan"))?.windows[0]?.usedPercent, 15);
   await assert.rejects(read("flag"), "a usage error is not 'no plan': the ring must not vanish");
+});
+
+// grok 1.0.104's `x.ai/billing` answer on SuperGrok Lite (2026-12-06).
+const grokBilling = {
+  config: {
+    creditUsagePercent: 6,
+    currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", start: "2026-12-06T07:09:02.176+00:00", end: "2026-12-13T07:09:02.176+00:00" },
+    prepaidBalance: { val: 0 },
+    isUnifiedBillingUser: true,
+    billingPeriodStart: "2026-12-06T07:09:02.176+00:00",
+    billingPeriodEnd: "2026-12-13T07:09:02.176+00:00"
+  },
+  subscription_tier: "SuperGrok Lite"
+};
+
+test("Grok: the period's share used, its reset, the tier; refused at 100% unless pay-as-you-go goes on", () => {
+  const at = "2026-12-06T19:00:00.000Z";
+  assert.deepEqual(grokPlanUsage(grokBilling, at), {
+    provider: "grok-cli", plan: "SuperGrok Lite", hasPlanLimits: true,
+    windows: [{ id: "weekly", label: "Weekly limit", usedPercent: 6, resetsAt: "2026-12-13T07:09:02.176Z", tone: "normal" }],
+    facts: [], observedAt: at
+  });
+  const at75 = grokPlanUsage({ config: { ...grokBilling.config, creditUsagePercent: 75 } }, at);
+  assert.equal(at75?.windows[0].tone, "warning");
+  const full = grokPlanUsage({ config: { ...grokBilling.config, creditUsagePercent: 100 } }, at);
+  assert.deepEqual([full?.windows[0].usedPercent, full?.windows[0].tone, full?.refused], [100, "reached", true]);
+  const payAsYouGo = grokPlanUsage({ config: { ...grokBilling.config, creditUsagePercent: 100 }, on_demand_enabled: true }, at);
+  assert.deepEqual([payAsYouGo?.windows[0].tone, payAsYouGo?.refused], ["warning", undefined]);
+  const prepaid = grokPlanUsage({ config: { ...grokBilling.config, creditUsagePercent: 100, prepaidBalance: { val: 500 } } }, at);
+  assert.deepEqual([prepaid?.windows[0].tone, prepaid?.refused], ["warning", undefined], "prepaid credits go on past the limit");
+  const monthly = grokPlanUsage({ config: { creditUsagePercent: 99.6, currentPeriod: { type: "USAGE_PERIOD_TYPE_MONTHLY" } } }, at);
+  assert.deepEqual([monthly?.windows[0].label, monthly?.windows[0].usedPercent, monthly?.windows[0].tone], ["Monthly limit", 99, "warning"]);
+  assert.equal(grokPlanUsage({ config: {} }, at), undefined, "no share used: Grok's \"No billing data available\"");
+  assert.equal(grokPlanUsage(undefined, at), undefined);
+});
+
+test("Grok: read from `grok agent stdio`, which is stopped after it answers; sign-in, key and crash cases", async (t) => {
+  // Grok 1.0.104's own answers (2026-12-06, an empty GROK_HOME): signed out,
+  // and on an xAI API key alone, `x.ai/billing` says "Authentication required".
+  const { mkdtemp, writeFile, chmod, rm, readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { readGrok } = await import("./cliAgents/usage/planUsage");
+  const dir = await mkdtemp(join(tmpdir(), "fake-grok-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // A grok that answers ACP's initialize, then `_x.ai/billing` as FAKE_GROK
+  // says, and keeps running until it is stopped, as `grok agent stdio` does.
+  await writeFile(join(dir, "grok"), `#!${process.execPath}
+const fs = require("node:fs");
+if (process.argv[2] !== "agent" || process.argv[3] !== "stdio") process.exit(9);
+fs.writeFileSync(process.env.FAKE_GROK_PID, String(process.pid));
+const mode = process.env.FAKE_GROK;
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+let buffer = "";
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  let end;
+  while ((end = buffer.indexOf("\\n")) >= 0) {
+    const request = JSON.parse(buffer.slice(0, end));
+    buffer = buffer.slice(end + 1);
+    if (request.method === "initialize") { send({ method: "_x.ai/mcp/servers_updated", params: { mcpServers: [] } }); send({ id: request.id, result: { protocolVersion: 1 } }); continue; }
+    if (request.method !== "_x.ai/billing") { send({ id: request.id, error: { code: -32601, message: "Method not found" } }); continue; }
+    if (mode === "crash") process.exit(3);
+    if (mode === "signed-out") send({ id: request.id, error: { code: -32000, message: "Authentication required", data: "Authentication required to fetch billing data" } });
+    else if (mode === "other-auth") send({ id: request.id, error: { code: -32603, message: "Billing data requires auth with grok.com" } });
+    else send({ id: request.id, result: ${JSON.stringify(grokBilling)} });
+  }
+});
+setInterval(() => undefined, 1000);
+`);
+  await chmod(join(dir, "grok"), 0o755);
+  const pidFile = join(dir, "pid");
+  const read = (mode: string, env: NodeJS.ProcessEnv = {}) => readGrok({ ...process.env, FAKE_GROK: mode, FAKE_GROK_PID: pidFile, XAI_API_KEY: "", ...env }, join(dir, "grok"));
+  const plan = await read("plan");
+  assert.deepEqual([plan?.plan, plan?.windows[0].label, plan?.windows[0].usedPercent], ["SuperGrok Lite", "Weekly limit", 6]);
+  const pid = Number(await readFile(pidFile, "utf8"));
+  const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let waited = 0; alive() && waited < 5_000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(alive(), false, "the process that answered is stopped");
+  await assert.rejects(read("signed-out"), (error: Error) => error.constructor.name === "SignedOut");
+  assert.equal((await read("other-auth"))?.hasPlanLimits, false, "a sign-in that is not grok.com's has no plan");
+  assert.equal((await read("signed-out", { XAI_API_KEY: "xai-key" }))?.hasPlanLimits, false, "on an xAI API key alone Grok bills the key");
+  assert.equal((await read("plan", { XAI_API_KEY: "xai-key" }))?.windows[0].usedPercent, 6, "beside its grok.com sign-in Grok answers the plan's figures");
+  await assert.rejects(read("crash"), /ended before it answered|exit/i, "a crash is a read failure: the ring keeps its last figures");
 });
