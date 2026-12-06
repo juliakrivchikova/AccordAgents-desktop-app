@@ -5,6 +5,7 @@ import type {
 import { isChatMessageHiddenFromTimeline } from "../../../../shared/chatTimelineVisibility";
 import { chatInterimPostsOf, chatMessageMemberText } from "../../../../shared/interimPosts";
 import { imageAttachments } from "../attachments/imageRecords";
+import { fileAttachments } from "../attachments/fileRecords";
 import { requesterReplyText } from "../requests/delegationGroups";
 import { messageAuthor } from "../members/identity";
 import { lastMessageTimestamp, latestTimestamp } from "../store/lastMessages";
@@ -177,10 +178,12 @@ export function promptContextBlock(
 function promptContextMessageText(message: ChatMessage, nonce: string, wholeTurn = false): string {
   const content = (wholeTurn ? requesterReplyText(message) : chatMessageMemberText(message)).trim();
   const pictures = imageAttachments(message).map((attachment) => `${attachment.filename}, attachment ID ${attachment.id}`);
+  const files = fileAttachments(message).map((attachment) => `${attachment.filename}, attachment ID ${attachment.id}`);
   return [
     `[${nonce} ${messageAuthor(message)}]`,
     ...(content ? [content] : []),
-    ...(pictures.length > 0 ? [`(pictures: ${pictures.join("; ")})`] : [])
+    ...(pictures.length > 0 ? [`(pictures: ${pictures.join("; ")})`] : []),
+    ...(files.length > 0 ? [`(files: ${files.join("; ")})`] : [])
   ].join("\n");
 }
 

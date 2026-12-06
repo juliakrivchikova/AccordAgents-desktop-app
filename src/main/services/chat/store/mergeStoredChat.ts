@@ -221,6 +221,9 @@ function mergeStoredChatMessageMetadata(
   if (storedMetadata?.activityEvents?.length && !currentMetadata?.activityEvents?.length) {
     merged.activityEvents = cloneJsonValue(storedMetadata.activityEvents);
   }
+  if (storedMetadata?.fileChanges && !currentMetadata?.fileChanges) {
+    merged.fileChanges = cloneJsonValue(storedMetadata.fileChanges);
+  }
   if (storedMetadata?.processingTranscript && !currentMetadata?.processingTranscript) {
     merged.processingTranscript = cloneJsonValue(storedMetadata.processingTranscript);
   }

@@ -2,6 +2,53 @@
   cursor: zoom-in;
 }
 
+.composer-attachment-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  padding: 6px 26px 6px 10px;
+  border-radius: 10px;
+  background: var(--s2);
+  border: 1px solid var(--bd);
+}
+
+.composer-attachment-file-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 12px var(--sans);
+  color: var(--fg1);
+}
+
+.message-file-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: 240px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--bd);
+  background: var(--s2);
+  color: var(--fg1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.message-file-chip-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 13px var(--sans);
+}
+
+.message-file-chip-meta {
+  font: 400 11.5px var(--sans);
+  color: var(--mut);
+}
+
 /* --- The "/" menu ---------------------------------------------------------- */
 
 .composer .mobile-slash-option {

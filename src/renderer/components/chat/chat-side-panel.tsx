@@ -1,12 +1,19 @@
 import { useCallback, useMemo, useRef } from "react";
 
-import type { AppSettings, Conversation, LocalFileOpenAction } from "../../../shared/types";
+import type { AppSettings, ChatMessage, Conversation, LocalFileOpenAction } from "../../../shared/types";
 import { artifactMembersForConversation } from "../../../shared/artifacts";
 import { ArtifactsPanel } from "../artifacts/artifacts-panel";
 import type { ArtifactsState } from "../artifacts/use-artifacts";
 import type { FileLinkRef } from "../content/local-file-link";
-import { AttachmentPanel, FilePanel } from "../files/file-panel";
-import { AttachmentPanelContext } from "../files/file-panel-context";
+import { FileChangesReviewPanel, RecordedFilePanel } from "../files/file-changes-panel";
+import { AttachmentPanel, FilePanel, PanelFrame } from "../files/file-panel";
+import { AttachmentPanelContext, FileChangesPanelContext, type ChatAttachmentOpenItem } from "../files/file-panel-context";
+import type { FileChangeStep } from "../files/file-panel-toolbar";
+import { fileChangeAt, replyFileChanges } from "../files/reply-file-changes";
+import type { SharedSidePanelResize } from "../primitives";
+import { formatChatTime } from "./chat-format";
+import { chatParticipants } from "./chat-message-metadata";
+import { useSessionsViewLabel } from "./chat-sessions-links";
 
 /**
  * What the chat's side panel shows (artifacts, a local file or an attached
@@ -22,6 +29,7 @@ export function useChatSidePanel(props: {
 }): {
   openInPanel: (ref: FileLinkRef) => void;
   attachmentContext: React.ContextType<typeof AttachmentPanelContext>;
+  changesContext: React.ContextType<typeof FileChangesPanelContext>;
   backToThread?: () => void;
 } {
   const { artifacts, root, selectThread } = props;
@@ -47,8 +55,24 @@ export function useChatSidePanel(props: {
     openAttachment: (target: Parameters<ArtifactsState["openAttachment"]>[0]) => {
       rememberThread(target.returnThreadRootId);
       artifacts.openAttachment(target);
+    },
+    beginFileAttachmentOpen: () => artifacts.beginFileOpen(),
+    openFileAttachment: (target: { path: string; displayTitle?: string; returnThreadRootId?: string; conversationId?: string; requestToken?: number }) => {
+      rememberThread(target.returnThreadRootId);
+      artifacts.openFile(target);
     }
-  }), [artifacts.openAttachment, rememberThread]);
+  }), [artifacts.beginFileOpen, artifacts.openAttachment, artifacts.openFile, rememberThread]);
+
+  const changesContext = useMemo(() => ({
+    openFileChange: (target: { messageId: string; path: string; returnThreadRootId?: string }) => {
+      rememberThread(target.returnThreadRootId);
+      artifacts.openFile({ path: target.path, changesOf: target.messageId, returnThreadRootId: target.returnThreadRootId });
+    },
+    openChangesReview: (target: { messageId: string; returnThreadRootId?: string }) => {
+      rememberThread(target.returnThreadRootId);
+      artifacts.openChanges(target);
+    }
+  }), [artifacts.openChanges, artifacts.openFile, rememberThread]);
 
   const returnThreadRootId = artifacts.fileTarget?.returnThreadRootId;
   const backToThread = returnThreadRootId ? () => {
@@ -64,7 +88,14 @@ export function useChatSidePanel(props: {
     }
   } : undefined;
 
-  return { openInPanel, attachmentContext, backToThread };
+  return { openInPanel, attachmentContext, changesContext, backToThread };
+}
+
+/** Who made a reply's changes and when, as the chat names them: "board · 14:32". */
+function replyByline(message: ChatMessage, conversation: Conversation, viewLabel: (label: string) => string): string {
+  const handle = chatParticipants(conversation).find((participant) => participant.id === message.participantId)?.handle;
+  const who = viewLabel(handle ? `@${handle}` : message.participantLabel ?? "").replace(/^@/, "");
+  return [who, formatChatTime(message.createdAt)].filter(Boolean).join(" · ");
 }
 
 export function ChatSidePanel(props: {
@@ -72,26 +103,88 @@ export function ChatSidePanel(props: {
   settings: AppSettings;
   artifacts: ArtifactsState;
   backToThread?: () => void;
+  backToSidePanel?: () => void;
+  sharedResize?: SharedSidePanelResize;
   openFileOutside: (ref: FileLinkRef, action: LocalFileOpenAction) => void;
+  openAttachmentOutside?: (item: ChatAttachmentOpenItem, action: LocalFileOpenAction) => void;
 }): JSX.Element {
   const { artifacts } = props;
+  const viewLabel = useSessionsViewLabel();
   const target = artifacts.fileTarget;
+  const back = props.backToThread
+    ? { label: "Back to thread", onClick: props.backToThread }
+    : props.backToSidePanel
+      ? { label: "Back to side panel", onClick: props.backToSidePanel }
+      : undefined;
+  if (target?.kind === "changes") {
+    const reply = replyFileChanges(props.conversation.messages, target.messageId);
+    if (!reply) {
+      return (
+        <PanelFrame title="Changes" back={back} sharedResize={props.sharedResize} onClose={artifacts.closePanel}>
+          <p className="file-panel-message">This reply is not loaded. Scroll the chat back to it and open its changes again.</p>
+        </PanelFrame>
+      );
+    }
+    return (
+      <FileChangesReviewPanel
+        key={target.messageId}
+        changes={reply.changes}
+        byline={replyByline(reply.message, props.conversation, viewLabel)}
+        onOpenFile={(path) => artifacts.openFile({ path, changesOf: target.messageId, returnThreadRootId: target.returnThreadRootId })}
+        onClose={artifacts.closePanel}
+        back={back}
+        sharedResize={props.sharedResize}
+      />
+    );
+  }
+  const changesOf = target?.kind === "file" ? target.changesOf : undefined;
+  const reply = changesOf ? replyFileChanges(props.conversation.messages, changesOf) : undefined;
+  const at = reply && target?.kind === "file" ? fileChangeAt(reply.changes, target.path) : undefined;
+  const change: FileChangeStep | undefined = reply && at ? {
+    ...at,
+    count: reply.changes.files.length,
+    step: (delta) => {
+      const next = reply.changes.files[at.index + delta];
+      if (next && target?.kind === "file") artifacts.openFile({ path: next.path, changesOf, returnThreadRootId: target.returnThreadRootId });
+    }
+  } : undefined;
+  if (target?.kind === "file" && change && reply?.cloud) {
+    return <RecordedFilePanel key={`${target.path}:${changesOf}`} change={change} onClose={artifacts.closePanel} back={back} sharedResize={props.sharedResize} />;
+  }
   if (target?.kind === "file") {
     return (
       <FilePanel
         // One panel per file: another line of the same file moves the editor, it does not reload.
-        key={target.path}
+        // Another reply's change of it (or none) is another panel: the file before differs.
+        key={`${target.path}:${change ? changesOf : ""}`}
         conversationId={props.conversation.id}
         target={target}
-        externalAction={props.settings.repoFileExternalOpenAction}
         onClose={artifacts.closePanel}
-        onBackToThread={props.backToThread}
+        back={back}
+        sharedResize={props.sharedResize}
         openOutside={props.openFileOutside}
+        change={change}
       />
     );
   }
   if (target?.kind === "attachment") {
-    return <AttachmentPanel key={target.attachmentId} target={target} onClose={artifacts.closePanel} onBackToThread={props.backToThread} />;
+    return (
+      <AttachmentPanel
+        key={target.attachmentId}
+        target={target}
+        onOpenOutside={props.openAttachmentOutside ? (action) => props.openAttachmentOutside?.({
+          attachmentId: target.attachmentId,
+          kind: "image",
+          filename: target.filename,
+          dataUrl: target.dataUrl,
+          description: target.description,
+          returnThreadRootId: target.returnThreadRootId
+        }, action) : undefined}
+        onClose={artifacts.closePanel}
+        back={back}
+        sharedResize={props.sharedResize}
+      />
+    );
   }
   return (
     <ArtifactsPanel
@@ -101,8 +194,11 @@ export function ChatSidePanel(props: {
       loading={artifacts.loading}
       selectedId={artifacts.selectedId}
       focus={artifacts.focus}
+      createRequest={artifacts.createRequest}
       takeFocus={artifacts.takeFocus}
       onSelect={artifacts.selectArtifact}
+      onBack={props.backToSidePanel}
+      sharedResize={props.sharedResize}
       onClose={artifacts.closePanel}
     />
   );

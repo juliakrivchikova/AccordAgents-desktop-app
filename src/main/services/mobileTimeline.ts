@@ -112,11 +112,12 @@ export interface MobileTimelinePage {
 
 export interface MobileTimelineAttachment {
   id: string;
+  kind?: "image" | "file";
   filename: string;
   mimeType: string;
   sizeBytes: number;
-  width: number;
-  height: number;
+  width?: number;
+  height?: number;
 }
 
 export interface MobileTimelineEvent {
@@ -415,22 +416,37 @@ function pendingParticipantContent(participantLabel?: string): string {
 }
 
 export function timelineAttachmentsFromMessage(message: ChatMessage): MobileTimelineAttachment[] {
-  const attachments = message.metadata?.imageAttachments;
-  if (!Array.isArray(attachments)) {
-    return [];
+  const result: MobileTimelineAttachment[] = [];
+  const images = message.metadata?.imageAttachments;
+  if (Array.isArray(images)) {
+    for (const attachment of images) {
+      if (!attachment || typeof attachment.id !== "string" || !attachment.id.trim()) continue;
+      // storageKey stays on the desktop: it is a local path, and the phone has no
+      // use for one.
+      result.push({
+        id: attachment.id,
+        filename: attachment.filename,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes,
+        width: attachment.width,
+        height: attachment.height
+      });
+    }
   }
-  return attachments
-    .filter((attachment) => attachment && typeof attachment.id === "string" && attachment.id.trim().length > 0)
-    // storageKey stays on the desktop: it is a local path, and the phone has no
-    // use for one.
-    .map((attachment) => ({
-      id: attachment.id,
-      filename: attachment.filename,
-      mimeType: attachment.mimeType,
-      sizeBytes: attachment.sizeBytes,
-      width: attachment.width,
-      height: attachment.height
-    }));
+  const files = message.metadata?.fileAttachments;
+  if (Array.isArray(files)) {
+    for (const attachment of files) {
+      if (!attachment || typeof attachment.id !== "string" || !attachment.id.trim()) continue;
+      result.push({
+        id: attachment.id,
+        kind: "file",
+        filename: attachment.filename,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes
+      });
+    }
+  }
+  return result;
 }
 
 function timelineEventFromMessage(

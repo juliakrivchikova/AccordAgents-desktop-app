@@ -448,8 +448,10 @@ test("skill prompt tells Codex to use inline slash invocation and direct selecte
   assert.match(instructions, /The `\/skill-name` in her message is the skill's invocation/);
   // Each CLI's own question tool, the app's where it has none (the User, 2026-12-01).
   assert.match(instructions, /If a selected skill uses AskUserQuestion, ask with your CLI's own question tool \(request_user_input\) in Plan mode, otherwise `app_chat_ask_user` and stop there if the skill waits for the answer/);
-  assert.match(selectedSkillInstructions({ participantKind: "claude-code" } as never, { kind: "claude-code" }).join("\n"),
-    /If a selected skill uses AskUserQuestion, ask with your CLI's own question tool \(AskUserQuestion\): User answers it on a card and your turn goes on with her answer/);
+  // Claude Code asks with its own AskUserQuestion, the tool the skill names:
+  // nothing to add (2026-12-03).
+  assert.doesNotMatch(selectedSkillInstructions({ participantKind: "claude-code" } as never, { kind: "claude-code" }).join("\n"),
+    /If a selected skill uses AskUserQuestion/);
   assert.match(instructions, /Use `Skill blocked` only when there is no way to continue/);
   assert.match(instructions, /`Skill complete: <what was produced>`/);
   assert.match(instructions, /`Skill paused at required user gate: <what user must answer>`/);

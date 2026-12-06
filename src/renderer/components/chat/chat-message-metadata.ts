@@ -1,6 +1,7 @@
 import { normalizeAgentContextUsage } from "../../../shared/agentContext";
 import type {
   AgentContextUsage,
+  ChatFileAttachment,
   ChatImageAttachment,
   ChatParticipant,
   ChatParticipantSession,
@@ -138,11 +139,39 @@ export function chatMessageImageAttachments(message: Conversation["messages"][nu
       !attachment ||
       typeof attachment !== "object" ||
       typeof attachment.id !== "string" ||
+      typeof attachment.filename !== "string" ||
+      typeof attachment.mimeType !== "string" ||
+      typeof attachment.sizeBytes !== "number" ||
+      !Number.isFinite(attachment.sizeBytes) ||
       seen.has(attachment.id)
     ) {
       return [];
     }
     seen.add(attachment.id);
     return [attachment as ChatImageAttachment];
+  });
+}
+
+export function chatMessageFileAttachments(message: Conversation["messages"][number]): ChatFileAttachment[] {
+  const attachments = message.metadata?.fileAttachments;
+  if (!Array.isArray(attachments)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  return attachments.flatMap((attachment): ChatFileAttachment[] => {
+    if (
+      !attachment ||
+      typeof attachment !== "object" ||
+      typeof attachment.id !== "string" ||
+      typeof attachment.filename !== "string" ||
+      typeof attachment.mimeType !== "string" ||
+      typeof attachment.sizeBytes !== "number" ||
+      !Number.isFinite(attachment.sizeBytes) ||
+      seen.has(attachment.id)
+    ) {
+      return [];
+    }
+    seen.add(attachment.id);
+    return [attachment as ChatFileAttachment];
   });
 }

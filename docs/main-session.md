@@ -57,7 +57,9 @@ verbatim there). Modelled on T3 Code (`~/reference/t3code`,
   договоренности с пользователем фиксируются в runbook со скоупом этого
   конкретного чата и имеют приоритет"). How a chat works (who does its work,
   when members come in, how the main session reports) is agreed in that chat
-  and saved at once as a runbook with scope `chat`; in that chat it takes
+  and saved at once as a runbook with scope `chat` (an agreement is a rule
+  she sets for the chat from now on; an instruction for the moment is carried
+  out and saved nowhere, the User, 2026-12-06); in that chat it takes
   priority over any other instructions, the role's rules and other notes
   included. An agreement about
   another chat is not a rule in this one, while her general preferences
@@ -1225,6 +1227,14 @@ chats made before; Settings no longer shows them.
     in either place folds it in both, on the computer and the phone (the
     User, 2026-11-27: the card must reach her in any case, and what she has
     to see is on the main timeline; `isMainTimelineAlertCard`);
+  - a member's finished reply that changed files stands on the main
+    timeline as one row (the User, 2026-12-06, as Orca shows a finished
+    agent): the member's logo, its task title, "Turn finished" (or "Turn
+    failed"), how long it worked and a chevron that opens the member's
+    session at that reply, with the reply's "N files changed" card under
+    it (`isMainTimelineMemberChanges`, `ChatSessionsChangesRow`;
+    `docs/file-changes.md`). Desktop only for now: the phone keeps
+    `isMainTimelineMessage` and shows neither the row nor the card;
   - the Accord: above the composer one quiet line (Accord · its name ·
     where it stands) that opens the whole card in the side panel; the
     classic view keeps the pinned card;

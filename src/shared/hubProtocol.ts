@@ -87,6 +87,8 @@ export interface HubHealth {
   version: string;
   /** The newest place in the server's feed of operations. */
   head: number;
+  /** This hub pins and serves generic file attachments (`metadata.fileAttachments`). */
+  fileAttachmentsSupported?: boolean;
   /** Asked with `?proof=<challenge>`: the server's own key and its signature
    *  over hubProofSigningText, so a device that knows the key knows it is
    *  talking to this server and not to whoever answers at its address now. */
@@ -496,6 +498,10 @@ export interface HubMemberRules {
    *  listed, or a computer from before that lists none, is not held back by
    *  it. */
   machineNeverAsking?: Record<string, ChatProviderKind[]>;
+  /** By machine, as machineCliModes: whether its program delivers generic
+   *  file attachments (`metadata.fileAttachments`) to its members; absent
+   *  from a computer from before. */
+  machineFileAttachments?: Record<string, boolean>;
   /** Settings → General → New chats → "Any agent can start an Accord" is
    *  on: another member's Accord launch (app_chat_start_accord) gives its
    *  facilitator leave to ask the members, as the main session's does, never

@@ -1,14 +1,21 @@
 import { useCallback } from "react";
 
+import {
+  CHAT_ATTACHMENTS_MAX_TOTAL_BYTES,
+  CHAT_FILE_MAX_ATTACHMENTS,
+  CHAT_FILE_MAX_BYTES,
+  CHAT_IMAGE_MAX_ATTACHMENTS,
+  CHAT_IMAGE_MAX_BYTES,
+  inferChatAttachmentMimeType,
+  isRasterChatImageMimeType
+} from "../../../shared/chatAttachments";
+import type { ChatFileInput, ChatImageInput } from "../../../shared/types";
 import { draftKey, isEmptyDraftList, useStoredDraft } from "../../app/composer-draft-store";
 import { defaultImageFilename, formatBytes } from "./chat-format";
 
-const CHAT_IMAGE_MAX_ATTACHMENTS = 5;
-const CHAT_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-const CHAT_IMAGE_ALLOWED_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-
 export interface PendingChatImage {
   id: string;
+  kind?: "image" | "file";
   filename: string;
   mimeType: string;
   sizeBytes: number;
@@ -20,22 +27,52 @@ export interface PendingChatImage {
 
 const NO_IMAGES: PendingChatImage[] = [];
 
-/** The pictures a draft keeps on disk: the ones read whole, without their
- *  blob address (it lives only as long as the window). */
+export function isPendingChatImage(item: PendingChatImage): boolean {
+  if (item.kind === "file") return false;
+  if (item.kind === "image") return true;
+  return isRasterChatImageMimeType(item.mimeType);
+}
+
+/** The attachments a draft keeps on disk: the ready ones, without their blob
+ *  address (it lives only as long as the window). */
 export function storedDraftImages(images: PendingChatImage[]): PendingChatImage[] {
   return images
-    .filter((image) => image.status === "ready" && image.dataBase64)
+    .filter((image) => image.status === "ready" && typeof image.dataBase64 === "string")
     .map(({ objectUrl: _url, ...image }) => image);
 }
 
 /** A picture's address for its chip: its blob while the window that read
  *  it lives, its data after a restart. */
 export function pendingImageSource(image: PendingChatImage): string | undefined {
+  if (!isPendingChatImage(image)) return undefined;
   return image.objectUrl ?? (image.dataBase64 ? `data:${image.mimeType};base64,${image.dataBase64}` : undefined);
 }
 
-/** A composer's attached pictures, kept with its draft (composer-draft-store.ts)
- *  under `composerKey`, or by its owner when `controlled`. */
+/** Extracts regular files from a drop/paste DataTransfer while reporting any
+ *  dropped directories so they fail cleanly instead of hanging FileReader. */
+export function extractDroppedFiles(dataTransfer: DataTransfer | null): { files: File[]; directoryNames: string[] } {
+  if (!dataTransfer) return { files: [], directoryNames: [] };
+  const directoryNames: string[] = [];
+  const items = Array.from(dataTransfer.items ?? []);
+  if (items.length > 0 && items.some((item) => typeof item.webkitGetAsEntry === "function")) {
+    const files: File[] = [];
+    for (const item of items) {
+      if (item.kind !== "file") continue;
+      const entry = item.webkitGetAsEntry?.();
+      if (entry?.isDirectory) {
+        directoryNames.push(entry.name || "folder");
+        continue;
+      }
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+    return { files, directoryNames };
+  }
+  return { files: Array.from(dataTransfer.files ?? []), directoryNames };
+}
+
+/** A composer's attached images and files, kept with its draft
+ *  (composer-draft-store.ts) under `composerKey`, or by its owner when `controlled`. */
 export function useChatComposerImages(
   composerKey: string | undefined,
   controlled?: {
@@ -43,10 +80,12 @@ export function useChatComposerImages(
     setPendingImages: React.Dispatch<React.SetStateAction<PendingChatImage[]>>;
   }
 ): {
-  addImageFiles: (files: File[]) => Promise<void>;
+  addFiles: (files: File[], directoryNames?: string[]) => Promise<void>;
   hasInvalidImages: boolean;
   pendingImages: PendingChatImage[];
   readyImages: PendingChatImage[];
+  readyImageInputs: ChatImageInput[];
+  readyFileInputs: ChatFileInput[];
   removePendingImage: (imageId: string) => void;
   setPendingImages: React.Dispatch<React.SetStateAction<PendingChatImage[]>>;
 } {
@@ -56,56 +95,103 @@ export function useChatComposerImages(
   );
   const pendingImages = controlled?.pendingImages ?? storedImages;
   const setPendingImages = controlled?.setPendingImages ?? setStoredImages;
-  const readyImages = pendingImages.filter((image) => image.status === "ready" && image.dataBase64);
-  const hasInvalidImages = pendingImages.some((image) => image.status !== "ready");
+  const readyImages = pendingImages.filter((item) => item.status === "ready" && typeof item.dataBase64 === "string");
+  const hasInvalidImages = pendingImages.some((item) => item.status !== "ready");
+  const readyImageInputs: ChatImageInput[] = readyImages
+    .filter((item) => isPendingChatImage(item))
+    .map((item) => ({
+      filename: item.filename,
+      mimeType: item.mimeType,
+      dataBase64: item.dataBase64 ?? ""
+    }));
+  const readyFileInputs: ChatFileInput[] = readyImages
+    .filter((item) => !isPendingChatImage(item))
+    .map((item) => ({
+      filename: item.filename,
+      mimeType: item.mimeType,
+      dataBase64: item.dataBase64 ?? ""
+    }));
 
-  const addImageFiles = useCallback(async (files: File[]): Promise<void> => {
-    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
-    if (imageFiles.length === 0) {
+  const addFiles = useCallback(async (files: File[], directoryNames: string[] = []): Promise<void> => {
+    const dirErrors = directoryNames.map((name): PendingChatImage => ({
+      id: crypto.randomUUID(),
+      kind: "file",
+      filename: name,
+      mimeType: "",
+      sizeBytes: 0,
+      status: "error",
+      error: "Folders cannot be attached."
+    }));
+    if (files.length === 0) {
+      if (dirErrors.length > 0) {
+        setPendingImages((current) => [...current, ...dirErrors]);
+      }
       return;
     }
-    const availableSlots = CHAT_IMAGE_MAX_ATTACHMENTS - pendingImages.length;
+    const existingValid = pendingImages.filter((item) => item.status !== "error");
+    const availableSlots = CHAT_FILE_MAX_ATTACHMENTS - existingValid.length;
     if (availableSlots <= 0) {
-      setPendingImages((current) => [...current, tooManyImagesError()]);
+      setPendingImages((current) => [...current, ...dirErrors, tooManyAttachmentsError()]);
       return;
     }
-    const acceptedFiles = imageFiles.slice(0, availableSlots);
-    const overflow = imageFiles.length - acceptedFiles.length;
+    const acceptedFiles = files.slice(0, availableSlots);
+    const overflow = files.length - acceptedFiles.length;
+    let imageCount = existingValid.filter((item) => isPendingChatImage(item)).length;
+    let totalBytes = existingValid.reduce((sum, item) => sum + item.sizeBytes, 0);
+
     const placeholders = acceptedFiles.map((file): PendingChatImage => {
-      const validationError = pendingImageValidationError(file);
+      const inferredMime = inferChatAttachmentMimeType(file.name, file.type);
+      const isImage = isRasterChatImageMimeType(inferredMime);
+      const kind: "image" | "file" = isImage ? "image" : "file";
+      let validationError = pendingAttachmentValidationError(file, kind);
+      if (!validationError && isImage && imageCount >= CHAT_IMAGE_MAX_ATTACHMENTS) {
+        validationError = `Attach at most ${CHAT_IMAGE_MAX_ATTACHMENTS} images.`;
+      }
+      if (!validationError && totalBytes + file.size > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES) {
+        validationError = `Total attachments must stay under ${formatBytes(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)}.`;
+      }
+      if (!validationError) {
+        if (isImage) imageCount += 1;
+        totalBytes += file.size;
+      }
+      const filename = file.name || (isImage ? defaultImageFilename(inferredMime) : "attachment");
       return {
         id: crypto.randomUUID(),
-        filename: file.name || defaultImageFilename(file.type),
-        mimeType: file.type,
+        kind,
+        filename,
+        mimeType: inferredMime,
         sizeBytes: file.size,
-        objectUrl: validationError ? undefined : URL.createObjectURL(file),
+        objectUrl: isImage && !validationError ? URL.createObjectURL(file) : undefined,
         status: validationError ? "error" : "loading",
         error: validationError
       };
     });
+
     setPendingImages((current) => [
       ...current,
+      ...dirErrors,
       ...placeholders,
-      ...(overflow > 0 ? [tooManyImagesError()] : [])
+      ...(overflow > 0 ? [tooManyAttachmentsError()] : [])
     ]);
+
     await Promise.all(placeholders.map(async (placeholder, index) => {
       if (placeholder.status === "error") {
         return;
       }
       try {
         const dataBase64 = await readFileAsBase64(acceptedFiles[index]);
-        setPendingImages((current) => current.map((image) => image.id === placeholder.id
-          ? { ...image, dataBase64, status: "ready" }
-          : image
+        setPendingImages((current) => current.map((item) => item.id === placeholder.id
+          ? { ...item, dataBase64, status: "ready" }
+          : item
         ));
       } catch {
-        setPendingImages((current) => current.map((image) => image.id === placeholder.id
-          ? { ...image, status: "error", error: "Could not read this image." }
-          : image
+        setPendingImages((current) => current.map((item) => item.id === placeholder.id
+          ? { ...item, status: "error", error: placeholder.kind === "image" ? "Could not read this image." : "Could not read this file." }
+          : item
         ));
       }
     }));
-  }, [pendingImages.length, setPendingImages]);
+  }, [pendingImages, setPendingImages]);
 
   const removePendingImage = useCallback((imageId: string): void => {
     setPendingImages((current) => {
@@ -118,10 +204,12 @@ export function useChatComposerImages(
   }, [setPendingImages]);
 
   return {
-    addImageFiles,
+    addFiles,
     hasInvalidImages,
     pendingImages,
     readyImages,
+    readyImageInputs,
+    readyFileInputs,
     removePendingImage,
     setPendingImages
   };
@@ -135,38 +223,43 @@ export function revokePendingImageUrls(images: PendingChatImage[]): void {
   }
 }
 
-function tooManyImagesError(): PendingChatImage {
+function tooManyAttachmentsError(): PendingChatImage {
   return {
     id: crypto.randomUUID(),
-    filename: "Too many images",
+    kind: "file",
+    filename: "Too many attachments",
     mimeType: "",
     sizeBytes: 0,
     status: "error",
-    error: `Attach at most ${CHAT_IMAGE_MAX_ATTACHMENTS} images.`
+    error: `Attach at most ${CHAT_FILE_MAX_ATTACHMENTS} files.`
   };
 }
 
 function readFileAsBase64(file: File): Promise<string> {
+  if (file.size === 0) {
+    return Promise.resolve("");
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Unable to read image."));
+    reader.onerror = () => reject(new Error("Unable to read file."));
     reader.onload = () => {
       if (typeof reader.result !== "string") {
-        reject(new Error("Unable to read image."));
+        reject(new Error("Unable to read file."));
         return;
       }
-      resolve(reader.result.replace(/^data:[^;]+;base64,/, ""));
+      const comma = reader.result.indexOf(",");
+      resolve(comma >= 0 ? reader.result.slice(comma + 1) : "");
     };
     reader.readAsDataURL(file);
   });
 }
 
-function pendingImageValidationError(file: File): string | undefined {
-  if (!CHAT_IMAGE_ALLOWED_MIME_TYPES.has(file.type)) {
-    return "Use PNG, JPEG, or WebP.";
-  }
-  if (file.size > CHAT_IMAGE_MAX_BYTES) {
+function pendingAttachmentValidationError(file: File, kind: "image" | "file"): string | undefined {
+  if (kind === "image" && file.size > CHAT_IMAGE_MAX_BYTES) {
     return `Use images up to ${formatBytes(CHAT_IMAGE_MAX_BYTES)}.`;
+  }
+  if (kind === "file" && file.size > CHAT_FILE_MAX_BYTES) {
+    return `Use files up to ${formatBytes(CHAT_FILE_MAX_BYTES)}.`;
   }
   return undefined;
 }

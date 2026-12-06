@@ -132,7 +132,7 @@
 .message-content,
 .markdown-text {
   color: var(--app-text);
-  font-size: 14px;
+  font-size: var(--ui-fs-14);
   line-height: 1.42;
 }
 
@@ -347,7 +347,7 @@
      so the highlighted token stays aligned with the caret. */
   padding: 3px 4px;
   color: var(--app-text-strong);
-  font-size: 14px;
+  font-size: var(--ui-fs-14);
   line-height: 1.5;
   pointer-events: none;
   white-space: pre-wrap;
@@ -382,10 +382,12 @@
 .chat-draft-artifact-token {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 0.333em;
 }
 
 .chat-draft-artifact-token svg {
+  width: 1em;
+  height: 1em;
   flex: 0 0 auto;
 }
 
@@ -414,7 +416,7 @@ img.chat-draft-plugin-token-icon {
 .chat-composer textarea.skill-highlight-textarea {
   position: relative;
   z-index: 2;
-  font-size: 14px;
+  font-size: var(--ui-fs-14);
   line-height: 1.5;
   overflow-wrap: break-word;
   color: transparent;

@@ -23,6 +23,7 @@ export function useChatSessionsChrome(input: {
   view: ChatViewMode;
   rightPanel: ChatRightPanelState;
   participantsById: ReadonlyMap<string, ChatParticipant>;
+  artifactsOpen?: boolean;
   closeArtifacts: () => void;
   /** An Accord is open: the members button says so. */
   accordOpen?: boolean;
@@ -110,7 +111,7 @@ export function useChatSessionsChrome(input: {
       rightPanel.close();
     }
   }, [kind, inSessions, memberGone, rightPanel.close]);
-  const membersOpen = kind === "members" || kind === "member" || (inSessions && (kind === "accord" || kind === "task"));
+  const membersOpen = kind === "members" || kind === "member" || (inSessions && (kind === "accord" || kind === "task" || Boolean(input.artifactsOpen)));
   const runningCount = sessions?.runningMemberCount;
   const accordOpen = input.accordOpen === true;
   const header = useMemo<ChatViewHeaderState>(() => ({
@@ -121,6 +122,7 @@ export function useChatSessionsChrome(input: {
       open: membersOpen,
       onToggle: () => {
         if (membersOpen) {
+          latest.current.closeArtifacts();
           rightPanel.close();
           return;
         }

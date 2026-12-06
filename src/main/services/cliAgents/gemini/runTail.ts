@@ -7,7 +7,7 @@ import { antigravityStartAccessFromText } from "../../../../shared/cliStartDefau
 import { buildAgentContextUsage, contextWindowForModel } from "../../../../shared/agentContext";
 import {
   extractGeminiLogConversationId, geminiTranscriptPathForConversation, geminiUserSettings, geminiUserSettingsPath,
-  type GeminiExecInvocation, type GeminiTranscriptStep, geminiTranscriptStepReader
+  type GeminiExecInvocation, type GeminiTranscriptPlan, type GeminiTranscriptStep, geminiTranscriptStepReader
 } from "../../geminiExec";
 import { textWithAgentMessageBoundary } from "../codex/appServerText";
 import { emitLiveOutput, reportSessionId } from "../runs/outputText";
@@ -30,9 +30,13 @@ export async function antigravityStartAccess(): Promise<string | undefined> {
 }
 
 /** A run's steps as rows, each named as agy names it; a call's answer
- *  updates its row (its itemId). */
-function emitGeminiSteps(onOutput: CliAgentOutputCallback | undefined, steps: GeminiTranscriptStep[]): void {
+ *  updates its row (its itemId). agy's own step list goes as the plan. */
+function emitGeminiSteps(onOutput: CliAgentOutputCallback | undefined, steps: Array<GeminiTranscriptStep | GeminiTranscriptPlan>): void {
   for (const step of steps) {
+    if ("planOp" in step) {
+      onOutput?.({ kind: "tool", text: "", planOp: step.planOp });
+      continue;
+    }
     emitLiveOutput(onOutput, "tool", `${step.label}\n`, undefined, {
       activityKind: step.kind,
       activityStatus: step.status ?? "started",
@@ -69,7 +73,7 @@ export function startGeminiRunTail(
   let transcriptPath: string | undefined;
   let transcriptPrimed = false;
   let transcriptLinesSeen = 0;
-  let readSteps: ((line: string) => GeminiTranscriptStep[]) | undefined;
+  let readSteps: ((line: string) => Array<GeminiTranscriptStep | GeminiTranscriptPlan>) | undefined;
   let scanning = false;
 
   const adoptSessionId = (id: string): void => {

@@ -34,12 +34,30 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-bg": "var(--popover)",
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
+          "--success-bg": "var(--app-status-success-bg)",
+          "--success-text": "var(--app-status-success-text)",
+          "--success-border": "var(--app-status-success-border)",
+          "--info-bg": "var(--app-status-info-bg)",
+          "--info-text": "var(--app-status-info-text)",
+          "--info-border": "var(--app-status-info-border)",
+          "--warning-bg": "var(--app-status-warning-bg)",
+          "--warning-text": "var(--app-status-warning-text)",
+          "--warning-border": "var(--app-status-warning-border)",
+          "--error-bg": "var(--app-status-danger-bg)",
+          "--error-text": "var(--app-status-danger-text)",
+          "--error-border": "var(--app-status-danger-border)",
           "--border-radius": "var(--radius)",
+          fontFamily: "var(--font-body)",
+          fontSize: "var(--ui-fs-13)",
         } as React.CSSProperties
       }
       toastOptions={{
         classNames: {
           toast: "cn-toast",
+        },
+        style: {
+          fontFamily: "var(--font-body)",
+          fontSize: "var(--ui-fs-13)",
         },
       }}
       {...props}

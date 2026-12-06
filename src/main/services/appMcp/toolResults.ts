@@ -72,13 +72,17 @@ export function toolImageResult(result: unknown): unknown {
     ? result as { attachment?: unknown; dataBase64?: unknown }
     : {};
   const attachment = record.attachment && typeof record.attachment === "object" && !Array.isArray(record.attachment)
-    ? record.attachment as { mimeType?: unknown }
+    ? record.attachment as { mimeType?: unknown; kind?: unknown }
     : undefined;
   const data = typeof record.dataBase64 === "string" ? record.dataBase64 : "";
   const mimeType = typeof attachment?.mimeType === "string" ? attachment.mimeType : "image/png";
+  const isImage = Boolean(data) && attachment?.kind !== "file" && mimeType.startsWith("image/");
+  if (!isImage) {
+    return toolTextResult(result);
+  }
   const summary = {
     ...record,
-    dataBase64: data ? "[omitted: returned as MCP image content]" : undefined
+    dataBase64: "[omitted: returned as MCP image content]"
   };
   return {
     content: [
@@ -86,13 +90,11 @@ export function toolImageResult(result: unknown): unknown {
         type: "text",
         text: JSON.stringify(summary, null, 2)
       },
-      ...(data
-        ? [{
-            type: "image",
-            data,
-            mimeType
-          }]
-        : [])
+      {
+        type: "image",
+        data,
+        mimeType
+      }
     ]
   };
 }

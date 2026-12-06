@@ -15,11 +15,11 @@ import type {
   ChatSearchConversationRead, ChatSearchConversationSnapshot, ChatSearchDocumentReplacement, ChatSearchIndexState,
   StoredChatSearchQueryResult
 } from "./storage/search/types";
-import type { ChatMemberProviderRow, DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions } from "./storage/types";
+import type { ChatActivityRow, ChatMemberProviderRow, DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions } from "./storage/types";
 import { createStorageModules, type StorageModules } from "./storage/modules";
 
 export { SUPPORTED_STORAGE_SCHEMA_VERSION, PREVIOUS_STORAGE_SCHEMA_VERSION, STORAGE_SCHEMA_VERSION_META_KEY, UnsupportedStorageSchemaVersionError } from "./storage/database/schemaVersion";
-export type { DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions, ChatMemberProviderRow } from "./storage/types";
+export type { DeviceIdentityRecord, SavedMessageRow, StorageServiceOptions, ChatMemberProviderRow, ChatActivityRow } from "./storage/types";
 export { InvalidChatSearchSourceError, type ChatSearchConversationSnapshot, type ChatSearchConversationRead, type ChatSearchDocumentReplacement, type ChatSearchIndexState, type StoredChatSearchTitleMatch, type StoredChatSearchMessageMatch, type StoredChatSearchQueryResult } from "./storage/search/types";
 
 /** The app's database. The work is done by the parts in ./storage. */
@@ -35,6 +35,19 @@ export class StorageService {
 
   init(): Promise<void> {
     return this.modules.schema.init();
+  }
+
+  /** For the process that keeps this database open (the app, the server, a
+   *  machine's runtime), never a one-off command beside it: compacts the file
+   *  once if it needs it, then gives freed space back to the disk while the
+   *  process runs (storage/database/compaction.ts). */
+  keepFileCompact(): Promise<void> {
+    return this.modules.compaction.keepCompact();
+  }
+
+  /** Stops giving freed space back: the process lets the database go. */
+  stopKeepingFileCompact(): void {
+    this.modules.compaction.stop();
   }
 
   // Cross-instance run cancellation. Multiple app instances can share this
@@ -115,6 +128,12 @@ export class StorageService {
     return this.modules.conversationLists.listChatViewsWithUserMessagesSince(since);
   }
 
+  /** The User's messages and members' replies in chats since `since`, for
+   *  the daily usage signal. */
+  listChatActivitySince(since: string): Promise<ChatActivityRow[]> {
+    return this.modules.conversationLists.listChatActivitySince(since);
+  }
+
   /** The messages whose choice still waits for the User, in the given chats:
    *  what the phone's chat list carries so a phone can drop a card the
    *  desktop no longer waits on. One query over the listed chats' rows (their
@@ -158,6 +177,12 @@ export class StorageService {
 
   listConversationMessages(request: ConversationMessagePageRequest): Promise<ConversationMessagePage> {
     return this.modules.conversationReads.listConversationMessages(request);
+  }
+
+  conversationAttachmentMetadata(
+    id: string
+  ): Promise<{ kind: Conversation["kind"]; rows: Array<{ fileAttachments?: unknown; imageAttachments?: unknown }> } | undefined> {
+    return this.modules.conversationReads.conversationAttachmentMetadata(id);
   }
 
   /** Whether a member has a finished reply in a chat (the rule of
@@ -370,8 +395,8 @@ export class StorageService {
    * Д7): nothing reads any of it any more. A large table (the computer's
    * event log is about 1.6 GB on the User's machine) is emptied a bounded
    * batch at a time, each its own short transaction, so chats keep saving
-   * while it goes; the freed space stays in the file (no VACUUM: on a 4 GB
-   * database it would hold everything for minutes). `keepBodies` keeps the
+   * while it goes; the freed space goes back to the disk in the background
+   * (database/compaction.ts), not in a VACUUM. `keepBodies` keeps the
    * pictures and avatars the server holds. Stops early when `signal` aborts
    * and carries on at the next call; a database without these tables is
    * left alone at once.

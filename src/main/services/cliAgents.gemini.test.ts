@@ -31,7 +31,8 @@ import {
   geminiUserSettings,
   isGeminiResumeMissText,
   parseGeminiExecResult,
-  geminiTranscriptStepReader
+  geminiTranscriptStepReader,
+  type GeminiTranscriptStep
 } from "./geminiExec";
 import { startGeminiRunTail } from "./cliAgents/gemini/runTail";
 import type { CliAgentOutputEvent, CliAgentRunOptions } from "./cliAgents/types";
@@ -689,6 +690,25 @@ test("an agy turn's steps are named as agy names them, one row per call, from th
   assert.deepEqual(read(finished), [], "once");
 });
 
+test("agy's own step list in its transcript is the plan once its executed step ran, never a row; its executed step answers it and not the next call", () => {
+  // Real agy 1.5.25 transcript.jsonl lines (2026-12-05): update_steps keeps its arguments as JSON text, its executed step says "OK".
+  const read = geminiTranscriptStepReader("p", "/repo");
+  const steps = JSON.stringify([{ status: "in_progress", title: "List files" }, { status: "pending", title: "Say done" }]);
+  assert.deepEqual(read(JSON.stringify({ step_index: 18, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name: "update_steps", args: { steps } }, { name: "run_command", args: { CommandLine: "\"ls\"" } }] })), [
+    { label: "Running ls", kind: "command", detail: "ls", itemId: "p:18:1" }
+  ]);
+  assert.deepEqual(read(JSON.stringify({ step_index: 19, type: "GENERIC", status: "DONE", content: "Created At: 2026-12-05T17:57:15+02:00\nCompleted At: 2026-12-05T17:57:15+02:00\nOK" })), [
+    { planOp: { replace: [{ text: "List files", status: "in_progress" }, { text: "Say done", status: "pending" }] } }
+  ]);
+  assert.deepEqual(read(JSON.stringify({ step_index: 20, type: "GENERIC", status: "DONE", content: "Command exited with code 0." })), [
+    { label: "Ran ls", kind: "command", detail: "ls", itemId: "p:18:1", status: "completed" }
+  ]);
+  // A list agy refused changes nothing; one it cannot read is no row either.
+  assert.deepEqual(read(JSON.stringify({ step_index: 21, type: "PLANNER_RESPONSE", tool_calls: [{ name: "update_steps", args: { steps } }, { name: "update_steps", args: { steps: "[{" } }] })), []);
+  assert.deepEqual(read(JSON.stringify({ step_index: 22, type: "GENERIC", status: "ERROR", error: "invalid steps" })), []);
+  assert.deepEqual(read(JSON.stringify({ step_index: 23, type: "GENERIC", status: "DONE", content: "OK" })), []);
+});
+
 test("a call agy refused or could not run is marked failed with agy's reason, on its own row", () => {
   // Real agy 1.5 lines (2026-11-21, Default mode in print mode).
   const read = geminiTranscriptStepReader("d", "/private/tmp/agy-mode-check/def");
@@ -710,10 +730,10 @@ test("a call agy refused or could not run is marked failed with agy's reason, on
 test("agy's other calls and earlier transcripts: their target named, a typed executed step answers its call, a step without a call keeps its type's words", () => {
   const read = geminiTranscriptStepReader("c", "/repo");
   const call = (name: string, args: Record<string, string>) =>
-    read(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name, args }] }))[0];
+    read(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{ name, args }] }))[0] as GeminiTranscriptStep | undefined;
   assert.equal(call("view_file", { AbsolutePath: JSON.stringify("/repo/src/a.ts") })?.label, "Reading src/a.ts");
   // The folder opened through a link: agy may write its real path.
-  assert.equal(geminiTranscriptStepReader("l", ["/tmp/repo", "/private/tmp/repo"])(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", tool_calls: [{ name: "read_file", args: { Path: "\"/private/tmp/repo/calc.py\"" } }] }))[0]?.label, "Reading calc.py");
+  assert.equal((geminiTranscriptStepReader("l", ["/tmp/repo", "/private/tmp/repo"])(JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", tool_calls: [{ name: "read_file", args: { Path: "\"/private/tmp/repo/calc.py\"" } }] }))[0] as GeminiTranscriptStep | undefined)?.label, "Reading calc.py");
   assert.equal(call("list_dir", { DirectoryPath: JSON.stringify("/elsewhere") })?.label, "Listing /elsewhere");
   assert.equal(call("grep_search", { Query: JSON.stringify("audience"), SearchPath: JSON.stringify("/repo") })?.label, "Searching for audience");
   assert.deepEqual(call("write_to_file", { TargetFile: JSON.stringify("/repo/b.txt"), CodeContent: JSON.stringify("HELLO\n") }), { label: "Writing b.txt", kind: "file-edit", itemId: "c:1:0" });

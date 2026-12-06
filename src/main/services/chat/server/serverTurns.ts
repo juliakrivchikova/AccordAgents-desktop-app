@@ -278,7 +278,7 @@ export class ServerTurns {
       // member (as sendMessage does it), never with pictures, skills or files:
       // then it is a message.
       const command = message.role === "user" &&
-        !message.metadata?.imageAttachments?.length && !message.metadata?.skillMentions?.length && !message.metadata?.repoFileMentions?.length;
+        !message.metadata?.imageAttachments?.length && !message.metadata?.fileAttachments?.length && !message.metadata?.skillMentions?.length && !message.metadata?.repoFileMentions?.length;
       const bareCompact = command ? bareCompactCommand(message.content) : undefined;
       const compact = command
         ? parseCompactCommand(message.content) ?? (bareCompact ? { handle: participant.handle, instructions: bareCompact.instructions } : undefined)

@@ -135,7 +135,7 @@ export class ChatSearchIndex {
         select
           'message', conversation_id, sequence, null, null, null, null, null, null, null, null,
           hex(case when json_valid(payload_json)
-            then json_remove(payload_json, '$.metadata.processingTranscript', '$.metadata.activityEvents') else payload_json end)
+            then json_remove(payload_json, '$.metadata.processingTranscript', '$.metadata.activityEvents', '$.metadata.fileChanges') else payload_json end)
         from conversation_messages
         where conversation_id in ${ids}
       )

@@ -57,6 +57,8 @@ test("generic artifact surfaces contain no workflow-specific terminology", () =>
     "src/main/services/artifacts.notes.test.ts",
     "src/main/services/appMcp.artifacts.test.ts",
     "src/renderer/components/artifacts/artifact-drafts.test.tsx",
+    "src/renderer/components/artifacts/artifact-drafts.access.test.tsx",
+    "src/renderer/components/artifacts/artifact-drafts.loading.test.tsx",
     "src/renderer/styles/views/artifacts.css"
   ];
   for (const path of wholeFiles.flatMap((file) => sourceParts(process.cwd(), file))) {

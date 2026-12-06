@@ -125,8 +125,12 @@ export class Schema {
     await this.storage.sqlite.runSql(`alter table ${table} add column ${column} ${definition};`);
   }
 
+  /** Also the first write of a new file: it is made giving its free pages
+   *  back (Compaction). On a file that has tables the pragma alone does
+   *  nothing. */
   private async ensureSchemaMetaTable(): Promise<void> {
     await this.storage.sqlite.runSql(`
+      pragma auto_vacuum = incremental;
       create table if not exists schema_meta (
         key text primary key,
         value text not null

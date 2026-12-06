@@ -221,6 +221,33 @@ export function parseMarkdownInline(text: string, options: MarkdownInlineOptions
   return mergeAdjacentTextNodes(nodes);
 }
 
+/** What a line of markdown shows, as text: a link by its label, code and
+ *  bold by their text (a checklist item's length, its box's label). */
+export function markdownInlinePlainText(text: string): string {
+  return parseMarkdownInline(text).map(inlineNodeText).join("");
+}
+
+function inlineNodeText(node: MarkdownInlineNode): string {
+  switch (node.type) {
+    case "text":
+    case "code":
+      return node.text;
+    case "strong":
+      return node.children.map(inlineNodeText).join("");
+    case "command":
+      return `/${node.command}`;
+    case "mention":
+      return `@${node.handle}`;
+    case "messageLink":
+      return node.label ?? "↳ message";
+    case "artifactLink":
+      return node.label ?? "artifact";
+    case "fileLink":
+    case "externalLink":
+      return node.label;
+  }
+}
+
 export function nextExternalUrlStart(text: string, start: number): number {
   const lowerText = text.toLowerCase();
   const nextHttp = lowerText.indexOf("http://", start);

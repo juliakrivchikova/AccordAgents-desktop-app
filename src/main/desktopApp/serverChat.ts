@@ -68,8 +68,12 @@ export function createServerChat(desktopApp: DesktopApp): void {
     client: () => (desktopApp.hubOwnerConfirmed ? desktopApp.hubClient : undefined),
     // With each machine's program by its last hello: the server holds a
     // phone's or a machine's turns to a machine that cannot run a member's mode.
-    rules: async () => memberRulesFrom(await desktopApp.settingsService.getPublicSettings(), desktopApp.machineLinkService?.cliModesByMachine(),
-      desktopApp.machineLinkService?.neverAskingByMachine()),
+    rules: async () => memberRulesFrom(
+      await desktopApp.settingsService.getPublicSettings(),
+      desktopApp.machineLinkService?.cliModesByMachine(),
+      desktopApp.machineLinkService?.neverAskingByMachine(),
+      desktopApp.machineLinkService?.fileAttachmentsByMachine()
+    ),
     log: (event, payload) => { void desktopApp.debugLogService.write(event, payload); }
   });
 

@@ -5,6 +5,10 @@
 // privacy rules in crashReportPrivacy.ts check every signal against these
 // very lists before it leaves the computer.
 
+import {
+  USAGE_FAILURE_KINDS, type UsageFailureKind, type UsageTurnDuration, type UsageTurnOutcome
+} from "./usageTurns";
+
 /** The steps an installation reaches once each, in the order growth reads
  *  them as a funnel. `second_model` is a chat with members of two provider
  *  families (two models of one family do not count). */
@@ -46,10 +50,19 @@ export const USAGE_PROVIDER_FIRST_USED = "provider_first_used";
 /** Sent once per ISO week: how many members and roles the chats have,
  *  as buckets and counts only. */
 export const USAGE_WEEKLY_SNAPSHOT = "weekly_snapshot";
+/** Sent once per UTC day the app is used (it starts, its window comes to the
+ *  front, or the User writes), with what happened since the one before. */
+export const USAGE_DAILY_ACTIVE = "daily_active";
+/** Sent when a turn answering the User ends, for the first turns before the
+ *  first reply (usageTurns.ts USAGE_FIRST_TURN_ATTEMPTS). */
+export const USAGE_FIRST_TURN_OUTCOME = "first_turn_outcome";
 
-export type UsageSignalName = UsageMilestone | typeof USAGE_EXISTING_INSTALL | typeof USAGE_PROVIDER_FIRST_USED | typeof USAGE_WEEKLY_SNAPSHOT;
+export type UsageSignalName = UsageMilestone | typeof USAGE_EXISTING_INSTALL | typeof USAGE_PROVIDER_FIRST_USED | typeof USAGE_WEEKLY_SNAPSHOT
+  | typeof USAGE_DAILY_ACTIVE | typeof USAGE_FIRST_TURN_OUTCOME;
 
-export const USAGE_SIGNAL_NAMES: ReadonlySet<string> = new Set<string>([...USAGE_MILESTONES, USAGE_EXISTING_INSTALL, USAGE_PROVIDER_FIRST_USED, USAGE_WEEKLY_SNAPSHOT]);
+export const USAGE_SIGNAL_NAMES: ReadonlySet<string> = new Set<string>([
+  ...USAGE_MILESTONES, USAGE_EXISTING_INSTALL, USAGE_PROVIDER_FIRST_USED, USAGE_WEEKLY_SNAPSHOT, USAGE_DAILY_ACTIVE, USAGE_FIRST_TURN_OUTCOME
+]);
 
 /** The app's own roles. Only these ids are ever sent; a role the person
  *  made is counted and never named (its id may come from its name). Kept
@@ -163,6 +176,60 @@ export interface UsageWeeklySnapshot {
    *  works in the classic view before it is removed. */
   chats_sessions_view_active: UsageCountBucket;
   chats_classic_view_active: UsageCountBucket;
+}
+
+/** The attributes only a daily signal carries. */
+export const USAGE_DAILY_ACTIVE_KEYS = [
+  "day",
+  "days_since_last_active",
+  "user_messages",
+  "chats_active",
+  "replies",
+  "turns_failed",
+  "turns_stopped",
+  "turns_interrupted",
+  "failure_kinds",
+  "providers_replied"
+] as const;
+
+/** What happened since the daily signal before (none before: since this
+ *  installation began reporting), all counts as buckets. */
+export interface UsageDailyActivity {
+  /** Messages the User wrote. */
+  user_messages: UsageCountBucket;
+  /** Chats she wrote in. */
+  chats_active: UsageCountBucket;
+  /** Members' replies. */
+  replies: UsageCountBucket;
+  turns_failed: UsageCountBucket;
+  turns_stopped: UsageCountBucket;
+  /** Ended by the app's quit or found still running at its next start. */
+  turns_interrupted: UsageCountBucket;
+  /** The classes of the failures (usageTurns.ts), sorted; "none". */
+  failure_kinds: string;
+  /** The provider families of the members that replied, sorted; "none". */
+  providers_replied: string;
+}
+
+export interface UsageDailyActive extends UsageDailyActivity {
+  /** The UTC day it is sent for (usageTurns.ts usageUtcDay). */
+  day: string;
+  /** Days since the day of the one before; "0" when none was sent before. */
+  days_since_last_active: UsageCountBucket;
+}
+
+/** The attributes only a first turn's outcome carries (and the member's
+ *  provider family). */
+export const USAGE_FIRST_TURN_KEYS = ["turn_outcome", "failure_kind", "turn_duration", "attempt"] as const;
+
+export interface UsageFirstTurnOutcome {
+  turn_outcome: UsageTurnOutcome;
+  /** Only when it failed. */
+  failure_kind?: UsageFailureKind;
+  turn_duration?: UsageTurnDuration;
+  /** Which turn before the first reply: 1 to USAGE_FIRST_TURN_ATTEMPTS. */
+  attempt: number;
+  provider_family?: UsageProviderFamily;
 }
 
 /** A chat's view, as chatViewFor (shared/mainSession.ts) reads it. */
@@ -377,7 +444,9 @@ export const USAGE_SIGNAL_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([
   "team_device",
   ...USAGE_READY_ATTRIBUTES,
   "provider_family",
-  ...USAGE_WEEKLY_SNAPSHOT_KEYS
+  ...USAGE_WEEKLY_SNAPSHOT_KEYS,
+  ...USAGE_DAILY_ACTIVE_KEYS,
+  ...USAGE_FIRST_TURN_KEYS
 ]);
 
 export function usageSignalAttributes(name: UsageSignalName, context: UsageSignalContext, extra: UsageSignalExtra = {}): UsageSignalAttributes {
@@ -402,4 +471,24 @@ export function usageSignalAttributes(name: UsageSignalName, context: UsageSigna
 /** A weekly snapshot's attributes: the usual ones and its numbers. */
 export function usageWeeklySnapshotAttributes(context: UsageSignalContext, snapshot: UsageWeeklySnapshot): UsageSignalAttributes {
   return { ...usageSignalAttributes(USAGE_WEEKLY_SNAPSHOT, context), ...snapshot };
+}
+
+/** A daily signal's attributes: the usual ones and the day's numbers. */
+export function usageDailyActiveAttributes(context: UsageSignalContext, daily: UsageDailyActive): UsageSignalAttributes {
+  return { ...usageSignalAttributes(USAGE_DAILY_ACTIVE, context), ...daily };
+}
+
+/** A first turn's outcome: the usual attributes, how it ended and on which
+ *  provider family. */
+export function usageFirstTurnOutcomeAttributes(context: UsageSignalContext, turn: UsageFirstTurnOutcome): UsageSignalAttributes {
+  const attributes: UsageSignalAttributes = {
+    ...usageSignalAttributes(USAGE_FIRST_TURN_OUTCOME, context, turn.provider_family ? { provider_family: turn.provider_family } : {}),
+    turn_outcome: turn.turn_outcome,
+    attempt: turn.attempt
+  };
+  if (turn.turn_outcome === "failed" && turn.failure_kind && (USAGE_FAILURE_KINDS as readonly string[]).includes(turn.failure_kind)) {
+    attributes.failure_kind = turn.failure_kind;
+  }
+  if (turn.turn_duration) attributes.turn_duration = turn.turn_duration;
+  return attributes;
 }

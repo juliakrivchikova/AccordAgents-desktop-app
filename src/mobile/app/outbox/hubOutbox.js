@@ -176,8 +176,42 @@ function imageExtension(mimeType) {
   return mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg";
 }
 
+export const HUB_FILE_ATTACHMENTS_OUTDATED =
+  "Your server runs an older program that cannot store attached files yet. Update your server on your computer and try again.";
+
+export const hubCapabilitiesState = {
+  /** Known from `/v1/health` on launch/flush; undefined until probed. */
+  fileAttachmentsSupported: undefined
+};
+
+function fileStorageExtension(filename) {
+  const shared = mobileSharedRules();
+  if (shared && typeof shared.chatAttachmentExtension === "function") {
+    return shared.chatAttachmentExtension(filename);
+  }
+  const base = String(filename || "").trim().split(/[\\/]/).pop() || "";
+  const dot = base.lastIndexOf(".");
+  if (dot <= 0) return "";
+  const raw = base.slice(dot + 1).toLowerCase();
+  return /^[a-z0-9]{1,16}$/.test(raw) ? raw : "";
+}
+
+function sanitizePhoneFilename(filename, mimeType, index) {
+  const shared = mobileSharedRules();
+  if (shared && typeof shared.normalizeChatFileFilename === "function") {
+    return shared.normalizeChatFileFilename(filename, mimeType || "application/octet-stream", index);
+  }
+  return String(filename || "attachment").replace(/[\u0000-\u001f\u007f/\\<>:"|?*]/g, "_").trim() || "attachment";
+}
+
+function isPhoneImageAttachment(attachment) {
+  if (attachment.kind === "file") return false;
+  const mime = String(attachment.mimeType || "").toLowerCase();
+  return mime === "image/png" || mime === "image/jpeg" || mime === "image/webp";
+}
+
 /** The User's message as the server keeps it (the message the desktop
- *  makes of what is typed there): its id is the queue entry's, pictures go
+ *  makes of what is typed there): its id is the queue entry's, attachments go
  *  up first as bodies the server holds, and /goal carries its command. */
 async function phoneMessage(entry, client) {
   const payload = entry.payload || {};
@@ -185,24 +219,54 @@ async function phoneMessage(entry, client) {
   const messageId = entry.eventId;
   const delivery = entry.hubDelivery || { targets: [], unknownHandles: [] };
   const threadRootId = typeof payload.threadRootId === "string" && payload.threadRootId ? payload.threadRootId : undefined;
+  const rawAttachments = Array.isArray(payload.attachments) ? payload.attachments : [];
+  if (rawAttachments.some(function (item) { return !isPhoneImageAttachment(item); }) && typeof client.health === "function") {
+    const health = await client.health();
+    if (health) {
+      hubCapabilitiesState.fileAttachmentsSupported = health.fileAttachmentsSupported === true;
+      if (health.fileAttachmentsSupported !== true) {
+        throw new Error(HUB_FILE_ATTACHMENTS_OUTDATED);
+      }
+    }
+  }
   const imageAttachments = [];
-  for (const attachment of Array.isArray(payload.attachments) ? payload.attachments : []) {
+  const fileAttachments = [];
+  let fileIndex = 0;
+  for (const attachment of rawAttachments) {
     const bytes = base64ToBytesStd(attachment.dataBase64);
     const id = createEventId();
-    const uploading = client.uploadBlob(bytes);
-    noteHandOverRequestStarted();
-    const reference = await uploading;
-    imageAttachments.push({
-      id: id,
-      filename: attachment.filename || ("photo." + imageExtension(attachment.mimeType)),
-      mimeType: attachment.mimeType,
-      sizeBytes: bytes.length,
-      width: Number(attachment.width) || 0,
-      height: Number(attachment.height) || 0,
-      storageKey: "attachments/" + id + "." + imageExtension(attachment.mimeType),
-      createdAt: entry.createdAt,
-      hubBlob: reference
-    });
+    let reference;
+    if (bytes.length > 0) {
+      const uploading = client.uploadBlob(bytes);
+      noteHandOverRequestStarted();
+      reference = await uploading;
+    }
+    if (isPhoneImageAttachment(attachment)) {
+      imageAttachments.push({
+        id: id,
+        filename: attachment.filename || ("photo." + imageExtension(attachment.mimeType)),
+        mimeType: attachment.mimeType,
+        sizeBytes: bytes.length,
+        width: Number(attachment.width) || 0,
+        height: Number(attachment.height) || 0,
+        storageKey: "attachments/" + id + "." + imageExtension(attachment.mimeType),
+        createdAt: entry.createdAt,
+        ...(reference ? { hubBlob: reference } : {})
+      });
+    } else {
+      const ext = fileStorageExtension(attachment.filename);
+      const mimeType = attachment.mimeType || "application/octet-stream";
+      fileAttachments.push({
+        id: id,
+        filename: sanitizePhoneFilename(attachment.filename, mimeType, fileIndex),
+        mimeType: mimeType,
+        sizeBytes: bytes.length,
+        storageKey: ext ? "attachments/" + id + "." + ext : "attachments/" + id,
+        createdAt: entry.createdAt,
+        ...(reference ? { hubBlob: reference } : {})
+      });
+      fileIndex += 1;
+    }
   }
   const shared = mobileSharedRules();
   let nativeCommand;
@@ -230,6 +294,7 @@ async function phoneMessage(entry, client) {
       deliveryTargets: delivery.targets,
       ...(Array.isArray(payload.skillMentions) && payload.skillMentions.length ? { skillMentions: payload.skillMentions } : {}),
       ...(imageAttachments.length ? { imageAttachments: imageAttachments } : {}),
+      ...(fileAttachments.length ? { fileAttachments: fileAttachments } : {}),
       ...(nativeCommand ? { nativeCommand: nativeCommand } : {})
     }
   };

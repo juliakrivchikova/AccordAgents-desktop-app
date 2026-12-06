@@ -21,6 +21,7 @@ export * from "./types/agents";
 export * from "./types/memberActivity";
 export * from "./types/chatSearch";
 export * from "./types/files";
+export * from "./types/fileChanges";
 export * from "./types/artifacts";
 export * from "./types/appBridge";
 export * from "./types/phoneInvites";

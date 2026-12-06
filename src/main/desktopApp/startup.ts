@@ -33,7 +33,7 @@ import { removeRelayEra } from "./machines";
 import { broadcastScripts } from "./scheduledScripts";
 import { startServerChatLinkOnce } from "./serverChat";
 import { installMediaPermissionGate } from "./speech";
-import { USAGE_SNAPSHOT_CHECK_MS } from "./usageSignals";
+import { USAGE_DAILY_CHECK_MS, USAGE_SNAPSHOT_CHECK_MS } from "./usageSignals";
 import { sendToMainWindow } from "./windowState";
 import { createWindow, updatePromptWindow } from "./windows";
 import { MAIN_DIRECTORY } from "../mainDirectory";
@@ -52,6 +52,13 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     if (usageMilestones) {
       // An app left open across a week boundary still sends that week's numbers.
       setInterval(() => void usageMilestones.sendWeeklySnapshotIfDue(), USAGE_SNAPSHOT_CHECK_MS).unref();
+      // An app left open for days: a day of use begins when its window comes
+      // to the front (or stays there across midnight UTC), or the User writes.
+      app.on("browser-window-focus", () => void usageMilestones.noteUse());
+      setInterval(() => {
+        usageMilestones.noteTurnsAlive();
+        if (BrowserWindow.getFocusedWindow()) void usageMilestones.noteUse();
+      }, USAGE_DAILY_CHECK_MS).unref();
     }
     protocol.handle(FILE_PREVIEW_PROTOCOL, (request) => desktopApp.filePreviewService.handleProtocolRequest(request));
     registerIpc(desktopApp);
@@ -166,6 +173,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
     }
     await desktopApp.appMcpService.start();
     await desktopApp.storageService.init();
+    await desktopApp.storageService.keepFileCompact();
     void desktopApp.cliAgentRunner.rememberPlanUsageEnvironment();
     // A scheduled script wakes members by writing into a chat: with the server
     // being updated first, it starts once the chats go through the server.
@@ -234,6 +242,7 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       desktopApp.chatService.setMachineSessionMove((target) => machineLink.sessionMoveTarget(target));
       desktopApp.chatService.setMachineForkToNewChatSupport((machineId) => machineLink.forkToNewChatSupport(machineId));
       desktopApp.chatService.setMachineCliModesSupport((machineId) => machineLink.cliModesSupport(machineId), (machineId) => machineLink.neverAskingModes(machineId));
+      desktopApp.chatService.setMachineFileAttachmentsSupport((machineId) => machineLink.fileAttachmentsSupport(machineId));
       desktopApp.chatService.setMachineCliStartDefaults((machineId) => machineLink.cliStartDefaults(machineId));
       // The machines are read before the link to the server starts, so their
       // keys are on the server's roster before anything is written for them;
@@ -303,7 +312,11 @@ export function startWhenReady(desktopApp: DesktopApp): void {
       // server is told, unless nothing changed (an unchanged set is not sent).
       let machinePrograms = "";
       desktopApp.machineLinkService.onHello(() => {
-        const said = JSON.stringify([desktopApp.machineLinkService?.cliModesByMachine() ?? {}, desktopApp.machineLinkService?.neverAskingByMachine() ?? {}]);
+        const said = JSON.stringify([
+          desktopApp.machineLinkService?.cliModesByMachine() ?? {},
+          desktopApp.machineLinkService?.neverAskingByMachine() ?? {},
+          desktopApp.machineLinkService?.fileAttachmentsByMachine() ?? {}
+        ]);
         if (said === machinePrograms) return;
         machinePrograms = said;
         desktopApp.hubMemberRulesPublisher.publish(500);

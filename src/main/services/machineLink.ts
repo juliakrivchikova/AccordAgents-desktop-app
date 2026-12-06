@@ -164,6 +164,16 @@ export class MachineLinkService {
     return this.modules.machineSupport.neverAskingByMachine();
   }
 
+  /** Whether a machine delivers generic file attachments (its last hello). */
+  fileAttachmentsSupport(machineId: string): "supported" | "outdated" | "unknown" {
+    return this.modules.machineSupport.fileAttachmentsSupport(machineId);
+  }
+
+  /** fileAttachmentsSupport of every machine that has greeted this desktop. */
+  fileAttachmentsByMachine(): Record<string, boolean> {
+    return this.modules.machineSupport.fileAttachmentsByMachine();
+  }
+
   /** What each CLI on a machine starts a new session in with that machine's
    *  own config, by the last hello it sent this desktop. */
   cliStartDefaults(machineId: string): CliStartDefaultsByKind | undefined {

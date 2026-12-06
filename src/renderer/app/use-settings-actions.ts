@@ -9,7 +9,6 @@ import type {
   CloudRunsSettingsUpdate,
   DeleteAgentEnvironmentVariableRequest,
   ProviderSettings,
-  RepoFileExternalOpenAction,
   RepoFileOpenAction,
   SaveAgentEnvironmentVariableRequest
 } from "../../shared/types";
@@ -22,7 +21,6 @@ export interface SettingsActions {
   setNewChatDefaults: (update: NewChatDefaultsUpdate) => Promise<void>;
   setSubagentDefault: (update: SubagentDefaultUpdate) => Promise<void>;
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
-  setRepoFileExternalOpenPreference: (action: RepoFileExternalOpenAction | null) => Promise<void>;
   setBetaUpdates: (enabled: boolean) => Promise<void>;
   setCrashReports: (enabled: boolean) => Promise<void>;
   dismissCrashReportsNotice: () => Promise<void>;
@@ -83,10 +81,6 @@ export function useSettingsActions(state: AppState): SettingsActions {
 
   async function setRepoFileOpenPreference(action: RepoFileOpenAction | null): Promise<void> {
     await updateSettings(() => window.consensus.setRepoFileOpenPreference(action));
-  }
-
-  async function setRepoFileExternalOpenPreference(action: RepoFileExternalOpenAction | null): Promise<void> {
-    await updateSettings(() => window.consensus.setRepoFileExternalOpenPreference(action));
   }
 
   async function setBetaUpdates(enabled: boolean): Promise<void> {
@@ -211,7 +205,6 @@ export function useSettingsActions(state: AppState): SettingsActions {
     setNewChatDefaults,
     setSubagentDefault,
     setRepoFileOpenPreference,
-    setRepoFileExternalOpenPreference,
     setBetaUpdates,
     setCrashReports,
     dismissCrashReportsNotice,

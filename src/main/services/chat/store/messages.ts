@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { refuseWhenDataGone } from "../../databaseFileGuard";
 import type { ChatMessage, ChatMessageReactions, Conversation, ParticipantConfig } from "../../../../shared/types";
 import { turnFinishedNoteFor } from "../../../../shared/turnFinishedNote";
 import { sanitizeWarningList, sanitizeWarningText } from "../../../../shared/warnings";
@@ -50,6 +51,7 @@ export function storedRemoteRunIds(value: unknown): string[] {
 
 export async function enqueueDeletedConversationArtifactCleanup(conversation: Conversation): Promise<string> {
   const root = path.join(chatUserDataPath(), "pending-chat-deletions");
+  await refuseWhenDataGone(root);
   await mkdir(root, { recursive: true });
   const marker = path.join(root, `${conversation.id.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);
   const temp = `${marker}.${randomUUID()}.tmp`;

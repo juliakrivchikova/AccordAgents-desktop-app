@@ -1,12 +1,19 @@
-/** An action the operating system performs on a file. */
-export type LocalFileOpenAction = "open" | "reveal" | "intellij-idea";
+import type { FileEditorId } from "../fileEditors";
 
-/** What a click on a file link does: one of the OS actions, or the side panel.
+export type { FileEditorId };
+
+/** An action the operating system performs on a file. */
+export type LocalFileOpenAction = "open" | "reveal" | FileEditorId;
+
+/** What a click on a file does: one of the OS actions, or the side panel.
  *  "panel" is never passed to openLocalFile. */
 export type RepoFileOpenAction = LocalFileOpenAction | "panel";
 
-/** What the panel's "Open in…" button does. */
-export type RepoFileExternalOpenAction = "open" | "intellij-idea";
+/** Editors installed on this computer and the OS label for its file manager. */
+export interface FileOpenTargets {
+  editors: FileEditorId[];
+  revealLabel: string;
+}
 
 export type FilePreviewKind = "text" | "markdown" | "csv" | "image" | "pdf" | "html" | "unsupported";
 
@@ -97,7 +104,7 @@ export interface OpenLocalFileRequest {
   path: string;
   line?: number;
   column?: number;
-  action?: LocalFileOpenAction;
+  action: LocalFileOpenAction;
 }
 
 export interface OpenLocalFileResult {

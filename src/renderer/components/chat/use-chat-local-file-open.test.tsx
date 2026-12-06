@@ -3,6 +3,7 @@ import test from "node:test";
 import { act, create } from "react-test-renderer";
 import { toast } from "sonner";
 
+import type { RepoFileOpenAction } from "../../../shared/types";
 import { useChatLocalFileOpen } from "./use-chat-local-file-open";
 
 type Hook = ReturnType<typeof useChatLocalFileOpen>;
@@ -26,9 +27,6 @@ test("a refused file link shows only the reason, for the click and for an explic
     hook = useChatLocalFileOpen({
       conversationId: "chat-1",
       repoFileOpenAction: "panel",
-      repoFileExternalOpenAction: "open",
-      setRepoFileOpenPreference: async () => undefined,
-      setRepoFileExternalOpenPreference: async () => undefined,
       openInPanel: () => undefined
     });
     return null;
@@ -50,6 +48,112 @@ test("a refused file link shows only the reason, for the click and for an explic
   } finally {
     act(() => renderer?.unmount());
     toast.error = originalError;
+    (globalThis as any).window = originalWindow;
+  }
+});
+
+// A file outside the workspace (the User's ~/.gemini config) opens in the side panel
+// when panel is the default, asks once for unsupported kinds, and Ask every time never
+// overwrites the setting.
+test("file links and verified attachments follow Default file open destination uniformly", async () => {
+  const originalWindow = (globalThis as any).window;
+  const outside = (absolutePath: string) => async () => ({ path: absolutePath, absolutePath, insideWorkspace: false });
+  const launched: string[] = [];
+  const panelFiles: string[] = [];
+  const panelImages: string[] = [];
+  (globalThis as any).window = {
+    consensus: {
+      inspectLocalFile: outside("/Users/u/.gemini/config/mcp_config.json"),
+      resolveChatAttachmentPath: async ({ attachmentId }: { attachmentId: string }) => ({
+        attachment: { id: attachmentId, filename: "address.md" },
+        localPath: `/tmp/open-copies/${attachmentId}/address.md`
+      }),
+      readChatAttachment: async ({ attachmentId }: { attachmentId: string }) => ({
+        attachment: { id: attachmentId, filename: "shot.png", mimeType: "image/png" },
+        dataBase64: "AAAA"
+      }),
+      openLocalFile: async (request: { path: string; action: string }) => {
+        launched.push(`${request.action} ${request.path}`);
+        return { action: request.action, absolutePath: request.path, lineNavigationSupported: true };
+      }
+    }
+  };
+  let hook!: Hook;
+  let preference: RepoFileOpenAction | null = "panel";
+  let renderer: ReturnType<typeof create> | undefined;
+  const Probe = (): null => {
+    hook = useChatLocalFileOpen({
+      conversationId: "chat-1",
+      repoFileOpenAction: preference,
+      openInPanel: (ref) => { panelFiles.push(ref.absolutePath ?? ref.path); },
+      openFileAttachmentInPanel: (target) => { panelFiles.push(target.path); },
+      openImageAttachmentInPanel: (target) => { panelImages.push(target.attachmentId); }
+    });
+    return null;
+  };
+  const clickLink = async (path: string) => {
+    await act(async () => {
+      hook.localFileLinkContext.requestOpenFile({ path });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    });
+  };
+  try {
+    await act(async () => { renderer = create(<Probe />); });
+
+    // 1. Panel default: outside-workspace supported file opens in panel without asking.
+    await clickLink("~/.gemini/config/mcp_config.json");
+    assert.deepEqual(panelFiles, ["/Users/u/.gemini/config/mcp_config.json"]);
+    assert.equal(hook.chooserOpen, false);
+
+    // 2. Panel default: unsupported file asks once instead of launching an OS app silently.
+    (globalThis as any).window.consensus.inspectLocalFile = outside("/Users/u/report.xlsx");
+    await clickLink("~/report.xlsx");
+    assert.equal(hook.chooserOpen, true);
+    assert.equal(hook.chooserFileRef?.panelCannotShow, true);
+    assert.deepEqual(launched, []);
+
+    // 3. Panel default: attachments in Files list open in side panel; unsupported attachment asks once.
+    await act(async () => {
+      await hook.requestOpenAttachment({ attachmentId: "f1", kind: "file", filename: "address.md" });
+      await hook.requestOpenAttachment({ attachmentId: "i1", kind: "image", filename: "shot.png" });
+    });
+    assert.deepEqual(panelFiles, ["/Users/u/.gemini/config/mcp_config.json", "/tmp/open-copies/f1/address.md"]);
+    assert.deepEqual(panelImages, ["i1"]);
+
+    await act(async () => {
+      await hook.requestOpenAttachment({ attachmentId: "f2", kind: "file", filename: "sheet.xlsx" });
+    });
+    assert.equal(hook.chooserOpen, true);
+    assert.equal(hook.chooserFileRef?.panelCannotShow, true);
+
+    // 4. Cursor default: clicking a side-panel attachment opens directly in Cursor (no consent dialog).
+    preference = "cursor";
+    await act(async () => { renderer?.update(<Probe />); });
+    await act(async () => {
+      hook.resetLocalFileChooser();
+      await hook.requestOpenAttachment({ attachmentId: "f1", kind: "file", filename: "address.md" });
+      await hook.requestOpenAttachment({ attachmentId: "i1", kind: "image", filename: "shot.png" });
+    });
+    assert.equal(hook.chooserOpen, false);
+    assert.deepEqual(launched, [
+      "cursor /tmp/open-copies/f1/address.md",
+      "cursor /tmp/open-copies/i1/address.md"
+    ]);
+
+    // 5. Ask every time: opens chooser for attachments and runs the chosen action once.
+    preference = null;
+    await act(async () => { renderer?.update(<Probe />); });
+    await act(async () => {
+      await hook.requestOpenAttachment({ attachmentId: "f3", kind: "file", filename: "notes.md" });
+    });
+    assert.equal(hook.chooserOpen, true);
+    await act(async () => {
+      await hook.chooseLocalFileOpenAction("webstorm");
+    });
+    assert.equal(hook.chooserOpen, false);
+    assert.equal(launched[launched.length - 1], "webstorm /tmp/open-copies/f3/address.md");
+  } finally {
+    await act(async () => { renderer?.unmount(); });
     (globalThis as any).window = originalWindow;
   }
 });

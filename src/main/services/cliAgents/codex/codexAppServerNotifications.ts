@@ -12,6 +12,7 @@ import {
   codexAppServerSubagentDetail, flushCodexAppServerAgentText, normalizeCodexAppServerCompleteText, textWithAgentMessageBoundary
 } from "./appServerText";
 import { codexContextUsage } from "./execOutput";
+import { codexFileEdits } from "./codexFileEdits";
 import type { CodexAppServerPendingTurn } from "./types";
 import { emitLiveOutput } from "../runs/outputText";
 import { asRecord, findStringField, stringField } from "../runs/records";
@@ -253,6 +254,11 @@ export class CodexAppServerNotifications {
             ...(itemId ? { activityItemId: itemId } : {}),
             ...(detail ? { activityDetail: detail } : {})
           });
+        }
+        if (itemType === "fileChange" && itemStatus !== "failed" && itemStatus !== "declined") {
+          for (const fileEdit of codexFileEdits(finishedItem?.changes, pending.cwd)) {
+            pending.onOutput?.({ kind: "tool", text: "", fileEdit });
+          }
         }
         if (itemId) {
           pending.activityItems.delete(itemId);

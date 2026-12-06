@@ -239,3 +239,82 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+
+/* Global connected-provider plan usage cluster in the workspace TopBar. */
+.topbar-plan-usage {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.topbar-plan-usage[hidden] {
+  display: none;
+}
+
+.topbar-plan-usage-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-text-2);
+  cursor: pointer;
+  transition: background-color 120ms var(--ui-ease-out), color 120ms var(--ui-ease-out);
+}
+
+.topbar-plan-usage-item:hover,
+.topbar-plan-usage-item[aria-expanded="true"] {
+  background: var(--ui-row-hover);
+  color: var(--ui-text);
+}
+
+.topbar-plan-usage-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.topbar-plan-usage-pct {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-2);
+}
+
+.topbar-plan-usage-pct.is-warning {
+  color: var(--ui-warning);
+}
+
+.topbar-plan-usage-pct.is-danger {
+  color: var(--ui-danger);
+}
+
+.topbar-plan-usage-divider {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 4px 0 3px;
+  background: var(--ui-border-subtle);
+}
+
+@container chat-topbar (max-width: 560px) {
+  .topbar-plan-usage-item {
+    gap: 4px;
+    padding: 0 5px;
+  }
+
+  .topbar-plan-usage-pct {
+    display: none;
+  }
+}
+
+@container chat-topbar (max-width: 400px) {
+  .topbar-plan-usage {
+    display: none;
+  }
+}

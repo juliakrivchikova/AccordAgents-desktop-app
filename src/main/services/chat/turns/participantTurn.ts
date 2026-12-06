@@ -1,5 +1,5 @@
 import { claudeMemberSessionName } from "./promptSections";
-import { memberPlanSeed } from "./pendingReplies";
+import { memberPlanSeed, settleReplyFileChanges } from "./pendingReplies";
 import { applyChatAccessOptionById } from "../../../../shared/chatAccessModes";
 import { ARCHIVE_STOP } from "../requests/requestAnswers";
 import path from "node:path";
@@ -235,9 +235,9 @@ export class ParticipantTurn {
     const accessNote = forkNotTold || restateDue
       ? `Your access: ${this.chat.turnPrompt.participantDynamicHeader(conversation, participant, session, access)}`
       : isResumingSession ? this.chat.memberSessions.accessChangedNote(conversation, participant, session, access) : undefined;
-    // The message's pictures, as the CLI's own image input.
+    // The message's pictures and attached files, prepared for the CLI.
     const turnImages = await this.chat.attachments.turnImagesForCli(conversation.id, promptTriggerMessage, participant, turnNonce);
-    const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, imageCount: turnImages.images?.items.length ?? 0,
+    const imageOptions = { unavailableImagesNote: turnImages.unavailableNote, picturesNote: turnImages.picturesNote, filesNote: turnImages.filesNote, imageCount: turnImages.images?.items.length ?? 0,
       combinedTriggers: options.combinedTriggers?.length ? options.combinedTriggers : undefined, taskReminderNote: await taskReminder };
     const buildPrimary = () => this.chat.turnPrompt.buildPromptParts(promptConversation, participant, session, promptTriggerMessage, workspacePath, Boolean(options.continuation), {
       includeRoleInstructions: primaryIncludeRoleInstructions,
@@ -829,6 +829,7 @@ export class ParticipantTurn {
         }
       }
       recordReplySessionCut(pendingMessage, result);
+      await settleReplyFileChanges(progressSink, pendingMessage, runPath, { continues: options.continuesRunIds, machine: this.chat.host.fileChangesMachine() });
       pendingMessage.metadata = progressSink.withActivity(pendingMessage.metadata);
       let processingTranscript = progressSink.processingTranscript(now);
       if (processingTranscript && signal?.aborted && !sentNow) {
@@ -921,6 +922,9 @@ export class ParticipantTurn {
           pendingMessage.content = `@${participant.handle} run was interrupted before a response was produced.`;
         }
       }
+      // A turn that failed or was stopped: what it changed is on disk all the same.
+      await settleReplyFileChanges(progressSink, pendingMessage, runPath, { continues: options.continuesRunIds, machine: this.chat.host.fileChangesMachine() })
+        .catch(() => undefined);
       const selfCompaction = this.chat.selfCompactionResumes.selfCompactionMarkFor(conversation.id, participant.id, runId,
         Boolean(signal?.aborted) && !this.chat.activeRuns.sentNowRunIds.has(runId));
       if (selfCompaction) pendingMessage.metadata = { ...pendingMessage.metadata, selfCompaction };

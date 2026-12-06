@@ -1,3 +1,4 @@
+import type { WindowAppearanceSync } from "../appearance";
 import type { CreateTerminalRequest, TerminalHostStateEvent, TerminalListResult, TerminalSummary } from "../terminal";
 import type {
   CreateMachineRequest, CreateMachineResult, MachineEnrollmentRequest, MachineListResult, MachineTrustedDevicesResult,
@@ -31,8 +32,8 @@ import type {
 import type {
   AddChatParticipantRequest, ChatPinState, ChatTitleState, CloseAccordCardRequest, CompactChatParticipantRequest,
   CreateChatConversationRequest, DeleteChatConversationRequest, DismissConversationWarningsRequest,
-  DismissTurnFinishedNoteRequest, ReadChatAttachmentRequest, ReadChatAttachmentResult, RemoveChatParticipantRequest,
-  RenameChatConversationRequest, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
+  DismissTurnFinishedNoteRequest, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, ReadChatAttachmentResult, RemoveChatParticipantRequest,
+  RenameChatConversationRequest, ResolveChatAttachmentPathRequest, ResolveChatAttachmentPathResult, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
   RestartChatParticipantRequest, SendChatMessageRequest, SetChatArchivedRequest, SetChatPinnedRequest,
   StartChatAccordRequest, StartChatAccordResult, ToggleChatReactionRequest, UpdateChatParticipantRuntimeRequest
 } from "./chatRequests";
@@ -49,8 +50,8 @@ import type {
   ConversationMessagePageRequest, ConversationOpenResult, ConversationSummary, ConversationUpdate
 } from "./conversations";
 import type {
-  FilePreview, FilePreviewChangedEvent, InspectLocalFileRequest, InspectLocalFileResult, OpenLocalFileRequest,
-  OpenLocalFileResult, ReadFilePreviewRequest, RepoFileExternalOpenAction, RepoFileOpenAction, UnsavedFileEdit,
+  FileOpenTargets, FilePreview, FilePreviewChangedEvent, InspectLocalFileRequest, InspectLocalFileResult, OpenLocalFileRequest,
+  OpenLocalFileResult, ReadFilePreviewRequest, RepoFileOpenAction, UnsavedFileEdit,
   WriteFilePreviewRequest, WriteFilePreviewResult
 } from "./files";
 import type { ChatBackgroundTask, ChatBackgroundTasksEvent, ReviewProgress } from "./messages";
@@ -88,9 +89,8 @@ export interface AppBridge {
   openExternal(url: string): Promise<void>;
   inspectLocalFile(request: InspectLocalFileRequest): Promise<InspectLocalFileResult>;
   openLocalFile(request: OpenLocalFileRequest): Promise<OpenLocalFileResult>;
+  listFileOpenTargets(): Promise<FileOpenTargets>;
   setRepoFileOpenPreference(action: RepoFileOpenAction | null): Promise<AppSettings>;
-  /** null: ask every time for a file the side panel does not show. */
-  setRepoFileExternalOpenPreference(action: RepoFileExternalOpenAction | null): Promise<AppSettings>;
   readFilePreview(request: ReadFilePreviewRequest): Promise<FilePreview>;
   writeFilePreview(request: WriteFilePreviewRequest): Promise<WriteFilePreviewResult>;
   watchFilePreview(request: ReadFilePreviewRequest): Promise<void>;
@@ -117,6 +117,8 @@ export interface AppBridge {
   /** Which screen the window shows (windowScreenName), for a crash report;
    *  sent only while reports are on. */
   reportWindowScreen(screen: string): void;
+  /** Sync Electron nativeTheme and BrowserWindow backgroundColor with the active appearance. */
+  setWindowAppearance(appearance: WindowAppearanceSync): void;
   setCliAgentRunTimeoutMs(timeoutMs: number): Promise<AppSettings>;
   setChatParticipantRequestMaxDepth(maxDepth: number): Promise<AppSettings>;
   setChatParticipantRequestPromptMaxChars(maxChars: number): Promise<AppSettings>;
@@ -267,6 +269,8 @@ export interface AppBridge {
   restartChatParticipant(request: RestartChatParticipantRequest): Promise<void>;
   sendChatMessage(request: SendChatMessageRequest): Promise<StartReviewResult>;
   readChatAttachment(request: ReadChatAttachmentRequest): Promise<ReadChatAttachmentResult>;
+  resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<ResolveChatAttachmentPathResult>;
+  listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult>;
   toggleChatReaction(request: ToggleChatReactionRequest): Promise<Conversation | undefined>;
   dismissTurnFinishedNote(request: DismissTurnFinishedNoteRequest): Promise<void>;
   closeAccordCard(request: CloseAccordCardRequest): Promise<void>;

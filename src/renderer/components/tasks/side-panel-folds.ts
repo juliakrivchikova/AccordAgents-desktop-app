@@ -7,6 +7,9 @@ import { useCallback, useState } from "react";
 // open by default).
 const AGENTS_OPEN_KEY = "accordagents.tasks.agentsOpen.v1";
 const TASKS_FOLDED_KEY = "accordagents.tasks.tasksFolded.v1";
+const ARTIFACTS_FOLDED_KEY = "accordagents.sidePanel.artifactsFolded.v1";
+const ARTIFACTS_ARCHIVED_OPEN_KEY = "accordagents.sidePanel.artifactsArchivedOpen.v1";
+const FILES_FOLDED_KEY = "accordagents.sidePanel.filesFolded.v1";
 /** Chats kept; the oldest go first. */
 const KEPT_MAX = 200;
 
@@ -48,5 +51,23 @@ export function useAgentsFold(conversationId: string): { open: boolean; toggle: 
 /** Whether this chat's Tasks are open (unless she folded them), and its toggle. */
 export function useTasksFold(conversationId: string): { open: boolean; toggle: () => void } {
   const { listed, toggle } = useChatList(TASKS_FOLDED_KEY, conversationId);
+  return { open: !listed, toggle };
+}
+
+/** Whether this chat's Artifacts section is open in the side panel, and its toggle. */
+export function useArtifactsFold(conversationId: string): { open: boolean; toggle: () => void } {
+  const { listed, toggle } = useChatList(ARTIFACTS_FOLDED_KEY, conversationId);
+  return { open: !listed, toggle };
+}
+
+/** Whether archived artifacts are expanded in the side panel (collapsed by default). */
+export function useArtifactsArchivedFold(conversationId: string): { open: boolean; toggle: () => void } {
+  const { listed, toggle } = useChatList(ARTIFACTS_ARCHIVED_OPEN_KEY, conversationId);
+  return { open: listed, toggle };
+}
+
+/** Whether this chat's Files section is open in the side panel, and its toggle. */
+export function useFilesFold(conversationId: string): { open: boolean; toggle: () => void } {
+  const { listed, toggle } = useChatList(FILES_FOLDED_KEY, conversationId);
   return { open: !listed, toggle };
 }

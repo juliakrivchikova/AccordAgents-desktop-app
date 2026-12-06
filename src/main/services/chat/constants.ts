@@ -33,5 +33,10 @@ export const PARTICIPANT_REQUEST_WITHDRAWN_FOR_NOW = "Withdrawn by its requester
 export const PARTICIPANT_REQUEST_INTERRUPTED_BEFORE_COMPLETION = "Request was interrupted before completion.";
 
 export const CHAT_CONTEXT_READ_DEFAULT_LIMIT = 50;
-export const CHAT_IMAGE_MAX_ATTACHMENTS = 5;
-export const CHAT_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+export {
+  CHAT_ATTACHMENTS_MAX_TOTAL_BYTES,
+  CHAT_FILE_MAX_ATTACHMENTS,
+  CHAT_FILE_MAX_BYTES,
+  CHAT_IMAGE_MAX_ATTACHMENTS,
+  CHAT_IMAGE_MAX_BYTES
+} from "../../../shared/chatAttachments";

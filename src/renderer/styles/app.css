@@ -37,6 +37,7 @@
 @import "./views/chat-conversation/accord-cards.css" layer(components);
 @import "./views/chat-conversation/accord-dock.css" layer(components);
 @import "./views/chat-conversation/turn-notes.css" layer(components);
+@import "./views/chat-conversation/plan-card.css" layer(components);
 @import "./views/chat-scripts.css" layer(components);
 @import "./views/chat-connector-sign-in.css" layer(components);
 @import "./views/chat-plan-approval.css" layer(components);
@@ -54,10 +55,12 @@
 @import "./views/artifacts/versions.css" layer(components);
 @import "./views/terminal.css" layer(components);
 @import "./views/file-panel.css" layer(components);
+@import "./views/file-changes.css" layer(components);
 @import "./views/content-markdown.css" layer(components);
 @import "./views/visual-normalization.css" layer(components);
 @import "./views/token-overrides.css" layer(components);
 @import "./views/settings-general.css" layer(components);
+@import "./views/settings-appearance.css" layer(components);
 @import "./views/settings-aws.css" layer(components);
 @import "./views/provider-device-auth.css" layer(components);
 @import "./views/settings-environment.css" layer(components);

@@ -135,7 +135,8 @@ test("Accord launches show as cards on the phone", { timeout: 120_000 }, async (
       notes: [...document.querySelectorAll('#message-list .artifact-note-card:not(.accord-launch-card)')].map((node) => node.textContent)
     };
   })()`);
-  await app.waitFor(`document.querySelector('#accord-dock .accord-progress-status')?.textContent === "Drafts 1/2"`, "the card shows the drafts");
+  // The pinned card and the timeline are drawn apart: wait for both, so a busy machine does not read the timeline a moment early.
+  await app.waitFor(`document.querySelector('#accord-dock .accord-progress-status')?.textContent === "Drafts 1/2" && [...document.querySelectorAll('#message-list .artifact-note-card:not(.accord-launch-card)')].length === 1`, "the card shows the drafts, the timeline only the unfiled note");
   const drafting = await progress();
   assert.deepEqual(drafting.stages, [["Drafts", "is-active"], ["Publish", "is-todo"], ["Signatures", "is-todo"], ["Accord reached", "is-todo"]]);
   assert.deepEqual(drafting.drafted, [["@taylor", true], ["@drew", false]]);
@@ -151,7 +152,7 @@ test("Accord launches show as cards on the phone", { timeout: 120_000 }, async (
     filed("n-5", 41, `@taylor published ${ref} · v1 — One short round, then ship.`),
     filed("n-6", 42, `@taylor signed ${ref} v1 (1/3 signed)`)
   ]);
-  await app.waitFor(`document.querySelector('#accord-dock .accord-progress-status')?.textContent === "v1 · 1/3 signed"`, "the card moves on in place");
+  await app.waitFor(`document.querySelector('#accord-dock .accord-progress-status')?.textContent === "v1 · 1/3 signed" && [...document.querySelectorAll('#message-list .artifact-note-card:not(.accord-launch-card)')].length === 1`, "the card moves on in place, the notes stay out of the timeline");
   const signing = await progress();
   assert.deepEqual(signing.stages, [["Drafts", "is-done"], ["v1 published", "is-done"], ["Signatures", "is-active"], ["Accord reached", "is-todo"]]);
   assert.equal(signing.note, "One short round, then ship.");
@@ -213,6 +214,7 @@ test("Accord launches show as cards on the phone", { timeout: 120_000 }, async (
   await app.waitFor(`document.querySelectorAll('#message-list .message-row[data-author="you"]').length >= 3`, "the chat is open again");
   assert.equal(await app.evaluate(`document.getElementById("accord-dock").hidden`), true, "closed stays a line");
   assert.equal((await line())?.lines, 1, "one line");
+  await app.waitFor(`[...document.querySelectorAll('#message-list .artifact-note-card:not(.accord-launch-card)')].length === 1`, "the reopened chat draws the unfiled note");
 
   assert.equal((await progress()).notes.length, 1, "closed, the Accord's notes stay out of the chat");
 

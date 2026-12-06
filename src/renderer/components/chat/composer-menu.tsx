@@ -84,9 +84,15 @@ export function ComposerMenu(props: {
       setPlace(undefined);
       return;
     }
+    let hadTriggerSize = false;
     const update = (): void => {
       const box = triggerRef.current?.getBoundingClientRect();
       if (!box || typeof window === "undefined") return;
+      if (box.width > 0 || box.height > 0) hadTriggerSize = true;
+      else if (hadTriggerSize) {
+        setOpen(false);
+        return;
+      }
       // In the frame's coordinates (the window's, or a modal window's inside).
       const frame = frameOf(modalOf(triggerRef.current));
       const trigger = { left: box.left - frame.left, right: box.right - frame.left, top: box.top - frame.top, bottom: box.bottom - frame.top };
@@ -173,7 +179,7 @@ export function ComposerMenu(props: {
     if (!menu || typeof menu.querySelector !== "function") return;
     const chosen = menu.querySelector<HTMLElement>("[aria-checked='true']:not(:disabled)") ??
       menu.querySelector<HTMLElement>(ITEM_SELECTOR) ?? menu.querySelector<HTMLElement>(FIELD_SELECTOR);
-    chosen?.focus({ preventScroll: true });
+    (chosen ?? menu).focus({ preventScroll: true });
     chosen?.scrollIntoView?.({ block: "nearest" });
     // Only when it opens, not on every move of the window.
   }, [open, Boolean(place)]);
@@ -204,6 +210,7 @@ export function ComposerMenu(props: {
   const menu = open ? (
     <div
       ref={menuRef}
+      tabIndex={-1}
       className="composer-menu"
       role="menu"
       aria-label={props.title}
@@ -240,7 +247,7 @@ export function ComposerMenu(props: {
         disabled={props.disabled}
         onClick={() => setOpen(!open)}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && open) {
+          if ((event.key === "Escape" || event.key === "Tab") && open) {
             event.stopPropagation();
             setOpen(false);
           }

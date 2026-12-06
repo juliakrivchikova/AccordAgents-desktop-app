@@ -3,8 +3,8 @@ import type { AgentRunProgress, ReviewProgress } from "../../shared/types";
 /** How many progress items the window keeps (the newest). */
 export const PROGRESS_LOG_LIMIT = 500;
 
-type ReplyBody = "activityEvents" | "partialContent";
-const REPLY_BODIES: readonly ReplyBody[] = ["activityEvents", "partialContent"];
+type ReplyBody = "activityEvents" | "partialContent" | "plan";
+const REPLY_BODIES: readonly ReplyBody[] = ["activityEvents", "partialContent", "plan"];
 const RUN_ENDS: ReadonlySet<ReviewProgress["phase"]> = new Set(["done", "cancelled", "error"]);
 
 /** The live reply an item is about: its message, or else its run and member,
@@ -51,11 +51,29 @@ export function appendProgress(log: ReviewProgress[], item: ReviewProgress): voi
   }
   const key = liveReplyKey(item);
   const agent = item.agentProgress;
+  let nextItem = item;
   if (key && agent) {
-    const replaced = agent.state === "finished" || agent.messageId ? REPLY_BODIES : REPLY_BODIES.filter((body) => body in agent);
+    let carriedPlan: AgentRunProgress["plan"];
+    if (agent.state !== "finished" && !("plan" in agent)) {
+      for (let index = log.length - 1; index >= 0; index -= 1) {
+        const earlier = log[index];
+        if (liveReplyKey(earlier) === key && earlier.agentProgress && "plan" in earlier.agentProgress) {
+          carriedPlan = earlier.agentProgress.plan;
+          break;
+        }
+      }
+      if (carriedPlan !== undefined) {
+        nextItem = { ...item, agentProgress: { ...agent, plan: carriedPlan } };
+      }
+    }
+    const replaced = agent.state === "finished"
+      ? REPLY_BODIES
+      : agent.messageId
+        ? REPLY_BODIES.filter((body) => body !== "plan" || body in agent || carriedPlan !== undefined)
+        : REPLY_BODIES.filter((body) => body in agent || (body === "plan" && carriedPlan !== undefined));
     if (replaced.length > 0) dropBodies(log, replaced, (earlier) => liveReplyKey(earlier) === key);
   }
-  log.push(item);
+  log.push(nextItem);
   if (log.length > PROGRESS_LOG_LIMIT) {
     log.splice(0, log.length - PROGRESS_LOG_LIMIT);
   }

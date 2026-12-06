@@ -343,7 +343,7 @@
 }
 
 .markdown-text h4 {
-  font-size: 14px;
+  font-size: var(--ui-fs-14);
   line-height: 1.35;
 }
 
@@ -360,16 +360,16 @@
 }
 
 .markdown-preview .markdown-heading-1 {
-  font-size: 16px;
+  font-size: var(--ui-fs-16);
   font-weight: 700;
 }
 
 .markdown-preview .markdown-heading-2 {
-  font-size: 16px;
+  font-size: var(--ui-fs-16);
 }
 
 .markdown-preview .markdown-heading-3 {
-  font-size: 14px;
+  font-size: var(--ui-fs-14);
 }
 
 .markdown-preview .markdown-text > .markdown-heading:not(:first-child) {
@@ -586,7 +586,7 @@ ul.markdown-list {
   border-collapse: collapse;
   overflow-wrap: normal;
   word-break: normal;
-  font-size: 13px;
+  font-size: var(--ui-fs-13);
   line-height: 1.35;
 }
 

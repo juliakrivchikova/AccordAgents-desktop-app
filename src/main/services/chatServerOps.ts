@@ -41,6 +41,8 @@ export interface ChatServerLink {
   /** Whether this device holds a settle of this card it has not sent yet
    *  (what it did with the answer is said already). */
   cardSettleQueued?(conversationId: string, cardId: string): Promise<boolean>;
+  /** Whether the linked Hub pins and serves generic file attachments; undefined when unknown/unreachable. */
+  fileAttachmentsSupported?(): Promise<boolean | undefined>;
 }
 
 /** Where a device's chat changes wait for the User's server while its link

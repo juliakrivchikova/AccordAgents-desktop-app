@@ -14,7 +14,7 @@ import type { StorageModules } from "../modules";
 
 /** What is put right in an existing database when the app starts. */
 export class StartupRepairs {
-  constructor(private readonly storage: Pick<StorageModules, "conversationLists" | "conversationReads" | "conversationSaves" | "schema" | "sqlite">) {}
+  constructor(private readonly storage: Pick<StorageModules, "conversationLists" | "conversationReads" | "conversationSaves" | "relatedStores" | "schema" | "sqlite">) {}
 
   /**
    * Drops, once, what devices and the server kept for the order of signed
@@ -22,8 +22,8 @@ export class StartupRepairs {
    * Д7): nothing reads any of it any more. A large table (the computer's
    * event log is about 1.6 GB on the User's machine) is emptied a bounded
    * batch at a time, each its own short transaction, so chats keep saving
-   * while it goes; the freed space stays in the file (no VACUUM: on a 4 GB
-   * database it would hold everything for minutes). `keepBodies` keeps the
+   * while it goes; the freed space goes back to the disk in the background
+   * (database/compaction.ts), not in a VACUUM. `keepBodies` keeps the
    * pictures and avatars the server holds. Stops early when `signal` aborts
    * and carries on at the next call; a database without these tables is
    * left alone at once.
@@ -61,14 +61,15 @@ export class StartupRepairs {
       await this.storage.sqlite.runSql(`drop table if exists ${table};`);
       dropped.push(table);
     }
-    // What this device kept about where it stood in the old order.
-    await this.storage.sqlite.runSql(`
-      delete from schema_meta where key in ${sqlStringList(LEGACY_META_KEYS)};
-      delete from hub_client_state where key in ${sqlStringList(LEGACY_CLIENT_STATE_KEYS)};
-    `).catch(() => undefined);
+    // Told before the clean-up below, which can fail on its own.
     if (dropped.length > 0) {
       options.log?.("storage.legacy-tables.dropped", { tables: dropped, rows, ms: Date.now() - started });
     }
+    // What this device kept about where it stood in the old order. The
+    // device's place with the server is HubStorage's table: asked through it,
+    // so it exists first (a new profile has none until HubStorage sets it up).
+    await this.storage.sqlite.runSql(`delete from schema_meta where key in ${sqlStringList(LEGACY_META_KEYS)};`);
+    await this.storage.relatedStores.hub().deleteClientState(LEGACY_CLIENT_STATE_KEYS);
     return { tables: dropped, rows, done: true };
   }
 

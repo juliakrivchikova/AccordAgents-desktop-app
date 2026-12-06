@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from "electron";
+import { discardCrashReportData } from "../services/crashReportPreferences";
 import { flushRendererFileEdits } from "./coreServices";
 import type { DesktopApp } from "./desktopApp";
 
@@ -86,21 +87,64 @@ export function listenToQuit(desktopApp: DesktopApp): void {
     desktopApp.debugLogService.writeNow("app-quit.will-quit", { forUpdate: desktopApp.quittingForUpdate });
     if (desktopApp.quitCancelTimer) clearTimeout(desktopApp.quitCancelTimer);
     desktopApp.quitCancelTimer = undefined;
-    // Here and not in before-quit, which an update's restart skips: every
-    // shell in the terminal panel gets its hangup on any kind of quit.
-    desktopApp.terminalService.shutdown();
-    // The speech model leaves memory with the app (its engine would also stop
-    // on its own once the app is gone).
-    void desktopApp.speechToTextService.shutdown();
-    desktopApp.localCliSignInService.shutdown();
-    // Its live link to the server and its timers end with the app.
-    desktopApp.planUsageLink.stop();
-    void desktopApp.cliMemorySync?.stop();
+    stopWhatEndsWithTheApp(desktopApp);
   });
 
   app.on("quit", (_event, exitCode) => {
     desktopApp.debugLogService.writeNow("app-quit.quit", { exitCode, forUpdate: desktopApp.quittingForUpdate });
   });
+}
+
+let endedWithTheApp = false;
+
+/** What ends with the app on any kind of quit: in will-quit (not in
+ *  before-quit, which an update's restart skips), and before an app that
+ *  must go ends without its quit (exitWithDataGone). */
+function stopWhatEndsWithTheApp(desktopApp: DesktopApp): void {
+  if (endedWithTheApp) return;
+  endedWithTheApp = true;
+  const stops: Array<() => unknown> = [
+    // Every shell in the terminal panel gets its hangup.
+    () => desktopApp.terminalService.shutdown(),
+    // The speech model leaves memory with the app (its engine would also
+    // stop on its own once the app is gone).
+    () => desktopApp.speechToTextService.shutdown(),
+    () => desktopApp.localCliSignInService.shutdown(),
+    // Its live link to the server and its timers end with the app.
+    () => desktopApp.planUsageLink.stop(),
+    () => desktopApp.cliMemorySync?.stop()
+  ];
+  // One that fails leaves the others to stop.
+  for (const stop of stops) {
+    try {
+      void Promise.resolve(stop()).catch(() => undefined);
+    } catch {
+      // The next one still stops.
+    }
+  }
+}
+
+/**
+ * The app's data was deleted and its quit did not end it (vanishedDatabase.ts):
+ * it ends at once, without the rest of the quit's steps. What ends with the
+ * app ends first (app.exit skips will-quit). The error reporter clears the
+ * session file it keeps writing (every minute, into the deleted folder too)
+ * only in a quit's last step: left, the next launch would send it as a
+ * session that ended abnormally, so it goes too.
+ */
+export function exitWithDataGone(desktopApp: DesktopApp, reason: string): void {
+  desktopApp.debugLogService?.writeNow("storage.database-vanished.exit", { reason, quitStarted: desktopApp.quitCleanupStarted ?? false });
+  stopWhatEndsWithTheApp(desktopApp);
+  // Only with the profile gone: a profile still there keeps what earlier
+  // launches queued.
+  if (desktopApp.dataVanished === "profile") {
+    try {
+      discardCrashReportData(app.getPath("userData"));
+    } catch {
+      // The app ends either way.
+    }
+  }
+  app.exit(0);
 }
 
 /**
@@ -147,7 +191,13 @@ export function quitWasCancelled(desktopApp: DesktopApp, reason: string): void {
   desktopApp.quitCancelTimer = undefined;
   // Only a quit that ran its steps and closes the windows can be cancelled.
   if (!desktopApp.quitCleanupStarted || !desktopApp.quitCleanupFinished) return;
-  desktopApp.debugLogService.writeNow("app-quit.cancelled", { reason });
+  desktopApp.debugLogService.writeNow("app-quit.cancelled", { reason, dataVanished: desktopApp.dataVanished ?? false });
+  // With the app's data gone nothing it would start again has anything to
+  // work with: the app ends (vanishedDatabase.ts).
+  if (desktopApp.dataVanished) {
+    exitWithDataGone(desktopApp, reason);
+    return;
+  }
   desktopApp.quitCleanupStarted = false;
   desktopApp.quitCleanupFinished = false;
   // The window's close ran before its page kept itself open, and let go of

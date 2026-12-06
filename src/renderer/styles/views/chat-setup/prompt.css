@@ -19,7 +19,7 @@
   background: transparent;
   color: var(--app-text-strong);
   font-family: var(--font-body);
-  font-size: 14px;
+  font-size: var(--ui-fs-14);
   line-height: 1.5;
 }
 
@@ -30,7 +30,7 @@
 .new-chat-input-wrap .chat-draft-highlight {
   padding: 3px 4px;
   border-radius: 0;
-  font-size: 14px;
+  font-size: var(--ui-fs-14);
   line-height: 1.5;
 }
 

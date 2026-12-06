@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { CliAgentOutputEvent } from "./cliAgents";
+import { emitClaudeToolRows } from "./cliAgents/claude/replies";
 import { claudeRunningTitle } from "./claudeRunningTitle";
 import {
   appToolOutputKept,
@@ -110,7 +112,57 @@ test("a step of the app's own tools keeps a refusal's reason and a short answer,
 test("ExitPlanMode and EnterPlanMode get no row: the CLI draws nothing at the call; the plan card is its dialog", () => {
   assert.equal(CLAUDE_TOOLS_WITHOUT_ROW.has("ExitPlanMode"), true);
   assert.equal(CLAUDE_TOOLS_WITHOUT_ROW.has("EnterPlanMode"), true);
+  assert.equal(CLAUDE_TOOLS_WITHOUT_ROW.has("TodoWrite"), false);
+  assert.equal(CLAUDE_TOOLS_WITHOUT_ROW.has("TaskCreate"), false);
+  assert.equal(CLAUDE_TOOLS_WITHOUT_ROW.has("TaskUpdate"), false);
   assert.equal(CLAUDE_TOOLS_WITHOUT_ROW.has("Bash"), false);
+});
+
+test("top-level Claude task tools feed planOp without raw tool rows, while subagent task tools keep activity rows", () => {
+  const topLevelEvents: CliAgentOutputEvent[] = [];
+  emitClaudeToolRows(
+    (event) => topLevelEvents.push(event),
+    {
+      type: "assistant",
+      message: {
+        content: [
+          { type: "tool_use", id: "t1", name: "TodoWrite", input: { todos: [{ content: "Inspect", status: "in_progress" }] } },
+          { type: "tool_use", id: "t2", name: "TaskCreate", input: { subject: "Write fix" } },
+          { type: "tool_use", id: "t3", name: "TaskUpdate", input: { id: "1", status: "completed" } },
+          { type: "tool_use", id: "t4", name: "Read", input: { file_path: "src/index.ts" } }
+        ]
+      }
+    },
+    {}
+  );
+  assert.equal(topLevelEvents.filter((event) => Boolean(event.planOp)).length, 2, "top-level TodoWrite and TaskUpdate emit planOps");
+  assert.deepEqual(
+    topLevelEvents.filter((event) => !event.planOp).map((event) => event.text.trim()),
+    ["Reading src/index.ts"],
+    "top-level TodoWrite/TaskCreate/TaskUpdate emit no raw tool rows"
+  );
+
+  const subagentEvents: CliAgentOutputEvent[] = [];
+  emitClaudeToolRows(
+    (event) => subagentEvents.push(event),
+    {
+      type: "assistant",
+      parent_tool_use_id: "toolu_parent_agent",
+      message: {
+        content: [
+          { type: "tool_use", id: "s1", name: "TodoWrite", input: { todos: [{ content: "Subtask", status: "pending" }] } },
+          { type: "tool_use", id: "s2", name: "TaskUpdate", input: { id: "1", status: "completed" } }
+        ]
+      }
+    },
+    {}
+  );
+  assert.equal(subagentEvents.filter((event) => Boolean(event.planOp)).length, 0, "subagent calls do not drive member plan");
+  assert.deepEqual(
+    subagentEvents.map((event) => event.text.trim()),
+    ["TodoWrite", "TaskUpdate"],
+    "subagent task tool calls stay visible as ordinary activity rows"
+  );
 });
 
 test("a row stays one bounded line and its detail is capped, however big the call (size check)", () => {

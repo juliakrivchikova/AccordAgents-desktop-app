@@ -8,8 +8,15 @@ export type MarkdownBlock =
 
 export type MarkdownHeadingLevel = 1 | 2 | 3;
 
+// One test per kind of line, used both to start a block and to end a
+// paragraph: a line that ends a paragraph always starts another block, so the
+// parse always moves on. `s` lets an item or heading hold a line separator.
+const HEADING_RE = /^(#{1,3})\s+(.+)$/s;
+const LIST_ITEM_RE = /^(\s*)(?:([-*])|(\d+)[.)])\s+(.+)$/s;
+
 export function markdownBlocks(content: string): MarkdownBlock[] {
-  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  // A lone carriage return ends a line too, as in CommonMark.
+  const lines = content.replace(/\r\n?/g, "\n").split("\n");
   const blocks: MarkdownBlock[] = [];
   let index = 0;
 
@@ -36,7 +43,7 @@ export function markdownBlocks(content: string): MarkdownBlock[] {
       continue;
     }
 
-    const heading = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    const heading = trimmed.match(HEADING_RE);
     if (heading) {
       blocks.push({ type: "heading", level: heading[1].length as MarkdownHeadingLevel, text: heading[2].trim() });
       index += 1;
@@ -55,7 +62,7 @@ export function markdownBlocks(content: string): MarkdownBlock[] {
       continue;
     }
 
-    const listMatch = line.match(/^(\s*)(?:([-*])|(\d+)[.)])\s+(.+)$/);
+    const listMatch = line.match(LIST_ITEM_RE);
     if (listMatch) {
       const indent = markdownIndent(listMatch[1]);
       const ordered = Boolean(listMatch[3]);
@@ -63,7 +70,7 @@ export function markdownBlocks(content: string): MarkdownBlock[] {
       const items: string[] = [];
       while (index < lines.length) {
         const current = lines[index];
-        const match = current.match(/^(\s*)(?:([-*])|(\d+)[.)])\s+(.+)$/);
+        const match = current.match(LIST_ITEM_RE);
         if (!match || Boolean(match[3]) !== ordered || markdownIndent(match[1]) !== indent) {
           break;
         }
@@ -74,20 +81,12 @@ export function markdownBlocks(content: string): MarkdownBlock[] {
       continue;
     }
 
-    const paragraphLines: string[] = [];
-    while (index < lines.length) {
-      const current = lines[index];
-      const currentTrimmed = current.trim();
-      if (
-        !currentTrimmed ||
-        currentTrimmed.startsWith("```") ||
-        /^#{1,3}\s+/.test(currentTrimmed) ||
-        isMarkdownTableStart(lines, index) ||
-        /^\s*(?:[-*]|\d+[.)])\s+/.test(current)
-      ) {
-        break;
-      }
-      paragraphLines.push(current);
+    // No other block starts here, so this line opens a paragraph that runs
+    // until a blank line or the start of another block.
+    const paragraphLines = [line];
+    index += 1;
+    while (index < lines.length && !endsParagraph(lines, index)) {
+      paragraphLines.push(lines[index]);
       index += 1;
     }
     blocks.push({ type: "paragraph", lines: paragraphLines });
@@ -123,6 +122,13 @@ function normalizeOrderedListStarts(blocks: MarkdownBlock[]): MarkdownBlock[] {
 
     return block;
   });
+}
+
+/** A blank line, or a line that starts a code block, heading, table or list. */
+function endsParagraph(lines: string[], index: number): boolean {
+  const line = lines[index];
+  const trimmed = line.trim();
+  return !trimmed || trimmed.startsWith("```") || HEADING_RE.test(trimmed) || isMarkdownTableStart(lines, index) || LIST_ITEM_RE.test(line);
 }
 
 function markdownIndent(value: string): number {

@@ -54,6 +54,7 @@ export class RequestRouter {
           : undefined;
         return json(response, 200, {
           ok: true, protocol: HUB_PROTOCOL_VERSION, hubId: this.deps.options.hubId, version: this.deps.options.version, head: await this.deps.options.ops?.head() ?? 0,
+          fileAttachmentsSupported: true,
           ...(proof ? { proof } : {})
         } satisfies HubHealth);
       }

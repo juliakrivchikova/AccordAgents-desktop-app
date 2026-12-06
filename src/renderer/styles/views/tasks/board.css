@@ -84,6 +84,8 @@
   min-width: 0;
   padding: 14px 16px 16px;
   overflow: auto;
+  /* The task open in the drawer is scrolled into sight with this margin. */
+  scroll-padding: 14px 16px 16px;
 }
 
 .tasks-board-column {

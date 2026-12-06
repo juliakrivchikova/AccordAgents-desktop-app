@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { ScriptsUpdatedEvent } from "../shared/scripts";
 import type { TaskChatTarget, TasksBoardTarget, TasksUpdatedEvent } from "../shared/tasks";
 import type { CreateTerminalRequest, TerminalHostStateEvent } from "../shared/terminal";
+import type { WindowAppearanceSync } from "../shared/appearance";
 import type { AvatarStudioTurnRequest, SaveCustomAvatarRequest } from "../shared/avatarStudio";
 import type { HubInstallRequest, HubSetupCommandRequest, HubSetupState } from "../shared/hubSetup";
 import type { AppUpdateState, CliImportRequest, DisableSpeechToTextRequest, SpeechToTextState, StopWaitingTaskRequest, TranscribeSpeechRequest } from "../shared/types";
@@ -47,6 +48,7 @@ import type {
   DiffArtifactRequest,
   ListArtifactDraftsRequest,
   ListArtifactsRequest,
+  ListChatAttachmentsRequest,
   PublishArtifactRequest,
   ReadArtifactDraftRequest,
   ReadArtifactRequest,
@@ -95,6 +97,7 @@ import type {
   PluginListRequest,
   ProviderSettingsUpdate,
   ReadChatAttachmentRequest,
+  ResolveChatAttachmentPathRequest,
   RenameChatConversationRequest,
   SetChatArchivedRequest,
   SetChatPinnedRequest,
@@ -200,8 +203,8 @@ const bridge: AppBridge = {
   },
   inspectLocalFile: (request: InspectLocalFileRequest) => ipcRenderer.invoke("app:inspect-local-file", request),
   openLocalFile: (request: OpenLocalFileRequest) => ipcRenderer.invoke("app:open-local-file", request),
+  listFileOpenTargets: () => ipcRenderer.invoke("app:list-file-open-targets"),
   setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => ipcRenderer.invoke("settings:set-repo-file-open-preference", action),
-  setRepoFileExternalOpenPreference: (action) => ipcRenderer.invoke("settings:set-repo-file-external-open-preference", action),
   readFilePreview: (request) => ipcRenderer.invoke("files:read", request),
   writeFilePreview: (request) => ipcRenderer.invoke("files:write", request),
   watchFilePreview: (request) => ipcRenderer.invoke("files:watch", request),
@@ -230,6 +233,9 @@ const bridge: AppBridge = {
     if (!windowStateTimer || screen === windowScreen) return;
     windowScreen = screen;
     void sendWindowState();
+  },
+  setWindowAppearance: (appearance: WindowAppearanceSync) => {
+    ipcRenderer.send("app:window-appearance", appearance);
   },
   setCliAgentRunTimeoutMs: (timeoutMs: number) => ipcRenderer.invoke("settings:set-cli-agent-run-timeout", timeoutMs),
   setChatParticipantRequestMaxDepth: (maxDepth: number) =>
@@ -358,6 +364,8 @@ const bridge: AppBridge = {
   startChatAccord: (request: StartChatAccordRequest) => ipcRenderer.invoke("chat:start-accord", request),
   sendChatMessage: (request: SendChatMessageRequest) => ipcRenderer.invoke("chat:send", request),
   readChatAttachment: (request: ReadChatAttachmentRequest) => ipcRenderer.invoke("chat:read-attachment", request),
+  resolveChatAttachmentPath: (request: ResolveChatAttachmentPathRequest) => ipcRenderer.invoke("chat:resolve-attachment-path", request),
+  listChatAttachments: (request: ListChatAttachmentsRequest) => ipcRenderer.invoke("chat:list-attachments", request),
   toggleChatReaction: (request: ToggleChatReactionRequest) => ipcRenderer.invoke("chat:toggle-reaction", request),
   dismissTurnFinishedNote: (request: DismissTurnFinishedNoteRequest) => ipcRenderer.invoke("chat:dismiss-turn-finished-note", request),
   closeAccordCard: (request: CloseAccordCardRequest) => ipcRenderer.invoke("chat:close-accord-card", request),

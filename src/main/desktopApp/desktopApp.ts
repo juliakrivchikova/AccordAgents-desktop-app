@@ -68,6 +68,8 @@ export interface DesktopApp {
   mainWindow: BrowserWindow | undefined;
   /** The task board's own window, while open (one at a time). */
   boardWindow?: BrowserWindow;
+  /** Latest synced window background color so new windows match the active theme. */
+  windowBackgroundColor?: string;
   /** A chat the board asked the main window to show, until its page takes it. */
   pendingTaskChat?: import("../../shared/tasks").TaskChatTarget;
   quitCleanupStarted: boolean;
@@ -173,6 +175,8 @@ export interface DesktopApp {
   quitCancelTimer: NodeJS.Timeout | undefined;
   quitCleanupRun: Promise<void> | undefined;
   mainWindowLetGoByQuit: BrowserWindow | undefined;
+  /** The app's data was deleted while it ran: it quits (vanishedDatabase.ts). */
+  dataVanished: "profile" | "file" | undefined;
 }
 
 export function createDesktopApp(): DesktopApp {

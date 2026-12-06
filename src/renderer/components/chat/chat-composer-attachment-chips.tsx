@@ -1,65 +1,89 @@
 import { FileTextIcon, ImageIcon, ListChecksIcon, XIcon } from "@phosphor-icons/react";
 
+import { formatFileExtensionLabel } from "../../../shared/chatAttachments";
 import type {
   ChatSkillMention,
   RepoFileMention
 } from "../../../shared/types";
 import { IconButton } from "../primitives";
+import { ChatAttachmentIcon } from "./chat-attachment-icon";
 import { providerLabel } from "./chat-conversation-data";
 import { formatBytes } from "./chat-format";
-import { pendingImageSource, type PendingChatImage } from "./use-chat-composer-images";
+import { isPendingChatImage, pendingImageSource, type PendingChatImage } from "./use-chat-composer-images";
 
-export function ChatComposerAttachmentChips(props: {
+interface ChatComposerAttachmentChipsProps {
   pendingImages: PendingChatImage[];
   removeFileMention: (filePath: string) => void;
   removePendingImage: (imageId: string) => void;
   removeSkillMention: (mention: ChatSkillMention) => void;
   selectedFileMentions: RepoFileMention[];
   selectedSkillMentions: ChatSkillMention[];
-}): JSX.Element {
-  return (
-    <>
-      {props.selectedSkillMentions.length > 0 && (
-        <div className="file-mention-chips skill-mention-chips" aria-label="Selected skills">
-          {props.selectedSkillMentions.map((mention) => (
-            <button type="button" onClick={() => props.removeSkillMention(mention)} key={mention.skillId}>
-              <ListChecksIcon size={14} />
-              <span>{mention.displayName}</span>
-              <small>{mention.variants.map((variant) => providerLabel(variant.providerKind)).join(", ")}</small>
-              <XIcon size={13} />
-            </button>
-          ))}
-        </div>
-      )}
-      {props.selectedFileMentions.length > 0 && (
-        <div className="file-mention-chips" aria-label="Referenced repository files">
-          {props.selectedFileMentions.map((mention) => (
-            <button type="button" onClick={() => props.removeFileMention(mention.path)} key={mention.path}>
-              <FileTextIcon size={14} />
-              <span>{mention.path}</span>
-              <XIcon size={13} />
-            </button>
-          ))}
-        </div>
-      )}
-      {props.pendingImages.length > 0 && (
-        <div className="pending-image-strip" aria-label="Pending image attachments">
-          {props.pendingImages.map((image) => (
-            <div className={`pending-image-item ${image.status}`} key={image.id}>
-              {pendingImageSource(image) ? (
-                <img src={pendingImageSource(image)} alt="" />
+}
+
+export const ChatComposerAttachmentChips = ({
+  pendingImages,
+  removeFileMention,
+  removePendingImage,
+  removeSkillMention,
+  selectedFileMentions,
+  selectedSkillMentions
+}: ChatComposerAttachmentChipsProps): JSX.Element => (
+  <>
+    {selectedSkillMentions.length > 0 && (
+      <div className="file-mention-chips skill-mention-chips" aria-label="Selected skills">
+        {selectedSkillMentions.map((mention) => (
+          <button type="button" onClick={() => removeSkillMention(mention)} key={mention.skillId}>
+            <ListChecksIcon size={14} />
+            <span>{mention.displayName}</span>
+            <small>{mention.variants.map((variant) => providerLabel(variant.providerKind)).join(", ")}</small>
+            <XIcon size={13} />
+          </button>
+        ))}
+      </div>
+    )}
+    {selectedFileMentions.length > 0 && (
+      <div className="file-mention-chips" aria-label="Referenced repository files">
+        {selectedFileMentions.map((mention) => (
+          <button type="button" onClick={() => removeFileMention(mention.path)} key={mention.path}>
+            <FileTextIcon size={14} />
+            <span>{mention.path}</span>
+            <XIcon size={13} />
+          </button>
+        ))}
+      </div>
+    )}
+    {pendingImages.length > 0 && (
+      <div className="pending-image-strip" aria-label="Pending attachments">
+        {pendingImages.map((item) => {
+          const isImage = isPendingChatImage(item);
+          const previewSrc = pendingImageSource(item);
+          const detail = item.error ?? (
+            isImage
+              ? `${formatBytes(item.sizeBytes)}${item.status === "loading" ? ", reading" : ""}`
+              : `${formatFileExtensionLabel(item.filename, item.mimeType)}, ${formatBytes(item.sizeBytes)}${item.status === "loading" ? ", reading" : ""}`
+          );
+          return (
+            <div className={`pending-image-item ${item.status}${isImage ? "" : " is-file"}`} key={item.id}>
+              {isImage ? (
+                previewSrc ? <img src={previewSrc} alt="" /> : (
+                  <span className="pending-file-icon" aria-hidden>
+                    <ImageIcon size={14} />
+                  </span>
+                )
               ) : (
-                <ImageIcon size={18} aria-hidden />
+                <span className="pending-file-icon" aria-hidden>
+                  <ChatAttachmentIcon filename={item.filename} mimeType={item.mimeType} size={14} />
+                </span>
               )}
               <div>
-                <strong>{image.filename}</strong>
-                <span>{image.error ?? `${formatBytes(image.sizeBytes)}${image.status === "loading" ? " · reading" : ""}`}</span>
+                <strong>{item.filename}</strong>
+                <span>{detail}</span>
               </div>
-              <IconButton size="xs" icon={XIcon} label={`Remove ${image.filename}`} onClick={() => props.removePendingImage(image.id)} />
+              <IconButton size="xs" icon={XIcon} label={`Remove ${item.filename}`} onClick={() => removePendingImage(item.id)} />
             </div>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
+          );
+        })}
+      </div>
+    )}
+  </>
+);

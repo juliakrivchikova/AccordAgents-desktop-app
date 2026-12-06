@@ -25,12 +25,15 @@ const FIELDS = {
 /** A list of checklist items, as app_tasks_create and app_chat_delegate_task take it. */
 export const CHECKLIST_ITEMS = (description: string) => ({ "type": "array", "items": { "type": "string" }, "maxItems": TASK_CHECKLIST_MAX, "description": description });
 
+/** How an item is written, in every tool that takes new ones. */
+export const CHECKLIST_ITEM_TEXT = `at most ${TASK_CHECKLIST_ITEM_MAX_CHARS} characters shown each; write a link as [text](url): the task shows the text as the link, and it counts by its text`;
+
 const CHECKLIST_CHANGE = {
   "type": "object",
   "additionalProperties": false,
   "description": "Change the task's checklist: what must be done before it can go to a done column. Tick each item as you do it (check); add, reword (rename) or remove items as the work changes. Items are named by their id or their text; app_tasks_read gives them.",
   "properties": {
-    "add": CHECKLIST_ITEMS(`New items, open, at the end; at most ${TASK_CHECKLIST_ITEM_MAX_CHARS} characters each.`),
+    "add": CHECKLIST_ITEMS(`New items, open, at the end; ${CHECKLIST_ITEM_TEXT}.`),
     "check": CHECKLIST_ITEMS("Items done."),
     "uncheck": CHECKLIST_ITEMS("Items not done after all."),
     "rename": {
@@ -38,7 +41,7 @@ const CHECKLIST_CHANGE = {
       "maxItems": TASK_CHECKLIST_MAX,
       "items": {
         "type": "object", "additionalProperties": false,
-        "properties": { "item": { "type": "string", "description": "Its id or text." }, "text": { "type": "string", "description": "Its new text." } },
+        "properties": { "item": { "type": "string", "description": "Its id or text." }, "text": { "type": "string", "description": `Its new text; ${CHECKLIST_ITEM_TEXT}.` } },
         "required": ["item", "text"]
       }
     },
@@ -112,7 +115,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
           "fields": FIELDS,
           "links": { "type": "array", "items": LINK, "maxItems": 50 },
           "checklist": CHECKLIST_ITEMS("What must be done before the task can go to a done column, as your skill or the User names it (e.g. \"Close the Jira ticket\", \"Remove the worktree\", \"Stop the local services\"); " +
-            `at most ${TASK_CHECKLIST_MAX} items of ${TASK_CHECKLIST_ITEM_MAX_CHARS} characters. Tick them with app_tasks_update as you do them: a task with an item open is never moved to a done column.`),
+            `at most ${TASK_CHECKLIST_MAX} items, ${CHECKLIST_ITEM_TEXT}. Tick them with app_tasks_update as you do them: a task with an item open is never moved to a done column.`),
           "assignee": { "type": "string", "description": "A member of this chat by handle, or \"self\"." },
           "requestId": { "type": "string", "description": "Optional; send the same value again when retrying the same create." }
         },
@@ -201,7 +204,7 @@ export const TASK_TOOLS: readonly AppMcpToolContract[] = [
     effect: "app-managed",
     desktop: {
       "title": "Write Task Plan",
-      "description": "Keep your plan of steps on a task you work on, for work longer than a few steps: your task's plan as its assignee, or your own part's when the task is split among members. Send the whole plan each time and rewrite it as you go: the step you are on in_progress, finished ones completed, steps added or dropped as the work changes. The User follows it on the board (\"2/6\" on the card, the steps in the task). If you have a plan or todo tool of your own (such as TodoWrite, TaskCreate/TaskUpdate or update_plan; Codex and Grok Build always do), keep your plan there instead and do not call this: the board shows its list by itself. The plan is your working steps: it never holds the task back from Done. steps: [] clears it.",
+      "description": "Keep your plan of steps on a task you work on, for work longer than a few steps: your task's plan as its assignee, or your own part's when the task is split among members. Send the whole plan each time and rewrite it as you go: the step you are on in_progress, finished ones completed, steps added or dropped as the work changes. The User follows it on the board (\"2/6\" on the card, the steps in the task). If you have a plan or todo tool of your own (such as TodoWrite, TaskCreate/TaskUpdate, update_plan or update_steps; Codex and Grok Build always do), keep your plan there instead and do not call this: the board shows its list by itself. The plan is your working steps: it never holds the task back from Done. steps: [] clears it.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

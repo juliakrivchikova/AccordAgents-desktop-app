@@ -97,8 +97,8 @@ export function ConversationPanel({
           onLoadOlderMessages={() => void conversationActions.loadOlderConversationMessages()}
           onLoadMessagePageForMessage={conversationActions.loadConversationMessagePageForMessage}
           messageFocusRequest={state.chatMessageFocusRequest}
-          onSend={(repoFileMentions, imageAttachments, skillMentions, content, targetParticipantIds) =>
-            chatActions.sendChatMessage({ content, repoFileMentions, imageAttachments, skillMentions, targetParticipantIds, fromMainComposer: true })}
+          onSend={(repoFileMentions, imageAttachments, skillMentions, content, targetParticipantIds, fileAttachments) =>
+            chatActions.sendChatMessage({ content, repoFileMentions, imageAttachments, fileAttachments, skillMentions, targetParticipantIds, fromMainComposer: true })}
           onSendToMember={(request) => chatActions.sendChatMessage(request)}
           onChatViewError={state.setError}
           accordDisabledReason={accordDisabledReason}
@@ -107,11 +107,12 @@ export function ConversationPanel({
           renderMemberSettings={renderMemberSettings}
           renderMemberChip={renderMemberChip}
           mainSessionActions={mainSessionActions}
-          onSendThread={(rootMessage, content, repoFileMentions, imageAttachments, skillMentions) => chatActions.sendChatMessage({
+          onSendThread={(rootMessage, content, repoFileMentions, imageAttachments, skillMentions, fileAttachments) => chatActions.sendChatMessage({
             content,
             skillMentions,
             repoFileMentions,
             imageAttachments,
+            fileAttachments,
             threadId: rootMessage.metadata?.threadId ?? rootMessage.id,
             parentMessageId: rootMessage.id,
             chatThreadRootId: rootMessage.id
@@ -126,8 +127,6 @@ export function ConversationPanel({
           onToggleReaction={(messageId, emoji) => void chatActions.toggleChatReaction(messageId, emoji)}
           onDismissTurnFinishedNote={(messageId) => void chatActions.dismissTurnFinishedNote(messageId)}
           onRespondToAppToolApproval={chatActions.respondToChatAppToolApproval}
-          setRepoFileOpenPreference={settingsActions.setRepoFileOpenPreference}
-          setRepoFileExternalOpenPreference={settingsActions.setRepoFileExternalOpenPreference}
           onCompactParticipant={(participantId) => chatActions.compactChatParticipant(participantId)}
           onStopRun={(runId) => void window.consensus.cancelReview(runId)}
           onSendNow={(runId, waitingRunId) => void window.consensus.sendNowChatRun(runId, waitingRunId)}

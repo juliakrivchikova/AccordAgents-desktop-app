@@ -4,9 +4,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir } from "node:fs/promises";
-import path from "node:path";
 import { Writable, type Duplex } from "node:stream";
+import { isDatabaseVanished } from "./databaseFileGuard";
 import { leaseProcessesGone, NativeProcessRegistry, type NativeProcessLease } from "./nativeProcessRegistry";
 import { openMachinePowerStore } from "./machinePowerStore";
 import { nativeHostIdentity, verifiedNativeHostReboot, type NativeHostIdentity } from "./nativeHostIdentity";
@@ -59,8 +58,8 @@ async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<
   const owner = await captureProcessAndParent(processTable);
   if (!owner || !process.connected) throw new Error("The native supervisor cannot establish its process owner.");
   const { self: supervisor, parent } = owner;
-  await mkdir(path.dirname(config.dbPath), { recursive: true, mode: 0o700 });
   const registry = new NativeProcessRegistry(config.dbPath, config.sqliteExecutable);
+  await registry.makeFolder(0o700);
   await registry.init();
   // One unreadable sample must not refuse every later session of this guardian.
   const host = await hostIdentity ?? await (hostIdentity = nativeHostIdentity());
@@ -191,7 +190,13 @@ async function supervise(config: NativeSupervisorStart, io: SessionIO): Promise<
             }
             await Promise.all([flush(io.stdout), flush(io.stderr)]);
           }
-          await registry.update({ ...lease, phase: "closed", shutdownReason: "processes-gone" });
+          await registry.update({ ...lease, phase: "closed", shutdownReason: "processes-gone" }).catch((error: unknown) => {
+            // The registry was deleted with the app's data (an uninstall, the
+            // profile folder removed): no receipt can be kept there, and no
+            // later start reads one. The processes are gone, so the guardian
+            // ends instead of waiting for a disk that will not come back.
+            if (!isDatabaseVanished(error)) throw error;
+          });
           // Closure is durable first. A disk outage here keeps the power hold,
           // and retrying cleanup never re-executes work.
           //

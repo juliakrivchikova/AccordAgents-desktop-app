@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { runCommand } from "../command";
+import { DatabaseFileGuard } from "../databaseFileGuard";
 import { migrateArtifactRevisions } from "../artifactRevisions";
 import { SQLITE_BUSY_TIMEOUT_MS, SQLITE_COMMAND_TIMEOUT_MS } from "./sqlText";
 import type { ArtifactStoreDependencies } from "./dependencies";
@@ -10,8 +11,12 @@ const initByPath = new Map<string, Promise<void>>();
 /** The documents' tables and how they are read and written. */
 export class ArtifactDatabase {
   private initialized = false;
+  /** The sqlite3 shell makes an empty database where the file was: never once it existed. */
+  private readonly fileGuard: DatabaseFileGuard;
 
-  constructor(private readonly deps: Pick<ArtifactStoreDependencies, "dbPath" | "executor" | "sqliteExecutable">) {}
+  constructor(private readonly deps: Pick<ArtifactStoreDependencies, "dbPath" | "executor" | "sqliteExecutable">) {
+    this.fileGuard = new DatabaseFileGuard(deps.dbPath);
+  }
 
   async init(): Promise<void> {
     if (this.initialized) {
@@ -36,7 +41,9 @@ export class ArtifactDatabase {
   }
 
   private async initialize(): Promise<void> {
-    await mkdir(path.dirname(this.deps.dbPath), { recursive: true });
+    // Through the guard: the folder of a database that was there and went is
+    // not made again (the store may first open after the profile was deleted).
+    await this.fileGuard.run(() => mkdir(path.dirname(this.deps.dbPath), { recursive: true }));
     await this.runSql(`
       create table if not exists artifacts (
         id text primary key,
@@ -168,32 +175,32 @@ export class ArtifactDatabase {
 
   async queryJson<T>(sql: string): Promise<T[]> {
     if (this.deps.executor) return this.deps.executor.queryJson<T>(sql);
-    const result = await runCommand(this.deps.sqliteExecutable, this.sqliteArgs(["-json", this.deps.dbPath]), {
+    const result = await this.fileGuard.run(() => runCommand(this.deps.sqliteExecutable, this.sqliteArgs(["-json", this.deps.dbPath]), {
       input: sql,
       timeoutMs: SQLITE_COMMAND_TIMEOUT_MS,
       primeLoginShellEnv: false
-    });
+    }));
     const text = result.stdout.trim();
     return text ? (JSON.parse(text) as T[]) : [];
   }
 
   async queryText(sql: string): Promise<string> {
     if (this.deps.executor) return (await this.deps.executor.queryText(sql)).trim();
-    const result = await runCommand(this.deps.sqliteExecutable, this.sqliteArgs(["-batch", "-noheader", this.deps.dbPath]), {
+    const result = await this.fileGuard.run(() => runCommand(this.deps.sqliteExecutable, this.sqliteArgs(["-batch", "-noheader", this.deps.dbPath]), {
       input: sql,
       timeoutMs: SQLITE_COMMAND_TIMEOUT_MS,
       primeLoginShellEnv: false
-    });
+    }));
     return result.stdout.trim();
   }
 
   async runSql(sql: string): Promise<void> {
     if (this.deps.executor) return this.deps.executor.runSql(sql);
-    await runCommand(this.deps.sqliteExecutable, this.sqliteArgs([this.deps.dbPath]), {
+    await this.fileGuard.run(() => runCommand(this.deps.sqliteExecutable, this.sqliteArgs([this.deps.dbPath]), {
       input: sql,
       timeoutMs: SQLITE_COMMAND_TIMEOUT_MS,
       primeLoginShellEnv: false
-    });
+    }));
   }
 
   private sqliteArgs(args: string[]): string[] {

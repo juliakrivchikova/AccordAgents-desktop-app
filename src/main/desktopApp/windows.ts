@@ -181,7 +181,7 @@ export function createWindow(desktopApp: DesktopApp): void {
     minHeight: 720,
     title: windowTitle,
     show: showOnCreate(),
-    backgroundColor: "#f5f2ec",
+    backgroundColor: desktopApp.windowBackgroundColor ?? "#f7f7f8",
     ...(process.platform === "darwin" ? {
       titleBarStyle: "hiddenInset" as const,
       // Centred in the renderer's 46px title rows (--app-header-height): the

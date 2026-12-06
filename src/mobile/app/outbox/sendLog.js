@@ -40,7 +40,7 @@ export function sendFailureRecord(entry, failure, attempt) {
   const payload = entry.payload || {};
   let text = "";
   if (entry.kind === "message.created" || !entry.kind) {
-    text = String(payload.content || "").replace(/\s+/g, " ").trim() || (Array.isArray(payload.attachments) && payload.attachments.length ? "A picture" : "");
+    text = String(payload.content || "").replace(/\s+/g, " ").trim() || (Array.isArray(payload.attachments) && payload.attachments.length ? (payload.attachments.some(function (item) { return item && item.kind === "file"; }) ? "An attachment" : "A picture") : "");
   } else if (entry.kind === "message.system") {
     text = String(payload.message && payload.message.content || "");
   } else if (entry.kind === "turn.stop" || entry.kind === "request.stop") {

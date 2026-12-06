@@ -1,33 +1,48 @@
 import type { CSSProperties } from "react";
-import { ArrowLeftIcon, CodeIcon, ArrowSquareOutIcon, FolderOpenIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, XIcon } from "@phosphor-icons/react";
 
 import { fileBasename } from "../../../shared/filePreview";
-import type { LocalFileOpenAction, RepoFileExternalOpenAction } from "../../../shared/types";
+import type { LocalFileOpenAction } from "../../../shared/types";
 import type { PanelAttachmentTarget, PanelFileTarget } from "../artifacts/use-artifacts";
 import { useArtifactsPanelResize } from "../artifacts/use-artifacts-panel-resize";
-import { CopyButton, IconButton } from "../primitives";
+import { CopyButton, IconButton, type SharedSidePanelResize } from "../primitives";
+import { FileOpenMenu } from "./file-open-menu";
 import { FilePanelBody } from "./file-panel-body";
+import { FilePanelToolbar, type FileChangeStep } from "./file-panel-toolbar";
 import { ImageViewer } from "./image-viewer";
 import { useFileDocument, type FileDocument } from "./use-file-document";
+import { useFilePanelMode } from "./use-file-panel-mode";
 
-function PanelFrame(props: {
+export interface PanelBackAction {
+  label: string;
+  onClick: () => void;
+}
+
+export function PanelFrame(props: {
   title: string;
   subtitle?: string;
   copyText?: string;
   status?: string;
   actions?: JSX.Element;
-  onBackToThread?: () => void;
+  back?: PanelBackAction;
+  sharedResize?: SharedSidePanelResize;
   onClose: () => void;
   children: JSX.Element;
 }): JSX.Element {
-  const panelResize = useArtifactsPanelResize();
+  const ownResize = useArtifactsPanelResize();
+  const panelWidth = props.sharedResize?.width ?? ownResize.panelWidth;
+  const resizing = props.sharedResize?.isResizing ?? ownResize.resizing;
+  const limits = props.sharedResize?.limits ?? ownResize.limits;
+  const startResize = props.sharedResize?.startResize ?? ownResize.startResize;
+  const resizeWithKeyboard = props.sharedResize?.resizeWithKeyboard ?? ownResize.resizeWithKeyboard;
+  const resetWidth = props.sharedResize?.resetWidth ?? ownResize.resetWidth;
   return (
     <div
-      ref={panelResize.panelRef}
+      ref={ownResize.panelRef}
       className="artifacts-panel file-panel"
-      data-resizing={panelResize.resizing ? "true" : undefined}
+      data-resizing={resizing ? "true" : undefined}
       data-testid="file-panel"
-      style={{ width: `${panelResize.panelWidth}px` } as CSSProperties}
+      style={{ width: `${panelWidth}px` } as CSSProperties}
     >
       <div
         className="artifacts-panel-resizer"
@@ -35,17 +50,17 @@ function PanelFrame(props: {
         tabIndex={0}
         aria-label="Resize file panel"
         aria-orientation="vertical"
-        aria-valuemin={panelResize.limits.min}
-        aria-valuemax={panelResize.limits.max}
-        aria-valuenow={panelResize.panelWidth}
+        aria-valuemin={limits.min}
+        aria-valuemax={limits.max}
+        aria-valuenow={panelWidth}
         title="Resize file panel"
-        onPointerDown={panelResize.startResize}
-        onKeyDown={panelResize.resizeWithKeyboard}
-        onDoubleClick={panelResize.resetWidth}
+        onPointerDown={startResize}
+        onKeyDown={resizeWithKeyboard}
+        onDoubleClick={resetWidth}
       />
       <div data-titlebar className="artifacts-panel-header file-panel-header">
-        {props.onBackToThread && (
-          <IconButton label="Back to thread" tooltip="Back to thread" icon={ArrowLeftIcon} onClick={props.onBackToThread} />
+        {props.back && (
+          <IconButton label={props.back.label} tooltip={props.back.label} icon={ArrowLeftIcon} onClick={props.back.onClick} />
         )}
         <div className="artifacts-panel-title-block file-panel-title-block">
           <h3 className="artifacts-panel-title" title={props.subtitle ?? props.title}>
@@ -78,8 +93,8 @@ function saveStatus(document: FileDocument): string | undefined {
   return buffer.dirty ? "Edited" : "Saved";
 }
 
-function FileNotices(props: { document: FileDocument }): JSX.Element | null {
-  const { document } = props;
+function FileNotices(props: { document: FileDocument; isAttachment?: boolean }): JSX.Element | null {
+  const { document, isAttachment } = props;
   const buffer = document.buffer;
   const preview = document.preview;
   const notices: JSX.Element[] = [];
@@ -114,59 +129,65 @@ function FileNotices(props: { document: FileDocument }): JSX.Element | null {
     notices.push(<p key="error" className="file-panel-note" role="alert">Could not save: {buffer.error}</p>);
   }
   if (preview && !preview.editable && preview.readOnlyReason && !preview.tooLarge) {
-    notices.push(<p key="readonly" className="file-panel-note">{preview.readOnlyReason}</p>);
+    notices.push(
+      <p key="readonly" className="file-panel-note">
+        {isAttachment
+          ? (preview.truncated ? "Attached file, read-only. Only its start is shown." : "Attached file, read-only.")
+          : preview.readOnlyReason}
+      </p>
+    );
   }
   return notices.length ? <div className="file-panel-notices">{notices}</div> : null;
-}
-
-export function externalOpenLabel(action: RepoFileExternalOpenAction | undefined): string {
-  return action === "intellij-idea" ? "Open in IntelliJ IDEA" : "Open with default app";
 }
 
 /** A local file in the side panel. */
 export function FilePanel(props: {
   conversationId: string;
   target: PanelFileTarget;
-  /** What the Open button does; unset until the User chose, then the default app. */
-  externalAction: RepoFileExternalOpenAction | undefined;
   onClose: () => void;
-  onBackToThread?: () => void;
+  back?: PanelBackAction;
+  sharedResize?: SharedSidePanelResize;
   /** Opens the file the OS way (the same as a link click with an OS choice). */
   openOutside: (target: { path: string; line?: number; column?: number }, action: LocalFileOpenAction) => void;
+  /** Opened from a reply's changes: which of them, and the way to the others. */
+  change?: FileChangeStep;
 }): JSX.Element {
   const document = useFileDocument(props.conversationId, props.target.path);
+  const view = useFilePanelMode(document, props.target.line, props.change?.file);
   const preview = document.preview;
   const outsideTarget = { path: preview?.absolutePath ?? props.target.path, line: props.target.line, column: props.target.column };
-  const externalAction = props.externalAction ?? "open";
-  const externalLabel = externalOpenLabel(props.externalAction);
+  const title = props.target.displayTitle ?? fileBasename(preview?.realPath ?? props.target.path);
   return (
     <PanelFrame
-      title={fileBasename(preview?.realPath ?? props.target.path)}
-      subtitle={preview?.absolutePath ?? props.target.path}
-      copyText={preview?.absolutePath ?? props.target.path}
+      title={title}
+      subtitle={props.target.displayTitle ? undefined : (preview?.absolutePath ?? props.target.path)}
+      copyText={props.target.displayTitle ? undefined : (preview?.absolutePath ?? props.target.path)}
       status={saveStatus(document)}
-      onBackToThread={props.onBackToThread}
+      back={props.back}
+      sharedResize={props.sharedResize}
       onClose={props.onClose}
       actions={(
-        <>
-          <IconButton
-            label={externalLabel}
-            tooltip={externalLabel}
-            icon={externalAction === "intellij-idea" ? CodeIcon : ArrowSquareOutIcon}
-            onClick={() => props.openOutside(outsideTarget, externalAction)}
-          />
-          <IconButton
-            label="Reveal in file manager"
-            tooltip="Reveal in file manager"
-            icon={FolderOpenIcon}
-            onClick={() => props.openOutside(outsideTarget, "reveal")}
-          />
-        </>
+        <FileOpenMenu
+          label={`Open ${title} in…`}
+          testId="file-panel-open-in"
+          onSelect={(action) => {
+            if (action !== "panel") props.openOutside(outsideTarget, action);
+          }}
+        />
       )}
     >
       <div className="file-panel-content">
-        <FileNotices document={document} />
-        <FilePanelBody document={document} line={props.target.line} column={props.target.column} externalLabel={externalLabel} />
+        <FilePanelToolbar modes={view.modes} mode={view.mode} onMode={view.setMode} change={props.change} />
+        {/* A file the change deleted is not on disk: that is the change, not a problem to report. */}
+        {props.change?.file.status !== "deleted" && <FileNotices document={document} isAttachment={Boolean(props.target.displayTitle)} />}
+        <FilePanelBody
+          document={document}
+          mode={view.mode}
+          line={props.target.line}
+          column={props.target.column}
+          change={props.change?.file}
+          original={view.original}
+        />
       </div>
     </PanelFrame>
   );
@@ -175,15 +196,27 @@ export function FilePanel(props: {
 /** An image attached to a message, in the side panel. */
 export function AttachmentPanel(props: {
   target: PanelAttachmentTarget;
+  onOpenOutside?: (action: LocalFileOpenAction) => void;
   onClose: () => void;
-  onBackToThread?: () => void;
+  back?: PanelBackAction;
+  sharedResize?: SharedSidePanelResize;
 }): JSX.Element {
   return (
     <PanelFrame
       title={props.target.filename}
       subtitle={props.target.description}
-      onBackToThread={props.onBackToThread}
+      back={props.back}
+      sharedResize={props.sharedResize}
       onClose={props.onClose}
+      actions={props.onOpenOutside ? (
+        <FileOpenMenu
+          label={`Open ${props.target.filename} in…`}
+          testId="attachment-panel-open-in"
+          onSelect={(action) => {
+            if (action !== "panel") props.onOpenOutside?.(action);
+          }}
+        />
+      ) : undefined}
     >
       <ImageViewer src={props.target.dataUrl} alt={props.target.filename} />
     </PanelFrame>

@@ -1,5 +1,5 @@
 import type { AgentContextUsage } from "../../../../shared/types";
-import { acpPlanOp } from "../../../../shared/taskPlan";
+import { acpPlanOp, type PlanOp } from "../../../../shared/taskPlan";
 import type { CodexServerRequestDelivery } from "../../codexApprovals";
 import type { ParticipantRunResult } from "../../providers";
 import { CLI_AGENT_COMPACT_TIMEOUT_MS, MAX_CLI_ERROR_CHARS } from "../constants";
@@ -10,6 +10,7 @@ import type {
   CliAgentSessionIdCallback, WarmAgentEntry
 } from "../types";
 import type { AcpAutoAnswer } from "./acpRights";
+import { noteAcpFileEdits } from "./acpFileEdits";
 import { acpErrorText, acpOptionId, acpPermissionRefusal, acpPromptBlocks } from "./acpProtocol";
 
 /** How long the CLI has to answer the start of a session (initialize, new, resume). */
@@ -243,6 +244,9 @@ export abstract class AcpAgentProcess {
 
   protected abstract toolActivity(update: Record<string, unknown>, previous: AcpToolActivity | undefined): AcpToolActivity | undefined;
 
+  /** A tool call that is the CLI's own plan (agy's update_steps): no row, and its plan once it applied. */
+  protected toolPlan(_update: Record<string, unknown>): { op?: PlanOp } | undefined { return undefined; }
+
   /** The member's rights' own answer to a permission prompt, or none. */
   protected abstract autoAnswer(params: Record<string, unknown>): AcpAutoAnswer | undefined;
 
@@ -364,10 +368,11 @@ export abstract class AcpAgentProcess {
     turn.onTaken?.();
     this.noteTurnUpdate(turn, update, params);
     const kind = stringField(update, "sessionUpdate");
-    // The agent's own plan (Grok's todo list): the whole list each time.
-    if (kind === "plan") {
-      const planOp = acpPlanOp(update);
-      if (planOp) turn.onOutput?.({ kind: "tool", text: "", planOp });
+    // The agent's own plan, the whole list each time and not a tool row:
+    // Grok's ACP plan, or a plan tool call of the CLI's own (agy's update_steps).
+    const plan = kind === "plan" ? { op: acpPlanOp(update) } : this.toolPlan(update);
+    if (plan) {
+      if (plan.op) turn.onOutput?.({ kind: "tool", text: "", planOp: plan.op });
       return;
     }
     if (kind === "agent_message_chunk") {
@@ -383,6 +388,7 @@ export abstract class AcpAgentProcess {
     if (kind === "tool_call" || kind === "tool_call_update") {
       const id = stringField(update, "toolCallId");
       if (!id) return;
+      noteAcpFileEdits(turn, update);
       const previous = turn.activity.get(id);
       const activity = this.toolActivity(update, previous);
       if (!activity) return;
@@ -406,6 +412,7 @@ export abstract class AcpAgentProcess {
     if (method === "session/request_permission") {
       // A prompt about a tool: the CLI took the message.
       this.turn?.onTaken?.();
+      noteAcpFileEdits(this.turn, asRecord(params.toolCall));
       if (this.answerByRights(id, params)) return;
       void this.askUser(id, this.names.permissionMethod, params, () => acpPermissionRefusal(params));
       return;

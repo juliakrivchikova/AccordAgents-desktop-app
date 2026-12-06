@@ -1,8 +1,6 @@
 /* Keep the main composer aligned with the full-width stream. */
 .chat-main > .chat-composer > .chat-composer-shell,
-.chat-main > .chat-composer > .chat-composer-status,
-.chat-main > .chat-composer > .file-mention-chips,
-.chat-main > .chat-composer > .pending-image-strip {
+.chat-main > .chat-composer > .chat-composer-status {
   width: 100%;
   max-width: none;
   margin-inline: 0;

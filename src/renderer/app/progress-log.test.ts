@@ -131,3 +131,34 @@ test("the log keeps only the newest items", () => {
   assert.equal(log.length, PROGRESS_LOG_LIMIT);
   assert.equal(log[0].runId, "run-25");
 });
+
+test("live plan is deduplicated across frames, preserved when a frame omits plan, and cleared on finish", () => {
+  const log: ReviewProgress[] = [];
+  const plan = [
+    { text: "Read code", status: "completed" as const },
+    { text: "Write fix", status: "in_progress" as const }
+  ];
+  for (let i = 1; i <= 5; i += 1) {
+    const item = flush("run-plan", i, { messageId: "reply-plan", text: `chunk ${i}` });
+    item.agentProgress!.plan = plan;
+    appendProgress(log, item);
+  }
+  assert.equal(log.filter((item) => item.agentProgress?.plan !== undefined).length, 1, "only newest frame retains plan");
+  assert.deepEqual(liveMessageProgressById(log).get("reply-plan")?.plan, plan);
+
+  // A subsequent running frame omitting plan preserves the last known plan.
+  const withoutPlan = flush("run-plan", 6, { messageId: "reply-plan", text: "chunk 6" });
+  appendProgress(log, withoutPlan);
+  assert.deepEqual(liveMessageProgressById(log).get("reply-plan")?.plan, plan);
+
+  // Finish drops retained plan bodies and clears live map entry.
+  appendProgress(log, {
+    runId: "run-plan",
+    phase: "debate",
+    message: "@main finished.",
+    createdAt: "2026-12-01T06:02:00.000Z",
+    agentProgress: { participantId: "main", participantLabel: "@main", state: "finished", messageId: "reply-plan" }
+  });
+  assert.equal(log.filter((item) => item.agentProgress?.plan !== undefined).length, 0);
+  assert.equal(liveMessageProgressById(log).has("reply-plan"), false);
+});

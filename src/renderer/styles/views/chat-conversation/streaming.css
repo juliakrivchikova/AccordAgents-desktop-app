@@ -19,14 +19,14 @@
 
 .streaming-message-text .markdown-text {
   gap: 8px;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--ui-fs-14);
+  line-height: var(--ui-lh-14);
 }
 
 .streaming-message-tail {
   color: var(--app-text-strong);
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--ui-fs-14);
+  line-height: var(--ui-lh-14);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -62,7 +62,7 @@
   align-items: center;
   gap: 8px;
   color: var(--app-muted);
-  font-size: 14px;
+  font-size: var(--ui-fs-14);
 }
 
 .streaming-message-thinking.is-compact {

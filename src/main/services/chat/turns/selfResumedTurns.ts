@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { memberPlanSeed } from "./pendingReplies";
+import { memberPlanSeed, settleReplyFileChanges } from "./pendingReplies";
 import { ARCHIVE_STOP, followUpAnswerFor } from "../requests/requestAnswers";
 import type { ChatExecutionLeaseMetadata, ChatParticipant, Conversation } from "../../../../shared/types";
 import type { CliAgentReplyOrigin, CliAgentSelfResumedTurn } from "../../cliAgents";
@@ -224,6 +224,7 @@ export class SelfResumedTurns {
       if (pendingMessage.status === "pending") {
         pendingMessage.status = "error";
       }
+      await settleReplyFileChanges(progressSink, pendingMessage, conversation.repoPath, { machine: this.chat.host.fileChangesMachine() }).catch(() => undefined);
       pendingMessage.metadata = progressSink.withActivity(pendingMessage.metadata);
       const capturedAt = new Date().toISOString();
       let processingTranscript = progressSink.processingTranscript(capturedAt);

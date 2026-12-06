@@ -38,6 +38,7 @@ export class MachineSupport {
   /** Desktop side: the CLIs whose never-asking mode a machine's program runs
    *  (its last hello); undefined while it has never greeted. */
   machineNeverAskingModes?: (machineId: string) => readonly ChatProviderKind[] | undefined;
+  machineFileAttachmentsSupport?: (machineId: string) => "supported" | "outdated" | "unknown";
   private machineCliStartDefaults?: (machineId: string) => CliStartDefaultsByKind | undefined;
   private cloudRunAws?: CloudRunAwsResolver;
   private cloudRunDoctor?: CloudRunDoctorProbe;
@@ -75,6 +76,18 @@ export class MachineSupport {
   ): void {
     this.machineCliModesSupport = lookup;
     this.machineNeverAskingModes = neverAsking;
+  }
+
+  setMachineFileAttachmentsSupport(lookup: ((machineId: string) => "supported" | "outdated" | "unknown") | undefined): void {
+    this.machineFileAttachmentsSupport = lookup;
+  }
+
+  machineFileAttachmentsRefusal(participant: ChatParticipant): string | undefined {
+    const machineId = participant.homeMachineId;
+    if (!machineId || !this.machineFileAttachmentsSupport) return undefined;
+    if (this.machineFileAttachmentsSupport(machineId) !== "outdated") return undefined;
+    const name = this.chat.serverLink.current?.machineName(machineId) ?? "This remote machine";
+    return `${name} runs an older program that cannot receive attached files yet. Update that machine in Settings and send again.`;
   }
 
   /** Desktop side: why a member's turn is not asked of its machine, whose

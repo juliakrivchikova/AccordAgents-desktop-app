@@ -1,3 +1,4 @@
+import type { TaskPlanStep } from "./tasks";
 import type { AgentRunProgress, ChatAgentActivityEvent, ReviewProgress } from "./types";
 
 export interface MachineProgressFrame {
@@ -12,6 +13,7 @@ export interface MachineProgressFrame {
   };
   hasContent: boolean;
   hasActivityEvents: boolean;
+  hasPlan?: boolean;
   content: { retain: number; append: string };
   activity: { upserts: ChatAgentActivityEvent[]; removedIds: string[]; order?: string[] };
 }
@@ -44,12 +46,22 @@ export function encodeMachineProgress(
   const order = activities.map(event => event.id);
   const previousOrder = previous?.agentProgress?.activityEvents?.map(event => event.id) ?? [];
   const { agentProgress, ...header } = next;
-  const { partialContent: _content, activityEvents: _activities, ...agent } = agentProgress ?? {};
+  const { partialContent: _content, activityEvents: _activities, plan: nextPlan, ...agentRest } = agentProgress ?? {};
+  const previousPlan = previous?.agentProgress?.plan;
+  const hasPlan = nextPlan !== undefined;
+  const planChanged = hasPlan && (
+    JSON.stringify(previousPlan) !== JSON.stringify(nextPlan) ||
+    previous?.agentProgress?.planAt !== agentProgress?.planAt
+  );
+  const agent = agentProgress
+    ? ({ ...agentRest, ...(planChanged ? { plan: nextPlan } : {}) } as Omit<AgentRunProgress, "partialContent" | "activityEvents">)
+    : undefined;
   return {
     type: "machine.turn.progress.delta", ...identity, runId: next.runId,
-    progress: { ...header, ...(agentProgress ? { agentProgress: agent as Omit<AgentRunProgress, "partialContent" | "activityEvents"> } : {}) },
+    progress: { ...header, ...(agent ? { agentProgress: agent } : {}) },
     hasContent: agentProgress?.partialContent !== undefined,
     hasActivityEvents: agentProgress?.activityEvents !== undefined,
+    ...(hasPlan ? { hasPlan: true } : previousPlan !== undefined ? { hasPlan: false } : {}),
     content: { retain, append: after.slice(retain) },
     activity: { upserts: activities.filter(event => oldActivities.get(event.id) !== JSON.stringify(event)),
       removedIds: [...oldActivities.keys()].filter(id => !ids.has(id)),
@@ -64,6 +76,7 @@ export function decodeMachineProgress(previous: ReviewProgress | undefined, fram
       typeof frame.progress.message !== "string" || typeof frame.progress.createdAt !== "string" ||
       !["initial", "extract", "arbiter", "decisions", "debate", "summary", "done", "cancelled", "error"].includes(frame.progress.phase) ||
       typeof frame.hasContent !== "boolean" || typeof frame.hasActivityEvents !== "boolean" ||
+      (frame.hasPlan !== undefined && typeof frame.hasPlan !== "boolean") ||
       !Number.isSafeInteger(frame.content?.retain) || frame.content.retain < 0 || typeof frame.content.append !== "string" ||
       !Array.isArray(frame.activity?.upserts) || !Array.isArray(frame.activity.removedIds) ||
       (frame.activity.order !== undefined && !Array.isArray(frame.activity.order))) {
@@ -92,11 +105,54 @@ export function decodeMachineProgress(previous: ReviewProgress | undefined, fram
     throw new Error("Machine progress is missing its activity base.");
   }
   const agent = frame.progress.agentProgress;
-  if (agent && ("partialContent" in agent || "activityEvents" in agent)) throw new Error("Machine progress must encode changing bodies as deltas.");
-  if ((frame.hasContent || frame.hasActivityEvents) && !agent) throw new Error("Machine progress has no participant state.");
-  if (agent && (typeof agent.participantLabel !== "string" || !["running", "finished"].includes(agent.state))) throw new Error("Invalid machine participant progress.");
-  return { ...frame.progress, ...(agent ? { agentProgress: { ...agent,
-    ...(frame.hasContent ? { partialContent: before.slice(0, frame.content.retain) + frame.content.append } : {}),
-    ...(frame.hasActivityEvents ? { activityEvents: order.map(id => activities.get(id)!) } : {})
-  } } : {}) };
+  if (agent && ("partialContent" in agent || "activityEvents" in agent)) {
+    throw new Error("Machine progress must encode changing bodies as deltas.");
+  }
+  if ((frame.hasContent || frame.hasActivityEvents || frame.hasPlan) && !agent) {
+    throw new Error("Machine progress has no participant state.");
+  }
+  if (frame.hasPlan === false && agent && agent.plan !== undefined) {
+    throw new Error("Invalid machine progress frame.");
+  }
+  if (agent && (typeof agent.participantLabel !== "string" || !["running", "finished"].includes(agent.state))) {
+    throw new Error("Invalid machine participant progress.");
+  }
+  if (agent && agent.plan !== undefined) {
+    if (!Array.isArray(agent.plan)) throw new Error("Invalid machine plan step.");
+    for (const step of agent.plan) {
+      if (!step || typeof step.text !== "string" || !["pending", "in_progress", "completed"].includes(step.status)) {
+        throw new Error("Invalid machine plan step.");
+      }
+    }
+  }
+  let plan: TaskPlanStep[] | undefined;
+  let planAt: string | undefined;
+  if (frame.hasPlan === true) {
+    if (agent!.plan !== undefined) {
+      plan = agent!.plan;
+      planAt = agent!.planAt;
+    } else {
+      if (previous?.agentProgress?.plan === undefined) throw new Error("Machine progress is missing its plan base.");
+      plan = previous.agentProgress.plan;
+      planAt = agent!.planAt ?? previous.agentProgress.planAt;
+    }
+  } else if (frame.hasPlan === false) {
+    plan = undefined;
+    planAt = undefined;
+  } else {
+    plan = agent?.plan;
+    planAt = agent?.planAt;
+  }
+  if (!agent) return { ...frame.progress };
+  const { plan: _agentPlan, planAt: _agentPlanAt, ...agentBase } = agent;
+  return {
+    ...frame.progress,
+    agentProgress: {
+      ...agentBase,
+      ...(frame.hasContent ? { partialContent: before.slice(0, frame.content.retain) + frame.content.append } : {}),
+      ...(frame.hasActivityEvents ? { activityEvents: order.map(id => activities.get(id)!) } : {}),
+      ...(plan !== undefined ? { plan } : {}),
+      ...(planAt !== undefined ? { planAt } : {})
+    }
+  };
 }

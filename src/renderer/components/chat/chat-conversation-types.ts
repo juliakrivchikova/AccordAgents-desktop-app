@@ -5,12 +5,11 @@ import type {
   ChatClaudePlanDecision,
   ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
+  ChatFileInput,
   ChatImageInput,
   ChatSkillMention,
   Conversation,
   RepoFileMention,
-  RepoFileExternalOpenAction,
-  RepoFileOpenAction,
   ReviewProgress
 } from "../../../shared/types";
 import type { ParticipantCompactHandler } from "../content/participant-hover-card";
@@ -52,7 +51,8 @@ export interface ChatConversationViewProps {
     skillMentions?: ChatSkillMention[],
     content?: string,
     /** The sessions view: exactly these members (the main session). */
-    targetParticipantIds?: string[]
+    targetParticipantIds?: string[],
+    fileAttachments?: ChatFileInput[]
   ) => Promise<boolean>;
   accordDisabledReason?: string;
   /** The sessions view of a chat with a main session has too few for an
@@ -65,7 +65,8 @@ export interface ChatConversationViewProps {
     content: string,
     repoFileMentions?: RepoFileMention[],
     imageAttachments?: ChatImageInput[],
-    skillMentions?: ChatSkillMention[]
+    skillMentions?: ChatSkillMention[],
+    fileAttachments?: ChatFileInput[]
   ) => Promise<boolean>;
   /** A member's session panel (the sessions view): to that member only. */
   onSendToMember?: (request: ChatMemberSendRequest) => Promise<boolean>;
@@ -95,8 +96,6 @@ export interface ChatConversationViewProps {
     planDecision?: ChatClaudePlanDecision,
     questionAnswers?: ChatUserQuestionAnswers
   ) => Promise<void>;
-  setRepoFileOpenPreference: (action: RepoFileOpenAction | null) => Promise<void>;
-  setRepoFileExternalOpenPreference: (action: RepoFileExternalOpenAction | null) => Promise<void>;
   onCompactParticipant: ParticipantCompactHandler;
   onStopRun?: (runId: string) => void;
   /** Send now on a message waiting behind the running reply `runId` (the

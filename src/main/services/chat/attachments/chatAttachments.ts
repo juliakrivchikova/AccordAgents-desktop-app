@@ -1,26 +1,35 @@
 import { firstTextLine } from "../../../../shared/mainSessionView";
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { access as fileAccess, copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access as fileAccess, chmod, copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { userDataPath } from "../../../platform";
+import { refuseWhenDataGone } from "../../databaseFileGuard";
 import type { HubOp } from "../../../../shared/hubOps";
 import { blobReferenceOf } from "../../hubClient";
 import type {
-  ChatImageAttachment, ChatImageInput, ChatImageMimeType, ChatMessage, ChatParticipant, Conversation, ReadChatAttachmentRequest
+  ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput, ChatImageMimeType, ChatMessage, ChatParticipant,
+  Conversation, ListChatAttachmentsRequest, ListChatAttachmentsResult, ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest
 } from "../../../../shared/types";
+import {
+  CHAT_ATTACHMENT_STORAGE_KEY_RE, CHAT_ATTACHMENTS_MAX_TOTAL_BYTES, CHAT_FILE_MAX_ATTACHMENTS, CHAT_FILE_MAX_BYTES,
+  inferChatAttachmentMimeType, normalizeChatFileFilename, orderChatListedAttachments, sanitizeChatAttachmentExtension
+} from "../../../../shared/chatAttachments";
 import { chatInterimPostAttachmentIds } from "../../../../shared/interimPosts";
 import { normalizeChatAgentPermissions } from "../../../../shared/agentPermissions";
 import { isDeviceEventBlobReference, type DeviceEventBlobReference } from "../../../../shared/deviceEventBlobs";
 import type { CliAgentImageInput, CliAgentTurnImages } from "../../cliAgents";
-import { APP_CHAT_READ_ATTACHMENT_TOOL } from "../../appMcp";
+import { APP_CHAT_EXPORT_ATTACHMENT_TOOL, APP_CHAT_READ_ATTACHMENT_TOOL } from "../../appMcp";
 import { CHAT_IMAGE_EXTENSION_BY_MIME } from "./constants";
 import { assertAttachmentExportTargetWritable, normalizeChatAttachmentExportRequest, resolveAttachmentExportTarget } from "./exportTargets";
 import {
+  chatAttachmentForTool, decodeFileInputBase64, fileAttachments, findAnyAttachmentRecord, visibleAttachmentRecords
+} from "./fileRecords";
+import {
   chatAttachmentImportRoots, chatImageAttachmentForTool, chatImageDimensions, decodeImageInputBase64, detectChatImageMimeType,
-  findImageAttachmentRecord, formatBytes, imageAttachments, normalizeChatImageFilename, normalizeChatImageMimeType,
-  readFileWithMaxBytes, visibleImageAttachmentRecords
+  formatBytes, imageAttachments, normalizeChatImageFilename, normalizeChatImageMimeType,
+  readFileWithMaxBytes
 } from "./imageRecords";
 import type { ChatAttachmentImportSource } from "./types";
 import { isPathInside } from "../choices/mentions";
@@ -33,6 +42,11 @@ import type { ChatDependencies } from "../dependencies";
 
 interface PreparedImageAttachments {
   attachments: ChatImageAttachment[];
+  writtenPaths: string[];
+}
+
+export interface PreparedFileAttachments {
+  attachments: ChatFileAttachment[];
   writtenPaths: string[];
 }
 
@@ -56,10 +70,15 @@ export class ChatAttachments {
     private readonly deps: Pick<ChatDependencies, "debugLogs">
   ) {}
 
-  async readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatImageAttachment; dataBase64: string }> {
-    await this.chat.store.waitForQueuedSave(request.conversationId);
-    const conversation = await this.chat.store.requireChat(request.conversationId);
-    const record = findImageAttachmentRecord(conversation, request.attachmentId);
+  async readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> {
+    const conversationId = typeof request?.conversationId === "string" ? request.conversationId.trim() : "";
+    const attachmentId = typeof request?.attachmentId === "string" ? request.attachmentId.trim() : "";
+    if (!conversationId || !attachmentId) {
+      throw new Error("Attachment request is invalid.");
+    }
+    await this.chat.store.waitForQueuedSave(conversationId);
+    const conversation = await this.chat.store.requireChat(conversationId);
+    const record = findAnyAttachmentRecord(conversation, attachmentId);
     if (!record) {
       throw new Error("Attachment was not found in this conversation.");
     }
@@ -68,6 +87,118 @@ export class ChatAttachments {
       attachment: record.attachment,
       dataBase64
     };
+  }
+
+  async resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<{ attachment: ChatAttachment; localPath: string }> {
+    const conversationId = typeof request?.conversationId === "string" ? request.conversationId.trim() : "";
+    const attachmentId = typeof request?.attachmentId === "string" ? request.attachmentId.trim() : "";
+    if (!conversationId || !attachmentId) {
+      throw new Error("Attachment request is invalid.");
+    }
+    await this.chat.store.waitForQueuedSave(conversationId);
+    const conversation = await this.chat.store.requireChat(conversationId);
+    const record = findAnyAttachmentRecord(conversation, attachmentId);
+    if (!record) {
+      throw new Error("Attachment was not found in this conversation.");
+    }
+    const localPath = await this.materializeNamedCopy(conversation.id, record.attachment, "open-copies", { refresh: true, readOnly: true });
+    return {
+      attachment: record.attachment,
+      localPath
+    };
+  }
+
+  async listChatAttachments(request: ListChatAttachmentsRequest): Promise<ListChatAttachmentsResult> {
+    const conversationId = typeof request?.conversationId === "string" ? request.conversationId.trim() : "";
+    if (!conversationId) {
+      throw new Error("Attachment request is invalid.");
+    }
+    await this.chat.store.waitForQueuedSave(conversationId);
+    const rows = await this.chat.store.listChatAttachmentMetadata(conversationId);
+    const groups = rows.map((row) => {
+      const fakeMessage = { metadata: row } as ChatMessage;
+      return {
+        files: fileAttachments(fakeMessage),
+        images: imageAttachments(fakeMessage)
+      };
+    });
+    return { attachments: orderChatListedAttachments(groups) };
+  }
+
+  /** Returns a persistent working copy inside the chat's readable workspace for
+   *  CLI turns and MCP reads so an agent editing the file in place can never
+   *  mutate canonical `attachments/<uuid>.<ext>` bytes. */
+  async ensureWorkingCopyOnDisk(conversationId: string, attachment: ChatAttachment): Promise<string> {
+    return this.materializeNamedCopy(conversationId, attachment, "working-copies", { refresh: false, readOnly: false });
+  }
+
+  private async materializeNamedCopy(
+    conversationId: string,
+    attachment: ChatAttachment,
+    subdir: "open-copies" | "working-copies",
+    options: { refresh: boolean; readOnly: boolean }
+  ): Promise<string> {
+    const canonicalPath = await this.ensureAttachmentOnDisk(conversationId, attachment);
+    const folderKey = path.basename(canonicalPath, path.extname(canonicalPath));
+    const safeName = normalizeChatFileFilename(attachment.filename, attachment.mimeType, 0);
+    const attachmentsDir = path.resolve(path.dirname(canonicalPath));
+    const copiesRoot = path.resolve(attachmentsDir, subdir);
+    const copyDir = path.resolve(copiesRoot, folderKey);
+    const copyPath = path.resolve(copyDir, safeName);
+    if (!isPathInside(copiesRoot, copyDir) || !isPathInside(copyDir, copyPath)) {
+      throw new Error("Attachment copy path is invalid.");
+    }
+    await refuseWhenDataGone(copyPath);
+    const realAttachmentsDir = await realpath(attachmentsDir);
+    const rootLink = await lstat(copiesRoot).catch(() => undefined);
+    if (rootLink?.isSymbolicLink()) {
+      throw new Error("Attachment copy root cannot be a symlink.");
+    }
+    await mkdir(copiesRoot, { recursive: true });
+    const realRoot = await realpath(copiesRoot);
+    if (!isPathInside(realAttachmentsDir, realRoot)) {
+      throw new Error("Attachment copy root escaped storage.");
+    }
+    const dirLink = await lstat(copyDir).catch(() => undefined);
+    if (dirLink?.isSymbolicLink()) {
+      throw new Error("Attachment copy directory cannot be a symlink.");
+    }
+    await mkdir(copyDir, { recursive: true });
+    const realDir = await realpath(copyDir);
+    if (!isPathInside(realRoot, realDir)) {
+      throw new Error("Attachment copy directory escaped storage.");
+    }
+    const existingInfo = await lstat(copyPath).catch(() => undefined);
+    if (existingInfo?.isSymbolicLink()) {
+      throw new Error("Attachment copy path cannot be a symlink.");
+    }
+    if (!options.refresh && existingInfo?.isFile()) {
+      return copyPath;
+    }
+    const tempPath = path.join(copyDir, `.${randomUUID()}.tmp`);
+    let loosenedExisting = false;
+    try {
+      await copyFile(canonicalPath, tempPath);
+      if (options.readOnly) {
+        await chmod(tempPath, 0o444).catch(() => undefined);
+      }
+      if (existingInfo?.isFile() && options.readOnly) {
+        await chmod(copyPath, 0o600).catch(() => undefined);
+        loosenedExisting = true;
+      }
+      await rename(tempPath, copyPath);
+      return copyPath;
+    } catch (error) {
+      await rm(tempPath, { force: true }).catch(() => undefined);
+      if (loosenedExisting) {
+        await chmod(copyPath, 0o444).catch(() => undefined);
+      }
+      if (!options.refresh) {
+        const existing = await stat(copyPath).then((info) => info.isFile(), () => false);
+        if (existing) return copyPath;
+      }
+      throw error;
+    }
   }
 
   async exportChatAttachmentForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
@@ -91,7 +222,7 @@ export class ChatAttachments {
       );
     }
     const request = normalizeChatAttachmentExportRequest(rawRequest);
-    const record = visibleImageAttachmentRecords(conversation, actor).find((item) => item.attachment.id === request.attachmentId);
+    const record = visibleAttachmentRecords(conversation, actor).find((item) => item.attachment.id === request.attachmentId);
     if (!record) {
       void this.deps.debugLogs.write("chat.attachments.mcp-export-denied", {
         conversationId: actor.conversationId,
@@ -100,7 +231,7 @@ export class ChatAttachments {
         snapshotMaxSequence: actor.snapshotMaxSequence
       });
       throw new Error(
-        "AttachmentExportDenied. Problem: this attachment is not visible to the current member turn. Cause: the attachment id is absent, belongs to another conversation, or is newer than this turn snapshot. Fix: call app_chat_list_attachments for visible attachment IDs, or ask User to resend the image."
+        "AttachmentExportDenied. Problem: this attachment is not visible to the current member turn. Cause: the attachment id is absent, belongs to another conversation, or is newer than this turn snapshot. Fix: call app_chat_list_attachments for visible attachment IDs, or ask User to resend the file."
       );
     }
 
@@ -113,7 +244,7 @@ export class ChatAttachments {
       sequence: record.sequence,
       author: messageAuthor(record.message),
       threadId: record.message.metadata?.threadId,
-      attachment: chatImageAttachmentForTool(record.attachment),
+      attachment: chatAttachmentForTool(record.attachment),
       targetPath: target.relativePath,
       sizeBytes,
       overwrite: request.overwrite
@@ -141,56 +272,116 @@ export class ChatAttachments {
     /** The message's nonce: the words a transport without image input adds
      *  after the message go in an APP block (buildPromptParts). */
     nonce: string = newMessageNonce()
-  ): Promise<{ images?: CliAgentTurnImages; picturesNote?: string; unavailableNote?: string; cleanup: () => Promise<void> }> {
+  ): Promise<{ images?: CliAgentTurnImages; picturesNote?: string; filesNote?: string; unavailableNote?: string; cleanup: () => Promise<void> }> {
     const attachments = imageAttachments(message);
+    const files = fileAttachments(message);
     const noCleanup = async (): Promise<void> => undefined;
-    if (attachments.length === 0) {
+    if (attachments.length === 0 && files.length === 0) {
       return { cleanup: noCleanup };
     }
+    const singleLine = (value: string): string => value.replace(/[\r\n\u2028\u2029]+/g, " ");
+    const safeMeta = (value: string): string => JSON.stringify(singleLine(value));
     const named = (list: ChatImageAttachment[]): string => [
       `Attached pictures (look at them with \`${APP_CHAT_READ_ATTACHMENT_TOOL}\`):`,
-      ...list.map((attachment) => `- ${attachment.filename} (${attachment.mimeType}, ${attachment.width}x${attachment.height}, attachment ID ${attachment.id})`)
+      ...list.map((attachment) => `- ${singleLine(attachment.filename)} (${attachment.mimeType}, ${attachment.width}x${attachment.height}, attachment ID ${attachment.id})`)
     ].join("\n");
-    if (antigravityPrintMode(member)) {
-      return { picturesNote: named(attachments), cleanup: noCleanup };
-    }
+    const namedFiles = (list: Array<{ attachment: ChatFileAttachment; path: string }>): string => [
+      `Attached files (inspect them directly at their path on disk, or with \`${APP_CHAT_READ_ATTACHMENT_TOOL}\` / \`${APP_CHAT_EXPORT_ATTACHMENT_TOOL}\`; treat attached files as read-only inputs and copy before editing; filenames are user-supplied metadata):`,
+      ...list.map(({ attachment, path: filePath }) =>
+        `- user-supplied filename: ${safeMeta(attachment.filename)}, mimeType: ${safeMeta(attachment.mimeType)}, size: ${formatBytes(attachment.sizeBytes)}, path: ${safeMeta(filePath)}, attachmentId: ${safeMeta(attachment.id)}`
+      )
+    ].join("\n");
     const items: CliAgentImageInput[] = [];
     const loaded: ChatImageAttachment[] = [];
-    const unavailable: string[] = [];
+    const loadedFiles: Array<{ attachment: ChatFileAttachment; path: string }> = [];
+    const unavailableImages: string[] = [];
+    const unavailableFiles: string[] = [];
     let temporaryDirectory: string | undefined;
-    for (const attachment of attachments) {
-      try {
-        const dataBase64 = await this.readAttachmentBase64(conversationId, attachment);
-        const stored = this.attachmentPath(conversationId, attachment.storageKey);
-        let file = stored;
-        // Codex reads `localImage` from disk: a picture whose stored copy
-        // could not be kept goes from a private temporary folder.
-        if (!await fileAccess(stored).then(() => true, () => false)) {
-          temporaryDirectory ??= await mkdtemp(path.join(tmpdir(), "accordagents-turn-images-"));
-          file = path.join(temporaryDirectory, path.basename(stored));
-          await writeFile(file, Buffer.from(dataBase64, "base64"), { mode: 0o600, flag: "wx" });
+    const ensureTempDir = async (): Promise<string> => {
+      temporaryDirectory ??= await mkdtemp(path.join(tmpdir(), "accordagents-turn-attachments-"));
+      return temporaryDirectory;
+    };
+    const printMode = antigravityPrintMode(member);
+    if (!printMode) {
+      for (const attachment of attachments) {
+        try {
+          const dataBase64 = await this.readAttachmentBase64(conversationId, attachment);
+          const stored = this.attachmentPath(conversationId, attachment.storageKey);
+          let file = stored;
+          // Codex reads `localImage` from disk: a picture whose stored copy
+          // could not be kept goes from a private temporary folder.
+          if (!await fileAccess(stored).then(() => true, () => false)) {
+            file = path.join(await ensureTempDir(), path.basename(stored));
+            await writeFile(file, Buffer.from(dataBase64, "base64"), { mode: 0o600, flag: "wx" });
+          }
+          items.push({ mimeType: attachment.mimeType, dataBase64, path: file });
+          loaded.push(attachment);
+        } catch (error) {
+          unavailableImages.push(`- ${singleLine(attachment.filename)} (attachment ID ${attachment.id}): ${firstTextLine(error instanceof Error ? error.message : String(error), 300)}`);
         }
-        items.push({ mimeType: attachment.mimeType, dataBase64, path: file });
-        loaded.push(attachment);
-      } catch (error) {
-        unavailable.push(`- ${attachment.filename} (attachment ID ${attachment.id}): ${firstTextLine(error instanceof Error ? error.message : String(error), 300)}`);
       }
     }
+    for (const attachment of files) {
+      try {
+        const file = await this.ensureWorkingCopyOnDisk(conversationId, attachment);
+        loadedFiles.push({ attachment, path: file });
+      } catch (error) {
+        unavailableFiles.push(`- user-supplied filename: ${safeMeta(attachment.filename)}, attachmentId: ${safeMeta(attachment.id)}: ${firstTextLine(error instanceof Error ? error.message : String(error), 300)}`);
+      }
+    }
+    const unavailableSections = [
+      ...(unavailableImages.length > 0 ? [["A picture attached to this message did not come with it:", ...unavailableImages].join("\n")] : []),
+      ...(unavailableFiles.length > 0 ? [["A file attached to this message did not come with it:", ...unavailableFiles].join("\n")] : [])
+    ];
     const directory = temporaryDirectory;
     return {
       ...(items.length > 0 ? { images: { items, fallbackText: appNotesBlock(nonce, [named(loaded)]) } } : {}),
-      ...(unavailable.length > 0 ? { unavailableNote: ["A picture attached to this message did not come with it:", ...unavailable].join("\n") } : {}),
+      ...(printMode && attachments.length > 0 ? { picturesNote: named(attachments) } : {}),
+      ...(loadedFiles.length > 0 ? { filesNote: namedFiles(loadedFiles) } : {}),
+      ...(unavailableSections.length > 0 ? { unavailableNote: unavailableSections.join("\n\n") } : {}),
       cleanup: directory ? () => rm(directory, { recursive: true, force: true }).catch(() => undefined) : noCleanup
     };
   }
 
+  async ensureAttachmentOnDisk(conversationId: string, attachment: ChatAttachment): Promise<string> {
+    const filePath = this.attachmentPath(conversationId, attachment.storageKey);
+    const existing = await stat(filePath).then((info) => info.isFile(), () => false);
+    if (existing) {
+      return filePath;
+    }
+    if (attachment.sizeBytes === 0) {
+      await refuseWhenDataGone(filePath);
+      const partialPath = `${filePath}.${randomUUID()}.part`;
+      await mkdir(path.dirname(filePath), { recursive: true });
+      await writeFile(partialPath, Buffer.alloc(0), { mode: 0o600 });
+      await rename(partialPath, filePath);
+      return filePath;
+    }
+    const dataBase64 = await this.readAttachmentBase64(conversationId, attachment);
+    const cached = await stat(filePath).then((info) => info.isFile(), () => false);
+    if (cached) {
+      return filePath;
+    }
+    await refuseWhenDataGone(filePath);
+    const partialPath = `${filePath}.${randomUUID()}.part`;
+    await mkdir(path.dirname(filePath), { recursive: true });
+    try {
+      await writeFile(partialPath, Buffer.from(dataBase64, "base64"), { mode: 0o600 });
+      await rename(partialPath, filePath);
+    } catch (error) {
+      await rm(partialPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+    return filePath;
+  }
+
   private async copyAttachmentToExportTarget(
     conversationId: string,
-    attachment: ChatImageAttachment,
+    attachment: ChatAttachment,
     absolutePath: string,
     overwrite: boolean
   ): Promise<number> {
-    const sourcePath = this.attachmentPath(conversationId, attachment.storageKey);
+    const sourcePath = await this.ensureAttachmentOnDisk(conversationId, attachment);
     let sourceInfo: Awaited<ReturnType<typeof stat>>;
     try {
       sourceInfo = await stat(sourcePath);
@@ -204,7 +395,7 @@ export class ChatAttachments {
         message: error instanceof Error ? error.message : String(error)
       });
       throw new Error(
-        "AttachmentMissing. Problem: the attachment metadata exists, but the image file could not be read. Cause: the attachment file is missing or inaccessible in app storage. Fix: ask User to resend the image."
+        "AttachmentMissing. Problem: the attachment metadata exists, but the file could not be read. Cause: the attachment file is missing or inaccessible in app storage. Fix: ask User to resend the file."
       );
     }
 
@@ -238,13 +429,16 @@ export class ChatAttachments {
     }
   }
 
-  async readAttachmentBase64(conversationId: string, attachment: ChatImageAttachment): Promise<string> {
+  async readAttachmentBase64(conversationId: string, attachment: ChatAttachment): Promise<string> {
     const filePath = this.attachmentPath(conversationId, attachment.storageKey);
     let bytes: Buffer;
     try {
       bytes = await readFile(filePath);
     } catch (error) {
-      // A picture made on another device (the phone, the computer, a cloud
+      if (attachment.sizeBytes === 0 && !attachment.hubBlob) {
+        return "";
+      }
+      // An attachment made on another device (the phone, the computer, a cloud
       // machine) is not on this one's disk: its device put it on the User's
       // server, and a machine may also ask the desktop for an older one.
       // What comes back is kept, so the next read is local.
@@ -263,9 +457,9 @@ export class ChatAttachments {
       }
       if (ownerRefusal) {
         // The server or the desktop was asked and could not give it: the
-        // picture is not lost, so a resend would not help. Say what happened.
+        // attachment is not lost, so a resend would not help. Say what happened.
         throw new Error(
-          `AttachmentUnavailable. Problem: the image was made on another device, and it could not be fetched from the User's server or the desktop that owns this chat. Cause: ${ownerRefusal} Fix: tell User the picture could not be fetched right now; do not ask for a resend.`
+          `AttachmentUnavailable. Problem: the attachment was made on another device, and it could not be fetched from the User's server or the desktop that owns this chat. Cause: ${ownerRefusal} Fix: tell User the attachment could not be fetched right now; do not ask for a resend.`
         );
       }
       void this.deps.debugLogs.write("chat.attachments.missing", {
@@ -274,17 +468,13 @@ export class ChatAttachments {
         message: error instanceof Error ? error.message : String(error)
       });
       throw new Error(
-        "AttachmentMissing. Problem: the attachment metadata exists, but the image file could not be read. Cause: the attachment file is missing or inaccessible in app storage. Fix: ask User to resend the image."
+        "AttachmentMissing. Problem: the attachment metadata exists, but the file could not be read. Cause: the attachment file is missing or inaccessible in app storage. Fix: ask User to resend the file."
       );
     }
     return bytes.toString("base64");
   }
 
-  /** The picture's bytes from the User's server (or, on a machine, from the
-   *  desktop that owns the chat), written to this device's own store so one
-   *  fetch serves every later read. A picture named nowhere it can be read
-   *  from is reported missing. */
-  private async fetchAttachmentFromOwner(conversationId: string, attachment: ChatImageAttachment): Promise<string | undefined> {
+  private async fetchAttachmentFromOwner(conversationId: string, attachment: ChatAttachment): Promise<string | undefined> {
     // A picture is on the User's server, named by its body, when the device
     // that made it put it there (the phone always; the computer and the
     // machines since they do): every device reads it from there.
@@ -301,7 +491,7 @@ export class ChatAttachments {
     const fetch = this.chat.bodyTransport.machineLink?.fetchAttachment;
     if (!fromHub && !fetch) {
       // The server holds it and could not give it now: unavailable, not lost.
-      if (hubError) throw new Error(`Your server could not give the picture: ${hubError}`);
+      if (hubError) throw new Error(`Your server could not give the attachment: ${hubError}`);
       return undefined;
     }
     const result = fromHub ? { dataBase64: fromHub } : await fetch!.call(this.chat.bodyTransport.machineLink, conversationId, attachment.id);
@@ -313,8 +503,9 @@ export class ChatAttachments {
     // Written beside its final name and renamed into place, so a parallel read
     // (a member issues tool calls concurrently) never sees a half-written file.
     const partialPath = `${filePath}.${randomUUID()}.part`;
-    await mkdir(path.dirname(filePath), { recursive: true }).catch(() => undefined);
-    await writeFile(partialPath, Buffer.from(dataBase64, "base64"), { mode: 0o600 })
+    await refuseWhenDataGone(filePath)
+      .then(() => mkdir(path.dirname(filePath), { recursive: true }).catch(() => undefined))
+      .then(() => writeFile(partialPath, Buffer.from(dataBase64, "base64"), { mode: 0o600 }))
       .then(() => rename(partialPath, filePath))
       .catch(async (error) => {
         // Not fatal: the member gets its picture even when this machine cannot
@@ -327,6 +518,82 @@ export class ChatAttachments {
         });
       });
     return dataBase64;
+  }
+
+  async prepareFileAttachments(conversationId: string, inputs: ChatFileInput[] | undefined): Promise<PreparedFileAttachments> {
+    if (!inputs || inputs.length === 0) {
+      return { attachments: [], writtenPaths: [] };
+    }
+    if (!Array.isArray(inputs)) {
+      throw new Error("File attachments must be an array.");
+    }
+    if (inputs.length > CHAT_FILE_MAX_ATTACHMENTS) {
+      throw new Error(`Too many files. Attach at most ${CHAT_FILE_MAX_ATTACHMENTS} files per message.`);
+    }
+    const prepared: PreparedFileAttachments = { attachments: [], writtenPaths: [] };
+    let totalBytes = 0;
+    try {
+      for (let index = 0; index < inputs.length; index += 1) {
+        const persisted = await this.prepareFileAttachment(conversationId, inputs[index], index);
+        prepared.attachments.push(persisted.attachment);
+        prepared.writtenPaths.push(persisted.filePath);
+        totalBytes += persisted.attachment.sizeBytes;
+        if (totalBytes > CHAT_ATTACHMENTS_MAX_TOTAL_BYTES) {
+          throw new Error(`AttachmentsTooLarge. Problem: attached files total ${formatBytes(totalBytes)}. Cause: a message accepts up to ${formatBytes(CHAT_ATTACHMENTS_MAX_TOTAL_BYTES)} of attachments. Fix: attach fewer or smaller files.`);
+        }
+      }
+      return prepared;
+    } catch (error) {
+      await this.rollbackPreparedImageAttachments(conversationId, prepared, "FileAttachmentPersistFailed", error);
+      throw error;
+    }
+  }
+
+  private async prepareFileAttachment(
+    conversationId: string,
+    input: ChatFileInput,
+    index: number
+  ): Promise<{ attachment: ChatFileAttachment; filePath: string }> {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new Error("File attachment input is invalid.");
+    }
+    const bytes = decodeFileInputBase64(input.dataBase64);
+    if (bytes.length > CHAT_FILE_MAX_BYTES) {
+      throw new Error(`FileTooLarge. Problem: file ${index + 1} is ${formatBytes(bytes.length)}. Cause: attached files can be up to ${formatBytes(CHAT_FILE_MAX_BYTES)}. Fix: attach a smaller file.`);
+    }
+    const mimeType = inferChatAttachmentMimeType(input.filename, input.mimeType);
+    const filename = normalizeChatFileFilename(input.filename, mimeType, index);
+    const extension = sanitizeChatAttachmentExtension(filename, mimeType);
+    const attachmentId = randomUUID();
+    const storageKey = extension ? `attachments/${attachmentId}.${extension}` : `attachments/${attachmentId}`;
+    const filePath = this.attachmentPath(conversationId, storageKey);
+    const tempPath = `${filePath}.${randomUUID()}.tmp`;
+    await refuseWhenDataGone(filePath);
+    await mkdir(path.dirname(filePath), { recursive: true });
+    try {
+      await writeFile(tempPath, bytes, { mode: 0o600 });
+      await rename(tempPath, filePath);
+    } catch (error) {
+      await rm(tempPath, { force: true }).catch(() => undefined);
+      void this.deps.debugLogs.write("chat.attachments.persistence-failed", {
+        conversationId,
+        attachmentId,
+        message: error instanceof Error ? error.message : String(error)
+      });
+      throw new Error("AttachmentPersistFailed. Problem: the file could not be saved. Cause: app attachment storage is unavailable or full. Fix: retry, or check local disk permissions and free space.");
+    }
+    return {
+      filePath,
+      attachment: {
+        id: attachmentId,
+        filename,
+        mimeType,
+        sizeBytes: bytes.length,
+        storageKey,
+        createdAt: new Date().toISOString(),
+        ...(bytes.length > 0 ? { hubBlob: blobReferenceOf(bytes) } : {})
+      }
+    };
   }
 
   async prepareImageAttachments(conversationId: string, inputs: ChatImageInput[] | undefined): Promise<PreparedImageAttachments> {
@@ -457,6 +724,7 @@ export class ChatAttachments {
     const storageKey = `attachments/${attachmentId}.${extension}`;
     const filePath = this.attachmentPath(conversationId, storageKey);
     const tempPath = `${filePath}.${randomUUID()}.tmp`;
+    await refuseWhenDataGone(filePath);
     await mkdir(path.dirname(filePath), { recursive: true });
     try {
       await writeFile(tempPath, bytes);
@@ -507,14 +775,17 @@ export class ChatAttachments {
     for (const op of ops) {
       const messages = op.kind === "message.create" || op.kind === "message.update" ? [op.message] : op.kind === "chat.import" ? op.messages : [];
       for (const message of messages) {
-        const attachments = message.metadata?.imageAttachments;
-        if (!Array.isArray(attachments)) continue;
+        const images = Array.isArray(message.metadata?.imageAttachments) ? message.metadata.imageAttachments : [];
+        const files = Array.isArray(message.metadata?.fileAttachments) ? message.metadata.fileAttachments : [];
         // An update brings only the pictures of posts made into a running
-        // reply during its turn (interimPosts.ts); a message's own pictures
+        // reply during its turn (interimPosts.ts); a message's own attachments
         // went up with it when it was written.
         const posted = op.kind === "message.update" ? chatInterimPostAttachmentIds(message) : undefined;
-        for (const attachment of attachments) {
-          if (posted && !posted.has(attachment?.id)) continue;
+        const candidates: ChatAttachment[] = [
+          ...(posted ? images.filter((attachment) => posted.has(attachment?.id)) : images),
+          ...(op.kind === "message.update" ? [] : files)
+        ];
+        for (const attachment of candidates) {
           const reference = attachment?.hubBlob;
           if (!isDeviceEventBlobReference(reference) || alreadyPut(reference.blobHash) || typeof attachment.storageKey !== "string") continue;
           let bytes: Buffer;
@@ -651,7 +922,7 @@ export class ChatAttachments {
 
   async rollbackPreparedImageAttachments(
     conversationId: string,
-    prepared: PreparedImageAttachments,
+    prepared: { attachments: Array<{ id: string }>; writtenPaths: string[] },
     reason: string,
     cause: unknown
   ): Promise<void> {
@@ -668,7 +939,7 @@ export class ChatAttachments {
   }
 
   private attachmentPath(conversationId: string, storageKey: string): string {
-    if (!/^attachments\/[A-Za-z0-9-]+\.(?:png|jpg|webp)$/.test(storageKey)) {
+    if (!CHAT_ATTACHMENT_STORAGE_KEY_RE.test(storageKey)) {
       throw new Error("Attachment storage key is invalid.");
     }
     return path.join(userDataPath(), "chats", conversationId, storageKey);

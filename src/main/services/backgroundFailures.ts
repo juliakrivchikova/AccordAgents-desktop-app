@@ -4,6 +4,8 @@
 // computer shows up without one report every few seconds. Kept free of
 // Electron: the machine runtime runs the same loops without reports.
 
+import { isDatabaseVanished } from "./databaseFileGuard";
+
 /** The background loops that report a repeated failure. */
 export type BackgroundFailureArea = "server-ops-prepare" | "server-ops-send" | "server-feed";
 
@@ -58,7 +60,9 @@ export class BackgroundFailureSeries implements BackgroundFailures {
   }) {}
 
   failed(area: BackgroundFailureArea, error: unknown): void {
-    if (isNetworkFailure(error)) return;
+    // The database deleted under the app (its profile folder went) is not a
+    // fault of the app's: nothing is learnt from reporting it.
+    if (isNetworkFailure(error) || isDatabaseVanished(error)) return;
     const series = this.series.get(area) ?? { failures: 0, reported: false };
     series.failures += 1;
     this.series.set(area, series);

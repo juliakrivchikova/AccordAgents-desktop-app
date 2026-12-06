@@ -3,9 +3,9 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import type { Conversation, FileEditorId } from "../../shared/types";
+import type { EditorOpenRequest, EditorOpenResult, FileEditorLauncher } from "./fileEditors";
 import { LocalFileOpenerService } from "./localFileOpener";
-import type { Conversation, LocalFileOpenAction } from "../../shared/types";
-import type { IntellijLauncher, IntellijOpenRequest, IntellijOpenResult } from "./intellijLauncher";
 
 async function makeWorkspace(): Promise<{ repo: string; filePath: string; cleanup: () => Promise<void> }> {
   const root = await mkdtemp(path.join(tmpdir(), "accord-local-opener-"));
@@ -32,48 +32,50 @@ function conversation(repoPath: string): Conversation {
 
 function serviceWithDeps(options: {
   repoPath: string;
-  savedAction?: LocalFileOpenAction | "panel";
-  externalAction?: "open" | "intellij-idea";
-  intellijResult: IntellijOpenResult;
+  editorResult: EditorOpenResult;
+  editors?: FileEditorId[];
   openPathResult?: string;
 }) {
   const openPaths: string[] = [];
-  const intellijRequests: IntellijOpenRequest[] = [];
-  const intellijLauncher: IntellijLauncher = {
-    clearCache: () => undefined,
-    openFile: async (request) => {
-      intellijRequests.push(request);
-      return options.intellijResult;
+  const revealedPaths: string[] = [];
+  const editorRequests: Array<{ editorId: FileEditorId; request: EditorOpenRequest }> = [];
+  const editorLauncher: FileEditorLauncher = {
+    listAvailableTargets: async () => ({
+      editors: options.editors ?? ["cursor", "webstorm"],
+      revealLabel: "Reveal in Finder"
+    }),
+    openFile: async (editorId, request) => {
+      editorRequests.push({ editorId, request });
+      return options.editorResult;
     }
   };
   const service = new LocalFileOpenerService(
     {
       conversationRepoPath: async () => ({ repoPath: conversation(options.repoPath).repoPath })
     } as any,
+    {} as any,
     {
-      getRepoFileOpenAction: async () => options.savedAction,
-      getRepoFileExternalOpenAction: async () => options.externalAction
-    } as any,
-    {
-      intellijLauncher,
+      editorLauncher,
       shell: {
         openPath: async (filePath) => {
           openPaths.push(filePath);
           return options.openPathResult ?? "";
         },
-        showItemInFolder: () => undefined
+        showItemInFolder: (filePath) => {
+          revealedPaths.push(filePath);
+        }
       }
     }
   );
-  return { service, openPaths, intellijRequests };
+  return { service, openPaths, revealedPaths, editorRequests };
 }
 
-test("openLocalFile opens explicit IntelliJ action with line navigation support", async () => {
+test("openLocalFile opens explicit editor actions with line navigation support", async () => {
   const { repo, cleanup } = await makeWorkspace();
   try {
-    const { service, openPaths, intellijRequests } = serviceWithDeps({
+    const { service, openPaths, editorRequests } = serviceWithDeps({
       repoPath: repo,
-      intellijResult: { opened: true, lineNavigationSupported: true }
+      editorResult: { opened: true, lineNavigationSupported: true }
     });
 
     const result = await service.openLocalFile({
@@ -81,59 +83,36 @@ test("openLocalFile opens explicit IntelliJ action with line navigation support"
       path: "src/main.ts",
       line: 7,
       column: 2,
-      action: "intellij-idea"
+      action: "cursor"
     });
 
-    assert.equal(result.action, "intellij-idea");
+    assert.equal(result.action, "cursor");
     assert.equal(result.lineNavigationSupported, true);
     assert.deepEqual(openPaths, []);
-    assert.equal(intellijRequests.length, 1);
-    assert.equal(intellijRequests[0]?.line, 7);
-    assert.equal(intellijRequests[0]?.column, 2);
+    assert.equal(editorRequests.length, 1);
+    assert.equal(editorRequests[0]?.editorId, "cursor");
+    assert.equal(editorRequests[0]?.request.line, 7);
+    assert.equal(editorRequests[0]?.request.column, 2);
   } finally {
     await cleanup();
   }
 });
 
-test("openLocalFile falls back to default app when saved IntelliJ preference cannot launch", async () => {
-  const { repo, filePath, cleanup } = await makeWorkspace();
-  try {
-    const { service, openPaths } = serviceWithDeps({
-      repoPath: repo,
-      savedAction: "intellij-idea",
-      intellijResult: { opened: false, message: "IntelliJ IDEA launcher was not found." }
-    });
-
-    const result = await service.openLocalFile({
-      conversationId: "conversation-1",
-      path: "src/main.ts",
-      line: 7
-    });
-
-    assert.equal(result.action, "open");
-    assert.equal(result.lineNavigationSupported, false);
-    assert.match(result.fallbackMessage ?? "", /Opened with the default app instead/);
-    assert.deepEqual(openPaths, [filePath]);
-  } finally {
-    await cleanup();
-  }
-});
-
-test("openLocalFile does not fall back silently when explicit IntelliJ action fails", async () => {
+test("openLocalFile never falls back to default app when an editor launcher is missing", async () => {
   const { repo, cleanup } = await makeWorkspace();
   try {
     const { service, openPaths } = serviceWithDeps({
       repoPath: repo,
-      intellijResult: { opened: false, message: "IntelliJ IDEA launcher was not found." }
+      editorResult: { opened: false, message: "WebStorm was not found on this computer." }
     });
 
     await assert.rejects(
       () => service.openLocalFile({
         conversationId: "conversation-1",
         path: "src/main.ts",
-        action: "intellij-idea"
+        action: "webstorm"
       }),
-      /IntelliJ IDEA launcher was not found/
+      /WebStorm was not found/
     );
     assert.deepEqual(openPaths, []);
   } finally {
@@ -141,19 +120,39 @@ test("openLocalFile does not fall back silently when explicit IntelliJ action fa
   }
 });
 
-test("a link opened outside while the side panel is the click uses the panel's Open choice", async () => {
+test("openLocalFile requires a valid action and rejects missing or unknown ones", async () => {
   const { repo, cleanup } = await makeWorkspace();
   try {
-    const { service, openPaths, intellijRequests } = serviceWithDeps({
+    const { service } = serviceWithDeps({
       repoPath: repo,
-      savedAction: "panel",
-      externalAction: "intellij-idea",
-      intellijResult: { opened: true, lineNavigationSupported: true }
+      editorResult: { opened: true, lineNavigationSupported: false }
     });
-    const result = await service.openLocalFile({ conversationId: "conversation-1", path: "src/main.ts" });
-    assert.equal(result.action, "intellij-idea");
-    assert.equal(intellijRequests.length, 1);
-    assert.equal(openPaths.length, 0);
+
+    await assert.rejects(
+      () => service.openLocalFile({ conversationId: "conversation-1", path: "src/main.ts", action: undefined as any }),
+      /Choose an app or file manager/
+    );
+    await assert.rejects(
+      () => service.openLocalFile({ conversationId: "conversation-1", path: "src/main.ts", action: "panel" as any }),
+      /Choose an app or file manager/
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
+test("listAvailableTargets returns detected editors and OS reveal label", async () => {
+  const { repo, cleanup } = await makeWorkspace();
+  try {
+    const { service } = serviceWithDeps({
+      repoPath: repo,
+      editors: ["cursor", "zed"],
+      editorResult: { opened: true, lineNavigationSupported: true }
+    });
+    assert.deepEqual(await service.listAvailableTargets(), {
+      editors: ["cursor", "zed"],
+      revealLabel: "Reveal in Finder"
+    });
   } finally {
     await cleanup();
   }

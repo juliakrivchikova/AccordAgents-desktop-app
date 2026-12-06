@@ -157,6 +157,10 @@
   font-size: 13px;
 }
 
+.composer-menu:focus {
+  outline: none;
+}
+
 .composer-menu-section {
   display: grid;
   gap: 1px;

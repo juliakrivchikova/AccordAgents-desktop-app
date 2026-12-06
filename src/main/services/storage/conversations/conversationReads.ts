@@ -136,6 +136,52 @@ export class ConversationReads {
     return row ? { kind: row.kind, hasMessage: Boolean(row.hasMessage) } : undefined;
   }
 
+  /** Attachment metadata arrays of a chat's messages (newest message first),
+   *  without transferring message bodies from a large conversation. */
+  async conversationAttachmentMetadata(
+    id: string
+  ): Promise<{ kind: Conversation["kind"]; rows: Array<{ fileAttachments?: unknown; imageAttachments?: unknown }> } | undefined> {
+    await this.storage.schema.init();
+    const [chat] = await this.storage.sqlite.queryJson<{ kind: Conversation["kind"]; hasRows: number }>(
+      `select kind, exists(select 1 from conversation_messages where conversation_id = ${sqlString(id)}) as hasRows from conversations where id = ${sqlString(id)} limit 1;`
+    );
+    if (!chat) return undefined;
+    if (chat.hasRows > 0) {
+      const rows = await this.storage.sqlite.queryJson<{ sequence: number; filesHex: string | null; imagesHex: string | null }>(
+        `
+          select
+            sequence,
+            hex(json_extract(payload_json, '$.metadata.fileAttachments')) as filesHex,
+            hex(json_extract(payload_json, '$.metadata.imageAttachments')) as imagesHex
+          from conversation_messages
+          where conversation_id = ${sqlString(id)}
+            and instr(payload_json, 'Attachments"') > 0
+            and (
+              json_type(payload_json, '$.metadata.fileAttachments') = 'array'
+              or json_type(payload_json, '$.metadata.imageAttachments') = 'array'
+            )
+          order by sequence desc;
+        `
+      );
+      return {
+        kind: chat.kind,
+        rows: rows.map((row) => ({
+          ...(row.filesHex ? { fileAttachments: parseHexJson<unknown>(row.filesHex, `conversation attachment files ${id}:${row.sequence}`) } : {}),
+          ...(row.imagesHex ? { imageAttachments: parseHexJson<unknown>(row.imagesHex, `conversation attachment images ${id}:${row.sequence}`) } : {})
+        }))
+      };
+    }
+    const legacy = await this.readWholeConversation(id);
+    if (!legacy) return undefined;
+    return {
+      kind: legacy.kind,
+      rows: [...legacy.messages].reverse().map((message) => ({
+        fileAttachments: message.metadata?.fileAttachments,
+        imageAttachments: message.metadata?.imageAttachments
+      }))
+    };
+  }
+
   // The conversation is assembled from its body plus its message rows. The old
   // full `payload_json` copy is no longer written — it duplicated everything the
   // rows already hold, and rewriting it cost megabytes on every save — so it is

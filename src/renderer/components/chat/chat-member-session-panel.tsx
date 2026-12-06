@@ -3,7 +3,7 @@ import { ArrowLeftIcon, CaretDownIcon, CaretRightIcon, XIcon } from "@phosphor-i
 import { HoverCard } from "radix-ui";
 
 import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, firstTextLine, type SessionsWorkStatus } from "../../../shared/mainSessionView";
-import type { AppSettings, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
+import type { AppSettings, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
@@ -24,6 +24,7 @@ export interface ChatMemberSendRequest {
   content: string;
   repoFileMentions?: RepoFileMention[];
   imageAttachments?: ChatImageInput[];
+  fileAttachments?: ChatFileInput[];
   skillMentions?: ChatSkillMention[];
   targetParticipantIds: string[];
 }
@@ -139,6 +140,15 @@ export function ChatMemberSessionPanel(props: {
   const focusedNonceRef = useRef<number | undefined>();
   const firstMessageIdRef = useRef<string | undefined>();
   const last = props.messages[props.messages.length - 1];
+  const lastPlanSignature = props.messages
+    .map((message) => {
+      const plan = message.status === "pending" && message.role === "participant"
+        ? props.messageProps(message).liveProgress?.plan ?? message.metadata?.plan
+        : message === last ? message.metadata?.plan : undefined;
+      return plan?.length ? `${message.id}:${plan.map((step) => `${step.status}:${step.text}`).join("|")}` : "";
+    })
+    .filter(Boolean)
+    .join("\n");
   useLayoutEffect(() => {
     stuckRef.current = true;
   }, [member.id]);
@@ -172,23 +182,34 @@ export function ChatMemberSessionPanel(props: {
     if (body && (pinned || prepended)) {
       lastScrollTopRef.current = body.scrollTop;
     }
-  }, [member.id, props.focus?.nonce, props.messages.length, last?.content.length, last?.status]);
+  }, [member.id, props.focus?.nonce, props.messages.length, last?.content.length, last?.status, lastPlanSignature]);
 
   async function send(
     repoFileMentions: RepoFileMention[] = [],
     imageAttachments: ChatImageInput[] = [],
     skillMentions: ChatSkillMention[] = [],
-    contentOverride?: string
+    contentOverride?: string,
+    fileAttachments: ChatFileInput[] = []
   ): Promise<boolean> {
+    let typed = draft || (contentOverride ?? "");
     const content = (contentOverride ?? draft).trim();
-    if (!content && imageAttachments.length === 0 && skillMentions.length === 0) {
+    if (!content && imageAttachments.length === 0 && fileAttachments.length === 0 && skillMentions.length === 0) {
       return false;
     }
     // Cleared as it goes, as the main composer's is: what is typed while it
     // is being sent stays, and a failed send gives the text back.
-    const typed = draft;
-    setDraft("");
-    const sent = await props.onSend({ content, repoFileMentions, imageAttachments, skillMentions, targetParticipantIds: [member.id] });
+    setDraft((current) => {
+      if (current) typed = current;
+      return "";
+    });
+    const sent = await props.onSend({
+      content,
+      repoFileMentions,
+      imageAttachments,
+      ...(fileAttachments.length > 0 ? { fileAttachments } : {}),
+      skillMentions,
+      targetParticipantIds: [member.id]
+    });
     if (!sent) setDraft((current) => current || typed);
     if (sent) {
       stuckRef.current = true;

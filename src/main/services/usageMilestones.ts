@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { refuseWhenDataGoneSync } from "./databaseFileGuard";
 import { deriveAgentReadiness } from "../../shared/cliReadiness";
 import type { AgentHealth, ChatMessage, Conversation } from "../../shared/types";
 import { chatViewFor, isChatViewMode } from "../../shared/mainSession";
@@ -26,8 +27,10 @@ import {
   type UsageSignalExtra,
   type UsageSignalName,
   type UsageChatView,
+  type UsageDailyActivity,
   type UsageWeeklySnapshot
 } from "../../shared/usageSignals";
+import { UsageDailySignals, readUsageDailyRecord, type UsageDailyRecord } from "./usageDailySignals";
 
 /** Which signals this installation has sent, so none is sent twice. Outside
  *  the SDK's own folder: turning reports off empties that folder, and the
@@ -44,7 +47,7 @@ export function usageProfileUsedBefore(userDataDir: string): boolean {
   return existsSync(path.join(userDataDir, CHAT_DATABASE_FILE));
 }
 
-interface UsageMilestonesState {
+interface UsageMilestonesState extends UsageDailyRecord {
   version: 1;
   cohort: UsageInstallCohort;
   /** An existing installation's steps were looked up once: what it had
@@ -128,6 +131,11 @@ export interface UsageMilestonesOptions {
    *  whether one got the last of its signatures since then, and whether a
    *  document for fewer signers (outside an Accord) was made since then. */
   readDocuments(since: string, plainSince: string): Promise<{ started: boolean; signed: boolean; plain: boolean }>;
+  /** What the User and the members did in [since, until) (usageDailyActivity.ts). */
+  readDailyActivity(since: string, until: string): Promise<UsageDailyActivity>;
+  /** The app is quitting: a turn it ends then is told at the next start, not
+   *  sent while the app goes away. */
+  quitting?(): boolean;
   log?(event: string, payload: Record<string, unknown>): void;
   now?(): Date;
 }
@@ -341,8 +349,24 @@ export class UsageMilestones {
   private snapshotReading = false;
   /** Whether Telegram alerts read as connected last time this launch. */
   private urgentAlertTelegramConnected?: boolean;
+  /** The daily signal and the first turns' outcomes (usageDailySignals.ts). */
+  private readonly daily: UsageDailySignals;
 
-  constructor(private readonly options: UsageMilestonesOptions) {}
+  constructor(private readonly options: UsageMilestonesOptions) {
+    this.daily = new UsageDailySignals({
+      record: () => this.state,
+      historyPending: () => this.pending !== undefined,
+      firstReplyReached: () => Boolean(this.state?.reached.first_reply),
+      countingSince: () => this.countingSince(),
+      context: () => this.context(),
+      send: (name, attributes) => this.options.send(name, attributes),
+      readDailyActivity: (since, until) => this.options.readDailyActivity(since, until),
+      quitting: () => this.options.quitting?.() === true,
+      now: () => this.options.now?.() ?? new Date(),
+      save: () => this.writeState(),
+      log: (event, payload) => this.log(event, payload)
+    });
+  }
 
   /** Starts the signals for this launch (after the app is ready). */
   async start(): Promise<void> {
@@ -379,7 +403,22 @@ export class UsageMilestones {
     if (!this.state.historyChecked || (this.state.featureHistoryVersion ?? 0) < USAGE_FEATURE_HISTORY_VERSION) {
       await this.checkHistory();
     }
+    this.daily.reportEndedTurns(true);
     await this.sendWeeklySnapshotIfDue();
+    // A launch is a use of the app.
+    await this.daily.noteUse();
+  }
+
+  /** The app is in use (its window came to the front): the day's signal
+   *  goes, once per UTC day. */
+  noteUse(): Promise<void> {
+    return this.daily.noteUse();
+  }
+
+  /** The app still runs: a first turn not ended yet keeps the moment, and
+   *  a reply swept as still running whose result never came is told. */
+  noteTurnsAlive(): void {
+    this.daily.noteTurnsAlive();
   }
 
   /** Sends this week's snapshot once, if it has not gone yet (checked at
@@ -466,8 +505,11 @@ export class UsageMilestones {
 
   /** A chat changed on this computer (made here, on the phone or on a
    *  machine): its members and the messages the change carries. */
-  observeConversation(conversation: Pick<Conversation, "kind" | "metadata" | "createdAt">, messages: ReadonlyArray<ChatMessage> | undefined): void {
+  observeConversation(conversation: Pick<Conversation, "kind" | "metadata" | "createdAt"> & { messages?: ReadonlyArray<ChatMessage> }, messages: ReadonlyArray<ChatMessage> | undefined): void {
     if (!this.state || conversation.kind !== "chat") return;
+    // Before the steps below: a first turn's outcome goes before first_reply.
+    this.daily.observe(conversation, messages);
+    if (!this.state) return;
     const reached = this.state.reached;
     // Once every step a message can show is done, the messages are not read.
     const facts = chatUsageFacts(
@@ -685,7 +727,8 @@ export class UsageMilestones {
         families,
         ...(pausedAt ? { pausedAt } : {}),
         ...(countFrom ? { countFrom } : {}),
-        ...(typeof parsed.snapshotWeek === "string" && USAGE_ISO_WEEK_PATTERN.test(parsed.snapshotWeek) ? { snapshotWeek: parsed.snapshotWeek } : {})
+        ...(typeof parsed.snapshotWeek === "string" && USAGE_ISO_WEEK_PATTERN.test(parsed.snapshotWeek) ? { snapshotWeek: parsed.snapshotWeek } : {}),
+        ...readUsageDailyRecord(parsed)
       };
     } catch (error) {
       // A file this launch cannot read (damaged, or from a newer version):
@@ -701,6 +744,7 @@ export class UsageMilestones {
     const file = this.file();
     const temporary = `${file}.${process.pid}.tmp`;
     try {
+      refuseWhenDataGoneSync(file);
       mkdirSync(this.options.userDataDir, { recursive: true });
       writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
       renameSync(temporary, file);

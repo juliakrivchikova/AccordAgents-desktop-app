@@ -175,6 +175,23 @@ process.stdin.on("data", (chunk) => {
         update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "It is not there." } });
         send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
       }
+      if (text.includes("STEPS")) {
+        // agy 1.5.25's update_steps over ACP (probed 2026-12-06): a tool_call, then the update that completes it.
+        const steps = (id, list) => ({ toolCallId: id, name: "update_steps", kind: "other", title: "Run update_steps", args: { steps: list }, rawInput: { steps: list } });
+        const first = steps("call_s1", [{ status: "in_progress", title: "Read a.txt" }, { status: "pending", title: "Say done" }]);
+        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...first });
+        update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_s1", status: "completed" });
+        const read = { toolCallId: "call_r", name: "read_file", kind: "read", title: "File a.txt", rawInput: { Path: "/w/a.txt" } };
+        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...read });
+        update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...read });
+        const refused = steps("call_s2", [{ status: "done", title: "Never taken" }]);
+        update(sid, { sessionUpdate: "tool_call", status: "in_progress", ...refused });
+        update(sid, { sessionUpdate: "tool_call_update", status: "failed", ...refused });
+        update(sid, { sessionUpdate: "tool_call", toolCallId: "call_s3", name: "update_steps", kind: "other", title: "Run update_steps", status: "pending", rawInput: {} });
+        update(sid, { sessionUpdate: "tool_call_update", status: "completed", ...steps("call_s3", [{ status: "done", title: "Read a.txt" }, { status: "done", title: "Say done" }, { status: "skipped", title: "Extra" }]) });
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } });
+        send({ id: message.id, result: { stopReason: "end_turn" } }); pending = null; continue;
+      }
       if (text.includes("FAIL")) { send({ id: message.id, error: { code: -32603, message: "agent executor error: quota exhausted" } }); pending = null; continue; }
       if (text.includes("ASKQ")) {
         // agy 1.5.21's ask_question: a pending call, then the end of its turn.
@@ -253,9 +270,11 @@ test("in its Default mode agy asks the User for a write on a card, and the turn 
   await withFakeAgy(async (start) => {
     const { entry, log } = start({ ...access("default"), sessionId: "known-session" }, { ...participant, model: "gemini-4-carbon-low\tGemini 4 Carbon (Low)" });
     const rows: string[] = [];
+    const edited: string[] = [];
     let asked: string | undefined;
     const result = await entry.run("please WRITE", undefined, (event) => {
-      if (event.kind === "tool") rows.push(`${event.activityStatus}:${event.text.trim()}`);
+      if (event.fileEdit) edited.push(`${event.fileEdit.edit.kind}:${event.fileEdit.path}`);
+      else if (event.kind === "tool") rows.push(`${event.activityStatus}:${event.text.trim()}`);
     }, undefined, undefined, undefined, async (request) => {
       asked = request.method;
       return { outcome: { outcome: "selected", optionId: "allow" } };
@@ -265,6 +284,9 @@ test("in its Default mode agy asks the User for a write on a card, and the turn 
     assert.equal(result.content, "Hello\n\nDone.");
     assert.equal(result.sessionId, "known-session");
     assert.deepEqual(rows, ["started:Writing hello.txt", "completed:Writing hello.txt"]);
+    // The write it asked about counts as the reply's change once it completed.
+    assert.equal(edited.length, 1);
+    assert.match(edited[0]!, /^create:.*hello\.txt$/);
     // The context agy counted, against its window.
     assert.deepEqual([result.contextUsage?.usedTokens, result.contextUsage?.contextWindowTokens, result.contextUsage?.source], [20702, 1048576, "gemini-cli"]);
     const sent = await log();
@@ -410,6 +432,26 @@ test("a call agy reports failed keeps agy's reason on its row", async () => {
     }, undefined, undefined, undefined, undefined, undefined, undefined);
     assert.equal(rows.at(-1)?.[0], "failed");
     assert.match(rows.at(-1)?.[1] ?? "", /file does not exist/);
+  });
+});
+
+test("agy's own step list (update_steps) is the member's plan once its call completed, never a tool row; its other calls keep their rows", async () => {
+  await withFakeAgy(async (start) => {
+    const { entry } = start({ ...access("default"), sessionId: "known-session" });
+    const plans: unknown[] = [];
+    const rows: string[] = [];
+    const result = await entry.run("do STEPS", undefined, (event) => {
+      if (event.planOp) plans.push(event.planOp);
+      else if (event.kind === "tool") rows.push(event.text.trim());
+    }, undefined, undefined, undefined, undefined, undefined, undefined);
+    assert.equal(result.content.trim(), "Done.");
+    // Each list once its call completed (the update may carry only the id); a call that failed changes nothing.
+    assert.deepEqual(plans, [
+      { replace: [{ text: "Read a.txt", status: "in_progress" }, { text: "Say done", status: "pending" }] },
+      { replace: [{ text: "Read a.txt", status: "completed" }, { text: "Say done", status: "completed" }, { text: "Extra", status: "pending" }] }
+    ]);
+    assert.ok(rows.some((row) => row.includes("a.txt")), `the read keeps its row: ${JSON.stringify(rows)}`);
+    assert.ok(!rows.some((row) => /update_steps|Run update/i.test(row)), `no row for the step list: ${JSON.stringify(rows)}`);
   });
 });
 

@@ -289,3 +289,38 @@ test("a server from before checklists shows no checklist; the board's card shows
     host.remove();
   }
 });
+
+test("an item's link shows its text and opens in the browser without ticking the item; its box is named by what it shows", async () => {
+  const opened: string[] = [];
+  const page = window as unknown as { consensus?: unknown };
+  const bridge = page.consensus;
+  page.consensus = { openExternal: async (url: string) => { opened.push(url); } };
+  const view = await mounted(task({ checklist: [{ id: "c1", text: "Review [Cobra #42](https://github.com/example/cobra/pull/42) — Artur", done: false }] }));
+  try {
+    const link = view.rows()[0].querySelector<HTMLAnchorElement>("a[href]");
+    assert.equal(link?.textContent, "Cobra #42");
+    assert.equal(view.rows()[0].querySelector("input[type=checkbox]")?.getAttribute("aria-label"), "Review Cobra #42 — Artur");
+    await press(link);
+    assert.deepEqual(opened, ["https://github.com/example/cobra/pull/42"]);
+    assert.deepEqual(view.sent, [], "the item is not ticked");
+  } finally {
+    page.consensus = bridge;
+    await view.done();
+  }
+});
+
+test("an item that would show more than it may is not sent: its line stays open with why, left or not, and keeps what she wrote", async () => {
+  const view = await mounted(task());
+  try {
+    await press(view.rows()[2].querySelector("[aria-label='Rename item']"));
+    const input = view.rows()[2].querySelector<HTMLInputElement>("input[aria-label=Item]")!;
+    await type(input, "x".repeat(201));
+    await key(input, "Enter");
+    await act(async () => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    assert.deepEqual(view.sent, []);
+    assert.equal(view.rows()[2].querySelector<HTMLInputElement>("input[aria-label=Item]")?.value.length, 201);
+    assert.match(view.rows()[2].querySelector("[role=alert]")?.textContent ?? "", /shows at most 200 characters/);
+  } finally {
+    await view.done();
+  }
+});
