@@ -425,7 +425,10 @@ test("deleteConversation removes messages and conversation in one transaction", 
 
   assert.equal(await (storage as StorageService).deleteConversation("conversation-1"), true);
   assert.equal(statements.length, 1);
-  assert.match(statements[0], /^\s*begin;/);
+  // Immediate: the write lock is taken up front, so no other writer comes
+  // between the tombstone and the deletes.
+  assert.match(statements[0], /^\s*begin immediate;/);
+  assert.match(statements[0], /insert into deleted_conversations\(conversation_id, deleted_at\)/);
   assert.match(statements[0], /delete from conversation_messages where conversation_id = 'conversation-1'/);
   assert.match(statements[0], /delete from conversations where id = 'conversation-1'/);
   assert.match(statements[0], /commit;/);
