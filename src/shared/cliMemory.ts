@@ -54,8 +54,13 @@ export interface CliMemoryEntry {
   /** Besides `cli-memory` and the provider's tag, which the server adds. */
   tags: string[];
   /** The User's project the entry belongs to (as her chats name it); absent
-   *  for an entry that belongs to no project the app knows: a global note. */
+   *  when the entry matched no known project. */
   projectPath?: string;
+  /** The source CLI folder or cwd when the entry belongs to a specific project
+   *  folder that has no chat on the server yet: stored as `unmatched` (hidden
+   *  from members until matched to a project or moved by the owner). Absent
+   *  for genuinely global entries such as Codex's `memory_summary.md`. */
+  unmatchedFolder?: string;
   /** The note this entry filled on the server this device was linked to
    *  before (notes move to a new server with their ids): sent the first
    *  time to a new server, so a moved note is found again and one the User
@@ -89,4 +94,7 @@ export interface CliMemorySyncResult {
 
 export interface CliMemorySyncValue {
   results: CliMemorySyncResult[];
+  /** Present on servers that isolate unmatched CLI folders instead of storing
+   *  them as global (2026-12-04). */
+  unmatchedSupported?: boolean;
 }

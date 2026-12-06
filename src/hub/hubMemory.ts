@@ -1,10 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { ChatSearchService } from "../main/services/chatSearch";
 import type { StorageService } from "../main/services/storage";
 import type { HubDevice } from "../shared/hubProtocol";
 import type { ChatParticipant, Conversation } from "../shared/types";
 import {
-  MEMORY_BODY_MAX_BYTES,
   MEMORY_EXPORT_PAGE,
   MEMORY_FULL_NOTES_MAX_BYTES,
   MEMORY_INDEX_MAX_BYTES,
@@ -13,19 +12,14 @@ import {
   MEMORY_LIVE_NOTES_MAX,
   MEMORY_PICK_MAX,
   MEMORY_PROJECT_MAX_CHARS,
-  MEMORY_QUERY_MAX_CHARS,
-  MEMORY_SEARCH_DEFAULT_LIMIT,
-  MEMORY_SEARCH_MAX_LIMIT,
-  MEMORY_SOURCE_MAX_CHARS,
   MEMORY_NO_STATUS_NOTES,
   MEMORY_SWEEP_INTERVAL_MS,
   MEMORY_TAGS_MAX_LISTED,
   MEMORY_TAG_MAX_CHARS,
   MEMORY_TAGS_MAX,
-  MEMORY_TITLE_MAX_CHARS,
-  isMemoryNoteKind,
-  isMemoryWrittenKind,
+  isMemoryMemberScope,
   isMemoryScope,
+  isMemoryWrittenKind,
   memoryFullNoteText,
   memoryIndexLine,
   memoryOwnCliPlaces,
@@ -43,12 +37,10 @@ import {
   type MemoryIndexValue,
   type MemoryMemberRef,
   type MemoryNote,
-  type MemoryNoteKind,
   type MemoryNoteSummary,
   type MemoryOwnerListValue,
   type MemoryPickValue,
   type MemoryResult,
-  type MemoryScope,
   type MemorySearchHit,
   type MemorySearchValue,
   type MemoryTagCount,
@@ -56,15 +48,28 @@ import {
 } from "../shared/memory";
 import { isMainSessionChat } from "../shared/mainSession";
 import { homeDeviceId } from "./hubOps";
-import { HubCliMemory } from "./hubCliMemory";
+import { HubCliMemory, legacyUnmatchedFolder } from "./hubCliMemory";
 import { nearFirst, pickedNearFirst, placedScore } from "./memoryRanking";
 import { BUMP_SQL, SEQ_SQL, SUMMARY_COLUMNS, noteOf, parseTags, quote, searchText, summaryOf, type Row } from "./memoryRows";
 import { NOTE_ID, noteIdMissing, noteNamed } from "./memoryNoteIds";
+import { ownerSetScope, type OwnerScopeDeps } from "./memoryOwnerScope";
+import {
+  QUERY_RULE,
+  clampLimit,
+  denied,
+  invalid,
+  normalizeHandle,
+  searchWords,
+  validQuery,
+  type MemberContext
+} from "./memoryValidation";
 import { importableNote, isTime, requestHash, requestKey, validFields, type ValidFields } from "./memoryFields";
 import { candidateAnchors, rankCounted, searchWords as wordsAsked, snippetOf, wordCounts, type SearchWord } from "./memoryWordSearch";
 import type { HubSemantic, PrintableNote } from "./semantic/hubSemantic";
 import { searchProjectChats } from "./semantic/projectChatSearch";
 import { NOTE_PASSAGE_CHARS, QUERY_MAX_CHARS, passageRanges, takeTurns } from "./semantic/semanticVectors";
+
+export type { MemberContext };
 
 const SCHEMA_SQL = `
   create table if not exists member_memory_notes (
@@ -152,17 +157,6 @@ const SHORT_INDEX_STALE_DAYS = 60;
  *  one she does not have. */
 const PROJECTS_LISTED = 40;
 
-/** The member a request is for, as the server's copy of the chat has it. */
-export interface MemberContext {
-  conversationId: string;
-  participantId: string;
-  deviceId: string;
-  handle: string;
-  roleId: string;
-  /** The chat's project folder, when the chat has one. */
-  projectPath?: string;
-}
-
 /**
  * Members' long-term memory on the User's server (shared/memory.ts). The
  * server decides who sees and changes a note from its own copy of the chat a
@@ -181,6 +175,8 @@ export class HubMemory {
   private readonly chatSearch?: ChatSearchService;
   /** What members' CLIs remember on their own (shared/cliMemory.ts). */
   private readonly cliMemory: HubCliMemory;
+  /** The owner's scope changes in Settings → Memory (memoryOwnerScope.ts). */
+  private readonly scopeDeps: OwnerScopeDeps;
 
   constructor(
     private readonly storage: StorageService,
@@ -192,12 +188,20 @@ export class HubMemory {
     this.semantic = search.semantic;
     this.chatSearch = search.chatSearch;
     this.semantic?.setNoteSource({ notesPage: (afterId, limit) => this.notesPage(afterId, limit) });
+    this.scopeDeps = {
+      query: (sql) => this.query(sql),
+      run: (sql) => this.run(sql),
+      now: () => this.now(),
+      log: (event, payload) => this.log(event, payload),
+      semantic: () => this.semantic
+    };
     this.cliMemory = new HubCliMemory({
       query: (sql) => this.query(sql),
       run: (sql) => this.run(sql),
       now: () => this.now(),
       log: (event, payload) => this.log(event, payload),
       noteChanged: (note) => this.semantic?.noteChanged(note),
+      noteRemoved: (id) => this.semantic?.noteRemoved(id),
       machineHosts: (device, projectPath) => this.machineHosts(device, projectPath)
     });
   }
@@ -219,11 +223,11 @@ export class HubMemory {
     });
   }
 
-  /** Notes not archived, by id, as they are printed (HubSemantic). */
+  /** Notes not archived and visible to members, by id, as they are printed (HubSemantic). */
   private async notesPage(afterId: string, limit: number): Promise<PrintableNote[]> {
     await this.init();
     const rows = await this.query<{ id: string; title: string; tagsJson: string; body: string }>(`select id, title, tags_json as tagsJson, body
-      from member_memory_notes where archived_at is null and id > ${quote(afterId)} order by id limit ${Math.max(1, Math.floor(limit))};`);
+      from member_memory_notes where archived_at is null and scope <> 'unmatched' and id > ${quote(afterId)} order by id limit ${Math.max(1, Math.floor(limit))};`);
     return rows.map((row) => ({ id: row.id, title: row.title, tags: parseTags(row.tagsJson), body: row.body }));
   }
 
@@ -236,6 +240,7 @@ export class HubMemory {
       }
       await this.run(CHANGE_INDEX_SQL);
       await this.run(ORDER_SQL);
+      await this.cliMemory.migrateUnmatchedGlobalImports();
     })().catch((error: unknown) => {
       this.ready = undefined;
       throw error;
@@ -271,6 +276,7 @@ export class HubMemory {
       }
       case "list":
       case "owner-read":
+      case "owner-set-scope":
       case "delete":
       case "full-content":
       case "export":
@@ -279,10 +285,12 @@ export class HubMemory {
         if (request.action === "full-content") return this.serialize(() => this.setFullContent(request.noteId, request.loadFullContent, device));
         if (request.action === "list") return this.ownerList(request);
         if (request.action === "owner-read") return this.readNote(request.noteId, undefined);
+        if (request.action === "owner-set-scope") return this.serialize(() => ownerSetScope(this.scopeDeps, request, device));
         if (request.action === "export") return this.exportNotes(request.after);
         if (request.action === "import") return this.serialize(() => this.importNotes(request.notes, device));
         return this.serialize(() => this.deleteNote(request.noteId, device));
       case "cli-sync":
+      case "cli-sync-unmatched":
         // In the same order as members' changes: a version read is never
         // moved on by a change in between.
         return this.serialize(() => this.cliMemory.sync(device, request.entries));
@@ -418,11 +426,11 @@ export class HubMemory {
   /** Every note the member sees but task statuses and its own CLI's memory,
    *  in the list's order, with the short ids the list gives them. */
   private async listed(member: MemberContext, ownCliMemory: unknown): Promise<{ rows: Row[]; ordered: Row[]; shortIds: Map<string, string> }> {
-    const activity = "max(updated_at, coalesce(verified_at, ''), coalesce(last_read_at, ''))";
     // Not what the member's own CLI gives it by itself.
     const own = await this.cliMemory.notesFromPlaces(member.deviceId, memoryOwnCliPlaces(ownCliMemory));
+    // Deterministic order: independent of last_read_at so reading a note never shuffles the startup index.
     const rows = (await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${this.visibleSql(member)}
-      order by case when awaiting_repository = 1 then 0 else 1 end, ${activity} desc, id;`)).filter((row) => !own.has(row.id));
+      order by case when awaiting_repository = 1 then 0 else 1 end, updated_at desc, id;`)).filter((row) => !own.has(row.id));
     const ordered = rows.map((row, index) => ({ row, index, group: listGroup(row) }))
       .sort((left, right) => left.group - right.group || left.index - right.index)
       .map((entry) => entry.row);
@@ -487,10 +495,11 @@ export class HubMemory {
     const tags = await this.tagsInUse(member, MEMORY_INDEX_MAX_TAGS);
     if (picks && this.semantic?.ready()) return { ok: true, value: { notes: [], more: total, ...(tags.length ? { tags } : {}), picks: true } };
     const cutoff = new Date(this.now().getTime() - SHORT_INDEX_STALE_DAYS * DAY_MS).toISOString();
-    const activity = "max(updated_at, coalesce(verified_at, ''), coalesce(last_read_at, ''))";
+    // Deterministic order without last_read_at for older clients too.
+    const activity = "max(updated_at, coalesce(verified_at, ''))";
     const rank = "case when awaiting_repository = 1 and scope = 'project' then 1 else 2 end";
     const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${this.visibleSql(member)}
-      and (${rank} < 2 or ${activity} >= ${quote(cutoff)}) order by ${rank}, ${activity} desc limit ${SHORT_INDEX_MAX_NOTES};`);
+      and (${rank} < 2 or ${activity} >= ${quote(cutoff)}) order by ${rank}, ${activity} desc, id limit ${SHORT_INDEX_MAX_NOTES};`);
     return { ok: true, value: { notes: rows.map(summaryOf), more: Math.max(0, total - rows.length), ...(tags.length ? { tags } : {}) } };
   }
 
@@ -641,7 +650,7 @@ export class HubMemory {
     return { ok: true, value: { enabled: true, notes, shortIds: true } };
   }
 
-  private filters(request: { query?: unknown; tags?: unknown; tag?: unknown; kind?: unknown; scope?: unknown }): { sql: string } | MemoryError {
+  private filters(request: { query?: unknown; tags?: unknown; tag?: unknown; kind?: unknown; scope?: unknown }, allowUnmatched = false): { sql: string } | MemoryError {
     let sql = "";
     if (request.query !== undefined) {
       if (!validQuery(request.query)) return { code: "invalid_request", message: QUERY_RULE };
@@ -659,7 +668,9 @@ export class HubMemory {
       sql += ` and kind = ${quote(request.kind)}`;
     }
     if (request.scope !== undefined) {
-      if (!isMemoryScope(request.scope)) return { code: "invalid_request", message: "scope is global, project, role or chat." };
+      if (!isMemoryScope(request.scope) || (!allowUnmatched && !isMemoryMemberScope(request.scope))) {
+        return { code: "invalid_request", message: allowUnmatched ? "scope is global, project, role, chat or unmatched." : "scope is global, project, role or chat." };
+      }
       sql += ` and scope = ${quote(request.scope)}`;
     }
     return { sql };
@@ -674,7 +685,10 @@ export class HubMemory {
     const row = rows[0];
     if (!row) return { ok: false, error: { code: "not_found", message: "There is no such note, or it is not one this member sees." } };
     if (member) {
-      await this.run(`update member_memory_notes set last_read_at = ${quote(this.now().toISOString())} where id = ${quote(noteId)};`);
+      const readAt = this.now().toISOString();
+      // Bump change_seq (not version) so the owner's mirror receives lastReadAt without affecting edit concurrency or CLI sync.
+      await this.serialize(() => this.run(`${BUMP_SQL} update member_memory_notes set last_read_at = ${quote(readAt)}, change_seq = ${SEQ_SQL} where id = ${quote(noteId)};`));
+      return { ok: true, value: noteOf({ ...row, lastReadAt: readAt }) };
     }
     return { ok: true, value: noteOf(row) };
   }
@@ -690,12 +704,21 @@ export class HubMemory {
   private async create(member: MemberContext, request: Extract<HubMemoryRequest, { action: "write" }>, device: HubDevice): Promise<MemoryResult<MemoryNote>> {
     const key = requestKey(member, request.requestId);
     const hash = requestHash(request);
-    // A retry of this member's own create: the note it made. The same
-    // requestId used for something else is refused, never answered with a note.
+    // A retry of this member's own create: the note it made. If the owner
+    // later moved the note out of this member's visibility, refuse instead of
+    // leaking edits or re-publishing a duplicate copy.
     const again = await this.query<Row>(`select ${SUMMARY_COLUMNS}, body, create_request_hash as createRequestHash from member_memory_notes
       where create_request_key = ${quote(key)};`);
     if (again[0]) {
-      return again[0].createRequestHash === hash ? { ok: true, value: noteOf(again[0]) } : invalid("This requestId was already used for another note; send a new one or none.");
+      if (again[0].createRequestHash !== hash) return invalid("This requestId was already used for another note; send a new one or none.");
+      const visible = await this.query<{ id: string }>(`select id from member_memory_notes where id = ${quote(again[0].id)} and ${this.scopeSql(member)};`);
+      // If the member no longer sees this note, allow idempotent retry only for
+      // an untouched cross-project create (version 1); once moved or edited
+      // elsewhere, never leak its body or re-create a duplicate.
+      if (!visible[0] && !(request.project !== undefined && Number(again[0].version) === 1)) {
+        return { ok: false, error: { code: "not_found", message: "There is no such note, or it is not one this member sees." } };
+      }
+      return { ok: true, value: noteOf(again[0]) };
     }
     if (request.kind === undefined || request.scope === undefined || request.title === undefined || request.body === undefined) {
       return invalid("A new note has a kind, a scope, a title and a body.");
@@ -710,7 +733,8 @@ export class HubMemory {
     if ("code" in fields) return { ok: false, error: fields };
     const duplicate = await this.duplicateOf(fields, undefined, member);
     if (duplicate) return { ok: false, error: duplicate };
-    const live = await this.query<{ total: number }>("select count(*) as total from member_memory_notes where archived_at is null;");
+    // Count only member-visible live notes so hidden unmatched imports cannot block members.
+    const live = await this.query<{ total: number }>("select count(*) as total from member_memory_notes where archived_at is null and scope <> 'unmatched';");
     if (Number(live[0]?.total ?? 0) >= MEMORY_LIVE_NOTES_MAX) {
       return invalid(`Your server already keeps ${MEMORY_LIVE_NOTES_MAX} notes. Archive notes that no longer hold, or merge this one into an existing note.`);
     }
@@ -854,7 +878,7 @@ export class HubMemory {
 
   private async ownerList(request: Extract<HubMemoryRequest, { action: "list" }>): Promise<MemoryResult<MemoryOwnerListValue>> {
     await this.serialize(() => this.sweepIfDue());
-    const filters = this.filters(request);
+    const filters = this.filters(request, true);
     if ("code" in filters) return { ok: false, error: filters };
     // No task status, archived or not: none is shown anywhere (2026-12-03).
     const archived = request.archived === true ? "archived_at is not null" : "archived_at is null";
@@ -911,18 +935,27 @@ export class HubMemory {
         skipped += 1;
         continue;
       }
+      // Classify untouched legacy global CLI imports before inserting so they
+      // never briefly exist as global or get queued for semantic embeddings.
+      const legacyUnmatched = legacyUnmatchedFolder(note);
+      const effectiveScope = legacyUnmatched ? "unmatched" : note.scope;
+      const effectiveScopeKey = legacyUnmatched ?? note.scopeKey;
       await this.run(`${BUMP_SQL} insert into member_memory_notes(id, kind, title, title_key, tags_json, scope, scope_key, source, author, updated_by,
-        version, created_at, updated_at, verified_at, awaiting_repository, load_full_content, archived_at, change_seq, body, search_text) values (
+        version, created_at, updated_at, verified_at, last_read_at, awaiting_repository, load_full_content, archived_at, change_seq, body, search_text) values (
         ${quote(note.id)}, ${quote(note.kind)}, ${quote(note.title)}, ${quote(memoryTitleKey(note.title))}, ${quote(JSON.stringify(note.tags))},
-        ${quote(note.scope)}, ${quote(note.scopeKey)}, ${note.source ? quote(note.source) : "null"}, ${quote(note.author)}, ${quote(note.updatedBy)},
+        ${quote(effectiveScope)}, ${quote(effectiveScopeKey)}, ${note.source ? quote(note.source) : "null"}, ${quote(note.author)}, ${quote(note.updatedBy)},
         ${note.version}, ${quote(note.createdAt)}, ${quote(note.updatedAt)}, ${note.verifiedAt ? quote(note.verifiedAt) : "null"},
-        ${note.awaitingRepository ? 1 : 0}, ${note.loadFullContent ? 1 : 0}, ${note.archivedAt ? quote(note.archivedAt) : "null"}, ${SEQ_SQL},
+        ${note.lastReadAt ? quote(note.lastReadAt) : "null"},
+        ${note.awaitingRepository && effectiveScope === "project" ? 1 : 0}, ${note.loadFullContent ? 1 : 0}, ${note.archivedAt ? quote(note.archivedAt) : "null"}, ${SEQ_SQL},
         ${quote(note.body)}, ${quote(searchText(note))});`);
-      if (!note.archivedAt) this.semantic?.noteChanged({ id: note.id, title: note.title, tags: note.tags, body: note.body });
+      // A deferred unmatched import may arrive after a cli-sync already marked
+      // this note as deleted before the move: the mark tracks it again.
+      await this.cliMemory.restoreDeletedMark(note.id, note.version, note.updatedBy === note.author || note.updatedBy === "server");
+      if (!note.archivedAt && effectiveScope !== "unmatched") this.semantic?.noteChanged({ id: note.id, title: note.title, tags: note.tags, body: note.body });
       imported += 1;
     }
     this.log("hub.memory.imported", { deviceId: device.deviceId, imported, skipped });
-    return { ok: true, value: { imported, skipped } };
+    return { ok: true, value: { imported, skipped, unmatchedSupported: true } };
   }
 
   private async deleteNote(noteId: unknown, device: HubDevice): Promise<MemoryResult<{ deleted: boolean }>> {
@@ -961,33 +994,5 @@ function listGroup(row: Row): number {
   if (tags.includes(CLI_MEMORY_TAG)) return isNear(row) ? 3 : 4;
   if (tags.includes("preference")) return 0;
   return isNear(row) ? 1 : 2;
-}
-
-const QUERY_RULE = `Search by words under ${MEMORY_QUERY_MAX_CHARS} characters.`;
-
-function validQuery(query: unknown): query is string {
-  return typeof query === "string" && query.length <= MEMORY_QUERY_MAX_CHARS && !query.includes("\u0000");
-}
-
-/** The owner's list (Settings → Memory) keeps notes holding every word typed. */
-function searchWords(query: string): string[] {
-  return [...new Set(query.toLocaleLowerCase().split(/\s+/).map((word) => word.trim()).filter(Boolean))].slice(0, 12);
-}
-
-function clampLimit(limit: unknown): number {
-  if (typeof limit !== "number" || !Number.isFinite(limit)) return MEMORY_SEARCH_DEFAULT_LIMIT;
-  return Math.max(1, Math.min(MEMORY_SEARCH_MAX_LIMIT, Math.floor(limit)));
-}
-
-function normalizeHandle(handle: string): string {
-  return handle.trim().replace(/^@+/, "").toLowerCase();
-}
-
-function invalid(message: string): { ok: false; error: MemoryError } {
-  return { ok: false, error: { code: "invalid_request", message } };
-}
-
-function denied(message: string): { ok: false; error: MemoryError } {
-  return { ok: false, error: { code: "access_denied", message } };
 }
 

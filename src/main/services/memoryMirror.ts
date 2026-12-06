@@ -11,6 +11,9 @@ import type { MemoryServerAccess } from "./memoryTools";
 const CURSOR_KEY = (hubId: string) => `memory-mirror-cursor:${hubId}`;
 /** That this computer's copy of the notes was put on a server (once each). */
 const MOVED_KEY = (hubId: string) => `memory-moved:${hubId}`;
+/** Unmatched notes skipped by an older server during moveTo: retried lazily
+ *  inside sync() without blocking normal member memory. */
+const UNMATCHED_PENDING_KEY = (hubId: string) => `memory-moved-unmatched-pending:${hubId}`;
 /** Rows of the copy read at a time when moving it. */
 const READ_PAGE = 200;
 
@@ -120,8 +123,39 @@ export class MemoryMirror {
         place = result.value.next;
       }
       if (changed) this.log("memory.mirror.synced", { changed });
+      // Retry deferred unmatched notes once an older server updates, without
+      // ever blocking visible memory on that server.
+      if (await state.clientState(UNMATCHED_PENDING_KEY(hubId))) {
+        await this.retryDeferredUnmatched(access, hubId);
+      }
       return "ok";
     });
+  }
+
+  private async retryDeferredUnmatched(access: MemoryServerAccess, hubId: string): Promise<void> {
+    let after = "";
+    let imported = 0;
+    let supported = true;
+    for (;;) {
+      const rows = await this.database().queryJson<{ id: string; noteJson: string }>(`select id, note_json as noteJson from member_memory_mirror
+        where id > ${quote(after)} and id not in (select id from member_memory_mirror_deleted) order by id limit ${READ_PAGE};`);
+      if (!rows.length) break;
+      after = rows[rows.length - 1].id;
+      const unmatched = rows.flatMap((row) => parseNote(row.noteJson)).filter((note) => note.scope === "unmatched");
+      for (const batch of batches(unmatched)) {
+        const result = await access.memory<MemoryImportValue>({ action: "import", notes: batch });
+        if (!result.ok) return;
+        if (!result.value.unmatchedSupported) {
+          supported = false;
+          return;
+        }
+        imported += result.value.imported;
+      }
+    }
+    if (supported) {
+      await this.state().setClientState(UNMATCHED_PENDING_KEY(hubId), "");
+      if (imported) this.log("memory.mirror.unmatched-moved", { imported });
+    }
   }
 
   /** Whether the copy still has to be put on this server. */
@@ -142,6 +176,7 @@ export class MemoryMirror {
       let after = "";
       let imported = 0;
       let skipped = 0;
+      let unmatchedSkippedByOlderServer = false;
       for (;;) {
         const rows = await this.database().queryJson<{ id: string; noteJson: string }>(`select id, note_json as noteJson from member_memory_mirror
           where id > ${quote(after)} and id not in (select id from member_memory_mirror_deleted) order by id limit ${READ_PAGE};`);
@@ -153,9 +188,19 @@ export class MemoryMirror {
             this.log("memory.mirror.move-failed", { code: result.error.code, message: result.error.message.slice(0, 200), imported });
             return result.error.code === "access_denied" ? "denied" : "failed";
           }
+          if (!result.value.unmatchedSupported && batch.some((note) => note.scope === "unmatched")) {
+            unmatchedSkippedByOlderServer = true;
+          }
           imported += result.value.imported;
           skipped += result.value.skipped;
         }
+      }
+      // Mark visible move complete so normal memory is never blocked on an
+      // older server; if unmatched notes were skipped, sync() retries them once
+      // the server upgrades.
+      if (unmatchedSkippedByOlderServer) {
+        await state.setClientState(UNMATCHED_PENDING_KEY(hubId), "1");
+        this.log("memory.mirror.unmatched-deferred", { reason: "server does not support unmatched scope yet", imported, skipped });
       }
       await state.setClientState(MOVED_KEY(hubId), new Date().toISOString());
       this.log("memory.mirror.moved", { imported, skipped });
