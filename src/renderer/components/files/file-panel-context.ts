@@ -12,7 +12,9 @@ export const FileLinkAuthorContext = createContext<{ cloud: boolean }>({ cloud: 
 
 export const CLOUD_FILE_LINK_TITLE = "This file is on the member's cloud machine, not on this computer. Ask them to send it as an artifact or an image.";
 
-/** Opens an attached image in the side panel; absent where there is no panel (the image opens in a dialog). */
+/** Opens an attached image or file in the side panel; absent where there is no panel. */
 export const AttachmentPanelContext = createContext<{
   openAttachment?: (target: { attachmentId: string; filename: string; dataUrl: string; description?: string; returnThreadRootId?: string }) => void;
+  beginFileAttachmentOpen?: () => number;
+  openFileAttachment?: (target: { path: string; displayTitle?: string; returnThreadRootId?: string; conversationId?: string; requestToken?: number }) => void;
 }>({});

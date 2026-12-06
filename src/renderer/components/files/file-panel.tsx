@@ -141,9 +141,9 @@ export function FilePanel(props: {
   const externalLabel = externalOpenLabel(props.externalAction);
   return (
     <PanelFrame
-      title={fileBasename(preview?.realPath ?? props.target.path)}
-      subtitle={preview?.absolutePath ?? props.target.path}
-      copyText={preview?.absolutePath ?? props.target.path}
+      title={props.target.displayTitle ?? fileBasename(preview?.realPath ?? props.target.path)}
+      subtitle={props.target.displayTitle ? undefined : (preview?.absolutePath ?? props.target.path)}
+      copyText={props.target.displayTitle ? undefined : (preview?.absolutePath ?? props.target.path)}
       status={saveStatus(document)}
       onBackToThread={props.onBackToThread}
       onClose={props.onClose}

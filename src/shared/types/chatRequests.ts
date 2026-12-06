@@ -3,7 +3,7 @@ import type {
 } from "./cards";
 import type { CloudRunRemoteExecutionMode } from "./cloudRuns";
 import type { ChatAgentMode, ChatAgentPermissions, ChatParticipantInput, ChatReasoningEffort } from "./members";
-import type { ChatImageAttachment, ChatImageInput } from "./messages";
+import type { ChatAttachment, ChatFileAttachment, ChatFileInput, ChatImageAttachment, ChatImageInput } from "./messages";
 import type { ChatProviderKind } from "./providers";
 import type { RepoFileMention } from "./repositories";
 import type { ChatSkillMention } from "./skills";
@@ -158,6 +158,7 @@ export interface SendChatMessageRequest {
   skillMentions?: ChatSkillMention[];
   repoFileMentions?: RepoFileMention[];
   imageAttachments?: ChatImageInput[];
+  fileAttachments?: ChatFileInput[];
   threadId?: string;
   parentMessageId?: string;
   chatThreadRootId?: string;
@@ -194,8 +195,18 @@ export interface ReadChatAttachmentRequest {
 }
 
 export interface ReadChatAttachmentResult {
-  attachment: ChatImageAttachment;
+  attachment: ChatAttachment;
   dataBase64: string;
+}
+
+export interface ResolveChatAttachmentPathRequest {
+  conversationId: string;
+  attachmentId: string;
+}
+
+export interface ResolveChatAttachmentPathResult {
+  attachment: ChatAttachment;
+  localPath: string;
 }
 
 export interface ExportChatAttachmentRequest {
@@ -205,7 +216,7 @@ export interface ExportChatAttachmentRequest {
 }
 
 export interface ExportChatAttachmentResult {
-  attachment: Omit<ChatImageAttachment, "storageKey">;
+  attachment: Omit<ChatImageAttachment, "storageKey"> | Omit<ChatFileAttachment, "storageKey">;
   targetPath: string;
   sizeBytes: number;
   overwrite: boolean;

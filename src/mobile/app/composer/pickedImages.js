@@ -13,6 +13,26 @@ export const pickedImagesState = {
 // picture was chosen rather than deep in the relay.
 const MOBILE_UPLOAD_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
+function inferRasterMimeType(file) {
+  const raw = String(file && file.type || "").split(";")[0].toLowerCase().trim();
+  if (MOBILE_UPLOAD_MIME_TYPES.indexOf(raw) >= 0) return raw;
+  if (raw && raw !== "application/octet-stream") return "";
+  const base = String(file && file.name || "").trim().split(/[\\/]/).pop() || "";
+  const dot = base.lastIndexOf(".");
+  if (dot <= 0) return "";
+  const ext = base.slice(dot + 1).toLowerCase();
+  if (ext === "png") return "image/png";
+  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+  if (ext === "webp") return "image/webp";
+  return "";
+}
+
+function exactBase64ByteLength(value) {
+  if (typeof value !== "string" || !value) return 0;
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((value.length * 3) / 4) - padding);
+}
+
 const MOBILE_UPLOAD_MAX_IMAGES = 5;
 const MOBILE_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
 const MOBILE_UPLOAD_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
@@ -85,7 +105,7 @@ async function decodeOrientedImage(file) {
   }
 }
 
-export async function preparePickedImage(file) {
+export async function preparePickedImage(file, rasterMime) {
   // Orientation is baked into the pixels here. Models do not read image
   // metadata at all, so a photo taken sideways reaches them sideways — which
   // is exactly what happened to the first picture sent from the phone.
@@ -103,7 +123,7 @@ export async function preparePickedImage(file) {
     canvas.width = width;
     canvas.height = height;
     canvas.getContext("2d").drawImage(source, 0, 0, width, height);
-    const mimeType = preparedImageMimeType(file.type);
+    const mimeType = preparedImageMimeType(rasterMime || file.type);
     const blob = await new Promise(function (resolve) {
       canvas.toBlob(resolve, mimeType, 0.9);
     });
@@ -114,6 +134,7 @@ export async function preparePickedImage(file) {
       mimeType,
       filename: preparedImageFilename(file.name, mimeType),
       dataBase64: await readFileAsBase64(blob),
+      sizeBytes: blob.size,
       width,
       height
     };
@@ -134,53 +155,71 @@ export async function addPendingAttachments(files, target) {
   const currentList = function () { return target ? target() : pendingAttachments; };
   for (const file of Array.from(files || [])) {
     if (currentList().length >= MOBILE_UPLOAD_MAX_IMAGES) {
-      rejected.push(file.name + " — too many pictures");
+      rejected.push(file.name + ": too many attachments");
       continue;
     }
-    if (MOBILE_UPLOAD_MIME_TYPES.indexOf(file.type) < 0) {
-      rejected.push(file.name + " — not a PNG, JPEG or WebP");
+    const rasterMime = inferRasterMimeType(file);
+    const isRasterImage = Boolean(rasterMime);
+    if (isRasterImage && file.size > MOBILE_UPLOAD_MAX_SOURCE_BYTES) {
+      rejected.push(file.name + ": too large to open");
       continue;
     }
-    if (file.size > MOBILE_UPLOAD_MAX_SOURCE_BYTES) {
-      rejected.push(file.name + " — too large to open");
+    if (!isRasterImage && file.size > MOBILE_UPLOAD_MAX_BYTES) {
+      rejected.push(file.name + ": larger than 4 MB");
       continue;
     }
     try {
-      // Resize first: the limits below apply to what actually travels, so a
-      // 12 MP photo is accepted rather than refused for a size it will not
-      // have by the time it is sent.
-      const prepared = await preparePickedImage(file);
-      const bytes = Math.floor((prepared.dataBase64.length * 3) / 4);
-      if (!prepared.dataBase64 || bytes <= 0) {
-        rejected.push(file.name + " — could not be read");
+      let prepared;
+      if (isRasterImage) {
+        // Resize first: the limits below apply to what actually travels, so a
+        // 12 MP photo is accepted rather than refused for a size it will not
+        // have by the time it is sent.
+        prepared = await preparePickedImage(file, rasterMime);
+        prepared.kind = "image";
+      } else {
+        prepared = {
+          kind: "file",
+          mimeType: file.type || "application/octet-stream",
+          filename: file.name || "attachment",
+          dataBase64: file.size === 0 ? "" : await readFileAsBase64(file),
+          sizeBytes: file.size
+        };
+      }
+      const bytes = typeof prepared.sizeBytes === "number" ? prepared.sizeBytes : exactBase64ByteLength(prepared.dataBase64);
+      if (isRasterImage && (!prepared.dataBase64 || bytes <= 0)) {
+        rejected.push(file.name + ": could not be read");
         continue;
       }
       if (bytes > MOBILE_UPLOAD_MAX_BYTES) {
-        rejected.push(file.name + " — larger than 4 MB");
+        rejected.push(file.name + ": larger than 4 MB");
         continue;
       }
-      // Five 4 MB pictures would be a 27 MB base64 payload in IndexedDB and
-      // one relay frame. The batch is bounded as well as each picture.
+      // Five 4 MB attachments would be a 27 MB base64 payload in IndexedDB and
+      // one relay frame. The batch is bounded as well as each attachment.
       const list = currentList();
       if (list.length >= MOBILE_UPLOAD_MAX_IMAGES) {
-        rejected.push(file.name + " — too many pictures");
+        rejected.push(file.name + ": too many attachments");
         continue;
       }
       const pendingBytes = list.reduce(function (total, item) {
-        return total + Math.floor((item.dataBase64.length * 3) / 4);
+        return total + (typeof item.sizeBytes === "number" ? item.sizeBytes : exactBase64ByteLength(item.dataBase64));
       }, 0);
       if (pendingBytes + bytes > MOBILE_UPLOAD_MAX_TOTAL_BYTES) {
-        rejected.push(file.name + " — over the 8 MB total");
+        rejected.push(file.name + ": over the 8 MB total");
         continue;
       }
       list.push({
         id: createEventId(),
+        kind: prepared.kind,
         filename: prepared.filename,
         mimeType: prepared.mimeType,
-        dataBase64: prepared.dataBase64
+        dataBase64: prepared.dataBase64,
+        sizeBytes: bytes,
+        ...(prepared.width ? { width: prepared.width } : {}),
+        ...(prepared.height ? { height: prepared.height } : {})
       });
     } catch {
-      rejected.push(file.name + " — could not be read");
+      rejected.push(file.name + ": could not be read");
     }
   }
   return rejected;
@@ -210,11 +249,18 @@ export function renderPendingAttachments() {
   strip.hidden = false;
   for (const attachment of pendingAttachments) {
     const chip = document.createElement("div");
-    chip.className = "composer-attachment-chip";
-    const thumb = document.createElement("img");
-    thumb.className = "composer-attachment-thumb";
-    thumb.alt = attachment.filename;
-    thumb.src = "data:" + attachment.mimeType + ";base64," + attachment.dataBase64;
+    chip.className = attachment.kind === "file" ? "composer-attachment-chip composer-attachment-file" : "composer-attachment-chip";
+    let visual;
+    if (attachment.kind === "file") {
+      visual = document.createElement("span");
+      visual.className = "composer-attachment-file-label";
+      visual.textContent = attachment.filename;
+    } else {
+      visual = document.createElement("img");
+      visual.className = "composer-attachment-thumb";
+      visual.alt = attachment.filename;
+      visual.src = "data:" + attachment.mimeType + ";base64," + attachment.dataBase64;
+    }
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "composer-attachment-remove";
@@ -226,7 +272,7 @@ export function renderPendingAttachments() {
       });
       renderPendingAttachments();
     });
-    chip.append(thumb, remove);
+    chip.append(visual, remove);
     strip.append(chip);
   }
 }
@@ -234,9 +280,13 @@ export function renderPendingAttachments() {
 export function takePendingAttachments() {
   const taken = pendingAttachments.map(function (attachment) {
     return {
+      ...(attachment.kind ? { kind: attachment.kind } : {}),
       filename: attachment.filename,
       mimeType: attachment.mimeType,
-      dataBase64: attachment.dataBase64
+      dataBase64: attachment.dataBase64,
+      ...(typeof attachment.sizeBytes === "number" ? { sizeBytes: attachment.sizeBytes } : {}),
+      ...(attachment.width ? { width: attachment.width } : {}),
+      ...(attachment.height ? { height: attachment.height } : {})
     };
   });
   pendingAttachments = [];

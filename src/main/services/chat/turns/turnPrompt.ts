@@ -62,6 +62,8 @@ interface ChatPromptBuildOptions {
   /** The message's pictures named for the attachment tools, for a CLI that
    *  takes no image input (Antigravity in print mode). */
   picturesNote?: string;
+  /** The message's non-image attached files with their materialized paths on disk. */
+  filesNote?: string;
   /** How many pictures go to the CLI as images (for the size log). */
   imageCount?: number;
   /** Requests from other members that waited for the member and go out with
@@ -140,7 +142,7 @@ export class TurnPrompt {
       canRequestPermissions,
       isAdministratorSession(session)
     );
-    const unavailableImagesBlock = [options.picturesNote ?? "", options.unavailableImagesNote ?? ""].filter(Boolean).join("\n\n");
+    const unavailableImagesBlock = [options.picturesNote ?? "", options.filesNote ?? "", options.unavailableImagesNote ?? ""].filter(Boolean).join("\n\n");
     // Resumed with the replies of the members it asked, a member tends to
     // name them by handle when it sums them up, and each @handle asks that
     // member to run again (seen in QA on 2026-11-22: four rounds of "Noted").

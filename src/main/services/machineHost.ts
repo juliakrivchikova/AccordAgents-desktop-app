@@ -537,7 +537,7 @@ export class MachineHostService {
     const pending = new Promise<MachineAttachmentBytes>((resolve, reject) => {
       const waiter: MachineAttachmentWaiter = {
         resolve, reject, timeoutMs, chunks: new Map(),
-        timer: setTimeout(() => this.failAttachment(requestId, "The desktop did not answer with this picture in time."), timeoutMs)
+        timer: setTimeout(() => this.failAttachment(requestId, "The desktop did not answer with this attachment in time."), timeoutMs)
       };
       waiter.timer.unref?.();
       this.pendingAttachments.set(requestId, waiter);
@@ -566,7 +566,7 @@ export class MachineHostService {
     const waiter = this.pendingAttachments.get(body.requestId);
     if (!waiter) return;
     if (!body.ok || typeof body.dataBase64 !== "string") {
-      this.failAttachment(body.requestId, body.error ?? "The desktop could not read this picture.");
+      this.failAttachment(body.requestId, body.error ?? "The desktop could not read this attachment.");
       return;
     }
     const parts = Number.isInteger(body.parts) && (body.parts as number) > 0 ? (body.parts as number) : 1;
@@ -579,7 +579,7 @@ export class MachineHostService {
     if (waiter.chunks.size < parts) {
       // Progress: the bound restarts with every part that arrives.
       clearTimeout(waiter.timer);
-      waiter.timer = setTimeout(() => this.failAttachment(body.requestId, "The desktop stopped sending this picture."), waiter.timeoutMs);
+      waiter.timer = setTimeout(() => this.failAttachment(body.requestId, "The desktop stopped sending this attachment."), waiter.timeoutMs);
       waiter.timer.unref?.();
       return;
     }
@@ -732,6 +732,7 @@ export class MachineHostService {
       cliModesSupported: true,
       neverAskingModes: ["codex-cli", "claude-code", "grok-cli", "gemini-cli"],
       liveModeChangeSupported: true,
+      fileAttachmentsSupported: true,
       ...(startDefaults ? { cliStartDefaults: startDefaults } : {}),
       ...(this.options.scripts ? {
         scriptsSupported: true,

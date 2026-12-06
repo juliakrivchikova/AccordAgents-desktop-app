@@ -5,6 +5,7 @@ import type {
   ChatClaudePlanDecision,
   ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
+  ChatFileInput,
   ChatImageInput,
   ChatSkillMention,
   Conversation,
@@ -52,7 +53,8 @@ export interface ChatConversationViewProps {
     skillMentions?: ChatSkillMention[],
     content?: string,
     /** The sessions view: exactly these members (the main session). */
-    targetParticipantIds?: string[]
+    targetParticipantIds?: string[],
+    fileAttachments?: ChatFileInput[]
   ) => Promise<boolean>;
   accordDisabledReason?: string;
   /** The sessions view of a chat with a main session has too few for an
@@ -65,7 +67,8 @@ export interface ChatConversationViewProps {
     content: string,
     repoFileMentions?: RepoFileMention[],
     imageAttachments?: ChatImageInput[],
-    skillMentions?: ChatSkillMention[]
+    skillMentions?: ChatSkillMention[],
+    fileAttachments?: ChatFileInput[]
   ) => Promise<boolean>;
   /** A member's session panel (the sessions view): to that member only. */
   onSendToMember?: (request: ChatMemberSendRequest) => Promise<boolean>;

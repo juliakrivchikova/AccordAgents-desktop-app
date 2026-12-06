@@ -180,6 +180,7 @@ export interface ChatMessageMetadata {
   skillMentions?: ChatSkillMention[];
   repoFileMentions?: RepoFileMention[];
   imageAttachments?: ChatImageAttachment[];
+  fileAttachments?: ChatFileAttachment[];
   pendingMentions?: ChatPendingMention[];
   pendingChoice?: ChatPendingChoice;
   participantRequest?: ChatParticipantRequestBatch;
@@ -440,6 +441,26 @@ export interface ChatImageAttachment {
    *  devices put their pictures on the server. */
   hubBlob?: DeviceEventBlobReference;
 }
+
+export interface ChatFileInput {
+  filename?: string;
+  mimeType?: string;
+  dataBase64: string;
+}
+
+export interface ChatFileAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  storageKey: string;
+  createdAt: string;
+  /** The file's bytes on the User's server, put there by the device that
+   *  made it before its message, so every other device reads it from there. */
+  hubBlob?: DeviceEventBlobReference;
+}
+
+export type ChatAttachment = ChatImageAttachment | ChatFileAttachment;
 
 export interface ReviewProgress {
   runId: string;

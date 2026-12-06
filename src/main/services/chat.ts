@@ -10,12 +10,12 @@ import type { ChatCardAppliers } from "./chatCards";
 import type { HubOpOutcome } from "./hubOpsClient";
 import type { MachineSessionMoveTarget } from "../../shared/memberSessionMove";
 import type {
-  AgentContextUsage, AddChatParticipantRequest, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatImageAttachment, ChatMessage, ChatParticipant,
+  AgentContextUsage, AddChatParticipantRequest, ChatAttachment, ChatBackgroundTask, ChatBackgroundTasksEvent, ChatMessage, ChatParticipant,
   ChatParticipantActivitySnapshot, ChatParticipantConfig, ChatParticipantInput, CliProviderHost, ChatPermissionRequestToolResult,
   ChatProviderKind, ChatRosterAvailableOptions, CompactChatParticipantRequest, RestartChatParticipantRequest, Conversation,
   ConversationSummary, ConversationUpdate, ChatPromptSuggestion, ChatPromptSuggestionsUpdate, CreateChatConversationRequest,
   DeleteChatConversationRequest, DismissConversationWarningsRequest, ReadChatAttachmentRequest, RenameChatConversationRequest,
-  SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
+  ResolveChatAttachmentPathRequest, SetChatArchivedRequest, SetChatPinnedRequest, RespondToChatAppToolApprovalRequest,
   RespondToChatChoiceRequest, RespondToChatMentionsRequest, SendChatMessageRequest, StartChatAccordRequest, StartChatAccordResult,
   StartReviewResult, ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest,
   UpdateChatParticipantRuntimeRequest, UpdateChatSubagentProvidersRequest, UpdateChatSubagentProvidersResult, RemoveChatParticipantRequest, ChatScriptFollowUpLink
@@ -201,11 +201,12 @@ export class ChatService {
     this.modules.machineSupport.setMachineCliStartDefaults(lookup);
   }
 
-  /** Desktop side: whether a machine runs Codex's Full Access and Plan mode
-   *  (its last hello), for the phone's New chat offer and before a turn is
-   *  asked of it (machineCliModesRefusal). */
+  /** Desktop side: machine CLI mode and file-attachment support (from its last hello). */
   setMachineCliModesSupport(lookup: ((machineId: string) => CliModesMachineSupport) | undefined, neverAsking?: (machineId: string) => readonly ChatProviderKind[] | undefined): void {
     this.modules.machineSupport.setMachineCliModesSupport(lookup, neverAsking);
+  }
+  setMachineFileAttachmentsSupport(lookup: ((machineId: string) => "supported" | "outdated" | "unknown") | undefined): void {
+    this.modules.machineSupport.setMachineFileAttachmentsSupport(lookup);
   }
 
   /** Desktop side: see beforeRemoteTurn and machineProjectReady. */
@@ -623,9 +624,8 @@ export class ChatService {
     return this.modules.titles.setChatTitleFromTool(actor, rawRequest);
   }
 
-  readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatImageAttachment; dataBase64: string }> {
-    return this.modules.attachments.readChatAttachment(request);
-  }
+  readChatAttachment(request: ReadChatAttachmentRequest): Promise<{ attachment: ChatAttachment; dataBase64: string }> { return this.modules.attachments.readChatAttachment(request); }
+  resolveChatAttachmentPath(request: ResolveChatAttachmentPathRequest): Promise<{ attachment: ChatAttachment; localPath: string }> { return this.modules.attachments.resolveChatAttachmentPath(request); }
 
   listChatAttachmentsForTool(actor: ChatAppMcpActor, rawRequest: unknown): Promise<Record<string, unknown>> {
     return this.modules.chatReadTools.listChatAttachmentsForTool(actor, rawRequest);

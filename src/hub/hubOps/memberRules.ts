@@ -57,4 +57,21 @@ export class MemberRules {
     }
     return undefined;
   }
+
+  /** Why a file-bearing phone message is refused: one of its target machines
+   *  runs an older program that cannot receive `metadata.fileAttachments`. */
+  async fileAttachmentsRefusal(conversation: Conversation, participantIds: readonly string[], devices: HubDevice[]): Promise<string | undefined> {
+    if (participantIds.length === 0) return undefined;
+    const programs = (await this.memberRules())?.machineFileAttachments;
+    if (!programs) return undefined;
+    const members = Array.isArray(conversation.metadata?.participants) ? conversation.metadata.participants as ChatParticipant[] : [];
+    for (const participantId of participantIds) {
+      const member = members.find((item) => item?.id === participantId);
+      const machineId = member?.homeMachineId;
+      if (!member || !machineId || programs[machineId] !== false) continue;
+      const name = devices.find((item) => item.role === "machine" && item.machineId === machineId)?.name ?? "This remote machine";
+      return `${name} runs an older program that cannot receive attached files yet. Update that machine in Settings and send again.`;
+    }
+    return undefined;
+  }
 }

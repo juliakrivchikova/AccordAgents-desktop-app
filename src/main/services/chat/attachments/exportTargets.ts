@@ -1,7 +1,9 @@
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
-import type { ChatImageAttachment, Conversation, ExportChatAttachmentRequest } from "../../../../shared/types";
+import type { ChatAttachment, Conversation, ExportChatAttachmentRequest } from "../../../../shared/types";
+import { chatAttachmentExtension } from "../../../../shared/chatAttachments";
 import { CHAT_IMAGE_EXTENSION_BY_MIME } from "./constants";
+import { isChatImageAttachment } from "./fileRecords";
 import { isPathInside } from "../choices/mentions";
 import { CHAT_CONTEXT_READ_DEFAULT_LIMIT } from "../constants";
 
@@ -64,7 +66,7 @@ function normalizeChatAttachmentExportTargetPath(value: unknown): string | undef
 
 export async function resolveAttachmentExportTarget(
   conversation: Conversation,
-  attachment: ChatImageAttachment,
+  attachment: ChatAttachment,
   request: ExportChatAttachmentRequest
 ): Promise<{ absolutePath: string; relativePath: string }> {
   if (!conversation.repoPath) {
@@ -111,14 +113,23 @@ export async function resolveAttachmentExportTarget(
   };
 }
 
-function validateAttachmentExportExtension(attachment: ChatImageAttachment, targetPath: string): void {
+function validateAttachmentExportExtension(attachment: ChatAttachment, targetPath: string): void {
   const extension = path.posix.extname(targetPath).toLowerCase().replace(/^\./, "");
-  const allowed = attachment.mimeType === "image/jpeg"
-    ? ["jpg", "jpeg"]
-    : [CHAT_IMAGE_EXTENSION_BY_MIME[attachment.mimeType]];
-  if (!allowed.includes(extension)) {
+  if (isChatImageAttachment(attachment)) {
+    const allowed = attachment.mimeType === "image/jpeg"
+      ? ["jpg", "jpeg"]
+      : [CHAT_IMAGE_EXTENSION_BY_MIME[attachment.mimeType]];
+    if (!allowed.includes(extension)) {
+      throw new Error(
+        `AttachmentExportDenied. Problem: targetPath extension does not match the attachment type. Cause: ${attachment.mimeType} attachments must be written with ${allowed.map((item) => `.${item}`).join(" or ")}. Fix: choose a matching file extension.`
+      );
+    }
+    return;
+  }
+  const sourceExtension = chatAttachmentExtension(attachment.filename);
+  if (sourceExtension && extension !== sourceExtension) {
     throw new Error(
-      `AttachmentExportDenied. Problem: targetPath extension does not match the attachment type. Cause: ${attachment.mimeType} attachments must be written with ${allowed.map((item) => `.${item}`).join(" or ")}. Fix: choose a matching file extension.`
+      `AttachmentExportDenied. Problem: targetPath extension does not match the attachment type. Cause: ${attachment.filename} must be written with .${sourceExtension}. Fix: choose a matching file extension.`
     );
   }
 }

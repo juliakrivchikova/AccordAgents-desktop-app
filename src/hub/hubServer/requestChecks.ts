@@ -122,10 +122,18 @@ export function validMemberRules(value: unknown): HubMemberRules {
       if (id(machineId) && Array.isArray(kinds)) machineNeverAsking[machineId] = [...new Set(kinds.slice(0, 16).filter(isChatProviderKind))];
     }
   }
+  const machineFileAttachments: Record<string, boolean> = {};
+  const fileMachines = (value as { machineFileAttachments?: unknown } | undefined)?.machineFileAttachments;
+  if (isRecord(fileMachines)) {
+    for (const [machineId, supported] of Object.entries(fileMachines).slice(0, 500)) {
+      if (id(machineId) && typeof supported === "boolean") machineFileAttachments[machineId] = supported;
+    }
+  }
   return {
     version: 1, roles, presets,
     ...(Object.keys(machineCliModes).length > 0 ? { machineCliModes } : {}),
     ...(Object.keys(machineNeverAsking).length > 0 ? { machineNeverAsking } : {}),
+    ...(Object.keys(machineFileAttachments).length > 0 ? { machineFileAttachments } : {}),
     ...((value as { accordFromAnySession?: unknown } | undefined)?.accordFromAnySession === true ? { accordFromAnySession: true as const } : {}),
     ...(typeof (value as { compactWithoutAsking?: unknown } | undefined)?.compactWithoutAsking === "boolean"
       ? { compactWithoutAsking: (value as { compactWithoutAsking: boolean }).compactWithoutAsking }

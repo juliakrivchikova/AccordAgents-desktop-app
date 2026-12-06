@@ -1,10 +1,11 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { ImageIcon } from "@phosphor-icons/react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { PaperclipIcon } from "@phosphor-icons/react";
 
 import { IconButton, ResizableTextarea } from "@/renderer/components/primitives";
 import { AccordMergeIcon } from "./accord-merge-icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type {
+  ChatFileInput,
   ChatImageInput,
   ChatParticipant,
   ChatSavedPromptConfig,
@@ -23,6 +24,7 @@ import { ChatActiveRunPopover, type ChatActiveRunParticipantRow } from "./chat-a
 import { ChatComposerMenus } from "./chat-composer-menus";
 import { ChatComposerSendButton, type ChatComposerStop } from "./chat-composer-send-button";
 import {
+  extractDroppedFiles,
   revokePendingImageUrls,
   useChatComposerImages
 } from "./use-chat-composer-images";
@@ -99,7 +101,8 @@ export interface ChatComposerProps {
     repoFileMentions?: RepoFileMention[],
     imageAttachments?: ChatImageInput[],
     skillMentions?: ChatSkillMention[],
-    content?: string
+    content?: string,
+    fileAttachments?: ChatFileInput[]
   ) => boolean | void | Promise<boolean | void>;
   accordDisabledReason?: string;
   /** The Accord button's tooltip while it does something else than open the
@@ -147,6 +150,7 @@ function useStoredPicks(composerKey: string | undefined): ChatComposerPicks {
 export function ChatComposer(props: ChatComposerProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const [footerSlot, setFooterSlot] = React.useState<HTMLElement | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   useComposerNoticeClearance(rootRef);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
@@ -246,15 +250,12 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     const skillMentionsToSend = mentions.selectedSkillMentions;
     const pluginMentionsToRestore = mentions.selectedPluginMentions;
     const pendingImagesToSend = images.pendingImages;
-    const imageInputs = images.readyImages.map((image): ChatImageInput => ({
-      filename: image.filename,
-      mimeType: image.mimeType,
-      dataBase64: image.dataBase64 ?? ""
-    }));
+    const imageInputs = images.readyImageInputs;
+    const fileInputs = images.readyFileInputs;
     mentions.setSelectedFileMentions([]);
     mentions.setSelectedSkillMentions([]);
     images.setPendingImages([]);
-    const sent = await props.onSend(fileMentionsToSend, imageInputs, skillMentionsToSend, serializeComposerDraft(props.draft));
+    const sent = await props.onSend(fileMentionsToSend, imageInputs, skillMentionsToSend, serializeComposerDraft(props.draft), fileInputs);
     if (sent === false) {
       mentions.setSelectedFileMentions(fileMentionsToSend);
       mentions.setSelectedSkillMentions(skillMentionsToSend);
@@ -283,7 +284,29 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
         selectedSkillMentions={mentions.selectedSkillMentions}
       />
       <ComposerFooterSlot.Provider value={footerSlot}>
-      <div className="chat-composer-shell">
+      <div
+        className="chat-composer-shell"
+        data-drag-over={dragOver ? "true" : undefined}
+        onDragOver={(event) => {
+          if (Array.from(event.dataTransfer.types).includes("Files")) {
+            event.preventDefault();
+            if (!dragOver) setDragOver(true);
+          }
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setDragOver(false);
+          }
+        }}
+        onDrop={(event) => {
+          setDragOver(false);
+          const { files, directoryNames } = extractDroppedFiles(event.dataTransfer);
+          if (files.length > 0 || directoryNames.length > 0) {
+            event.preventDefault();
+            void images.addFiles(files, directoryNames);
+          }
+        }}
+      >
         {props.footerChip && <ComposerContextStrip lead={props.contextLead}>{props.footerChip}</ComposerContextStrip>}
         <div className={["chat-input-wrap", mentions.showSkillHighlights ? "has-skill-highlights" : ""].filter(Boolean).join(" ")}>
         <ChatComposerMenus
@@ -311,22 +334,10 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
           onChange={(event) => mentions.updateDraft(event.target.value)}
           onScroll={syncHighlightScroll}
           onPaste={(event) => {
-            const files = Array.from(event.clipboardData?.files ?? []);
-            if (files.some((file) => file.type.startsWith("image/"))) {
+            const { files, directoryNames } = extractDroppedFiles(event.clipboardData);
+            if (files.length > 0 || directoryNames.length > 0) {
               event.preventDefault();
-              void images.addImageFiles(files);
-            }
-          }}
-          onDrop={(event) => {
-            const files = Array.from(event.dataTransfer?.files ?? []);
-            if (files.some((file) => file.type.startsWith("image/"))) {
-              event.preventDefault();
-              void images.addImageFiles(files);
-            }
-          }}
-          onDragOver={(event) => {
-            if (Array.from(event.dataTransfer.types).includes("Files")) {
-              event.preventDefault();
+              void images.addFiles(files, directoryNames);
             }
           }}
           style={CHAT_COMPOSER_TEXTAREA_STYLE}
@@ -421,16 +432,15 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp"
               multiple
               hidden
               onChange={(event) => {
                 const files = Array.from(event.currentTarget.files ?? []);
                 event.currentTarget.value = "";
-                void images.addImageFiles(files);
+                void images.addFiles(files);
               }}
             />
-            <IconButton label="Attach image" icon={ImageIcon} onClick={() => fileInputRef.current?.click()} />
+            <IconButton label="Attach files" tooltip="Attach files" icon={PaperclipIcon} onClick={() => fileInputRef.current?.click()} />
             {props.onOpenAccord && (
               <Tooltip>
                 <TooltipTrigger asChild>

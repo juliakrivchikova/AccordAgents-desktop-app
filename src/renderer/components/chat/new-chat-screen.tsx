@@ -10,11 +10,12 @@ import {
   type SetStateAction,
   type UIEvent
 } from "react";
-import { ArrowUpIcon, SquareIcon, CheckIcon, CaretDownIcon, FolderOpenIcon, FolderSimpleIcon, ImageIcon, PlusIcon, XCircleIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, SquareIcon, CheckIcon, CaretDownIcon, FolderOpenIcon, FolderSimpleIcon, PaperclipIcon, PlusIcon, XCircleIcon } from "@phosphor-icons/react";
 
 import type {
   AgentHealth,
   AppSettings,
+  ChatFileInput,
   ChatImageInput,
   ChatParticipant,
   ChatParticipantConfig,
@@ -58,7 +59,7 @@ import {
 import { renderSlashHighlightedDraft } from "./chat-composer-draft-highlights";
 import { SpeechToTextButton } from "./speech-to-text-button";
 import { DICTATION_SESSION_ATTRIBUTE } from "./dictation-target";
-import { useChatComposerImages } from "./use-chat-composer-images";
+import { extractDroppedFiles, useChatComposerImages } from "./use-chat-composer-images";
 import { useChatComposerMentions } from "./use-chat-composer-mentions";
 import { sortSavedParticipantOptionsByUsage } from "./new-chat-participant-usage";
 import { useCloseOnOutside, useNewChatMenuMaxHeight } from "./new-chat-menu-hooks";
@@ -141,7 +142,7 @@ export function NewChatScreen(props: {
   onOpenChat?: (conversationId: string) => void;
   onOpenProviderSettings: () => void;
   onRefreshAgents: () => Promise<AgentHealth[]>;
-  onStart: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[]) => boolean | void | Promise<boolean | void>;
+  onStart: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[], fileAttachments?: ChatFileInput[]) => boolean | void | Promise<boolean | void>;
   onStartAccord?: (accord: NewChatAccordStart) => Promise<boolean>;
 }): JSX.Element {
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -159,6 +160,7 @@ export function NewChatScreen(props: {
   };
   const shownRepoInfo = props.repoInfo && normalizeProjectPath(props.repoInfo.repoPath) === normalizeProjectPath(props.repoPath) ? props.repoInfo : undefined;
   const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const handledPrefillCaretKeyRef = useRef<number | undefined>();
   const images = useChatComposerImages(undefined, {
     pendingImages: props.pendingImages,
@@ -443,12 +445,7 @@ export function NewChatScreen(props: {
     if (!canSubmit) return;
     const fileMentionsToSend = mentions.selectedFileMentions;
     const skillMentionsToSend = mentions.selectedSkillMentions;
-    const imageInputs = images.readyImages.map((image): ChatImageInput => ({
-      filename: image.filename,
-      mimeType: image.mimeType,
-      dataBase64: image.dataBase64 ?? ""
-    }));
-    const started = await props.onStart(fileMentionsToSend, imageInputs, skillMentionsToSend);
+    const started = await props.onStart(fileMentionsToSend, images.readyImageInputs, skillMentionsToSend, images.readyFileInputs);
     if (started === false) return;
   }
 
@@ -502,7 +499,29 @@ export function NewChatScreen(props: {
           selectedSkillMentions={mentions.selectedSkillMentions}
         />
         <ComposerFooterSlot.Provider value={footerSlot}>
-        <div className="chat-composer-shell">
+        <div
+          className="chat-composer-shell"
+          data-drag-over={dragOver ? "true" : undefined}
+          onDragOver={(event) => {
+            if (Array.from(event.dataTransfer.types).includes("Files")) {
+              event.preventDefault();
+              if (!dragOver) setDragOver(true);
+            }
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setDragOver(false);
+            }
+          }}
+          onDrop={(event) => {
+            setDragOver(false);
+            const { files, directoryNames } = extractDroppedFiles(event.dataTransfer);
+            if (files.length > 0 || directoryNames.length > 0) {
+              event.preventDefault();
+              void images.addFiles(files, directoryNames);
+            }
+          }}
+        >
         <ComposerContextStrip lead={(
           <>
             <FolderPicker
@@ -570,22 +589,10 @@ export function NewChatScreen(props: {
             onChange={(event) => mentions.updateDraft(event.target.value)}
             onScroll={syncHighlightScroll}
             onPaste={(event) => {
-              const files = Array.from(event.clipboardData?.files ?? []);
-              if (files.some((file) => file.type.startsWith("image/"))) {
+              const { files, directoryNames } = extractDroppedFiles(event.clipboardData);
+              if (files.length > 0 || directoryNames.length > 0) {
                 event.preventDefault();
-                void images.addImageFiles(files);
-              }
-            }}
-            onDrop={(event) => {
-              const files = Array.from(event.dataTransfer?.files ?? []);
-              if (files.some((file) => file.type.startsWith("image/"))) {
-                event.preventDefault();
-                void images.addImageFiles(files);
-              }
-            }}
-            onDragOver={(event) => {
-              if (Array.from(event.dataTransfer.types).includes("Files")) {
-                event.preventDefault();
+                void images.addFiles(files, directoryNames);
               }
             }}
             onKeyDown={(event) => {
@@ -667,16 +674,15 @@ export function NewChatScreen(props: {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/png,image/jpeg,image/webp"
             multiple
             hidden
             onChange={(event) => {
               const files = Array.from(event.currentTarget.files ?? []);
               event.currentTarget.value = "";
-              void images.addImageFiles(files);
+              void images.addFiles(files);
             }}
           />
-          <IconButton label="Attach image" icon={ImageIcon} disabled={props.busy} onClick={() => fileInputRef.current?.click()} />
+          <IconButton label="Attach files" tooltip="Attach files" icon={PaperclipIcon} disabled={props.busy} onClick={() => fileInputRef.current?.click()} />
           {/* Where the chat has Start Accord: a new chat can start with one. */}
           <NewChatAccordButton
             main={mainSessionDraft && mainProvider ? newChatMainSessionMember(mainSessionDraft, mainProvider) : undefined}

@@ -20,6 +20,7 @@ import { useChatLocalFileOpen } from "./use-chat-local-file-open";
 import { useConversationActions } from "../../app/use-conversation-actions";
 import type { AppState } from "../../app/app-state";
 import { useArtifacts, type ArtifactsState } from "../artifacts/use-artifacts";
+import { storedDraftImages } from "./use-chat-composer-images";
 import {
   CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY,
   CHAT_THREAD_DEFAULT_WIDTH,
@@ -453,4 +454,52 @@ test("side panel width helpers persist valid widths and ignore invalid storage v
   window.localStorage.setItem(CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY, "50");
   assert.equal(readStoredSidePanelWidth(CHAT_RIGHT_PANEL_WIDTH_STORAGE_KEY, CHAT_THREAD_DEFAULT_WIDTH), CHAT_THREAD_DEFAULT_WIDTH);
   resetStorage();
+});
+
+test("storedDraftImages keeps >8 MiB attachments and openFile drops stale conversation/request tokens", async () => {
+  const kept = storedDraftImages([
+    { id: "i1", kind: "image", filename: "big.png", mimeType: "image/png", sizeBytes: 9 * 1024 * 1024, dataBase64: "AAAA", status: "ready" },
+    { id: "f1", kind: "file", filename: "deck.pdf", mimeType: "application/pdf", sizeBytes: 12 * 1024 * 1024, dataBase64: "BBBB", status: "ready" }
+  ]);
+  assert.deepEqual(kept.map((item) => item.id), ["i1", "f1"]);
+
+  resetStorage();
+  (window as unknown as { consensus: unknown }).consensus = {
+    listArtifacts: async () => ({ ok: true, value: [] }),
+    onArtifactsUpdated: () => () => undefined
+  };
+  let latestArtifacts: ArtifactsState | undefined;
+  function Harness(props: { conversationId: string }): null {
+    latestArtifacts = useArtifacts(props.conversationId);
+    return null;
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => { root.render(<Harness conversationId="chat-a" />); });
+    const token1 = latestArtifacts!.beginFileOpen();
+    const token2 = latestArtifacts!.beginFileOpen();
+    await act(async () => {
+      latestArtifacts!.openFile({ path: "/tmp/file2.pdf", displayTitle: "file2.pdf", conversationId: "chat-a", requestToken: token2 });
+    });
+    // Older token1 resolves late -> must NOT overwrite file2.pdf.
+    await act(async () => {
+      latestArtifacts!.openFile({ path: "/tmp/file1.pdf", displayTitle: "file1.pdf", conversationId: "chat-a", requestToken: token1 });
+    });
+    assert.equal(getChatSlotPanel("chat-a")?.kind, "file");
+    assert.equal((getChatSlotPanel("chat-a") as { path?: string }).path, "/tmp/file2.pdf");
+
+    // Switch to chat-b; late completion for chat-a must NOT write into chat-b.
+    const tokenA = latestArtifacts!.beginFileOpen();
+    await act(async () => { root.render(<Harness conversationId="chat-b" />); });
+    await act(async () => {
+      latestArtifacts!.openFile({ path: "/tmp/from-a.pdf", displayTitle: "from-a.pdf", conversationId: "chat-a", requestToken: tokenA });
+    });
+    assert.equal(getChatSlotPanel("chat-b"), undefined);
+  } finally {
+    await act(async () => { root.unmount(); });
+    host.remove();
+    resetStorage();
+  }
 });

@@ -282,9 +282,20 @@ test("mobile shell builds static installable PWA assets", async () => {
   assert.match(app, /function applyAttachmentResult\(image, result\)/);
   assert.match(app, /ATTACHMENT_CACHE_MAX_ENTRIES/);
   assert.match(app, /MOBILE_UPLOAD_MAX_TOTAL_BYTES/);
-  // Sending a picture from the phone: the limits are enforced where the picture
-  // is chosen, and a picture with no caption is a message on its own.
-  assert.match(html, /id="composer-image-input"[^>]*accept="image\/png,image\/jpeg,image\/webp"/);
+  // Sending files or pictures from the phone: the input accepts any file format,
+  // limits are enforced where the attachment is chosen, and an attachment with
+  // no caption is a message on its own.
+  assert.match(html, /id="composer-image-input"[^>]*type="file"[^>]*multiple/);
+  assert.doesNotMatch(html, /id="composer-image-input"[^>]*accept=/);
+  // Outbox rows carry kind and sizeBytes so files do not render as broken <img>.
+  assert.match(app, /kind: kind,\s*filename: attachment\.filename/);
+  assert.match(app, /sizeBytes: sizeBytes,/);
+  // Service worker ASSET_VERSION matches every ?v= marker in index.html.
+  const workerVersion = parseAssetVersion(worker);
+  assert.notEqual(workerVersion, "2026-12-03-indicator");
+  for (const match of html.matchAll(/\?v=([A-Za-z0-9._-]+)/g)) {
+    assert.equal(match[1], workerVersion, "every index.html ?v= marker must match service-worker ASSET_VERSION");
+  }
   // Slack's shape: the controls live on a row inside the input box, with send at
   // the far end of that row — not icons floating beside the box.
   assert.match(html, /<div class="composer-toolbar">[\s\S]*id="attach-button"[\s\S]*id="mention-button"[\s\S]*id="send-button"[\s\S]*<\/div>/);

@@ -3,7 +3,7 @@ import { ArrowLeftIcon, CaretDownIcon, CaretRightIcon, XIcon } from "@phosphor-i
 import { HoverCard } from "radix-ui";
 
 import { SESSIONS_REMOVED_MEMBER_DETAIL, SESSIONS_WORK_STATUS_LABELS, firstTextLine, type SessionsWorkStatus } from "../../../shared/mainSessionView";
-import type { AppSettings, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
+import type { AppSettings, ChatFileInput, ChatImageInput, ChatMessage, ChatParticipant, ChatSkillMention, RepoFileMention } from "../../../shared/types";
 import { MarkdownText } from "../content/markdown-text";
 import { TimelineLoadMoreRow } from "../conversation/timeline-primitives";
 import { IconButton } from "../primitives";
@@ -24,6 +24,7 @@ export interface ChatMemberSendRequest {
   content: string;
   repoFileMentions?: RepoFileMention[];
   imageAttachments?: ChatImageInput[];
+  fileAttachments?: ChatFileInput[];
   skillMentions?: ChatSkillMention[];
   targetParticipantIds: string[];
 }
@@ -178,17 +179,25 @@ export function ChatMemberSessionPanel(props: {
     repoFileMentions: RepoFileMention[] = [],
     imageAttachments: ChatImageInput[] = [],
     skillMentions: ChatSkillMention[] = [],
-    contentOverride?: string
+    contentOverride?: string,
+    fileAttachments: ChatFileInput[] = []
   ): Promise<boolean> {
     const content = (contentOverride ?? draft).trim();
-    if (!content && imageAttachments.length === 0 && skillMentions.length === 0) {
+    if (!content && imageAttachments.length === 0 && fileAttachments.length === 0 && skillMentions.length === 0) {
       return false;
     }
     // Cleared as it goes, as the main composer's is: what is typed while it
     // is being sent stays, and a failed send gives the text back.
     const typed = draft;
     setDraft("");
-    const sent = await props.onSend({ content, repoFileMentions, imageAttachments, skillMentions, targetParticipantIds: [member.id] });
+    const sent = await props.onSend({
+      content,
+      repoFileMentions,
+      imageAttachments,
+      ...(fileAttachments.length > 0 ? { fileAttachments } : {}),
+      skillMentions,
+      targetParticipantIds: [member.id]
+    });
     if (!sent) setDraft((current) => current || typed);
     if (sent) {
       stuckRef.current = true;

@@ -1,3 +1,5 @@
+import { open as openFile } from "node:fs/promises";
+import { isKnownBinaryChatAttachment } from "../../../../shared/chatAttachments";
 import { isMainSessionParticipant } from "../../../../shared/mainSession";
 import type { AgentHealth, ChatParticipantActivitySnapshot, ChatProviderKind } from "../../../../shared/types";
 import { reasoningEffortOptionsForProvider } from "../../../../shared/reasoningEffort";
@@ -11,7 +13,10 @@ import {
 } from "../../appMcp";
 import { readinessForProvider } from "../../../../shared/cliReadiness";
 import { normalizeChatAttachmentListRequest, normalizeChatAttachmentReadRequest } from "../attachments/exportTargets";
-import { chatImageAttachmentForTool, visibleImageAttachmentRecords } from "../attachments/imageRecords";
+import {
+  chatAttachmentForTool, decodeUtf8Prefix, isChatImageAttachment, isReadableTextAttachment,
+  MAX_INLINE_TEXT_TOOL_BYTES, visibleAttachmentRecords
+} from "../attachments/fileRecords";
 import { CHAT_ADMINISTRATOR_ROLE_ID, CHAT_CONTEXT_READ_DEFAULT_LIMIT } from "../constants";
 import { chatParticipants, isUserOnlyMessage, messageAuthor, normalizeBehaviorRuleIds, roleLabelForParticipant } from "../members/identity";
 import { rosterParticipantSummary } from "../members/rosterRequests";
@@ -254,7 +259,7 @@ export class ChatReadTools {
       throw new Error("The requesting member is no longer in this chat.");
     }
     const request = normalizeChatAttachmentListRequest(rawRequest);
-    const records = visibleImageAttachmentRecords(conversation, actor)
+    const records = visibleAttachmentRecords(conversation, actor)
       .filter((record) => !request.messageId || record.message.id === request.messageId)
       .filter((record) => !request.threadId || record.message.metadata?.threadId === request.threadId)
       .slice(-request.limit);
@@ -272,7 +277,7 @@ export class ChatReadTools {
         sequence: record.sequence,
         author: messageAuthor(record.message),
         threadId: record.message.metadata?.threadId,
-        attachment: chatImageAttachmentForTool(record.attachment),
+        attachment: chatAttachmentForTool(record.attachment),
         readTool: APP_CHAT_READ_ATTACHMENT_TOOL,
         readArguments: { attachmentId: record.attachment.id }
       }))
@@ -287,7 +292,7 @@ export class ChatReadTools {
       throw new Error("The requesting member is no longer in this chat.");
     }
     const request = normalizeChatAttachmentReadRequest(rawRequest);
-    const record = visibleImageAttachmentRecords(conversation, actor).find((item) => item.attachment.id === request.attachmentId);
+    const record = visibleAttachmentRecords(conversation, actor).find((item) => item.attachment.id === request.attachmentId);
     if (!record) {
       void this.deps.debugLogs.write("chat.attachments.mcp-read-denied", {
         conversationId: actor.conversationId,
@@ -296,10 +301,55 @@ export class ChatReadTools {
         snapshotMaxSequence: actor.snapshotMaxSequence
       });
       throw new Error(
-        "AttachmentReadDenied. Problem: this attachment is not visible to the current member turn. Cause: the attachment id is absent, belongs to another conversation, or is newer than this turn snapshot. Fix: call app_chat_list_attachments for visible attachment IDs, or ask User to resend the image."
+        "AttachmentReadDenied. Problem: this attachment is not visible to the current member turn. Cause: the attachment id is absent, belongs to another conversation, or is newer than this turn snapshot. Fix: call app_chat_list_attachments for visible attachment IDs, or ask User to resend the file."
       );
     }
-    const dataBase64 = await this.chat.attachments.readAttachmentBase64(conversation.id, record.attachment);
+    const safeAttachment = chatAttachmentForTool(record.attachment);
+    if (isChatImageAttachment(record.attachment)) {
+      const dataBase64 = await this.chat.attachments.readAttachmentBase64(conversation.id, record.attachment);
+      return {
+        conversationId: conversation.id,
+        requesterParticipantId: requester.id,
+        messageId: record.message.id,
+        sequence: record.sequence,
+        author: messageAuthor(record.message),
+        threadId: record.message.metadata?.threadId,
+        attachment: safeAttachment,
+        dataBase64
+      };
+    }
+    const canonicalPath = await this.chat.attachments.ensureAttachmentOnDisk(conversation.id, record.attachment);
+    const localPath = await this.chat.attachments.ensureWorkingCopyOnDisk(conversation.id, record.attachment);
+    if (isKnownBinaryChatAttachment(record.attachment.filename, record.attachment.mimeType)) {
+      return {
+        conversationId: conversation.id,
+        requesterParticipantId: requester.id,
+        messageId: record.message.id,
+        sequence: record.sequence,
+        author: messageAuthor(record.message),
+        threadId: record.message.metadata?.threadId,
+        attachment: safeAttachment,
+        localPath,
+        binary: true,
+        note: `This file is stored on disk at ${localPath}. Inspect it directly with your file or shell tools, or copy it into the repository with app_chat_export_attachment.`
+      };
+    }
+    const prefix = await readFilePrefix(canonicalPath, MAX_INLINE_TEXT_TOOL_BYTES + 4);
+    if (isReadableTextAttachment(record.attachment.filename, record.attachment.mimeType, prefix, prefix.length > MAX_INLINE_TEXT_TOOL_BYTES)) {
+      const { text, truncated } = decodeUtf8Prefix(prefix, MAX_INLINE_TEXT_TOOL_BYTES);
+      return {
+        conversationId: conversation.id,
+        requesterParticipantId: requester.id,
+        messageId: record.message.id,
+        sequence: record.sequence,
+        author: messageAuthor(record.message),
+        threadId: record.message.metadata?.threadId,
+        attachment: safeAttachment,
+        localPath,
+        textContent: text,
+        ...(truncated ? { truncated: true, note: "Showing the start of this text file. Inspect localPath directly or export it with app_chat_export_attachment for the rest." } : {})
+      };
+    }
     return {
       conversationId: conversation.id,
       requesterParticipantId: requester.id,
@@ -307,9 +357,22 @@ export class ChatReadTools {
       sequence: record.sequence,
       author: messageAuthor(record.message),
       threadId: record.message.metadata?.threadId,
-      attachment: chatImageAttachmentForTool(record.attachment),
-      dataBase64
+      attachment: safeAttachment,
+      localPath,
+      binary: true,
+      note: `This file is stored on disk at ${localPath}. Inspect it directly with your file or shell tools, or copy it into the repository with app_chat_export_attachment.`
     };
+  }
+}
+
+async function readFilePrefix(filePath: string, maxBytes: number): Promise<Buffer> {
+  const handle = await openFile(filePath, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(maxBytes);
+    const { bytesRead } = await handle.read(buffer, 0, maxBytes, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
   }
 }
 

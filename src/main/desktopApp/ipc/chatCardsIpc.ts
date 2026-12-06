@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ipcMain } from "electron";
 import type {
-  ReadChatAttachmentRequest, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
+  ReadChatAttachmentRequest, ResolveChatAttachmentPathRequest, RespondToChatAppToolApprovalRequest, RespondToChatChoiceRequest, RespondToChatMentionsRequest,
   ToggleChatReactionRequest, CloseAccordCardRequest, DismissTurnFinishedNoteRequest
 } from "../../../shared/types";
 import { emitReviewProgress } from "../chatServices";
@@ -11,6 +11,10 @@ import type { DesktopApp } from "../desktopApp";
 export function registerChatCardsIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("chat:read-attachment", async (_event, request: ReadChatAttachmentRequest) => {
     return desktopApp.chatService.readChatAttachment(request);
+  });
+
+  ipcMain.handle("chat:resolve-attachment-path", async (_event, request: ResolveChatAttachmentPathRequest) => {
+    return desktopApp.chatService.resolveChatAttachmentPath(request);
   });
 
   ipcMain.handle("chat:toggle-reaction", async (_event, request: ToggleChatReactionRequest) => {

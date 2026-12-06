@@ -120,6 +120,10 @@ export interface MachineHelloBody {
    *  absent before, when the mode applied only to the member's next turn, in
    *  a new process that loses its background work. */
   liveModeChangeSupported?: boolean;
+  /** This runtime delivers generic file attachments (`metadata.fileAttachments`)
+   *  to its members' turns and MCP tools; absent before that existed, when a
+   *  file-bearing turn would reach the member without the file. */
+  fileAttachmentsSupported?: boolean;
   /** What each CLI here starts a new session in with this machine's own
    *  config (src/shared/cliStartDefaults.ts): a new main session that runs
    *  here starts in it, and its composer names its model. Absent from a

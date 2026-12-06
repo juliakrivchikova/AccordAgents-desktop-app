@@ -10,6 +10,7 @@ import type {
   ChatClaudePlanDecision,
   ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
+  ChatFileInput,
   ChatImageInput,
   ChatParticipant,
   ChatParticipantRequestBatch,
@@ -57,7 +58,8 @@ export function ChatThreadPanel(props: {
     repoFileMentions?: RepoFileMention[],
     imageAttachments?: ChatImageInput[],
     skillMentions?: ChatSkillMention[],
-    content?: string
+    content?: string,
+    fileAttachments?: ChatFileInput[]
   ) => boolean | void | Promise<boolean | void>;
   onClose: () => void;
   onApproveMentions: (sourceMessageId: string, targetParticipantIds: string[], continueRequester: boolean) => void;

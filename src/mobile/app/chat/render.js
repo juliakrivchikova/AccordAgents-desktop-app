@@ -247,10 +247,20 @@ export async function render(connectionStatus) {
       // rather than only after the desktop echoes it back.
       attachments: Array.isArray(entry.payload.attachments)
         ? entry.payload.attachments.map(function (attachment, index) {
+          const mime = String(attachment.mimeType || "").toLowerCase();
+          const isImage = attachment.kind === "image" || (attachment.kind !== "file" && (mime === "image/png" || mime === "image/jpeg" || mime === "image/webp"));
+          const kind = isImage ? "image" : "file";
+          const rawBase64 = typeof attachment.dataBase64 === "string" ? attachment.dataBase64 : "";
+          const padding = rawBase64.endsWith("==") ? 2 : rawBase64.endsWith("=") ? 1 : 0;
+          const sizeBytes = typeof attachment.sizeBytes === "number" && Number.isFinite(attachment.sizeBytes)
+            ? attachment.sizeBytes
+            : Math.max(0, Math.floor((rawBase64.length * 3) / 4) - padding);
           return {
             id: "outbox:" + entry.eventId + ":" + index,
-            filename: attachment.filename || "image",
+            kind: kind,
+            filename: attachment.filename || (kind === "file" ? "attachment" : "image"),
             mimeType: attachment.mimeType,
+            sizeBytes: sizeBytes,
             dataBase64: attachment.dataBase64
           };
         })
@@ -260,7 +270,11 @@ export async function render(connectionStatus) {
       // it by that until the server's copy says the same.
       ...(entry.hubDelivery && Array.isArray(entry.hubDelivery.targets) && entry.hubDelivery.targets.length
         ? { addressees: entry.hubDelivery.targets } : {}),
-      ...(refused ? { mark: MARK_REFUSED + ": " + (entry.lastError || "No reason was given.") } : {}),
+      ...(refused
+        ? { mark: MARK_REFUSED + ": " + (entry.lastError || "No reason was given.") }
+        : notSent && entry.lastError
+          ? { mark: entry.lastError }
+          : {}),
       onItsWay: notSent,
       refused: refused,
       createdAt: entry.createdAt

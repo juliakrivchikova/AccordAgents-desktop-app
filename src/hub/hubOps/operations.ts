@@ -337,8 +337,13 @@ export class Operations {
         // member's mode otherwise than its controls say: refused with the
         // line, as the computer refuses its own (cliModesTurnRefusal).
         if (device.role === "phone") {
-          const modes = await this.ops.memberRules.cliModesRefusal(conversation, turns.map((turn) => turn.participantId), devices);
+          const targetIds = turns.map((turn) => turn.participantId);
+          const modes = await this.ops.memberRules.cliModesRefusal(conversation, targetIds, devices);
           if (modes) return reject(opId, modes);
+          if (Array.isArray(message.metadata?.fileAttachments) && message.metadata.fileAttachments.length > 0) {
+            const filesRefusal = await this.ops.memberRules.fileAttachmentsRefusal(conversation, targetIds, devices);
+            if (filesRefusal) return reject(opId, filesRefusal);
+          }
         }
         conversation.messages.push(message);
         // A closed Accord's line is the User's own view of the chat, not

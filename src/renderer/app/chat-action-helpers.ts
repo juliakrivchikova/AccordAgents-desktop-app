@@ -1,4 +1,5 @@
 import type {
+  ChatFileInput,
   ChatImageInput,
   ChatParticipant,
   ChatProviderKind,
@@ -56,8 +57,10 @@ function chatProviderName(kind: ChatProviderKind): string {
   return cliProviderMetadata(kind).label;
 }
 
-export function initialChatTitle(initialMessage: string, imageAttachments: ChatImageInput[]): string {
-  return newChatTitle(initialMessage, imageAttachments[0]?.filename);
+export function initialChatTitle(initialMessage: string, imageAttachments: ChatImageInput[], fileAttachments: ChatFileInput[] = []): string {
+  if (imageAttachments.length > 0) return newChatTitle(initialMessage, imageAttachments[0]?.filename, true);
+  if (fileAttachments.length > 0) return newChatTitle(initialMessage, fileAttachments[0]?.filename, false);
+  return newChatTitle(initialMessage);
 }
 
 export function hasMultipleMentionedParticipants(content: string, conversation: Conversation): boolean {

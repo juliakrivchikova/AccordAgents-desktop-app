@@ -231,6 +231,27 @@
   background: var(--app-surface);
 }
 
+.pending-file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-text-3);
+}
+
+.pending-image-item.is-file {
+  grid-template-columns: 40px minmax(0, 158px) 24px;
+}
+
+.chat-composer-shell[data-drag-over="true"] {
+  border-color: var(--ui-primary);
+  background: var(--ui-row-hover);
+}
+
 .pending-image-item > div {
   min-width: 0;
   display: grid;

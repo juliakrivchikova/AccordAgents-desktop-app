@@ -54,6 +54,8 @@ import { ChatCompactionLine } from "./chat-compaction-line";
 import { ChatChoiceCard } from "./chat-choice-card";
 import { chatMessageCards } from "./chat-server-card";
 import { ChatImageAttachmentStrip } from "./chat-image-attachments";
+import { ChatFileAttachmentStrip } from "./chat-file-attachments";
+import { chatMessageFileAttachments } from "./chat-message-metadata";
 import { ChatExpandedProcessingTranscript, ChatInlineTranscript } from "./chat-streaming";
 import { ChatInterimPostList, StreamingContentWithInterimPosts, chatReplyPictures } from "./chat-interim-posts";
 import { ChatMessageHoverWhen, ChatMessageMeta } from "./chat-message-meta";
@@ -272,6 +274,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
   const skillMentions = chatMessageSkillMentions(message);
   const repoFileMentions = chatMessageRepoFileMentions(message);
   const { posts: interimPosts, all: allImageAttachments, own: imageAttachments } = chatReplyPictures(message);
+  const fileAttachments = chatMessageFileAttachments(message);
   const allPendingIds = pending.map((mention) => mention.targetParticipantId);
   const processingTranscript = message.metadata?.processingTranscript;
   const activityEvents = message.metadata?.activityEvents ?? [];
@@ -605,6 +608,9 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
           )}
           {imageAttachments.length > 0 && (
             <ChatImageAttachmentStrip conversationId={props.conversationId} attachments={imageAttachments} />
+          )}
+          {fileAttachments.length > 0 && (
+            <ChatFileAttachmentStrip conversationId={props.conversationId} attachments={fileAttachments} />
           )}
           <ChatMessageRefusal delivery={delivery} />
           <ChatMessageReactionList reactions={reactionEntries} onToggleReaction={toggleReaction} />

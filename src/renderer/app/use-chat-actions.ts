@@ -4,6 +4,7 @@ import type {
   ChatClaudePlanDecision,
   ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
+  ChatFileInput,
   ChatImageInput,
   ChatParticipantConfig,
   ChatSkillMention,
@@ -102,6 +103,7 @@ export interface SendChatMessageOptions extends ChatRunScopeOptions {
   skillMentions?: ChatSkillMention[];
   repoFileMentions?: RepoFileMention[];
   imageAttachments?: ChatImageInput[];
+  fileAttachments?: ChatFileInput[];
   /** Exactly these members (a member's session panel, or the sessions
    *  view's main composer to the main session). */
   targetParticipantIds?: string[];
@@ -113,6 +115,7 @@ export interface StartChatOptions {
   skillMentions?: ChatSkillMention[];
   repoFileMentions?: RepoFileMention[];
   imageAttachments?: ChatImageInput[];
+  fileAttachments?: ChatFileInput[];
   /** New chat's Accord window: the chat starts with this Accord, led by its
    *  main session, instead of the draft (which stays). */
   accord?: Omit<StartChatAccordOptions, "facilitatorParticipantId" | "targetParticipantIds">;
@@ -135,11 +138,12 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     const draftMessage = state.question.trim();
     const initialMessage = serializeComposerDraft(draftMessage).trim();
     const imageAttachments = options.imageAttachments ?? [];
+    const fileAttachments = options.fileAttachments ?? [];
     const repoFileMentions = options.repoFileMentions ?? [];
     const skillMentions = options.skillMentions ?? [];
     const accord = options.accord;
-    if (!accord && !initialMessage && imageAttachments.length === 0 && skillMentions.length === 0) {
-      state.setError("Enter a message or attach an image to start a chat.");
+    if (!accord && !initialMessage && imageAttachments.length === 0 && fileAttachments.length === 0 && skillMentions.length === 0) {
+      state.setError("Enter a message or attach a file to start a chat.");
       return false;
     }
     if (state.startingChatRef.current) {
@@ -179,7 +183,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       state.setCurrentRunId(runId);
       const result = await window.consensus.createChatConversation({
         runId,
-        title: accord ? initialChatTitle(accord.subject, []) : initialChatTitle(initialMessage, imageAttachments),
+        title: accord ? initialChatTitle(accord.subject, []) : initialChatTitle(initialMessage, imageAttachments, fileAttachments),
         repoPath: state.repoPath.trim() || undefined,
         skipDefaultParticipants: participants.length === 0,
         participants
@@ -202,7 +206,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
       }
       const optimisticFirst = isOptimisticSendContent(
         initialMessage,
-        imageAttachments.length > 0,
+        imageAttachments.length > 0 || fileAttachments.length > 0,
         skillMentions.length > 0,
         repoFileMentions.length > 0
       )
@@ -228,7 +232,8 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
         content: initialMessage,
         repoFileMentions,
         skillMentions,
-        imageAttachments
+        imageAttachments,
+        ...(fileAttachments.length > 0 ? { fileAttachments } : {})
       });
       if (optimisticFirst) {
         clearOptimisticMessage(state.optimisticMessagesRef?.current, result.conversation.id, optimisticFirst.id);
@@ -406,9 +411,10 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     const draftBeforeSend = state.chatMessageDraft;
     const content = (options.content ?? state.chatMessageDraft).trim();
     const imageAttachments = options.imageAttachments ?? [];
+    const fileAttachments = options.fileAttachments ?? [];
     const skillMentions = options.skillMentions ?? [];
-    if (!content && imageAttachments.length === 0 && skillMentions.length === 0) {
-      state.setError("Enter a chat message or attach an image.");
+    if (!content && imageAttachments.length === 0 && fileAttachments.length === 0 && skillMentions.length === 0) {
+      state.setError("Enter a chat message or attach a file.");
       return false;
     }
     const targetParticipantIds = options.targetParticipantIds?.length ? options.targetParticipantIds : undefined;
@@ -427,7 +433,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
     }
     const optimisticMessage = isOptimisticSendContent(
       content,
-      imageAttachments.length > 0,
+      imageAttachments.length > 0 || fileAttachments.length > 0,
       skillMentions.length > 0,
       (options.repoFileMentions?.length ?? 0) > 0
     )
@@ -457,6 +463,7 @@ export function useChatActions(state: AppState, conversationActions: Conversatio
         skillMentions,
         repoFileMentions: options.repoFileMentions,
         imageAttachments,
+        ...(fileAttachments.length > 0 ? { fileAttachments } : {}),
         threadId: options.threadId,
         parentMessageId: options.parentMessageId,
         chatThreadRootId: options.chatThreadRootId,

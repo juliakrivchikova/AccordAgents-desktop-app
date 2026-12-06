@@ -10,6 +10,7 @@ import type {
   ChatClaudePlanDecision,
   ChatUserQuestionAnswers,
   ChatAppToolApprovalScope,
+  ChatFileInput,
   ChatImageInput,
   ChatSkillMention,
   Conversation,
@@ -330,11 +331,12 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     repoFileMentions: RepoFileMention[] = [],
     imageAttachments: ChatImageInput[] = [],
     skillMentions: ChatSkillMention[] = [],
-    content?: string
+    content?: string,
+    fileAttachments: ChatFileInput[] = []
   ): Promise<boolean> {
     promptSuggestions.dismiss();
     // The sessions view's composer writes to the main session, whatever it names.
-    const sent = await props.onSend(repoFileMentions, imageAttachments, skillMentions, content, mainComposerTargetIds(sessions?.mainSessionId));
+    const sent = await props.onSend(repoFileMentions, imageAttachments, skillMentions, content, mainComposerTargetIds(sessions?.mainSessionId), fileAttachments);
     if (sent) {
       viewport.scrollToChatBottom();
     } else {
@@ -348,18 +350,19 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
     repoFileMentions: RepoFileMention[] = [],
     imageAttachments: ChatImageInput[] = [],
     skillMentions: ChatSkillMention[] = [],
-    contentOverride?: string
+    contentOverride?: string,
+    fileAttachments: ChatFileInput[] = []
   ): Promise<boolean> {
     const key = threadTextKey(rootMessage.id);
     const typed = storedDraft(key, "");
     const content = (contentOverride ?? typed).trim();
-    if (!content && imageAttachments.length === 0 && skillMentions.length === 0) {
+    if (!content && imageAttachments.length === 0 && fileAttachments.length === 0 && skillMentions.length === 0) {
       return false;
     }
     // Cleared as it goes: what is typed while it is being sent stays, and a
     // failed send gives the text back.
     setStoredDraft(key, "", "", isEmptyDraftText);
-    const sent = await props.onSendThread(rootMessage, content, repoFileMentions, imageAttachments, skillMentions);
+    const sent = await props.onSendThread(rootMessage, content, repoFileMentions, imageAttachments, skillMentions, fileAttachments);
     if (!sent) setStoredDraft<string>(key, (current) => current || typed, "", isEmptyDraftText);
     return sent;
   }
@@ -504,8 +507,8 @@ export function ChatConversationView(props: ChatConversationViewProps): JSX.Elem
           draft: selectedThreadDraft,
           approvalsByMessageId: approvalPlacement.byMessageId,
           onDraftChange: setSelectedThreadDraft,
-          onSend: (repoFileMentions, imageAttachments, skillMentions, content) =>
-            sendThreadDraft(selectedThreadRoot, repoFileMentions, imageAttachments, skillMentions, content),
+          onSend: (repoFileMentions, imageAttachments, skillMentions, content, fileAttachments) =>
+            sendThreadDraft(selectedThreadRoot, repoFileMentions, imageAttachments, skillMentions, content, fileAttachments),
           onClose: rightPanel.close
         } : undefined}
         loadingThread={loadingRestoredThread ? { onClose: rightPanel.close } : undefined}

@@ -16,6 +16,8 @@ import type { ArtifactFocus, ArtifactsContextValue } from "./artifacts-context";
 export interface PanelFileTarget {
   kind: "file";
   path: string;
+  /** Original attachment filename when showing a chat attachment stored under an internal ID. */
+  displayTitle?: string;
   line?: number;
   column?: number;
   /** Opened from this thread: the panel offers to go back to it. */
@@ -61,7 +63,8 @@ export interface ArtifactsState {
   openPanel: () => void;
   closePanel: () => void;
   openArtifact: (artifactId: string, focus?: ArtifactFocus) => void;
-  openFile: (target: Omit<PanelFileTarget, "kind">) => void;
+  beginFileOpen: () => number;
+  openFile: (target: Omit<PanelFileTarget, "kind"> & { conversationId?: string; requestToken?: number }) => void;
   openAttachment: (target: Omit<PanelAttachmentTarget, "kind">) => void;
   selectArtifact: (artifactId: string | undefined) => void;
   refresh: () => Promise<void>;
@@ -97,6 +100,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
       return {
         kind: "file",
         path: slot.path,
+        ...(slot.displayTitle ? { displayTitle: slot.displayTitle } : {}),
         ...(slot.line !== undefined ? { line: slot.line } : {}),
         ...(slot.column !== undefined ? { column: slot.column } : {}),
         ...(slot.returnThreadRootId ? { returnThreadRootId: slot.returnThreadRootId } : {})
@@ -116,6 +120,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
   const focus = focusState.conversationId === conversationId ? focusState.request : undefined;
   const focusSeq = useRef(0);
   const focusTaken = useRef(0);
+  const openFileSeq = useRef(0);
   const refreshGeneration = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -158,9 +163,12 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     });
   }, [conversationId, refresh]);
 
+  const beginFileOpen = useCallback(() => ++openFileSeq.current, []);
+
   const openArtifact = useCallback((artifactId: string, target?: ArtifactFocus) => {
     const id = conversationIdRef.current;
     if (!id) return;
+    openFileSeq.current += 1;
     setLastSelectedArtifactId(id, artifactId);
     setFocusState({
       conversationId: id,
@@ -176,14 +184,21 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     }
   }, []);
 
-  const openFile = useCallback((target: Omit<PanelFileTarget, "kind">) => {
+  const openFile = useCallback((target: Omit<PanelFileTarget, "kind"> & { conversationId?: string; requestToken?: number }) => {
     const id = conversationIdRef.current;
     if (!id) return;
+    if (target.conversationId && target.conversationId !== id) return;
+    if (target.requestToken !== undefined) {
+      if (target.requestToken !== openFileSeq.current) return;
+    } else {
+      openFileSeq.current += 1;
+    }
     rememberCurrentArtifact(id);
     setFocusState({ conversationId: id });
     setChatSlotPanel(id, {
       kind: "file",
       path: target.path,
+      ...(target.displayTitle ? { displayTitle: target.displayTitle } : {}),
       ...(target.line !== undefined ? { line: target.line } : {}),
       ...(target.column !== undefined ? { column: target.column } : {}),
       ...(target.returnThreadRootId ? { returnThreadRootId: target.returnThreadRootId } : {})
@@ -193,6 +208,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
   const openAttachment = useCallback((target: Omit<PanelAttachmentTarget, "kind">) => {
     const id = conversationIdRef.current;
     if (!id) return;
+    openFileSeq.current += 1;
     rememberCurrentArtifact(id);
     setFocusState({ conversationId: id });
     setChatSlotPanel(id, { kind: "attachment", target: { kind: "attachment", ...target } });
@@ -201,6 +217,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
   const openPanel = useCallback(() => {
     const id = conversationIdRef.current;
     if (!id) return;
+    openFileSeq.current += 1;
     // The top bar's Artifacts button shows artifacts, returning to the last
     // document viewed in this chat during this session if one is still selected.
     const lastSelected = getLastSelectedArtifactId(id);
@@ -210,6 +227,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
 
   const closePanel = useCallback(() => {
     const id = conversationIdRef.current;
+    openFileSeq.current += 1;
     rememberCurrentArtifact(id);
     setFocusState({ conversationId: id });
     closeChatSlotPanelIf(id, isArtifactsSlotKind);
@@ -245,6 +263,7 @@ export function useArtifacts(conversationId: string | undefined): ArtifactsState
     openPanel,
     closePanel,
     openArtifact,
+    beginFileOpen,
     openFile,
     openAttachment,
     selectArtifact,

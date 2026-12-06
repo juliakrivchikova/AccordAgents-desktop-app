@@ -20,7 +20,7 @@ export type PersistedChatSlotPanel =
   | { kind: "task"; taskId: string }
   | { kind: "thread"; rootId: string }
   | { kind: "artifacts"; selectedId?: string }
-  | { kind: "file"; path: string; line?: number; column?: number; returnThreadRootId?: string };
+  | { kind: "file"; path: string; displayTitle?: string; line?: number; column?: number; returnThreadRootId?: string };
 
 export type StoredChatSlotPanel =
   | PersistedChatSlotPanel
@@ -84,12 +84,14 @@ function parsePersistedPanel(value: unknown): PersistedChatSlotPanel | undefined
     case "file": {
       const path = nonEmptyString(record.path);
       if (!path) return undefined;
+      const displayTitle = nonEmptyString(record.displayTitle);
       const line = positiveInt(record.line);
       const column = positiveInt(record.column);
       const returnThreadRootId = nonEmptyString(record.returnThreadRootId);
       return {
         kind: "file",
         path,
+        ...(displayTitle ? { displayTitle } : {}),
         ...(line !== undefined ? { line } : {}),
         ...(column !== undefined ? { column } : {}),
         ...(returnThreadRootId ? { returnThreadRootId } : {})

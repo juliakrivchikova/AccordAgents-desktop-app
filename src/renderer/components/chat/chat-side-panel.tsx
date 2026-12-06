@@ -47,8 +47,13 @@ export function useChatSidePanel(props: {
     openAttachment: (target: Parameters<ArtifactsState["openAttachment"]>[0]) => {
       rememberThread(target.returnThreadRootId);
       artifacts.openAttachment(target);
+    },
+    beginFileAttachmentOpen: () => artifacts.beginFileOpen(),
+    openFileAttachment: (target: { path: string; displayTitle?: string; returnThreadRootId?: string; conversationId?: string; requestToken?: number }) => {
+      rememberThread(target.returnThreadRootId);
+      artifacts.openFile(target);
     }
-  }), [artifacts.openAttachment, rememberThread]);
+  }), [artifacts.beginFileOpen, artifacts.openAttachment, artifacts.openFile, rememberThread]);
 
   const returnThreadRootId = artifacts.fileTarget?.returnThreadRootId;
   const backToThread = returnThreadRootId ? () => {

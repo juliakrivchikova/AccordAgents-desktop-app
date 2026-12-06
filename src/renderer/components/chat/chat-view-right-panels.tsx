@@ -3,7 +3,7 @@ import { XIcon } from "@phosphor-icons/react";
 
 import { Delayed } from "@/components/ui/delayed";
 import type { DockedAccord } from "../../../shared/accordProgress";
-import type { ChatAppToolApproval, ChatImageInput, ChatSkillMention, Conversation, RepoFileMention } from "../../../shared/types";
+import type { ChatAppToolApproval, ChatFileInput, ChatImageInput, ChatSkillMention, Conversation, RepoFileMention } from "../../../shared/types";
 import { IconButton, SidePanelResizer } from "../primitives";
 import type { ChatMemberSendRequest } from "./chat-member-session-panel";
 import { ChatSessionsRightPanel, type ChatPanelMessageContext } from "./chat-sessions-right-panel";
@@ -30,7 +30,7 @@ export function ChatViewRightPanels(props: {
     draft: string;
     approvalsByMessageId: ReadonlyMap<string, ChatAppToolApproval[]>;
     onDraftChange: (value: string) => void;
-    onSend: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[], content?: string) => Promise<boolean>;
+    onSend: (repoFileMentions?: RepoFileMention[], imageAttachments?: ChatImageInput[], skillMentions?: ChatSkillMention[], content?: string, fileAttachments?: ChatFileInput[]) => Promise<boolean>;
     onClose: () => void;
   };
   /** Restored classic thread whose root message is still loading from older pages. */

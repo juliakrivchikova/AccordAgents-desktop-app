@@ -521,7 +521,7 @@ function App(): JSX.Element {
                 onSelectedParticipantRuntimeOverridesChange={state.setSelectedChatParticipantRuntimeOverrides}
                 onOpenProviderSettings={() => openSettingsSection("general")}
                 onRefreshAgents={() => conversationActions.refreshAgents({ force: true, trigger: "manual" })}
-                onStart={(repoFileMentions, imageAttachments, skillMentions) => chatActions.startChat({ repoFileMentions, imageAttachments, skillMentions })}
+                onStart={(repoFileMentions, imageAttachments, skillMentions, fileAttachments) => chatActions.startChat({ repoFileMentions, imageAttachments, fileAttachments, skillMentions })}
                 onStartAccord={(accord) => chatActions.startChat({ accord })}
               />
             </section>
