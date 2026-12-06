@@ -47,10 +47,11 @@ import {
   type MemoryTagsValue
 } from "../shared/memory";
 import { homeDeviceId } from "./hubOps";
-import { HubCliMemory, claudeFolderFromText, codexCwdFromBody, legacyUnmatchedFolder } from "./hubCliMemory";
+import { HubCliMemory, legacyUnmatchedFolder } from "./hubCliMemory";
 import { nearFirst, pickedNearFirst, placedScore } from "./memoryRanking";
 import { BUMP_SQL, SEQ_SQL, SUMMARY_COLUMNS, noteOf, parseTags, quote, searchText, summaryOf, type Row } from "./memoryRows";
 import { NOTE_ID, noteIdMissing, noteNamed } from "./memoryNoteIds";
+import { ownerSetScope, type OwnerScopeDeps } from "./memoryOwnerScope";
 import {
   QUERY_RULE,
   clampLimit,
@@ -173,6 +174,8 @@ export class HubMemory {
   private readonly chatSearch?: ChatSearchService;
   /** What members' CLIs remember on their own (shared/cliMemory.ts). */
   private readonly cliMemory: HubCliMemory;
+  /** The owner's scope changes in Settings → Memory (memoryOwnerScope.ts). */
+  private readonly scopeDeps: OwnerScopeDeps;
 
   constructor(
     private readonly storage: StorageService,
@@ -184,6 +187,13 @@ export class HubMemory {
     this.semantic = search.semantic;
     this.chatSearch = search.chatSearch;
     this.semantic?.setNoteSource({ notesPage: (afterId, limit) => this.notesPage(afterId, limit) });
+    this.scopeDeps = {
+      query: (sql) => this.query(sql),
+      run: (sql) => this.run(sql),
+      now: () => this.now(),
+      log: (event, payload) => this.log(event, payload),
+      semantic: () => this.semantic
+    };
     this.cliMemory = new HubCliMemory({
       query: (sql) => this.query(sql),
       run: (sql) => this.run(sql),
@@ -274,7 +284,7 @@ export class HubMemory {
         if (request.action === "full-content") return this.serialize(() => this.setFullContent(request.noteId, request.loadFullContent, device));
         if (request.action === "list") return this.ownerList(request);
         if (request.action === "owner-read") return this.readNote(request.noteId, undefined);
-        if (request.action === "owner-set-scope") return this.serialize(() => this.ownerSetScope(request, device));
+        if (request.action === "owner-set-scope") return this.serialize(() => ownerSetScope(this.scopeDeps, request, device));
         if (request.action === "export") return this.exportNotes(request.after);
         if (request.action === "import") return this.serialize(() => this.importNotes(request.notes, device));
         return this.serialize(() => this.deleteNote(request.noteId, device));
@@ -872,59 +882,6 @@ export class HubMemory {
     const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where ${archived} and kind <> 'status'${filters.sql}
       order by updated_at desc limit ${MEMORY_LIST_MAX + 1};`);
     return { ok: true, value: { notes: rows.slice(0, MEMORY_LIST_MAX).map(summaryOf), truncated: rows.length > MEMORY_LIST_MAX } };
-  }
-
-  /** Owner-only scope change from Settings → Memory (e.g. promoting an
-   *  unmatched CLI import to global or assigning it to a project). Sets
-   *  `updated_by = 'owner'` and bumps version so CLI sync respects it. */
-  private async ownerSetScope(request: Extract<HubMemoryRequest, { action: "owner-set-scope" }>, device: HubDevice): Promise<MemoryResult<MemoryNote>> {
-    if (typeof request.noteId !== "string" || !NOTE_ID.test(request.noteId)) return invalid(noteIdMissing("to move"));
-    if (request.scope !== "global" && request.scope !== "project" && request.scope !== "unmatched") {
-      return invalid("scope is global, project or unmatched.");
-    }
-    const rows = await this.query<Row>(`select ${SUMMARY_COLUMNS}, body from member_memory_notes where id = ${quote(request.noteId)};`);
-    const row = rows[0];
-    if (!row) return { ok: false, error: { code: "not_found", message: "There is no such note." } };
-    if (row.archivedAt || row.kind === "status") return invalid("An archived note cannot change scope.");
-    let scopeKey = "";
-    if (request.scope === "project") {
-      const projectPath = typeof request.projectPath === "string" ? request.projectPath.trim() : "";
-      if (!projectPath || projectPath.includes("\u0000") || projectPath.length > 4096) return invalid("Choose a project folder for a project note.");
-      scopeKey = projectPath;
-    } else if (request.scope === "unmatched") {
-      scopeKey = row.scope === "unmatched"
-        ? row.scopeKey
-        : (claudeFolderFromText(row.source ?? "") ?? codexCwdFromBody(row.body ?? "") ?? "unmatched");
-    }
-    if (row.scope === request.scope && row.scopeKey === scopeKey) return { ok: true, value: noteOf(row) };
-    const duplicate = (await this.query<Row>(`select ${SUMMARY_COLUMNS} from member_memory_notes where archived_at is null
-      and kind = ${quote(row.kind)} and scope = ${quote(request.scope)} and scope_key = ${quote(scopeKey)}
-      and title_key = ${quote(memoryTitleKey(row.title))} and id <> ${quote(row.id)} limit 1;`))[0];
-    if (duplicate) {
-      return {
-        ok: false,
-        error: {
-          code: "duplicate",
-          message: `A ${duplicate.kind} titled "${duplicate.title}" already exists there.`,
-          current: summaryOf(duplicate)
-        }
-      };
-    }
-    const now = this.now().toISOString();
-    const awaitingRepo = request.scope === "project" ? Number(row.awaitingRepository) : 0;
-    // Keep create_request_key so replaying the original create never creates a
-    // duplicate copy in the old scope (create() checks current visibility);
-    // clear last_request so an update replay cannot bypass visibility.
-    await this.run(`${BUMP_SQL} update member_memory_notes set scope = ${quote(request.scope)}, scope_key = ${quote(scopeKey)},
-      awaiting_repository = ${awaitingRepo}, updated_by = 'owner', version = version + 1, updated_at = ${quote(now)},
-      last_request = null,
-      change_seq = ${SEQ_SQL} where id = ${quote(row.id)} and version = ${row.version};`);
-    const after = (await this.query<Row>(`select ${SUMMARY_COLUMNS}, body from member_memory_notes where id = ${quote(row.id)};`))[0];
-    if (!after) return { ok: false, error: { code: "not_found", message: "The note was deleted meanwhile." } };
-    this.log("hub.memory.scope-updated", { noteId: row.id, scope: request.scope, version: after.version, deviceId: device.deviceId });
-    if (request.scope === "unmatched") this.semantic?.noteRemoved(row.id);
-    else this.semantic?.noteChanged({ id: after.id, title: after.title, tags: parseTags(after.tagsJson), body: after.body ?? "" });
-    return { ok: true, value: noteOf(after) };
   }
 
   /** The owner's copy: every note (archived too, bodies included) changed
