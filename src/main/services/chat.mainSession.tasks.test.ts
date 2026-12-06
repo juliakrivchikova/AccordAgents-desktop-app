@@ -413,7 +413,7 @@ test("a resume is due until it went out: an answered task whose resume went out 
 test("a member's plan goes with its live progress when it changes, stays on its reply, and its next turn goes on from it", async () => {
   const main = mainSession();
   const other = member("other-id", "other");
-  const progress: Array<{ plan?: unknown }> = [];
+  const progress: Array<{ plan?: unknown; state?: string; activity?: string; partialContent?: string }> = [];
   let turn = 0;
   const { service, storage, runs } = testService({
     conversation: mainSessionChat([main, other], { participantSessions: [sessionRecord(main, "s")] }),
@@ -425,6 +425,8 @@ test("a member's plan goes with its live progress when it changes, stays on its 
           out({ kind: "tool", text: "", planOp: { add: { id: "1", text: "Repro" } } });
           out({ kind: "tool", text: "", planOp: { add: { id: "2", text: "Fix" } } });
           out({ kind: "tool", text: "", planOp: { update: { id: "1", status: "completed" } } });
+          out({ kind: "tool", text: "Running tests\n", activityKind: "command", activityStatus: "started" });
+          out({ kind: "text", text: "Working on fix..." });
         } else {
           // Its CLI's task #2, made in the turn before.
           out({ kind: "tool", text: "", planOp: { update: { id: "2", status: "completed" } } });
@@ -436,8 +438,16 @@ test("a member's plan goes with its live progress when it changes, stays on its 
   const internals = service as unknown as { modules: { pendingReplies: { createAgentProgressSink: (...args: unknown[]) => { emit: (event: unknown) => void } } } };
   const original = internals.modules.pendingReplies.createAgentProgressSink.bind(internals.modules.pendingReplies);
   internals.modules.pendingReplies.createAgentProgressSink = (...args: unknown[]) => {
-    const callback = args[1] as ((value: { agentProgress?: { plan?: unknown } }) => void) | undefined;
-    args[1] = (value: { agentProgress?: { plan?: unknown } }) => { progress.push({ plan: value.agentProgress?.plan }); callback?.(value); };
+    const callback = args[1] as ((value: { agentProgress?: { plan?: unknown; state?: string; activity?: string; partialContent?: string } }) => void) | undefined;
+    args[1] = (value: { agentProgress?: { plan?: unknown; state?: string; activity?: string; partialContent?: string } }) => {
+      progress.push({
+        plan: value.agentProgress?.plan,
+        state: value.agentProgress?.state,
+        activity: value.agentProgress?.activity,
+        partialContent: value.agentProgress?.partialContent
+      });
+      callback?.(value);
+    };
     return original(...args);
   };
   const ask = async (prompt: string, trigger: string) => {
@@ -449,6 +459,11 @@ test("a member's plan goes with its live progress when it changes, stays on its 
   const firstReply = storage.current.messages.find((message) => message.participantId === other.id && message.content.startsWith("Done 1"))!;
   assert.deepEqual(firstReply.metadata?.plan, [{ id: "1", text: "Repro", status: "completed" }, { id: "2", text: "Fix", status: "pending" }]);
   assert.ok(progress.some((entry) => Array.isArray(entry.plan) && (entry.plan as unknown[]).length === 2), "the plan went with the live progress");
+  const runningAfterPlan = progress.filter((entry) => entry.state === "running" && (entry.partialContent || entry.activity === "Running tests"));
+  assert.ok(runningAfterPlan.length > 0, "subsequent tool/text frames were emitted");
+  for (const frame of runningAfterPlan) {
+    assert.deepEqual(frame.plan, [{ text: "Repro", status: "completed" }, { text: "Fix", status: "pending" }], "plan is preserved on subsequent live text/tool frames");
+  }
   await ask("Second turn", "t2");
   await waitFor(() => storage.current.messages.some((message) => message.participantId === other.id && message.content.startsWith("Done 2")), 5000);
   const secondReply = storage.current.messages.find((message) => message.participantId === other.id && message.content.startsWith("Done 2"))!;

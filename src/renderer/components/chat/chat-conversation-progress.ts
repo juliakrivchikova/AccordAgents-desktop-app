@@ -142,7 +142,14 @@ export function liveMessageProgressById(progress: ReviewProgress[]): Map<string,
       runIdsByMessageId.delete(agentProgress.messageId);
       continue;
     }
-    map.set(agentProgress.messageId, agentProgress);
+    const current = map.get(agentProgress.messageId);
+    const plan = "plan" in agentProgress ? agentProgress.plan : current?.plan;
+    map.set(
+      agentProgress.messageId,
+      plan !== undefined && agentProgress.plan === undefined
+        ? { ...agentProgress, plan }
+        : agentProgress
+    );
     runIdsByMessageId.set(agentProgress.messageId, item.runId);
   }
   return map;

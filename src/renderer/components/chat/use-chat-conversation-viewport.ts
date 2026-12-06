@@ -567,6 +567,10 @@ export function useChatConversationViewport(props: {
     }
   }, [props.messageFocusRequest?.nonce, props.messageFocusRequest?.pending, props.messageFocusRequest?.approvalId]);
 
+  const latestPlanSignature = props.latestProgress?.agentProgress?.plan
+    ?.map((step) => `${step.status}:${step.text}`)
+    .join("\n");
+
   useLayoutEffect(() => {
     if (hasUnconsumedFocusIntent()) {
       suppressAutoScrollForFocus();
@@ -582,10 +586,12 @@ export function useChatConversationViewport(props: {
     props.topLevelMessages.length,
     props.latestMessage?.content,
     props.latestMessage?.status,
+    props.latestMessage?.metadata?.plan?.length,
     props.latestProgress?.message,
     props.latestProgress?.agentProgress?.partialContent,
     props.latestProgress?.agentProgress?.activity,
     props.latestProgress?.agentProgress?.activityEvents?.length,
+    latestPlanSignature,
     props.thinkingSignature,
     props.draft,
     props.isRunning,

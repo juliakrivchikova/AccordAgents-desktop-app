@@ -140,6 +140,15 @@ export function ChatMemberSessionPanel(props: {
   const focusedNonceRef = useRef<number | undefined>();
   const firstMessageIdRef = useRef<string | undefined>();
   const last = props.messages[props.messages.length - 1];
+  const lastPlanSignature = props.messages
+    .map((message) => {
+      const plan = message.status === "pending" && message.role === "participant"
+        ? props.messageProps(message).liveProgress?.plan ?? message.metadata?.plan
+        : message === last ? message.metadata?.plan : undefined;
+      return plan?.length ? `${message.id}:${plan.map((step) => `${step.status}:${step.text}`).join("|")}` : "";
+    })
+    .filter(Boolean)
+    .join("\n");
   useLayoutEffect(() => {
     stuckRef.current = true;
   }, [member.id]);
@@ -173,7 +182,7 @@ export function ChatMemberSessionPanel(props: {
     if (body && (pinned || prepended)) {
       lastScrollTopRef.current = body.scrollTop;
     }
-  }, [member.id, props.focus?.nonce, props.messages.length, last?.content.length, last?.status]);
+  }, [member.id, props.focus?.nonce, props.messages.length, last?.content.length, last?.status, lastPlanSignature]);
 
   async function send(
     repoFileMentions: RepoFileMention[] = [],

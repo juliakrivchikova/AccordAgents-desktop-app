@@ -65,6 +65,7 @@ await build({
     "renderer/components/chat/chat-sessions-activity.test.tsx",
     "renderer/components/chat/chat-live-steps.test.tsx",
     "renderer/components/chat/chat-live-steps-order.test.tsx",
+    "renderer/components/chat/chat-plan-card.test.tsx",
     "renderer/components/chat/chat-view-switch.test.tsx",
     "shared/mainSessionView.test.ts",
     "shared/sessionsViewText.test.ts",

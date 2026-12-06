@@ -73,6 +73,7 @@ import { WorkedRow } from "./chat-worked-row";
 import { ChatWaitingMessageActions } from "./chat-waiting-message";
 import { ChatDelegationRows, ChatRepliedRows, ChatWorkedFold } from "./chat-delegation-fold";
 import { ChatSessionsFinishedActivity, ChatSessionsRunningReply, sessionsReplyHasActivity } from "./chat-sessions-activity";
+import { ChatPlanCard } from "./chat-plan-card";
 import { ChatStepsFold } from "./chat-live-steps";
 import { mainSessionMemberOf, sessionsCompactionLineOf, withoutLeadingMention } from "../../../shared/mainSession";
 import { firstTextLine, type SessionsReplyEntry, type SessionsTaskEntry } from "../../../shared/mainSessionView";
@@ -255,6 +256,8 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
     liveActivityEvents: props.liveProgress?.activityEvents,
     persistedActivityEvents: message.metadata?.activityEvents
   });
+  const livePlan = isStreaming ? (props.liveProgress?.plan ?? message.metadata?.plan) : undefined;
+  const finishedPlan = !isStreaming ? message.metadata?.plan : undefined;
   const participant = message.participantId
     ? props.participants?.find((item) => item.id === message.participantId)
     : message.role === "system"
@@ -518,6 +521,7 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
                 conversationId={props.conversationId}
                 foldSteps={foldSteps}
                 waitingForUser={heldForUser}
+                plan={repliedRows ? undefined : livePlan}
                 tasks={props.sessionsWork?.length || repliedRows ? (
                   <>
                     {repliedRows}
@@ -536,9 +540,11 @@ export const ChatMessageItem = memo(function ChatMessageItem(props: {
                 posts={interimPosts}
                 attachments={allImageAttachments}
                 foldSteps={foldSteps}
+                plan={livePlan}
               />
             ) : (
               <>
+                {!repliedRows && !accordLaunch && finishedPlan && finishedPlan.length > 0 && <ChatPlanCard plan={finishedPlan} />}
                 <ChatInterimPostList conversationId={props.conversationId} posts={interimPosts} attachments={allImageAttachments} />
                 {hasProcessingTranscript && processingTranscriptOpen && processingTranscriptView && !sessionsFoldActivity && !repliedRows ? (
                   <ChatExpandedProcessingTranscript

@@ -483,8 +483,11 @@ export interface AgentRunProgress {
   state: "running" | "finished";
   activity?: string;
   activityEvents?: ChatAgentActivityEvent[];
-  /** The member's own plan, when it changed since the last progress. */
+  /** The member's own plan as it stands now (persisted in metadata.plan on completion). */
   plan?: import("../tasks").TaskPlanStep[];
+  /** When the CLI last stated or updated `plan` (ISO timestamp), so later text/tool
+   *  frames carrying the same plan do not bump task sync timestamps. */
+  planAt?: string;
   messageId?: string;
   partialContent?: string;
   remoteRunStatus?: ChatRemoteRunStatus;

@@ -1,0 +1,134 @@
+/* Collapsible plan checklist card inside chat replies (chat-plan-card.tsx):
+   quiet panel surface, 8px radius, hairline header/body split, tabular counter,
+   and brand-tint hover matching the app's UI kit tokens. */
+
+.chat-plan-card {
+  margin: 4px 0 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg-panel);
+  overflow: hidden;
+  transition: border-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.chat-plan-card:hover {
+  border-color: var(--ui-card-hover-border);
+}
+
+.chat-plan-card-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.chat-plan-card-toggle:hover {
+  background: var(--ui-row-hover);
+}
+
+.chat-plan-card-toggle:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--ui-radius-8);
+}
+
+.chat-plan-card-lead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.chat-plan-card-icon {
+  flex: none;
+  color: var(--ui-text-3);
+}
+
+.chat-plan-card-icon.is-complete {
+  color: var(--ui-success);
+}
+
+.chat-plan-card-title {
+  flex: none;
+  color: var(--ui-text);
+  font-weight: 500;
+}
+
+.chat-plan-card-count {
+  flex: none;
+  color: var(--ui-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-plan-card-preview {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-plan-card-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.chat-plan-card-meter {
+  position: relative;
+  display: inline-block;
+  width: 40px;
+  height: 3px;
+  border-radius: var(--ui-radius-4);
+  background: var(--ui-border);
+  overflow: hidden;
+}
+
+.chat-plan-card-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--ui-radius-4);
+  background: var(--ui-primary);
+  transition: width var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.chat-plan-card.is-complete .chat-plan-card-meter-fill {
+  background: var(--ui-success);
+}
+
+.chat-plan-card-caret {
+  flex: none;
+  color: var(--ui-text-3);
+  transition: transform var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.chat-plan-card-toggle[aria-expanded="true"] .chat-plan-card-caret {
+  transform: rotate(90deg);
+}
+
+.chat-plan-card-body {
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.chat-plan-card-body .task-plan {
+  padding: 8px 10px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}

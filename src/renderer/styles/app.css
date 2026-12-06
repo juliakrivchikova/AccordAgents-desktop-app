@@ -37,6 +37,7 @@
 @import "./views/chat-conversation/accord-cards.css" layer(components);
 @import "./views/chat-conversation/accord-dock.css" layer(components);
 @import "./views/chat-conversation/turn-notes.css" layer(components);
+@import "./views/chat-conversation/plan-card.css" layer(components);
 @import "./views/chat-scripts.css" layer(components);
 @import "./views/chat-connector-sign-in.css" layer(components);
 @import "./views/chat-plan-approval.css" layer(components);

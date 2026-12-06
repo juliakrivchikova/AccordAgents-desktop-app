@@ -288,7 +288,7 @@ export class PendingReplies {
     let pendingTimer: NodeJS.Timeout | undefined;
     let dirty = false;
     let plan: PlanStep[] | undefined;
-    let planChanged = false;
+    let planAt: string | undefined;
     const position = (): { contentLength: number; activitySequence: number } => ({
       contentLength: cumulative.length,
       activitySequence: activity.sequence
@@ -318,12 +318,11 @@ export class PendingReplies {
           messageId,
           activity: activity.label,
           activityEvents: activity.events,
-          ...(planChanged && plan ? { plan: planSteps(plan) } : {}),
+          ...(plan ? { plan: planSteps(plan), ...(planAt ? { planAt } : {}) } : {}),
           partialContent,
           ...(mobileEventId ? { mobileEventId } : {})
         }
       });
-      planChanged = false;
     };
 
     const scheduleFlush = (): void => {
@@ -346,7 +345,7 @@ export class PendingReplies {
       }
       if (event.planOp) {
         plan = applyPlanOp(plan ?? seedPlan ?? [], event.planOp);
-        planChanged = true;
+        planAt = new Date().toISOString();
         dirty = true;
         flush();
         if (!event.text.trim()) return;

@@ -269,11 +269,17 @@ function claudePlanOps(event: unknown): PlanOp[] {
   return ops;
 }
 
+/** Top-level Claude Code task-list tools that feed `claudePlanOps` and the
+ *  live plan card directly; subagent calls (`parent_tool_use_id` set) still
+ *  emit ordinary activity rows because they do not drive the member's plan. */
+const CLAUDE_PLAN_TOOLS: ReadonlySet<string> = new Set(["TodoWrite", "TaskCreate", "TaskUpdate"]);
+
 function claudeToolCalls(event: unknown, toolContext: ClaudeToolActivityContext): Array<CliToolActivity & { id?: string }> {
   const record = asRecord(event);
   if (!record) {
     return [];
   }
+  const isSubagent = record.parent_tool_use_id !== undefined && record.parent_tool_use_id !== null;
   const message = asRecord(record.message) ?? record;
   const content = message.content;
   if (!Array.isArray(content)) {
@@ -286,7 +292,7 @@ function claudeToolCalls(event: unknown, toolContext: ClaudeToolActivityContext)
       continue;
     }
     const name = stringField(blockRecord, "name");
-    if (name && !CLAUDE_TOOLS_WITHOUT_ROW.has(name)) {
+    if (name && !CLAUDE_TOOLS_WITHOUT_ROW.has(name) && (isSubagent || !CLAUDE_PLAN_TOOLS.has(name))) {
       const id = stringField(blockRecord, "id");
       calls.push({ ...claudeToolActivity(name, asRecord(blockRecord.input), toolContext), ...(id ? { id } : {}) });
     }

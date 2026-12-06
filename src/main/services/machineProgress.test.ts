@@ -81,3 +81,103 @@ test("a blocked writer retains tool transitions as deltas without quadratic answ
     assert.equal(reconstructed?.agentProgress?.activityEvents?.[0].sequence, 256);
   } finally { release(); sender.close(); }
 });
+
+test("progress deltas preserve live plan across non-plan frames without resending unchanged steps", () => {
+  const plan1 = [
+    { text: "Inspect transport", status: "completed" as const },
+    { text: "Fix frame overwrite", status: "in_progress" as const },
+    { text: "Verify UI", status: "pending" as const }
+  ];
+  const plan2 = [
+    { text: "Inspect transport", status: "completed" as const },
+    { text: "Fix frame overwrite", status: "completed" as const },
+    { text: "Verify UI", status: "in_progress" as const }
+  ];
+  const step1: ReviewProgress = {
+    ...progress("Hello"),
+    agentProgress: { ...progress("Hello").agentProgress!, plan: plan1, planAt: "2026-09-06T20:00:00Z" }
+  };
+  const step2: ReviewProgress = {
+    ...progress("Hello world"),
+    createdAt: "2026-09-06T20:00:05Z",
+    agentProgress: { ...progress("Hello world").agentProgress!, plan: plan1, planAt: "2026-09-06T20:00:00Z" }
+  };
+  const step3: ReviewProgress = {
+    ...progress("Hello world!"),
+    createdAt: "2026-09-06T20:00:10Z",
+    agentProgress: { ...progress("Hello world!").agentProgress!, plan: plan2, planAt: "2026-09-06T20:00:10Z" }
+  };
+  const finished: ReviewProgress = {
+    runId: "run",
+    phase: "debate",
+    message: "Finished",
+    createdAt: "2026-09-06T20:00:15Z",
+    agentProgress: { participantId: "member", participantLabel: "Machine member", state: "finished", messageId: "reply" }
+  };
+
+  const f1 = encodeMachineProgress(undefined, step1, { conversationId: "chat", streamId: "s", sequence: 1 });
+  assert.equal(f1.hasPlan, true);
+  assert.deepEqual(f1.progress.agentProgress?.plan, plan1, "changed plan stays in progress.agentProgress.plan for older desktops");
+  const d1 = decodeMachineProgress(undefined, f1);
+  assert.deepEqual(d1, step1);
+
+  const f2 = encodeMachineProgress(step1, step2, { conversationId: "chat", streamId: "s", sequence: 2, previousEventId: machineProgressEventId(f1) });
+  assert.equal(f2.hasPlan, true);
+  assert.equal(f2.progress.agentProgress?.plan, undefined, "unchanged plan is carried forward without resending on the wire");
+  const d2 = decodeMachineProgress(d1, f2);
+  assert.deepEqual(d2, step2);
+  // Carrying forward an unchanged plan also preserves previous planAt if omitted on the frame.
+  const f2WithoutPlanAt: MachineProgressFrame = {
+    ...f2,
+    progress: { ...f2.progress, agentProgress: { ...f2.progress.agentProgress!, planAt: undefined } }
+  };
+  assert.equal(decodeMachineProgress(d1, f2WithoutPlanAt).agentProgress?.planAt, "2026-09-06T20:00:00Z");
+  assert.throws(() => decodeMachineProgress(undefined, { ...f2, content: { retain: 0, append: "x" }, activity: { upserts: [], removedIds: [], order: [] } }), /plan base/);
+
+  const f3 = encodeMachineProgress(step2, step3, { conversationId: "chat", streamId: "s", sequence: 3, previousEventId: machineProgressEventId(f2) });
+  assert.equal(f3.hasPlan, true);
+  assert.deepEqual(f3.progress.agentProgress?.plan, plan2);
+  const d3 = decodeMachineProgress(d2, f3);
+  assert.deepEqual(d3, step3);
+
+  // Explicit empty-plan clear stays on progress.agentProgress.plan so older desktops clear too.
+  const cleared: ReviewProgress = {
+    ...progress("Hello world!"),
+    createdAt: "2026-09-06T20:00:12Z",
+    agentProgress: { ...progress("Hello world!").agentProgress!, plan: [], planAt: "2026-09-06T20:00:12Z" }
+  };
+  const fClear = encodeMachineProgress(step3, cleared, { conversationId: "chat", streamId: "s", sequence: 4, previousEventId: machineProgressEventId(f3) });
+  assert.equal(fClear.hasPlan, true);
+  assert.deepEqual(fClear.progress.agentProgress?.plan, []);
+  const dClear = decodeMachineProgress(d3, fClear);
+  assert.deepEqual(dClear, cleared);
+
+  const f4 = encodeMachineProgress(cleared, finished, { conversationId: "chat", streamId: "s", sequence: 5, previousEventId: machineProgressEventId(fClear) });
+  assert.equal(f4.hasPlan, false);
+  assert.equal(f4.progress.agentProgress?.plan, undefined);
+  const d4 = decodeMachineProgress(dClear, f4);
+  assert.deepEqual(d4, finished);
+  assert.equal(d4.agentProgress?.plan, undefined);
+
+  // Legacy frame omitting hasPlan uses only what the frame carries (never carries stale plan without planAt into TaskSync).
+  const legacyTextFrame: MachineProgressFrame = {
+    type: "machine.turn.progress.delta",
+    conversationId: "chat",
+    runId: "run",
+    streamId: "s",
+    sequence: 4,
+    progress: {
+      runId: "run",
+      phase: "debate",
+      message: "Responding",
+      createdAt: "2026-09-06T20:00:12Z",
+      agentProgress: { participantId: "member", participantLabel: "Machine member", state: "running", messageId: "reply" }
+    },
+    hasContent: true,
+    hasActivityEvents: true,
+    content: { retain: step3.agentProgress!.partialContent!.length, append: " more" },
+    activity: { upserts: [], removedIds: [] }
+  };
+  const dLegacy = decodeMachineProgress(d3, legacyTextFrame);
+  assert.equal(dLegacy.agentProgress?.plan, undefined);
+});

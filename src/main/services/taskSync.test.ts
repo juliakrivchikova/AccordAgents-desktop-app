@@ -678,3 +678,61 @@ test("a split task's member with its own plan on the server gets its CLI's next 
   await sync.settle();
   assert.deepEqual(partPlans(), ["10:00", "10:02"]);
 });
+
+test("subsequent live frames carrying an unchanged plan with the same planAt do not bump planAt or overwrite a newer app_tasks_plan write", async () => {
+  let own: Partial<TaskSummary> = {};
+  const { sync, entries, sent } = recorder(() => [task(own)]);
+  await sync.refresh();
+  const steps = [{ text: "Step 1", status: "in_progress" as const }];
+  sync.noteProgress({
+    runId: "r",
+    phase: "debate",
+    message: "",
+    createdAt: "2026-12-03T10:00:00.000Z",
+    agentProgress: { participantId: "nora-id", participantLabel: "@nora", state: "running", plan: steps, planAt: "2026-12-03T10:00:00.000Z" }
+  });
+  sync.noteChat(chat());
+  await sync.settle();
+  const sentBefore = sent.length;
+  assert.equal(entries("task-0001").filter((entry) => entry.plan).length, 1);
+
+  // Member writes its own plan at 10:01 via app_tasks_plan.
+  own = ownAt("01");
+  await sync.refresh();
+
+  // Subsequent text frame at 10:02 carries forward the same CLI plan with its original planAt (10:00).
+  sync.noteProgress({
+    runId: "r",
+    phase: "debate",
+    message: "",
+    createdAt: "2026-12-03T10:02:00.000Z",
+    agentProgress: {
+      participantId: "nora-id",
+      participantLabel: "@nora",
+      state: "running",
+      partialContent: "Streaming text...",
+      plan: steps,
+      planAt: "2026-12-03T10:00:00.000Z"
+    }
+  });
+  await sync.settle();
+  assert.equal(sent.length, sentBefore, "unchanged carried-forward plan triggers no sync churn and does not overwrite app_tasks_plan");
+
+  // An actual plan update at 10:03 with a newer planAt DOES sync.
+  sync.noteProgress({
+    runId: "r",
+    phase: "debate",
+    message: "",
+    createdAt: "2026-12-03T10:03:00.000Z",
+    agentProgress: {
+      participantId: "nora-id",
+      participantLabel: "@nora",
+      state: "running",
+      plan: [{ text: "Step 1", status: "completed" }],
+      planAt: "2026-12-03T10:03:00.000Z"
+    }
+  });
+  await sync.settle();
+  assert.equal(entries("task-0001").filter((entry) => entry.plan).length, 2);
+  assert.equal(entries("task-0001").filter((entry) => entry.plan).at(-1)?.planAt, "2026-12-03T10:03:00.000Z");
+});
