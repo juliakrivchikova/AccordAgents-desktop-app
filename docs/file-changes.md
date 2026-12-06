@@ -59,15 +59,29 @@ computer even after the member is removed.
 
 ## The side panel
 
+- Looks as the approved mockups in `docs/design/file-changes/` draw it
+  (the User, 2026-12-06: "make it as in the mockup"); a difference from
+  them is shown to her as the mockup and the app side by side in one
+  picture.
 - Changes: the file as it is now, editable, with the removed lines shown
-  inline (`@codemirror/merge`). The file before the change is worked out
-  once, when the panel opens, by undoing the kept diff on the current text,
-  so later edits (the User's own included) show as changes too.
+  inline (`@codemirror/merge`), each row numbered as it was and as it is,
+  with its sign, and changed rows tinted (`editor-diff-gutter.ts`). Runs of
+  unchanged lines fold to "N unchanged lines" (a click opens them). Each
+  line stays on one row, cut with "…". The file before the change is worked
+  out once, when the panel opens, by undoing the kept diff on the current
+  text, so later edits (the User's own included) show as changes too.
 - View for what reads as something else (Markdown, HTML, CSV, a picture, a
-  PDF); Edit for text, with a change mark beside each changed line. Text
-  kinds that have no view of their own have Changes and Edit only.
+  PDF); Edit for text, with a bar beside each changed line: green added,
+  yellow changed, a red corner where lines were removed. Text kinds that
+  have no view of their own have Changes and Edit only.
+- Changes and Edit open at the reply's first change; once the cursor was
+  placed, switching keeps it in view.
 - ‹ n of N › steps through the reply's files; Review shows all of them, one
-  under another, as the reply kept them.
+  under another, as the reply kept them, each in a card that folds, in the
+  file's language colors (`patch-highlight.ts`, loaded with the editor).
+  At first files open from the top until 23 rows show (`REVIEW_ROWS`); the
+  file where they run out shows its first rows and "N more lines", the
+  rest start folded. A file's name and its ↗ open it in the panel.
 - When the file no longer fits the kept diff (changed in the same places,
   deleted) the panel shows the kept diff read-only and says why.
 - A cloud member's file is on its machine: the panel shows the kept diff

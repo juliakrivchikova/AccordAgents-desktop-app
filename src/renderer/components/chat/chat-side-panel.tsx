@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from "react";
 
-import type { AppSettings, Conversation, LocalFileOpenAction } from "../../../shared/types";
+import type { AppSettings, ChatMessage, Conversation, LocalFileOpenAction } from "../../../shared/types";
 import { artifactMembersForConversation } from "../../../shared/artifacts";
 import { ArtifactsPanel } from "../artifacts/artifacts-panel";
 import type { ArtifactsState } from "../artifacts/use-artifacts";
@@ -11,6 +11,9 @@ import { AttachmentPanelContext, FileChangesPanelContext } from "../files/file-p
 import type { FileChangeStep } from "../files/file-panel-toolbar";
 import { fileChangeAt, replyFileChanges } from "../files/reply-file-changes";
 import type { SharedSidePanelResize } from "../primitives";
+import { formatChatTime } from "./chat-format";
+import { chatParticipants } from "./chat-message-metadata";
+import { useSessionsViewLabel } from "./chat-sessions-links";
 
 /**
  * What the chat's side panel shows (artifacts, a local file or an attached
@@ -88,6 +91,13 @@ export function useChatSidePanel(props: {
   return { openInPanel, attachmentContext, changesContext, backToThread };
 }
 
+/** Who made a reply's changes and when, as the chat names them: "board · 14:32". */
+function replyByline(message: ChatMessage, conversation: Conversation, viewLabel: (label: string) => string): string {
+  const handle = chatParticipants(conversation).find((participant) => participant.id === message.participantId)?.handle;
+  const who = viewLabel(handle ? `@${handle}` : message.participantLabel ?? "").replace(/^@/, "");
+  return [who, formatChatTime(message.createdAt)].filter(Boolean).join(" · ");
+}
+
 export function ChatSidePanel(props: {
   conversation: Conversation;
   settings: AppSettings;
@@ -98,6 +108,7 @@ export function ChatSidePanel(props: {
   openFileOutside: (ref: FileLinkRef, action: LocalFileOpenAction) => void;
 }): JSX.Element {
   const { artifacts } = props;
+  const viewLabel = useSessionsViewLabel();
   const target = artifacts.fileTarget;
   const back = props.backToThread
     ? { label: "Back to thread", onClick: props.backToThread }
@@ -116,6 +127,7 @@ export function ChatSidePanel(props: {
     return (
       <FileChangesReviewPanel
         changes={reply.changes}
+        byline={replyByline(reply.message, props.conversation, viewLabel)}
         onOpenFile={(path) => artifacts.openFile({ path, changesOf: target.messageId, returnThreadRootId: target.returnThreadRootId })}
         onClose={artifacts.closePanel}
         back={back}

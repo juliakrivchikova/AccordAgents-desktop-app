@@ -181,9 +181,23 @@
   border-bottom: 1px solid var(--ui-border-subtle);
 }
 
+/* A segmented switch, as the approved mockups draw it (2026-12-06). */
 .file-mode-switch {
   display: inline-flex;
   gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-8);
+  background: var(--ui-bg);
+}
+
+.file-mode-switch [data-slot="icon-button"] {
+  border-radius: var(--ui-radius-6);
+}
+
+.file-mode-switch [data-slot="icon-button"][aria-pressed="true"] {
+  background: var(--ui-bg-muted);
+  color: var(--ui-text);
 }
 
 .file-panel-stepper {
@@ -255,6 +269,48 @@
   border: 0;
   border-radius: 0;
   background: var(--app-surface);
+}
+
+/* The panel's Markdown in the approved mockup's sizes (2026-12-06): a step
+   smaller and tighter than an artifact document. */
+.file-markdown-preview.artifact-content-markdown {
+  padding-top: 14px;
+}
+
+.file-markdown-preview.artifact-content-markdown .markdown-text {
+  font-size: 13px;
+}
+
+.file-markdown-preview.artifact-content-markdown .markdown-text > * + * {
+  margin-top: 8px;
+}
+
+.file-markdown-preview.artifact-content-markdown .markdown-text > .markdown-heading-1:first-child {
+  margin-top: 4px;
+}
+
+.file-markdown-preview.artifact-content-markdown .markdown-text > .markdown-heading-1 + * {
+  margin-top: 10px;
+}
+
+.file-markdown-preview.artifact-content-markdown .markdown-text > .markdown-heading-2 {
+  font-size: 15px;
+}
+
+.file-markdown-preview.artifact-content-markdown .markdown-text > .markdown-heading-2:not(:first-child) {
+  margin-top: 18px;
+}
+
+.file-markdown-preview.artifact-content-markdown .markdown-text > .markdown-heading-2 + * {
+  margin-top: 6px;
+}
+
+.file-markdown-preview.artifact-content-markdown .markdown-list {
+  padding-left: 20px;
+}
+
+.file-markdown-preview.artifact-content-markdown .markdown-list li + li {
+  margin-top: 2px;
 }
 
 /* Tables. */
@@ -367,3 +423,18 @@
   text-decoration: underline dotted;
   text-underline-offset: 2px;
 }
+
+/* Code's colors (files/code-highlight.ts), in the editor and in a recorded change. */
+.code-tok-keyword { color: var(--app-code-keyword); }
+.code-tok-string { color: var(--app-code-string); }
+.code-tok-number { color: var(--app-code-number); }
+.code-tok-comment { color: var(--app-code-comment); font-style: italic; }
+.code-tok-function { color: var(--app-code-function); }
+.code-tok-type { color: var(--app-code-type); }
+.code-tok-property { color: var(--app-code-property); }
+.code-tok-meta { color: var(--app-code-meta); }
+.code-tok-heading { color: var(--app-text-strong); font-weight: 600; }
+.code-tok-link { color: var(--ui-link); text-decoration: underline; }
+.code-tok-emphasis { font-style: italic; }
+.code-tok-strong { font-weight: 600; }
+.code-tok-invalid { color: var(--app-code-invalid); }

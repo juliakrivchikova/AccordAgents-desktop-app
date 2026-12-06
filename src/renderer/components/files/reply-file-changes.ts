@@ -1,16 +1,17 @@
 import type { ChatFileChange, ChatFileChanges, ChatMessage } from "../../../shared/types";
 
-/** A reply's file changes, and whether a machine made them (its files are
+/** A reply's file changes, the reply, and whether a machine made them (its files are
  *  there, not on this computer: recorded with the reply, so it holds after
  *  the member is removed or moved). undefined when the reply is not among
  *  the loaded messages or changed no file. */
 export function replyFileChanges(
   messages: readonly ChatMessage[],
   messageId: string
-): { changes: ChatFileChanges; cloud: boolean } | undefined {
-  const changes = messages.find((message) => message.id === messageId)?.metadata?.fileChanges;
-  if (!changes?.files.length) return undefined;
-  return { changes, cloud: changes.machine !== undefined };
+): { changes: ChatFileChanges; cloud: boolean; message: ChatMessage } | undefined {
+  const message = messages.find((candidate) => candidate.id === messageId);
+  const changes = message?.metadata?.fileChanges;
+  if (!message || !changes?.files.length) return undefined;
+  return { changes, cloud: changes.machine !== undefined, message };
 }
 
 /** Which of a reply's files a path is. */

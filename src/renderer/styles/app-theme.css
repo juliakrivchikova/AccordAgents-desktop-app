@@ -43,6 +43,9 @@
   /* A change's added and removed lines (file changes, the panel's diff). */
   --ui-diff-added-bg: color-mix(in srgb, var(--ui-success) 10%, transparent);
   --ui-diff-removed-bg: color-mix(in srgb, var(--ui-danger) 9%, transparent);
+  /* The numbers and sign beside a changed line, a shade stronger than the line. */
+  --ui-diff-added-gutter-bg: color-mix(in srgb, var(--ui-success) 18%, transparent);
+  --ui-diff-removed-gutter-bg: color-mix(in srgb, var(--ui-danger) 16%, transparent);
   --ui-code-bg: #f4f4f6;
   --ui-tooltip-bg: #18181b;
   --ui-tooltip-fg: #fafafa;
@@ -359,6 +362,8 @@
   --ui-info: #60a5fa;
   --ui-diff-added-bg: color-mix(in srgb, var(--ui-success) 12%, transparent);
   --ui-diff-removed-bg: color-mix(in srgb, var(--ui-danger) 12%, transparent);
+  --ui-diff-added-gutter-bg: color-mix(in srgb, var(--ui-success) 20%, transparent);
+  --ui-diff-removed-gutter-bg: color-mix(in srgb, var(--ui-danger) 20%, transparent);
   --ui-code-bg: #1d1d21;
   --ui-tooltip-bg: #ececef;
   --ui-tooltip-fg: #121214;
