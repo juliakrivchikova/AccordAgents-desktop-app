@@ -75,12 +75,26 @@ async function makeClaudeSession(executable: string): Promise<Made> {
   return { executable, folder, sessionId: first.session_id };
 }
 
+/** The Codex thread the test started, removed afterwards even when its turn failed. */
+let codexThread: { executable: string; threadId: string } | undefined;
+
+function startedThread(output: string): string | undefined {
+  return output.split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type?: string; thread_id?: string })
+    .find((event) => event.type === "thread.started")?.thread_id;
+}
+
 async function makeCodexThread(executable: string): Promise<Made> {
   const folder = await throwawayFolder("codex");
   const options = ["exec", "--skip-git-repo-check", "--json", "-c", "model_reasoning_effort=low"];
-  const events = (await run(executable, [...options, "Reply with: ok"], folder)).split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type?: string; thread_id?: string });
-  const sessionId = events.find((event) => event.type === "thread.started")?.thread_id;
+  const output = await run(executable, [...options, "Reply with: ok"], folder).catch((error: unknown) => {
+    // A turn refused (out of turns, say) still started its thread.
+    const threadId = startedThread(String((error as { stdout?: unknown }).stdout ?? ""));
+    if (threadId) codexThread = { executable, threadId };
+    throw error;
+  });
+  const sessionId = startedThread(output);
   assert.ok(sessionId, "codex exec names its thread");
+  codexThread = { executable, threadId: sessionId };
   await run(executable, [...options, "resume", sessionId, "Reply with: two"], folder);
   return { executable, folder, sessionId };
 }
@@ -156,9 +170,9 @@ after(async () => {
       await rm(path.dirname(transcript), { recursive: true, force: true });
     }
   }
-  const codex = made.codex instanceof Error ? undefined : made.codex;
+  const codex = codexThread;
   if (codex) {
-    await withCodexAppServerOneOff({ executable: codex.executable, env: commandEnvironment(), purpose: "test cleanup", timeoutMs: 60_000 }, ({ request }) => request("thread/delete", { threadId: codex.sessionId }));
+    await withCodexAppServerOneOff({ executable: codex.executable, env: commandEnvironment(), purpose: "test cleanup", timeoutMs: 60_000 }, ({ request }) => request("thread/delete", { threadId: codex.threadId }));
   }
   const agy = made.agy instanceof Error ? undefined : made.agy;
   if (agy) {
