@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
+import { normalizeHexColor } from "../../../shared/appearance";
 import type { InspectLocalFileRequest, OpenLocalFileRequest } from "../../../shared/types";
 import { assertAppPage, openExternalUrl, openTerminal } from "../windows";
 import { windowCrashWatch } from "../../services/windowCrashWatch";
@@ -19,6 +20,21 @@ export function registerAppIpc(desktopApp: DesktopApp): void {
   ipcMain.handle("app:open-local-file", (_event, request: OpenLocalFileRequest) => desktopApp.localFileOpenerService.openLocalFile(request));
   // What a crash report says about the window; kept only while reports are on.
   ipcMain.on(WINDOW_STATE_CHANNEL, (event, report: unknown) => windowCrashWatch.report(event.sender.id, report));
+  ipcMain.on("app:window-appearance", (_event, raw: unknown) => {
+    if (!raw || typeof raw !== "object") return;
+    const value = raw as Record<string, unknown>;
+    if (value.mode === "system" || value.mode === "light" || value.mode === "dark") {
+      nativeTheme.themeSource = value.mode;
+    }
+    const backgroundColor = normalizeHexColor(value.backgroundColor);
+    if (!backgroundColor) return;
+    desktopApp.windowBackgroundColor = backgroundColor;
+    for (const win of [desktopApp.mainWindow, desktopApp.boardWindow]) {
+      if (win && !win.isDestroyed()) {
+        win.setBackgroundColor(backgroundColor);
+      }
+    }
+  });
 
   ipcMain.handle("dialog:select-repo", async () => {
     const options: Electron.OpenDialogOptions = {

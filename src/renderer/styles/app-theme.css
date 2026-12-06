@@ -1,4 +1,5 @@
-:root {
+:root,
+.appearance-preview-light {
   /* UI refresh tokens (docs/design/ui-refresh/plan.md): the one set new screens use.
      Legacy --app-* and shadcn names below alias them. */
   --ui-bg: #ffffff;
@@ -239,12 +240,26 @@
   --shadow-sm: 0 2px 6px color-mix(in srgb, var(--shadow-color) 10%, transparent);
   --shadow-md: 0 10px 24px color-mix(in srgb, var(--shadow-color) 12%, transparent);
   --shadow-lg: 0 18px 42px color-mix(in srgb, var(--shadow-color) 16%, transparent);
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-md: 13px;
-  --text-base: 14px;
-  --text-lg: 16px;
-  --text-xl: 20px;
+  --ui-font-delta: 0px;
+  --ui-code-font-size: 12.5px;
+  --ui-fs-11: max(10px, calc(11px + var(--ui-font-delta)));
+  --ui-lh-11: max(14px, calc(16px + var(--ui-font-delta) * 1.35));
+  --ui-fs-12: max(11px, calc(12px + var(--ui-font-delta)));
+  --ui-lh-12: max(15px, calc(16px + var(--ui-font-delta) * 1.35));
+  --ui-fs-13: calc(13px + var(--ui-font-delta));
+  --ui-lh-13: calc(20px + var(--ui-font-delta) * 1.4);
+  --ui-fs-14: calc(14px + var(--ui-font-delta));
+  --ui-lh-14: calc(22px + var(--ui-font-delta) * 1.45);
+  --ui-fs-16: calc(16px + var(--ui-font-delta));
+  --ui-lh-16: calc(24px + var(--ui-font-delta) * 1.45);
+  --ui-fs-20: calc(20px + var(--ui-font-delta));
+  --ui-lh-20: calc(28px + var(--ui-font-delta) * 1.4);
+  --text-xs: var(--ui-fs-12);
+  --text-sm: var(--ui-fs-13);
+  --text-md: var(--ui-fs-13);
+  --text-base: var(--ui-fs-14);
+  --text-lg: var(--ui-fs-16);
+  --text-xl: var(--ui-fs-20);
   --leading-tight: 1.25;
   --leading-normal: 1.42;
   --leading-relaxed: 1.6;
@@ -351,8 +366,8 @@
   --ui-select-fg: #c7b9ff;
   --ui-row-hover: rgba(143, 120, 232, 0.08);
   --ui-row-active: rgba(143, 120, 232, 0.16);
-  --ui-card-hover-bg: color-mix(in srgb, #8f78e8 6%, var(--ui-bg));
-  --ui-card-hover-border: color-mix(in srgb, #8f78e8 35%, var(--ui-border));
+  --ui-card-hover-bg: color-mix(in srgb, var(--ui-focus-ring) 6%, var(--ui-bg));
+  --ui-card-hover-border: color-mix(in srgb, var(--ui-focus-ring) 35%, var(--ui-border));
   --ui-focus: rgba(143, 120, 232, 0.45);
   --ui-focus-ring: #8f78e8;
   --ui-link: #a996f2;
@@ -599,18 +614,18 @@ button:not([class]):not([data-slot="button"]) {
   --color-ui-code: var(--ui-code-bg);
   --color-ui-tooltip: var(--ui-tooltip-bg);
   --color-ui-tooltip-fg: var(--ui-tooltip-fg);
-  --text-ui-11: 11px;
-  --text-ui-11--line-height: 16px;
-  --text-ui-12: 12px;
-  --text-ui-12--line-height: 16px;
-  --text-ui-13: 13px;
-  --text-ui-13--line-height: 20px;
-  --text-ui-14: 14px;
-  --text-ui-14--line-height: 22px;
-  --text-ui-16: 16px;
-  --text-ui-16--line-height: 24px;
-  --text-ui-20: 20px;
-  --text-ui-20--line-height: 28px;
+  --text-ui-11: var(--ui-fs-11);
+  --text-ui-11--line-height: var(--ui-lh-11);
+  --text-ui-12: var(--ui-fs-12);
+  --text-ui-12--line-height: var(--ui-lh-12);
+  --text-ui-13: var(--ui-fs-13);
+  --text-ui-13--line-height: var(--ui-lh-13);
+  --text-ui-14: var(--ui-fs-14);
+  --text-ui-14--line-height: var(--ui-lh-14);
+  --text-ui-16: var(--ui-fs-16);
+  --text-ui-16--line-height: var(--ui-lh-16);
+  --text-ui-20: var(--ui-fs-20);
+  --text-ui-20--line-height: var(--ui-lh-20);
   --radius-ui-4: 4px;
   --radius-ui-6: 6px;
   --radius-ui-8: 8px;

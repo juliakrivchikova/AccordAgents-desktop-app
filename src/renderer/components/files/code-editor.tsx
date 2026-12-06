@@ -27,8 +27,9 @@ const ROWS_ABOVE_CHANGE = 10;
  * well; CodeMirror's own light defaults are not used.
  */
 const editorTheme = EditorView.theme({
-  "&": { height: "100%", fontSize: "12.5px", backgroundColor: "var(--app-surface)", color: "var(--app-text)" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "20px" },
+  "&": { height: "100%", fontSize: "var(--ui-code-font-size)", backgroundColor: "var(--app-surface)", color: "var(--app-text)" },
+  // 20px rows at the default 12.5px, as the approved mockups draw them (2026-12-06); they grow with Appearance's text size.
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
   ".cm-content": { caretColor: "var(--app-code-cursor)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--app-code-cursor)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "var(--app-code-selection)" },

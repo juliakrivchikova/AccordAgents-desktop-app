@@ -21,6 +21,7 @@ import { IconButton } from "../primitives";
 import { TopBarPlanUsage } from "../chat/plan-usage/top-bar-plan-usage";
 import { SidebarToggleButton } from "../shell/sidebar-toggle-button";
 import { GeneralSettingsSection } from "./general-settings-section";
+import { AppearanceSettingsSection } from "./appearance-settings-section";
 import { SavedPromptsSettingsSection } from "./saved-prompts-settings-section";
 import { EnvironmentSettingsSection } from "./environment-settings-section";
 import { PluginsSettingsSection } from "./plugins/plugins-settings-section";
@@ -30,7 +31,7 @@ import { ScriptsSettingsSection } from "./scripts-settings-section";
 import { AlertsSettingsSection } from "./alerts-settings-section";
 import { MemorySettingsSection } from "./memory-settings-section";
 
-export type SettingsSection = "general" | "aws" | "environment" | "scripts" | "alerts" | "saved-prompts" | "plugins" | "memory";
+export type SettingsSection = "general" | "appearance" | "aws" | "environment" | "scripts" | "alerts" | "saved-prompts" | "plugins" | "memory";
 
 export function SettingsView(props: {
   section: SettingsSection;
@@ -66,6 +67,8 @@ export function SettingsView(props: {
   const [headerAction, setHeaderAction] = useState<ReactNode>();
   const title = props.section === "general"
     ? "General"
+    : props.section === "appearance"
+      ? "Appearance"
     : props.section === "aws"
       ? "AWS"
     : props.section === "environment"
@@ -124,6 +127,7 @@ export function SettingsView(props: {
             onHeaderActionChange={setHeaderAction}
           />
         )}
+        {props.section === "appearance" && <AppearanceSettingsSection />}
         {props.section === "general" && (
           <GeneralSettingsSection
             providers={props.settings.providers}

@@ -15,6 +15,7 @@ export const WINDOW_STATE_STOP_CHANNEL = "app:window-state-stop";
  *  must fit in this list (window-screen.ts does not compile otherwise). */
 export const WINDOW_SCREEN_SETTINGS_SECTIONS = [
   "general",
+  "appearance",
   "aws",
   "environment",
   "scripts",
