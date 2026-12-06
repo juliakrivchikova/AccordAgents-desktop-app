@@ -263,7 +263,7 @@ export class ClaudeRuns {
     const toolConfig = claudeToolConfig(kind, repoPath, extraReadableDirs, options);
     let instructionsFile: ClaudeInstructionsFile | undefined;
     try {
-      if (options.role && claudeInstructionsGoInFile()) {
+      if (options.role && claudeInstructionsGoInFile(options.role.instructions)) {
         instructionsFile = await writeClaudeInstructionsFile(options.role.instructions);
       }
       const args = claudeLaunchArgs(

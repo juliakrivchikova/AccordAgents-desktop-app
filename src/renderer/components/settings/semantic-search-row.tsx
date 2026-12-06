@@ -54,8 +54,9 @@ export const SemanticSearchRow = (): JSX.Element => {
           <div className="gen-row-title">Search by meaning</div>
           <div className="gen-row-desc">
             Members find memory notes and messages of the project’s chats by meaning, in any language, and get the notes that fit each message.
-            Your server keeps your OpenAI API key and sends your memory notes and chat messages to OpenAI (text-embedding-3-small) for this:
-            about 8 cents once for all your chats, then under a cent a month.
+            Your server keeps your OpenAI API key and sends your memory notes and chat messages to OpenAI (text-embedding-3-small) for this,
+            and each message members get notes for to gpt-5.4-nano, to search its English translation too:
+            about 8 cents once for all your chats, then a few cents a month.
           </div>
           {status ? <div className="gen-row-desc mt-1" data-testid="semantic-search-status">{status}</div> : null}
           {view?.keyError ? <div className="gen-row-error" role="alert">OpenAI stopped accepting the key: {view.keyError} Enter a new one.</div> : null}

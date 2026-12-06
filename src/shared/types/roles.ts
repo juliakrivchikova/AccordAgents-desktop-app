@@ -56,7 +56,11 @@ export interface ChatBehaviorRuleSnapshot {
   version: number;
 }
 
-export type ChatRoleRuntime = "claude-agent" | "codex-developer-instructions" | "prompt-fallback";
+/** Where a session's instructions go: Claude Code's appended system prompt,
+ *  Codex's developer instructions, an ACP agent's session instructions
+ *  (acpSystemPrompt; its first message when it takes none), or its first
+ *  message. */
+export type ChatRoleRuntime = "claude-agent" | "codex-developer-instructions" | "acp-session-instructions" | "prompt-fallback";
 
 export interface ChatRoleConfigUpdate {
   id?: string;

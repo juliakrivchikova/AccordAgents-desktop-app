@@ -109,7 +109,9 @@ process.stdin.on("data", (chunk) => {
     const message = JSON.parse(line);
     fs.appendFileSync(log, JSON.stringify(message) + "\n");
     const sid = message.params && message.params.sessionId;
-    if (message.method === "initialize") setTimeout(() => send({ id: message.id, result: { protocolVersion: 1 } }), process.env.FAKE_SLOW_START ? 600 : 0);
+    if (message.method === "initialize") setTimeout(() => send({ id: message.id, result: { protocolVersion: 1,
+      ...(process.env.FAKE_SYSTEM_PROMPT ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } } : {}) } }), process.env.FAKE_SLOW_START ? 600 : 0);
+    else if (message.method === "session/new" && message.params._meta && process.env.FAKE_SYSTEM_PROMPT === "refuse") send({ id: message.id, error: { code: -32602, message: "Invalid params" } });
     else if (message.method === "session/new") { known.add("new-session"); send({ id: message.id, result: opened("new-session") }); update("new-session", { sessionUpdate: "usage_update", used: 0, size: 1048576 }); }
     else if (message.method === "session/resume") {
       if (known.has(sid)) send({ id: message.id, result: opened(sid) });
@@ -315,6 +317,42 @@ test("under the classic controls the rights answer agy: a read-only member's wri
     assert.equal(tool.content, "Hello\n\nDone.");
     assert.equal(asked, 0);
     assert.deepEqual((await log()).filter((message) => message.id === "1").map((message) => message.result.outcome.optionId), ["deny", "deny", "allow"]);
+  });
+});
+
+test("agy that declares its session instructions takes the member's at session/new: the first message is the message alone; one that refuses them or declares none hears them with its first message", async () => {
+  await withFakeAgy(async (start) => {
+    const role = { name: "r", description: "d", instructions: "MEMBER INSTRUCTIONS", promptFallbackPrompt: "ROLE + hi" };
+    const took = start({ ...access("default"), role }, participant, { FAKE_SYSTEM_PROMPT: "take" });
+    const result = await run(took.entry, "hi");
+    assert.equal(result.roleRuntime, undefined);
+    const sent = await took.log();
+    assert.deepEqual(sent.find((message) => message.method === "session/new")?.params._meta, { antigravity: { systemPrompt: { append: "MEMBER INSTRUCTIONS" } } });
+    assert.equal(sent.find((message) => message.method === "session/prompt")?.params.prompt[0].text, "hi");
+    // A resumed session has them: they are not given again.
+    const resumed = start({ ...access("default"), role, sessionId: "known-session" }, participant, { FAKE_SYSTEM_PROMPT: "take" });
+    await run(resumed.entry, "next");
+    assert.equal(JSON.stringify((await resumed.log()).find((message) => message.method === "session/resume")?.params).includes("MEMBER INSTRUCTIONS"), false);
+
+    // Refused as params: made again without them, and the first message carries them.
+    const refused = start({ ...access("default"), role }, participant, { FAKE_SYSTEM_PROMPT: "refuse" });
+    assert.equal((await run(refused.entry, "hi")).roleRuntime, "prompt-fallback");
+    const refusedSent = await refused.log();
+    assert.deepEqual(refusedSent.filter((message) => message.method === "session/new").map((message) => Boolean(message.params._meta)), [true, false]);
+    assert.equal(refusedSent.find((message) => message.method === "session/prompt")?.params.prompt[0].text, "ROLE + hi");
+
+    const none = start({ ...access("default"), role });
+    assert.equal((await run(none.entry, "hi")).roleRuntime, "prompt-fallback");
+    const noneSent = await none.log();
+    assert.equal(noneSent.find((message) => message.method === "session/new")?.params._meta, undefined);
+    assert.equal(noneSent.find((message) => message.method === "session/prompt")?.params.prompt[0].text, "ROLE + hi");
+
+    // A process launched for another purpose (a compaction's role has no
+    // prompt): the turn that runs in it brings its own instructions.
+    const reused = start({ ...access("default"), role: { ...role, promptFallbackPrompt: "" } });
+    reused.entry.setTurnOptions?.({ ...access("default"), role });
+    await run(reused.entry, "hi");
+    assert.equal((await reused.log()).find((message) => message.method === "session/prompt")?.params.prompt[0].text, "ROLE + hi");
   });
 });
 

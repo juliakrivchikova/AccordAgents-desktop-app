@@ -63,8 +63,13 @@ import type { ResolvedChatParticipantRole } from "../types";
  *  User says only a rule for the future is kept, never an instruction for
  *  the moment; a note is checked against the notes on its subject first,
  *  and in doubt is not written or stays in its chat
- *  (MEMBER_MEMORY_INSTRUCTIONS, DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
-const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 38;
+ *  (MEMBER_MEMORY_INSTRUCTIONS, DEFAULT_MAIN_SESSION_INSTRUCTIONS). 39: the
+ *  list of notes goes with every launch's instructions, notes marked
+ *  loadFullContent whole at its start; Antigravity and Grok take them at
+ *  session/new (acp-session-instructions); "a review" is no longer among
+ *  the board's examples of a task (MEMBER_MEMORY_INSTRUCTIONS,
+ *  DEFAULT_MAIN_SESSION_INSTRUCTIONS). */
+const CHAT_ROLE_RUNTIME_CONFIG_VERSION = 39;
 
 export function memoryIndexKey(conversationId: string, participantId: string): string {
   return `${conversationId}\u0000${participantId}`;
@@ -121,8 +126,11 @@ export function refreshExistingSessionForParticipant(
     // messages tries its CLI's own mechanism again when the instructions
     // change shape (its messages no longer repeat them; the fallback marks
     // it again if the CLI still refuses).
+    // An Antigravity or Grok session keeps the way it was told them; one not
+    // made yet takes the way of now.
     roleRuntime: isKnownRoleRuntime(existing.roleRuntime) &&
-      !(existing.roleRuntime === "prompt-fallback" && participantKind !== "gemini-cli" && participantKind !== "grok-cli" && existing.runtimeConfigVersion !== runtimeConfigVersion)
+      !(existing.roleRuntime === "prompt-fallback" && participantKind !== "gemini-cli" && participantKind !== "grok-cli" && existing.runtimeConfigVersion !== runtimeConfigVersion) &&
+      !(existing.roleRuntime === "prompt-fallback" && (participantKind === "gemini-cli" || participantKind === "grok-cli") && !existing.sessionId?.trim())
       ? existing.roleRuntime
       : preferredRoleRuntimeForKind(participantKind),
     participantKind,
@@ -165,20 +173,17 @@ function preferredRoleRuntimeForKind(kind: ChatProviderKind): ChatRoleRuntime {
   if (kind === "claude-code") {
     return "claude-agent";
   }
-  // Antigravity print mode has no native role/agent registration; roles are
-  // delivered through the prompt on the session's first turn.
-  if (kind === "gemini-cli") {
-    return "prompt-fallback";
-  }
-  // Grok Build's `--rules` does not reach `grok agent` (1.0.92): the same.
-  if (kind === "grok-cli") {
-    return "prompt-fallback";
+  // Antigravity and Grok Build over ACP take them when their session is
+  // made (acpSystemPrompt); one that takes none, and Antigravity in print
+  // mode, gets them with its first message and is marked prompt-fallback.
+  if (kind === "gemini-cli" || kind === "grok-cli") {
+    return "acp-session-instructions";
   }
   return "codex-developer-instructions";
 }
 
 export function isKnownRoleRuntime(value: ChatRoleRuntime | undefined): value is ChatRoleRuntime {
-  return value === "claude-agent" || value === "codex-developer-instructions" || value === "prompt-fallback";
+  return value === "claude-agent" || value === "codex-developer-instructions" || value === "acp-session-instructions" || value === "prompt-fallback";
 }
 
 export function agentModeForSession(session: ChatParticipantSession, participant: ChatParticipant): ChatAgentMode {

@@ -124,9 +124,12 @@ test("a Claude member's session is named after its handle and chat, so the main 
 test("on Windows a Claude member's instructions go in a file, so a long one still fits the command line", async () => {
   // A main session's instructions were 33,672 characters in 1.11.18: on the
   // command line Windows refused to start Claude Code (spawn ENAMETOOLONG).
-  assert.equal(claudeInstructionsGoInFile("win32"), true);
-  assert.equal(claudeInstructionsGoInFile("darwin"), false);
-  assert.equal(claudeInstructionsGoInFile("linux"), false);
+  assert.equal(claudeInstructionsGoInFile("You are @main.", "win32"), true);
+  assert.equal(claudeInstructionsGoInFile("You are @main.", "darwin"), false);
+  assert.equal(claudeInstructionsGoInFile("You are @main.", "linux"), false);
+  // Past what Linux takes in one argument (a long role with the memory list): a file there too.
+  assert.equal(claudeInstructionsGoInFile("я".repeat(60 * 1024), "linux"), true);
+  assert.equal(claudeInstructionsGoInFile("я".repeat(40 * 1024), "linux"), false);
   const instructions = `You are @child.\n${"Rule. ".repeat(8_000)}`;
   const file = await writeClaudeInstructionsFile(instructions);
   try {

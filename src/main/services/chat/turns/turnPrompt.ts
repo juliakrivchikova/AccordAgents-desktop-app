@@ -159,20 +159,23 @@ export class TurnPrompt {
       : "";
 
     // The app's notes first, then the chat it has not seen (as data), then
-    // the message itself, then the app's notes on it. Only User's own words
-    // stand outside a block carrying this message's nonce: the app's notes
-    // are in APP blocks, and whatever someone else wrote is in a block of its
-    // own (triggerPromptText, promptContextBlock), so no text a member or a
-    // task wrote can pass for User's or the app's (messageDeliveryInstructions).
-    // Members' long-term memory is their text: titles any member may write.
+    // the message itself, then the app's notes on it and the memory notes.
+    // Only User's own words stand outside a block carrying this message's
+    // nonce: the app's notes are in APP blocks, and whatever someone else
+    // wrote is in a block of its own (triggerPromptText, promptContextBlock),
+    // so no text a member or a task wrote can pass for User's or the app's
+    // (messageDeliveryInstructions). Members' long-term memory is their text:
+    // titles any member may write. The title request and the memory notes go
+    // after the message, so a new session's first message starts with what
+    // User wrote: Codex and Claude Code name a session by it.
     const memoryBlock = memoryIndexBlock ? [`<<<MEMORY ${nonce}>>>`, memoryIndexBlock, `<<<END MEMORY ${nonce}>>>`].join("\n") : "";
     const orderedBlocks = [
       appNotesBlock(nonce, [identityNote, staticEnvelope, accessNote, moveNote]),
-      memoryBlock,
       promptContextBlock,
-      appNotesBlock(nonce, [closedChoicesNote, options.taskReminderNote ?? "", autoTitleBlock, combinedNote]),
+      appNotesBlock(nonce, [closedChoicesNote, options.taskReminderNote ?? "", combinedNote]),
       triggerBlock,
-      appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote])
+      appNotesBlock(nonce, [skillsBlock, mentionsBlock, unavailableImagesBlock, readOnlyNote, continuationNote, stagesNote, autoTitleBlock]),
+      memoryBlock
     ].filter(Boolean);
     const prompt = notAsCliCommand(orderedBlocks.join("\n\n"));
 

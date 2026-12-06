@@ -17,6 +17,7 @@ import {
   ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurnTokens
 } from "../acp/acpAgentProcess";
 import { acpContextUsage } from "../acp/acpProtocol";
+import { acpSystemPromptWay, type AcpSessionInstructions } from "../acp/acpSystemPrompt";
 import { acpAutoAnswer, acpPreauthorizedAppTools, type AcpAutoAnswer, type AcpPermissionPolicy, type AcpToolCallFacts } from "../acp/acpRights";
 import type { AcpRunsProvider } from "../acp/acpRuns";
 
@@ -191,8 +192,13 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     return /waiting for a permission or question answer/i.test(errorText(error));
   }
 
-  protected newSession(cwd: string): Promise<Record<string, unknown> | undefined> {
-    return this.request("session/new", { cwd, mcpServers: [] }, ACP_SESSION_TIMEOUT_MS).then(asRecord);
+  protected override onInitialized(result: Record<string, unknown> | undefined): void {
+    this.instructionsWay = acpSystemPromptWay(result, "antigravity");
+  }
+
+  protected newSession(cwd: string, instructions?: AcpSessionInstructions): Promise<Record<string, unknown> | undefined> {
+    const meta = instructions?.meta ?? {};
+    return this.request("session/new", { cwd, mcpServers: [], ...instructions?.params, ...(Object.keys(meta).length ? { _meta: meta } : {}) }, ACP_SESSION_TIMEOUT_MS).then(asRecord);
   }
 
   protected async resumeSession(sessionId: string, cwd: string): Promise<Record<string, unknown> | undefined> {

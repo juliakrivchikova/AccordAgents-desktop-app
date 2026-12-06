@@ -139,12 +139,15 @@ export class AgentEnvironment {
     session: ChatParticipantSession,
     access: ChatMemberAccess,
     workspacePath: string,
-    promptFallbackPrompt: string
+    promptFallbackPrompt: string,
+    /** The list of memory notes as last read, notes loaded in full first:
+     *  on every launch (participantTurn, compaction). */
+    memoryList?: string
   ): CliAgentRoleOptions {
     return {
       name: roleRuntimeName(participant, session),
       description: `${session.roleLabel} participant @${participant.handle} in AccordAgents Chat.`,
-      instructions: this.chat.memberSessions.sessionInstructions(conversation, participant, session, access, workspacePath),
+      instructions: this.chat.memberSessions.sessionInstructions(conversation, participant, session, access, workspacePath, memoryList),
       promptFallbackPrompt
     };
   }

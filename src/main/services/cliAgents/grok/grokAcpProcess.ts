@@ -2,6 +2,7 @@ import type { AgentContextUsage } from "../../../../shared/types";
 import { asRecord, stringField } from "../runs/records";
 import { ACP_SESSION_TIMEOUT_MS, AcpAgentProcess, type AcpAgentNames, type AcpToolActivity, type AcpTurn, type AcpTurnTokens } from "../acp/acpAgentProcess";
 import type { AcpAutoAnswer } from "../acp/acpRights";
+import { acpSystemPromptWay, type AcpSessionInstructions } from "../acp/acpSystemPrompt";
 import { grokAutoAnswer, grokMcpServers, grokPermissionPolicy, grokSessionMeta, grokSessionMode } from "./grokLaunch";
 import {
   GROK_CANCEL_META, GROK_INITIALIZE_META, GROK_PERMISSION_METHOD, GROK_PLAN_APPROVAL_METHOD, grokContextUsage, grokModelState,
@@ -99,10 +100,13 @@ export class GrokAcpProcess extends AcpAgentProcess {
 
   protected override onInitialized(result: Record<string, unknown> | undefined): void {
     this.noteModelState(asRecord(result?._meta)?.modelState);
+    this.instructionsWay = acpSystemPromptWay(result, "grok");
   }
 
-  protected newSession(cwd: string): Promise<Record<string, unknown> | undefined> {
-    return this.request("session/new", { cwd, mcpServers: grokMcpServers(this.launch.options), _meta: this.sessionMeta() }, ACP_SESSION_TIMEOUT_MS).then(asRecord);
+  protected newSession(cwd: string, instructions?: AcpSessionInstructions): Promise<Record<string, unknown> | undefined> {
+    return this.request("session/new", {
+      cwd, mcpServers: grokMcpServers(this.launch.options), ...instructions?.params, _meta: { ...this.sessionMeta(), ...instructions?.meta }
+    }, ACP_SESSION_TIMEOUT_MS).then(asRecord);
   }
 
   protected resumeSession(sessionId: string, cwd: string): Promise<Record<string, unknown> | undefined> {
