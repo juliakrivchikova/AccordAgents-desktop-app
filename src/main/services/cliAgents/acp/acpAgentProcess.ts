@@ -1,5 +1,5 @@
 import type { AgentContextUsage } from "../../../../shared/types";
-import { acpPlanOp } from "../../../../shared/taskPlan";
+import { acpPlanOp, type PlanOp } from "../../../../shared/taskPlan";
 import type { CodexServerRequestDelivery } from "../../codexApprovals";
 import type { ParticipantRunResult } from "../../providers";
 import { CLI_AGENT_COMPACT_TIMEOUT_MS, MAX_CLI_ERROR_CHARS } from "../constants";
@@ -243,6 +243,9 @@ export abstract class AcpAgentProcess {
 
   protected abstract toolActivity(update: Record<string, unknown>, previous: AcpToolActivity | undefined): AcpToolActivity | undefined;
 
+  /** A tool call that is the CLI's own plan (agy's update_steps), or none. */
+  protected toolPlanOp(_update: Record<string, unknown>): PlanOp | undefined { return undefined; }
+
   /** The member's rights' own answer to a permission prompt, or none. */
   protected abstract autoAnswer(params: Record<string, unknown>): AcpAutoAnswer | undefined;
 
@@ -364,9 +367,10 @@ export abstract class AcpAgentProcess {
     turn.onTaken?.();
     this.noteTurnUpdate(turn, update, params);
     const kind = stringField(update, "sessionUpdate");
-    // The agent's own plan (Grok's todo list): the whole list each time.
-    if (kind === "plan") {
-      const planOp = acpPlanOp(update);
+    // The agent's own plan, the whole list each time and not a tool row:
+    // Grok's ACP plan, or a plan tool call of the CLI's own (agy's update_steps).
+    const planOp = kind === "plan" ? acpPlanOp(update) : this.toolPlanOp(update);
+    if (kind === "plan" || planOp) {
       if (planOp) turn.onOutput?.({ kind: "tool", text: "", planOp });
       return;
     }

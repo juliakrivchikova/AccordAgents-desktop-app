@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acpPlanOp, applyPlanOp, claudeToolPlanOp, claudeToolResultPlanOp, codexPlanOp, planSteps, type PlanStep } from "./taskPlan";
+import { acpPlanOp, antigravityStepsPlanOp, applyPlanOp, claudeToolPlanOp, claudeToolResultPlanOp, codexPlanOp, planSteps, type PlanStep } from "./taskPlan";
 
 test("Claude Code's task list: TaskCreate's answer adds a step by its id, TaskUpdate moves or drops it, TodoWrite gives the whole list", () => {
   let plan: PlanStep[] = [];
@@ -34,4 +34,21 @@ test("Codex's turn plan and Grok's ACP plan are whole lists, in their own status
   const kept = applyPlanOp([], long);
   assert.equal(kept.length, 100);
   assert.equal(kept[0].text.length, 500);
+});
+
+test("Antigravity's update_steps is its whole step list: over ACP as JSON, in its transcript as JSON text", () => {
+  // agy 1.5.25 over ACP (probed 2026-12-06): the tool_call's rawInput.
+  const acp = { steps: [{ status: "done", title: "Write a.txt with one" }, { status: "in_progress", title: "Write b.txt with two" }, { status: "pending", title: "Say done" }] };
+  assert.deepEqual(antigravityStepsPlanOp("update_steps", acp), {
+    replace: [{ text: "Write a.txt with one", status: "completed" }, { text: "Write b.txt with two", status: "in_progress" }, { text: "Say done", status: "pending" }]
+  });
+  // Its transcript (print mode) keeps the arguments as JSON text.
+  assert.deepEqual(antigravityStepsPlanOp("update_steps", { steps: JSON.stringify(acp.steps) }), antigravityStepsPlanOp("update_steps", acp));
+  // A skipped or failed step is not done, as agy's own "N/M steps" counts it; a step with no title is left out.
+  assert.deepEqual(antigravityStepsPlanOp("update_steps", { steps: [{ status: "skipped", title: "A" }, { status: "failed", title: "B" }, { status: "done", title: " " }] }), {
+    replace: [{ text: "A", status: "pending" }, { text: "B", status: "pending" }]
+  });
+  assert.equal(antigravityStepsPlanOp("run_command", acp), undefined);
+  assert.equal(antigravityStepsPlanOp("update_steps", { steps: "not json" }), undefined);
+  assert.equal(antigravityStepsPlanOp("update_steps", undefined), undefined);
 });

@@ -1,5 +1,6 @@
 import type { AgentContextUsage, ChatAgentMode, ChatUserQuestionSet, ConversationKind, ParticipantConfig } from "../../../../shared/types";
 import { antigravityUserQuestionFromInput } from "../../../../shared/userQuestions";
+import { antigravityStepsPlanOp, type PlanOp } from "../../../../shared/taskPlan";
 import type { ParticipantRunResult } from "../../providers";
 
 /** agy's own question tool. */
@@ -294,6 +295,15 @@ export class AntigravityAcpProcess extends AcpAgentProcess {
     const reason = status === "failed" ? antigravityFailure(update) : undefined;
     const detail = [row.detail, reason].filter(Boolean).join("\n");
     return { ...row, label, ...(detail ? { detail } : {}), ...(status ? { status } : {}) };
+  }
+
+  /** agy's own step list (`update_steps`, agy 1.5.25 over ACP a `tool_call`
+   *  and its `tool_call_update`, both with the whole list): the plan, no row,
+   *  as agy shows it as its checklist and not as a step. */
+  protected override toolPlanOp(update: Record<string, unknown>): PlanOp | undefined {
+    const kind = stringField(update, "sessionUpdate");
+    if (kind !== "tool_call" && kind !== "tool_call_update") return undefined;
+    return antigravityStepsPlanOp(stringField(update, "name") ?? "", asRecord(update.rawInput) ?? asRecord(update.args));
   }
 
   protected autoAnswer(params: Record<string, unknown>): AcpAutoAnswer | undefined {

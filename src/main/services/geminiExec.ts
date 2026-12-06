@@ -9,6 +9,7 @@ import type {
 } from "../../shared/types";
 import { chatAgentModeForKind, effectiveChatAgentPermissionsForProvider, normalizeChatAgentMode, normalizeChatAgentPermissions } from "../../shared/agentPermissions";
 import { geminiModelId } from "../../shared/geminiModels";
+import { antigravityStepsPlanOp, type PlanOp } from "../../shared/taskPlan";
 import { antigravityCommandLine, antigravityToolActivity, cliActivityDetail, cliActivityLabel, cliOneLine } from "./cliToolActivity";
 
 // Antigravity CLI (`agy`) discovers MCP servers from the global
@@ -438,6 +439,11 @@ export interface GeminiTranscriptStep {
   status?: "completed" | "failed";
 }
 
+/** agy's own step list (its `update_steps` call): the plan, not a row. */
+export interface GeminiTranscriptPlan {
+  planOp: PlanOp;
+}
+
 // Lines that are not a tool call's executed step: they answer no call.
 const GEMINI_TRANSCRIPT_NOT_STEPS = new Set([
   "PLANNER_RESPONSE", "USER_INPUT", "SYSTEM_MESSAGE", "CHECKPOINT", "CONVERSATION_HISTORY", "EPHEMERAL_MESSAGE", "ERROR_MESSAGE"
@@ -471,7 +477,7 @@ function geminiStepError(record: Record<string, unknown>): string | undefined {
  * An executed step no call was read for keeps its type's words. `cwd` lists
  * the run's folder (and its real path): paths in it read relative to it.
  */
-export function geminiTranscriptStepReader(conversationId: string, cwd?: string | readonly string[]): (line: string) => GeminiTranscriptStep[] {
+export function geminiTranscriptStepReader(conversationId: string, cwd?: string | readonly string[]): (line: string) => Array<GeminiTranscriptStep | GeminiTranscriptPlan> {
   let unanswered: GeminiTranscriptCall[] = [];
   const background = new Map<number, GeminiTranscriptCall>();
   const ran = (call: GeminiTranscriptCall): GeminiTranscriptStep[] =>
@@ -487,11 +493,18 @@ export function geminiTranscriptStepReader(conversationId: string, cwd?: string 
     if (type === "PLANNER_RESPONSE") {
       const calls = Array.isArray(record.tool_calls) ? record.tool_calls : [];
       const step = typeof record.step_index === "number" ? record.step_index : undefined;
+      const plans: GeminiTranscriptPlan[] = [];
       unanswered = calls.map((call: unknown, index): GeminiTranscriptCall => {
         if (!call || typeof call !== "object" || Array.isArray(call)) return {};
         const { name, args } = call as { name?: unknown; args?: unknown };
         if (typeof name !== "string" || !name.trim()) return {};
         const argRecord = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : undefined;
+        // Its step list is the plan; its executed step still answers it.
+        const planOp = antigravityStepsPlanOp(name, argRecord);
+        if (planOp) {
+          plans.push({ planOp });
+          return {};
+        }
         const activity = antigravityToolActivity(name, argRecord, cwd);
         const command = name === "run_command" ? antigravityCommandLine(argRecord) : undefined;
         return {
@@ -499,7 +512,7 @@ export function geminiTranscriptStepReader(conversationId: string, cwd?: string 
           ...(command !== undefined ? { command } : {})
         };
       });
-      return unanswered.flatMap((call) => call.step ? [call.step] : []);
+      return [...plans, ...unanswered.flatMap((call) => call.step ? [call.step] : [])];
     }
     if (type === "SYSTEM_MESSAGE") {
       const finished = typeof record.content === "string" ? GEMINI_TASK_FINISHED_PATTERN.exec(record.content) : null;

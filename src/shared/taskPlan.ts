@@ -3,7 +3,8 @@ import { TASK_PLAN_MAX_STEPS, TASK_PLAN_STEP_MAX_CHARS, type TaskPlanStep, type 
 /**
  * A member's own plan, as its CLI keeps it (parity 1: nothing is invented):
  * Claude Code's task list (TaskCreate/TaskUpdate, or TodoWrite where it still
- * offers it), Codex's turn plan (turn/plan/updated), Grok's ACP plan. Each
+ * offers it), Codex's turn plan (turn/plan/updated), Grok's ACP plan,
+ * Antigravity's step list (its update_steps tool). Each
  * CLI says what changed; the step list is kept where the CLI runs and goes
  * with the member's live progress and its reply.
  */
@@ -97,6 +98,30 @@ export function acpPlanOp(update: unknown): PlanOp | undefined {
     replace: value.entries.flatMap((entry) => {
       const item = record(entry);
       const text = typeof item?.content === "string" ? item.content : "";
+      return text.trim() ? [{ text: cut(text), status: status(item?.status) }] : [];
+    })
+  };
+}
+
+/** Antigravity's own step list (agy 1.5.16+): its `update_steps` call, the
+ *  whole list (`steps`: `title`, `status` pending, in_progress or done), over
+ *  ACP a `tool_call` and in print mode a transcript tool call, whose
+ *  arguments agy writes as JSON text. */
+export function antigravityStepsPlanOp(toolName: string, input: unknown): PlanOp | undefined {
+  const raw = toolName === "update_steps" ? record(input)?.steps : undefined;
+  let steps: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      steps = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!Array.isArray(steps)) return undefined;
+  return {
+    replace: steps.flatMap((entry) => {
+      const item = record(entry);
+      const text = typeof item?.title === "string" ? item.title : "";
       return text.trim() ? [{ text: cut(text), status: status(item?.status) }] : [];
     })
   };
